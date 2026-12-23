@@ -333,6 +333,65 @@ test("a chat deleted stops its sub-agents at work, one on another machine with a
   }
 });
 
+// (its machine is a client of the test's own)
+test("an orchestrator's own terms hold a launch on another machine: its list as it stands once the folder there is found, its first message kept for one stopped in its turn", async () => {
+  /** @type {any[]} */
+  const starts = [];
+  /** @type {any[]} */
+  const turns = [];
+  let release = () => {};
+  const client = {
+    post: async (/** @type {string} */ path, /** @type {any} */ body) => (path === "/sessions" && starts.push(body), { id: `chat-${starts.length}`, model: "m-1" }),
+    get: async (/** @type {string} */ path) => (path.endsWith("/asks") ? { asks: [] } : { events: [] }),
+    stream: async (/** @type {string} */ _p, /** @type {any} */ body, /** @type {(e: string, d: any) => void} */ onEvent, /** @type {any} */ o) => {
+      turns.push(body);
+      await Promise.race([new Promise((r) => (release = () => r(null))), new Promise((r) => o.signal.addEventListener("abort", r, { once: true }))]);
+      if (o.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      onEvent(...runEvent({ n: 1, type: "run-end", status: "done", summary: {} }));
+    },
+  };
+  const lead = { tag: "lead", name: "Lead", meta: true, may: "edit", workers: { ask: ["builder"], only: true, oneWriter: true } };
+  const builder = { tag: "builder", name: "Builder", goodFor: "", thinks: "", may: "edit", models: [], sees: { view: "none", running: false, changes: null }, mayRun: [], toolsOff: [], servers: null, skills: [] };
+  let finding = () => {};
+  const machines = oneMachine(client);
+  const registry = createSubagentRegistry({
+    config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null,
+    machines: { ...machines, clientOf: async (/** @type {any} */ m) => (finding(), machines.clientOf(m)) },
+    context: /** @type {any} */ ({ settings: () => ({ subagents: {}, loop: { permissions: "edit" }, model: { meta: "lead" } }), card: (/** @type {string} */ tag) => ({ lead, builder })[tag] || null, cards: () => [lead, builder],
+      session: () => ({ cwd: process.cwd(), model: "m-1" }), modelProblem: () => null, mark: (/** @type {string} */ _c, /** @type {any} */ m) => m, loadThreads: () => [], holdsWriters: () => false }),
+  });
+  const door = registry.openTurn({ chainId: "terms", runId: "turn", cwd: process.cwd(), mode: "edit", model: "m-1", thinking: null, fork: null });
+  const launch = async (/** @type {string} */ prompt) => {
+    const r = await door.subagents.run({ id: `toolu_${prompt}`, input: { machine: "Box", cwd: "/w", description: prompt, prompt, run_in_background: true }, emit: () => {}, signal: null });
+    return String(/sa_[0-9a-f]+/.exec(r.text)?.[0]);
+  };
+  try {
+    const first = await launch("Build");
+    await until(() => turns.length === 1, "the first to start there");
+    const next = await launch("Sound");
+    assert.ok(registry.list("terms").find((/** @type {any} */ s) => s.id === next)?.waiting, "one edits files at a time");
+    assert.ok(registry.stop(next).ok);
+    await until(() => registry.get(next)?.status !== "running", "it to stop");
+    release();
+    await until(() => registry.get(first)?.status !== "running", "the first to end");
+    // (fails before: yes — asked again, it was sent its task with no word of where it runs)
+    assert.ok(registry.followUp(next, { chainId: "terms", prompt: "", again: true }).ok);
+    await until(() => turns.length === 2, "it to start there");
+    assert.equal(turns[1].content.length, turns[0].content.length, JSON.stringify(turns[1].content));
+    assert.equal(turns[1].content[0].text, turns[0].content[0].text, "where it runs");
+    release();
+    await until(() => registry.get(next)?.status !== "running", "it to end");
+    // (fails before: yes — the list was read as the call came, and a card held meanwhile outlived it)
+    finding = () => void (lead.workers.ask = []);
+    await assert.rejects(launch("More"), /nobody else|names no worker/);
+    assert.equal(starts.length, 2);
+  } finally {
+    release();
+    door.close();
+    await registry.forgetChat("terms");
+  }
+});
+
 // (fails before: yes — the review of s2e: its card said the round its run there numbered, and its thread the round its
 // run here did: after a second run of one exchange, Round 1 on the card and Round 3 in the thread)
 // (its waits: fails before: no — its machine is a client of the test's own, which answers at once)
@@ -608,6 +667,29 @@ describe("what that machine takes and keeps", () => {
     } finally {
       door.close();
     }
+  });
+
+  // (fails before: yes — a card's tool switches and its connectors stayed on this machine)
+  test("what its card leaves it goes with its chat's start, where that machine takes it", async () => {
+    /** @type {any[]} */
+    const started = [];
+    /** @param {string[]} takes */
+    const clientOf = (takes) => ({
+      state: { takes: ["worker-sessions", ...takes] },
+      post: async (/** @type {string} */ path, /** @type {any} */ b) => {
+        if (path === "/sessions") started.push(b);
+        return { ok: true, id: "c1" };
+      },
+      stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent) => onEvent(...runEvent({ n: 1, type: "run-end", status: "done", summary: {} })),
+      get: async () => ({ asks: [] }),
+    });
+    const begin = (/** @type {string[]} */ takes, /** @type {{ name: string, toolsOff: string[], servers: string[] | null } | null} */ card) =>
+      createRemoteAgents({ machines: oneMachine(clientOf(takes)), wait: async () => {} }).turn({ ...onBox(), model: "m-1" }, { content: [{ type: "text", text: "go" }], signal: new AbortController().signal, card });
+    const QA = { name: "QA", toolsOff: ["shell"], servers: ["play"] };
+    await begin(["worker-card"], QA);
+    await begin(["worker-card"], null);
+    await begin([], QA);
+    assert.deepEqual(started.map((b) => b.card), [QA, undefined, undefined]);
   });
 
   test("a changed mode goes with a follow-up only where that machine takes a mode", async () => {

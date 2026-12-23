@@ -3,6 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { sha256 } from "../../core/hash.js";
 import { namesBack } from "../../core/mcp-door.js";
+import { ONE_WRITER_WORDS } from "../../core/meta-words.js";
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { promptChoice, promptEdit } from "../../services/memory/prompt-settings.js";
 export { promptChoice };
@@ -77,7 +78,7 @@ function difference(held, current, { overlay, launches, persona }, bindings) {
   if (current.rules.trailer !== held.rules.trailer)
     parts.push(current.rules.trailer ? P.careTrailer : `The ${persona ? "person" : "developer"} switched off the Filament co-author trailer. Omit it on commits.`);
   if (current.rules.parallel !== held.rules.parallel)
-    parts.push(current.rules.parallel ? PARALLEL_CONSENT : P.parallelOff);
+    parts.push(current.rules.parallel === true ? PARALLEL_CONSENT : current.rules.parallel ? ONE_WRITER_WORDS : P.parallelOff);
   if ((current.system !== held.system || current.request !== held.request) && !parts.length) parts.push("The session's instructions or available connections changed.");
   if (!parts.length) parts.push("The order of tools changed");
   return "Filament: the current tools and permissions apply. The descriptions above stay as sent until the next rewrite.\n" + parts.join("\n");

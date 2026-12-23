@@ -193,7 +193,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament desk map [--json]` | Lists saved desktop connections and incoming app and agent access on this computer. To check live routes, load and available models, open **Settings › Machines** on the local desktop and choose **Refresh**. |
 | `filament desk` · `desk hide <machine>` · `desk show <machine>` | The other machines this computer's desktop app drives (read from its own machines file), each with whether its chats and threads are listed in the app's left bar — every machine's are by default —, `--json` too. `hide` leaves a machine's chats out of the bar, Now, Needs you and Ctrl+K, as the left bar's Machines, its **⋯** in the machines menu and its **Left bar** pill in Settings › Remote access do; `show` lists them again. A machine is named by its name or its id; a name two machines share is refused with their ids, and one left out that the app no longer drives is said and shown again by its id. It moves the data folder's `ui.desk.hidden` against the setting as it stands, so a move made meanwhile elsewhere holds. It is this computer's left bar: `--machine` is refused. An agent's shell lists them unasked; `hide` and `show` are judged as any command it runs. |
 | `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
-| `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` | Library › Agents from the command line: the worker agents, then the orchestrators. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--may-run`, `--from <tag>` to copy one), or with `--orchestrator` an orchestrator (`--models` its backing models, `--workers-models a,b`, `--ask <tags>\|none\|default`, `--parallel on\|off`); `edit` takes the same flags, and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card as JSON (each model's effort, an orchestrator's per-worker overrides). `use <tag> on\|off` is the page's *Your agent may use it*, for worker agents. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, one more agent your agent may use by itself, and an orchestrator given more workers to ask or its file-editing workers side by side are your press while the desktop app runs. |
+| `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` | Library › Agents from the command line: the worker agents, then the orchestrators. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--servers a,b\|none\|all`, `--may-run`, `--from <tag>` to copy one), or with `--orchestrator` an orchestrator (`--models` its backing models, `--workers-models a,b`, `--ask <tags>\|none\|default`, `--only on\|off`, `--parallel on\|off`, `--one-writer on\|off`); `edit` takes the same flags, and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card as JSON (each model's effort, an orchestrator's per-worker overrides). `use <tag> on\|off` is the page's *Your agent may use it*, for worker agents. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, one more agent your agent may use by itself, and an orchestrator given more workers to ask or its file-editing workers started with no card are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library workflows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved workflows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`, `--tools-off a,b`: its tools no agent is given) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note, `--tools-off ""` gives every tool back); `on`, `off`, `inherit` (the place's switch taken back alone), `test` (connects and lists its tools), `remove` (on one that comes from beneath, all the place says of it: its switch, account, loading and note), `tidy` (takes out of the place's list what its chats cannot read). `where <name>`, for skills and plugins too, says where it stands at every place (all chats, each Space, each project), and why. `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off\|inherit <id>`. `workflows draft <key> --chat <id> <goal>` puts a saved workflow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages — so is a removal, a reset or a fix that starts a server there or beneath (one switched off at the place, or one a list the chats could not read held back); sign-ins and installs stay the pages'. |
 | `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. On a chat whose turn runs, a change of `model.name`, `model.effort`, `model.fast`, `model.flex` or `model.window` says the switch that turn may follow; `--now` switches it at its next step (`--carry <form>`: what a move to another engine or account carries), as the card over the box does. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
 | `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
@@ -2804,7 +2804,8 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   configuration saved whole or a new provider that takes the kept key (a provider added with a key of its own, a path
   on the same host, a switch-off and a removal are not behind it); a Space of your own made reading more than its own
   folder, or its reach widened (narrowed is not); an orchestrator given more worker agents to ask by itself, or its
-  file-editing workers side by side; a chat's orchestrator or Custom agent picked or left from a shell (`model.meta`);
+  file-editing workers started with no card, or one held to its own list or to one of those at a time let go of that or
+  deleted; a chat's orchestrator or Custom agent picked or left from a shell (`model.meta`);
   an archived project brought back, since what runs by itself in it goes again (archiving one is not, nor is a chat's
   own **Unarchive**); and `@mem confirm` or `@mem correct` typed into a chat for an always-allow offer, as its row in
   Memory is. In a
@@ -7567,7 +7568,15 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
   too: each such call is refused as the agent asks to make it, its session left as it is. A call the agent asks
   nobody about (Codex's hosted web search, the Cursor SDK's own web tools, a call an agent's own allow list runs) only
   hears the card's words. A patch an agent applies through its shell is its edits, which the level judges. The card's face says *Web off*, or how many
-  are off, and its whole **Goes without**.
+  are off, and its whole **Goes without**. A sub-agent on another machine is refused them there too, and so are those it
+  starts there itself; an older Filament there leaves it every tool.
+- **Connectors it is given.** Under **Your connectors**, an agent's editor says which of the chat's connectors (its MCP
+  servers) the agent is given: **All the chat has**, or **Only those you choose**, ticked in **Add connectors…**, yours
+  and your plugins'. So an artist can have the picture tools and nothing else, and a builder never sees them. It holds
+  where the switches do: a sub-agent is given the chosen ones alone; in a thread or workflow box started as it, as a
+  copy of your agent (a fork) or on another machine, a call of another one is refused in words. It gives none the chat does not have. One you took out of Filament since
+  stays on the card, said so, and is given again once one of that name is back. From a shell: `filament library agents
+  edit <tag> --servers canvas,figma` (`none`, or `all`).
 - **Its skills.** Every agent's editor, an orchestrator's too, has **Skills**: the skills of your Library it carries
   wherever it runs, whoever starts it (you, your agent, an orchestrator, a workflow), as many as you like. **Add skills…**
   opens the Library's list, yours first: search it by name or by what a skill is for, and tick as many as you want in one
@@ -8060,9 +8069,19 @@ every worker it launches (they need no worktree), it neither applies nor follows
 off, until you pick another agent in that chat. Should its card be deleted, such a chat only reads; one you picked it
 for reads *<tag> (not in Library)* and goes on in its own mode.
 
-**Parallel workers.** With **Run parallel file-editing workers** on (Orchestrator ships with it on), its editing
-workers start without the card that asks before a builder starts (Parallelize tasks). A chat's own choice, its
-**Always accept in this chat** or its Agents tab, is over the orchestrator's.
+**Workers that change files** says how they start. *Each waits for your OK*: on the card that asks before a builder
+starts, or with none where **Parallelize tasks** is on in Settings › Experimental, your OK for every chat. *Side by side*: with no card, as many at once as the chat allows (Orchestrator ships so).
+*One at a time*: with no card either, and never two at once: a second one its agent launches, or an earlier one it sends
+back to work, waits until the one at work is done and starts by itself then, its row saying whom it waits for. The agent
+is told so and goes on meanwhile; one that only reads waits for nobody, nor does one you start yourself. The next starts
+from the files as they stand then, so changes that wait for **Apply** are in it only once applied. A chat's own choice,
+its **Always accept in this chat** or its Agents tab, is over the orchestrator's.
+
+**Worker agents it may use** says whom it may launch by itself. *Follow the chat's default list* and *Choose specific
+worker agents* always leave it Builder and Reviewer too. *Only those you choose, nobody else* does not: it launches the
+agents you chose and no other, Builder and Reviewer only where they are among them, starts no thread, and does the work
+itself where you chose none. A launch of anyone else is refused in words that name those it has. What you start yourself
+is never held to it.
 
 **What its workers run on**, the first that is set:
 1. the launch's own model and effort;
@@ -8092,22 +8111,23 @@ nothing):
 5. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
 6. **Default worker models**: first choice first, each at an effort, for a worker with no override.
 7. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
-8. **Worker agents it may use**: the saved worker agents it may launch by itself, the chat's default list or the ones
-   named.
-9. **Run parallel file-editing workers**: a chat can override it.
-10. **Its tools**: as a worker card's, each on until switched off, where another agent starts it.
+8. **Worker agents it may use**: the saved worker agents it may launch by itself: the chat's default list, the ones
+   named beside Builder and Reviewer, or the ones named and nobody else.
+9. **Workers that change files**: each waits for your OK, one at a time, or side by side; a chat can override it.
+10. **Its tools** and the connectors it is given: as a worker card's, where another agent starts it.
 11. **Save**.
 
 **Edit** changes one later. A shipped one is changed in place, all but its tag; each part changed shows **Put back**,
 and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of yours
-away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is your press while
-the desktop app runs. A thread or workflow box held to reading runs no parallel workers, whatever the switch says.
+away after a sheet asks. Widening what it may ask by itself, letting its file-editing workers start with no card, or
+deleting one held to its own list or to one of them at a time, is your press while the desktop app runs. A thread or workflow box held to reading runs no parallel workers, whatever the switch says.
 
 From a shell, `filament library agents` lists the worker agents, then the orchestrators: what each may do, what it and
 its workers run on, whether its workers run side by side. `library agents show orchestrator` gives one whole;
 `filament library agents add lead --orchestrator --name Lead --good-for "<one line>" --thinks "<how it leads>" --may
 edit --models <first>,<then> --workers-models <a>,<b> --ask none --parallel on` makes one (`--ask default` is the
-chat's list, or name tags); `library agents edit <tag>` takes the same flags, and a shipped one `--put-back workers`
+chat's list, or name tags; `--ask builder,artist --only on` those and nobody else; `--one-writer on` one at a time);
+`library agents edit <tag>` takes the same flags, and a shipped one `--put-back workers`
 or `--reset`. `--json-stdin` takes what the flags leave out: each model's effort, and the workers' efforts and
 per-worker overrides.
 
@@ -9103,7 +9123,7 @@ own worktree, so they may share a file, the second to land merging at its apply;
 order. Your agent's system prompt says so once (a coding agent's, in Filament's context for its session), so no
 message of yours carries a line: switching it writes each chat's prompt anew once, at its next message, and no card
 asks about that either. A `/plan`, typed or sent by the offer card's Plan, is planned so. Under an orchestrator whose
-**Run parallel file-editing workers** is on, its workers start so with this switch off too, a chat's own switch over
+**Workers that change files** run side by side, they start so with this switch off too, a chat's own switch over
 both; an agent with no task graph
 has none of it. Off, it asks you on a card
 first: your agent suggests the tasks it judges can run at once on one, and a sub-agent that changes files it launches

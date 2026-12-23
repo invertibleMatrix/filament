@@ -677,6 +677,8 @@ export function sessionRoutes(a) {
         // (remote.js `leadRefusal`): that machine's agents' device sends it, and it is kept on their chat (`agentLead`, below).
         if (Object.hasOwn(b, "worker") && !agentsDevice(r.who))
           return sendJson(r.res, 400, { error: "only another machine's agents can start a worker here" });
+        if (Object.hasOwn(b, "card") && !agentsDevice(r.who))
+          return sendJson(r.res, 400, { error: "card is what another machine's agents hold a sub-agent of theirs to: set what a chat of yours may do in its settings" });
         if (b.lead != null && !agentsDevice(r.who))
           return sendJson(r.res, 400, { error: "lead names the chat on another machine whose agent starts this one as its thread: that machine's agents send it, and nobody else" });
         // A start their machine already asked about, its answer never heard there (`startArchive`), makes nothing: its
@@ -757,7 +759,7 @@ export function sessionRoutes(a) {
           const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
           // The start's key, where their machine sent one: what it made is archived by it where they never heard its
           // answer (`startArchive`).
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : b.card ? { heldTo: { name: cleanName(b.card.name, THREAD_LIMITS.title), toolsOff: b.card.toolsOff, servers: b.card.servers } } : {};
           // The agent it runs as holds it as a thread's of this machine's does (core/meta-words.js `cardHold`): one that
           // only reads keeps it reading if its card changes.
           const leads = holdsToReading(a.agentCards?.find(String(b.settings?.model?.meta || ""))) ? { readOnlyMeta: true } : {};

@@ -624,16 +624,20 @@ export const asksFirst = (hit) => hit?.verdict === "ask" || hit?.verdict === "re
 export const denialText = (name, rule, subject, lead = "Not run:") =>
   `${lead} this session's rules refuse ${name} here (rule ${describeRule(rule)} matched \`${subject}\`). Do not retry the same call; say what you would have done and why, or take another route.`;
 
+/** A rule's tool that names every tool of one MCP server. */
+const WHOLE_SERVER = /^mcp__[a-z][a-z0-9-]*__\*$/;
 /**
  * Whether the rule speaks for this tool: `*` for all, `bash` for every spelling of a command (bash, bash_background,
  * powershell), `read` for the language server's asks too, which read the file, an MCP tool by its own name or by the
- * one a Space calls it by (`called`, turn.js `mcpCalled`); names compare without case, as MCP tools keep theirs.
+ * one a Space calls it by (`called`, turn.js `mcpCalled`), `mcp__<server>__*` for every tool of that server; names
+ * compare without case, as MCP tools keep theirs.
  * @param {Rule} rule @param {string} name @param {string | null} [called]
  */
 const namesTool = (rule, name, called = null) => {
   if (rule.tool === "*") return true;
   const tool = String(rule.tool).toLowerCase();
   const hand = String(name).toLowerCase();
+  if (WHOLE_SERVER.test(tool)) return [hand, called?.toLowerCase()].some((n) => n?.startsWith(tool.slice(0, -1)));
   return tool === hand || (tool === "bash" && isCommandHand(hand)) || (tool === "read" && hand === "lsp") || (!!called && tool === called.toLowerCase());
 };
 

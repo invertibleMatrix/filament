@@ -37,7 +37,7 @@ import { guestRow, headFigures, rowBadge, rowIcon, sideRow, stateBadge, taskOf }
 import { guestOn, makerMark, makerNamed, makerOf, subagentOn } from "./lib/makers.js";
 import { cap } from "../lib/accounts.js";
 import { guestOf, guestOwner, guestThread, guestWhy } from "./lib/guest-thread.js";
-import { toldWords, yourAsk } from "./lib/agent-words.js";
+import { toldWords, waitLine, yourAsk } from "./lib/agent-words.js";
 import { applyWords } from "./lib/stream.js";
 import { failureCard, failureWords } from "./lib/failure.js";
 import { cardsEl, keepOutputs, noticesEl } from "./conversation/timeline.js";
@@ -1371,6 +1371,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
         sa.asked && sa.view !== "fork" ? seesFact({ view: sa.view, running: sa.running, changes: sa.changes }) : [subagentViewFact(sa.view), handedWords(sa.changes)].filter(Boolean).join(", "),
         sa.origin === "self" ? selfTotal(sa) : "",
         sa.pause && running() ? "the main agent waits for it" : "",
+        waitLine(sa),
         sa.detached === "report" ? "in the background — its report goes to the main agent" : sa.detached === "aside" ? "in the background — its report comes to you" : sa.aside ? (sa.asked ? answerFact(sa.exchanges) : "reports kept for you") : "",
       ]
         .filter(Boolean)
@@ -1382,8 +1383,9 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
       ...[answeredOther(sa)].filter(Boolean).map((t) => factEl(t, " is-warn"))]);
     // Its state with its time; orange while it waits for your answer, as its row's badge is.
     const asks = running() && !!yourAsk(sa.progress);
+    const waits = waitLine(sa);
     pill.className = `sav-status tone-${asks ? "asks" : statusTone(sa.status)}`;
-    morphChildren(pill, [h("span", { class: "sav-dot" }), asks ? "Waits for you" : statusWord(sa.status), took ? h("span", { class: "sav-elapsed" }, took) : null]);
+    morphChildren(pill, [h("span", { class: "sav-dot" }), asks ? "Waits for you" : waits ? "Waits its turn" : statusWord(sa.status), took ? h("span", { class: "sav-elapsed" }, took) : null]);
     // What its context holds as it works, and where it compacts: its gauge, beside its state; its figures after it.
     paintContext(ctx, running() ? sa.progress : null);
     paintFigures(figs, headFigures(sa, Date.now()));

@@ -188,7 +188,7 @@ export function memoryThreads(memory) {
  *   offerPlan?: ((chainId: string, offer: import("../../core/task-graph.js").PlanOffer) => void) | null,
  *   onCheck?: ((chainId: string) => void) | null,
  *   onGraphKept?: ((chainId: string, was: Graph | null, next: Graph) => void) | null,
- *   parallel?: (chainId: string) => boolean,
+ *   parallel?: (chainId: string) => boolean | "one",
  *   holdsWriters?: ((chainId: string) => boolean) | null,
  *   alsoOpen?: ((chainId: string, skip: ReadonlySet<string>, said: Set<string>) => string) | null,
  *   personAt?: ((chainId: string) => number | null) | null,
@@ -200,7 +200,8 @@ export function memoryThreads(memory) {
  *   read at each call, its tasks answers say to run them now, and the agent's suggestion on a card is refused — it
  *   starts them itself (the owner's of 11-10); what was ignored on one before is held back no more (the review of
  *   11-09). Off by default. Its switch on, heard on the bus's config topic where `events` subscribes, lets go of the
- *   deadline of every card that stands (`letCardsWait`). `alsoOpen`: what else is open in the chat beside its graph, the graph's own sub-agents
+ *   deadline of every card that stands (`letCardsWait`). "one": the chat's editing sub-agents run one at a time with no
+ *   card, so nothing suggests one. `alsoOpen`: what else is open in the chat beside its graph, the graph's own sub-agents
  *   (`skip`) left out (still-open.js `alsoOpenWords`), said after a call that ended a task of the planner's own (the
  *   owner's of 11-10), what an answer of the turn said already (`said`, which it adds to) not again — none where
  *   Filament keeps no such list. `personAt`: when the person last wrote in the chat (service.js `personWrote`), which
@@ -445,9 +446,9 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
   /**
    * The registry's word on whether a failed task's last worker can go on with it, sent back (HarnessV3-FailurePoints §6
    * item 4): a new worker's model falls back to the running turn's.
-   * @param {string} chainId @returns {import("../../core/task-graph.js").Resumable}
+   * @param {string} chainId @param {boolean} [person]  the person sends it back @returns {import("../../core/task-graph.js").Resumable}
    */
-  const resumableIn = (chainId) => (agent) => registry.resumable(agent, chainId);
+  const resumableIn = (chainId, person = false) => (agent) => registry.resumable(agent, chainId, { person });
   /** How many more exchanges the session may start now: its slots, less the reviews being started. @param {string} chainId */
   // A graph task runs on the planner's own model (the registry's launch), so its room is that model's.
   const free = (chainId) => {
@@ -799,6 +800,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    * a later turn.
    */
   const consented = new Set();
+  /** The tasks the person started again on the Plan page, keyed the same: the planner's own list holds none of them. */
+  const byPerson = new Set();
   const onCard = new Set();
   const keptOff = new Set();
   /** A task's key in those. @param {string} chainId @param {Graph} g @param {string} id */
@@ -922,10 +925,12 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
         continue;
       }
       const as = runsAs(t);
+      const ck = cardKey(chainId, graph, job.id);
+      const theirs = byPerson.delete(ck);
       // Sent back, its last worker goes on with it — unless it ran as a team's worker, on a graph kept from before Teams
       // became orchestrators: a new one starts, below. It runs the task's check as it stands now (TG2-D63).
       if (job.kind === "resume" && as === t.ranAs) {
-        const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id), requestId: turn.runId, check: Array.isArray(t.check) ? [...t.check] : [], waits: true });
+        const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id), requestId: turn.runId, check: Array.isArray(t.check) ? [...t.check] : [], waits: true, ...(theirs ? { person: true } : { sentBack: true }) });
         graph = r.ok ? waitsFor(chainId, /** @type {Graph} */ (resumed(graph, job.id, now())), job.id, r) : /** @type {Graph} */ (resumeRefused(graph, job.id, r.error, now()));
         if (r.ok) {
           started.push(job.id);
@@ -936,9 +941,9 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       // Parallelize tasks off (the owner's of 11-14): a new task for a sub-agent that changes files waits on the chat's card
       // for the person's yes, as the agent's own launch does (held-launch.js) — Accept starts it here, One at a time
       // leaves it the agent's, told to take it as its own. An explorer's and the person's side run go as ever.
-      const ck = cardKey(chainId, graph, job.id);
       // A task sent back whose last worker ran as a team's (above) starts a new one here too: held alike.
       if ((job.kind === "start" || job.kind === "resume") && !t.side && as !== "explorer" && holdsWriters?.(chainId) && !consented.has(ck)) {
+        if (theirs) byPerson.add(ck);
         holdOnCard(chainId, turn, graph, job.id, t);
         continue;
       }
@@ -953,7 +958,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       // or their folder — its model named, as `launchSide` names it, so a fork on the planner's is refused it (the review
       // of 5b35e53aa).
       const on = onNow(turn);
-      const spec = { origin: "agent", chainId, prompt: briefText(graph, job.id), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: t.side?.model || on.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: on.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
+      const spec = { origin: "agent", ...(theirs ? { byPerson: true } : {}), chainId, prompt: briefText(graph, job.id), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: t.side?.model || on.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: on.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
       const r = launchTask(spec, !!turn.forkable?.());
       if (r.ok) {
         graph = waitsFor(chainId, /** @type {Graph} */ (launched(graph, job.id, r.id, now(), as, r.workspace)), job.id, r);
@@ -1023,7 +1028,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
         continue;
       }
       if (runsAs(t) !== t.ranAs) continue;
-      const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id), requestId: null, check: Array.isArray(t.check) ? [...t.check] : [], waits: true });
+      const r = registry.resumeTask(/** @type {string} */ (t.resume), { chainId, prompt: resumeText(graph, job.id), requestId: null, check: Array.isArray(t.check) ? [...t.check] : [], waits: true, ...(byPerson.delete(cardKey(chainId, graph, job.id)) ? { person: true } : { sentBack: true }) });
       graph = r.ok ? waitsFor(chainId, /** @type {Graph} */ (resumed(graph, job.id, now())), job.id, r) : /** @type {Graph} */ (resumeRefused(graph, job.id, r.error, now()));
       if (r.ok) {
         started.push(job.id);
@@ -1041,11 +1046,11 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    * do; else, and where the registry refuses the fork, from its brief. No number caps the chat (the owner's word of
    * 11-05): a model's limit refuses a launch in its own words. A launch refused gives its task back to its planner, as it left it, and the rest go
    * on (the Hunter's of 10-28: it failed the task while the others ran, and the sheet said all had started); `told`, the
-   * planner heard of the claim, so it hears of each given back.
-   * @param {string} chainId @param {{ told: boolean }} o
+   * planner heard of the claim, so it hears of each given back. `timeout`: no person answered, so its own list holds.
+   * @param {string} chainId @param {{ told: boolean, timeout?: boolean }} o
    * @returns {{ started: string[], refused: { id: string, why: string }[] }}
    */
-  const launchSide = (chainId, { told }) => {
+  const launchSide = (chainId, { told, timeout = false }) => {
     const before = get(chainId);
     const ids = sidePending(before);
     if (!before || !ids.length) return { started: [], refused: [] };
@@ -1061,7 +1066,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       const as = runsAs(t) === "explorer" ? "explorer" : "sub-agent";
       const check = Array.isArray(t.check) ? t.check : [];
       // A fork runs on the planner's model alone: on another, the registry refuses it, and the task starts from its brief.
-      const r = launchTask({ origin: "agent", chainId, prompt: briefText(graph, id), description: `${id}: ${t.name}`, worker: as === "explorer" ? "reviewer" : "builder", background: true, parentModel: side.model, model: side.model, ...(side.effort ? { effort: /** @type {any} */ (side.effort) } : {}), task: { id, review: false }, ...sideWhere(side), ...(t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) }, forks);
+      const r = launchTask({ origin: "agent", ...(timeout ? {} : { byPerson: true }), chainId, prompt: briefText(graph, id), description: `${id}: ${t.name}`, worker: as === "explorer" ? "reviewer" : "builder", background: true, parentModel: side.model, model: side.model, ...(side.effort ? { effort: /** @type {any} */ (side.effort) } : {}), task: { id, review: false }, ...sideWhere(side), ...(t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) }, forks);
       if (r.ok) {
         graph = /** @type {Graph} */ (launched(graph, id, r.id, now(), as, r.workspace));
         started.push(id);
@@ -1951,11 +1956,12 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       // A command task the developer's stop set aside stays theirs to run again once a tasks call let go of the stop (V2-3).
       const cut = t.by === COMMAND && t.state === "waiting" && !!t.result?.cut;
       if (t.state !== "failed" && !(t.state === "waiting" && t.stopped) && !cut) return { ok: false, error: `${id} is ${t.state === "review" ? "in review" : t.state}: only a failed task is sent back, and only a stopped one is started again` };
-      const r = applyTasks(before, { action: "start", ids: [id], ...(fresh ? { fresh: true } : {}) }, { at: now(), resumable: resumableIn(chainId), parallel: parallel(chainId), helping, personAt: personOf(chainId) });
+      const r = applyTasks(before, { action: "start", ids: [id], ...(fresh ? { fresh: true } : {}) }, { at: now(), resumable: resumableIn(chainId, true), parallel: parallel(chainId), helping, personAt: personOf(chainId) });
       if (!r.ok) return r;
       const kept = keep(chainId, /** @type {Graph} */ (r.graph));
       if (!kept) return { ok: false, error: "the graph could not be kept with the session — it is as it was" };
       const goes = taskOf(kept, id).resume;
+      byPerson.add(cardKey(chainId, kept, id));
       const started = dispatch(chainId);
       const graph = get(chainId) || kept;
       registry.tell(chainId, { text: `[Filament: the developer did this themselves, from the page — ${r.text}${started.length ? ` ${startedText(graph, started)}` : ""}]`, from: "", description: "the task graph", spends: [], wrote: false });
@@ -1995,7 +2001,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       // turn running too, as a check's verdict does (the nudge map of 11-10): the suggestion told it to end its turn, as
       // "an Accept or an Ignore is told to you" (task-graph.js `suggestedWords`), and a notice wakes nothing — it sat
       // idle until the person wrote. The Plan page's sheet promised it nothing: its word waits for the next message.
-      const { started, refused } = launchSide(chainId, { told: false });
+      const { started, refused } = launchSide(chainId, { told: false, timeout });
       if (!started.length) return { ok: false, error: refused.map((x) => `${x.id} could not start: ${x.why}`).join("; ") || "nothing started" };
       if (card != null) registry.tell(chainId, { text: timeout ? sideTimedNote(started) : sideNote(started, false), from: "", description: "the task graph", spends: [], wrote: false, wakes: true, about: "card" });
       else registry.notice?.(chainId, { text: sideNote(started, false), description: "the task graph" });
@@ -2013,7 +2019,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      */
     ignoreOffer(chainId, at, { timeout } = {}) {
       const g = get(chainId);
-      const on = parallel(chainId);
+      const on = parallel(chainId) === true;
       const next = offerIgnored(g, at, on);
       if (!next) return { ok: false, error: cardGone(g, at, "nothing ignored") || "that card is gone — nothing ignored" };
       const kept = keep(chainId, next, g);
@@ -2205,7 +2211,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       if (!g) return { ok: false, error: `task ${taskId} is in no task graph of this chat now` };
       const refused = rebaseRefusal(g, agentId, taskId, merge);
       if (refused === MERGED_TWICE) return { ok: false, error: refused };
-      const cannot = refused || registry.resumable(agentId, chainId);
+      const cannot = refused || registry.resumable(agentId, chainId, { person: true });
       if (cannot) return { ok: false, error: `${agentId} can't go on with task ${taskId}: ${cannot}` };
       const back = sentToRebase(g, agentId, note, merge);
       if (!back || back.id !== taskId) return { ok: false, error: `task ${taskId} is no longer one whose change waits for you` };

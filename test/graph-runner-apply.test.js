@@ -466,3 +466,18 @@ test("a side run's task sent back to a new worker where a fork pays names its ow
   ok(r.runner.sendBack("c1", "t1", { fresh: true }));
   assert.deepEqual(r.launches.map((l) => [l.view ?? null, l.model, l.parentModel]), [[null, "m2", "m2"], ["fork", "m2", "m2"]]);
 });
+
+// (fails before: yes — the person's own starts from the Plan page went as the agent's: its orchestrator's list refused them)
+test("a task the person starts from the Plan page, or sends back there, is theirs; one the planner sends back is its own", () => {
+  const r = rig();
+  ok(r.runner.apply("c1", { ...ADD, tasks: [{ ...ADD.tasks[0], by: "you" }, ADD.tasks[1]] }));
+  ok(r.runner.sideRun("c1", [{ id: "t1", model: "m2", folder: "copy" }], { starts: "now" }));
+  r.runner.attach("c1", TURN);
+  assert.deepEqual(r.launches.map((l) => [l.task.id, l.byPerson === true]), [["t1", true], ["t2", false]]);
+  const fail = () => r.runner.ended({ chainId: "c1", task: { ...END("t2", "sa-2", TESTS), status: "failed", error: "it stopped", report: null } });
+  fail();
+  ok(r.runner.apply("c1", { action: "start", tasks: [{ id: "t2", note: "Try again" }] }));
+  fail();
+  ok(r.runner.sendBack("c1", "t2"));
+  assert.deepEqual(r.resumes.map((x) => [x.id, x.sentBack === true, x.person === true]), [["sa-2", true, false], ["sa-2", false, true]]);
+});

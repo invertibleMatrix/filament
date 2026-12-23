@@ -202,6 +202,8 @@ describe("the runner answers the card at its deadline", () => {
     // Read as recorded: the "nothing yet" assert above narrowed the list's type to an empty one.
     assert.deepEqual(/** @type {any[]} */ (r.launches).map((l) => [l.task.id, l.model, l.worktree, l.worker]), [["api", "m-main", true, "builder"], ["ui", "m-main", true, "builder"]]);
     assert.deepEqual([r.runner.offered("c1"), "offer" in r.g()], [null, false], "answered: the card goes");
+    // (fails before: yes — the clock's start went as the person's own, past the agents its orchestrator's card names)
+    assert.ok(/** @type {any[]} */ (r.launches).every((l) => l.byPerson !== true), "no person started them");
     assert.deepEqual(r.tells.map((d) => [d.text, d.wakes, d.about]), [[tg.sideTimedNote(["api", "ui"]), true, "card"]]);
   });
 

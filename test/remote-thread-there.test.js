@@ -18,6 +18,7 @@ import { gate, removeDirs, until } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { AGENT_TAKES, agentBodyRefusal, leadRefusal, modesRun } from "../src/http/admin/remote.js";
 import { BRIEF_END, BRIEF_HEAD, briefBlock } from "../src/core/threads.js";
+import { cardHold, holdMetaOf } from "../src/core/meta-words.js";
 import { LEAD_KEEPS_MAX, LEAD_PATTERN_MAX, flatten, keepsProblem, resolveSettings, threadKeepsOf, validateLayer } from "../src/services/session-settings.js";
 import { globToRegExp, readRules, ruleFor, rulesFrom } from "../src/app/agent/rules.js";
 import { keptOut } from "../src/core/read-rules.js";
@@ -548,6 +549,37 @@ describe("a thread from another machine, on the machine it runs on", () => {
     for (const bad of [{ worker: "true" }, { worker: false }, { worker: true, lead: LEAD }])
       await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, ...bad } }), 400, /worker/);
     await refused(await there.api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, worker: true } }), 400, /worker/);
+  });
+
+  // (fails before: yes — a sub-agent whose card goes without a tool, or a connector, had it on another machine)
+  test("a sub-agent's chat is held to what its card leaves it, a fork of it too, until the person there picks it an agent; anything but a card, a chat that is no sub-agent's and anyone but their agents are refused it", async () => {
+    assert.ok(AGENT_TAKES.includes("worker-card"));
+    const card = { name: "QA", toolsOff: ["shell", "a-later-switch"], servers: ["play"] };
+    const id = await start({ worker: true, card });
+    const held = (/** @type {string} */ chat) => cardHold(holdMetaOf(/** @type {any} */ (there.app).memory.archive, chat), null, null);
+    assert.deepEqual(held(id), { reads: false, ...card });
+    assert.equal((await agents(`${S(id)}/turns`, { method: "POST", body: { content: "Play it", stream: false } })).status, 200);
+    const fork = await (await there.api(`${S(id)}/fork`, { method: "POST", body: { atTurn: 1 } })).json();
+    assert.deepEqual(held(fork.chainId), held(id));
+    assert.equal(metaOf(id, ["agentLead"]).agentLead, undefined, "it is no lead's thread");
+    // (fails before: yes — their next message could name it an agent and so lift the card; a chat started from it with
+    // an agent of its own had lost it as it was made)
+    const again = await agents(`${S(id)}/turns`, { method: "POST", body: { content: "Go on", stream: false, settingsPatch: { model: { meta: "builder" } } } });
+    assert.equal(again.status, 200, await again.clone().text());
+    const box = String(/** @type {any} */ (there.app).sessions.create({ cwd: project, model: MODEL, title: "Its box", thread: id, settings: { model: { meta: "bughunter" } } }).id);
+    for (const chat of [id, box]) assert.deepEqual(held(chat), { reads: false, ...card }, chat);
+    assert.equal((await there.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { model: { meta: "reviewer" } } } })).status, 200);
+    assert.deepEqual(held(id), { reads: false, toolsOff: [], servers: null });
+    const made = (/** @type {any} */ api, /** @type {any} */ body) => api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, ...body } });
+    for (const [bad, words] of /** @type {const} */ ([
+      ["qa", /is an object: \{ name, toolsOff, servers \}$/],
+      [{ ...card, may: "edit" }, /holds name, toolsOff and servers alone; may is more than that$/],
+      [{ ...card, name: " " }, /needs a name of 120 characters at most$/],
+      [{ ...card, toolsOff: "shell" }, /names the tools it goes without in a list/],
+      [{ ...card, servers: ["Not One"] }, /names the MCP servers it is given in a list, 50 at most, or null for every one$/],
+    ])) await refused(await made(agents, { worker: true, card: bad }), 400, words);
+    await refused(await made(agents, { card }), 400, /card goes with a sub-agent's chat alone/);
+    await refused(await made(there.api, { card }), 400, /card is what another machine's agents hold a sub-agent of theirs to/);
   });
 
   // (fails before: yes — a lead was refused them as an unknown field, and taken from anyone else as nothing at all)

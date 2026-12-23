@@ -16,11 +16,11 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { commonOf } from "../adapters/git/worktree-records.js";
 import { normalizeCwd } from "../core/project-id.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
-import { holdsToReading, parallelWriters } from "../core/meta-words.js";
+import { cardWriters, holdsToReading, onlyWorkers } from "../core/meta-words.js";
 import { headChars } from "../core/text.js";
 import { inNotice, unnoticed } from "../core/notices.js";
 import { THREAD_LIMITS, briefBlock, briefProblem, threadBranch, threadDepth } from "../core/threads.js";
-import { ADDED_FOLDERS_MAX, namesMode } from "../services/session-settings.js";
+import { ADDED_FOLDERS_MAX, namesMode, sessionMetaOf } from "../services/session-settings.js";
 import { LETTER_CHARS } from "./letters.js";
 
 /** @param {number} status @param {string} message */
@@ -100,7 +100,7 @@ const tooDeep = (from) =>
  *     template?: (chatId: string, made: ThreadTree) => unknown, untemplate?: (chatId: string, why: string) => unknown },
  *   remote?: { start: (o: import("./remote-threads.js").RemoteStart) => Promise<ThreadStarted> } | null,
  *   agentCards?: () => { list: () => import("../services/agent-cards.js").AgentCard[], find: (tag: string) => import("../services/agent-cards.js").AgentCard | null } | null,
- *   parallelFor?: (chainId: string) => boolean,
+ *   parallelFor?: (chainId: string) => boolean | "one",
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
  * }} deps
@@ -614,6 +614,9 @@ export function createThreads(deps) {
       throw refused(403, `this thread runs on ${String(theirs.remoteThread.machine?.name || "another machine")}, and starts its threads there: write in it there, or send it a letter with the envelope tool`);
     // A routine's run is nobody's chat to answer in: it would start threads with nobody's word between them.
     if (theirs.routine) throw refused(403, "a routine's run starts no thread: say in your reply which thread you would start and why, for its person to read");
+    const runsAs = sessionMetaOf(deps.sessions.settingsOf(starter.id)?.effective);
+    const leading = runsAs ? (deps.agentCards?.()?.find(runsAs) ?? null) : null;
+    if (onlyWorkers(leading)) throw refused(403, `${leading?.name} launches the workers its card names and nobody else, so this chat starts no thread: hand the work to one of them with the agent tool`);
     // Threads go THREAD_LIMITS.depth levels deep, as sub-agents go one under a chat: a thread hands parts of its
     // workstream to threads of its own, and one at the deepest level starts none, so no chain of chats grows with nobody
     // there to follow it.
@@ -825,10 +828,11 @@ export function createThreads(deps) {
       const asking = askingOf(starter.id, stands.depth + 1 >= THREAD_LIMITS.depth);
       // Its starter's turn held to reading holds the thread so (`ThreadCtx.mode`), over the chat's own mode.
       const loop = ctx.mode?.() === "read-only" ? { ...asking.loop, permissions: "read-only" } : asking.loop;
-      // An agent-started orchestrator thread never grants itself parallel writing sub-agents when its starter chat
-      // does not have parallelize consent (`parallelFor(starter.id)` false).
+      // An agent-started orchestrator thread never grants itself more writing sub-agents with no card than its starter
+      // chat has (`parallelFor`).
       const starterParallel = deps.parallelFor ? deps.parallelFor(starter.id) : (deps.sessions.settingsOf(starter.id)?.effective?.subagents?.parallelize === true);
-      const holdParallel = parallelWriters(metaCard, { reads: holdsToReading(metaCard) }) && !starterParallel;
+      const writers = cardWriters(metaCard, { reads: holdsToReading(metaCard) });
+      const holdParallel = writers === true ? starterParallel !== true : !!writers && !starterParallel;
       const modelSettings = { ...(lead.effort ? { effort: lead.effort } : {}), ...(metaCard ? { meta: metaCard.tag } : {}) };
       const settings = { ...asking, loop, ...(holdParallel ? { subagents: { parallelize: false } } : {}), ...(Object.keys(modelSettings).length ? { model: modelSettings } : {}) };
       // Its own branch (the owner's design of 11-30: two threads editing the same files is the real risk): one its

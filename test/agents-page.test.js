@@ -27,7 +27,7 @@ import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { AGENT_CARDS_FILE, CARD_LIMITS, SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
 import { fakeH, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 import { all, every, one, btn, field, type, pick, settle, openAgents as open } from "./helpers/agents-page.js";
-import { skillsFound } from "../src/ui/harness/library/skill-pick.js";
+import { found } from "../src/ui/harness/library/tick-pick.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 /** An agent's card. @param {any} n @param {string} tag */
@@ -55,6 +55,23 @@ const ASKED_READ = "it answers, and changes nothing; its answer comes to you, an
 const SECURITY = { tag: "security", name: "Security", goodFor: "What an attacker would try first", thinks: "You read a change as someone who wants to break it." };
 /** What a card that names no model runs on, in its whole. */
 const NO_MODEL = "Same as the main agent, unless this chat sets its own";
+
+/** Open an editor's Add skills, or its Add agents or Add connectors. @param {any} p @param {any} ed @param {string} [what] */
+const addSkills = (p, ed, what = "skill") => {
+  /** @type {any} */ (btn(ed, `Add ${what}s…`)).dispatch("click");
+  const pop = p.pops.at(-1);
+  return {
+    pop,
+    search: field(pop.el, `Search ${what}s`),
+    /** The rows on show: their names. */
+    names: () => every(pop.el, "skp-row").map((r) => textOf(one(r, "skp-name"))),
+    /** Those ticked. */
+    on: () => every(pop.el, "skp-row").filter((r) => r.attrs["aria-selected"] === "true").map((r) => r.attrs["data-pick"]),
+    /** Press one. @param {string} name */
+    press: (name) => every(pop.el, "skp-row").find((r) => r.attrs["data-pick"] === name).dispatch("click"),
+    count: () => textOf(one(pop.el, "skp-count")),
+  };
+};
 
 describe("Library › Agents", () => {
   // (fails before: yes — phase 7: the page was Settings › Agents; team_v2_plan §10 O5: it opened on four ways; the
@@ -802,22 +819,6 @@ describe("Library › Agents", () => {
   const skillRow = (ed, name) => every(ed, "aset-skill").find((r) => textOf(one(r, "ed-row-label")) === name);
   /** A skill's load buttons in its row: their words, and the one on. @param {any} ed @param {string} name */
   const loadOf = (ed, name) => every(skillRow(ed, name), "set-seg-btn").filter((b) => b.classList.contains("on")).map(textOf)[0];
-  /** Open an editor's Add skills. @param {any} p @param {any} ed */
-  const addSkills = (p, ed) => {
-    /** @type {any} */ (btn(ed, "Add skills…")).dispatch("click");
-    const pop = p.pops.at(-1);
-    return {
-      pop,
-      search: field(pop.el, "Search skills"),
-      /** The rows on show: their names. */
-      names: () => every(pop.el, "skp-row").map((r) => textOf(one(r, "skp-name"))),
-      /** Those ticked. */
-      on: () => every(pop.el, "skp-row").filter((r) => r.attrs["aria-selected"] === "true").map((r) => r.attrs["data-skill"]),
-      /** Press one. @param {string} name */
-      press: (name) => every(pop.el, "skp-row").find((r) => r.attrs["data-skill"] === name).dispatch("click"),
-      count: () => textOf(one(pop.el, "skp-count")),
-    };
-  };
 
   // (fails before: yes — the owner's 12-11: "i open the Agents tab and i attach skills to that agent", with "a switch
   // … on each skill asking load on demand vs load full in prompt"; changed with the owner's of 12-23: the drop-down is a
@@ -956,7 +957,7 @@ describe("Library › Agents", () => {
     assert.deepEqual(add.names(), ["release-checks", "team-skill-150"], "a name before what one is for");
     const key = (/** @type {string} */ k) => add.search.dispatch("keydown", { key: k });
     key("ArrowDown");
-    assert.equal(one(add.pop.el, "is-hi").attrs["data-skill"], "team-skill-150");
+    assert.equal(one(add.pop.el, "is-hi").attrs["data-pick"], "team-skill-150");
     assert.equal(add.search.attrs["aria-activedescendant"], one(add.pop.el, "is-hi").attrs.id);
     key("Enter");
     key("ArrowDown");
@@ -964,7 +965,7 @@ describe("Library › Agents", () => {
     assert.deepEqual([every(ed, "aset-skill").map((r) => textOf(one(r, "aset-skill-name"))), add.count(), add.pop.closed], [["team-skill-150", "release-checks"], "2 of 202 added", false]);
     type(add.search, "nothing like it");
     assert.deepEqual([add.names(), textOf(one(add.pop.el, "skp-none"))], [[], "No skill matches “nothing like it”."]);
-    assert.deepEqual(skillsFound([{ name: "a-release", description: "" }, { name: "release-notes", description: "" }, { name: "release", description: "" }], " release ").map((s) => s.name), ["release", "release-notes", "a-release"], "the whole name, its start, then within it");
+    assert.deepEqual(found([{ name: "a-release", description: "" }, { name: "release-notes", description: "" }, { name: "release", description: "" }], " release ").map((s) => s.name), ["release", "release-notes", "a-release"], "the whole name, its start, then within it");
     // No skill in the Library: where to add one, and no button.
     const bare = await open({ saved: [SECURITY] });
     /** @type {any} */ (btn(cardOf(bare.body, "security"), "Edit")).dispatch("click");
@@ -1290,14 +1291,12 @@ describe("Library › Agents: Orchestrators", () => {
     const askMode = field(workersSec, "Worker agents it may use");
     askMode.value = "custom";
     askMode.dispatch("change");
-    const prodBox = field(workersSec, "May use Product");
-    prodBox.checked = true;
-    prodBox.dispatch("change");
+    addSkills(p, ed, "agent").press("product");
 
-    // Parallel toggle
-    const par = field(workersSec, "Run parallel file-editing workers");
-    assert.equal(par.checked, false, "new custom orchestrator defaults parallel edits off");
-    par.checked = true;
+    // How its workers that change files start
+    const par = field(workersSec, "Workers that change files");
+    assert.equal(par.value, "", "new custom orchestrator defaults parallel edits off");
+    par.value = "all";
     par.dispatch("change");
 
     /** @type {any} */ (btn(ed, "Save")).dispatch("click");
@@ -1352,9 +1351,9 @@ describe("Library › Agents: Orchestrators", () => {
     workerDefaultChip.o.onChange("nowhere-9");
     await settle();
     assert.ok(textOf(one(ed, "aset-problem")).includes("nowhere-9"), "health problem checked live for worker model");
-    const par = field(workersSec, "Run parallel file-editing workers");
-    assert.equal(par.checked, true, "shipped Orchestrator starts with parallel workers on");
-    par.checked = false;
+    const par = field(workersSec, "Workers that change files");
+    assert.equal(par.value, "all", "shipped Orchestrator starts with parallel workers on");
+    par.value = "";
     par.dispatch("change");
     const changed = every(ed, "ed-mine").filter((s) => !("hidden" in s.attrs)).map((s) => String(buttonsOf(s)[0].attrs["aria-label"]));
     assert.deepEqual(changed, ["Put back Workers"]);
@@ -1400,6 +1399,89 @@ describe("Library › Agents: Orchestrators", () => {
     assert.equal(list.find("orchestrator")?.name, "Orchestrator");
   });
 
+  // (fails before: yes — an orchestrator could always launch Builder and Reviewer, and its writers ran side by side or
+  // each on a card)
+  test("its own workers and nobody else, Builder among those to choose; one writer at a time; each said on its card and taken off again in words", async () => {
+    const p = await open({ saved: [SECURITY, { tag: "lead", name: "Lead", goodFor: "Leads", thinks: "Lead.", may: "edit", meta: true, workers: { ask: null, parallelize: false } }] });
+    const lead = () => {
+      /** @type {any} */ (btn(cardOf(p.part("Orchestrators"), "lead"), "Edit")).dispatch("click");
+      return p.editor();
+    };
+    const hintOf = (/** @type {any} */ ed) => every(ed, "is-add").filter((r) => !("hidden" in r.attrs)).map((r) => textOf(one(r, "tset-hint"))).filter(Boolean);
+    let ed = lead();
+    pick(field(ed, "Worker agents it may use"), "custom");
+    assert.ok(hintOf(ed).includes("Builder and Reviewer are always available."), JSON.stringify(hintOf(ed)));
+    assert.equal(addSkills(p, ed, "agent").names().some((n) => /builder|reviewer/.test(n)), false, "always its, so none to choose");
+    pick(field(ed, "Worker agents it may use"), "only");
+    assert.ok(hintOf(ed).includes("With none chosen it launches nobody and does all the work itself."), JSON.stringify(hintOf(ed)));
+    const add = addSkills(p, ed, "agent");
+    add.press("builder");
+    add.press("security");
+    assert.deepEqual([add.on().sort(), hintOf(ed).includes("It launches these alone, and starts no thread.")], [["builder", "security"], true]);
+    pick(field(ed, "Workers that change files"), "one");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/lead", { workers: { models: [], efforts: {}, byCard: {}, ask: ["builder", "security"], only: true, parallelize: false, oneWriter: true } }]);
+
+    ed = lead();
+    assert.deepEqual([field(ed, "Worker agents it may use").value, field(ed, "Workers that change files").value], ["only", "one"], "as saved");
+    pick(field(ed, "Worker agents it may use"), "");
+    pick(field(ed, "Workers that change files"), "");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes().at(-1)?.[2], { workers: { models: [], efforts: {}, byCard: {}, ask: null, only: false, parallelize: false, oneWriter: false } });
+    assert.deepEqual(p.store.find("lead")?.workers, { models: [], efforts: {}, byCard: {}, ask: null, parallelize: false });
+  });
+
+  // (fails before: yes — the save left out a Builder its list named, so a card opened and saved as it was read as changed)
+  test("a list that names Builder beside the others opens as saved: nothing to save until something is changed, and Builder stays in it", async () => {
+    const p = await open({ saved: [SECURITY, { tag: "lead", name: "Lead", goodFor: "Leads", thinks: "Lead.", may: "edit", meta: true, workers: { ask: ["builder", "security"], parallelize: false } }] });
+    /** @type {any} */ (btn(cardOf(p.part("Orchestrators"), "lead"), "Edit")).dispatch("click");
+    const ed = p.editor();
+    assert.ok("disabled" in /** @type {any} */ (btn(ed, "Save")).attrs);
+    pick(field(ed, "Workers that change files"), "one");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes().at(-1)?.[2].workers.ask, ["builder", "security"]);
+  });
+
+  // (fails before: yes — an agent had every MCP server of its chat, or none by its MCP switch)
+  test("the connectors it is given: all the chat has until some are chosen, from yours and your plugins'; hidden with its MCP switch off, and one gone stays named", async () => {
+    const p = await open({ saved: [{ ...SECURITY, servers: ["old-one"] }], servers: { states: { play: {}, docs: {} }, pluginStates: { "kit-sound": { g: { plugin: "kit" } } } } });
+    const editing = () => {
+      /** @type {any} */ (btn(footOf(p.body, "security"), "Edit")).dispatch("click");
+      return p.editor();
+    };
+    openCard(p.body, "security");
+    let ed = editing();
+    await settle();
+    assert.equal(field(ed, "Connectors it is given").value, "only");
+    const gone = every(ed, "aset-skill").map(textOf).find((r) => r.startsWith("old-one"));
+    assert.match(String(gone), /Not among your connectors now/);
+    all(ed, (x) => x.attrs?.["aria-label"] === "Take old-one out")[0].dispatch("click");
+    const add = addSkills(p, ed, "connector");
+    assert.deepEqual(add.names(), ["docs", "kit-sound", "play"]);
+    assert.ok(textOf(add.pop.el).includes("From the plugin kit"), textOf(add.pop.el));
+    add.press("play");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/security", { servers: ["play"] }]);
+
+    ed = editing();
+    await settle();
+    const hidden = () => all(ed, (x) => "hidden" in (x.attrs || {})).some((x) => all(x, (y) => y === field(ed, "Connectors it is given")).length > 0);
+    assert.equal(hidden(), false);
+    field(ed, "Your connectors").checked = false;
+    field(ed, "Your connectors").dispatch("change");
+    assert.equal(hidden(), true, "nothing to choose from where it is given none");
+    field(ed, "Your connectors").checked = true;
+    field(ed, "Your connectors").dispatch("change");
+    pick(field(ed, "Connectors it is given"), "");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/security", { servers: null }]);
+  });
+
   test("uninstalled/missing worker tags in workers.ask and workers.byCard render as no longer available and can be removed to save", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-orch-missing-"));
     try {
@@ -1431,11 +1513,12 @@ describe("Library › Agents: Orchestrators", () => {
       const goneCard = all(workersSec, (x) => x.attrs?.["data-worker"] === "goneplug:scout")[0];
       assert.ok(goneCard && textOf(goneCard).includes("(no longer available)"), "missing byCard worker labelled");
       /** @type {any} */ (btn(goneCard, "Remove")).dispatch("click");
-      // Missing ask entry is rendered as a ticked checkbox so it can be unticked
-      const missingAsk = field(workersSec, "Remove unavailable worker @goneplug:scout");
-      assert.ok(missingAsk && missingAsk.checked, "missing ask tag rendered as ticked checkbox");
-      missingAsk.checked = false;
-      missingAsk.dispatch("change");
+      // A missing one of its list stands as a row of its own, so it can be taken out
+      const rows = () => every(workersSec, "aset-skill").map(textOf);
+      assert.deepEqual(rows().map((x) => x.split("|")[0]), ["goneplug:scout", "Product (@product)"]);
+      assert.ok(rows()[0].includes("No longer available"), rows()[0]);
+      all(workersSec, (x) => x.attrs?.["aria-label"] === "Take goneplug:scout out")[0].dispatch("click");
+      assert.equal(rows().length, 1);
       /** @type {any} */ (btn(ed, "Save")).dispatch("click");
       await settle();
       assert.equal(p.editor(), undefined, "saved cleanly after removing missing tags");
@@ -1614,7 +1697,7 @@ describe("on a view-only device's page", () => {
       // The tick says whether your agent may use it: it stays, and the page's client refuses its write in its own words.
       assert.ok(field(footOf(p.body, "security"), "Your agent may use Security"), "the tick stands");
       /** @type {any} */ (btn(footOf(p.body, "security"), "Edit")).dispatch("click");
-      assert.deepEqual(writesOf(p.editor()), { hidden: ["Save"], offered: ["Add skills…", "Cancel"] });
+      assert.deepEqual(writesOf(p.editor()), { hidden: ["Save"], offered: ["Add skills…", "Add connectors…", "Cancel"] });
     } finally {
       removeTreeSync(dir);
     }

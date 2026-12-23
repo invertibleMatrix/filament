@@ -105,7 +105,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
 6. **Its tools** lists Shell, The browser, Web, Your connectors, Visuals and artifacts, The Space. Each starts on.
    Switches only remove access, where another agent uses it. May do controls edits. Filament refuses disabled shell and web calls when coding
    agents ask, leaving their session unchanged. Codex hosted search and Cursor SDK web tools skip that check and
-   receive the card's instructions only.
+   receive the card's instructions only. **Connectors** it is given: all the chat has, or only those chosen.
 7. **Model**: up to six, *first* then each *then*, each at an effort (*The main agent's* until one is picked). None:
    *Same as the main agent, unless this chat sets its own*. A model that cannot run now is said under it; it saves
    anyway and the next runs meanwhile.
@@ -117,7 +117,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
 **Tag**, **Name**, **Good for**, **How it thinks**, **Skills** and **Its tools**; in place of May do, **Permissions** (it may change
 files, or reads only); in place of Model, **Backing model**: the models it runs on in order, each at an effort (none:
 the chat's current model); and **Workers**: **Default worker models**, **Per-worker model overrides**, **Worker agents
-it may use** (the chat's default list, or specific ones) and **Run parallel file-editing workers**. It is picked in a
+it may use** and **Workers that change files**. It is picked in a
 chat's model picker under **Orchestrators**, never asked by `@` nor launched as a worker (skill
 **filament-orchestrators**).
 
@@ -129,7 +129,7 @@ updates, and **Put back all**. **Make a copy** gives any card a new tag and lets
 agent uses it); `library agents show <tag>` gives one whole. `filament library agents add qa --name QA --good-for
 "<one line>" --thinks "<paragraph>" --may read --models <first>,<then> --sees folded` makes one (`--from <tag>` copies
 one); `library agents edit <tag>` takes the same flags, and `--put-back <fields>` or `--reset` a shipped one;
-`--tools-off shell,browser,web,mcp,visuals,space`; `--skills release-checks,pr-review=demand` (each in full unless
+`--tools-off shell,browser,web,mcp,visuals,space`; `--servers <a>,<b>` (`none`, `all`) its connectors; `--skills release-checks,pr-review=demand` (each in full unless
 `=demand`; `none` takes them all off); `--may-run "npm test"` (or a JSON list) is the person's press
 while the desktop app runs, as on the page, and so is a copy of a card that runs commands unasked (`--may-run none`
 there copies it with none). `library agents use <tag> on` is the card's tick **Your agent may use

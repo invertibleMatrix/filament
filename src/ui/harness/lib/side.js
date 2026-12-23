@@ -18,7 +18,7 @@ import { levelWords, prettyModel } from "./families.js";
 import { formatWorkedFor, sessionAge, toolLabel } from "./labels.js";
 import { contextGauge, effortAt, machineWords } from "./subagents.js";
 import { cardIcon, handedWords, MAY_WORDS } from "./agent-cards.js";
-import { askWords, teamWords, whoOf, yourAsk } from "./agent-words.js";
+import { askWords, teamWords, waitLine, whoOf, yourAsk } from "./agent-words.js";
 import { makerOf } from "./makers.js";
 
 /** What an agent may do, lowest first (services/agent-cards.js CARD_MAY). */
@@ -601,7 +601,7 @@ export function tileWords(r, now) {
     // A question a sub-agent's chat on another machine asks is its own words (`question`).
     ask: asking ? { ...askWords(asking), question: asking.kind === "question" } : null,
     now: p?.tool ? { label: toolLabel(p.tool.name, null, "running"), text: lineOf(p.tool.args, 80) } : null,
-    words: said.length > 280 ? `${said.slice(0, 279)}…` : said,
+    words: waitLine(s) || (said.length > 280 ? `${said.slice(0, 279)}…` : said),
     changes: files.length ? [`${files.length} file${files.length === 1 ? "" : "s"} changed`, ...changed, files.length > 3 ? `${files.length - 3} more` : ""].filter(Boolean).join(" · ") : "",
     round: Number(p?.round) || 0,
     context: gauge ? { held: gauge.held, fill: gauge.fill, tone: gauge.tone } : null,
@@ -648,7 +648,7 @@ export function sideRow(r, now) {
   const asking = running ? yourAsk(r.progress) : null;
   /** @type {[string, "works" | "asks" | "ok" | "apply" | "warn" | "error"]} */
   const [fact, tone] = running
-    ? asking ? [askLine(asking), "asks"] : [callWords(r.progress?.tool) || "working", "works"]
+    ? asking ? [askLine(asking), "asks"] : [waitLine(r) || callWords(r.progress?.tool) || "working", "works"]
     : r.status === "failed" ? ["failed", "error"]
     : r.status === "aborted" ? ["cut off", "error"]
     : pending ? [`${pending} file${pending === 1 ? "" : "s"} to apply`, "apply"]

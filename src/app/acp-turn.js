@@ -55,7 +55,7 @@ import { worktreeFolders } from "./worktree-folders.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
 import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, MOVED_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
-import { HOLD_META, cardHold, metaContextText, metaGoneWords, personaOf } from "../core/meta-words.js";
+import { cardHold, heldContextText, holdMetaOf, metaContextText, metaGoneWords, personaOf } from "../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./agent/card-skills.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { BROWSER } from "../core/browser.js";
@@ -91,6 +91,7 @@ import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun 
 import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksAsk, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
 import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
 import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, agentsMachines, launchKey, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, cardOffTools } from "./agent/tools.js";
+import { cardServers, givesServer } from "../core/card-mcp.js";
 import { callsCardOff, cardOffWords } from "../core/tools-off.js";
 import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { FILAMENT, FILAMENT_HEAD, aloneSaid, carryOnPrompt, mixedPrompt, relayedWords, saidJoin, whoseStop } from "../core/relay-words.js";
@@ -717,8 +718,10 @@ export function createAcpTurn(deps) {
     // its card's level and tool switches hold a chat another agent or a workflow started as it alone (`cardHold`).
     const metaTag = !host && !ownCall ? sessionMetaOf(mem?.sit?.settings) : null;
     const activeMeta = metaTag ? deps.agentCards?.find(metaTag) || null : null;
-    const holdMeta = memChain && !host && !ownCall ? memory.archive?.metaOf?.(memChain, HOLD_META) : null;
+    const holdMeta = memChain && !host && !ownCall ? holdMetaOf(memory.archive, memChain) : null;
     const metaHold = cardHold(holdMeta, metaTag, activeMeta);
+    // The chat's MCP servers a sub-agent's card gives it (core/card-mcp.js).
+    const cardMcp = host ? cardServers(host.card) : null;
     const metaReadOnly = metaHold.reads;
     if (metaTag && !activeMeta) (rec.priorChanges ||= []).push(`acp: the agent "${metaTag}" the chat runs as was not found${metaReadOnly ? ": holding this turn to reading" : ""}`);
     if (activeMeta) (rec.priorChanges ||= []).push(`acp: ${activeMeta.meta ? "orchestrator" : "Custom agent"} ${activeMeta.name} (model.meta): ${metaReadOnly ? "read-only, holding its own tools and sub-agents to reading" : "follows the chat's permission mode"}`);
@@ -909,7 +912,7 @@ export function createAcpTurn(deps) {
       own: ownReading,
       // An orchestrator's with the skills its card carries, read from the Library at the turn's start (agent/card-skills.js)
       // — none for another machine's agents' chat, which is given none of the person's Library.
-      role: host ? workerWords(host, { skillTool: skillToolReaches }) : activeMeta ? metaContextText(activeMeta, fenced ? "" : cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillToolReaches, coder: true }), metaHold) : null,
+      role: host ? workerWords(host, { skillTool: skillToolReaches }) : activeMeta ? metaContextText(activeMeta, fenced ? "" : cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillToolReaches, coder: true }), metaHold) : heldContextText(metaHold),
       roleGone: activeMeta ? metaGoneWords(activeMeta) : null,
       launch: launchOffer,
       // Parallelize tasks on for the chat (the owner's of 11-09 and 11-16): the person's consent, its block beside the graph's.
@@ -918,7 +921,7 @@ export function createAcpTurn(deps) {
       // What of its services the chat's place uses, said beside the servers it is given (the owner's word of 10-26).
       // What a started chat's card goes without drops no MCP server here, so switching orchestrators keeps the session
       // warm without reopening: `metaContextText` tells the agent, and each call is refused.
-      servers: mem?.sit?.composed && !ownCall && !fenced && !(host?.card?.toolsOff || []).includes("mcp") && Array.isArray(mem?.sit?.settings?.plugins?.mcp) ? mem.sit.settings.plugins.mcp : null,
+      servers: mem?.sit?.composed && !ownCall && !fenced && cardMcp?.length !== 0 && Array.isArray(mem?.sit?.settings?.plugins?.mcp) ? mem.sit.settings.plugins.mcp.filter((/** @type {any} */ m) => givesServer(cardMcp, m?.name)) : null,
       skills: agentSkills,
       briefing: mem?.prep?.briefingInForce ?? null,
       briefingIdentity: mem?.prep?.briefingIdentity,
@@ -1185,7 +1188,7 @@ export function createAcpTurn(deps) {
     // as its session opens, so a Space made, switched off or deleted since opens the session again. An outside client's
     // request is given no server of Filament's for it.
     const spaceOn = harnessChat && !fenced && !cardOff.has("space") && !!memChain && !!deps.space && !!spaceProjectOf(deps.space, memChain) && deps.space.on(memChain);
-    const listed = harnessChat && !fenced && !cardOff.has("mcp") ? (Array.isArray(mem?.sit?.settings?.plugins?.mcp) ? mem.sit.settings.plugins.mcp : []).filter((m) => m && !mcpServerProblem(m)) : [];
+    const listed = harnessChat && !fenced ? (Array.isArray(mem?.sit?.settings?.plugins?.mcp) ? mem.sit.settings.plugins.mcp : []).filter((m) => m && !mcpServerProblem(m) && givesServer(cardMcp, m.name)) : [];
     // Where the agent works: a sub-agent's own worktree, when it has one (its request names the session's folder, its
     // project), else the folder the request names.
     // A call of Filament's own reads no project: it runs in a folder of Filament's, apart from the person's.
@@ -1222,10 +1225,10 @@ export function createAcpTurn(deps) {
     const ownServers = door && !fenced ? upstreamServersOf(acp).filter((s) => !listed.some((/** @type {any} */ l) => l?.name === s.name)) : [];
     const ownNames = new Set(ownServers.map((s) => s.name));
     /**
-     * The words that refuse a call of the chat's MCP servers while the card the chat was started as goes without MCP
-     * (`metaHold`), else null: Filament's own server and the agent's own stay.
+     * The words that refuse a call of one of the chat's MCP servers the card the chat was started as goes without
+     * (`metaHold`), else null: Filament's own server and the agent's own stay. @param {string} server
      */
-    const mcpOffWords = metaHold.toolsOff.includes("mcp") ? cardOffWords(String(activeMeta?.name || "")) : null;
+    const mcpOff = (server) => (givesServer(metaHold.servers, server) || ownNames.has(server) ? null : cardOffWords(String(metaHold.name || activeMeta?.name || "")));
     /**
      * What the card in force goes without of the loop's tools at each call, its shell and its web among them: a
      * sub-agent's own card (`toolsOff`), else the card the chat was started as while it runs as it, as agent-tools.js reads it
@@ -1240,16 +1243,17 @@ export function createAcpTurn(deps) {
       const tag = host || ownCall ? null : sessionMetaOf(sessionMode({ config, archive: /** @type {any} */ (memory)?.archive || null, chain: memChain, sit: mem?.sit, header: null }).docNow());
       // Its card deleted while the turn runs: the one it opened with holds it to its end.
       const card = host ? host.card : tag ? deps.agentCards?.find(tag) || (tag === metaTag ? activeMeta : null) : null;
-      const tools = cardOffTools(host ? card?.toolsOff : cardHold(holdMeta, tag, card).toolsOff);
-      return tools.length ? { tools, words: cardOffWords(String(card?.name || "")) } : null;
+      const hold = host ? null : cardHold(holdMeta, tag, card);
+      const tools = cardOffTools(hold ? hold.toolsOff : card?.toolsOff);
+      return tools.length ? { tools, words: cardOffWords(String(hold?.name || card?.name || "")) } : null;
     };
     /**
      * The heads of the tool names of the chat's servers (`mcp__<name>__`) a hook before a call refuses while its
-     * orchestrator goes without MCP: those the chat lists alone, never the agent's own (its config's, its program's
+     * orchestrator goes without them: those the chat lists alone, never the agent's own (its config's, its program's
      * built-in ones) nor Filament's. The agent's own tools Filament names by its upstream (turn-bridge.js `loopCalls`): a
      * chat server of that name is left to the door, which refuses its calls itself (`off` below).
      */
-    const mcpOffHeads = mcpOffWords ? signed.list.map((/** @type {any} */ s) => String(s?.name || "")).filter((n) => n && n !== "filament" && !(door && n === upstream.id)).map((n) => `mcp__${n}__`) : [];
+    const mcpOffHeads = signed.list.map((/** @type {any} */ s) => String(s?.name || "")).filter((n) => n && n !== "filament" && !(door && n === upstream.id) && mcpOff(n)).map((n) => `mcp__${n}__`);
     /**
      * The agent's own calls of its chat's servers' tools the door handed back as they ran past its clock (s6 g-time), not
      * yet paired with the agent's call each came in (`handedBackOf`). @type {import("../core/ports.js").HandedBack[]}
@@ -1270,7 +1274,7 @@ export function createAcpTurn(deps) {
     // own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
     /** @param {import("../core/ports.js").McpReach} r */
     const noteReach = (r) => {
-      if (mcpOffWords && !ownNames.has(r.server)) return;
+      if (mcpOff(r.server)) return;
       if (!reachNoted?.note(String(memChain), agentName, r).down) return;
       unreached.owed.add(r.server);
       unreached.say?.();
@@ -1282,7 +1286,7 @@ export function createAcpTurn(deps) {
       });
     }
     const specs = [...signed.list, ...ownServers];
-    const blocked = reachNoted && harnessChat && door && !fenced && !cardOff.has("mcp")
+    const blocked = reachNoted && harnessChat && door && !fenced
       ? noteBlocked(mem?.sit?.settings?.plugins, specs, noteReach) : null;
     const chatServers = door
       ? (await door.set(selfBase(), doorChat, checkouts ? checkouts.servers(specs, (line) => (rec.changes ||= []).push(line)) : specs, {
@@ -1305,9 +1309,9 @@ export function createAcpTurn(deps) {
           // Where its program calls its servers' tools asking nobody (Cursor's SDK), each call is judged by the chat's
           // switch at the door, on the chat's turn at work then.
           judge: doorJudge ? (calls, what, o) => doorJudge(doorChat, { id: upstream.id, name: agentName }, calls, what, o) : null,
-          // The chat's orchestrator that goes without MCP: each call of the chat's servers refused in words, its tools
-          // still listed so its session and cache stay (turn.js refuses the loop's the same way); the agent's own stay.
-          off: mcpOffWords ? (server) => (ownNames.has(server) ? null : mcpOffWords) : null,
+          // The chat's orchestrator that goes without a server: each call of it refused in words, its tools still listed
+          // so its session and cache stay (turn.js refuses the loop's the same way); the agent's own stay.
+          off: metaHold.servers ? mcpOff : null,
           reach: reachNoted ? noteReach : null,
         })).map((g) => (ownNames.has(g.name) ? { ...g, own: true } : g))
       : signed.list;
@@ -1396,8 +1400,8 @@ export function createAcpTurn(deps) {
       // A call of a chat's server its orchestrator goes without is refused before the person's hooks and cards see it, as
       // the loop refuses it (turn.js `cardRefusals`), the door's direct calls and its `mcp` tool's alike; the door refuses
       // one that comes another way.
-      if (mcpOffWords && mcpOffHeads.some((h) => tool.startsWith(h)))
-        return { text: mcpOffWords, why: `${activeMeta?.name}'s card, which switches MCP off`, how: /** @type {const} */ ("refused") };
+      if (mcpOffHeads.some((h) => tool.startsWith(h)))
+        return { text: cardOffWords(String(metaHold.name || activeMeta?.name || "")), why: `${metaHold.name || activeMeta?.name}'s card, which goes without that MCP server`, how: /** @type {const} */ ("refused") };
       // One of the agent's own that does the work of a tool the card goes without, its shell's or its web's: so too
       // (`callsCardOff`: a patch Codex applies through its shell is judged as its edits).
       const off = cardOffNow();

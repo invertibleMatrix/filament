@@ -34,6 +34,24 @@ const ADD = {
 };
 const MAPPED = [{ action: "start", ids: ["t1"] }, { action: "done", id: "t1", summary: "Three callers.", evidence: "grep parse( found 3" }];
 
+describe("where one sub-agent edits files at a time", () => {
+  // (fails before: yes — it was told to put a side-by-side card up, which its orchestrator's terms never needed)
+  test("nothing says tasks may run side by side, no card is put up, and a suggestion of one is refused with what to do", () => {
+    const one = (/** @type {any} */ g, /** @type {any} */ c) => applyTasks(g, c, { at: T0, parallel: "one" });
+    let g = ok(one(null, ADD)).graph;
+    for (const c of MAPPED) {
+      const r = ok(one(g, c));
+      assert.doesNotMatch(r.text, /side by side/);
+      g = r.graph;
+    }
+    assert.doesNotMatch(String(whereText(g, { parallel: "one" })), /Side by side now/);
+    assert.match(String(whereText(g, {})), /Side by side now: t2, t3/);
+    const card = one(g, { action: "parallel", ids: ["t2", "t3"] });
+    assert.match(card.ok ? "" : card.error, /^one sub-agent edits files at a time in this chat, so no card offers tasks side by side: give each task by: sub-agent/);
+    assert.equal(ok(one(g, { action: "offer", side_by_side: true })).offer.side, false);
+  });
+});
+
 describe("a call's answer says the safe chance once (case 16)", () => {
   // (fails before: yes — two ready tasks whose writes were apart were said as ready alone)
   // (fails before: yes, for its end — FabeleHelper's of 11-10: a set forgotten as it ended was said again as each start or

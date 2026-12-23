@@ -48,11 +48,13 @@ const CARD_ICONS = Object.freeze({
  */
 export const cardIcon = (c) => CARD_ICONS[String(c?.tag || "")] || CARD_ICONS[String(c?.from || "")] || (c?.meta ? "crown" : "bot");
 /**
- * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator with its parallel workers
- * on. The page's copy of core/meta-words.js `parallelWriters`, which test/orchestrator-runtime.test.js holds equal.
- * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean } | null } | null | undefined} card
+ * How a card's file-editing workers start with no card to accept: side by side (true), one at a time ("one"), or each on
+ * the chat's card (false). The page's copy of core/meta-words.js `cardWriters`, which test/orchestrator-runtime.test.js
+ * holds equal.
+ * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean, oneWriter?: boolean } | null } | null | undefined} card
+ * @returns {boolean | "one"}
  */
-export const parallelWriters = (card) => card?.meta === true && card.workers?.parallelize === true;
+export const cardWriters = (card) => (card?.meta !== true ? false : card.workers?.oneWriter === true ? "one" : card.workers?.parallelize === true);
 /** Each shipped agent's tile tone in the Library, a system colour's name (proposal_ux mock-library). @type {Readonly<Record<string, string>>} */
 const CARD_TONES = Object.freeze({
   builder: "orange", reviewer: "indigo",

@@ -2888,9 +2888,10 @@ const sideSaid = (graph) => {
 /**
  * The set a call's answer says may run side by side (`withSide`), or none: only where one of them was never said so. A
  * done reads it before it writes its own words, so it names none of them a second time.
- * @param {Graph} graph @param {boolean} [on] @param {Sharing} [o] @param {HelperAtWork} [helping] @returns {string[]}
+ * @param {Graph} graph @param {boolean | "one"} [on] @param {Sharing} [o] @param {HelperAtWork} [helping] @returns {string[]}
  */
 function sideToSay(graph, on = false, o = {}, helping = helpersWork) {
+  if (on === "one") return [];
   // Never the tasks the person ignored on a card: those stay the agent's own (the hunt of side-card) — unless Parallelize
   // tasks is on, their consent since.
   const ids = sideBySide(graph, ignoredOf(graph, on), o, helping);
@@ -2905,7 +2906,7 @@ function sideToSay(graph, on = false, o = {}, helping = helpersWork) {
  * card offers the set unless the agent suggests it (`parallel`, the owner's of 11-10). `on`: Parallelize tasks is on,
  * and the words say to run them now. `o`: whether the session's sub-agents share its folder (`sideBySide`). `helping`:
  * whether a helper is at work now.
- * @param {Applied} r @param {boolean} solo @param {boolean} [on] @param {Sharing} [o] @param {HelperAtWork} [helping]
+ * @param {Applied} r @param {boolean} solo @param {boolean | "one"} [on] @param {Sharing} [o] @param {HelperAtWork} [helping]
  * @returns {Applied}
  */
 function withSide(r, solo, on = false, o = {}, helping = helpersWork) {
@@ -2917,7 +2918,7 @@ function withSide(r, solo, on = false, o = {}, helping = helpersWork) {
   // A card's sub-agent is briefed with its task's steps, and a suggestion of one with none is refused (`suggestSide`).
   const byId = indexOf(graph);
   const bare = on ? [] : ids.filter((id) => !byId.get(id)?.steps.length);
-  return { ...r, graph, text: `${r.text}\n${sideWords(ids, solo, on, bare)}` };
+  return { ...r, graph, text: `${r.text}\n${sideWords(ids, solo, on === true, bare)}` };
 }
 
 /** The mark `told` keeps of a task the person ignored on a card: it stays the planner's, in no later card by itself. @param {string} id */
@@ -2926,7 +2927,7 @@ const ignoredMark = (id) => `ignored:${id}`;
  * The tasks the person ignored on a card: never said to the agent, the Plan or the standing block as ones to run side by
  * side — Ignore keeps them the agent's own, until the agent suggests them again, as the person asked in words. `on`:
  * Parallelize tasks is on, the person's consent given since (the review of 11-09): none is held back while it is.
- * @param {Graph | null | undefined} graph @param {boolean} [on] @returns {Set<string>}
+ * @param {Graph | null | undefined} graph @param {boolean | "one"} [on] @returns {Set<string>}
  */
 export const ignoredOf = (graph, on = false) => new Set(on ? [] : (graph?.told || []).filter((m) => m.startsWith("ignored:")).map((m) => m.slice(8)));
 
@@ -3829,7 +3830,7 @@ function start(graph, i, at, resumable, helping = helpersWork, personAt = null) 
  * (`withSide`) — whether Parallelize tasks is on, and whether the session's sub-agents share its folder; null where it
  * says none, a planning turn's.
  * @param {Graph} graph @param {Record<string, any>} i @param {number} at @param {readonly string[]} fields
- * @param {HelperAtWork} [helping] @param {{ personAt?: number | null, side?: { on: boolean, shared?: boolean } | null }} [o]
+ * @param {HelperAtWork} [helping] @param {{ personAt?: number | null, side?: { on: boolean | "one", shared?: boolean } | null }} [o]
  * @returns {Applied | Refusal}
  */
 function done(graph, i, at, fields, helping = helpersWork, { personAt = null, side = null } = {}) {
@@ -4536,7 +4537,7 @@ const shaped = (action, error, i = null) => refused(TASK_CALLS[action] ? `${erro
  * works in a copy of its own, and two that write one file at once meet there (g1) — missing, the graph's own word
  * (`sharingOf`). `turn`: the chat's turn the call came in (11-09), kept on each task an add or a change touches; `kept`
  * on an add says whether anything is kept behind the graph, so a plan's add says once to keep its design.
- * @param {Graph | null} graph @param {unknown} input @param {{ at: number, solo?: boolean, resumable?: Resumable, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean, planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
+ * @param {Graph | null} graph @param {unknown} input @param {{ at: number, solo?: boolean, resumable?: Resumable, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean | "one", planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
  * `personAt`: when the person last wrote, which the answer that makes every task done weighs (`withEnd`). `model`: the
  * turn's model, else the chat's, by which a card the agent suggests answers itself (`suggestSide`).
  * @returns {Applied | Refusal}
@@ -4556,6 +4557,7 @@ function tasksCall(graph, input, o) {
   // the person's consent — Parallelize tasks on —, where the agent starts them itself.
   const suggests = i.action === "parallel";
   if (o.planning && suggests) return refused("the plan waits for the person's Approve: suggest nothing to start in this turn — once it goes, suggest the tasks that can run at once");
+  if (o.parallel === "one" && suggests) return refused("one sub-agent edits files at a time in this chat, so no card offers tasks side by side: give each task by: sub-agent with goal, steps and acceptance, and each starts by itself once the one before it is done");
   if (o.parallel && suggests) return refused(`Parallelize tasks is on — the person's consent: no card asks them. Start the tasks that can run at once yourself, now: ${o.solo ? "Filament's agent tool, one each, the task in task" : "by: sub-agent, each with goal, steps and acceptance"}`);
   // A start in a later turn is the planner's go — the person said it in their words: the hold is let go first, and a
   // sub-agent's task it names starts as Filament starts it.
@@ -4610,7 +4612,7 @@ const PLAN_WAITS = "The plan waits for the developer's go: Filament starts none 
 
 /**
  * One tasks call, its action's own answer (`applyTasks`).
- * @param {Graph | null} graph @param {unknown} input @param {{ at: number, solo?: boolean, resumable?: Resumable, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean, planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
+ * @param {Graph | null} graph @param {unknown} input @param {{ at: number, solo?: boolean, resumable?: Resumable, vet?: Vet, threadOf?: ThreadOf, foundOf?: FoundOf, kept?: Kept | null, parallel?: boolean | "one", planning?: boolean, shared?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, model?: string | null }} o
  * @returns {Applied | Refusal}
  */
 function applyCall(graph, input, { at, solo = false, resumable = () => null, vet = () => null, threadOf = noThreads, foundOf = noHunts, kept = null, parallel = false, planning = false, shared, turn = null, helping = helpersWork, personAt = null, model = null }) {
@@ -4634,7 +4636,7 @@ function applyCall(graph, input, { at, solo = false, resumable = () => null, vet
   if (i.action === "offer") {
     const depth = String(i.depth ?? "standard").trim().toLowerCase() || "standard";
     if (!PLAN_DEPTHS.includes(/** @type {any} */ (depth))) return shaped("offer", `depth is ${PLAN_DEPTHS.join(", ")} — the plan you suggest`);
-    const side = i.side_by_side === true || i.side_by_side === "true";
+    const side = parallel !== "one" && (i.side_by_side === true || i.side_by_side === "true");
     return { ok: true, graph, text: "", changed: false, offer: { depth: /** @type {PlanOffer["depth"]} */ (depth), side } };
   }
   if (!graph || graph.closed) return refused(noGraph(graph));
@@ -7030,7 +7032,7 @@ const WHERE_LIST = 5;
  * wrote since (`personAt`) — and after a compaction again (`again`), whoever heard it, as the summary may have lost it
  * (FabeleHelper's of 11-10). Null while nothing is open, or that was said.
  * @param {Graph | null | undefined} graph
- * @param {{ checkpoints?: Readonly<Record<string, string>> | null, room?: number, parallel?: boolean, shared?: boolean, helping?: HelperAtWork, personAt?: number | null, again?: boolean }} [o]
+ * @param {{ checkpoints?: Readonly<Record<string, string>> | null, room?: number, parallel?: boolean | "one", shared?: boolean, helping?: HelperAtWork, personAt?: number | null, again?: boolean }} [o]
  * @returns {string | null}
  */
 export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, parallel = false, shared = false, helping = helpersWork, personAt = null, again = false } = {}) {
@@ -7081,7 +7083,7 @@ export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, p
   const r = ready(graph);
   if (r.length) lines.push(`- Ready next: ${few(r)}`);
   // Those of its own that can run at once (E41 P3 case 17): said whenever it holds, as the block says how things stand.
-  const side = sideBySide(graph, ignoredOf(graph, parallel), { shared }, helping);
+  const side = parallel === "one" ? [] : sideBySide(graph, ignoredOf(graph, parallel), { shared }, helping);
   if (side.length) lines.push(`- Side by side now: ${side.join(", ")}`);
   const b = blocked(graph);
   if (b.length) lines.push(`- Waiting: ${b.slice(0, WHERE_LIST).map((x) => `${x.id} on ${x.on.map((o) => o.id).join(", ")}`).join("; ")}${b.length > WHERE_LIST ? `; and ${b.length - WHERE_LIST} more` : ""}`);

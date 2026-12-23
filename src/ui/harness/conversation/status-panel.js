@@ -35,7 +35,7 @@ import { rowWords, statusWord, statusTone, tookOf } from "../lib/subagents.js";
 import { agentTaskRows, agentTasksWord } from "../lib/agent-tasks.js";
 import { commandRows, commandsWord } from "../lib/commands.js";
 import { DROP_AGAIN_TITLE, cancelTitle, comeBackClock, comeBackFact, comeBackIn, comeBackRow, comeBackTitle, comeBackWord, idleWakeFact, idleWakeRow, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../lib/come-back.js";
-import { yourAsk } from "../lib/agent-words.js";
+import { waitLine, yourAsk } from "../lib/agent-words.js";
 import { agentFailure, failureOwner } from "../lib/now.js";
 import { failureSeen } from "../lib/failures-seen.js";
 import { agoShort } from "../../lib/format.js";
@@ -496,10 +496,11 @@ function subagentsSection(cb, rows, queued, atWork = false) {
       const took = r.status === "running" ? "" : tookOf(r);
       const w = rowWords(r);
       const asks = !!yourAsk(r.progress);
+      const waits = waitLine(r);
       return h("div", { class: `sp-agent sp-sub tone-${asks ? "warn" : statusTone(r.status)}`, "data-key": r.id },
         h("span", { class: "sp-sub-dot", title: asks ? "asks you" : statusWord(r.status) }),
         h("button", { class: "sp-agent-name ghost", type: "button", "data-key": "name", title: w.title, onclick: () => cb.onOpenSubagent?.(r.id) }, w.name),
-        h("span", { class: "sp-agent-time" }, [asks ? "asks you" : r.status === "running" ? r.model : statusWord(r.status), took, w.followUp ? "follow-up" : ""].filter(Boolean).join(" · ")),
+        h("span", { class: "sp-agent-time", ...(waits ? { title: waits } : {}) }, [asks ? "asks you" : waits ? "waits its turn" : r.status === "running" ? r.model : statusWord(r.status), took, w.followUp ? "follow-up" : ""].filter(Boolean).join(" · ")),
         // A launch the main agent waits on can be let go from here, not only from its window (the UI/UX review,
         // 2026-09-30): the row the developer watches is where the friction was.
         r.status === "running" && !r.background && r.origin === "agent" && cb.onDetachSubagent

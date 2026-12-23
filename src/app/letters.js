@@ -454,6 +454,8 @@ export function createLetters(deps) {
     if (bar === "weighs") return { ok: false, text: `Not sent: ${agentWords(sa)} weighs the developer's message apart from your work, and what it finds comes to you by itself.` };
     if (bar === "aside") return { ok: false, text: `Not sent: ${agentWords(sa)} is not one you launched — its report goes to the developer.` };
     if (bar === "waits") return { ok: false, text: `Not sent: you wait for ${agentWords(sa)}'s report now.` };
+    const strange = deps.registry()?.offList?.(sa.id);
+    if (strange) return { ok: false, text: `Not sent: ${strange}` };
     const w = lettered(input);
     if (w.error !== undefined) return { ok: false, text: w.error };
     const id = newId();

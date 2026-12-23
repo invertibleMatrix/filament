@@ -79,6 +79,7 @@ function world({ kind = "harness", withPlaces = false, roster = ROSTER } = {}) {
     /** @type {Map<string, any>} */ subs: new Map(),
     /** @type {string | null} */ refuse: null,
     noFollow: false,
+    /** The only agents the chat's own may launch, where its orchestrator names them (subagents.js `launchesOnly`). @type {string[] | null} */ only: null,
     full: false,
     /** @type {any[]} */ fired: [],
     /** Worktree requests seen by `places.own`. @type {{ cwd: string, name: string }[]} */ ownCalls: [],
@@ -137,6 +138,7 @@ function world({ kind = "harness", withPlaces = false, roster = ROSTER } = {}) {
     sub: (as) => [...w.launched].reverse().find((s) => s.spec.as === as),
   };
   const registry = {
+    launchesOnly: () => w.only,
     launch: (/** @type {any} */ spec) => {
       if (w.refuse) return { ok: false, error: w.refuse };
       const id = `s${w.launched.length + 1}`;
@@ -822,6 +824,35 @@ describe("seats, edits and the draft (cases 13, 15, 17, 18)", () => {
     } finally {
       cards.splice(at, 0, pm);
     }
+  });
+  // (fails before: yes — an orchestrator held to its own agents put any other in a workflow it drives, which ran it)
+  test("an agent whose orchestrator names the only ones it may launch adds and changes no box of another; the person's boxes stand, and the person may", () => {
+    const w = world();
+    w.only = ["skeptic"];
+    const f = started(w, plain([[ask("pm", "Plan a desktop app.")], [ask("engineer", "Build it.", { id: "make" })], [ask("skeptic", "Doubt it.")]]));
+    const agent = /** @type {const} */ ({ by: "agent" });
+    const now = () => structuredClone(w.runner.get("c1", f.id).steps);
+    const more = now();
+    more[2].boxes[0].words = "Doubt it harder.";
+    assert.equal(w.runner.edit("c1", f.id, { steps: more }, agent).steps[2].boxes[0].words, "Doubt it harder.", "the approved Engineer stands");
+    const strange = /works with the agents on its own list alone \(skeptic\): engineer is not on it/;
+    const reworded = now();
+    reworded[1].boxes[0].words = "Build something else.";
+    assert.throws(() => w.runner.edit("c1", f.id, { steps: reworded }, agent), strange);
+    // (fails before: yes — its words the same, a box drawn to read alone was sent to write, or to run ahead of what it needs)
+    const reads = now();
+    reads[1].boxes[0].readOnly = true;
+    w.runner.edit("c1", f.id, { steps: reads });
+    for (const change of [{ readOnly: false }, { needs: [] }, { gate: true }]) {
+      const other = now();
+      Object.assign(other[1].boxes[0], change);
+      assert.throws(() => w.runner.edit("c1", f.id, { steps: other }, agent), strange, JSON.stringify(change));
+    }
+    w.runner.edit("c1", f.id, { steps: now() }, agent);
+    const added = now();
+    added.push({ why: "", boxes: [ask("engineer", "Build more.")] });
+    assert.throws(() => w.runner.edit("c1", f.id, { steps: added }, agent), strange);
+    assert.equal(w.runner.edit("c1", f.id, { steps: added }).steps.length, 4, "the person puts any agent of theirs in it");
   });
   // (fails before: yes — the review of 12-07: with every step passed while its driver's hold held the flow, an edit
   // kept the first step alone and drew the others afresh, so they would run again)

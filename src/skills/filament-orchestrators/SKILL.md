@@ -61,11 +61,15 @@ description: Load it when the person asks about orchestrators or teams, wants on
   Its card's **Permissions** and **Its tools** hold where another agent starts it (a thread's `as`, a workflow's box):
   there one that reads only (Bug Hunter) is held to reading with every worker it launches, neither applies nor follows
   up a writer, and has no tool switched off on its card, until the person picks another agent in that chat.
-- **Run parallel file-editing workers** on: its editing workers start without the card that asks (Parallelize tasks);
-  a chat's own `subagents.parallelize` (the Agents tab, the card's **Always accept in this chat**) is over it. One held
-  to reading runs none, whatever the switch says.
+- **Workers that change files**: *Each waits for your OK* on the card that asks, unless Settings › Experimental's
+  Parallelize tasks is on: then side by side; *Side by side* or *One at a time*, with no card. One at a time, a second writer (a launch, or an earlier one sent back to work) waits
+  for the one at work and starts by itself; readers and the person's own launches wait for nobody. It starts from the
+  files as they stand then: apply a finished one's changes first where the next needs them. A chat's own
+  `subagents.parallelize` (the Agents tab, the card's **Always accept in this chat**) is over it. One held to reading
+  runs none, whatever it says.
 - **Worker agents it may use**: the saved worker agents it may launch by itself with `saved_agent`: the chat's list
-  (**Your agent may use**), none, or the ones named.
+  (**Your agent may use**) or the ones named, Builder and Reviewer always beside them; or **Only those you choose,
+  nobody else**: any other launch is refused, and the `thread` tool with it.
 - **Worker checks**: `check` on the `agent` tool, one to five commands run in a worker's copy as it reports; a red one
   goes back to the worker twice before the orchestrator hears (skill **filament-agents**).
 - A task-graph task it gives a sub-agent runs on its workers' models (below).
@@ -95,21 +99,21 @@ Library › **Agents** › **New orchestrator…** (beside **New agent…**; sav
 5. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
 6. **Default worker models**: first choice first, each at an effort, for a worker with no override.
 7. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
-8. **Worker agents it may use**: the chat's default list, or specific ones.
-9. **Run parallel file-editing workers**: a chat can override it.
-10. **Its tools**: as a worker card's, each on until switched off, where another agent starts it.
+8. **Worker agents it may use**: the chat's default list, specific ones, or only those and nobody else.
+9. **Workers that change files**: each waits for the person's OK, one at a time, or side by side.
+10. **Its tools** and the connectors it is given: as a worker card's, where another agent starts it.
 11. **Save**.
 
 **Change one**: its **Edit**. A shipped one is changed in place, all but its tag; each part changed shows **Put
 back**, and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of
-yours away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is the person's
-press while the desktop app runs.
+yours away after a sheet asks. Widening what it may ask by itself, or letting its writers start with no card, is the
+person's press while the desktop app runs.
 
 **From a shell**: `filament library agents` lists the worker agents, then the orchestrators (what each may do, what it
 and its workers run on, whether its workers run side by side); `library agents show orchestrator` gives one whole.
 `filament library agents add lead --orchestrator --name Lead --good-for "<one line>" --thinks "<how it leads>" --may
 edit --models <first>,<then> --workers-models <a>,<b> --ask none --parallel on` makes one (`--ask default` is the
-chat's list, or name tags); `--skills <a>,<b>=demand` (`none` clears) its skills; `library agents edit <tag>` takes
+chat's list, or name tags; `--only on` those and nobody else; `--one-writer on` one at a time); `--skills <a>,<b>=demand` (`none` clears) its skills; `library agents edit <tag>` takes
 the same flags, and a shipped one `--put-back workers` or `--reset`. `--json-stdin` takes what the flags leave out: `efforts`, and under `workers` its `efforts` and its
 `byCard` (`{"workers": {"byCard": {"reviewer": [{"model": "<m>", "effort": "high"}]}}}`). `library agents use` is for worker agents only.
 

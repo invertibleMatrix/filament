@@ -21,14 +21,14 @@ import { namesMore } from "../../services/session-settings.js";
 import { pressRefused } from "../guards.js";
 import { lendsWords, poolProblem } from "../../core/pool.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
-import { parallelWriters } from "../../core/meta-words.js";
+import { cardWriters, onlyWorkers } from "../../core/meta-words.js";
 
 /** What a new agent's body is, or a copy's. */
-const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent";
+const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], servers? [the only MCP servers it is given, null for all], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent";
 /** What an edit's body is. */
-const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, skills?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
+const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, servers?, skills?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
 /** A shipped card's fields, as the op log says what was set on one. */
-const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools", skills: "its skills", workers: "worker settings" });
+const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools", servers: "its MCP servers", skills: "its skills", workers: "worker settings" });
 /** The words of a list: "a", "a and b", "a, b and c". @param {string[]} list */
 const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list.join(""));
 /**
@@ -148,6 +148,13 @@ export function agentCardRoutes(a) {
   const skillStore = a.skillStore ?? null;
   /** The Library's skills a card may carry, for the editor's Skills: those whose folder is there, by name and what each is for, those that ship marked. */
   const library = () => (skillStore ? skillStore.list().filter((s) => s.there).map((s) => ({ name: s.name, description: s.description, ...(s.previous && s.previous !== s.name ? { previous: s.previous } : {}), ...(s.kind === "shipped" ? { shipped: true } : {}) })) : []);
+  /**
+   * How far a card lets file-editing workers start with nobody asked: none, one at a time, side by side. A card that says
+   * nothing of it leaves it to Settings › Experimental's switch, on for every chat. @param {any} card
+   */
+  const unasked = (card) => ({ false: config.get().experimental?.parallelizeTasks === true ? 2 : 0, one: 1, true: 2 })[/** @type {"false" | "one" | "true"} */ (String(cardWriters(card)))];
+  /** Whether an orchestrator changed to `next`, or gone, no longer holds its chats to its own list. @param {any} cur @param {any} next */
+  const unlisted = (cur, next) => onlyWorkers(cur) !== null && onlyWorkers(next) === null;
   /** Whom a session's main agent may ask unless the session chose its own list: the config's, as it is written. */
   const ask = () => (Array.isArray(config.get().agentLoop?.subagents?.ask) ? config.get().agentLoop.subagents.ask.map(String) : []);
   /** @param {string[]} tags */
@@ -235,8 +242,8 @@ export function agentCardRoutes(a) {
         const b = await objectBody(r);
         if (!b) return sendJson(r.res, 400, { error: NEW_BODY });
         // Creating or copying an agent that grants unasked commands (`mayRun`), names worker agents to ask
-        // (`workers.ask`), or runs parallel file-editing workers (core/meta-words.js `parallelWriters`) is a press. The
-        // card weighed is the one the save would make.
+        // (`workers.ask`), or starts file-editing workers with no card to accept (`unasked`) is a press. The card
+        // weighed is the one the save would make.
         const hasRuns = (/** @type {unknown} */ v) => Array.isArray(v) && v.some((c) => String(c ?? "").trim());
         const source = b.from !== undefined ? cards.find(b.from) : null;
         const next = cards.create(b, { dry: true });
@@ -244,7 +251,7 @@ export function agentCardRoutes(a) {
           hasRuns(b.mayRun) ||
           (b.mayRun === undefined && hasRuns(source?.mayRun)) ||
           (next.meta && next.workers?.ask != null && namesMore(next.workers.ask, [])) ||
-          parallelWriters(next);
+          unasked(next) > unasked(null);
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.create(b);
@@ -273,8 +280,10 @@ export function agentCardRoutes(a) {
           (nextAsk != null && namesMore(nextAsk, cur?.workers?.ask ?? [])) ||
           // Back to the chat's own list from a list of its own: what it may use by itself may grow with it.
           (next.meta && nextAsk === null && cur?.meta === true && Array.isArray(cur?.workers?.ask)) ||
-          // Its parallel file-editing workers on.
-          (parallelWriters(next) && !parallelWriters(cur));
+          // Its own list no longer the only one it may launch.
+          unlisted(cur, next) ||
+          // More file-editing workers with no card to accept.
+          unasked(next) > unasked(cur);
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.update(tag, b);
@@ -289,6 +298,10 @@ export function agentCardRoutes(a) {
       "DELETE",
       "/agents/:tag",
       guard((r) => {
+        // Gone, its chats go by Filament's own rules: a press where those hold them to less.
+        const cur = cards.find(tagOf(r));
+        const unpressed = cur && (unlisted(cur, null) || unasked(null) > unasked(cur)) ? pressRefused(r.req) : null;
+        if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.remove(tagOf(r));
         // One kept as saved is no agent anyone asks: under a shipped card's tag, the list's tag is that card's.
         const kept = "kept" in card;

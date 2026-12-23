@@ -41,6 +41,7 @@ import { COME_BACK, COME_BACK_TOOL } from "./come-back.js";
 import { SECRET, SECRET_TOOL } from "./secret-tool.js";
 import { RUN_CHECK, RUN_CHECK_TOOL } from "./run-check.js";
 import { MCP_RESOURCES } from "./mcp-resources.js";
+import { cardServers, givesServer, serverOfTool } from "../../core/card-mcp.js";
 import { BROWSER, BROWSER_TOOL } from "./browser-tool.js";
 import { LSP, LSP_TOOL } from "./lsp-tool.js";
 import { linkRisk, linkWords } from "./link-guard.js";
@@ -322,16 +323,18 @@ const MAY_DOES = Object.freeze({
  * round of 10-23) — then the other saved agents the session names, each asked by its tag and run as its card says (one
  * kind of agent, HarnessV4_OneAgent_Plan OA1). Builder and Reviewer themselves hold their places as they stand: as the session
  * names them, or as `places` gives them where what they may do is set on them (HarnessV4_ShippedAgents_Plan SA1,
- * agent-cards.js `placesOf`), else as they ship.
- * @param {readonly Askable[]} [asks] @param {readonly Askable[]} [places]
+ * agent-cards.js `placesOf`), else as they ship. `only`: an orchestrator that launches its own list alone (agent-cards.js
+ * `CardWorkers`) has a place only where that list holds who stands in it.
+ * @param {readonly Askable[]} [asks] @param {readonly Askable[]} [places] @param {boolean} [only]
  * @returns {{ own: { base: string, tag: string, name: string, may: string }[], named: Askable[] }}
  */
-export function launchKinds(asks = [], places = []) {
-  const own = OWN_WORKERS.map((base) => {
+export function launchKinds(asks = [], places = [], only = false) {
+  const own = OWN_WORKERS.flatMap(/** @returns {{ base: string, tag: string, name: string, may: string }[]} */ (base) => {
     const copy = asks.find((a) => a.from === base) || asks.find((a) => a.root === base);
-    if (copy) return { base, tag: copy.tag, name: copy.name, may: copy.may };
-    const standing = asks.find((a) => a.tag === base) || places.find((a) => a.tag === base);
-    return standing ? { base, tag: base, name: standing.name, may: standing.may } : { base, tag: base, name: SHIPPED_CARDS[base].name, may: SHIPPED_CARDS[base].may };
+    if (copy) return [{ base, tag: copy.tag, name: copy.name, may: copy.may }];
+    const standing = asks.find((a) => a.tag === base) || (only ? undefined : places.find((a) => a.tag === base));
+    if (!standing && only) return [];
+    return [standing ? { base, tag: base, name: standing.name, may: standing.may } : { base, tag: base, name: SHIPPED_CARDS[base].name, may: SHIPPED_CARDS[base].may }];
   });
   return { own, named: asks.filter((a) => !own.some((o) => o.tag === a.tag)) };
 }
@@ -339,19 +342,19 @@ export function launchKinds(asks = [], places = []) {
  * The card in Builder's or Reviewer's place a word of the tool's kind field launches, as its tag: nothing named is
  * Builder's place, and `builder` and `reviewer` are whoever holds those places in the session. Null for any other word — a saved
  * agent's tag is asked by its tag.
- * @param {readonly Askable[]} asks @param {string} word
+ * @param {readonly Askable[]} asks @param {string} word @param {boolean} [only]  as `launchKinds` reads it
  */
-export function workerFor(asks, word) {
-  const { own } = launchKinds(asks);
+export function workerFor(asks, word, only = false) {
+  const { own } = launchKinds(asks, [], only);
   const w = String(word || "").toLowerCase();
-  if (!w) return own[0].tag;
+  if (!w) return own.find((o) => o.base === OWN_WORKERS[0])?.tag ?? null;
   return own.find((o) => o.base === w || o.tag === w)?.tag ?? null;
 }
 /**
  * The kind field's own words: who holds Builder's place and Reviewer's, each with what it does.
  * @param {ReturnType<typeof launchKinds>["own"]} own @param {string} tools  whose tools a worker's are, as the reader knows them
  */
-const ownWords = (own, tools) => own.map((o, i) => `${o.tag}${i ? "" : " (the default)"}: ${/** @type {Record<string, string>} */ (MAY_DOES)[o.may].replace("{tools}", tools)}.`).join(" ");
+const ownWords = (own, tools) => own.map((o) => `${o.tag}${o.base === OWN_WORKERS[0] ? " (the default)" : ""}: ${/** @type {Record<string, string>} */ (MAY_DOES)[o.may].replace("{tools}", tools)}.`).join(" ");
 /** What a sub-agent is never offered: nobody answers its questions, its checklist would overwrite the launcher's, and
  *  a sub-agent launches none of its own — the omission is the recursion cap. Its envelope tool it keeps: it writes the
  *  agent that launched it, and answers that agent's letters (app/letters.js). */
@@ -374,17 +377,17 @@ export const cardOffTools = (toolsOff) => (toolsOff || []).flatMap((g) => /** @t
 /**
  * A fork's refusals for the tools its card goes without (SA2): a fork is offered the main agent's tools byte for byte —
  * that is what shares the provider's cache — so each is refused in words when it is called, the chat's MCP tools among
- * them where the card goes without those.
- * @param {{ name?: string, toolsOff?: readonly string[] } | null | undefined} card @param {readonly { name: string }[]} [sent]
+ * them where the card goes without those, or without their server (`servers`, core/card-mcp.js).
+ * @param {{ name?: string, toolsOff?: readonly string[], servers?: readonly string[] | null } | null | undefined} card
+ * @param {readonly { name: string, server?: string }[]} [sent]
  * @returns {Record<string, string>}
  */
 export function cardRefusals(card, sent = []) {
-  const off = card?.toolsOff || [];
-  if (!off.length) return {};
-  // The resources tool is the MCP servers' too: a card without MCP goes without it.
-  const names = [...cardOffTools(off), ...(off.includes("mcp") ? sent.map((t) => t.name).filter((n) => isMcpTool(n) || n === MCP_DOOR || n === MCP_RESOURCES) : [])];
+  const servers = cardServers(card);
+  // The door and the resources tool are the servers' too: a card without any goes without them.
+  const theirs = servers === null ? [] : sent.filter((t) => (isMcpTool(t.name) ? !givesServer(servers, t.server ?? serverOfTool(t.name)) : !servers.length && (t.name === MCP_DOOR || t.name === MCP_RESOURCES)));
   const words = `Not run: ${card?.name || "this agent"} goes without this tool — the developer switched it off on its card. Carry on without it.`;
-  return Object.fromEntries(names.map((n) => [n, words]));
+  return Object.fromEntries([...cardOffTools(card?.toolsOff), ...theirs.map((t) => t.name)].map((n) => [n, words]));
 }
 /**
  * The report a graph task's agent ends its task with, in the hands of another: the main agent, which carries it while
@@ -553,16 +556,19 @@ const LEVEL_WORDS = Object.freeze({ read: "reads only", copy: "runs things in it
  * Who the agent tool launches now, said beside the tool and never in it (a18b, the lead's ruling 3 of 12-18: a tool's
  * definition holds no runtime fact, so a saved agent's edit or a machine paired moves no tool's bytes): Builder's and
  * Reviewer's places, each with what it does; the saved agents the session names, each with its line and level; and,
- * where the tool takes `machine` (`machines` not null), the machines paired for Filament's agents by name.
- * @param {{ asks?: readonly Askable[], places?: readonly Askable[], machines?: readonly string[] | null }} o
+ * where the tool takes `machine` (`machines` not null), the machines paired for Filament's agents by name. `only`: its
+ * orchestrator launches those named and nobody else (`launchKinds`).
+ * @param {{ asks?: readonly Askable[], places?: readonly Askable[], machines?: readonly string[] | null, only?: boolean }} o
  * @param {string} tools  whose tools a worker's are, as the reader knows them
  */
-export function launchesNow({ asks = [], places = [], machines = null }, tools) {
-  const kinds = launchKinds(asks, places);
+export function launchesNow({ asks = [], places = [], machines = null, only = false }, tools) {
+  const kinds = launchKinds(asks, places, only);
+  if (only && !asks.length) return "Filament's agent tool launches nobody in this chat: the card this chat runs as names no worker. Do the work yourself.";
   const named = kinds.named.map((a) => `\`${a.tag}\` (${a.name}): ${a.goodFor.replace(/[.\s]+$/, "")} (${/** @type {Record<string, string>} */ (LEVEL_WORDS)[a.may] || a.may}).`);
   return [
-    `Who Filament's agent tool launches now (subagent_type): ${ownWords(kinds.own, tools)}`,
+    kinds.own.length ? `Who Filament's agent tool launches now (subagent_type): ${ownWords(kinds.own, tools)}` : "",
     named.length ? `Saved agents you may ask, by tag: ${named.join(" ")}` : "",
+    only ? "Nobody else: a launch of any other agent, and the thread tool, is refused in this chat." : "",
     !machines ? "" : machines.length ? `Machines paired for Filament's agents (machine): ${machines.join(", ")}.` : "No machine is paired for Filament's agents now.",
   ]
     .filter(Boolean)
@@ -652,8 +658,9 @@ export const WEIGH_REFUSALS = Object.freeze({
  * HarnessV4_ShippedAgents_Plan SA1). No model: a launch's falls back to the agent's own (the owner's of 11-06). The
  * agents' context block (PROMPT.coderAgent) distinguishes a client's own helper. `machines`: the session may send work
  * to a machine of this Filament's, and the tool takes `machine`; `paired`, the machines kept for its agents now, which
- * the list beside the tool names (`launchesNow`) — neither the list nor `paired` moves the tool (a18b).
- * @typedef {{ asks: readonly Askable[], places?: readonly Askable[], held?: boolean, machines?: boolean, paired?: readonly string[] }} LaunchOffer
+ * the list beside the tool names (`launchesNow`) — neither the list nor `paired` moves the tool (a18b). `only`: those of
+ * `asks` and nobody else (`launchKinds`).
+ * @typedef {{ asks: readonly Askable[], places?: readonly Askable[], only?: boolean, held?: boolean, machines?: boolean, paired?: readonly string[] }} LaunchOffer
  */
 /**
  * Filament's agent tool in a coding agent's own chat: Builder and Reviewer on the model a launch names, else on this

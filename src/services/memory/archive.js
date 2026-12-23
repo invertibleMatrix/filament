@@ -2101,6 +2101,7 @@ export class Archive {
         leadKeeps: theirs && srcMeta.leadKeeps && typeof srcMeta.leadKeeps === "object" ? srcMeta.leadKeeps : undefined,
         sentAs: srcMeta.sentAs,
         readOnlyMeta: srcMeta.readOnlyMeta,
+        heldTo: srcMeta.heldTo,
         noIndex: srcMeta.noIndex,
         noLearn: srcMeta.noLearn,
         namedApart: srcMeta.namedApart || firstApart || undefined,

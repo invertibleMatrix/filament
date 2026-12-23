@@ -84,7 +84,7 @@ const turnPresses = (b, h) => typeof b?.allow === "boolean" || b?.modeSwitch ===
 const changeIn = (b) => (b && typeof b === "object" && ("patch" in b || "unset" in b) ? b : { patch: b });
 /**
  * A saved agent's body that names commands it runs without asking (agent-cards.js `mayRun`) is weighed in `agents.js`
- * alongside orchestrator worker grants (`workers.ask`, `workers.parallelize`) and copied sources.
+ * alongside orchestrator worker grants (`workers.ask`, `workers.parallelize`, `workers.oneWriter`, `workers.only` taken off) and copied sources.
  */
 /**
  * A body that makes a Space of your own reading past its own folder (app/own-spaces.js `reachList`: `folder` where it
@@ -498,11 +498,12 @@ export const PRESS_TABLE = [
   ["GET /subagents/model-problem", READS],
   // A saved agent the main agent could not ask by itself, named (`namesMore`): it runs the commands its card names unasked.
   ["PUT /subagents/ask", kept("agents.js")],
-  // Commands a saved agent runs unasked (`mayRun`) and orchestrator worker grants (`workers.ask`, `workers.parallelize`)
-  // are weighed against the kept card or copy source in agents.js.
+  // Commands a saved agent runs unasked (`mayRun`) and orchestrator worker grants (`workers.ask`, `workers.parallelize`,
+  // `workers.oneWriter`, `workers.only` taken off) are weighed against the kept card or copy source in agents.js.
   ["POST /agents", kept("agents.js")],
   ["PUT /agents/:tag", kept("agents.js")],
-  ["DELETE /agents/:tag", NARROWS],
+  // An orchestrator held to its own list, or to one editing worker at a time, holds nothing once it is gone.
+  ["DELETE /agents/:tag", kept("agents.js")],
   // files.js
   ["GET /files/tree", READS],
   ["GET /files/read", READS],

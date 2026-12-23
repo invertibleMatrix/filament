@@ -1516,6 +1516,10 @@ async function loopTurn(a, ctl) {
       return declinedCall(p, declinedWords(answer));
     }
     if (changedConnector(p)) return lostConnector(p);
+    if (notCallable && Object.hasOwn(notCallable, p.name)) {
+      notes.push(`agent: ${who} allowed ${p.name}, but this run may not call it now`);
+      return refusedCall(p, notCallable[p.name].replace(/^Not run: /, `Not run: ${who} said yes, but `), null);
+    }
     const s = judgedAs(p);
     if (s.press && asked && !asked.includes(String(s.input?.press?.runs ?? ""))) {
       notes.push(`agent: ${who} allowed ${p.name}, but the row changed while it waited: what the button runs now was not asked`);

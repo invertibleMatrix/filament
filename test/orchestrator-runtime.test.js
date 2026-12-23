@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, copyFakeAcp, startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
-import { CUSTOM_GONE_TEXT, CUSTOM_GONE_WORDS, META_BLOCK, META_GONE_TEXT, META_GONE_WORDS, cardHold, metaContextText, metaHeardIn, metaPatchProblem, metaToSay, parallelWriters } from "../src/core/meta-words.js";
-import { parallelWriters as pageParallelWriters } from "../src/ui/harness/lib/agent-cards.js";
+import { CUSTOM_GONE_TEXT, CUSTOM_GONE_WORDS, META_BLOCK, META_GONE_TEXT, META_GONE_WORDS, cardHold, metaContextText, metaHeardIn, metaPatchProblem, metaToSay, cardWriters } from "../src/core/meta-words.js";
+import { cardWriters as pageCardWriters } from "../src/ui/harness/lib/agent-cards.js";
 import { cardOffTools } from "../src/app/agent/tools.js";
 import { callsCardOff, cardOffWords, handCardOff, toolCardOff } from "../src/core/tools-off.js";
 import { filamentCalls } from "../src/core/plugin-hooks.js";
@@ -49,17 +49,20 @@ const programNamed = (root, name) => {
 
 describe("core/meta-words and 6-step worker-model precedence", () => {
   test("an orchestrator with its switch on runs parallel writers, but in a chat it is held to reading in, and the page reads it as the server does", () => {
-    assert.equal(parallelWriters(SHIPPED_CARDS.orchestrator), true);
-    assert.equal(parallelWriters(SHIPPED_CARDS.bughunter), true, "in a chat the person gives it, its switch counts");
-    assert.equal(parallelWriters(SHIPPED_CARDS.bughunter, { reads: true }), false, "held to reading: it runs none");
-    assert.equal(parallelWriters(SHIPPED_CARDS.builder), false);
+    assert.equal(cardWriters(SHIPPED_CARDS.orchestrator), true);
+    assert.equal(cardWriters(SHIPPED_CARDS.bughunter), true, "in a chat the person gives it, its switch counts");
+    assert.equal(cardWriters(SHIPPED_CARDS.bughunter, { reads: true }), false, "held to reading: it runs none");
+    assert.equal(cardWriters(SHIPPED_CARDS.builder), false);
+    const one = { ...SHIPPED_CARDS.orchestrator, workers: { parallelize: true, oneWriter: true } };
+    assert.equal(cardWriters(one), "one", "one at a time wins over side by side");
+    assert.equal(cardWriters(one, { reads: true }), false);
     for (const meta of [true, false, undefined])
       for (const may of ["read", "copy", "edit", undefined])
-        for (const workers of [null, undefined, {}, { parallelize: true }, { parallelize: false }]) {
+        for (const workers of [null, undefined, {}, { parallelize: true }, { parallelize: false }, { oneWriter: true }, { oneWriter: true, parallelize: true }]) {
           const card = { meta, may, workers };
-          assert.equal(pageParallelWriters(card), parallelWriters(card), JSON.stringify(card));
+          assert.equal(pageCardWriters(card), cardWriters(card), JSON.stringify(card));
         }
-    assert.equal(pageParallelWriters(null), parallelWriters(null));
+    assert.equal(pageCardWriters(null), cardWriters(null));
   });
 
   // (fails before: yes — a read-only orchestrator, a card's switched-off tools and a card gone held every chat that ran
@@ -67,18 +70,18 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
   test("a card holds a chat another agent started as it, never one the person picked it for", () => {
     const hunter = { ...SHIPPED_CARDS.bughunter, toolsOff: ["web"] };
     const reviewer = { ...SHIPPED_CARDS.reviewer, meta: false, toolsOff: ["shell"] };
-    const free = { reads: false, toolsOff: [] };
+    const free = { reads: false, toolsOff: [], servers: null };
     for (const meta of [null, {}, { sentAs: "orchestrator" }, { sentAs: "orchestrator", readOnlyMeta: true }])
       for (const [tag, card] of /** @type {const} */ ([["bughunter", hunter], ["reviewer", reviewer], ["gone", null], [null, null]]))
         assert.deepEqual(cardHold(meta, tag, card), free, `${JSON.stringify(meta)} ${tag}`);
-    assert.deepEqual(cardHold({ sentAs: "bughunter" }, "bughunter", hunter), { reads: true, toolsOff: ["web"] });
-    assert.deepEqual(cardHold({ agentDevice: "dev_1" }, "bughunter", hunter), { reads: true, toolsOff: ["web"] }, "another machine's agents started it");
-    assert.deepEqual(cardHold({ sentAs: "reviewer" }, "reviewer", reviewer), { reads: false, toolsOff: ["shell"] }, "a worker card leads in the chat's mode");
-    assert.deepEqual(cardHold({ sentAs: "gone" }, "gone", null), { reads: true, toolsOff: [] }, "its card gone: it only reads");
-    assert.deepEqual(cardHold({ sentAs: "bughunter", readOnlyMeta: true }, "bughunter", { ...hunter, may: "edit" }), { reads: true, toolsOff: ["web"] }, "started to read: a change of its card since lifts nothing");
+    assert.deepEqual(cardHold({ sentAs: "bughunter" }, "bughunter", hunter), { reads: true, toolsOff: ["web"], servers: null });
+    assert.deepEqual(cardHold({ agentDevice: "dev_1" }, "bughunter", hunter), { reads: true, toolsOff: ["web"], servers: null }, "another machine's agents started it");
+    assert.deepEqual(cardHold({ sentAs: "reviewer" }, "reviewer", reviewer), { reads: false, toolsOff: ["shell"], servers: null }, "a worker card leads in the chat's mode");
+    assert.deepEqual(cardHold({ sentAs: "gone" }, "gone", null), { reads: true, toolsOff: [], servers: null }, "its card gone: it only reads");
+    assert.deepEqual(cardHold({ sentAs: "bughunter", readOnlyMeta: true }, "bughunter", { ...hunter, may: "edit" }), { reads: true, toolsOff: ["web"], servers: null }, "started to read: a change of its card since lifts nothing");
     // Pinned by a Filament that kept no `sentAs`: an orchestrator started it.
-    for (const card of [hunter, { ...hunter, may: "edit" }]) assert.deepEqual(cardHold({ readOnlyMeta: true }, "bughunter", /** @type {any} */ (card)), { reads: true, toolsOff: ["web"] }, card.may);
-    assert.deepEqual(cardHold({ readOnlyMeta: true }, "gone", null), { reads: true, toolsOff: [] });
+    for (const card of [hunter, { ...hunter, may: "edit" }]) assert.deepEqual(cardHold({ readOnlyMeta: true }, "bughunter", /** @type {any} */ (card)), { reads: true, toolsOff: ["web"], servers: null }, card.may);
+    assert.deepEqual(cardHold({ readOnlyMeta: true }, "gone", null), { reads: true, toolsOff: [], servers: null });
     assert.deepEqual(cardHold({ readOnlyMeta: true }, "reviewer", reviewer), free, "another agent picked there since");
   });
 
@@ -91,7 +94,7 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.equal(orch.includes("—"), false, "no em dashes in coding-agent instructions");
     assert.equal(orch.includes("--"), false, "no double hyphens in coding-agent instructions");
 
-    const hunter = metaContextText(SHIPPED_CARDS.bughunter, "", { reads: true, toolsOff: [] });
+    const hunter = metaContextText(SHIPPED_CARDS.bughunter, "", { reads: true, toolsOff: [], servers: null });
     assert.ok(hunter.includes("This orchestrator only reads"), hunter);
     assert.equal(hunter.includes("Parallel workers are enabled"), false, "held to reading, it omits the parallel-editing note");
     const picked = metaContextText(SHIPPED_CARDS.bughunter);
@@ -117,7 +120,7 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
       thinks: "Stay focused.",
     };
     assert.equal(metaContextText(strict).includes("Disabled tool groups"), false, "a chat the person gives it has every tool");
-    const custom = metaContextText(strict, "", { reads: false, toolsOff: strict.toolsOff });
+    const custom = metaContextText(strict, "", { reads: false, toolsOff: strict.toolsOff, servers: null });
     assert.ok(custom.includes("Disabled tool groups for this orchestrator: web, browser."), custom);
     assert.ok(custom.includes("Saved worker agents this orchestrator may ask on its own via saved_agent on the agent tool: auditor."), custom);
     assert.equal(custom.includes("—"), false, "custom orchestrator block contains zero em dashes");
@@ -1018,6 +1021,36 @@ describe("Orchestrator runtime end-to-end on ACP coding agent", () => {
     startedAs(twinId, "quiet-acp");
     const [own] = await hooked(twinId, ["~hooked mcp__cc__Read"]);
     assert.ok(own && !/Not run: Quiet/.test(own), `the agent's own tool runs: ${own}`);
+  });
+
+  // (fails before: yes — each call was refused, and its agent was told of none of it)
+  test("another machine's sub-agent here, its chat run as no agent: a coding agent hears once what its card leaves out", async () => {
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const { id } = await made.json();
+    /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { heldTo: { name: "QA", toolsOff: ["web"], servers: [] } });
+    const from = sent().length;
+    const began = calls().length;
+    await turn(id, "Play it");
+    await turn(id, "Go on");
+    const said = [...calls().slice(began).map((c) => c.system || ""), ...sent().slice(from).map((p) => p.prompt)].join("\n");
+    assert.equal(said.split("Disabled tool groups for this agent: web.").length, 2, said);
+    assert.ok(said.includes("This agent may use none of this chat's MCP servers."), said);
+  });
+
+  // (fails before: yes — a card gave its agent every server of the chat's, or none)
+  test("a chat started as an agent whose card names its MCP servers: a call of one of them runs, of the chat's others is refused before it; one the person gives it has them all", async () => {
+    const mk = await shim.api("/api/agents", { method: "POST", body: { meta: true, tag: "some-acp", name: "Some", goodFor: "leads with one server", thinks: "Lead.", may: "edit", servers: ["files"] } });
+    assert.equal(mk.status, 200, await mk.clone().text());
+    const files = { name: "files", command: NODE, args: [join(import.meta.dirname, "fixtures", "mcp-server.mjs")] };
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain", settings: { model: { meta: "some-acp" }, plugins: { mcp: [files, { ...files, name: "docs" }] } } } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const { id } = await made.json();
+    const said = ["~hooked mcp__files__echo", "~hooked mcp__docs__echo"];
+    const refused = (/** @type {string[]} */ answers) => answers.map((a) => /Not run: Some goes without this tool/.test(a));
+    assert.deepEqual(refused(await hooked(id, said)), [false, false]);
+    startedAs(id, "some-acp");
+    assert.deepEqual(refused(await hooked(id, [...said, "~hooked mcp__ide__getDiagnostics"])), [false, true, false]);
   });
 
   // (fails before: yes — the review of 12-07: an orchestrator's shell and web switches reached Filament's own tools alone,

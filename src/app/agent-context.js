@@ -367,7 +367,7 @@ function goneOf(kind) {
  * manners — how to work, when to send work out, the report — are left out beside them, and what its tools need is
  * said for whoever talks with it (prompt.js `forPersona`).
  * @param {{ format: string, body: any, originalBlocks?: number, graph: boolean, trailer?: boolean, edits?: boolean, role?: string | null, roleGone?: string | null,
- *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
+ *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean | "one", moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
  *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | null, ask?: string | null, asks?: boolean, wakes?: string | null, led?: boolean,
  *   ownArtifacts?: { tool: string, shownIn: string } | null,
@@ -399,7 +399,7 @@ export function agentContext({ format, body, originalBlocks = 0, graph, trailer 
     ...system.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text), gone: goneOf(b.kind), ...(b.kind === GOAL_BLOCK_KIND ? { steers: true } : {}), ...(b.kind === BRIEFING_BLOCK_KIND ? { seated: true, ...(briefingIdentity ? { identity: briefingIdentity } : {}) } : {}) })),
   ];
   if (graph) standing.push({ id: GRAPH_TOOL, text: `<filament-context kind="tasks">\n${CODER_GRAPH_TEXT}\n</filament-context>`, gone: GRAPH_GONE, tool: GRAPH_TOOL });
-  if (graph && parallel && launch) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_TEXT}\n</filament-context>`, gone: PARALLEL_GONE, tool: GRAPH_TOOL });
+  if (graph && parallel === true && launch) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_TEXT}\n</filament-context>`, gone: PARALLEL_GONE, tool: GRAPH_TOOL });
   else if (!parallel && launch) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_OFF_TEXT}\n</filament-context>`, gone: PARALLEL_OFF_GONE, tool: LAUNCH_TOOL });
   if (launch) standing.push({ id: LAUNCH_BLOCK, text: launchWords({ held: false, led }), held: launchWords({ held: true, led }), gone: LAUNCH_GONE, tool: LAUNCH_TOOL });
   if (launch) standing.push({ id: LAUNCHES_BLOCK, text: launchesWords(launch, led), gone: LAUNCHES_GONE, tool: LAUNCH_TOOL });

@@ -98,7 +98,7 @@ const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).m
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
 import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
-import { cardHold, metaPatchProblem, parallelWriters, personaOf } from "../../core/meta-words.js";
+import { cardHold, cardWriters, heldToOf, metaPatchProblem, onlyWorkers, personaOf } from "../../core/meta-words.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
@@ -628,7 +628,7 @@ export function settingsChangeOfLine(line) {
  *     wakingWork?: (chainId: string) => number,
  *     list?: (chainId: string, opts: { head: boolean }) => { work?: { pending: number } | null, status?: string, progress?: { asking?: unknown } | null }[],
  *     held?: (chainId: string) => import("../agent/held-launch.js").HoldView[],
- *     askables?: (tags: unknown) => import("../agent/tools.js").Askable[], asks?: (chainId: string, o?: { meta?: boolean }) => import("../agent/tools.js").Askable[],
+ *     askables?: (tags: unknown) => import("../agent/tools.js").Askable[], asks?: (chainId: string, o?: { meta?: boolean }) => import("../agent/tools.js").Askable[], onlyIn?: (chainId: string) => boolean,
  *     placesFor?: (asks: readonly import("../agent/tools.js").Askable[]) => import("../agent/tools.js").Askable[],
  *     overruleFrames?: (chainId: string, list: unknown) => { text: string, from: string, description: string, kind: string, exchange?: number }[],
  *     overruled?: (chainId: string, frames: readonly any[], words: string) => void, overrule?: (chainId: string, list: unknown, words: string) => number,
@@ -2721,7 +2721,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const cwd = realFolder(cwdOf(chain));
     const env = storedEnvironment(chain.meta?.environment, cwd) || (environment ? await environment(cwd).catch(() => null) : null);
     const asks = subagents?.asks?.(String(chain.id), { meta: false }) || [];
-    const launching = { asks, places: subagents?.placesFor?.(asks) || [], paired: agentsPaired?.() ?? null };
+    const launching = { asks, only: subagents?.onlyIn?.(String(chain.id)) === true, places: subagents?.placesFor?.(asks) || [], paired: agentsPaired?.() ?? null };
     const input = { cfg: config.get(), eff: doc, cwd, projectId: chain.project_id, spaceMade, memory, modelProblem, environment: env, agentProfile, ...launching };
     if (preview && previewFixed && isDeepStrictEqual(previewFixed.input, input)) return previewFixed.tokens + mcp;
     const tokens = startAnatomy(input).loopFixed;
@@ -3654,9 +3654,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The session layer's writer as this service answers it (D7): the write itself is memory's one writer, with its
    * mirror and its audit line; what stays here is the HTTP answer's shape, `settingsOf` added. Unknown keys are
    * refused by name and nothing is written.
-   * @param {string} id @param {{ patch?: any, unset?: string[], runningTurn?: "next" | null }} change @param {{ audit?: boolean, via?: string, title?: string | null }} [o]
+   * @param {string} id @param {{ patch?: any, unset?: string[], runningTurn?: "next" | null }} change
+   * @param {{ audit?: boolean, via?: string, title?: string | null, held?: boolean }} [o]  `held`: as `patchSessionSettings` takes it
    */
-  function patchSettings(id, { patch = {}, unset = [], runningTurn = null } = {}, { audit = true, via = "settings", title = null } = {}) {
+  function patchSettings(id, { patch = {}, unset = [], runningTurn = null } = {}, { audit = true, via = "settings", title = null, held = false } = {}) {
     const chain = chainOf(id);
     const unsetList = Array.isArray(unset) ? unset.map(String) : [];
     const curResolved = resolveChainSettings(archive(), config.get(), chain.id);
@@ -3679,7 +3680,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const prior = writing?.pending ?? null;
     let r;
     try {
-      r = memory.patchSessionSettings(chain.id, { patch, unset: unsetList }, { via, audit, title });
+      r = memory.patchSessionSettings(chain.id, { patch, unset: unsetList }, { via, audit, title, held });
     } finally {
       if (writing) delete writing.writingNext;
     }
@@ -3933,11 +3934,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A chat made from another machine's agents' chat — one it names its parent, a thread its agent started — is theirs as that chat is (the remote-agents plan's f-fence2): their device kept on it, so the person's
     // folders never count its own (archive `chatFolders`), and memory's recall and tools off while it runs fenced, as
     // their chat's (archive.js `fenced`). What their chat's lead on their machine keeps it to holds on it too
-    // (session-settings.js `keptTo`): never that lead's thread itself, which takes no brief nor letters of it.
+    // (session-settings.js `keptTo`), and the card of their sub-agent whose chat it is (`heldToOf`): never that lead's thread itself, which takes no brief nor letters of it.
     const madeFrom = parentId || thread || source;
-    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom", "leadKeeps"]) : null;
+    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom", "leadKeeps", "heldTo"]) : null;
     const device = theirs?.agentDevice;
-    const keeps = typeof device === "string" && theirs?.leadKeeps && typeof theirs.leadKeeps === "object" ? { leadKeeps: theirs.leadKeeps } : {};
+    const keeps = {
+      ...(typeof device === "string" && theirs?.leadKeeps && typeof theirs.leadKeeps === "object" ? { leadKeeps: theirs.leadKeeps } : {}),
+      ...(typeof device === "string" && heldToOf(theirs) ? { heldTo: heldToOf(theirs) } : {}),
+    };
     // Made from the person's chat in the copy Run on placed for it: that copy is a folder it may work in too.
     const fromCopy = madeFrom && !agents && typeof device !== "string" && !ownCopy ? copyLease?.own?.(String(madeFrom)) || "" : "";
     if (order && !agents && typeof device !== "string" && settings?.model?.fallbackOrder === undefined) {
@@ -3983,7 +3987,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // own validation, so a refusal here is a broken invariant, said loudly rather than leaving a session that silently
     // lacks its first layer.
     if (Object.keys(flatten(draft.layer)).length) {
-      const w = memory.patchSessionSettings(chain.id, { patch: draft.layer }, { via: "session create", audit: false });
+      const w = memory.patchSessionSettings(chain.id, { patch: draft.layer }, { via: "session create", audit: false, held: true });
       if (w.errors.length) throw new Error(`session ${chain.id}: its first layer was refused after the draft accepted it (${w.errors.join("; ")})`);
     }
     memory.sessionLists?.clear?.();
@@ -4064,15 +4068,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A capture that fails leaves the section out, as the loop's own keeper does.
     const env = environment ? await environment(draft.cwd).catch(() => null) : null;
     const draftMeta = activeMetaOf(resolved.effective);
-    // Keep tool schemas invariant across orchestrator switches (cache safety): `asks` comes from session `subagents.ask`.
-    const asks = subagents?.askables?.(resolved.effective?.subagents?.ask) || [];
+    // Keep tool schemas invariant across orchestrator switches (cache safety): `asks` comes from session `subagents.ask`,
+    // or from an orchestrator that launches its own list alone.
+    const onlyThese = onlyWorkers(draftMeta);
+    const asks = subagents?.askables?.(onlyThese ?? resolved.effective?.subagents?.ask) || [];
     // What the start gives each setting this draft changes, before the change (the design pass of 10-24, UX5): a row's
     // ↺ puts it back, and a change made back to it is no change.
     const changed = Object.keys(flatten(args.settings || {}));
     const bare = changed.length
       ? resolveSettings({ global: harnessGlobalLayer(config.get()), skillAliases: a.skillAliases?.(), space: spaceLayerOf(a, project?.id), project: project ? a.projectSettings(project.id) || {} : {}, session: draftOf({ ...args, settings: null }).layer }).flat
       : {};
-    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, asks, places: subagents?.placesFor?.(asks) || [], paired: agentsPaired?.() ?? null, mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside, metaParallel: parallelWriters(draftMeta), agentProfile, card: activeCardOf(resolved.effective), cardSkills });
+    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, asks, only: onlyThese !== null, places: subagents?.placesFor?.(asks) || [], paired: agentsPaired?.() ?? null, mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside, metaParallel: cardWriters(draftMeta), agentProfile, card: activeCardOf(resolved.effective), cardSkills });
     return {
       cwd: draft.cwd,
       projectId: draft.projectId,
@@ -4869,7 +4875,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if ((typed?.kind === "settings" && setAsksLess(typed.cmd)) || (typed?.kind === "mem" && memAsksLess(memory, typed.cmd))) throw refusal(403, unpressed, { press: true });
     }
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
-      patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn" });
+      patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn", held: !commands });
     const step = commands && !modelsLentTo(req) && !owedMove && !recovering && !lapsing && !resuming && !input?.unattended &&
       !input?.continues && !input?.modeSwitch && typeof input?.allow !== "boolean" && !pausedNow(chain) && onOrder(config.get(), chain)
       ? await orderStep(chain, input, content, !who.person, send) : null;
@@ -5589,8 +5595,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // the owner's of 11-16): the person's consent — the agent starts what can run at once itself, and no card asks
       // them. None where the agent has no task graph.
       const ownParallel = eff?.subagents?.parallelize ?? null;
-      const metaParallel = parallelWriters(activeMetaOf(eff), holdIn(chain, eff));
-      const parallelOn = !graphOff && parallelSetting(ownParallel, cfg, metaParallel);
+      const metaParallel = cardWriters(activeMetaOf(eff), holdIn(chain, eff));
+      const parallelOn = !graphOff && parallelSetting(ownParallel, cfg, metaParallel) === true;
       // `/plan [words]` (the owner's of 11-05): the developer asks the main agent to plan the work whole before any of it
       // starts — the checklist for a short job, the graph for complex work, the plan's summary kept behind it — and to end
       // its reply with the summary; the line ahead of the message says how, or that the chat's agent has no task graph.

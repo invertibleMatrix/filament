@@ -91,6 +91,8 @@ export function toldWords(row, out) {
  * @param {any} progress  its progress, as the page's list carries it
  */
 export const yourAsk = (progress) => progress?.asking || null;
+/** What a sub-agent launched but not at work yet waits for, in a line: its turn to edit files, or a free slot; "" for any other. @param {any} row */
+export const waitLine = (row) => (row?.status === "running" && row.waiting?.words ? `Waits for ${row.waiting.words}` : "");
 
 /**
  * Where a sub-agent's card stands: asking (its call waits for you), running, or how its newest exchange ended — a budget's stop reads as a stop, a cut-off as a failure. A graph task's worker, once

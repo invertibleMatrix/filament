@@ -798,7 +798,7 @@ test("sent back, a failed task's last sub-agent goes on in the conversation it h
   // Sent back: the registry is asked of sa-2, on the running turn's model, and sa-2 goes on — nothing launches.
   const back = ok(r.runner.apply("c1", { action: "start", ids: ["t3"], note: "Make them fail first" }));
   assert.deepEqual(r.resumables, [["sa-2", "c1"]]);
-  assert.deepEqual(r.resumes, [{ id: "sa-2", chainId: "c1", prompt: tg.resumeText(r.graph(), "t3"), requestId: "turn-1", check: [], waits: true }], "with its task's check as it stands: none (TG2-D63)");
+  assert.deepEqual(r.resumes, [{ id: "sa-2", chainId: "c1", prompt: tg.resumeText(r.graph(), "t3"), requestId: "turn-1", check: [], waits: true, sentBack: true }], "with its task's check as it stands: none (TG2-D63)");
   assert.ok(r.resumes[0].prompt.includes("\n\nThe agent's note for you: Make them fail first\n\n"), r.resumes[0].prompt);
   assert.deepEqual([r.task("t3").state, r.task("t3").agent, r.task("t3").tries, r.task("t3").resume, r.launches.length], ["running", "sa-2", 2, null, 2]);
   assert.equal(back.text.split("\n").at(-1), "Filament started t3 again on its sub-agent sa-2, in its own conversation. Now: 0 of 4 done · running: t1, t3.");

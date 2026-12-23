@@ -80,7 +80,7 @@ function upstreamOf(cfg, name) {
  * `environment` is the folder's capture (HarnessV3-SystemPrompt): the loop names it, the model and the window in its
  * prompt, so the prompt part weighs the section the first turn sends.
  * `asks`: the saved agents the draft's agent may ask (its `subagents.ask`, HarnessV4_Tasks E15 step 3), which its
- * prompt lists (tools.js `launchesNow`) and speaks of; `paired`, the machines kept for its agents, where the caller
+ * prompt lists (tools.js `launchesNow`) and speaks of; `only`, whether it may launch those alone; `paired`, the machines kept for its agents, where the caller
  * knows them.
  * `mcpTested`: an MCP server's last test in Settings › MCP servers, by its spec, or null. The space tool rides where
  * the draft belongs to a project, as the turn offers it (team_v2_plan TV2-D7; app/agent/space.js).
@@ -88,7 +88,7 @@ function upstreamOf(cfg, name) {
  *   environment?: import("../agent/environment.js").EnvironmentFacts | null,
  *   asks?: readonly import("../agent/tools.js").Askable[], places?: readonly import("../agent/tools.js").Askable[], paired?: readonly string[] | null,
  *   mcpTested?: ((spec: any) => { ok: boolean, words: string } | null) | null,
- *   spaceMade?: ((project: string) => boolean) | null, excluded?: string | null, outside?: boolean, metaParallel?: boolean,
+ *   spaceMade?: ((project: string) => boolean) | null, excluded?: string | null, outside?: boolean, metaParallel?: boolean | "one", only?: boolean,
  *   agentProfile?: ((upstreamId: string) => any) | null, card?: any, cardSkills?: ((card: any, tool: boolean) => string) | null }} a
  *   `spaceMade`: whether a project has a Space (10-29: one the person made) — the space tool rides only there; none
  *   given, every project's chat has it. `excluded`: why Memory settings leave the chat out (memory/brain.js
@@ -102,7 +102,7 @@ function upstreamOf(cfg, name) {
  *   `agentProfile`: what a coding agent's program declared at its last start (acp/profile.js `readProfile`), whose
  *   tool names the work block's own question tool takes, as acp-turn.js gives it
  */
-export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = null, modelProblem = null, environment = null, asks = [], places = [], paired = null, mcpTested = null, spaceMade = null, excluded = null, outside = false, metaParallel = false, agentProfile = null, card = null, cardSkills = null }) {
+export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = null, modelProblem = null, environment = null, asks = [], places = [], only = false, paired = null, mcpTested = null, spaceMade = null, excluded = null, outside = false, metaParallel = false, agentProfile = null, card = null, cardSkills = null }) {
   const name = String(eff?.model?.name || "").trim();
   const engine = draftEngine(cfg, name);
   const w = engine.model ? sessionWindowFor(cfg, engine.model, eff?.model?.window) : { tokens: 0, source: null };
@@ -133,7 +133,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   // Its tools take machine as the turn's do, a fact of the chat and not of what is paired (a18b); who its agent tool
   // launches is its prompt's, as the turn says it: none paired where the caller names none (`paired`).
   const machines = !wordsOnly && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
-  const launches = off.includes("agent") ? "" : launchesNow({ asks, places, machines: machines ? paired ?? [] : null }, "your tools");
+  const launches = off.includes("agent") ? "" : launchesNow({ asks, places, only, machines: machines ? paired ?? [] : null }, "your tools");
   const skillOn = !!skillsBase && !wordsOnly && !sendOff.includes(SKILL_TOOL_NAME) && skillsBase.skills.length + (skillsBase.library?.length ?? 0) > 0;
   const skillsSaid = card ? cardSkills?.(card, loop ? skillOn : true) || "" : "";
   const persona = personaOf(cfg, card, skillsSaid);

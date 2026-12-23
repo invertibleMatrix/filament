@@ -1470,7 +1470,9 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      *   confirmHistory?: (machine: string) => Promise<boolean>,
      *   onEvent?: (e: any) => void, onAsk?: ((ask: RemoteAsk, signal: AbortSignal) => Promise<RemoteAnswer | null>) | null,
      *   onChat?: () => void, onAway?: (away: { ms: number, why: string } | null) => void,
-     *   words?: { piece: (type: "text" | "thinking", text: string) => void, endBlock: () => void } | null }} o
+     *   words?: { piece: (type: "text" | "thinking", text: string) => void, endBlock: () => void } | null,
+     *   card?: { name: string, toolsOff: readonly string[], servers: readonly string[] | null } | null }} o
+     *   `card`: what its card holds it to, where it holds it to anything: its chat there starts held to it, where that machine takes it;
      *   `content`: the message's blocks, words and pictures or documents carried whole; `mode`: the permission mode of
      *   the chat that sends it, now — the chat there starts in it, and takes a change of it with the message; `onAsk`: an
      *   ask shown to the person, resolved with their answer — null where its signal let it go unanswered (the stop,
@@ -1481,7 +1483,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      *   run is read from its events, whose rounds carry their words whole
      * @returns {Promise<import("./subagents.js").HostFinish>}
      */
-    async turn(remote, { content, signal, title = "", mode = null, codexSpeed: explicitSpeed, inheritedSpeed, confirmHistory, onEvent = () => {}, onAsk = null, onChat = () => {}, onAway = () => {}, words = null }) {
+    async turn(remote, { content, signal, title = "", mode = null, codexSpeed: explicitSpeed, inheritedSpeed, confirmHistory, onEvent = () => {}, onAsk = null, onChat = () => {}, onAway = () => {}, words = null, card = null }) {
       // Its newest turn's run, once this one's events name it: none, where it is refused before it began.
       remote.run = null;
       const m = machineOf(remote.machine.id);
@@ -1507,7 +1509,8 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
           remote.modeless = true;
         }
         const settings = { ...(remote.effort ? { model: { effort: remote.effort } } : {}), ...(moded ? { loop: { permissions: mode } } : {}) };
-        const made = await client.post("/sessions", { cwd: remote.cwd, ...(workers ? { worker: true } : {}), ...(title ? { title } : {}), ...(remote.model ? { model: remote.model } : {}), ...(Object.keys(settings).length ? { settings } : {}) });
+        const held = card && workers && takes(client, "worker-card") ? { card: { name: card.name, toolsOff: [...card.toolsOff], servers: card.servers && [...card.servers] } } : {};
+        const made = await client.post("/sessions", { cwd: remote.cwd, ...(workers ? { worker: true } : {}), ...held, ...(title ? { title } : {}), ...(remote.model ? { model: remote.model } : {}), ...(Object.keys(settings).length ? { settings } : {}) });
         remote.chat = String(made?.id || "") || null;
         if (!remote.chat) throw new Error(`${m.name} started no chat`);
         remote.worker = workers;

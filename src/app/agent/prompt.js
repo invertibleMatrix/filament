@@ -1092,7 +1092,7 @@ const HANDS = ["read", "write", "edit", "bash", "bash_background", "bash_output"
  * `trailer`: Settings › Agent loop's `sessions.commitTrailer` is on (version 108), and the care section's git line has a
  * commit end with Filament's co-author line — every prompt's, a sub-agent's too. Off, the
  * sentence is version 107's.
- * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, card?: { name: string, thinks: string, asked?: boolean } | null, cardSkills?: string, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, launches?: string, added?: readonly string[], parallel?: boolean, persona?: string, trailer?: boolean }} args
+ * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, card?: { name: string, thinks: string, asked?: boolean } | null, cardSkills?: string, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, launches?: string, added?: readonly string[], parallel?: boolean | "one", persona?: string, trailer?: boolean }} args
  */
 export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null, mcp = [], overlay = "", subagent = false, attended = false, readOnly = false, card = null, cardSkills = "", environment = "", graph = false, task = null, asks = false, launches = "", noTools = false, added = [], browser = false, parallel = false, persona = "", trailer = false }) {
   const off = new Set(toolsOff);
@@ -1153,7 +1153,7 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
       mcpNoted && P.mcpNoted,
       P.craft,
     ),
-    graph && !noTools && block(P.headGraph, P.graph, P.graphSubagents, parallel && !subagent && PARALLEL_CONSENT),
+    graph && !noTools && block(P.headGraph, P.graph, P.graphSubagents, parallel === true && !subagent && PARALLEL_CONSENT),
     block(P.headCare, P.careLook, subagent ? P.subagentCareAsk : P.careAsk, trailer ? P.careTrailer : P.care),
     !subagent && block(P.headTalk, P.talk, P.steering),
     block(P.headContext, P.context),

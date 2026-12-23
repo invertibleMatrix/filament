@@ -21,7 +21,7 @@ import { openFallbackPin } from "../lib/fallback-pin.js";
 import { leftWords, rowNames } from "../lib/fallback-words.js";
 import { VENDORS, familyName, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
 import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
-import { cardIcon, cardTone, parallelWriters, tagOf } from "../lib/agent-cards.js";
+import { cardIcon, cardTone, cardWriters, tagOf } from "../lib/agent-cards.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
 import { accountState, glanceOf, offered, summaryWords, whoOf } from "../../lib/accounts.js";
 import { sourceNames } from "../../lib/providers.js";
@@ -264,9 +264,10 @@ export function orchestratorFacts(card, families = []) {
   } else {
     out.push({ text: "Current model", title: "Runs on the chat's current backing model" });
   }
-  if (parallelWriters(card)) {
-    out.push({ text: "Parallel workers", title: "Runs parallel workers automatically" });
-  }
+  const writers = cardWriters(card);
+  if (writers) out.push(writers === "one"
+    ? { text: "One writer at a time", title: "Its workers that change files run one after the other, with no confirmation card" }
+    : { text: "Parallel workers", title: "Runs parallel workers automatically" });
   const workerModels = Array.isArray(card?.workers?.models) ? card.workers.models.filter(Boolean).map(String) : [];
   if (workerModels.length) {
     const firstW = prettyModel(shownName(workerModels[0]));
@@ -415,7 +416,7 @@ export function createModelSelect(cb = {}) {
   /** What a search query matches on an orchestrator card (never "meta", avoiding Llama clashes). @param {any} c */
   const orchHaystack = (c) => [
     c.tag, c.name, c.goodFor || "", "orchestrator", "orchestrators",
-    parallelWriters(c) ? "parallel" : "",
+    cardWriters(c) === true ? "parallel" : "",
     ...(Array.isArray(c.models) ? c.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
     ...(Array.isArray(c.workers?.models) ? c.workers.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
   ].join(" ").toLowerCase();

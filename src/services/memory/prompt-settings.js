@@ -16,6 +16,7 @@ export function promptChoice(own, effective) {
     ...(effective && { values: promptValues(effective) }) };
 }
 
+/** @param {unknown} own @param {any} cfg @param {boolean | "one"} metaParallel @returns {boolean | "one"} */
 export function parallelSetting(own, cfg, metaParallel) {
   return own == null ? metaParallel || cfg?.experimental?.parallelizeTasks === true : own === true;
 }

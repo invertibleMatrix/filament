@@ -20,7 +20,7 @@ const wordsOf = (/** @type {any} */ m) => (typeof m.content === "string" ? [m.co
 
 describe("the words", () => {
   test("its own first, then what Filament holds it to and its skills; none with the switch off, no card or no words", () => {
-    const text = personaOf(ON, roo, "# Skills\npaint", { reads: false, toolsOff: roo.toolsOff });
+    const text = personaOf(ON, roo, "# Skills\npaint", { reads: false, toolsOff: roo.toolsOff, servers: null });
     assert.ok(text.startsWith(`${WORDS}\n\nFilament runs this chat as the Roo orchestrator.\n`), text);
     assert.match(text, /Disabled tool groups for this orchestrator: shell\./);
     assert.doesNotMatch(personaOf(ON, roo), /Disabled tool groups/, "a chat the person gives it has every tool");

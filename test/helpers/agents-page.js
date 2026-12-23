@@ -50,12 +50,14 @@ export const settle = async () => {
  * New… buttons go, else a bar in the page; `dataDir`: the folder the store reads its file from — an agents file of the
  * test's own — else none; `config`: Filament's settings changed from its defaults before the page reads them;
  * `library`: the Library's skills a card may carry, by name and what each is for — a save refuses one added that it
- * does not hold, as the server's store does.
+ * does not hold, as the server's store does; `servers`: your MCP servers and your plugins', as `/mcp-servers/where`
+ * says them.
  * @param {{ saved?: any[], refuse?: (method: string, path: string, body: any) => any, confirm?: boolean, start?: string,
  *   failRead?: boolean, ask?: string[], problems?: Record<string, string>, workerProblems?: Record<string, string>,
  *   hold?: (method: string, path: string) => Promise<void> | null,
  *   acts?: any, dataDir?: string, config?: (cfg: any) => void,
- *   catalogue?: any[], families?: any[], library?: { name: string, description: string, previous?: string, shipped?: boolean }[] }} [o]
+ *   catalogue?: any[], families?: any[], library?: { name: string, description: string, previous?: string, shipped?: boolean }[],
+ *   servers?: { states?: Record<string, any>, pluginStates?: Record<string, any> } }} [o]
  */
 export async function openAgents(o = {}) {
   const library = o.library || [];
@@ -149,6 +151,7 @@ export async function openAgents(o = {}) {
         ask = [...init.body.tags];
         return { ok: true, ask: [...ask] };
       }
+      if (method === "GET" && path === "/mcp-servers/where" && o.servers) return structuredClone(o.servers);
       if (method === "GET" && path === "/schema") return schemaAsJson();
       if (method === "GET" && path === "/state") return { configVersion: settings.version(), config: structuredClone(settings.get()) };
       if (method === "PATCH" && path === "/config/fields") return { ok: true, ...changeFields(settings, init.body), version: settings.version() };

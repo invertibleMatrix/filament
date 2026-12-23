@@ -161,11 +161,12 @@ describe("a call at Filament's door of a server the chat's orchestrator goes wit
     assert.equal(existsSync(join(folder, "off.txt")), false, "the server never called");
     assert.ok((await /** @type {NonNullable<typeof conn.relist>} */ (conn.relist)()).some((/** @type {any} */ x) => x.raw?.name === "write_note"), "its tools listed as they were: the agent's session and cache stay");
     // (fails before: yes — the review of the p8/p9 fixes: a resource read, a prompt and a completion went to the server as
-    // asked; its lists, which the agent's session opened with, still come)
+    // asked. Its lists of them came until they were seen to name what the card leaves out: each is answered, empty)
     const request = /** @type {NonNullable<typeof conn.request>} */ (conn.request);
     await assert.rejects(request("resources/read", { uri: "note://readme" }), (/** @type {any} */ e) => String(e?.message).includes(words), "nothing of it read");
-    assert.equal((await request("resources/list", {})).resources.length, 2, "its list comes");
+    assert.deepEqual([await request("resources/list", {}), await request("resources/templates/list", {}), await request("prompts/list", {})], [{ resources: [] }, { resourceTemplates: [] }, { prompts: [] }], "none of it named");
     await give(false, null);
+    assert.equal((await request("resources/list", {})).resources.length, 2, "its list comes again");
     assert.doesNotMatch(wordsOf(await conn.call("write_note", { name: "on", text: "x" }, { raw: true })), /Not run/);
     assert.ok(existsSync(join(folder, "on.txt")));
   });

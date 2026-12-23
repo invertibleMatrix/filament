@@ -60,6 +60,8 @@ const TOOLS_CHANGED = "notifications/tools/list_changed";
 const PASSED_ON = Object.freeze(new Set(["notifications/resources/updated", "notifications/message"]));
 /** A list's change: the same however often said, so one an agent had no stream open to hear is kept for it. */
 const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
+/** What a server its turn goes without answers when asked for its lists, by method (its tools stay listed). @type {Readonly<Record<string, any>>} */
+const NONE_LISTED = Object.freeze({ "resources/list": { resources: [] }, "resources/templates/list": { resourceTemplates: [] }, "prompts/list": { prompts: [] } });
 
 /**
  * @typedef {import("../adapters/tools/mcp-client.js").McpSpec} McpSpec
@@ -678,10 +680,11 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       }
       default: {
         // Resources, prompts, completions, the server's logging level, and whatever else it serves: asked as the agent asked.
-        // A server its turn goes without answers only its lists and its logging level, which its session was opened with:
-        // nothing of it is read or run.
-        const off = /\/list$|^logging\/setLevel$/.test(String(m.method)) ? null : (chats.get(h.chat)?.off?.(h.name) ?? null);
-        if (off) throw rpcError(-32000, off);
+        // A server its turn goes without says none of its resources and prompts, and nothing of it is read or run: its
+        // session asks for those lists as it opens, and an error there would read as the server being down.
+        const off = chats.get(h.chat)?.off?.(h.name) ?? null;
+        if (off && Object.hasOwn(NONE_LISTED, String(m.method))) return structuredClone(NONE_LISTED[String(m.method)]);
+        if (off && m.method !== "logging/setLevel") throw rpcError(-32000, off);
         const conn = await reached(h);
         if (!conn.request) throw rpcError(-32601, `MCP server ${h.name} does not answer ${String(m.method).slice(0, 60)} now: it does not answer at all`);
         return await conn.request(String(m.method), m.params, { signal, onProgress, serve: servesOf(h), idle: chats.get(h.chat)?.idle ?? null });

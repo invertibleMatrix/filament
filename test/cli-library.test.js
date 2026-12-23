@@ -106,6 +106,16 @@ describe("filament library, against a running Filament", () => {
     assert.equal((await run(["library", "agents", "edit", "qa", "--models", "none"])).code, EXIT.ok);
     assert.deepEqual((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").models, [], "none: the chat's model");
     await run(["library", "agents", "edit", "qa", "--models", "brain-c"]);
+    // (fails before: yes — an agent had every MCP server of its chat, or none by its MCP switch)
+    const serversNow = async () => (await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").servers;
+    for (const [typed, kept, said] of /** @type {const} */ ([["play,docs", ["play", "docs"], /\n {2}MCP servers, as a sub-agent: only play, docs\n/], ["none", [], /\n {2}MCP servers, as a sub-agent: none\n/]])) {
+      assert.equal((await run(["library", "agents", "edit", "qa", "--servers", typed])).code, EXIT.ok);
+      assert.deepEqual(await serversNow(), kept);
+      assert.match((await run(["library", "agents", "show", "qa"])).out.join("\n"), said);
+    }
+    assert.equal((await run(["library", "agents", "edit", "qa", "--servers", "all"])).code, EXIT.ok);
+    assert.equal(await serversNow(), null);
+    assert.doesNotMatch((await run(["library", "agents", "show", "qa"])).out.join("\n"), /MCP servers/);
     // (fails before: yes — the list was written back whole, a gone agent's tag with it, which the route refuses; the
     // second read of x81b)
     const on = await run(["library", "agents", "use", "qa", "on"]);
@@ -154,6 +164,13 @@ describe("filament library, against a running Filament", () => {
     assert.deepEqual([card.workers.parallelize, card.workers.ask, card.workers.models], [true, ["reviewer", "builder"], ["brain-b", "brain-c"]], "the workers' models kept");
     assert.equal((await run(["library", "agents", "edit", "lead", "--ask", "default"])).code, EXIT.ok);
     assert.equal((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "lead").workers.ask, null, "default: the chat's list");
+    // (fails before: yes — neither was an orchestrator's to say)
+    assert.equal((await run(["library", "agents", "edit", "lead", "--ask", "builder", "--only", "on", "--one-writer", "on"])).code, EXIT.ok);
+    assert.match((await run(["library", "agents", "show", "lead"])).out.join("\n"), /\n {2}workers it may ask: @builder, and nobody else\n {2}workers that change files run side by side: no, one at a time, with no card to accept\n/);
+    assert.match((await run(["library", "agents"])).out.join("\n"), /\n@lead .* one at a time +yours/);
+    const alone = await run(["library", "agents", "edit", "lead", "--ask", "default"]);
+    assert.deepEqual([alone.code === EXIT.ok, /workers\.only needs workers\.ask/.test(alone.text)], [false, true], alone.text);
+    assert.equal((await run(["library", "agents", "edit", "lead", "--ask", "default", "--only", "off", "--one-writer", "off"])).code, EXIT.ok);
     // (fails before: yes — a per-worker speed disappeared from the CLI's view of the orchestrator)
     const speeds = await run(["library", "agents", "edit", "lead", "--json-stdin"], JSON.stringify({
       workers: { byCard: { reviewer: [{ model: "codex/astra", effort: "high", codexSpeed: "standard" }] } },

@@ -1344,7 +1344,7 @@ test("a sub-agent's row names its newest exchange and says follow-up; its title 
   const panel = readFileSync("src/ui/harness/conversation/status-panel.js", "utf8");
   assert.match(panel, /const w = rowWords\(r\);/);
   assert.match(panel, /title: w\.title, onclick: \(\) => cb\.onOpenSubagent\?\.\(r\.id\) \}, w\.name\)/);
-  assert.match(panel, /\[asks \? "asks you" : r\.status === "running" \? r\.model : statusWord\(r\.status\), took, w\.followUp \? "follow-up" : ""\]\.filter\(Boolean\)\.join\(" · "\)/);
+  assert.match(panel, /\[asks \? "asks you" : waits \? "waits its turn" : r\.status === "running" \? r\.model : statusWord\(r\.status\), took, w\.followUp \? "follow-up" : ""\]\.filter\(Boolean\)\.join\(" · "\)/);
 });
 
 test("the page puts the developer's marks in the round they happened and folds the main agent's reading of them in", () => {

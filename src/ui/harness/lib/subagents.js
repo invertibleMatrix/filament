@@ -56,7 +56,7 @@ export const cardCut = (s) => (s.length > CARD_CHARS ? `${s.slice(0, CARD_CHARS 
  *   memory: boolean, background: boolean, pause: boolean, aside: boolean, restored?: "restart" | "let-go" | null,
  *   detached?: "report" | "aside" | null, rebaseDue?: boolean,
  *   work: SubagentWork | null, shares: string | null,
- *   status: string, progress?: SubagentProgress | null, startedAt: number, endedAt: number | null,
+ *   status: string, waiting?: { since: number, words: string } | null, progress?: SubagentProgress | null, startedAt: number, endedAt: number | null,
  *   runId: string | null, exchanges: SubagentExchange[],
  *   opening?: Opening[] }} SubagentRow
  */

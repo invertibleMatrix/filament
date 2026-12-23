@@ -29,6 +29,7 @@
 // and the card of a call drawn again is the one that stands, painted from what the call says now (`askedCardAgain`).
 import { h, morphChildren, setHtml } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
+import { waitLine } from "../lib/agent-words.js";
 import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
 import { prettyModel } from "../lib/families.js";
@@ -120,7 +121,7 @@ export function cardState(asked, answer, { row, known, now, card = null }) {
     const form = x.reportHead && card && row ? card(row.id, Number(asked.exchange) || 0) : null;
     return { ...base, phase: phaseOf(x.status), status: x.status, text: form ? cardCut(String(form.report ?? x.report ?? "")) : String(x.report || ""), whole: false, tokens: (Number(x.tokensIn) || 0) + (Number(x.tokensOut) || 0), usd: Number(x.spentUsd) || 0, ms: Number(x.ms) || (x.endedAt != null ? Math.max(0, x.endedAt - x.startedAt) : 0), error: String(x.error || "") };
   }
-  if (x || row?.status === "running") return { ...base, live: liveLine(row?.progress) };
+  if (x || row?.status === "running") return { ...base, live: waitLine(row) || liveLine(row?.progress) };
   const sentAt = Number(asked.at) || 0;
   if (!known || (sentAt && now - sentAt < STARTING_MS)) return { ...base, live: "Starting…" };
   return { ...base, phase: "lost", status: "lost", lost: "did not finish: Filament restarted while it worked" };
@@ -144,7 +145,7 @@ export function askedState(s, { running, listed, row }) {
     const made = s.apart ? Number(s.apart.calls) || 0 : calls.length;
     const own = now && !callNamedIn(now) ? `${now.card?.title || now.name}${now.card?.subject ? ` ${now.card.subject}` : ""}` : made ? "Thinking…" : "Starting…";
     // A worker's question to its lead, or its plan, is an older Filament's record's alone (lib/labels.js).
-    return { ...base, live: s.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Waits for your answer") : row?.progress ? liveLine(row.progress) : own };
+    return { ...base, live: s.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Waits for your answer") : waitLine(row) || (row?.progress ? liveLine(row.progress) : own) };
   }
   if (s.status === "cut") return { ...base, phase: "lost", status: "lost", lost: "was cut off: Filament stopped while it worked" };
   if (s.status === "forgotten") return { ...base, phase: "lost", status: "lost", lost: "its end is not known: Filament holds this agent no longer" };

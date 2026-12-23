@@ -67,8 +67,9 @@
  *   started it and to which it is bound, or "": a root for that chat's turns whatever agentLoop.roots lists
  * @property {import("./second-look.js").SecondLook} [secondLook]  the Reviewer's second look at a move that asks
  *   (HarnessV4_Space_Plan S3b)
- * @property {(chainId: string | null | undefined) => boolean} [parallelFor]  Parallelize tasks for a chat: its own
- *   switch (`subagents.parallelize`, its card's Always accept in this chat), else Settings › Experimental's
+ * @property {(chainId: string | null | undefined) => boolean | "one"} [parallelFor]  Parallelize tasks for a chat: its own
+ *   switch (`subagents.parallelize`, its card's Always accept in this chat), else its orchestrator's ("one": one writer
+ *   at a time), else Settings › Experimental's
  * @property {import("./agent/graph-runner.js").GraphRunner} [graphs]
  *   the sessions' task graphs (HarnessV3-TaskGraph G2): every change to one goes through it, and it starts, merges and
  *   tells the sub-agents' tasks while a turn with the switch on runs

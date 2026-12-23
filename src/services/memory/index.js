@@ -1903,12 +1903,13 @@ export class MemoryService {
    * operation (kind archive, sub session-settings): "session X: a, b changed (via)". Display knobs are not audited
    * (a write that changes only them records nothing); the harness marks sessions read and unread constantly.
    * @param {string} chainId @param {{ patch?: any, unset?: string[] }} change
-   * @param {{ via?: string, audit?: boolean, title?: string | null, card?: boolean }} [o] `title` overrides the operation's
-   *   line (a create says what it started with, not which knobs it set); `card` asks for the change card (Facade D4),
-   *   which only the chat commands that answer with one need
+   * @param {{ via?: string, audit?: boolean, title?: string | null, card?: boolean, held?: boolean }} [o] `title` overrides the
+   *   operation's line (a create says what it started with, not which knobs it set); `card` asks for the change card
+   *   (Facade D4), which only the chat commands that answer with one need; `held`: no person here picks its agent, so
+   *   what another machine's sub-agent's card holds the chat to (core/meta-words.js `heldToOf`) stays
    * @returns {{ layer: any, changes: { path: string, from: any, to: any, live: boolean }[], errors: string[], card?: any }}
    */
-  patchSessionSettings(chainId, { patch = {}, unset = [] } = {}, { via = "settings", audit = true, title = null, card = false } = {}) {
+  patchSessionSettings(chainId, { patch = {}, unset = [] } = {}, { via = "settings", audit = true, title = null, card = false, held = false } = {}) {
     // The card needs both states, so the state before the write is read only when a card was asked for.
     const before = card ? this.#cardState(chainId) : null;
     /** @type {ReturnType<MemoryService["patchSessionSettings"]>} */
@@ -1920,7 +1921,7 @@ export class MemoryService {
       return base(c.from) !== base(c.to);
     })) this.archive?.updateMeta(chainId, (meta) => { delete meta.fallback; delete meta.fallbackReturn; }, ["fallback", "fallbackReturn"]);
     // Another agent picked, or none: what the agent the chat was started as held it to ends (core/meta-words.js `cardHold`).
-    if (r.changes.some((c) => c.path === "model.meta")) this.archive?.updateMeta(chainId, (meta) => { delete meta.sentAs; delete meta.readOnlyMeta; }, ["sentAs", "readOnlyMeta"]);
+    if (r.changes.some((c) => c.path === "model.meta")) this.archive?.updateMeta(chainId, (meta) => { delete meta.sentAs; delete meta.readOnlyMeta; if (!held) delete meta.heldTo; }, ["sentAs", "readOnlyMeta", "heldTo"]);
     this.#mirrorSession(chainId, r.changes);
     if (before) r.card = settingsChangeCard(before, this.#cardState(chainId), { changes: r.changes });
     if (audit) {

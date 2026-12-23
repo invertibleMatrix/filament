@@ -173,9 +173,9 @@ describe("/api/agents", () => {
     const taken = await call("POST", "/agents", { tag: "product", name: "Mine", goodFor: "x y z", thinks: THINKS });
     assert.deepEqual([taken.status, taken.json.error], [400, "`@product` is taken by Product (shipped) — pick another tag."]);
     const list = await call("POST", "/agents", [1, 2]);
-    assert.deepEqual([list.status, list.json.error], [400, "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent"]);
+    assert.deepEqual([list.status, list.json.error], [400, "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], servers? [the only MCP servers it is given, null for all], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent"]);
     const edit = await call("PUT", "/agents/security", ["words"]);
-    assert.deepEqual([edit.status, edit.json.error], [400, "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, skills?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all"]);
+    assert.deepEqual([edit.status, edit.json.error], [400, "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, servers?, skills?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all"]);
     const r = await fetch(`${shim.url}/api/agents`, { method: "POST", headers: { ...shim.headers, "content-type": "text/plain", origin: shim.url }, body: JSON.stringify({ tag: "sneaky", name: "Sneaky", goodFor: "x y z", thinks: THINKS }) });
     assert.equal(r.status, 415, "a browser's form post is no admin write");
     assert.equal((await call("GET", "/agents")).json.saved.some((/** @type {any} */ c) => c.tag === "sneaky"), false);
@@ -269,6 +269,34 @@ describe("/api/agents", () => {
         assert.equal((await pressCall("PUT", "/agents/p-part", { workers: null }, false)).status, 403, "its workers put back: back to the chat's list");
         assert.equal((await pressCall("PUT", "/agents/p-part", { meta: false, workers: null }, false)).status, 200, "a worker agent again");
         assert.equal((await pressCall("DELETE", "/agents/p-part", undefined, false)).status, 200);
+        // One writer at a time with no card is a press, and side by side from there one more; so is a list no longer the
+        // only one it may launch. Narrowed, none.
+        const strict = { tag: "p-strict", name: "P Strict", goodFor: "Press check", meta: true };
+        assert.equal((await pressCall("POST", "/agents", { ...strict, workers: { oneWriter: true } }, false)).status, 403);
+        assert.equal((await pressCall("POST", "/agents", { ...strict, workers: { ask: ["product"], only: true, oneWriter: true } }, true)).status, 200);
+        for (const [workers, status, why] of /** @type {const} */ ([
+          [{ parallelize: true, oneWriter: false }, 403, "side by side"],
+          [{ only: false }, 403, "Builder and Reviewer too"],
+          [{ ask: null, only: false }, 403, "the chat's list"],
+          [{ ask: ["product", "reviewer"] }, 403, "one more"],
+          [{ ask: null }, 400, "nobody else than whom?"],
+          [{ oneWriter: false }, 200, "each on a card"],
+          [{ oneWriter: true }, 403, "with no card again"],
+          [{ ask: [] }, 200, "nobody"],
+        ])) assert.equal((await pressCall("PUT", "/agents/p-strict", { workers }, false)).status, status, why);
+        // (fails before: yes — made a worker agent, or deleted, it let its chats go from its list with no press)
+        assert.equal((await pressCall("PUT", "/agents/p-strict", { meta: false }, false)).status, 403, "an orchestrator no more");
+        assert.equal((await pressCall("DELETE", "/agents/p-strict", undefined, false)).status, 403, "gone, its chats keep to no list");
+        // (fails before: yes — with Parallelize tasks on in Settings, one writer at a time was let go with no press, though
+        // a card that says nothing then lets every worker start side by side)
+        const everywhere = async (/** @type {boolean} */ on) => assert.equal((await pressCall("PATCH", "/config/fields", { set: { "experimental.parallelizeTasks": on } }, true)).status, 200);
+        await everywhere(true);
+        try {
+          for (const [oneWriter, status] of /** @type {const} */ ([[true, 200], [false, 403]])) assert.equal((await pressCall("PUT", "/agents/p-strict", { workers: { oneWriter } }, false)).status, status, `one at a time: ${oneWriter}`);
+        } finally {
+          await everywhere(false);
+        }
+        assert.equal((await pressCall("DELETE", "/agents/p-strict", undefined, true)).status, 200);
         // A level moves with no press: a chat an agent started to read keeps reading whatever its card says since, and one
         // the person gives an agent runs in its own mode.
         for (const may of ["edit", "read"]) assert.equal((await pressCall("PUT", "/agents/bughunter", { may }, false)).status, 200, may);

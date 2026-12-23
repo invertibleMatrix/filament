@@ -78,7 +78,7 @@ told words, the web and context are each chat's.
 | **Offered in Memory after** | `loop.learnedPermissions.afterApprovals` | Approvals before Memory offers a rule (5) |
 | **Cards wait for your answer** | `loop.cardWait` | Minutes a permission card waits before Filament says no for you and the agent goes on: 5, 10 (the default), 30, 60, or Until I answer (`0`); six hours at most |
 | **Folders it may also read** | `loop.addedFolders` | Read without asking; a project's add to yours |
-| **What it may and may not do** | `loop.rules` | The rules in words, each with **Forget**; made where the agent asks |
+| **What it may and may not do** | `loop.rules` | In words, each with **Forget**; made as it asks. `mcp__<server>__*`: all its tools |
 | **Second look before risky commands** | `loop.secondLook` | Deploys, migrations, force pushes, DROP… ask in every mode, with the Reviewer's five lines |
 | **Commands it never runs** | `privacy.bashDeny` | One pattern a line, `*` any run |
 | **Text hidden from the model** | `privacy.redact` | One regular expression a line |

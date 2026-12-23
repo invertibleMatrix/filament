@@ -1492,6 +1492,14 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
           const next = flowOf({ goal: flow.goal, steps: input.steps.slice(from) }, roster(), { id: flow.id, chainId, at: flow.at, taken: new Set(boxesOf({ steps: kept }).map((x) => x.box.id)), before }).steps;
           if (who.by === "agent") {
             keepPicks(next, input.steps.slice(from), flow);
+            // The agents its orchestrator may launch, and nobody else: a box the person approved stays as it was.
+            const only = registry()?.launchesOnly?.(chainId);
+            if (only) {
+              const boxesIn = (/** @type {Flow["steps"]} */ steps) => stepsInput({ steps }).flatMap((s) => s.boxes);
+              const was = new Set(boxesIn(flow.steps).map((b) => JSON.stringify(b)));
+              const strange = boxesIn(next).find((b) => b.kind === "agent" && !only.includes(b.agent || "") && !was.has(JSON.stringify(b)));
+              if (strange) throw refused(409, `this chat's orchestrator works with the agents on its own list alone (${only.join(", ") || "none"}): ${strange.agent} is not on it. A box of theirs the person approved stays exactly as it is (its words, needs, gate and reading); the person can change it, or put another in, themselves`);
+            }
             // Dependencies alone cannot protect a review. A box moved into its step starts alongside it.
             const last = flow.steps.findLastIndex((s) => s.boxes.some((b) => b.kind === "review"));
             if (last >= from) {

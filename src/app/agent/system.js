@@ -27,7 +27,7 @@ import { isEffortMark } from "../../core/effort-marks.js";
  *     task?: { id: string, review: boolean } | null, card?: { name: string, thinks: string, asked?: boolean } | null, skills?: import("./card-skills.js").CardSkills | null } | null,
  *   requestSystem?: string,
  *   environment?: import("./environment.js").EnvironmentFacts | null, model?: string, window?: number, graph?: boolean,
- *   asks?: boolean, launches?: string, noTools?: boolean, added?: readonly string[], browser?: boolean, persona?: string, skillSet?: { skills: import("./skills.js").Skill[], problems: string[], plugins?: import("./skills.js").PluginSet[], library?: import("./skills.js").LibrarySkill[] } | null, hooksSaid?: string, instructionsKept?: import("./instructions.js").InstructionsBlock["read"] | null, metaParallel?: boolean }} a  `asks`: the session names
+ *   asks?: boolean, launches?: string, noTools?: boolean, added?: readonly string[], browser?: boolean, persona?: string, skillSet?: { skills: import("./skills.js").Skill[], problems: string[], plugins?: import("./skills.js").PluginSet[], library?: import("./skills.js").LibrarySkill[] } | null, hooksSaid?: string, instructionsKept?: import("./instructions.js").InstructionsBlock["read"] | null, metaParallel?: boolean | "one" }} a  `asks`: the session names
  *   saved agents its agent may ask (HarnessV4_Tasks E15 step 3); `launches`: who its agent tool launches now (tools.js
  *   `launchesNow`), a section of the main agent's prompt, kept as `launches` for the held prefix's note (warm-prefix.js);
  *   `persona`: the words of the card the chat runs as, where they are its system prompt (`experimental.cardPrompt`);

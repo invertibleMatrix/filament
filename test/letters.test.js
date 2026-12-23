@@ -234,6 +234,8 @@ describe("inside a chat: its agent and its sub-agents write each other", () => {
   };
   /** Why letters do not go with a sub-agent, as the registry says it (`letterBar`); none by default. @type {Record<string, string>} */
   const BAR = {};
+  /** Why one is not the chat's agent's to hand anything more, as the registry says it (`offList`). @type {Record<string, string>} */
+  const OFF = {};
   /** Letters on a stand-in archive and registry: the letters handed to a chat's agent, and the words steered into a sub-agent's run. */
   const inChat = (/** @type {"turn" | "sealed" | "queue"} */ at = "turn") => {
     const archive = archiveOf(CHATS);
@@ -248,6 +250,7 @@ describe("inside a chat: its agent and its sub-agents write each other", () => {
         letter: (/** @type {string} */ to, /** @type {any} */ d) => (handed.push({ to, d }), { ok: true, at }),
         get: (/** @type {string} */ id) => AGENTS[id] ?? null,
         letterBar: (/** @type {string} */ id) => BAR[id] ?? "",
+        offList: (/** @type {string} */ id) => OFF[id] ?? null,
         message: (/** @type {string} */ id, /** @type {any} */ m) => (AGENTS[id]?.status === "running" ? (told.push({ id, ...m }), { ok: true, asking: null }) : { ok: false, error: `sub-agent ${id} is not running` }),
       }),
       newId: () => `lt_${String(++n).padStart(8, "0")}`,
@@ -347,6 +350,13 @@ describe("inside a chat: its agent and its sub-agents write each other", () => {
       } finally {
         delete BAR.sa_00000001;
       }
+    }
+    // (fails before: yes — an orchestrator held to its own agents gave one of another's more work by letter)
+    OFF.sa_00000001 = "`builder` is not one you may launch.";
+    try {
+      assert.equal(letters.send("a", { to: "sa_00000001", subject: "Hi", text: "?" }).text, "Not sent: `builder` is not one you may launch.");
+    } finally {
+      delete OFF.sa_00000001;
     }
     assert.deepEqual([handed.length, told.length], [0, 0]);
     // Another chat's letter is the chat's agent's to answer, never a sub-agent's.

@@ -26,6 +26,7 @@ import { THREAD_LIMITS } from "../../core/threads.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf } from "../../core/secret-files.js";
 import { keptFromAgents, keptRefusal } from "../../adapters/tools/fs-fence.js";
+import { CARD_SERVERS_MOST, SERVER_NAME_RE } from "../../core/card-mcp.js";
 import { PROTO_KEYS, flatten, keepsProblem } from "../../services/session-settings.js";
 import { CONVERSATION_HEADERS } from "../../core/conversation.js";
 
@@ -160,7 +161,8 @@ export function agentRefusal(method, path, pattern, device) {
  */
 export const AGENT_BODIES = Object.freeze({
   // `lead`: the chat on their machine whose agent starts this one as its thread (`leadRefusal`).
-  "POST /sessions": ["cwd", "model", "title", "autoTitle", "preset", "settings", "lead", "worker"],
+  // `card`: what the card of the sub-agent whose chat it is leaves it (`workerCardRefusal`).
+  "POST /sessions": ["cwd", "model", "title", "autoTitle", "preset", "settings", "lead", "worker", "card"],
   // `by`: their thread's brief alone (`by: "thread"`), its chat's first message; every other turn is their chat's own.
   "POST /sessions/:id/turns": ["content", "stream", "runEvents", "sendAsIs", "sendId", "settingsPatch", "workerSpeed", "by"],
   // A letter from the chat that started their thread, or that chat's person's word (http/admin/sessions.js).
@@ -207,9 +209,27 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * is archived where their machine never heard its answer (POST /thread-starts/:key/archive); `meta`: a thread run as
  * one of this machine's orchestrators (`model.meta`, GET /remote/me `orchestrators`); `custom`: one run as one of its
  * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11).
- * `thread-views` lets the starter ask the owner to share a thread with one of its paired viewers.
+ * `thread-views` lets the starter ask the owner to share a thread with one of its paired viewers; `worker-card`: the
+ * tools and servers a sub-agent's card leaves it, held in its chat here (POST /sessions `card`).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom", "thread-views", "worker-sessions", "codex-speed"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom", "thread-views", "worker-sessions", "codex-speed", "worker-card"]);
+/** The longest name a sub-agent's card is sent with. */
+const CARD_NAME_MOST = 120;
+/**
+ * What is wrong, in words, with the card a sub-agent of theirs starts its chat here with, or null: `{ name, toolsOff,
+ * servers }`, its tool switches off (services/agent-cards.js `CARD_TOOLS`) and the MCP servers it is given, null for
+ * every one. It only narrows the chat (core/meta-words.js `heldToOf`); a switch this Filament does not know holds nothing.
+ * @param {any} card @returns {string | null}
+ */
+function workerCardRefusal(card) {
+  if (!card || typeof card !== "object" || Array.isArray(card)) return "a sub-agent's card is an object: { name, toolsOff, servers }";
+  const more = Object.keys(card).find((k) => !["name", "toolsOff", "servers"].includes(k));
+  if (more) return `a sub-agent's card holds name, toolsOff and servers alone; ${more} is more than that`;
+  if (typeof card.name !== "string" || !card.name.trim() || card.name.length > CARD_NAME_MOST) return `a sub-agent's card needs a name of ${CARD_NAME_MOST} characters at most`;
+  const names = (/** @type {unknown} */ v) => Array.isArray(v) && v.length <= CARD_SERVERS_MOST && v.every((x) => typeof x === "string" && SERVER_NAME_RE.test(x));
+  if (!names(card.toolsOff)) return "a sub-agent's card names the tools it goes without in a list, toolsOff: [] for none";
+  return card.servers === null || names(card.servers) ? null : `a sub-agent's card names the MCP servers it is given in a list, ${CARD_SERVERS_MOST} at most, or null for every one`;
+}
 /**
  * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
  * machine's, whose ids the same shape may take.
@@ -323,6 +343,10 @@ export function agentBodyRefusal(row, body) {
   if (model) return model;
   if (Array.isArray(b.content) && !b.content.every(plainBlock)) return "another machine's agents send words, and pictures or documents carried whole (base64): content holds more than that";
   if (Object.hasOwn(b, "worker") && (b.worker !== true || Object.hasOwn(b, "lead"))) return "only a sub-agent starts with worker set to true, and a thread with a lead is a separate chat";
+  if (Object.hasOwn(b, "card")) {
+    const wrong = b.worker === true ? workerCardRefusal(b.card) : "card goes with a sub-agent's chat alone";
+    if (wrong) return wrong;
+  }
   const lead = Object.hasOwn(b, "lead") ? leadRefusal(b.lead) : null;
   if (lead) return lead;
   if (Object.hasOwn(b, "by") && b.by !== "thread") return `another machine's agents begin a turn as their chat's own message, or as their thread's brief (by: "thread"); by is ${JSON.stringify(b.by)}`;

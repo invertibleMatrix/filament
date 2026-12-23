@@ -32,12 +32,12 @@ import { confirmDialog } from "../lib/ui.js";
 import { prettyModel, codexSpeedName } from "../lib/families.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { createModelSelect } from "../composer/model.js";
-import { cardIcon, cardTone, parallelWriters, listed, seesWords, askAfter, usedByWords, skillsWords, toolsOffWords, CHANGE_WORDS, COPY_HOLDS, LEVEL_WHERE, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, SKILL_LOAD_WORDS, TOOLS_WHERE, TOOL_WORDS } from "../lib/agent-cards.js";
+import { cardIcon, cardTone, cardWriters, listed, seesWords, askAfter, usedByWords, skillsWords, toolsOffWords, CHANGE_WORDS, COPY_HOLDS, LEVEL_WHERE, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, SKILL_LOAD_WORDS, TOOLS_WHERE, TOOL_WORDS } from "../lib/agent-cards.js";
 import { workerSpeedOf } from "../lib/pool.js";
 import { effortChip, workerSpeedChip } from "../lib/effort-chip.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
 import { effortsIn, modelList } from "./model-list.js";
-import { openSkillPick } from "./skill-pick.js";
+import { openTickPick } from "./tick-pick.js";
 import { line as formRow, openEditorSheet, part, shippedMarks } from "./editor-sheet.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { keptField } from "../lib/fields.js";
@@ -91,15 +91,15 @@ const NEW_SEES = Object.freeze({ view: "none", running: false, changes: null });
 /** What a card sees, in a chip, by its view past "none". */
 const SEES_CHIP = Object.freeze({ folded: "Sees the chat folded", window: "Sees your agent's context" });
 /** A worker card's fields, in the order an edit sends them — every one a shipped card sets in place too (SA1). */
-const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "sees", "mayRun", "toolsOff"]);
+const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "sees", "mayRun", "toolsOff", "servers"]);
 /** An orchestrator card's fields, in the order an edit sends them. */
-const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "toolsOff", "workers"]);
+const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "toolsOff", "servers", "workers"]);
 /** Each field as the editor names it, for its Put back. @type {Readonly<Record<string, string>>} */
-const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", workers: "Workers" });
+const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", servers: "Connectors", workers: "Workers" });
 /** Orchestrator field names where the editor uses orchestrator-specific section titles. @type {Readonly<Record<string, string>>} */
 const ORCH_FIELD_LABELS = Object.freeze({ ...FIELD_LABELS, may: "Permissions", models: "Backing model" });
 /** Each field in a sentence: what of a shipped card you changed. @type {Readonly<Record<string, string>>} */
-const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", workers: "its workers" });
+const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", servers: "its connectors", workers: "its workers" });
 /** Canonical orchestrator worker settings shape for comparisons and saves. @param {any} w */
 const normalizeWorkers = (w) => {
   const models = Array.isArray(w?.models) ? w.models.map(String).filter(Boolean) : [];
@@ -117,7 +117,8 @@ const normalizeWorkers = (w) => {
     if (clean.length) byCard[tag] = clean;
   }
   const ask = Array.isArray(w?.ask) ? [...new Set(w.ask.map(String).filter(Boolean))].sort() : null;
-  return { models, efforts, byCard, ask, parallelize: w?.parallelize === true };
+  const oneWriter = w?.oneWriter === true;
+  return { models, efforts, byCard, ask, parallelize: w?.parallelize === true && !oneWriter, ...(ask && w?.only === true ? { only: true } : {}), ...(oneWriter ? { oneWriter } : {}) };
 };
 /** The levels, lowest first: a level raised past the one its words were written for asks whether they still hold. */
 const MAY_RANK = Object.freeze({ read: 0, copy: 1, edit: 2 });
@@ -133,6 +134,7 @@ const fieldOf = (card, k) =>
   k === "models" ? modelsOf(card)
     : k === "sees" ? { view: card.sees?.view || "none", running: !!card.sees?.running, changes: card.sees?.changes || null }
       : k === "mayRun" || k === "toolsOff" ? [...(card[k] || [])]
+        : k === "servers" ? (Array.isArray(card.servers) ? [...card.servers].sort() : null)
         : k === "skills" ? (card.skills || []).map((/** @type {any} */ s) => ({ name: String(s.name), load: String(s.load) }))
           : k === "workers" ? normalizeWorkers(card.workers)
             : String(card[k] ?? "");
@@ -194,6 +196,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     /** The catalogue's families: the efforts each model takes. @type {any[]} */ families: [],
     /** Cards opened to their whole, by tag. @type {Set<string>} */ open: new Set(),
     /** Whether How to use them is open: closed until it is pressed. */ guide: false,
+    /** Your MCP servers, once an editor read them; null until then. @type {{ name: string, description: string }[] | null} */ servers: null,
     /** @type {Editing | null} */ editing: null,
   };
   /**
@@ -237,8 +240,10 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const parts = [workerModelsWords(norm)];
     const overrides = Object.entries(norm.byCard);
     if (overrides.length) parts.push(`overrides: ${overrides.map(([t, rows]) => `${nameOf(t)} → ${byCardRowWords(rows)}`).join("; ")}`);
-    parts.push(norm.ask === null ? "uses chat's worker list" : norm.ask.length ? `may use ${listed(norm.ask.map(nameOf))}` : "Builder and Reviewer only");
-    parts.push(norm.parallelize ? "parallel edits on" : "asks before parallel edits");
+    parts.push(norm.ask === null ? "uses chat's worker list"
+      : norm.only ? (norm.ask.length ? `launches ${listed(norm.ask.map(nameOf))} and nobody else` : "launches nobody")
+        : norm.ask.length ? `may use ${listed(norm.ask.map(nameOf))}` : "Builder and Reviewer only");
+    parts.push(norm.oneWriter ? "one edits files at a time" : norm.parallelize ? "parallel edits on" : "asks before parallel edits");
     return parts.join(" · ");
   };
   /** Where a card's first model cannot run now and another of its list can: that one, and those passed. @param {any} c */
@@ -361,6 +366,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       const w = normalizeWorkers(c.workers);
       const wfb = st.data.workerFallbacks?.[c.tag]?.default || null;
       const overrideCount = Object.keys(w.byCard).length;
+      const writers = cardWriters(c);
       return m("span", { class: "lib-chips" },
         c.may === "read" ? chip("lock", "Reads only in threads", "is-read", `${ORCHESTRATOR_MAY_WORDS.read}. ${LEVEL_WHERE}`)
           : c.may === "copy" ? chip("gitBranch", "Runs in its own copy", "is-copy", MAY_WORDS.copy)
@@ -371,7 +377,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         wfb ? chip("users", `Workers: ${prettyModel(wfb.model)} for now`, "is-warn", `${prettyModel(wfb.passed[0]?.model || "")} cannot run now`)
           : w.models.length ? chip("users", `Workers: ${prettyModel(w.models[0])}${w.models.length > 1 ? `, +${w.models.length - 1}` : ""}`, "", workerModelsWords(w))
             : overrideCount ? chip("users", `${overrideCount} worker override${overrideCount === 1 ? "" : "s"}`, "", workerSummaryWords(w)) : null,
-        parallelWriters(c) ? chip("zap", "Parallel workers", "", "Runs parallel file-editing workers without a confirmation card") : null,
+        writers === "one" ? chip("zap", "One writer at a time", "", "Its workers that change files run one after the other, with no confirmation card")
+          : writers ? chip("zap", "Parallel workers", "", "Runs parallel file-editing workers without a confirmation card") : null,
         skillsChip(c),
         c.toolsOff?.length ? chip("circleSlash", toolsOffWords(c.toolsOff), "", `It goes without ${listed(toolNames(c.toolsOff))}: switched off on its card. ${TOOLS_WHERE}`) : null);
     }
@@ -429,6 +436,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const skillsFact = c.skills?.length
       ? fact("Skills", skillsListWords(c), gone.length ? m("span", { class: "aset-hint" }, ` — not in your Library now, so left out: ${listed(gone)}`) : null, yours("skills"))
       : null;
+    const serversFact = c.servers && !c.toolsOff?.includes("mcp")
+      ? fact("Connectors", c.servers.length ? `Only ${listed(c.servers)}` : "None", m("span", { class: "aset-hint" }, ` — of those the chat has. ${TOOLS_WHERE}`), yours("servers"))
+      : null;
     // The face opens the card to its whole, across its row.
     const face = m("button", {
       class: "lib-card-face",
@@ -462,6 +472,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           skillsFact,
           fact("Permissions", c.may === "read" ? ORCHESTRATOR_MAY_WORDS.read : c.may === "copy" ? MAY_WORDS.copy : ORCHESTRATOR_MAY_WORDS.edit, m("span", { class: "aset-hint" }, ` — where another agent starts it. ${LEVEL_WHERE}`), yours("may")),
           c.toolsOff?.length ? fact("Goes without", listed(toolNames(c.toolsOff)), m("span", { class: "aset-hint" }, ` — switched off on its card. ${TOOLS_WHERE}`), yours("toolsOff")) : null,
+          serversFact,
           fact("Backing model", backingModelWords(c),
             modelsOf(c).length > 1 ? m("span", { class: "aset-hint" }, " — the next takes over where one cannot run, has no room or fails") : null,
             yours("models")),
@@ -476,6 +487,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           fact("May do", MAY_WORDS[c.may] || c.may, m("span", { class: "aset-hint" }, ` — one ask may lower it, never raise it. ${LEVEL_WHERE}`), yours("may")),
           c.mayRun?.length ? fact("Runs without asking", ...c.mayRun.map((/** @type {string} */ x) => m("code", { class: "tset-code aset-run" }, x)), m("span", { class: "aset-hint" }, " — in its own copy only"), yours("mayRun")) : null,
           c.toolsOff?.length ? fact("Goes without", listed(toolNames(c.toolsOff)), m("span", { class: "aset-hint" }, ` — switched off on its card. ${TOOLS_WHERE}`), yours("toolsOff")) : null,
+          serversFact,
           fact("Model", modelWords(c),
             modelsOf(c).length > 1 ? m("span", { class: "aset-hint" }, " — the next takes over where one cannot run, has no room or fails") : null,
             yours("models"),
@@ -705,6 +717,20 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     e.refresh = ed.refresh;
     e.sheet = openEditorSheet({ m, dialog: io.dialog, confirm: ask, title: ed.title, tile: ed.tile, sub: ed.sub, body: ed.body, foot: ed.foot, dirty: ed.dirty, onClose: () => { if (st.editing === e) settle(e); } });
     ed.first.focus({ preventScroll: true });
+    void readServers();
+  }
+  /** Your MCP servers and those your plugins bring, for the open editor's list; one that cannot be read names none. */
+  async function readServers() {
+    try {
+      const { states = {}, pluginStates = {} } = (await call("/mcp-servers/where")) || {};
+      /** @param {string} name */
+      const plugin = (name) => Object.values(pluginStates[name] || {}).find((/** @type {any} */ p) => p?.plugin)?.plugin;
+      st.servers = [...new Set([...Object.keys(states), ...Object.keys(pluginStates)])].sort()
+        .map((name) => ({ name, description: !states[name] && plugin(name) ? `From the plugin ${plugin(name)}` : "" }));
+    } catch {
+      return;
+    }
+    st.editing?.refresh?.();
   }
   /**
    * The sheet closed, saved or not: the page drawn again where it stood, focus on what opened the editor, or on the
@@ -842,6 +868,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     // Orchestrator worker delegation settings (`workers`): default worker models + efforts, per-worker overrides +
     // efforts, askable worker cards, and parallel file-editing toggle.
     const wInit = normalizeWorkers(mode === "new" ? null : c.workers);
+    /** What a save sends of them: a part the card has on, now off, is said so, since a part left out stays as it was. @param {ReturnType<typeof normalizeWorkers>} w */
+    const workersSent = (w) => ({ ...w, ...(wInit.only && !w.only ? { only: false } : {}), ...(wInit.oneWriter && !w.oneWriter ? { oneWriter: false } : {}) });
     /** @type {string[]} */
     const wModels = [...wInit.models];
     /** @type {Record<string, string>} */
@@ -983,78 +1011,122 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       addByCard.toggleAttribute("hidden", !free.length);
     }
 
-    // Askable worker cards (`workers.ask`): null = chat default, [] / [...] = explicit subset.
-    let askCustom = Array.isArray(wInit.ask);
+    /**
+     * Names on the card: a row each — what it is, Take out —, then Add …, which opens the picker over them all.
+     * `shown`: those held that stand as rows.
+     * @param {{ what: string, held: Set<string>, shown?: () => string[], items: () => import("./tick-pick.js").Pick[], gone: (known: boolean) => string, hint: () => string }} o
+     */
+    const namesList = (o) => {
+      const rows = m("div", { class: "aset-picks" });
+      const hint = m("p", { class: "tset-hint" });
+      /** @type {Map<string, HTMLElement>} */
+      const outs = new Map();
+      const add = m("button", { class: "zc-btn zc-btn-v-secondary zc-btn-s-sm", type: "button", "aria-haspopup": "dialog", onclick: () => {
+        openTickPick(add, {
+          h: m,
+          ...(io.popover ? { popover: io.popover } : {}),
+          what: o.what,
+          items: o.items(),
+          on: () => o.held,
+          toggle: (name) => {
+            if (!o.held.delete(name)) o.held.add(name);
+            paintNames();
+            mark();
+          },
+          onClose: () => add.focus({ preventScroll: true }),
+        });
+      } }, m("span", { class: "zc-btn-ic", html: ICONS.plus }), m("span", { class: "zc-btn-label" }, `Add ${o.what}s…`));
+      const addRow = m("div", { class: "ed-row is-add" }, add, hint);
+      function paintNames() {
+        const items = o.items();
+        const known = new Map(items.map((x) => [x.name, x]));
+        const names = (o.shown ? o.shown() : [...o.held]).sort();
+        outs.clear();
+        rows.replaceChildren(...names.map((name, i) => {
+          const x = known.get(name);
+          const missing = x ? "" : o.gone(items.length > 0);
+          const out = m("button", { class: "sm ghost tset-del", type: "button", "aria-label": `Take ${x?.label || name} out`, onclick: () => {
+            o.held.delete(name);
+            paintNames();
+            mark();
+            (outs.get(names[i + 1] ?? names[i - 1] ?? "") || add).focus({ preventScroll: true });
+          } }, "Take out");
+          outs.set(name, out);
+          return formRow(m, {
+            label: x?.label || name,
+            sub: missing || (x?.description ? m("span", { class: "aset-skill-desc", title: x.description }, x.description) : null),
+            cls: `aset-skill${missing ? " is-missing" : ""}`,
+          }, out);
+        }));
+        add.toggleAttribute("hidden", !items.length);
+        hint.replaceChildren(o.hint());
+      }
+      return { rows, addRow, add, paint: paintNames, hide: (/** @type {boolean} */ no) => { rows.toggleAttribute("hidden", no); addRow.toggleAttribute("hidden", no); } };
+    };
+
+    // Whom it may launch (`workers.ask`, `workers.only`): the chat's list, those chosen beside Builder and Reviewer, or
+    // those chosen alone.
+    /** @type {"" | "custom" | "only"} */
+    let askWho = wInit.ask ? (wInit.only ? "only" : "custom") : "";
     /** @type {Set<string>} */
-    const askSet = new Set(Array.isArray(wInit.ask) ? wInit.ask : []);
+    const askSet = new Set(wInit.ask || []);
     const askModeIn = m("select", {
       class: "set-select",
       "aria-label": "Worker agents it may use",
       onchange: () => {
-        askCustom = askModeIn.value === "custom";
+        askWho = /** @type {typeof askWho} */ (askModeIn.value);
         paintAsk();
         mark();
       },
     },
-    m("option", { value: "", ...(askCustom ? {} : { selected: "" }) }, "Follow the chat's default list"),
-    m("option", { value: "custom", ...(askCustom ? { selected: "" } : {}) }, "Choose specific worker agents"));
-    askModeIn.value = askCustom ? "custom" : "";
-    const askBox = m("div", { class: "aset-ask-list" });
+    ...[["", "Follow the chat's default list"], ["custom", "Choose specific worker agents"], ["only", "Only those you choose, nobody else"]]
+      .map(([value, words]) => m("option", { value, ...(value === askWho ? { selected: "" } : {}) }, words)));
+    /** The agents to choose from: Builder and Reviewer among them only where it launches nobody else. */
+    const askable = () => workerCards().filter((w) => askWho === "only" || !(w.shipped && always().includes(w.tag)));
+    /** Those chosen, as the choice counts them. */
+    const asked = () => [...askSet].filter((t) => askWho === "only" || !always().includes(t));
+    const askList = namesList({
+      what: "agent",
+      held: askSet,
+      shown: asked,
+      items: () => askable().map((w) => ({ name: w.tag, label: `${w.name} (@${w.tag})`, description: w.goodFor || "", shipped: w.shipped })),
+      gone: () => "No longer available",
+      hint: () => (askWho !== "only" ? "Builder and Reviewer are always available." : askSet.size ? "It launches these alone, and starts no thread." : "With none chosen it launches nobody and does all the work itself."),
+    });
     function paintAsk() {
-      if (!isMeta) return;
-      askBox.toggleAttribute("hidden", !askCustom);
-      if (!askCustom) {
-        askBox.replaceChildren();
-        return;
-      }
-      const available = workerCards();
-      const known = new Set(available.map((w) => w.tag));
-      const choices = available.filter((w) => !(w.shipped && always().includes(w.tag)));
-      const missing = [...askSet].filter((t) => !known.has(t)).sort();
-      askBox.replaceChildren(
-        m("p", { class: "tset-hint" }, "Builder and Reviewer are always available."),
-        ...choices.map((w) => {
-          const cb2 = /** @type {HTMLInputElement} */ (m("input", {
-            type: "checkbox",
-            "aria-label": `May use ${w.name}`,
-            onchange: () => {
-              if (cb2.checked) askSet.add(w.tag);
-              else askSet.delete(w.tag);
-              mark();
-            },
-          }));
-          cb2.checked = askSet.has(w.tag);
-          return m("label", { class: "aset-check" }, cb2, `${w.name} (@${w.tag})`);
-        }),
-        ...missing.map((t) => {
-          const cb2 = /** @type {HTMLInputElement} */ (m("input", {
-            type: "checkbox",
-            "aria-label": `Remove unavailable worker @${t}`,
-            onchange: () => {
-              if (cb2.checked) askSet.add(t);
-              else askSet.delete(t);
-              mark();
-            },
-          }));
-          cb2.checked = askSet.has(t);
-          return m("label", { class: "aset-check is-missing" }, cb2, `@${t} (no longer available)`);
-        }),
-      );
+      askModeIn.value = askWho;
+      askList.hide(!askWho);
+      if (askWho) askList.paint();
     }
 
-    // Parallel file-editing workers (`workers.parallelize`).
-    let parallelize = wInit.parallelize === true;
-    const parallelIn = /** @type {HTMLInputElement} */ (m("input", {
-      class: "ios-switch",
-      type: "checkbox",
-      role: "switch",
-      "aria-label": "Run parallel file-editing workers",
-      onchange: () => {
-        parallelize = !!parallelIn.checked;
-        mark();
-      },
-    }));
-    parallelIn.checked = parallelize;
+    // How its workers that change files start (`workers.parallelize`, `workers.oneWriter`).
+    let writers = wInit.oneWriter ? "one" : wInit.parallelize ? "all" : "";
+    const writersIn = m("select", { class: "set-select", "aria-label": "Workers that change files", onchange: () => { writers = writersIn.value; mark(); } },
+      ...[["", "Each waits for your OK"], ["one", "One at a time"], ["all", "Side by side"]]
+        .map(([value, words]) => m("option", { value, ...(value === writers ? { selected: "" } : {}) }, words)));
+    writersIn.value = writers;
+
+    // The MCP servers it is given (`servers`): all the chat has, or those chosen alone.
+    let serversOwn = mode !== "new" && Array.isArray(c.servers);
+    /** @type {Set<string>} */
+    const serverSet = new Set(serversOwn ? c.servers : []);
+    const serversIn = m("select", { class: "set-select", "aria-label": "Connectors it is given", onchange: () => { serversOwn = serversIn.value === "only"; paintServers(); mark(); } },
+      ...[["", "All the chat has"], ["only", "Only those you choose"]].map(([value, words]) => m("option", { value, ...((value === "only") === serversOwn ? { selected: "" } : {}) }, words)));
+    const serversRow = formRow(m, { label: labelled("Connectors it is given", "servers"), sub: "It loses the rest where another agent uses it", cls: "aset-choice" }, serversIn);
+    const serverList = namesList({
+      what: "connector",
+      held: serverSet,
+      items: () => st.servers || [],
+      gone: (known) => (known ? "Not among your connectors now: given once one of that name is back" : ""),
+      hint: () => (st.servers && !st.servers.length ? "You have no connectors yet: add one in Library › Plugins & Connectors." : serverSet.size ? "" : "With none chosen it is given no connector."),
+    });
+    function paintServers() {
+      const none = off.has("mcp");
+      serversIn.value = serversOwn ? "only" : "";
+      serversRow.toggleAttribute("hidden", none);
+      serverList.hide(none || !serversOwn);
+      if (!none && serversOwn) serverList.paint();
+    }
 
     if (isMeta) {
       paintLists = () => {
@@ -1092,7 +1164,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const off = new Set(mode === "new" ? [] : c.toolsOff || []);
     const tools = toolIds.map((id) => {
       const words = TOOL_WORDS[id] || { name: id, line: "" };
-      const sw = /** @type {HTMLInputElement} */ (m("input", { class: "ios-switch", type: "checkbox", role: "switch", "aria-label": words.name, onchange: () => { if (sw.checked) off.delete(id); else off.add(id); mark(); } }));
+      const sw = /** @type {HTMLInputElement} */ (m("input", { class: "ios-switch", type: "checkbox", role: "switch", "aria-label": words.name, onchange: () => { if (sw.checked) off.delete(id); else off.add(id); paintServers(); mark(); } }));
       const sub = m("span", {});
       return { id, words, sw, sub, row: formRow(m, { label: words.name, sub }, sw) };
     });
@@ -1119,10 +1191,11 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       return skillRows.map((r) => (held.get(r.name.toLowerCase())?.name ?? r.name).toLowerCase());
     };
     const addSkill = m("button", { class: "zc-btn zc-btn-v-secondary zc-btn-s-sm", type: "button", "aria-haspopup": "dialog", onclick: () => {
-      openSkillPick(addSkill, {
+      openTickPick(addSkill, {
         h: m,
         ...(io.popover ? { popover: io.popover } : {}),
-        skills: library(),
+        what: "skill",
+        items: library(),
         on: () => new Set(skillsOn()),
         toggle: (name) => {
           const at = skillsOn().indexOf(name.toLowerCase());
@@ -1221,8 +1294,10 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       models: [...wModels],
       efforts: effortsIn(wModels, wEfforts),
       byCard: Object.fromEntries(byCard),
-      ask: askCustom ? [...askSet] : null,
-      parallelize,
+      ask: askWho ? [...askSet] : null,
+      only: askWho === "only",
+      parallelize: writers === "all",
+      oneWriter: writers === "one",
     });
     const values = () => ({
       tag: String(tagIn.value).trim().replace(/^@/, "").toLowerCase(),
@@ -1237,6 +1312,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       // One that only reads runs nothing of its own: what the box holds goes with the choice.
       mayRun: isMeta || may === "read" ? [] : runLines(),
       toolsOff: toolIds.filter((id) => off.has(id)),
+      servers: serversOwn ? [...serverSet].sort() : null,
       ...(isMeta ? { workers: currentWorkers() } : {}),
     });
     /**
@@ -1247,19 +1323,19 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const changes = (v) => {
       const now = /** @type {Record<string, unknown>} */ (v);
       const diff = Object.fromEntries(fields.filter((k) => !same(now[k], fieldOf(c, k)))
-        .map((k) => [k, shipped && (c.set || []).includes(k) && same(now[k], fieldOf(ships, k)) ? null : now[k]]));
+        .map((k) => [k, shipped && (c.set || []).includes(k) && same(now[k], fieldOf(ships, k)) ? null : k === "workers" ? workersSent(/** @type {any} */ (now[k])) : now[k]]));
       // Its models go with their efforts: a list of names alone is read as none set.
       const effortsChanged = !same(v.efforts, effortsIn(modelsOf(c), c.efforts)) || ("models" in diff && Object.keys(v.efforts).length);
       return { ...diff, ...(effortsChanged ? { efforts: v.efforts } : {}) };
     };
     /**
-     * A new card's body: its efforts only where it names some — its models, names alone, say none —, and its skills
-     * where it carries some, or is a copy of a card that does: a copy given none takes its card's.
+     * A new card's body: its efforts only where it names some — its models, names alone, say none —, and its skills and
+     * MCP servers where it carries some, or is a copy of a card that does: a copy given none takes its card's.
      * @param {ReturnType<typeof values>} v
      */
-    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, ...v }) => {
-      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}) };
-      return isMeta ? { ...v, meta: true, ...own, workers: w } : { ...v, sees: s, mayRun: mr, ...own };
+    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, servers: sv, ...v }) => {
+      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}), ...(sv || c?.servers ? { servers: sv } : {}) };
+      return isMeta ? { ...v, meta: true, ...own, workers: w && workersSent(w) } : { ...v, sees: s, mayRun: mr, ...own };
     };
     const why = () => {
       const v = values();
@@ -1310,6 +1386,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           : k === "sees" ? seesWords(s)
             : k === "mayRun" ? (s.length ? s.join(" · ") : "none")
               : k === "skills" ? (s.length ? skillsListWords({ skills: s }) : "None")
+                : k === "servers" ? (!s ? "All the chat has" : s.length ? `Only ${listed(s)}` : "None")
                 : k === "toolsOff" ? (s.length ? `Without ${listed(toolNames(s))}` : "Every tool its level gives")
                   : k === "workers" ? workerSummaryWords(s)
                     : s || NO_WORDS;
@@ -1339,7 +1416,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         paintSkills();
         at = skillKeys.get(skillRows[0]?.name ?? "")?.on() || addSkill;
       }
-      else if (k === "toolsOff") { off.clear(); for (const id of s) off.add(id); paintTools(); at = tools[0]?.sw; }
+      else if (k === "toolsOff") { off.clear(); for (const id of s) off.add(id); paintTools(); paintServers(); at = tools[0]?.sw; }
+      else if (k === "servers") { serversOwn = !!s; serverSet.clear(); for (const n of s || []) serverSet.add(n); paintServers(); at = serversIn; }
       else if (k === "workers" && isMeta) {
         wModels.splice(0, wModels.length, ...s.models);
         for (const x of Object.keys(wEfforts)) delete wEfforts[x];
@@ -1352,14 +1430,13 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           for (const r of /** @type {any[]} */ (rows)) if (r.model) check(r.model);
         }
         paintByCard();
-        askCustom = Array.isArray(s.ask);
+        askWho = s.ask ? (s.only ? "only" : "custom") : "";
         askSet.clear();
-        for (const t of Array.isArray(s.ask) ? s.ask : []) askSet.add(t);
-        askModeIn.value = askCustom ? "custom" : "";
+        for (const t of s.ask || []) askSet.add(t);
         paintAsk();
-        parallelize = s.parallelize === true;
-        parallelIn.checked = parallelize;
-        at = wList?.el.querySelector?.(".model-chip") || parallelIn;
+        writers = s.oneWriter ? "one" : s.parallelize ? "all" : "";
+        writersIn.value = writers;
+        at = wList?.el.querySelector?.(".model-chip") || writersIn;
       }
       mark();
       at?.focus?.({ preventScroll: true });
@@ -1404,6 +1481,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     paintSkills();
     paintByCard();
     paintAsk();
+    paintServers();
     paintCount();
     mark();
     /** What a close would throw away: anything that differs from what the editor opened with. */
@@ -1416,7 +1494,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       save);
     const tileCard = c || (isMeta ? { meta: true } : null);
     const tile = glyph(cardIcon(tileCard), `team-tile lib-tile ed-tile is-${cardTone(tileCard)}`);
-    const refresh = () => paintLists();
+    const refresh = () => { paintLists(); paintServers(); };
     // A shipped card's Put back all: every part of it as it ships, on your word (SA-D2).
     const plain = !(c?.set || []).length;
     const resetAll = shipped
@@ -1457,11 +1535,13 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "Workers", [
             formRow(m, { label: "Default worker models", sub: "First choice first when a worker has no override below", wide: true }, wList?.el),
             formRow(m, { label: "Per-worker model overrides", sub: "Pin specific worker agents to their own model and effort, or choose “Same as backing model”", wide: true }, byCardEl, addByCard),
-            formRow(m, { label: "Worker agents it may use", sub: "Saved worker cards this orchestrator may launch by itself", wide: true }, askModeIn, askBox),
-            formRow(m, { label: "Run parallel file-editing workers", sub: "Launch multiple editing workers at once without pausing for a confirmation card. A chat can override this." }, parallelIn),
+            formRow(m, { label: "Worker agents it may use", sub: "Saved worker cards this orchestrator may launch by itself", cls: "aset-choice" }, askModeIn),
+            askList.rows,
+            askList.addRow,
+            formRow(m, { label: "Workers that change files", sub: "The first asks you, unless Parallelize tasks is on in Settings › Experimental; the other two never do. A chat's own switch decides over this.", cls: "aset-choice" }, writersIn),
             movedAt("workers"),
           ], "Chat-level worker overrides on the Agents tab still win over these defaults.", mineAt("workers")),
-          part(m, "Its tools", [...tools.map((t) => t.row), movedAt("toolsOff")],
+          part(m, "Its tools", [...tools.flatMap((t) => (t.id === "mcp" ? [t.row, serversRow, serverList.rows, serverList.addRow] : [t.row])), movedAt("toolsOff"), movedAt("servers")],
             `For when another agent starts it as a thread, or a workflow runs it. ${TOOLS_WHERE} A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.`,
             mineAt("toolsOff")),
           shipped ? part(m, "", [formRow(m, { label: "As it ships", sub: plain ? "Nothing of it is changed" : `What you changed of it — ${changedWords(c)} — put back` }, resetAll)]) : null,
@@ -1479,7 +1559,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
           part(m, "Skills", [skillsEl, skillsAdd, movedAt("skills")], SKILLS_HINT, mineAt("skills")),
           part(m, "May do", [m("div", { class: "ed-row is-wide" }, levelList, access, holds, raised), movedAt("may"), runsBox], `For when it works as a sub-agent, whoever asks it: one ask may lower it, never raise it. ${LEVEL_WHERE}`, mineAt("may")),
-          part(m, "Its tools", [...tools.map((t) => t.row), movedAt("toolsOff")],
+          part(m, "Its tools", [...tools.flatMap((t) => (t.id === "mcp" ? [t.row, serversRow, serverList.rows, serverList.addRow] : [t.row])), movedAt("toolsOff"), movedAt("servers")],
             `For when another agent uses it, as a sub-agent or to lead a thread. ${TOOLS_WHERE} A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.`,
             mineAt("toolsOff")),
           part(m, "Model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models")], m("span", {}, modelHint, MODELS_HINT), mineAt("models")),

@@ -87,7 +87,8 @@ import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/p
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
-import { HOLD_META, cardHold, metaContextText, metaHeardIn, parallelWriters, personaOf } from "../../core/meta-words.js";
+import { cardServers, givesServer } from "../../core/card-mcp.js";
+import { cardHold, cardWriters, holdMetaOf, metaContextText, metaHeardIn, personaOf } from "../../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
 import { createMcpPool, isMcpTool, reachKey, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
@@ -816,7 +817,7 @@ export function createAgentLoopTurn(deps) {
     // tool switches hold a chat another agent or a workflow started as it alone (`cardHold`).
     const metaTag = !host ? sessionMetaOf(memState?.sit?.settings) : null;
     const activeMeta = metaTag ? deps.agentCards?.find(metaTag) || null : null;
-    const metaHold = cardHold(sessionChain ? /** @type {any} */ (memory).archive?.metaOf?.(sessionChain, HOLD_META) : null, metaTag, activeMeta);
+    const metaHold = cardHold(holdMetaOf(/** @type {any} */ (memory)?.archive, sessionChain), metaTag, activeMeta);
     const metaReadOnly = metaHold.reads;
     if (metaTag && !activeMeta) (rec.changes ||= []).push(`agent: the agent "${metaTag}" the chat runs as was not found${metaReadOnly ? ": holding this turn to reading" : ""}`);
     // The backing model must be a plain model with a route: the loop behind the loop, or a coding agent (which runs
@@ -1098,7 +1099,8 @@ export function createAgentLoopTurn(deps) {
     // A sub-agent whose card goes without them has none of them (SA2), nor has another machine's agents' chat: they are
     // the person's, signed in as them. A started chat's card without them (`metaHold`) is enforced via `notCallable` so
     // switching orchestrators mid-chat never mutates the offered tool array or busts prompt cache.
-    const mcpSpecs = wordsOnly || host?.card?.toolsOff?.includes("mcp") || fenced ? [] : sessionMcp;
+    const cardMcp = host ? cardServers(host.card) : null;
+    const mcpSpecs = wordsOnly || fenced ? [] : sessionMcp.filter((m) => givesServer(cardMcp, m.name));
     const sessionCwd = host?.workdir ? String(inboundHeaders["x-filament-cwd"] || root) : root;
     const ownMcp = !!host?.workdir && mcpSpecs.length > 0;
     const mcpKey = ownMcp ? sessionKey : poolKey;
@@ -1116,12 +1118,12 @@ export function createAgentLoopTurn(deps) {
     // A worker's servers of its own, in its worktree, say no question or sampling is served: nobody answers its cards yet.
     const roots = checkouts?.roots || mcpRoot;
     const mcpHandlers = turnHandlers(roots, mcpSaid, { asks: !ownMcp });
-    const reachNoted = !host && sessionChain && !metaHold.toolsOff.includes("mcp") ? deps.mcpReach || null : null;
+    const reachNoted = !host && sessionChain && metaHold.servers?.length !== 0 ? deps.mcpReach || null : null;
     /** @type {{ say?: () => void, owed: Set<string> }} */
     const unreached = { owed: new Set() };
     /** @param {import("../../core/ports.js").McpReach} r */
     const noteReach = (r) => {
-      if (!reachNoted?.note(String(sessionChain), OWN_AGENT, r).down) return;
+      if (!givesServer(metaHold.servers, r.server) || !reachNoted?.note(String(sessionChain), OWN_AGENT, r).down) return;
       unreached.owed.add(r.server);
       unreached.say?.();
     };
@@ -1148,9 +1150,12 @@ export function createAgentLoopTurn(deps) {
     // The chain's stored capture, read only where the session's is not held already.
     const storedEarly = () => (envChain && archiveOf?.metaOf && !environments?.holds(envAt) ? archiveOf.metaOf(envChain, ["environment"])?.environment : null);
     const environmentEarly = host?.fork || !environments || hooksFirst ? null : environmentFor(storedEarly()).catch(() => null);
-    const here = checkouts ? checkouts.servers(mcpSpecs, mcpSaid) : ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs;
+    // A worker in the session's folder shares its connections, by their key: asked for with the whole list, as a shorter
+    // one would close the session's others, and its card's alone kept of them.
+    const asked = mcpSpecs.length && !ownMcp ? sessionMcp : mcpSpecs;
+    const here = checkouts ? checkouts.servers(asked, mcpSaid) : ownMcp ? asked.map(inWorktree) : asked;
     const blocked = reachNoted && !fenced && !wordsOnly ? noteBlocked(memState?.sit?.settings?.plugins, here, noteReach) : null;
-    const mcpServers = here.length ? await mcpPool.servers(mcpKey, here, { cwd: mcpRoot, handlers: mcpHandlers }) : [];
+    const mcpServers = here.length ? (await mcpPool.servers(mcpKey, here, { cwd: mcpRoot, handlers: mcpHandlers })).filter((s) => givesServer(cardMcp, s.name)) : [];
     tellRoots(mcpRootsTold, mcpServers, roots);
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
     // The chat's language servers (`lsp.servers` and its plugins', then Filament's own): each started in the folder the
@@ -1193,7 +1198,7 @@ export function createAgentLoopTurn(deps) {
     // ride `metaContextText` and the message's `askLine` and are accepted at runtime via `saved_agent`. A sub-agent's
     // own run asks nobody.
     const askChain = chainRef || sessionChain;
-    const { asks, places = [] } = registry && !host && askChain && !off.includes("agent") ? registry.offer(String(askChain), { meta: false }) : { asks: [] };
+    const { asks, places = [], only = false } = registry && !host && askChain && !off.includes("agent") ? registry.offer(String(askChain), { meta: false }) : /** @type {import("./tools.js").LaunchOffer} */ ({ asks: [] });
     if (asks.length) (rec.changes ||= []).push(`agent: the session names ${asks.length} saved agent${asks.length === 1 ? "" : "s"} its agent may ask (subagents.ask): ${asks.map((a) => a.tag).join(", ")}`);
     // A sub-agent doing a task of the session's graph ends it with its report (G2-4), a reviewer its review (G3-3).
     // The session's own agent carries report too while its graph is on (loopToolArgs), refused in words
@@ -1210,7 +1215,7 @@ export function createAgentLoopTurn(deps) {
     const own = offered.tools({ report: !!host?.task, browser: browserOn, craft: !!craftHere, runCheck: runCheckOffered, machines: keepsMachine });
     // Who the agent tool launches now, a section of the main agent's prompt (a18b): the saved agents, Builder's and
     // Reviewer's levels, and the machines paired for its agents where it may send work to one — read once for the turn.
-    const launches = launchesNow({ asks, places, machines: keepsMachine && !off.includes("agent") ? agentsMachines(deps.machines) : null }, "your tools");
+    const launches = launchesNow({ asks, places, only, machines: keepsMachine && !off.includes("agent") ? agentsMachines(deps.machines) : null }, "your tools");
     // A fork (subagents.js, view `fork`) runs on the main agent's request furniture as it was sent — its system
     // prompt, tools, thinking and output ceiling — and on the messages the registry composed: every round then sends
     // the prefix the provider already caches. SUBAGENT_OFF's tools stay in its set (the bytes must not move) and are
@@ -1597,8 +1602,8 @@ export function createAgentLoopTurn(deps) {
     // orchestrator chat gets `parallelOn` in its system prompt while mid-chat orchestrator switches never mutate the
     // system prompt bytes (keeping the prompt cache warm). Where the agent's words lead the prompt, a switch writes it
     // anew, and this with it.
-    const keptMetaParallel = instrChain && Number(chainMeta.metaParallel?.head) === compactionHead && chainMeta.metaParallel?.persona === personaKept.persona && typeof chainMeta.metaParallel?.on === "boolean" ? chainMeta.metaParallel.on : null;
-    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : parallelWriters(activeMeta, metaHold);
+    const keptMetaParallel = instrChain && Number(chainMeta.metaParallel?.head) === compactionHead && chainMeta.metaParallel?.persona === personaKept.persona && [true, false, "one"].includes(chainMeta.metaParallel?.on) ? chainMeta.metaParallel.on : null;
+    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : cardWriters(activeMeta, metaHold);
     if (instrChain && keptMetaParallel === null) archiveOf.mergeMeta(instrChain, { metaParallel: { head: compactionHead, on: metaParallel, ...personaKept } });
     // What the prompt is written from, kept: a switch to another model the turn takes writes it again for that model.
     const sysInput = { cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, launches, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel, persona };
@@ -2294,7 +2299,7 @@ export function createAgentLoopTurn(deps) {
       // A server's resources, listed or read (agent/mcp-resources.js): its words redacted and cut as a tool's result.
       if (name === MCP_RESOURCES) {
         if (!resourcesOn) throw new Error("no MCP server in this session offers resources");
-        return settled(name, await resourcesAnswer(input, resourceServers, { signal: signal || null, maxBytes: take.maxBytes, redact, idle: callIdle }));
+        return settled(name, await resourcesAnswer(input, resourceServers.filter((s) => givesServer(metaHold.servers, s.name)), { signal: signal || null, maxBytes: take.maxBytes, redact, idle: callIdle }));
       }
       // A skill loaded by the model (HarnessV4_SpacesPlugins_Plan B4): its text as the tool's result — one of the
       // Library's off here too, on demand, turning nothing on (the owner's of 11-07).
@@ -2560,7 +2565,7 @@ export function createAgentLoopTurn(deps) {
     const renewPrefix = () => {
       const head = headNow();
       const base = readModelName(config(), profile.model).base;
-      const parallel = parallelWriters(activeMeta, metaHold);
+      const parallel = cardWriters(activeMeta, metaHold);
       const current = loopSystem({ ...sysInput, model: base, window: profile.window, instructionsKept: null, metaParallel: parallel });
       read = current.instr?.read ?? null;
       archiveOf.mergeMeta(instrChain, { metaParallel: { head, on: parallel, ...personaKept }, ...(read && { instructionsRead: { head, root, remoteAccess, texts: read }, instructionsTold: null }) });
@@ -3362,8 +3367,8 @@ export function createAgentLoopTurn(deps) {
         // which a door call names, is refused by its own name too (the loop unwraps the call before it is admitted).
         notCallable: forked
           ? { ...forkGone, ...FORK_REFUSALS, ...cardRefusals(host?.card, forked.tools), ...(host?.task ? {} : { report: REPORT_NOT_YOURS.fork }), ...(host?.weighs ? WEIGH_REFUSALS : {}) }
-          : carriesReport || metaHold.toolsOff.length
-            ? { ...(metaHold.toolsOff.length ? cardRefusals(activeMeta, [...tools, ...(mcpIndex?.tools || [])]) : {}), ...(carriesReport ? { report: REPORT_NOT_YOURS.main } : {}) }
+          : carriesReport || metaHold.toolsOff.length || metaHold.servers
+            ? { ...cardRefusals({ name: activeMeta?.name, ...metaHold }, [...tools, ...(mcpIndex?.tools || [])]), ...(carriesReport ? { report: REPORT_NOT_YOURS.main } : {}) }
             : null,
         steerPictures: door ? (pictures) => void heardPictures.push(...pictures) : null,
         mailbox,

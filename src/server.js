@@ -15,7 +15,7 @@ import { createSelfUpdate } from "./cli/update.js";
 import { contextWindowForModel, findUpstream, aggregateModels, autoWireApi, wireApiKey } from "./core/routing.js";
 import { wireOwnVersion } from "./core/headers.js";
 import { priceCard } from "./core/pricing.js";
-import { HOLD_META, cardHold, parallelWriters } from "./core/meta-words.js";
+import { cardHold, cardWriters, heldToOf, holdMetaOf } from "./core/meta-words.js";
 import { DRAIN_MS } from "./core/stop-limits.js";
 import { placeOfName } from "./core/model-caps.js";
 import { poolName } from "./core/pool.js";
@@ -1002,11 +1002,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     return resolved ? withMetaBacking(resolved, { agentCards, modelProblem: subagentModelProblem, cfg: config.get() }).effective : null;
   };
   /** What a chat's agent holds it to (core/meta-words.js `cardHold`). @param {string | null | undefined} chainId @param {string | null} tag @param {any} card */
-  const holdOf = (chainId, tag, card) => cardHold(chainId ? memory.archive?.metaOf?.(String(chainId), HOLD_META) : null, tag, card);
+  const holdOf = (chainId, tag, card) => cardHold(holdMetaOf(memory.archive, chainId), tag, card);
   /**
    * Parallelize tasks for a chat (the owner's of 11-09 and 11-16): the chat's own switch where it has one (its card's
-   * Always accept in this chat, `subagents.parallelize`), else Settings › Experimental's for every chat. Read at each call.
-   * @param {string | null | undefined} chainId
+   * Always accept in this chat, `subagents.parallelize`), else its orchestrator's ("one": one writer at a time,
+   * core/meta-words.js `cardWriters`), else Settings › Experimental's for every chat. Read at each call.
+   * @param {string | null | undefined} chainId @returns {boolean | "one"}
    */
   const parallelFor = (chainId) => {
     let eff = null;
@@ -1017,10 +1018,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (own != null) return own === true;
     const tag = sessionMetaOf(eff);
     // Another machine's agents' chat never gains parallel-writer auto-consent through `model.meta`: only the person's
-    // own local pick of an orchestrator enables `workers.parallelize`.
+    // own local pick of an orchestrator enables `workers.parallelize` or `workers.oneWriter`.
     if (tag && (!chainId || agentDeviceOf(String(chainId)) === null)) {
       const card = agentCards.find(tag);
-      if (parallelWriters(card, holdOf(chainId, tag, card))) return true;
+      const writers = cardWriters(card, holdOf(chainId, tag, card));
+      if (writers) return writers;
     }
     return config.get().experimental?.parallelizeTasks === true;
   };
@@ -1124,10 +1126,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     metaToolsOff: (chainId) => {
       const eff = effectiveOf(chainId);
       const tag = sessionMetaOf(eff);
-      if (!tag) return null;
-      const card = agentCards.find(tag);
-      const { toolsOff } = holdOf(chainId, tag, card);
-      return card && toolsOff.length ? { name: card.name, toolsOff } : null;
+      const card = tag ? agentCards.find(tag) : null;
+      const { toolsOff, name = card?.name } = holdOf(chainId, tag, card);
+      return toolsOff.length ? { name, toolsOff } : null;
     },
   });
   bridge.agentTools = agentTools;
@@ -2917,6 +2918,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     reported: ({ chainId, launchedBy, agentId, agentType, model, sentModel, task, report, calls }) =>
       memory.observe({ type: "subagent.report", chain: chainId, turn: memory.archive?.turnOfRequest(chainId, launchedBy) ?? null, id: agentId, agentType, model, sentModel, task, report, calls }),
     modelProblem: subagentModelProblem,
+    modelGone: (name) => launchChecks().problem(name),
     workerProblem,
     privateWorker,
     workerProfile(name) {
@@ -2969,6 +2971,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Parallelize tasks off: a sub-agent the chat's agent launches that may change files waits on a card for the person's
     // yes (held-launch.js, the owner's of 11-14).
     holdsWriters: holdsWritersNow,
+    parallelFor,
     sameAccount: (chainId, model, answeredBy) => {
       const selected = effectiveOf(chainId)?.model?.name;
       if (!selected || selected === model) return true;
@@ -3014,6 +3017,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // too; a sub-agent's is its session's): it sends no sub-agent to a machine of this Filament's, and lists none —
     // under Full control too.
     agentsChat: (chainId) => agentDeviceOf(chainId) !== null,
+    // The card such a chat is held to where one of their sub-agents works in it: its own sub-agents are too.
+    heldTo: (chainId) => heldToOf(holdMetaOf(memory.archive, chainId)),
     // Such a chat whose device may not run without asking here (its grant `unasked` as it stands, or Full control,
     // which holds it): Filament runs no command task or check of it.
     agentsAsk: (chainId) => {
