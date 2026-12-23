@@ -6532,6 +6532,38 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           ...queuedNow.map(deliveryId), ...framed.map(deliveryId), ...exits.map((x) => `exit:${x.id}`),
         ];
       }
+      // What rode ahead of the person's words in the message, as the turn's row says it from its start: a page opened
+      // while the turn runs, or after a crash cut it, draws the typed words alone.
+      const ahead = {
+        // How many of the user message's leading blocks Filament put there, not typed: the first `asking` of them the
+        // line that names whom the agent may ask, then the line naming whom the message named for it to use (`use`),
+        // then a /flow's line (`flow`) or a /plan's (`plan`), then sub-agents' messages, the last `shellExits` of
+        // them background shells' exits.
+        ...(reports.length ? { deliveries: reports.length } : {}),
+        ...(asking.length ? { asking: asking.length } : {}),
+        ...(uses.length ? { use } : {}),
+        ...(flowAsks.length ? { flow: true } : {}),
+        ...(planAsks.length ? { plan: true, ...(planFrom ? planFrom : {}) } : {}),
+        // Then the line on a rewind that took one side back (rewind.js), said apart on the row, and the one on why the
+        // goal's drive halted (core/goal-drive.js `haltLine`).
+        ...(rewindNotes.length ? { rewindNote: true } : {}),
+        ...(goalNotes.length ? { goalHalt: true } : {}),
+        // Of the agents' messages, the starts of the person's flows (OA-D8): Filament's, said apart on the row.
+        ...(flowStarts ? { flowStarts } : {}),
+        // And the word of a flow it drives In place (OA4).
+        ...(flowNews ? { flowNews } : {}),
+        // And the letters, open: said as letters on the row, and a wake's as what came.
+        ...(lettersOpen ? { letters: lettersOpen } : {}),
+        ...(exits.length ? { shellExits: exits.length } : {}),
+        // Of those, a watch's lines, a come-back's note, the person's Cancel of one and Filament's check-in: no command's end.
+        ...(exits.some((x) => x.kind === "lines") ? { shellWatch: exits.filter((x) => x.kind === "lines").length } : {}),
+        ...(exits.some((x) => x.kind === "wake") ? { shellWake: exits.filter((x) => x.kind === "wake").length } : {}),
+        ...(exits.some((x) => x.kind === "idle") ? { shellIdle: exits.filter((x) => x.kind === "idle").length } : {}),
+        ...(exits.some((x) => x.kind === "cancel") ? { shellCancel: exits.filter((x) => x.kind === "cancel").length } : {}),
+        ...(exits.some((x) => x.kind === "note") ? { shellNote: exits.filter((x) => x.kind === "note").length } : {}),
+        // Whose answers the message overrules, by name: the message's row says so.
+        ...(overrules.length ? { overrules: overrules.map((d) => ({ agentId: d.from, exchange: Number(d.exchange) || 0, name: d.description })) } : {}),
+      };
       /** @type {import("../pipeline/context.js").PreParsed} */
       const pre = {
         raw: JSON.stringify(c.body),
@@ -6592,6 +6624,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(who.person ? {} : { by }),
         ...(owedMove?.question ? { switchFrom: owedMove.question.turn } : {}),
         ...(personBlocks ? { personBlocks } : {}),
+        ahead,
         ...(opened.length ? { wakeEnvelopes: wakeLetters.filter((l) => opened.includes(l.delivery)).map((l) => l.view) } : {}),
         ...(goalStarts ? {
           goalRoundProblem: (goal, drive) => roundProblem(goal, {
@@ -6740,42 +6773,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const stamp = {
         settingsHash: settings.hash,
         ...(recovering ? { accountRecoveryOf: recovering.source } : {}),
-        // How many of the user message's leading blocks Filament put there, not typed: the first `asking` of them the
-        // line that names whom the agent may ask, then the line naming whom the message named for it to use (`use`),
-        // then a /flow's line (`flow`) or a /plan's (`plan`), then sub-agents' messages, the last `shellExits` of
-        // them background shells' exits.
-        ...(reports.length ? { deliveries: reports.length } : {}),
-        ...(asking.length ? { asking: asking.length } : {}),
-        ...(uses.length ? { use } : {}),
-        ...(flowAsks.length ? { flow: true } : {}),
-        ...(planAsks.length ? { plan: true, ...(planFrom ? planFrom : {}) } : {}),
+        ...ahead,
         // A turn held while its plan waits (11-06), for its answer's sake.
         ...(planHeld && !planAnswered ? { planHeld: true } : {}),
         // How a watcher's turn ran — held to reading, or as the chat works —, for what goes on in its row.
         ...(watchHeld ? { wake: "reads" } : watching ? { wake: "works" } : {}),
-        // Then the line on a rewind that took one side back (rewind.js), said apart on the row, and the one on why the
-        // goal's drive halted (core/goal-drive.js `haltLine`).
-        ...(rewindNotes.length ? { rewindNote: true } : {}),
-        ...(goalNotes.length ? { goalHalt: true } : {}),
-        // Of the agents' messages, the starts of the person's flows (OA-D8): Filament's, said apart on the row.
-        ...(flowStarts ? { flowStarts } : {}),
-        // And the word of a flow it drives In place (OA4).
-        ...(flowNews ? { flowNews } : {}),
-        // And the letters, open: said as letters on the row, and a wake's as what came.
-        ...(lettersOpen ? { letters: lettersOpen } : {}),
         // Those of them, and of the notes' named, the main agent did not use in the turn (OA-D12): said on it.
         ...unusedOf(chain, live, mine),
-        ...(exits.length ? { shellExits: exits.length } : {}),
-        // Of those, a watch's lines, a come-back's note, the person's Cancel of one and Filament's check-in: no command's end.
-        ...(exits.some((x) => x.kind === "lines") ? { shellWatch: exits.filter((x) => x.kind === "lines").length } : {}),
-        ...(exits.some((x) => x.kind === "wake") ? { shellWake: exits.filter((x) => x.kind === "wake").length } : {}),
-        ...(exits.some((x) => x.kind === "idle") ? { shellIdle: exits.filter((x) => x.kind === "idle").length } : {}),
-        ...(exits.some((x) => x.kind === "cancel") ? { shellCancel: exits.filter((x) => x.kind === "cancel").length } : {}),
-        ...(exits.some((x) => x.kind === "note") ? { shellNote: exits.filter((x) => x.kind === "note").length } : {}),
         ...(agentDelivery.failed ? { deliveryFailed: agentDelivery.failed } : carried.length ? { carried } : {}),
         ...(agentDelivery.follow ? { followDeliveryFailed: agentDelivery.follow } : {}),
-        // Whose answers the message overrules, by name: the message's row says so.
-        ...(overrules.length ? { overrules: overrules.map((d) => ({ agentId: d.from, exchange: Number(d.exchange) || 0, name: d.description })) } : {}),
         // The send menu's row the message went by while the turn before it ran, as the page said it.
         ...(via ? { via } : {}),
         // What carried the switch this turn starts the reader's session from, and why each way before it did not (B6).

@@ -176,6 +176,8 @@ describe("through a real Filament", () => {
   /** @type {any} */ let up;
   /** @type {any} */ let shim;
   /** @type {string} */ let root;
+  /** @type {() => void} */ let letGo = () => {};
+  const held = new Promise((resolve) => (letGo = () => resolve(undefined)));
   const said = (/** @type {any} */ body) => JSON.stringify(body?.messages || []);
   /** @param {string} id */
   const transcript = async (id) => /** @type {any} */ (await (await shim.api(`/api/sessions/${id}/transcript`)).json());
@@ -185,6 +187,7 @@ describe("through a real Filament", () => {
       if (call.kind !== "anthropic") return undefined;
       if (!call.body?.tools?.length) return anthropicReply("A title", { model: "m-1" });
       const all = said(call.body);
+      if (all.includes("hold this one")) await held;
       if (all.includes(TIME_WAKE_LINE.slice(0, 50))) return anthropicReply("The deploy is live.", { model: "m-1" });
       if (all.includes('"tool_use_id":"w1"')) return anthropicReply("I'll look again in 10 minutes.", { model: "m-1" });
       return anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "w1", name: COME_BACK, input: { seconds: 600, note: "Check the deploy's status page." } }] });
@@ -247,6 +250,28 @@ describe("through a real Filament", () => {
     assert.equal(tr.turns[1].shellWatch, 1);
     assert.equal(deliveredWords(transcriptTurns(tr)[1]), "with the lines a watch caught");
     cancelComeBack(id);
+  });
+
+  // (fails before: yes — what rode with a message was marked on its turn as the turn ended: a chat opened while it ran
+  // drew Filament's line in the person's bubble)
+  test("a chat opened while its turn runs says which blocks were Filament's, not typed", async () => {
+    const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "m-1", preset: "plain" } });
+    const id = String((await made.json()).id);
+    tellLater({ session: id, agent: null }, { id: "bg_u:watch", command: "npm run dev", code: null, kind: "lines", text: "[Filament: background shell bg_u (npm run dev) printed a line you watch for (/ready/):\nready on :3000]" }, { now: false });
+    const running = shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "hold this one", stream: false } });
+    try {
+      const tr = await until(async () => {
+        const t = await transcript(id);
+        return t.turns?.length ? t : null;
+      }, "the running turn's row", { timeoutMs: 20_000 });
+      assert.equal(tr.turns[0].open, true, "it runs still");
+      assert.deepEqual([tr.turns[0].deliveries, tr.turns[0].shellExits, tr.turns[0].shellWatch], [1, 1, 1]);
+      assert.doesNotMatch(JSON.stringify(transcriptTurns(tr)[0].user), /background shell/, "the bubble holds the typed words alone");
+    } finally {
+      letGo();
+      await (await running).text();
+      cancelComeBack(id);
+    }
   });
 
   // (fails before: yes — nothing said a come-back while it waited: no word on the feed as the agent set it, none in the

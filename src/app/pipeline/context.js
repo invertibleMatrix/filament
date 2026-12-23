@@ -83,6 +83,8 @@
  * @property {import("../agent/subagents.js").Envelope[]} [wakeEnvelopes]  the cards whose letters this wake opened
  * @property {(chain: string) => void} [ackCarried]  release the queued reports and letters once the archive holds them
  * @property {import("../../core/wire/flatten.js").PersonBlocks | null} [personBlocks]  the person's words in a mixed message
+ * @property {Record<string, any>} [ahead]  a session turn's: what rode ahead of the person's words in its message, which
+ *   the turn's row says from its start (`deliveries` and the kinds of them)
  * @property {import("../acp-turn.js").AgentDelivery} [agentDelivery]  the session's queue receipt for the first prompt
  * @property {number} [switchFrom]  the turn whose unanswered message this switch carries
  * @property {import("../../core/turn-by.js").TurnBy | null} [by]  a session turn's: who began it where it is not the

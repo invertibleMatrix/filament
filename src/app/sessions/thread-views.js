@@ -38,8 +38,8 @@ function words(message) {
 
 /** @param {any} turn */
 function opening(turn) {
-  // The service stamps composed and deliveries together after the pipeline.
-  // Until then the opening can still include reports meant only for the agent.
+  // A turn is stamped composed as it ends. Until then the opening of one an older Filament began can include reports
+  // meant only for the agent.
   if (!turn.meta.composed || turn.meta.answers || turn.meta.resumes) return "";
   const blocks = turn.user?.content;
   const count = Number(turn.meta.deliveries) || 0;
