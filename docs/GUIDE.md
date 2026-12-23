@@ -8369,7 +8369,7 @@ cut those out of your element (a `clip-path`) and give it `pointer-events: none`
 
 **What a visitor reaches.** Their own chats: what was said and done, live, their messages, their Stop. Never a setting, a
 key, a file, a terminal, your chats, or which model answers and what it costs. Their chats stay inside their agent's
-card (its level, tool switches and connectors), start no chats of their own, send nothing to your other machines, and
+card (its level, tool switches and connectors: what the card goes without, the agent is not offered), start no chats of their own, send nothing to your other machines, and
 use no memory unless `server.embed.memory` is on.
 
 A visitor may start 60 chats an hour, and a message may be 32 MB. Past what the door holds at once it answers 429.

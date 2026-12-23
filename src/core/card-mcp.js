@@ -2,7 +2,7 @@
 // Which of a chat's MCP servers an agent's card gives it (`servers`): a list of their names, or null for every one the
 // chat has. Its MCP switch (`toolsOff`) stands above the list. Held where a card's switches are: a sub-agent is not
 // given the others, and a chat held to its card (core/meta-words.js `cardHold`) keeps its tools listed, for its cache,
-// and is refused each call of one.
+// and is refused each call of one; a website's visitor, who cannot change the agent, is not given them either.
 
 /** The most servers a card names. */
 export const CARD_SERVERS_MOST = 50;

@@ -30,7 +30,7 @@ export const CUSTOM_GONE_WORDS = "This chat no longer runs as a Custom agent: ca
 /**
  * What holds a chat to the card it runs as (`cardHold`); `servers`: the MCP servers left to it (card-mcp.js `cardServers`);
  * `name`: whose card, where it is not the one the chat runs as.
- * @typedef {{ reads: boolean, toolsOff: readonly string[], servers: readonly string[] | null, name?: string }} CardHold
+ * @typedef {{ reads: boolean, toolsOff: readonly string[], servers: readonly string[] | null, name?: string, visited?: boolean }} CardHold
  */
 /** @type {CardHold} */
 const NO_HOLD = Object.freeze({ reads: false, toolsOff: Object.freeze([]), servers: null });
@@ -86,7 +86,8 @@ export const heldToOf = (meta) => (meta?.heldTo && typeof meta.heldTo === "objec
  * `patchSessionSettings`). Fail closed: a started chat whose card is gone only reads, and one started read-only
  * (`readOnlyMeta`) reads whatever its card says since. Another machine's sub-agent is held to its own card there besides
  * (`heldToOf`), whether its chat runs as an agent or as none. A chat of a website's visitor (`visitor`, services/embed.js)
- * is held to its agent's card too: whoever set the website up chose the agent, and the visitor is not them.
+ * is held to its agent's card too: whoever set the website up chose the agent, and the visitor is not them (`visited`:
+ * it is offered no tool the card goes without).
  * @param {{ sentAs?: unknown, readOnlyMeta?: unknown, agentDevice?: unknown, heldTo?: unknown, visitor?: unknown } | null | undefined} meta  the chat's, as `holdMetaOf` reads it
  * @param {string | null | undefined} tag  the agent it runs as now (`model.meta`)
  * @param {WordsCard | null | undefined} card  that agent's card, if any
@@ -104,7 +105,7 @@ function ownHold(meta, tag, card) {
   const started = meta?.sentAs ? meta.sentAs === tag : !!meta?.readOnlyMeta && (!card || card.meta === true);
   const visited = typeof meta?.visitor === "string";
   if (!started && typeof meta?.agentDevice !== "string" && !visited) return NO_HOLD;
-  return { reads: !!meta?.readOnlyMeta || !card || holdsToReading(card) || (visited && card.may === "read"), toolsOff: card?.toolsOff || [], servers: cardServers(card) };
+  return { reads: !!meta?.readOnlyMeta || !card || holdsToReading(card) || (visited && card.may === "read"), toolsOff: card?.toolsOff || [], servers: cardServers(card), ...(visited ? { visited } : {}) };
 }
 
 /** @param {string} words @param {string} [kind] */

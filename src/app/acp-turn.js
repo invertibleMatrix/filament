@@ -725,8 +725,8 @@ export function createAcpTurn(deps) {
     const activeMeta = metaTag ? deps.agentCards?.find(metaTag) || null : null;
     const holdMeta = memChain && !host && !ownCall ? holdMetaOf(memory.archive, memChain) : null;
     const metaHold = cardHold(holdMeta, metaTag, activeMeta);
-    // The chat's MCP servers a sub-agent's card gives it (core/card-mcp.js).
-    const cardMcp = host ? cardServers(host.card) : null;
+    // The chat's MCP servers a sub-agent's card gives it (core/card-mcp.js), or a website's visitor's chat its agent's.
+    const cardMcp = host ? cardServers(host.card) : metaHold.visited ? metaHold.servers : null;
     const metaReadOnly = metaHold.reads;
     if (metaTag && !activeMeta) (rec.priorChanges ||= []).push(`acp: the agent "${metaTag}" the chat runs as was not found${metaReadOnly ? ": holding this turn to reading" : ""}`);
     if (activeMeta) (rec.priorChanges ||= []).push(`acp: ${activeMeta.meta ? "orchestrator" : "Custom agent"} ${activeMeta.name} (model.meta): ${metaReadOnly ? "read-only, holding its own tools and sub-agents to reading" : "follows the chat's permission mode"}`);

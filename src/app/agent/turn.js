@@ -706,7 +706,7 @@ export function createAgentLoopTurn(deps) {
   const inFlight = new Map();
 
   // The preview and the turn must agree on which session switches can actually change a tool.
-  function toolOffer({ cfg, model, al, chain, composed, archive, visuals, remoteAccess, host, resume, webDoc }) {
+  function toolOffer({ cfg, model, al, chain, composed, archive, visuals, remoteAccess, host, held, resume, webDoc }) {
     const sessionOff = disabledTools(al.tools);
     const artifacts = deps.artifacts && chain && artifactsMakeHere({ composed, host });
     const spaceProject = deps.space && chain && !host?.self ? spaceProjectOf(deps.space, chain) : null;
@@ -715,9 +715,10 @@ export function createAgentLoopTurn(deps) {
     const comeBackOffered = !host && composed && !!chain;
     const toolsSaid = host?.fork ? null : modelCapsFor(cfg, model)?.tools || null;
     const wordsOnly = !!toolsSaid && !toolsSaid.available;
-    // Worker cards can remove tools. An orchestrator's switches apply at call time to preserve the prefix.
+    // Worker cards can remove tools. An orchestrator's switches apply at call time to preserve the prefix, but a
+    // website's visitor cannot change the agent: that chat is offered its agent's tools alone.
     const off = wordsOnly ? [...LOOP_TOOL_NAMES] : [...new Set([
-      ...sessionOff, ...(host ? SUBAGENT_OFF : []), ...(host ? cardOffTools(host.card?.toolsOff) : []),
+      ...sessionOff, ...(host ? SUBAGENT_OFF : []), ...cardOffTools(host ? host.card?.toolsOff : held?.visited ? held.toolsOff : null),
       ...(remoteAccess === "fenced" ? AGENTS_CHAT_OFF : []), ...(remoteAccess ? [SECRET] : []),
       ...(visuals ? [] : [SHOW_VISUAL]), ...(artifacts ? [] : [ARTIFACT]), ...(spaceProject ? [] : [SPACE]),
       ...(flowHere ? [] : [FLOW_NAME]), ...(threadHere ? [] : [THREAD]),
@@ -1046,7 +1047,7 @@ export function createAgentLoopTurn(deps) {
       : null;
     const offered = toolOffer({
       cfg, model, al, chain: sessionChain, composed: !!memState?.sit?.composed, archive: archiveOf, visuals: !!visualsHere,
-      remoteAccess, host, resume, webDoc: memState?.sit?.settings?.plugins?.web,
+      remoteAccess, host, held: metaHold, resume, webDoc: memState?.sit?.settings?.plugins?.web,
     });
     const { sessionOff, spaceProject, flowHere, threadHere, comeBackOffered, toolsSaid, wordsOnly,
       off, graphChain, web, readerModel, readerProblem } = offered;
@@ -1110,7 +1111,7 @@ export function createAgentLoopTurn(deps) {
     // A sub-agent whose card goes without them has none of them (SA2), nor has another machine's agents' chat: they are
     // the person's, signed in as them. A started chat's card without them (`metaHold`) is enforced via `notCallable` so
     // switching orchestrators mid-chat never mutates the offered tool array or busts prompt cache.
-    const cardMcp = host ? cardServers(host.card) : null;
+    const cardMcp = host ? cardServers(host.card) : metaHold.visited ? metaHold.servers : null;
     const mcpSpecs = wordsOnly || fenced ? [] : sessionMcp.filter((m) => givesServer(cardMcp, m.name));
     const sessionCwd = host?.workdir ? String(inboundHeaders["x-filament-cwd"] || root) : root;
     const ownMcp = !!host?.workdir && mcpSpecs.length > 0;
@@ -3752,9 +3753,10 @@ export function createAgentLoopTurn(deps) {
     /** @param {string} chain @param {string} model @param {any} doc @param {string | undefined} remoteAccess */
     previewTools(chain, model, doc, remoteAccess) {
       const cfg = config();
-      const archive = /** @type {any} */ (memory).archive;
+      const archive = /** @type {any} */ (memory).archive, tag = sessionMetaOf(doc);
+      const held = cardHold(holdMetaOf(archive, chain), tag, tag ? deps.agentCards?.find(tag) || null : null);
       return toolOffer({ cfg, model, al: loopConfig(cfg.agentLoop || {}, doc.loop), chain, composed: true, archive,
-        visuals: !!archive?.addTurnVisual, remoteAccess, host: null, resume: null, webDoc: doc.plugins?.web }).tools();
+        visuals: !!archive?.addTurnVisual, remoteAccess, host: null, held, resume: null, webDoc: doc.plugins?.web }).tools();
     },
     /**
      * Filament's stop, its drain over, cuts the loop's turns still running (t-stop-loop): each as its client's hang-up
