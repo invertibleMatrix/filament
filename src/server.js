@@ -4556,7 +4556,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     copies,
     worktreeSets,
     agentCards,
-    pack: pack ? { name: pack.name, agent: pack.agent, lock: pack.lock } : null,
+    pack: pack ? { name: pack.name, agent: pack.agent, lock: pack.lock, ...(pack.composer ? { composer: pack.composer } : {}) } : null,
     artifacts: artifactStore,
     artifactFeeds,
     spaces: spaceStore,

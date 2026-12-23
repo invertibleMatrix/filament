@@ -12,6 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 import { copyTreeSync } from "../files/copy-tree.js";
 import { removeEmptyDirSync, tryRemoveTreeSync } from "../files/remove-tree.js";
 import { replaceFileSync } from "../files/replace-file.js";
+import { composerOf, composerProblems } from "../core/pack.js";
 import { CONFIG_SCHEMA } from "../core/schema.js";
 import { keyIn } from "../core/redact.js";
 import { hider } from "../core/app-secrets.js";
@@ -24,7 +25,7 @@ import { skillHead } from "./skill-store.js";
 export const PACK_FILE = "pack.json";
 /** The version of a pack this Filament reads and writes. */
 export const PACK_VERSION = 1;
-const PACK_FIELDS = Object.freeze(["version", "name", "agent", "lock", "settings"]);
+const PACK_FIELDS = Object.freeze(["version", "name", "agent", "lock", "composer", "settings"]);
 const NAME_MAX = 40;
 /** The most files a pack's skills hold, and the most bytes together. */
 const FILES_MOST = 5_000;
@@ -49,13 +50,13 @@ const STARTS = Object.freeze(/** @type {Record<string, readonly string[]>} */ ({
 /** @typedef {ReturnType<typeof createAgentCardStore>} CardStore */
 /** What a connector is started with: its spec, its variables filled, and the ones not set, which keep it off. @typedef {{ spec: Record<string, any>, unset: string[] }} Start */
 /**
- * A pack as Filament runs with it: its folder, its name, the agent chats open with and whether they stay on it, its
- * settings for chats (flat, each credential still by its variable's name), the `experimental` switches it turns, its
+ * A pack as Filament runs with it: its folder, its name, the agent chats open with and whether they stay on it, what
+ * the message box shows (`composer`), its settings for chats (flat, each credential still by its variable's name), the `experimental` switches it turns, its
  * agents, the shipped agents it uses (`shipped`), its folder of skills, the variables that hold its credentials
  * (`keys`), and what stays off for want of one (`waits`). `start`: a connector as its program is started; `into`: a
  * chat's settings with the pack's own servers so, for a turn — or, `shown`, for a page: each as written; `hide`: a
  * text with none of its credentials' values in it.
- * @typedef {{ dir: string, name: string, agent: string | null, lock: boolean, settings: Record<string, any>,
+ * @typedef {{ dir: string, name: string, agent: string | null, lock: boolean, composer: import("../core/pack.js").PackComposer | null, settings: Record<string, any>,
  *   experimental: Record<string, boolean>, cards: CardStore, shipped: string[], skills: { name: string, dir: string, names: string[] },
  *   keys: string[], waits: { server: string, names: string[] }[], start: (spec: any) => Start, into: (doc: any, o?: { shown?: boolean }) => any, hide: (text: string) => string }} Pack
  */
@@ -267,6 +268,7 @@ export function readPack(folder, { env = process.env, runsProblem = () => null, 
   const name = typeof doc.name === "string" ? doc.name.trim() : "";
   if (!name || name.length > NAME_MAX || /[\r\n]/.test(name)) problems.push(`${PACK_FILE} needs a name on one line, up to ${NAME_MAX} characters`);
   if (doc.lock !== undefined && typeof doc.lock !== "boolean") problems.push(`${PACK_FILE}'s lock is true or false`);
+  if (doc.composer !== undefined) problems.push(...composerProblems(doc.composer).map((p) => `${PACK_FILE}'s ${p}`));
   if (doc.lock === true && !doc.agent) problems.push(`${PACK_FILE} locks the model picker but names no agent to keep it on`);
 
   // Its agents, by the store that reads the data folder's own: a card it cannot use, or a word it leaves out, is wrong here.
@@ -373,7 +375,7 @@ export function readPack(folder, { env = process.env, runsProblem = () => null, 
   const waits = [MCP_KNOB, LSP_KNOB].flatMap((path) => (layer[path] ?? []).map((/** @type {any} */ e) => ({ server: String(e.name), names: started(path, e).unset }))).filter((w) => w.names.length);
   /** @type {Pack} */
   const pack = {
-    dir, name, agent, lock: doc.lock === true, settings: layer, experimental, cards, shipped: own.filter((c) => c.shipped).map((c) => c.tag),
+    dir, name, agent, lock: doc.lock === true, composer: doc.composer ? composerOf(doc.composer) : null, settings: layer, experimental, cards, shipped: own.filter((c) => c.shipped).map((c) => c.tag),
     skills: { name, dir: join(dir, "skills"), names: [...skills.values()].map((s) => s.name) },
     keys: [...keys],
     waits,
@@ -596,6 +598,7 @@ export function savePack(folder, { cards, skills, config, agent = null, agents =
     name: name ?? was.name ?? (chosen.get(lead ?? "") ?? [...chosen.values()][0])?.name,
     ...(lead ? { agent: lead } : {}),
     ...((lock ?? was.lock) ? { lock: true } : {}),
+    ...(was.composer ? { composer: was.composer } : {}),
     ...(Object.keys(kept).length ? { settings: Object.fromEntries(Object.entries(kept).sort(([a], [b]) => (a < b ? -1 : 1))) } : {}),
   };
   const saved = cards.fileOf([...chosen.keys()]);

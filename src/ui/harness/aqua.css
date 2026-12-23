@@ -1796,7 +1796,7 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 .transcript { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
 
 /* While a run is live, the send (it steers) and its options are one split capsule; the stop keeps the light. */
-.composer-shell .send.live { width: 32px; border-radius: 15px 5px 5px 15px; }
+.composer:not(.no-ways) .send.live { width: 32px; border-radius: 15px 5px 5px 15px; }
 .composer-shell .send.live + .send-mod { width: 24px; margin-left: 1px; border-radius: 5px 15px 15px 5px; background: var(--aq-control-hover); }
 .composer-shell .send.live + .send-mod:hover { background: var(--aq-control-press); }
 

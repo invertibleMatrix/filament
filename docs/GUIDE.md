@@ -8220,10 +8220,26 @@ filament pack use ./studio-team                        # every start from the ne
 
 | In the folder | What it is |
 |---|---|
-| `pack.json` | Its `version` (1) and `name`, the `agent` new chats open on, `lock`, and `settings`: your defaults' own settings by their names (`model.effort`, `plugins.mcp`…) and switches of Settings › Experimental (`experimental.cardPrompt`). |
+| `pack.json` | Its `version` (1) and `name`, the `agent` new chats open on, `lock`, `composer`, and `settings`: your defaults' own settings by their names (`model.effort`, `plugins.mcp`…) and switches of Settings › Experimental (`experimental.cardPrompt`). |
 | `agents.json` | The agents, as your data folder's own file holds them. |
 | `skills/` | A copy of each skill they carry, a folder each. |
 | anything else | Yours: a connector's program, say. In a connector, a language server or a hook, `${FILAMENT_PACK}` is the pack's folder. |
+
+`composer` says what the message box shows, for a page of yours that opens it on the chat alone:
+`"composer": { "shows": ["model", "effort", "context", "limits", "speed", "cache", "cost"], "words": "Tell Studio what to make" }`.
+A part `shows` leaves out is hidden, one a later Filament adds among them; `words` is what an empty box says in a new
+chat. Without `composer` the box is whole. It is a look, not a permission: what a chat may do is the agent's card, the
+lock and your settings.
+
+| Part | What it is |
+|---|---|
+| `commands` | The `+` menu and the lists `/`, `@`, `#` and `$` open. Hidden, `+` attaches files, and `/full` and `/chat` alone are left. |
+| `permissions`, `model`, `effort` | Their pickers. |
+| `limits`, `context` | How much of a subscription is used, where the chat runs on one; how full the context window is. |
+| `ways` | The ⌄ beside Send while a turn runs. Hidden, Enter does what Settings › General says: steer, unless you changed it. |
+| `status`, `overview` | Working and its step; the overview's button. |
+| `place` | The folder, the branch and what it changed. |
+| `speed`, `cache`, `cost` | Tokens a second, the prompt cache, and what the chat cost. |
 
 **What a start with one does.** Its agents and skills show in the Library marked with the pack, read-only: change them
 in the folder and start Filament again, or **Make a copy**. Where one of yours has the same tag or name, the pack's
@@ -8231,7 +8247,7 @@ stands and yours is back once you start without it. Its settings and connectors 
 setting of yours wins and lists add up (your rules are read first); a switch of Settings › Experimental it turns holds
 for that start unless you turn it. A chat you start opens on its agent, and you can take it off, unless the pack is
 locked: `"lock": true` keeps every chat on that agent and the models its card names, in the picker, `/set` and the API
-alike. A chat of yours from before the lock moves onto the agent with its next turn, and stays on it. Threads, workflow
+alike; the picker then lists those models alone, and is shut where the card names one. A chat of yours from before the lock moves onto the agent with its next turn, and stays on it. Threads, workflow
 boxes, routines, sub-agents and another computer's chats run as whoever started them says. Nothing of a pack is saved in
 your data folder, and Filament writes nothing in the pack. A chat keeps its agent's tag: started later without the pack,
 it runs as your agent of that tag, or as none.
@@ -8315,7 +8331,8 @@ Two more words may follow the ticket in the frame's address, each URL-encoded: `
 "colors": { "background", "panel", "input", "text", "accent" }, "font": { "family", "size" } }`), and `&tab=` the name of a tab
 of yours in the right bar (below).
 
-**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. Where
+**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. A chat opened
+with `view: "full"` and `opens: "chat"` has the owner's message box; a pack's `composer` says which parts of it show. Where
 `server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
 
 Until the page says `ready`, lay something of yours over the frame rather than hiding it: a browser stops drawing a hidden

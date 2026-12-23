@@ -11,7 +11,7 @@ import { agentEnv } from "../src/adapters/agents/agent-process.js";
 import { cardRunsProblem } from "../src/app/agent/grants.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
 import { createConfigStore } from "../src/services/config/store.js";
-import { PACK_LAYER } from "../src/core/pack.js";
+import { COMPOSER_PARTS, PACK_LAYER } from "../src/core/pack.js";
 import { createSkillStore } from "../src/app/skill-store.js";
 import { createMcpServers } from "../src/app/sessions/mcp-servers.js";
 import { defaultConfig, loadConfig } from "../src/config.js";
@@ -85,6 +85,12 @@ describe("a pack saved from the Library", () => {
     const first = files(dir);
     save(lib, dir);
     assert.deepEqual(files(dir), first);
+    const said = { ...read(dir, PACK_FILE), composer: { shows: ["model", "cost"], words: "Say it" } };
+    write(dir, PACK_FILE, said);
+    save(lib, dir);
+    assert.deepEqual(read(dir, PACK_FILE).composer, said.composer, "what the box shows is the folder's own");
+    const box = reads(dir).pack?.composer;
+    assert.deepEqual([box?.words, box?.hides.includes("cost"), box?.hides.includes("permissions")], ["Say it", false, true]);
 
     // Another computer's Library, with one of its agents changed and one more: the rest of the folder stays.
     writeFileSync(join(dir, "server.mjs"), "// the team's own\n");
@@ -275,6 +281,7 @@ describe("a pack read", () => {
   const wrong = [
     ["newer", (_d, doc) => void (doc.version = 2), /made by a newer Filament/],
     ["field", (_d, doc) => void (doc.model = "x"), /a field `model` a pack does not take/],
+    ["box", (_d, doc) => void (doc.composer = { shows: ["model", "terminal"] }), /composer shows "terminal", which is no part of the message box/],
     ["nameless", (_d, doc) => void delete doc.name, /needs a name/],
     ["stranger", (_d, doc) => void (doc.agent = "ghost"), /opens chats with `ghost`/],
     ["lockless", (_d, doc) => void Object.assign(doc, { agent: undefined, lock: true }), /locks the model picker but names no agent/],
@@ -457,6 +464,7 @@ describe("Filament started with a pack", async () => {
     doc.settings["plugins.mcp"].push({ name: "art", command: "node", args: ["art.mjs"], env: { ART_KEY: "${ART_KEY}" } });
     doc.settings["plugins.mcp"][0].args = [SERVER];
     Object.assign(doc.settings["plugins.mcp"][0].env, { STUDIO_ID: "${STUDIO_TOKEN}", MCP_FIXTURE_ECHO: "STUDIO_ID", MCP_FIXTURE_LOG: "${STUDIO_LOG}" });
+    doc.composer = { shows: ["model"] };
     write(dir, PACK_FILE, doc);
   }
   const heard = join(scratchDir("filament-pack-log-"), "log.jsonl");
@@ -497,7 +505,7 @@ describe("Filament started with a pack", async () => {
     const skills = (await get("/skills")).skills;
     const art = skills.filter((/** @type {any} */ s) => s.name === "pixel-art");
     assert.deepEqual(art.map((/** @type {any} */ s) => [s.kind, s.hides]), [["pack", true]], "it says it stands in for yours");
-    assert.deepEqual((await get("/state")).pack, { name: "Studio team", agent: "lead", lock: true });
+    assert.deepEqual((await get("/state")).pack, { name: "Studio team", agent: "lead", lock: true, composer: { hides: COMPOSER_PARTS.filter((p) => p !== "model"), words: "" } });
   });
 
   test("a chat opens on its agent, with its settings under yours and the lists of both", async () => {
@@ -634,7 +642,9 @@ describe("a new chat's page", () => {
   const page = (chat, { pack = { name: "Studio team", agent: "lead", lock: false }, card = CARD, offered = ["one/beta"], api = async () => ({}) } = {}) => {
     /** @type {any[]} */
     const said = [];
-    const composer = { lockModel: (/** @type {any} */ w) => said.push(["lock", w]), setMeta: (/** @type {any} */ t) => said.push(["meta", t]), setModel: (/** @type {any} */ m) => said.push(["model", m]), newChatDefaultsRead() {}, heldSettings: () => null };
+    /** @type {any[]} */
+    const boxes = [];
+    const composer = { setPack: (/** @type {any} */ b) => boxes.push(b), lockModel: (/** @type {any} */ w, /** @type {any} */ of) => said.push(["lock", w, ...(w ? [of] : [])]), setMeta: (/** @type {any} */ t) => said.push(["meta", t]), setModel: (/** @type {any} */ m) => said.push(["model", m]), newChatDefaultsRead() {}, heldSettings: () => null };
     const state = { pack, models: offered, currentId: chat.id };
     const app = lift(["cardModel", "startOnPack", "packMoved", "startChoiceOf", "activeMetaCard", "metaTagOf", "ensureSession", "makeSession"], {
       state, api, sessionStartBody, chatOf: () => chat, composer,
@@ -642,7 +652,7 @@ describe("a new chat's page", () => {
       offeredId: (/** @type {string[]} */ list, /** @type {string} */ m) => list.includes(m), tagOf: (/** @type {any} */ t) => String(t ?? "").replace(/^@/, ""),
       effortSaid: (/** @type {any} */ c) => c, paintDock() {}, transcript: { startChanged() {} }, newChatModel: () => "two/own",
     });
-    return { app, said, turnTo: (/** @type {any} */ next) => (state.pack = next) };
+    return { app, said, boxes, turnTo: (/** @type {any} */ next) => (state.pack = next) };
   };
   const body = (/** @type {any} */ app, /** @type {any} */ chat) => sessionStartBody(app.startChoiceOf(chat), "/work", chat.model);
 
@@ -726,10 +736,12 @@ describe("a new chat's page", () => {
     assert.equal(chat.meta, "chief");
   });
 
-  test("under the lock the picker is shut, and says which pack keeps it and on whom", () => {
-    const { app, said } = page({ id: "a", chainId: null, model: "" }, { pack: { name: "Studio team", agent: "lead", lock: true } });
+  test("under the lock the picker keeps to its agent's models, and says which pack keeps it and on whom; the box shows what the pack says", () => {
+    const composer = { hides: ["permissions"], words: "" };
+    const { app, said, boxes } = page({ id: "a", chainId: null, model: "" }, { pack: { name: "Studio team", agent: "lead", lock: true, composer } });
     app.packMoved();
-    assert.deepEqual(said[0], ["lock", "The pack Studio team keeps every chat on Lead"]);
+    assert.deepEqual(said[0], ["lock", "The pack Studio team keeps every chat on Lead", ["one/alpha", "one/beta"]]);
+    assert.deepEqual(boxes, [composer]);
   });
 });
 

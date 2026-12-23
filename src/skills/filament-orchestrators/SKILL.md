@@ -151,6 +151,9 @@ another computer or into a server's image, and loaded as Filament starts.
   again, the rest stays. Then start Filament again.
 - `--lock on` moves the person's older chats onto the agent with their next turn; threads, workflow boxes, routines
   and sub-agents run as whoever started them says.
+- `"composer": { "shows": ["model", "effort", "context"], "words": "…" }` in its `pack.json` keeps the message box to
+  those parts, and says what an empty one reads in a new chat; `pack check` names every part when one is wrong. It is
+  a look, no permission.
 - A connector's program can live in the folder: `${FILAMENT_PACK}/server.mjs` in its arguments.
 - A start that names a pack it cannot use does not go on, and says every reason; one kept by `pack use` is left out.
 

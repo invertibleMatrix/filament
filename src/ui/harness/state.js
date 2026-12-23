@@ -130,7 +130,7 @@ export const state = {
    *  menu names the file manager by it (Explorer, Finder). "" until read. */
   platform: "",
   /** The pack Filament started with, as `/api/state` says it: the agent a new chat opens with, and whether every chat stays on it. */
-  pack: /** @type {{ name: string, agent: string | null, lock: boolean } | null} */ (null),
+  pack: /** @type {{ name: string, agent: string | null, lock: boolean, composer?: { hides: string[], words: string } } | null} */ (null),
   /** "New chats start in" (Settings › Permissions, HarnessV4_Settings_Plan HS-D48): your defaults' `loop.permissions`,
    *  read at boot and after every saved change. A new chat's switch stands on it until the person picks; null until
    *  read. @type {string | null} */

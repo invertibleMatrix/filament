@@ -1525,6 +1525,19 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    never brings one back; a window that follows the chat has them all (its press takes the chat over). A plan's limit
    card's ways on are each a write too; the card's details and Dismiss stay. */
 .view-only [data-writes] { display: none !important; }
+/* The parts of the message box a pack leaves out (core/pack.js `COMPOSER_PARTS`). */
+.composer.no-permissions .mode-chip,
+.composer.no-limits :is(.widget-account, .plan-bar),
+.composer.no-context .widget-context,
+.composer.no-model .model-chip,
+.composer.no-effort .effort-btn,
+.composer.no-ways .send-mod,
+.composer.no-status .slot-status,
+.composer.no-overview :is(.session-main, .strip-sep),
+.composer.no-place .slot-place,
+.composer.no-speed .widget-speed,
+.composer.no-cache .widget-cache,
+.composer.no-cost .widget-spend { display: none !important; }
 /* A website's visitor's page (lib/visit.js): the presses that are a visitor's carry `data-visitor`, those of one whose
    website lets them allow an agent's asks "approves", and no other shows. */
 .visitor [data-writes]:not([data-visitor]),

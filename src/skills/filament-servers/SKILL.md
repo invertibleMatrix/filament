@@ -177,6 +177,8 @@ http) with tickets the website's server signs. Filament's own port is never open
   `localhost` aside.
 - **Look**: `filament embed` says whether the door is open, where, for which websites, and what keeps it shut.
   `<address>/embed/health` answers `{ "ok": true, "ready": true }`.
+- **For the person's own machine, not a stranger's**: a ticket with `view: "full"` and `opens: "chat"` (under
+  `server.embed.full true`) gives the chat with the owner's message box; a pack's `composer` keeps the box to the parts it names.
 - **Say this before it opens to strangers**: the agent acts on that machine for whoever writes to it, and one with a shell
   can be asked for any key there. Either a pack whose agent goes without the shell and files (`filament start --pack
   <folder>`), or one machine per visitor with no key on it worth taking. Filament caps no visitor's spending.

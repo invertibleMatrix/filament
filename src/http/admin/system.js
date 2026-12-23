@@ -184,8 +184,8 @@ export function systemRoutes(a) {
           configFile: config.loaded.file,
           // The configuration, and the places whose stored value this secret.key cannot open (`unreadable`).
           ...configView(config),
-          // The pack this start loaded (app/provision.js): the agent a new chat opens with, and whether the picker is
-          // locked to it.
+          // The pack this start loaded (app/provision.js): the agent a new chat opens with, whether the picker is
+          // locked to it, and what the message box shows.
           ...(a.pack ? { pack: a.pack } : {}),
           // The door a website's visitors come in by, while it is on (`filament embed`).
           ...(a.embedState?.() ? { embed: a.embedState() } : {}),

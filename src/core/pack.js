@@ -14,6 +14,34 @@ export const PACK_LAYER = Symbol("filament.pack.settings");
  * @typedef {{ name: string, agent: string | null, lock: boolean }} PackAgent
  */
 
+/**
+ * The parts of the message box and its row a pack's `composer` may show, as `pack.json` names them: `commands`, the `+`
+ * menu and the lists `/`, `@`, `#` and `$` open; `limits`, a subscription's; `ways`, the ⌄ beside Send while a turn runs;
+ * `status`, Working and its step; `place`, the branch and what it changed.
+ */
+export const COMPOSER_PARTS = Object.freeze(["commands", "permissions", "limits", "context", "model", "effort", "ways", "status", "overview", "place", "speed", "cache", "cost"]);
+
+/**
+ * What a pack says of the message box, as the page reads it: `hides`, each part its `shows` leaves out, so one a later
+ * Filament adds is not shown unasked; `words`, what an empty box says in a new chat, "" for Filament's own.
+ * @typedef {{ hides: string[], words: string }} PackComposer
+ */
+/** @param {{ shows?: readonly string[], words?: string }} v @returns {PackComposer} */
+export const composerOf = (v) => ({ hides: v.shows ? COMPOSER_PARTS.filter((p) => !v.shows?.includes(p)) : [], words: v.words?.trim() ?? "" });
+
+/** What is wrong with a pack's `composer`, in words. @param {unknown} v @returns {string[]} */
+export function composerProblems(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return ["composer is an object: { \"shows\": [parts], \"words\": \"…\" }"];
+  const { shows, words, ...more } = /** @type {Record<string, any>} */ (v);
+  const strange = Array.isArray(shows) ? shows.filter((p) => !COMPOSER_PARTS.includes(p)) : [];
+  return [
+    ...Object.keys(more).map((k) => `composer has no \`${k}\`: it takes shows and words`),
+    ...(shows !== undefined && !Array.isArray(shows) ? ["composer's shows is a list of parts"] : []),
+    ...strange.map((p) => `composer shows ${JSON.stringify(p)}, which is no part of the message box: ${COMPOSER_PARTS.join(", ")}`),
+    ...(words !== undefined && (typeof words !== "string" || words.length > 120 || /[\r\n]/.test(words)) ? ["composer's words are one line, up to 120 characters"] : []),
+  ];
+}
+
 /** A tag as compared. @param {unknown} v */
 const bareTag = (v) => String(v ?? "").trim().replace(/^(@|agent\/)/, "").toLowerCase();
 

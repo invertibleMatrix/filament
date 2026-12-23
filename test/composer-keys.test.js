@@ -44,6 +44,9 @@ afterEach(() => {
   doc.restore();
 });
 
+/** What a pack says of the box, as the page holds it. */
+const PACK_BOX = { hides: ["commands", "permissions", "ways"], words: "Tell Studio what to make" };
+
 /** A saved agent the box can address. */
 const PM = { tag: "pm", name: "PM", kind: "worker", goodFor: "", thinks: "", may: "read", model: null, sees: { view: "none", running: false, changes: null }, shipped: true };
 
@@ -117,6 +120,24 @@ describe("Send with (HS-D70, HS-D71)", () => {
     assert.deepEqual(list().filter((s) => s.scope === "composer").map((s) => s.combo), ["Ctrl+Enter", "Enter", ""]);
     prefs.set("sendKey", "enter");
     assert.deepEqual([comboOf("composer-send"), comboOf("composer-newline"), comboOf("composer-veto")], ["Enter", "Shift+Enter", "Ctrl+Enter"]);
+  });
+});
+
+describe("What a pack says of the box (its `composer`)", () => {
+  test("its hidden parts are marked, + attaches files, the empty box says its words, and with no pack the whole box is back", () => {
+    const b = box({ getChat: () => ({ chainId: "", turns: [] }) });
+    const hidden = () => ["commands", "permissions", "ways", "model"].filter((p) => b.host.querySelector(".composer").classList.contains(`no-${p}`));
+    const add = b.host.querySelector(".attach");
+    b.c.setPack(PACK_BOX);
+    b.c.setLive(false);
+    assert.deepEqual([hidden(), add.title, b.ta.placeholder], [["commands", "permissions", "ways"], "Attach files", "Tell Studio what to make"]);
+    b.press("one");
+    assert.deepEqual(b.sent.map(([t]) => t), ["one"]);
+    b.c.setLive(true, { kind: "loop" });
+    assert.match(b.ta.placeholder, /reads this at its next step/);
+    b.c.setPack(null);
+    assert.deepEqual([hidden(), add.title], [[], "Add context"]);
+    assert.notEqual(b.ta.placeholder, "Tell Studio what to make");
   });
 });
 

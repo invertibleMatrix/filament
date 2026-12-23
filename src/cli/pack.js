@@ -109,10 +109,11 @@ export async function runPack({ words, flags, dataDir, ready }) {
     const connectors = (pack.settings[MCP_KNOB] ?? []).map((/** @type {any} */ e) => e.name);
     const waits = pack.waits.map(waitWords);
     return {
-      json: { ok: true, dir, name: pack.name, agent: pack.agent, lock: pack.lock, agents: own, skills: pack.skills.names, connectors, settings: Object.keys(pack.settings), experimental: pack.experimental, waits, notes },
+      json: { ok: true, dir, name: pack.name, agent: pack.agent, lock: pack.lock, composer: pack.composer, agents: own, skills: pack.skills.names, connectors, settings: Object.keys(pack.settings), experimental: pack.experimental, waits, notes },
       lines: [
         `The pack ${pack.name} can be used.`,
         ...row("Opens with", pack.agent ? [`@${pack.agent}${pack.lock ? ", the model picker locked to it" : ""}`] : []),
+        ...row("Box hides", pack.composer?.hides ?? []),
         ...row("Agents", own.map((t) => `@${t}`)),
         ...row("Skills", pack.skills.names),
         ...row("Connectors", connectors),
