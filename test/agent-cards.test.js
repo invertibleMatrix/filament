@@ -24,6 +24,18 @@ const refuses = (fn, status, words) =>
   });
 const SECURITY = { tag: "security", name: "Security", goodFor: "What an attacker would try first", thinks: "You think as someone who wants to break in." };
 
+test("a saved agent that says nothing of what it sees sees nothing of the session, as a new one does", () => {
+  const dir = folder();
+  try {
+    writeFileSync(join(dir, AGENT_CARDS_FILE), JSON.stringify({ version: 1, agents: { security: SECURITY } }));
+    const read = createAgentCardStore({ dataDir: dir }).list().find((c) => c.tag === "security");
+    removeTreeSync(join(dir, AGENT_CARDS_FILE));
+    assert.deepEqual(read?.sees, createAgentCardStore({ dataDir: dir }).create(SECURITY).sees);
+  } finally {
+    removeTreeSync(dir);
+  }
+});
+
 // (fails before: yes — saved agents did not exist)
 describe("the shipped agents", () => {
   // (fails before: yes — HarnessV4_OneAgent_Plan OA1: leads and workers were two kinds, a lead read only, and a team's
