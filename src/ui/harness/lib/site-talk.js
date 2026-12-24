@@ -4,7 +4,7 @@
 // origin is the one the visit's ticket named, as /api/state says it.
 
 /**
- * Who works in a chat now, its own agent first, each with the tool it used last and what on.
+ * Who works in a chat now, its own agent first, each with the tool it uses and what on; none while its model thinks and writes.
  * @param {{ turn: any, tag: string | null, name: string, rows: readonly any[] }} o  `turn`: the chat's running one
  * @returns {{ agent: string | null, name: string, main?: true, tool: string | null, on: string, since: number | null }[]}
  */
@@ -14,7 +14,7 @@ export function whoWorks({ turn, tag, name, rows }) {
   const last = own && own.tools.get(own.order.at(-1));
   return [
     ...(turn ? [{ agent: tag, name, main: /** @type {const} */ (true), tool: last?.name || null, on: on(last?.card?.subject ?? last?.args), since: Number(turn.startedAt) || null }] : []),
-    ...rows.filter((r) => r.status === "running").map((r) => ({ agent: r.card?.tag || null, name: r.card?.name || "", tool: r.progress?.tool?.name || null, on: on(r.progress?.tool?.args), since: Number(r.exchanges?.at(-1)?.startedAt || r.startedAt) || null })),
+    ...rows.filter((r) => r.status === "running").map((r) => ({ agent: r.card?.tag || null, name: r.card?.name || "", ...(r.progress?.call ? { tool: null, on: "" } : { tool: r.progress?.tool?.name || null, on: on(r.progress?.tool?.args) }), since: Number(r.exchanges?.at(-1)?.startedAt || r.startedAt) || null })),
   ];
 }
 

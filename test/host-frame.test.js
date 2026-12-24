@@ -40,21 +40,23 @@ test("the website is told at its own origin, a standing again only as it moves",
   assert.deepEqual(f.told.map(([m, to]) => [m.filament, m.type, m.running, to]), [[1, "turn", true, SITE], [1, "turn", false, SITE], [1, "ticket-wanted", undefined, SITE], [1, "ticket-wanted", undefined, SITE]]);
 });
 
-test("who works: the chat's agent and each it gave work to, with the tool used last; nobody once both ended", () => {
+test("who works: the chat's agent and each it gave work to, with the tool it uses, none while its model writes; nobody once both ended", () => {
   const calls = { order: ["a", "b"], tools: new Map([["a", { name: "read", args: "x.js" }], ["b", { name: "agent", card: { subject: "Fix the timer" }, args: { prompt: "…" } }]]) };
   const turn = { startedAt: 5, aligned: { byRound: new Map([[1, { order: ["z"], tools: new Map() }], [2, calls]]) } };
   const rows = [
     { status: "running", startedAt: 1, card: { tag: "builder", name: "Builder" }, exchanges: [{ startedAt: 1 }, { startedAt: 9 }], progress: { tool: { name: "edit", args: "game.html\nmore" } } },
     { status: "running", startedAt: 7, card: { tag: "artist", name: "Artist" }, exchanges: [], progress: null },
+    { status: "running", startedAt: 8, card: { tag: "sound", name: "Sound" }, exchanges: [], progress: { tool: { name: "bash", args: "ls" }, call: { round: 2 } } },
     { status: "done", startedAt: 2, card: { tag: "qa", name: "QA" }, exchanges: [] },
   ];
   assert.deepEqual(whoWorks({ turn, tag: "lead", name: "Lead", rows }), [
     { agent: "lead", name: "Lead", main: true, tool: "agent", on: "Fix the timer", since: 5 },
     { agent: "builder", name: "Builder", tool: "edit", on: "game.html", since: 9 },
     { agent: "artist", name: "Artist", tool: null, on: "", since: 7 },
+    { agent: "sound", name: "Sound", tool: null, on: "", since: 8 },
   ]);
   assert.deepEqual(whoWorks({ turn: { startedAt: 5 }, tag: null, name: "", rows: [] }), [{ agent: null, name: "", main: true, tool: null, on: "", since: 5 }]);
-  assert.deepEqual(whoWorks({ turn: null, tag: "lead", name: "Lead", rows: rows.slice(2) }), []);
+  assert.deepEqual(whoWorks({ turn: null, tag: "lead", name: "Lead", rows: rows.slice(3) }), []);
 });
 
 test("a page opened in a window of its own tells nobody", () => {
