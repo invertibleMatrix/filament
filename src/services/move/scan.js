@@ -2,13 +2,13 @@
 // A folder read for a move to another machine: every file, folder and link in it, what stays behind and why, and what
 // cannot go. Runs in the copier's own process (copier.js) and writes each row to the source's database (source.js) as it
 // goes, so a million files are held on disk and not in memory. What a program makes again stays where its project's own
-// files say so (core/stays-behind.js), and a secret's file by its name (core/secret-files.js) — but what git tracks
-// goes always, and what the person ticked (`take`).
+// files say so (core/stays-behind.js), a secret's file by its name (core/secret-files.js), and in a repository whatever
+// git ignores — but what git tracks goes always, and what the person ticked (`take`).
 import { execFile, spawn } from "node:child_process";
 import { open, lstat, readdir, readlink, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { foldedPath, foldsNames, linkStays } from "../../core/move-wire.js";
-import { CACHE_SIGNATURE, CACHE_TAG, STAYS_NAMES, staysAs, staysIn } from "../../core/stays-behind.js";
+import { CACHE_SIGNATURE, CACHE_TAG, IGNORED, STAYS_NAMES, TAKE_IGNORED, staysAs, staysIn } from "../../core/stays-behind.js";
 import { secretFileOf } from "../../core/secret-files.js";
 
 /** What an entry is. */
@@ -17,6 +17,8 @@ export const FOLDER = 1;
 export const LINK = 2;
 /** One that stood as the project went to another machine and stands no more, in a list of what changed since. */
 export const GONE = 3;
+/** Why what git ignores stays. */
+const UNKEPT = Object.freeze({ kind: IGNORED, why: "git ignores it" });
 /** How many folders are read at once: more than the system's own readers gains nothing. */
 const AT_ONCE = 16;
 /** How many of one folder's entries are looked at together: a folder of a million is stopped, and held, a lot at a time. */
@@ -62,10 +64,13 @@ export function leadsTo(full, said) {
 function repositoryAt(at, git) {
   /** @type {Promise<string[]> | null} */
   let list = null;
-  const read = () =>
+  /** @type {Promise<ReadonlySet<string>> | null} */
+  let without = null;
+  /** The files git lists that are wanted. @param {string[]} args @param {(path: string) => boolean} wanted */
+  const listed = (args, wanted) =>
     new Promise((/** @type {(paths: string[]) => void} */ done) => {
       if (!git) return done([]);
-      const c = spawn(git.program, [...git.before, "ls-files", "-z"], { cwd: at, env: git.env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      const c = spawn(git.program, [...git.before, "ls-files", "-z", ...args], { cwd: at, env: git.env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
       /** @type {string[]} */
       const kept = [];
       let held = "";
@@ -73,13 +78,16 @@ function repositoryAt(at, git) {
       c.stdout.on("data", (/** @type {string} */ d) => {
         const parts = (held + d).split("\0");
         held = parts.pop() || "";
-        for (const p of parts) if (p.split("/").some((n) => STAYS_NAMES.has(n.toLowerCase())) || secretFileOf(p)) kept.push(p);
+        for (const p of parts) if (wanted(p)) kept.push(p);
       });
       c.once("error", () => done([]));
       c.once("close", (code) => done(code === 0 ? kept : []));
     });
+  const read = () => listed([], (p) => p.split("/").some((n) => STAYS_NAMES.has(n.toLowerCase())) || !!secretFileOf(p));
   return {
     at,
+    /** Whether git ignores one, by its own path: what is in a folder it ignores is named by that folder alone. @param {string} rel */
+    ignores: async (rel) => (await (without ??= listed(["-o", "-i", "--exclude-standard", "--directory", "--no-empty-directory"], () => true).then((all) => new Set(all.map((p) => told(p.replace(/\/$/, ""))))))).has(told(rel)),
     /** The tracked files under a folder of it, named by a rule (`rel`, from `at`). @param {string} rel */
     under: async (rel) => (await (list ??= read())).filter((p) => told(p).startsWith(told(`${rel}/`))),
     /** Whether it tracks a file a rule holds for a secret's. @param {string} rel */
@@ -112,17 +120,19 @@ async function marked(folder) {
  * Read the roots. Every entry, stay and trouble is handed on as it is found; the folders that stay are measured after,
  * so the rest is known first.
  * @param {{ roots: readonly Root[], take?: readonly string[], leave?: readonly Left[], works?: readonly string[], git?: Git | null,
- *   measure?: boolean, gits?: boolean, onRepository?: (path: string) => void, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
+ *   went?: (path: string) => boolean, measure?: boolean, gits?: boolean, onRepository?: (path: string) => void, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
  *   onMeasure: (path: string, files: number, bytes: number) => void, onRead?: () => void }} o
  *   `take`: what stays by a rule and goes all the same; `leave`: what is left behind besides; `works`: the folders the
- *   chats work in, which no rule leaves behind; `git`: the git that says what is tracked; `onRead`: every entry is
+ *   chats work in, which no rule leaves behind; `git`: the git that says what is tracked, and what it ignores; `went`:
+ *   whether one went along as the project came here, so it goes back however git takes it; `onRead`: every entry is
  *   read; `measure`: what stays is measured then; `gits` false: what git keeps of its own is passed over,
  *   and `onRepository` told the folder it is in
  */
-export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, measure = false, gits = true, onRepository = () => {}, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
+export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, went = () => false, measure = false, gits = true, onRepository = () => {}, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
   const taken = new Set(take);
   const left = new Map(leave.map((l) => (typeof l === "string" ? [l, { kind: "left", why: "you left it here" }] : [l.path, { kind: l.kind, why: l.why }])));
-  /** @typedef {{ root: Root, rel: string, whole: boolean, repo: ReturnType<typeof repositoryAt>, list?: import("node:fs").Dirent[] }} Todo */
+  const everything = taken.has(TAKE_IGNORED);
+  /** One folder to read. `out`: git ignores it, and it is read for a folder in it that a chat works in. @typedef {{ root: Root, rel: string, whole: boolean, out?: boolean, repo: ReturnType<typeof repositoryAt>, list?: import("node:fs").Dirent[] }} Todo */
   /** @type {Todo[]} */
   const todo = [];
   /** @type {{ path: string, at: string }[]} */
@@ -183,7 +193,7 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
     const names = new Set(list.map((e) => e.name));
     const sub = (/** @type {string} */ n) => (t.rel ? `${t.rel}/${n}` : n);
     // A repository of its own answers for what is in it: a module's, a nested clone's.
-    if (!t.whole && t.rel && names.has(".git")) t = { ...t, repo: repositoryAt(at(t.root, t.rel), git) };
+    if (!t.whole && t.rel && names.has(".git")) t = { ...t, out: false, repo: repositoryAt(at(t.root, t.rel), git) };
     const folders = list.filter((e) => e.isDirectory()).map((e) => e.name);
     const byRule = t.whole ? new Map() : staysIn(names, folders);
     const here = t;
@@ -201,6 +211,12 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
         else onMeasure(path, 1, (await lstat(longPath(at(t.root, rel)))).size);
         return;
       }
+      const holds = works.some((w) => w === path || w.startsWith(`${path}/`));
+      const out = !t.whole && !everything && !taken.has(path) && !works.includes(path) && (t.out || (await t.repo.ignores(inRepo(t, rel)))) && !went(path);
+      if (out && !e.isDirectory() && !secretFileOf(rel)) {
+        onStay({ path, ...UNKEPT, folder: false });
+        return onMeasure(path, 1, (await lstat(longPath(at(t.root, rel)))).size);
+      }
       if (e.name.includes("\ufffd") || !(/** @type {any} */ (e.name).isWellFormed?.() ?? true)) return onTrouble(path, "its name is no text another system could write");
       if (e.isSymbolicLink()) return await link(t.root, rel);
       if (!e.isDirectory() && !e.isFile()) {
@@ -217,7 +233,7 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
       // git's own folder goes as it is, and so does everything under a folder the person ticked.
       const whole = t.whole || e.name === ".git" || taken.has(path);
       let inner;
-      if (!whole && !works.some((w) => w === path || w.startsWith(`${path}/`))) {
+      if (!whole && !holds) {
         const rule = byRule.get(e.name);
         if (rule && (!rule.file || (await stat(longPath(join(at(t.root, t.rel), rule.file))).then(() => true, () => false)))) return await stays(t, rel, rule, await t.repo.under(inRepo(t, rel)));
         const held = secretFileOf(`${rel}/-`);
@@ -225,10 +241,12 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
         inner = await readdir(longPath(at(t.root, rel)), { withFileTypes: true });
         const as = staysAs(e.name, new Set(inner.map((x) => x.name)));
         if (as && (!as.tag || (await marked(at(t.root, rel))))) return await stays(t, rel, as, await t.repo.inside(inRepo(t, rel)));
+        // A repository of its own there is a project beside this one, not what this one makes: it goes, by its own rules.
+        if (out && !inner.some((x) => x.name === ".git")) return await stays(t, rel, UNKEPT, []);
       }
       onEntry({ path, kind: FOLDER, size: 0, mtime: 0, ctime: 0, mode: 0, target: null });
       // What was just read of it is kept where few wait: a hundred thousand folders' lists are read again, not held.
-      todo.push({ root: t.root, rel, whole, repo: t.repo, ...(inner && todo.length < LOT ? { list: inner } : {}) });
+      todo.push({ root: t.root, rel, whole, out: out && holds, repo: t.repo, ...(inner && todo.length < LOT ? { list: inner } : {}) });
     } catch (/** @type {any} */ err) {
       // Gone since its folder was read: nothing to say. Anything else keeps it here, named.
       if (err?.code !== "ENOENT") onTrouble(path, `it could not be read (${err?.code || err?.message || err})`);
@@ -251,7 +269,8 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
         await Promise.all(list.map(async (e) => {
           if (e.isDirectory()) return void dirs.push(join(d, e.name));
           if (!e.isFile()) return;
-          bytes += await lstat(longPath(join(d, e.name))).then((s) => s.size, () => 0);
+          const size = await lstat(longPath(join(d, e.name))).then((s) => s.size, () => 0);
+          bytes += size; // added once it is known: many are read at a time
           files++;
         }));
       }, signal, 4);

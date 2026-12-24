@@ -7,6 +7,12 @@ import { idleOf, memoryOf, modelThere, readPlaces } from "./run-on.js";
 
 /** @typedef {import("./run-on.js").Place} Place */
 
+/** What git ignores, as the scan of a project says it, and the tick that sends all of it (core/stays-behind.js). */
+export const IGNORED = "ignored";
+export const TAKE_IGNORED = ":ignored";
+/** How many of what git ignores a sheet names, the largest. */
+const IGNORED_NAMED = 6;
+
 /** @param {number} n @param {string} one @param {string} [many] */
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -79,16 +85,17 @@ export function placeWords(p, model) {
   ].filter(Boolean).join(" · ") || "It answers";
 }
 
-/** Something of the project that is not sent, by its path on the wire. @typedef {{ path: string, name: string, sub: string, made: boolean, none: boolean }} Unsent */
+/** Something of the project that is not sent, by its path on the wire. `as`: made again there, missing there, or ignored by git, which says neither. @typedef {{ path: string, name: string, sub: string, as: "made" | "missed" | "ignored", none: boolean }} Unsent */
 
 /** The system a machine runs, and the room on the drive the project goes to. @param {any} there */
 export const roomWords = (there) => [there.system, `${sizeWords(there.free)} free on that drive`].filter(Boolean).join(" · ");
 
 /**
  * What a sheet says goes and what stays, each a line and what is said under it. `folders`: what is not sent, each to be
- * ticked to go all the same — `made` again there, or missing —; `none`: one that holds nothing, which no tick sends. Pure.
+ * ticked to go all the same; `none`: one that holds nothing, which no tick sends. Of what git ignores the largest are
+ * named, `ignoredMore` says the rest, and the first of them is all of it. Pure.
  * @param {any} move  as GET /moves/:transfer says it, its sheet read
- * @returns {{ goes: { head: string, sub: string }[], stays: { head: string, sub: string }[], both: { head: string, files: { name: string, sub: string }[], more: number } | null, folders: Unsent[], foldersMore: number }}
+ * @returns {{ goes: { head: string, sub: string }[], stays: { head: string, sub: string }[], both: { head: string, files: { name: string, sub: string }[], more: number } | null, folders: Unsent[], foldersMore: number, ignoredMore: string }}
  */
 export function sheetWords(move) {
   const s = move.sheet;
@@ -97,6 +104,10 @@ export function sheetWords(move) {
   const { turns, compactions, memories, memoriesStay } = s.counts;
   const threads = s.chats.length - 1;
   const models = Object.keys(s.there.models || {});
+  // A machine whose Filament is older leaves nothing behind for git's ignoring it.
+  const ignored = s.files.ignored ?? { count: 0, bytes: 0 };
+  const named = s.files.stays.filter((/** @type {any} */ f) => f.kind === IGNORED).slice(0, IGNORED_NAMED);
+  const rest = ignored.count - named.length;
   const [folders, yeses] = [s.standing.filter((/** @type {string} */ k) => k === "loop.addedFolders"), s.standing.filter((/** @type {string} */ k) => k !== "loop.addedFolders")];
   return {
     goes: [
@@ -115,10 +126,18 @@ export function sheetWords(move) {
       ...(s.worktrees.length ? [{ head: count(s.worktrees.length, "worktree"), sub: "None of these chats works in them" }] : []),
     ],
     both: s.back?.files.length ? bothWords(s.back, move) : null,
-    folders: s.files.stays.map((/** @type {any} */ f) => ({ path: f.path, name: f.path.slice(f.path.indexOf("/") + 1), sub: [f.bytes == null ? "" : sizeWords(f.bytes), f.why].filter(Boolean).join(" · "), made: f.made, none: f.kind === "live" })),
+    folders: [
+      ...s.files.stays.filter((/** @type {any} */ f) => f.kind !== IGNORED).map((/** @type {any} */ f) => unsent(f, f.made ? "made" : "missed", f.why)),
+      ...(ignored.count > 1 ? [/** @type {const} */ ({ path: TAKE_IGNORED, name: "All of it", sub: sizeWords(ignored.bytes), as: "ignored", none: false })] : []),
+      ...named.map((/** @type {any} */ f) => unsent(f, "ignored", "")),
+    ],
     foldersMore: s.files.staysMore,
+    ignoredMore: rest > 0 ? `and ${rest.toLocaleString()} more, ${sizeWords(ignored.bytes - named.reduce((/** @type {number} */ n, /** @type {any} */ f) => n + (f.bytes ?? 0), 0))}` : "",
   };
 }
+
+/** One thing that stays. @param {any} f @param {Unsent["as"]} as @param {string} why @returns {Unsent} */
+const unsent = (f, as, why) => ({ path: f.path, name: f.path.slice(f.path.indexOf("/") + 1), sub: [f.bytes == null ? "" : sizeWords(f.bytes), why].filter(Boolean).join(" · "), as, none: f.kind === "live" });
 
 /** The folders that go beside the project's own, by their names. @param {readonly string[]} names */
 function besideWords(names) {
@@ -162,10 +181,12 @@ export function offerWords(move) {
   const w = sheetWords(move);
   const { other } = endsOf(move);
   const threads = s.chats.length - 1;
-  const names = (/** @type {boolean} */ made) => w.folders.filter((f) => f.made === made && !f.none).map((f) => f.name);
-  /** @param {string[]} all @param {string} why */
-  const out = (all, why) => (all.length ? `${all.slice(0, 4).join(", ")}${all.length > 4 ? ` and ${all.length - 4} more` : ""}, ${why}` : "");
-  const left = [out(names(false), "not made again there"), out(names(true), "made again there")].filter(Boolean).join("; ");
+  const names = (/** @type {import("./move-on.js").Unsent["as"]} */ as) => w.folders.filter((f) => f.as === as && !f.none && f.path !== TAKE_IGNORED).map((f) => f.name);
+  /** @param {string[]} all @param {string} why @param {number} [many]  how many there are, where not all are named here */
+  const out = (all, why, many = all.length) => (many ? `${all.slice(0, 4).join(", ")}${many > 4 ? ` and ${many - 4} more` : ""}${why && `, ${why}`}` : "");
+  const { count: many = 0, bytes = 0 } = s.files.ignored ?? {};
+  const ignored = many ? `${out(names("ignored"), "", many)}, ${sizeWords(bytes)} that git ignores` : "";
+  const left = [out(names("missed"), "not made again there"), ignored, out(names("made"), "made again there")].filter(Boolean).join("; ");
   return [
     { words: `${s.back ? "What changed in its project" : "A copy of its project"} goes with it${threads ? `, and ${count(threads, "child thread")}` : ""}: ${s.project.files ? `${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them` : "nothing since it came here"}, to ${s.there.folder}. The project here stays, and the chat here is then read only.` },
     { words: s.beside.length ? `${s.beside.length === 1 ? "Another folder its chats work in goes" : "Other folders its chats work in go"} too: ${besideWords(s.beside)}.` : "" },

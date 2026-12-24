@@ -14,9 +14,9 @@ const listed = (names, all = names.length) => names.slice(0, NAMED_MAX).join(", 
 /**
  * A chat's move from one machine to another, kept on it there (`meta.machines`): the transfer's id, when, the chat's
  * newest turn as it went and when that one last started (`startOf`), each machine by its name and system with the chat's folder on it, where each folder that was
- * copied stood and stands, and the names of what was left behind: made again there (`left`), or not (`held`). `told`: the turn its agent heard of it with.
+ * copied stood and stands, and the names of what was left behind: made again there (`left`), or not (`held`), or for git's ignoring it, which says neither (`ignored`). `told`: the turn its agent heard of it with.
  * @typedef {{ id: string, at: number, turn: number, start?: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
- *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], branch?: { name: string, from: string | null, not?: string }, told?: number, back?: Returned }} WentTo
+ *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], ignored?: string[], branch?: { name: string, from: string | null, not?: string }, told?: number, back?: Returned }} WentTo
  * `branch`: the new one the person asked for there, the one the chat came on, and why git could not make it (`not`).
  * Where it came back to the project it had left (`back`), whose own changes since were kept beside the chat's: how many
  * files and in which folder, the branches by the names they have now, what could not be put and why.
@@ -28,12 +28,12 @@ const KEPT_MAX = 500;
 /**
  * What the machine a chat comes from says of the move, as it is kept here and its agent hears it: each word of it known,
  * of one line and no longer than a name. Where its folders stand here, and the move's id, are this machine's to say.
- * @param {any} v @returns {Pick<WentTo, "at" | "from" | "to" | "left" | "held">}
+ * @param {any} v @returns {Pick<WentTo, "at" | "from" | "to" | "left" | "held" | "ignored">}
  */
 export function wentHeard(v) {
   const machine = (/** @type {any} */ m) => ({ name: clip(m?.name, 80), system: clip(m?.system, 80) });
   const names = (/** @type {any} */ l) => (Array.isArray(l) ? l.slice(0, KEPT_MAX).map((x) => clip(x, 200)) : []);
-  return { at: Number(v?.at) || 0, from: machine(v?.from), to: machine(v?.to), left: names(v?.left), held: names(v?.held) };
+  return { at: Number(v?.at) || 0, from: machine(v?.from), to: machine(v?.to), left: names(v?.left), held: names(v?.held), ignored: names(v?.ignored) };
 }
 
 /** @param {{ name?: string, system?: string } | undefined} m */
@@ -68,8 +68,8 @@ function machineNote(went) {
   const kept = keptWords(last.back) || null;
   if (went.length > 1 && /** @type {const} */ (["name", "system", "cwd"]).every((k) => (from?.[k] ?? "") === (last.to?.[k] ?? ""))) return kept && `[Filament: since your last turn the person took this chat to another machine and back. ${kept}]`;
   const moved = [...new Set(went.flatMap((w) => w.homes ?? []).filter((h) => h.was !== h.now).map((h) => `${h.was} is ${h.now} here`))];
-  const all = (/** @type {"left" | "held"} */ k) => [...new Set(went.flatMap((w) => (Array.isArray(w[k]) ? w[k].map(String) : [])))];
-  const [left, held] = [all("left"), all("held")];
+  const all = (/** @type {"left" | "held" | "ignored"} */ k) => [...new Set(went.flatMap((w) => (Array.isArray(w[k]) ? w[k].map(String) : [])))];
+  const [left, held, ignored] = [all("left"), all("held"), all("ignored")];
   return [
     `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, where its files were copied.`,
     ...(last.to?.cwd ? [`Work in ${last.to.cwd}.`] : []),
@@ -78,6 +78,7 @@ function machineNote(went) {
     ...(kept ? [kept] : []),
     ...(left.length ? [`The copy left out what can be made again: ${listed(left)}. Install or build what your work needs before you run it.`] : []),
     ...(held.length ? [`These stayed there and are not made again: ${listed(held)}. Where your work needs one, say so to the person.`] : []),
+    ...(ignored.length ? [`What git ignores stayed there too: ${listed(ignored)}. Where your work needs one, build it again, or say so to the person.`] : []),
     "Go by the system, shell and tools you are given now, not by what earlier turns say of them. No command, server or sub-agent that ran there runs here.]",
   ].join(" ");
 }

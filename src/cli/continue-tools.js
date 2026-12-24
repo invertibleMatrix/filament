@@ -4,6 +4,7 @@
 // the value it says. While the desktop app runs, that yes is the person's press: a link to the sheet is given instead.
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { IGNORED, TAKE_IGNORED } from "../core/stays-behind.js";
 import { gib } from "../core/text.js";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
@@ -84,7 +85,8 @@ function sheetLines(m) {
   const both = s.back?.files ?? [];
   const row = (/** @type {string} */ name, /** @type {string} */ words) => `${name.padEnd(14)}${words}`;
   const there = m.here ? "here" : "there";
-  const unsent = (/** @type {boolean} */ made) => s.files.stays.filter((/** @type {any} */ f) => f.made === made).map((/** @type {any} */ f) => nameOf(f.path));
+  const unsent = (/** @type {boolean} */ made) => s.files.stays.filter((/** @type {any} */ f) => f.made === made && f.kind !== IGNORED).map((/** @type {any} */ f) => nameOf(f.path));
+  const ignored = s.files.stays.filter((/** @type {any} */ f) => f.kind === IGNORED).map((/** @type {any} */ f) => `${nameOf(f.path)} (${size(f.bytes ?? 0)})`);
   const [again, missed] = [unsent(true), unsent(false)];
   const take = `--take <paths> ${m.here ? "brings" : "sends"} them too`;
   return [
@@ -98,6 +100,7 @@ function sheetLines(m) {
     ...(both.length ? [row("Both changed", `${some(both.map((/** @type {any} */ f) => nameOf(f.path)), s.back.more)}: the one on ${from} goes into place, the other is kept for 30 days`)] : []),
     row("Permissions", s.mode ? `${MODES[/** @type {keyof typeof MODES} */ (s.mode)] ?? s.mode}, as the chat has now` : `as ${to}'s settings say`),
     ...(missed.length ? [row("Not sent", `${some(missed)}: not made again ${there}. ${take}`)] : []),
+    ...(ignored.length ? [row("Git ignores", `${some(ignored, s.files.ignored.count - ignored.length)}: not sent, ${size(s.files.ignored.bytes)} in all. ${take}, and --take ${TAKE_IGNORED} all of it`)] : []),
     ...(again.length ? [row("Left out", `${some(again, s.files.staysMore)}: made again ${there}. ${take}`)] : []),
     row("Stays", `sign-ins and keys${s.servers.length ? `: sign in again ${there} for ${s.servers.join(", ")}` : ""}${s.standing.length ? ", and what you always allow" : ""}`),
     ...(s.leaving?.summary ? [row("First", `${s.leaving.summary.by} writes a summary, so its new session reads less (--no-summary leaves it out)`)] : []),
@@ -187,6 +190,7 @@ export async function runContinue(r, client, id) {
       // Each is one of those the sheet leaves out, by its name there.
       const { stays, staysMore } = m.sheet.files;
       m = await look(names.flatMap((name) => {
+        if (name === TAKE_IGNORED) return [name];
         const all = stays.filter((/** @type {any} */ s) => isNamed(s, name));
         if (!all.length) throw new CliError(`${name} is none of what is left out${stays.length ? `: ${some(stays.map((/** @type {any} */ s) => nameOf(s.path)), staysMore)}` : ""}.`, EXIT.usage);
         return all.map((/** @type {any} */ s) => s.path);

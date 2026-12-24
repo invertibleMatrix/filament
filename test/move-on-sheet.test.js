@@ -8,7 +8,8 @@ import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
-import { bestOf, comingOf, comingWords, commitWords, moveCalls, newBranchWords, placeWords, sheetWords, startWords, turnsWords } from "../src/ui/harness/lib/move-on.js";
+import * as core from "../src/core/stays-behind.js";
+import { IGNORED, TAKE_IGNORED, bestOf, comingOf, comingWords, commitWords, moveCalls, newBranchWords, offerWords, placeWords, sheetWords, startWords, turnsWords } from "../src/ui/harness/lib/move-on.js";
 import { moveOnSheet } from "../src/ui/harness/move-on-sheet.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -42,7 +43,25 @@ describe("the words", () => {
       { head: "The project here", sub: "Nothing of it is moved or deleted" },
       { head: "Your sign-ins and keys", sub: "Studio uses its own" },
     ]);
-    assert.deepEqual(w.folders, [{ path: "project/node_modules", name: "node_modules", sub: "5.0 MB · the package manager downloads it again", made: true, none: false }]);
+    assert.deepEqual(w.folders, [{ path: "project/node_modules", name: "node_modules", sub: "5.0 MB · the package manager downloads it again", as: "made", none: false }]);
+  });
+
+  test("what git ignores is named by its size, the largest first and all of it before them, and what one Filament leaves is what the other says", () => {
+    assert.deepEqual([IGNORED, TAKE_IGNORED], [core.IGNORED, core.TAKE_IGNORED]);
+    const ignored = (/** @type {string} */ name, /** @type {number} */ bytes) => ({ path: `project/${name}`, kind: "ignored", made: false, bytes, why: "git ignores it" });
+    const [dist, ...logs] = [ignored("dist", 25 * GB), ...Array.from({ length: 8 }, (_, i) => ignored(`${i}.log`, 1024))];
+    const secret = { path: "project/.env", kind: "secret", made: false, bytes: 12, why: "it holds a secret" };
+    const w = sheetWords(move(read({ files: { stays: [secret, dist, ...logs], ignored: { count: 40, bytes: 25 * GB + 39 * 1024 } } })));
+    assert.deepEqual(w.folders.map((f) => [f.path, f.name, f.sub, f.as]), [
+      ["project/.env", ".env", "12 bytes · it holds a secret", "missed"], [":ignored", "All of it", "25.0 GB", "ignored"], ["project/dist", "dist", "25.0 GB", "ignored"],
+      ...[0, 1, 2, 3, 4].map((i) => [`project/${i}.log`, `${i}.log`, "1 KB", "ignored"]),
+    ]);
+    assert.equal(w.ignoredMore, "and 34 more, 34 KB");
+    const one = sheetWords(move(read({ files: { stays: [dist], ignored: { count: 1, bytes: 25 * GB } } })));
+    assert.deepEqual([one.folders.map((f) => f.name), one.ignoredMore], [["dist"], ""]);
+    const said = (/** @type {any} */ files) => offerWords(move(read({ files }))).map((l) => l.words).find((l) => l.startsWith("Left out"));
+    assert.equal(said({ stays: [secret, dist, ...logs], ignored: { count: 40, bytes: 25 * GB } }), "Left out: .env, not made again there; dist, 0.log, 1.log, 2.log and 36 more, 25.0 GB that git ignores.");
+    assert.equal(said({ stays: [dist], ignored: { count: 1, bytes: 25 * GB } }), "Left out: dist, 25.0 GB that git ignores.");
   });
 
   test("a lead with its threads, and everything that stays", () => {
@@ -405,6 +424,28 @@ describe("the sheet", () => {
     held.open();
     await s.isRead();
     assert.deepEqual([s.asked.length, s.asked.at(-1)[1].take, s.all(".mo-tick input").map((t) => t.checked)], [3, ["project/a", "project/b"], [true, true]]);
+    s.d.close();
+  });
+
+  test("what git ignores stands apart, all of it by one tick, which stays to be taken off again", async () => {
+    const dist = { path: "project/dist", kind: "ignored", made: false, bytes: 25 * GB, why: "git ignores it" };
+    const log = { ...dist, path: "project/run.log", bytes: 1024 };
+    const s = opened({ Studio: machine("Studio") }, { sheet: (o) => read({ files: o.take.includes(":ignored") ? { stays: [], ignored: { count: 0, bytes: 0 } } : { stays: [dist, log], ignored: { count: 2, bytes: 25 * GB + 1024 } } }) });
+    await s.isRead();
+    const ticks = () => s.all(".mo-tick").map((t) => `${t.querySelector("input")?.checked ? "x" : "-"} ${t.textContent}`);
+    assert.match(s.all(".mo-folders")[0].textContent, /^Left out, as git ignores it\. Tick one to send it too\./);
+    assert.deepEqual(ticks(), ["- All of it25.0 GB", "- dist25.0 GB", "- run.log1 KB"]);
+    const press = (/** @type {boolean} */ on) => {
+      const t = s.all(".mo-tick input")[0];
+      t.checked = on;
+      t.dispatchEvent(new Event("change"));
+    };
+    press(true);
+    await s.isRead();
+    assert.deepEqual([s.asked.at(-1)[1].take, ticks()], [[":ignored"], ["x All of it25.0 GB"]]);
+    press(false);
+    await s.isRead();
+    assert.deepEqual([s.asked.at(-1)[1].take, ticks().length], [[], 3]);
     s.d.close();
   });
 

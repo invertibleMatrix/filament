@@ -66,8 +66,15 @@ export function staysIn(names, folders) {
 
 /** What stays for another reason than that its program makes it anew: it is missing there until it is sent. */
 export const MISSED = Object.freeze(["secret", "worktree", "copies", "left"]);
+/**
+ * What stays as git ignores it, in a project that is in git (the owner's of 12-25, whose builds of 25 GB went along):
+ * nothing says whether a program makes it again, so each is named with its size.
+ */
+export const IGNORED = "ignored";
+/** …and the tick that sends all of it, among the paths a move takes: no path, which begins with its folder's key. */
+export const TAKE_IGNORED = ":ignored";
 /** Whether what stays is made again on the other machine. @param {string} kind  as the scan says it */
-export const madeAgain = (kind) => !MISSED.includes(kind);
+export const madeAgain = (kind) => kind !== IGNORED && !MISSED.includes(kind);
 
 /** The mark a program puts in a folder it can make again (bford.info/cachedir): the first bytes of its CACHEDIR.TAG. */
 export const CACHE_TAG = "CACHEDIR.TAG";

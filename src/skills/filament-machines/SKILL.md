@@ -133,7 +133,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   work too, no git needed. The project here stays. Only one machine can write in the chat. **Run on**, below, starts a
   new chat instead.
 - **⋯** › **Continue on another machine…**, or a right-click on its row: a sheet with each machine and how loaded it
-  is, the folder there, what goes, stays and is left out (folders made again there, secrets' files; a tick sends one).
+  is, the folder there, what goes, stays and is left out (folders made again there, secrets' files, what git ignores; a
+  tick sends one, **All of it** everything git ignores; in the CLI `--take <path>`, `--take :ignored`).
   It needs that machine paired as **Full**, or **Full control** on; nobody presses anything there. A thread goes with
   its lead: detach it first to move it alone.
 - The chat works on while files copy; the move waits for its turn to end, survives restarts, and is cancelled or tried

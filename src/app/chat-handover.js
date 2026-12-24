@@ -19,6 +19,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { shortHash } from "../core/hash.js";
 import { MOVE_WIRE, asHeard, copyFailure, foldedPath, foldsNames, isTransfer, noRoom, underOf } from "../core/move-wire.js";
 import { stateWords } from "../core/running-state.js";
+import { IGNORED } from "../core/stays-behind.js";
 import { clip } from "../core/text.js";
 import { farEnd } from "../services/move/far-side.js";
 import { tryRemoveFileSync } from "../files/remove-tree.js";
@@ -208,11 +209,11 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   /** What stayed behind by a word of the person's, or as none of the chats works in it. @param {Going} t */
   const stayed = (t) => [...(t.going?.leave || []).map((l) => (typeof l === "string" ? l : l.path)), ...t.leave];
   /**
-   * …by the names the chats' agents are told: what is made again there, and what is not. Where the project stands
-   * already, only what the person said to leave is missing there. @param {Going} t @param {boolean} made @returns {string[]}
+   * …by the names the chats' agents are told: what is made again there, what is not, and what git ignores. Where the
+   * project stands already, only what the person said to leave is missing there. @param {Going} t @param {"made" | "missed" | "ignored"} as @returns {string[]}
    */
-  const behind = (t, made) =>
-    (t.sheet?.files?.stays || []).filter((/** @type {any} */ s) => s.made === made && (!t.back || s.kind === "left")).map((/** @type {any} */ s) => s.path.slice(s.path.indexOf("/") + 1));
+  const behind = (t, as) =>
+    (t.sheet?.files?.stays || []).filter((/** @type {any} */ s) => (s.kind === IGNORED ? "ignored" : s.made ? "made" : "missed") === as && (!t.back || s.kind === "left")).map((/** @type {any} */ s) => s.path.slice(s.path.indexOf("/") + 1));
   const packedIn = (/** @type {Going} */ t) => join(copiers.folderOf(t.transfer), PACKED);
   const gitIn = (/** @type {Going} */ t) => join(copiers.folderOf(t.transfer), GIT_ROOT);
   /** A working folder that goes, by its name on the wire. @param {Going} t @param {string} tree */
@@ -541,7 +542,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
         roots: (t.going?.roots || []).map((r) => ({ key: r.key, was: r.spelled })),
         went: {
           at: now(), from: { name: from.name, system: system() }, to: { name: t.to.name, system: t.sheet?.there?.system || "" },
-          left: behind(t, true), held: behind(t, false),
+          left: behind(t, "made"), held: behind(t, "missed"), ignored: behind(t, "ignored"),
         },
         ...(own && (no || !own.bad) ? { branch: { tree: own.tree, name: t.branch, ...(no ? { not: no } : {}) } } : {}),
       }, signal);

@@ -125,6 +125,24 @@ describe("a chat continued on another machine from the command line", () => {
     assert.deepEqual([readFileSync(join(c.folder, "crab.txt"), "utf8"), existsSync(join(c.folder, "claw.txt"))], ["my crab\n", false]);
   });
 
+  test("what git ignores is left out with its size, and goes by its name or all of it at once", async () => {
+    const c = await chat();
+    execFileSync("git", ["init", "-q"], { cwd: c.folder });
+    for (const [p, words] of [[".gitignore", "dist/\n*.log\n"], ["dist/setup.exe", "x".repeat(3000)], ["run.log", "ran\n"]]) {
+      mkdirSync(join(c.folder, p, ".."), { recursive: true });
+      writeFileSync(join(c.folder, p), words);
+    }
+    const to = ["continue", c.id, "--to", "Studio", "--folder", c.there];
+    const sheet = await run(...to);
+    assert.match(sheet.text, /Git ignores +dist \(3 KB\), run\.log \(1 KB\): not sent, 3 KB in all\. --take <paths> sends them too, and --take :ignored all of it/, sheet.text);
+    assert.match((await run(...to, "--take", "dist")).text, /Git ignores +run\.log \(1 KB\): not sent/);
+    const all = await run(...to, "--take", ":ignored");
+    assert.doesNotMatch(all.text, /Git ignores/);
+    assert.equal((await run("continue", c.id, "--to", "Studio", "--confirm", value(all.text))).code, EXIT.ok);
+    await rests(c.id, /continues on Studio now/);
+    assert.deepEqual(["dist/setup.exe", "run.log"].map((p) => existsSync(join(c.there, p))), [true, true]);
+  });
+
   test("what the sheet leaves out goes by its name there: what is missing there apart from what is made again; another name is said to be none", async () => {
     const c = await chat();
     for (const [p, words] of [["package.json", "{}\n"], ["node_modules/a, b/index.js", "x"], [".env", "KEY=1\n"]]) {

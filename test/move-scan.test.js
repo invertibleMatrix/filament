@@ -105,6 +105,36 @@ test("what git tracks goes whatever a rule says, from a repository of its own to
   for (const p of ["node_modules/theirs/x.js", "sub/target/out.o", "sub/env/other.py", ".env"]) assert.ok(!r.goes.includes(p), p);
 });
 
+// (fails before: yes — an ignored folder of old builds, 25 GB of it, went along)
+test("what git ignores stays, each folder of it once with its size, and what a rule or a secret's name says of one is said first", async () => {
+  const root = scratchDir("scan-ignored");
+  put(root, [[".gitignore", "dist/\n*.log\n/libs/\nnode_modules/\n.env\n.agents/\n"], "package.json", "src/a.js", "dist/win/setup.exe", "dist/mac/app.dmg", "src/run.log", "tracked.log", "node_modules/x/i.js", ".env", "src/dist/x"]);
+  put(root, ["libs/engine/.git/HEAD", "libs/engine/core.c", "libs/notes/n.txt", ".agents/one/src/a.js", ".agents/one/dist/x", ".agents/two/b.js"]);
+  git(root, "init", "-q");
+  git(root, "add", "-f", "tracked.log", ".gitignore", "package.json", "src/a.js");
+  const o = { git: await gitElsewhere() };
+  const a = await read(root, { ...o, works: ["project/.agents/one"] });
+  assert.deepEqual(a.stays, { "dist": "ignored", "libs": "ignored", "src/run.log": "ignored", "src/dist": "ignored", "node_modules": "node", ".env": "secret", ".agents/two": "ignored" });
+  assert.deepEqual([a.sizes.dist, a.sizes["src/run.log"]], [[2, 34], [1, 11]]);
+  for (const p of ["tracked.log", "src/a.js", ".agents/one/src/a.js", ".agents/one/dist/x"]) assert.ok(a.goes.includes(p), `${p}: tracked, or in the folder a chat works in`);
+  assert.ok(!a.goes.some((p) => /^(dist|libs|\.agents\/two)(\/|$)/.test(p)));
+  // A repository git ignores where it stands is a project of its own, no by-product of this one.
+  put(root, [[".gitignore", "libs/engine/\n"]]);
+  const b = await read(root, o);
+  assert.ok(b.goes.includes("libs/engine/core.c") && !("libs/engine" in b.stays));
+});
+
+test("what git ignores goes where the person ticks it or all of it, where it went along before, and where there is no git", async () => {
+  const root = scratchDir("scan-ignored");
+  put(root, [[".gitignore", "dist/\n*.log\n"], "a.js", "dist/setup.exe", "run.log", "tmp.log"]);
+  git(root, "init", "-q");
+  const o = { git: await gitElsewhere() };
+  assert.deepEqual((await read(root, { ...o, take: ["project/dist"] })).stays, { "run.log": "ignored", "tmp.log": "ignored" });
+  assert.deepEqual((await read(root, { ...o, take: [":ignored"] })).stays, {});
+  assert.deepEqual((await read(root, { ...o, went: (/** @type {string} */ p) => p === "project/dist" })).stays, { "run.log": "ignored", "tmp.log": "ignored" });
+  assert.deepEqual((await read(root)).stays, {});
+});
+
 test("what the person ticks goes, what they leave stays, and a chat's own folder goes whole", async () => {
   const root = scratchDir("scan-pick");
   put(root, ["package.json", "node_modules/a/x.js", ".env", "raw/huge.psd", "notes.txt", ".aws/credentials", "bin/.hidden"]);

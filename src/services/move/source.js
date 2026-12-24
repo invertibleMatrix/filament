@@ -8,7 +8,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PACK_FILES, ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, copyFailure, foldedPath, foldsNames, isWirePath, nameTrouble } from "../../core/move-wire.js";
-import { MISSED, madeAgain } from "../../core/stays-behind.js";
+import { IGNORED, MISSED, madeAgain } from "../../core/stays-behind.js";
 import { createHands } from "./disk-hands.js";
 import { keepList, marksAsWere, readNow, readOf, untouched } from "./kept-list.js";
 import { FILE, FOLDER, GONE, LINK, longPath, scanRoots } from "./scan.js";
@@ -17,6 +17,8 @@ import { FILE, FOLDER, GONE, LINK, longPath, scanRoots } from "./scan.js";
 const READERS = 6;
 /** How many of what stays, and of what cannot go, a summary names. */
 const NAMED_MOST = 500;
+/** …and of what git ignores: a log beside each file may be thousands. */
+const IGNORED_MOST = 50;
 /** How often the folders are read again for a file that was away for a moment. */
 const LOOKS = 3;
 /** How many files a hand hashes in one call. */
@@ -156,6 +158,8 @@ export function createSource({ file, readers = READERS }) {
       same=CASE WHEN size=excluded.size AND mtime=excluded.mtime AND ctime=excluded.ctime THEN same ELSE NULL END, size=excluded.size, mtime=excluded.mtime, ctime=excluded.ctime, seen=excluded.seen`);
     const baseOf = (/** @type {string} */ path) => /** @type {any} */ (known.get(path) ?? was.get(path));
     return {
+      /** Whether one went along as the project came here. @param {string} path */
+      went: (path) => (baseOf(path)?.kind ?? GONE) !== GONE,
       /** Whether an entry stands as it did; one touched since, of the same size, is looked into after. @param {import("./scan.js").Entry} e @param {number} now */
       same(e, now) {
         stood.run(e.path, now);
@@ -256,6 +260,7 @@ export function createSource({ file, readers = READERS }) {
       const reads = () => scanRoots({
         ...o,
         gits: !changed,
+        went: changed?.went,
         onEntry: (e) => {
           if (e.kind === FILE) {
             reading.files++;
@@ -303,8 +308,10 @@ export function createSource({ file, readers = READERS }) {
       const one = (/** @type {string} */ sql, /** @type {any[]} */ ...p) => /** @type {any} */ (db.prepare(sql).get(...p));
       const all = one("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0");
       const { names, more: namesMore } = platform ? namesAmiss(platform, links) : { names: [], more: 0 };
-      // What will be missing there is named before what is made again, however small it is.
-      const stays = db.prepare(`SELECT path, kind, why, folder, files, bytes FROM stays ORDER BY kind IN (${MISSED.map(() => "?")}) DESC, coalesce(bytes,0) DESC, path LIMIT ?`).all(...MISSED, NAMED_MOST);
+      // What will be missing there is named before what is made again, however small it is; of what git ignores, the largest.
+      const named = db.prepare(`SELECT path, kind, why, folder, files, bytes FROM stays WHERE kind<>? ORDER BY kind IN (${MISSED.map(() => "?")}) DESC, coalesce(bytes,0) DESC, path LIMIT ?`).all(IGNORED, ...MISSED, NAMED_MOST);
+      const stays = [...named, ...db.prepare("SELECT path, kind, why, folder, files, bytes FROM stays WHERE kind=? ORDER BY coalesce(bytes,0) DESC, path LIMIT ?").all(IGNORED, IGNORED_MOST)];
+      const ignored = one("SELECT count(*) n, coalesce(sum(bytes),0) bytes FROM stays WHERE kind=?", IGNORED);
       const troubles = db.prepare("SELECT path, why FROM troubles ORDER BY path LIMIT ?").all(NAMED_MOST);
       return {
         scanned: fact.get("scanned") === pass && pass > 0,
@@ -316,7 +323,8 @@ export function createSource({ file, readers = READERS }) {
         roots: Object.fromEntries(db.prepare("SELECT substr(path,1,instr(path,'/')-1) root, count(*) files, sum(size) bytes FROM entries WHERE kind=0 GROUP BY root").all().map((/** @type {any} */ r) => [r.root, { files: Number(r.files), bytes: Number(r.bytes) }])),
         largest: Number(one("SELECT coalesce(max(size),0) n FROM entries WHERE kind=0").n),
         stays: stays.map((/** @type {any} */ s) => ({ ...s, folder: s.folder === 1, made: madeAgain(s.kind) })),
-        staysMore: Math.max(0, Number(one("SELECT count(*) n FROM stays").n) - stays.length),
+        staysMore: Math.max(0, Number(one("SELECT count(*) n FROM stays").n) - Number(ignored.n) - named.length),
+        ignored: { count: Number(ignored.n), bytes: Number(ignored.bytes) },
         staysBytes: Number(one("SELECT coalesce(sum(bytes),0) n FROM stays").n),
         measured: Number(one("SELECT count(*) n FROM stays WHERE bytes IS NULL").n) === 0,
         troubles: troubles.map((/** @type {any} */ t) => ({ ...t })),

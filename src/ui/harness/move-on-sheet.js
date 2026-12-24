@@ -134,16 +134,16 @@ export function moveOnSheet({ chat, comes = null, first = "", branch = "", calls
     // Those it takes are in what goes now, and named by it no more: ticked still, each at its place, to be left out again.
     for (const f of w.folders) l.folders.set(f.path, f);
     const folders = [...l.folders.values()].filter((f) => l.take.has(f.path) || w.folders.some((x) => x.path === f.path));
-    /** Those not sent, for one reason. @param {boolean} made @param {string} head */
-    const unsent = (made, head) => {
-      const of = folders.filter((f) => f.made === made);
+    /** Those not sent, for one reason. @param {import("./lib/move-on.js").Unsent["as"]} as @param {string} head @param {string} [more] */
+    const unsent = (as, head, more = "") => {
+      const of = folders.filter((f) => f.as === as);
       if (!of.length) return null;
-      return h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, `${head} ${there}. Tick one to ${comes ? "bring" : "send"} it too.`),
+      return h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, `${head}. Tick one to ${comes ? "bring" : "send"} it too.`),
         ...of.map((f) => f.none ? h("p", { class: "mo-sub" }, `${f.name}: ${f.sub}`) : tick(l.take.has(f.path), f.name, f.sub, (on) => {
           if (on) l.take.add(f.path);
           else l.take.delete(f.path);
           void l.look();
-        })));
+        })), more ? h("p", { class: "mo-sub" }, more) : null);
     };
     const starts = startWords(l.move);
     return /** @type {HTMLElement[]} */ ([
@@ -162,8 +162,9 @@ export function moveOnSheet({ chat, comes = null, first = "", branch = "", calls
         : null,
       turnsWords(l.move) ? h("p", { class: "mo-note" }, turnsWords(l.move)) : null,
       commitWords(l.move) ? h("p", { class: "mo-note" }, commitWords(l.move)) : null,
-      unsent(false, "Left out, and not made again"),
-      unsent(true, "Left out, as they are made again"),
+      unsent("missed", `Left out, and not made again ${there}`),
+      unsent("ignored", "Left out, as git ignores it", w.ignoredMore),
+      unsent("made", `Left out, as they are made again ${there}`),
       w.foldersMore ? h("p", { class: "mo-sub" }, `and ${w.foldersMore.toLocaleString()} more left out`) : null,
       starts && s.leaving.summary ? tick(l.summary, starts, "", (on) => void (l.summary = on)) : starts ? h("p", { class: "mo-sub" }, starts) : null,
       ...said,

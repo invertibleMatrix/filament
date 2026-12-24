@@ -89,13 +89,14 @@ export function movedWords(b) {
 
 /**
  * The chat gone on on another machine, as its row between turns says it there; what the copy left out, in its hover.
- * @param {{ from: string, to: string, at: number, left?: string[], held?: string[], branch?: { name: string, from: string | null, not?: string }, back?: { was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string }[] } }} b
+ * @param {{ from: string, to: string, at: number, left?: string[], held?: string[], ignored?: string[], branch?: { name: string, from: string | null, not?: string }, back?: { was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string }[] } }} b
  */
 export const machineRowWords = (b) => ({
   text: `Continued on ${b.to}, from ${b.from}${b.branch && !b.branch.not ? `, on the new branch ${b.branch.name}` : ""} · ${new Date(b.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`,
   title: [
     b.left?.length ? `Left out, as it is made again here: ${listWords(b.left)}` : "",
     b.held?.length ? `Stayed on ${b.from}, and is not made again here: ${listWords(b.held)}` : "",
+    b.ignored?.length ? `Stayed on ${b.from}, as git ignores it: ${listWords(b.ignored)}` : "",
   ].filter(Boolean).join("\n"),
   // What was this machine's own where a chat came back to a project that had changed here too, and where it is now.
   notes: b.branch?.not ? [`The new branch ${b.branch.name} could not be made: ${b.branch.not}`] : b.back
