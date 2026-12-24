@@ -111,10 +111,9 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    anyway and the next runs meanwhile. Under them its **Prompt cache**, the row *Keep its prompt cache*: *As every
    sub-agent*, 5 minutes or 1 hour, on Claude and in Claude Code; other providers set their own time. An hour suits an
    agent that waits on long commands or is asked again within it: writes cost 2× the input price, against 1.25×, and a
-   pause of up to an hour does not make it write its whole context again. The row says what its models take. Then
-   *Compact it while it rests*, off: with an hour's cache, a sub-agent of 100K tokens or more is compacted once before
-   that hour ends, and its next task starts from the summary. For one the chat keeps going back to over a day; not
-   for a one-off, and not where a coding agent runs it (it keeps its own session).
+   pause of up to an hour keeps its whole context. Then **At rest**, *Compact it while it rests*, off: with an hour's cache, a sub-agent of 100K tokens or more is compacted once before
+   that hour ends, and its next task starts from the summary. For one the chat goes back to all day, not
+   a one-off, nor one a coding agent runs (it keeps its own session).
 8. **Sees**: **Of the chat** (Nothing, Folded, Context window), **And the turn running now**,
    **And the code changes, as a patch**. A new card sees only what it is asked.
 9. **Save**. The card's foot has its one tick, **Your agent may use it**: the main agent may then use it by itself.

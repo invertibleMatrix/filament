@@ -206,7 +206,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament update [--check \| --version <v> \| --back] [--force \| --wait]` | On a Linux server or a Mac installed by `install.sh`, or a Windows host installed by `install.ps1`: the newest release of the kind installed, its SHA-512 checked, `current` pointed at it, and the Filament its service runs (systemd, a Windows host's scheduled task, or a Mac's launchd) restarted on it once no turn runs (`--force`: now; `--wait`: wait for the turn). `--check` only says whether one is out, `--version` takes that release and `--back` goes to the version kept before. A version that does not come up is left for the one before ([Filament on a server](server.md#7-update-and-roll-back)). |
 | `filament connect <link>` · `connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` | On another machine: connect its command line to the Filament the link names. That Filament is asked who it is first, the code claimed, and the device's token kept in this machine's data folder (`remotes.json`, yours alone to read), never printed. Over https it trusts the certificate the link names, or `--fingerprint`, and no other; an address with no scheme is https, and plain http goes to an address on the machine itself alone. Connected to that machine already, the device it had signs out there; one that says a kept machine's id from another address takes its place only where the two are shown to be one machine: the kept address, asked with the token kept for it, lists the device just claimed, or, where it no longer answers as itself, the new address lists the device kept for it. The token just claimed goes to the address it was claimed at alone. Else two machines may say one id, the device just claimed signs out, and `filament disconnect` comes first. |
 | `--machine <name>` · `--url <address>` | Send any command to a machine `connect` connected (`FILAMENT_MACHINE` does the same): `filament status --machine Workstation`. Its token goes only to the machine it was paired with — another answering at that address is refused (exit 3) — and a device revoked there is said so, with how to connect again. `setup` and `pair` run on their own machine, `stop` quits no other machine's app, and `chat` needs no inbound key there — a plain new chat without `--folder` starts in **No Project** on that machine. Give the full path there to choose a folder. `open` says the browser pairs on its own. |
-| `filament machines` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices the desktop app keeps (`agent` in the `as` column); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by Revoke on this machine's card in that machine's Settings › Remote access, or, while it does not answer, by **Forget** on the line *What this machine may do on <machine>* in the app's. |
+| `filament machines [--load]` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices the desktop app keeps (`agent` in the `as` column); `--load` says how loaded this machine and each of them is now (CPUs in use, the memory a program can still take, the room on its disks); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by Revoke on this machine's card in that machine's Settings › Remote access, or, while it does not answer, by **Forget** on the line *What this machine may do on <machine>* in the app's. |
 | `filament devices` · `devices revoke <device>` · `devices rename <device> <name>` | The devices paired with this Filament — this computer's browsers paired by `filament open`, other machines' browsers, apps and command lines, and their agents' devices — with what each may do and when it was last seen; revoke one (its token stops, and what it holds open closes) or rename it. |
 | `filament help <command>` | One command's words in full. `--json` gives a command's answer as JSON. Its exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser), 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (`filament start`), 7 another machine has the data folder (`filament start --machine-number`), 130 stopped. |
 | `filament print-key` | Print the current inbound API key — masked, unless `--reveal` at a terminal. From a checkout, `node bin/filament.js print-key`, as for `where` and `doctor`. |
@@ -467,7 +467,17 @@ put it, and a Mac names no Tailscale operator.
 Once another machine is kept, the top bar shows the machine you are looking
 at left of **Changes**: its dot (connected, reconnecting or offline), its icon in its colour, its name, and a count of
 the chats that wait on you on the others. Press it for the machines menu: each machine with its state, its icon and
-its key (Ctrl+1…9, ⌘ on a Mac), the one showing ticked; pick one to show it, or **Add a machine…**. This window is listed on the other machine as
+its key (Ctrl+1…9, ⌘ on a Mac), the one showing ticked; pick one to show it, or **Add a machine…**.
+
+The menu shows each machine whole, so you can see where to work without opening Settings. Under its name stand its
+system and what its chats do, then three gauges that move while the menu is open: **CPU** in use, **Memory** a program
+can still take, and the **Disk** with the least room. One turns orange when it runs short: from 85% CPU, under 15% of
+the memory (on a Mac, when macOS itself says memory is short), or under 20 GB that is also under a tenth of the disk.
+Under them are its buttons: **New chat** on that machine, **Update…**, **In the left bar** (whether its chats are listed
+here), and **Disconnect** or **Connect**. The first line, **Machines page**, opens Settings › Machines, whose cards have
+the same gauges. Nothing is read while neither shows. A machine on an older Filament says to update it to see its load.
+
+This window is listed on the other machine as
 *Filament app on* this computer's name, and Revoke there signs it out. A machine whose certificate is renewed keeps
 its key, which this window learned at its connections, so it goes on with no pairing; one given a **New key** there is
 paired again the same way, from a new link: its old sign-in there is signed out as the new one is made. Every
@@ -886,11 +896,11 @@ with **Full control** on for your agents there. Then nobody has to press anythin
 this feature; one that is too old says so on the sheet.
 
 **Moving it.** Open the chat's **⋯** menu, or right-click its row, and choose **Continue on another machine…**. The
-sheet lists your machines, each with how idle it is, its free memory and whether the chat's model answers there; the one
-that suits best is marked **Recommended**. Pick one and read what it says:
+sheet lists your machines, each with how idle it is, its free memory and disk and whether the chat's model answers
+there; the one that suits best is marked **Recommended**. Pick one and read what it says:
 
-- **Folder there** is where the copy of the project will stand, with the room on that drive under it. You can type
-  another place.
+- **Folder there** is where the copy of the project will stand, with the room on that drive under it: beside your
+  projects there, or in a folder that machine lists for its chats. You can type another place.
 - **Goes**: the conversation with all its child threads, the copy of the project with your uncommitted work, the chat's
   goal, task graph and memories exactly as they are, and its model and permission mode.
 - **Stays here**: the project itself, of which nothing is moved or deleted; your sign-ins and keys; what you always
@@ -911,8 +921,14 @@ A connection that drops, a computer that sleeps or a Filament that restarts does
 file it was at. If it fails before the chat was handed over, the card says why and that nothing moved, and **Try again**
 sends only what is still missing. The copy it began there is taken away again when you cancel.
 
-**One owner.** Only one machine can write in the chat. Here it becomes a copy to read, marked *on Studio* in the left
-bar, with **Open on Studio** over its message box. There it is an ordinary chat, marked as come from this computer. A
+**One row, wherever it runs.** The chat keeps one row in the left bar here, with *on Studio* under its name, and the
+row lives: the name, the age and the marks are those of the chat there (at work, waiting for you, unread). Press it and
+the chat opens in place, ready to type, while it runs on Studio. While Studio does not answer, the same press opens the
+copy here, which says so and that it is the chat as it stood then; **Try again** asks Studio now and opens the chat as
+soon as it answers. The row's menu has **Continue here…**, **Bring back changes…** and **Open the copy here**.
+
+**One owner.** Only one machine can write in the chat. What stays here is a copy to read, with **Open on Studio** over
+its message box. There it is an ordinary chat, marked as come from this computer. A
 thread goes with its lead; to move one by itself, detach it first. Until Studio has opened the chat, the copy here
 cannot be deleted: Filament may have to send it again. From there the chat can move again, to a third machine
 too, and the older copies say where it is now.
