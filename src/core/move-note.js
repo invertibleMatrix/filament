@@ -30,7 +30,7 @@ const KEPT_MAX = 500;
  * of one line and no longer than a name. Where its folders stand here, and the move's id, are this machine's to say.
  * @param {any} v @returns {Pick<WentTo, "at" | "from" | "to" | "left" | "held">}
  */
-export function wentFrom(v) {
+export function wentHeard(v) {
   const machine = (/** @type {any} */ m) => ({ name: clip(m?.name, 80), system: clip(m?.system, 80) });
   const names = (/** @type {any} */ l) => (Array.isArray(l) ? l.slice(0, KEPT_MAX).map((x) => clip(x, 200)) : []);
   return { at: Number(v?.at) || 0, from: machine(v?.from), to: machine(v?.to), left: names(v?.left), held: names(v?.held) };

@@ -1498,7 +1498,7 @@ describe("every machine, watched", () => {
     assert.match(main, /for \(const m of others\) \{\n\s+if \(m\.refused\) deskLooks\.delete\(m\.id\);\n\s+else if \(m\.look\) deskLooks\.set\(m\.id, \{ rows: m\.look\.rows, recent: m\.look\.recent, flags: m\.look\.flags \}\);\n\s+\}/, "one that did not look this tick keeps its last");
     assert.match(main, /for \(const id of \[\.\.\.deskLooks\.keys\(\)\]\) if \(!kept\.some\(\(k\) => k\.id === id && !k\.off\)\) deskLooks\.delete\(id\);\n\s+tellDesk\(\);/);
     assert.match(main, /const had = k\.off \|\| refused \? null : deskLooks\.get\(k\.id\);/);
-    assert.match(main, /recent: had\?\.recent \?\? \[\], flags: had\?\.flags \?\? \[\] \};/, "its desk flags: none until a look read them");
+    assert.match(main, /recent: had\?\.recent \?\? \[\], overload: k\.off \|\| refused \? \[\] : \(overloads\.get\(k\.id\) \?\? \[\]\), flags: had\?\.flags \?\? \[\] \};/, "its desk flags: none until a look read them; what it runs short of: none of one put away");
     assert.match(main, /const said = JSON\.stringify\(d\);\n\s+if \(said === deskSaid\) return;/, "told only what moved");
     // Before the tick's notification, which may end the tick early.
     const tickAt = main.indexOf("async function watchLook({ only = null } = {})");

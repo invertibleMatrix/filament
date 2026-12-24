@@ -308,7 +308,11 @@ describe("a thread from another machine, on the machine it runs on", () => {
       },
     });
     there = two.there;
-    const minted = await (await two.ask("/api/remote/agent-device", { method: "POST", headers: JSON_TYPE, body: "{}" })).json();
+    // Paired as an older command line paired: its Filament's id not said, so what a lead says of it is all there is.
+    const open = await (await there.api("/api/remote/pair", { method: "POST", body: { scope: "full" } })).json();
+    const pinned = pinnedFetch(there.lan.fingerprint);
+    const claimed = await (await pinned(`${there.far}/api/remote/claim`, { method: "POST", headers: JSON_TYPE, body: JSON.stringify({ code: open.code, name: "Laptop" }) })).json();
+    const minted = await (await pinned(`${there.far}/api/remote/agent-device`, { method: "POST", headers: { ...JSON_TYPE, authorization: `Bearer ${claimed.token}` }, body: "{}" })).json();
     deviceId = String(minted.device.id);
     token = String(minted.token);
     await grants({ agents: true });

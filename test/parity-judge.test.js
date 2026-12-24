@@ -294,7 +294,7 @@ test("TL-02 and TL-03 hold Filament's tools to what Filament holds of them, by w
   assert.deepEqual(TOOL_PROBES["TL-01"].test?.([theirs(short)], { agent: "codex", record: codex, all: nativeThere }), { met: false, why: "not taking where its work runs as the loop's does: thread without machine; agent without cwd, list_machines" });
   assert.deepEqual(TOOL_PROBES["TL-01"].test?.([], { agent: "native", record: null, all: nativeThere }), { met: true, why: "its own set, thread, agent, bash_background taking machine" });
   // The fields are those Filament's tools take for a machine: the agent tool's, a background command's, the thread tool's.
-  assert.deepEqual([...THERE_FIELDS].toSorted(), ["cwd", "list_machines", "machine"]);
+  assert.deepEqual([...THERE_FIELDS].toSorted(), ["branch", "cwd", "list_machines", "machine"]);
   // Where its budget cannot hold Filament's whole set beside the rest, its core set is declared whole, and one left to
   // Filament's door is described whole there: named in the session's words and heavier than what its budget had left.
   // One that would have fitted, one its words do not name, and one with no door to reach it by are not.

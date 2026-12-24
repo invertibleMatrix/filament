@@ -14,7 +14,7 @@
 // says so first, `brought` and `clash` what this machine did to it since, `tips` what its repositories have.
 import { MOVE_WIRE, copyFailure, isTransfer, underOf } from "../core/move-wire.js";
 import { pathsThere } from "../core/chat-rows.js";
-import { wentFrom } from "../core/move-note.js";
+import { wentHeard } from "../core/move-note.js";
 import { clip } from "../core/text.js";
 import { badName } from "../adapters/git/places.js";
 import { KEPT_DIR, keptFile, openKept } from "../services/move/kept-list.js";
@@ -34,7 +34,7 @@ const STAGED = "staged";
 
 /**
  * @typedef {{ role: "there", state: "landing" | "ready" | "opening", at: number, from: { id: string, name: string }, digest?: string, epoch?: number,
- *   ids?: string[], projects?: { folder: string, name: string | null }[], homes?: import("../core/chat-rows.js").Home[], went?: any, bare?: string[], windows?: boolean, branch?: { folder: string, name: string, from: string | null, not?: string }, returned?: import("./project-return.js").Returned }} Coming
+ *   ids?: string[], projects?: { folder: string, name: string | null }[], homes?: import("../core/chat-rows.js").Home[], went?: ReturnType<typeof wentHeard>, bare?: string[], windows?: boolean, branch?: { folder: string, name: string, from: string | null, not?: string }, returned?: import("./project-return.js").Returned }} Coming
  *   `bare`: the folders that are git's own alone; `branch`: the new one the chat's own folder is put on, and the one it came on; `windows`: whether the machine it comes from is one; `returned`: what was
  *   done to a project the chat came back to
  */
@@ -257,7 +257,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
           const there = pathsThere(homes);
           signal.throwIfAborted();
           records.write(t, {
-            role: "there", state: "ready", at: now(), from: ticket.from, digest: packed.digest, epoch, ids, homes, went: wentFrom(head.went), bare, windows: head.machine?.platform === "win32", ...(branch ? { branch } : {}),
+            role: "there", state: "ready", at: now(), from: ticket.from, digest: packed.digest, epoch, ids, homes, went: wentHeard(head.went), bare, windows: head.machine?.platform === "win32", ...(branch ? { branch } : {}),
             projects: packed.projects.map((p) => ({ folder: String(there(p.cwd || "", folder)), name: p.name })),
           });
         };
@@ -343,7 +343,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       throw e;
     }
     const projects = (r.projects || []).map((p) => String(a.ensureProject(p.folder, { name: p.name }).id));
-    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: { ...r.went, ...(r.branch ? { branch: await branched(r.branch) } : {}), ...(r.returned ? { back: r.returned } : {}) }, back: ids.some(wentFrom) });
+    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: { .../** @type {ReturnType<typeof wentHeard>} */ (r.went), ...(r.branch ? { branch: await branched(r.branch) } : {}), ...(r.returned ? { back: r.returned } : {}) }, back: ids.some(wentFrom) });
     if (apart.length) log("info", `[move] ${apart.length} artifacts of a chat that came are on this machine in another version: each was left as it is here (${apart.slice(0, 5).join(", ")})`);
     owners.take({ transfer, epoch: Number(r.epoch), chats: ids, from: r.from });
     if (back) await returns.over(back.of);

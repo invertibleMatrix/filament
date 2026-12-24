@@ -113,8 +113,9 @@ describe("a chat goes back to the machine it came from", () => {
     assert.deepEqual(asked.sheet.blockers, []);
     sheet?.(asked.sheet);
     await move.go(asked.print, comes ? { folder: asked.sheet.there.folder } : {});
-    const done = await move.until((m) => m.state === "done" || m.state === "failed", "the move's end");
-    assert.equal(done.state, "done", JSON.stringify(done.error));
+    // One asked for from here is let go of here as its end is heard.
+    const done = await move.until((m) => m.state === "done" || m.state === "failed" || (comes && m.error === "no such move"), "the move's end");
+    assert.notEqual(done.state, "failed", JSON.stringify(done.error));
     await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", move.transfer))), "what was kept of the move gone");
     return move.transfer;
   };
