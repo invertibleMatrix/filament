@@ -258,6 +258,52 @@ describe("a chat goes back to the machine it came from", () => {
     await move.call("POST", `/api/moves/${move.transfer}/cancel`, {});
   });
 
+  // (fails before: yes — the yes named the new branch alone: neither the one it starts from, nor the one the project here leaves)
+  test("the branches a sheet speaks of are part of the yes: another one checked out since, on either machine, is shown first", async () => {
+    const w = await went();
+    /** @param {Parameters<typeof moveOver>[0]} way @param {any} o @param {() => void} change */
+    const pressed = async (way, o, change) => {
+      const move = moveOver(way, nextId());
+      const asked = await move.look(w.id, o);
+      change();
+      await assert.rejects(move.go(asked.print), /changed since you looked/);
+      const anew = await move.until((m) => m.state === "asked" && m.print !== asked.print, "the sheet read anew");
+      await move.cancel();
+      return [asked.sheet, anew.sheet];
+    };
+    git(w.there, "checkout", "-qb", "work/arena");
+    const back = await pressed(home, {}, () => git(w.here, "checkout", "-q", "side"));
+    assert.deepEqual(back.map((s) => s.back.turns), ["main", "side"].map((from) => ({ from, to: "work/arena" })));
+    const out = await pressed(home, { folder: join(dir, `other${n}`), branch: "claw" }, () => git(w.there, "checkout", "-q", "main"));
+    assert.deepEqual(out.map((s) => s.branch), ["work/arena", "main"].map((on) => ({ on, name: "claw" })));
+  });
+
+  // (fails before: yes — it was given and opened nowhere, for as long as that branch stood here)
+  test("the branch made here once the chat was given, and what came there lost: it goes on without it, and says so", async () => {
+    const { landing } = two.there.app.moveSteps;
+    const { open, ready } = landing;
+    let opens = 0;
+    landing.open = async (ticket, head, body) => {
+      if (!opens++) {
+        const file = join(two.there.dataDir, "moves", ticket.transfer, "handover.json");
+        writeFileSync(file, JSON.stringify({ ...JSON.parse(textOf(file)), state: "landing" }));
+        git(join(dir, `Game${n}`), "branch", "work/reef");
+      }
+      return open(ticket, head, body);
+    };
+    try {
+      const w = await went({ branch: "work/reef" });
+      assert.equal(git(w.there, "branch", "--show-current"), "main");
+      const row = (await call(two.there, "GET", `/api/sessions/${w.id}/transcript`)).body.boundaries?.find((/** @type {any} */ b) => b.type === "machine");
+      assert.deepEqual(row?.branch, { name: "work/reef", from: "main", not: "the project has a branch work/reef already" });
+      // A name git takes for none, of a machine that checks none.
+      landing.ready = (ticket, head, body) => ready(ticket, { ...head, branch: { tree: "project", name: "a\nword" } }, body);
+      await assert.rejects(went(), /a name git takes for none/);
+    } finally {
+      Object.assign(landing, { open, ready });
+    }
+  });
+
   test("git there makes no branch: the chat opens all the same, on the branch it came on, and its agent and its row say so", async () => {
     noBranch = "the disk said no";
     try {

@@ -264,14 +264,18 @@ describe("the card under the reply", () => {
   });
 
   test("Move is the yes to what it says: pressed once read, by its print", async () => {
-    const c = drawn({ turn: { moveOffer: { ...OFFER, branch: "claw" } }, sheets: [sheet({ branch: { on: "main", name: "claw" } })] });
+    const c = drawn({ turn: { moveOffer: { ...OFFER, branch: "claw" } }, sheets: [sheet({ branch: { on: "main", name: "claw" }, beside: ["crab-tools"], mode: "auto", notes: [{ code: "MODEL", words: "m-2 does not answer on Build box: pick another model there" }] })] });
     assert.deepEqual([c.words(), c.labels()], [["Looking for Build box…"], ["Not now"]]);
     await until(() => c.labels()[0] === "Move", "the sheet read");
     assert.match(c.card().textContent, /^Continue this chat on Build box\?/);
     assert.deepEqual(c.words(), [
       "A copy of its project goes with it, and 1 child thread: 1,200 files, 3.0 GB, uncommitted work with them, to /work/Game. The project here stays, and the chat here is then read only.",
+      // (fails before: yes — the yes covered them, and the card named them nowhere)
+      "Another folder its chats work in goes too: crab-tools.",
       "claw starts where main stands now, your uncommitted work with it: main stays as it is.",
+      "It keeps its permission mode there: Full access.",
       "Left out: .env, not made again there; node_modules, made again there.",
+      "M-2 does not answer on Build box: pick another model there.",
     ]);
     assert.deepEqual(c.labels(), ["Move", "Details…", "Not now"]);
     c.press("Details…");
@@ -301,6 +305,15 @@ describe("the card under the reply", () => {
       await until(() => ["going", "cancel"].includes(c.asked.at(-1)[0]), "its answer");
       assert.deepEqual(c.asked.slice(2), [["go", "p1"], ["off"], refused ? ["cancel"] : ["going", "copying"]]);
     }
+  });
+
+  // (fails before: yes — a turn with no end was taken for one that just ended, however old)
+  test("under a reply of long ago nothing is read by itself, one that failed or was cut off among them", async () => {
+    const HOUR = 60 * 60_000;
+    const old = Date.now() - 5 * HOUR;
+    for (const turn of [{ endedAt: old }, { past: true, status: "error", startedAt: old }, { past: true, status: "open", cutOff: true, startedAt: old }])
+      assert.equal(drawn({ turn }).labels()[0], "Read what would go");
+    for (const turn of [{}, { past: true, status: "error", startedAt: Date.now() - 1000 }]) assert.deepEqual(drawn({ turn }).labels(), ["Not now"]);
   });
 
   test("a project that changed since is read again, and shown, before anything goes", async () => {

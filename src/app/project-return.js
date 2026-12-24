@@ -23,8 +23,7 @@ const TOLD = 50;
 /**
  * What the machine a chat went from says of its project, for the chat to come back to it: the transfer that took it
  * away (`of`), the folders that stand still, each by its key, and what the reading of them was told as they went.
- * @typedef {{ of: string, folder: string, roots: Record<string, string>, take: string[], marks: boolean, heads: Record<string, string> }} Standing
- *   `heads`: the branch or commit each working folder was on as the chat went
+ * @typedef {{ of: string, folder: string, roots: Record<string, string>, take: string[], marks: boolean }} Standing
  * What a return did beside putting the chat's version in place. @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { tree: string, name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
  *   `was`: the folder this machine's own files are kept in; `saved`: its own branches and tags, by the name each has now
  */
@@ -33,7 +32,7 @@ const BRINGING = "changes are being brought back into the project now";
 
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, arrivals: import("./project-arrival.js").Arrivals, owners: import("../services/chat-owner.js").ChatOwners,
- *   brings: { busy: (of: string) => boolean, over: (of: string) => Promise<void> }, git: Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "tipsOf" | "busyIn" | "takeGit" | "dropGit" | "joinGit"> & Pick<typeof import("../adapters/git/move-repo.js"), "runMarks">,
+ *   brings: { busy: (of: string) => boolean, over: (of: string) => Promise<void> }, git: Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "tipsOf" | "busyIn" | "takeGit" | "dropGit" | "joinGit"> & Pick<typeof import("../adapters/git/move-repo.js"), "runMarks" | "branchFor">,
  *   machine: () => { id: string, name: string } }} o  `brings`: Bring back changes, of the same folders
  */
 export function createReturns({ dataDir, copiers, arrivals, owners, brings, git, machine }) {
@@ -56,7 +55,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     if (away?.standing !== "given" || away.to.id !== from || !existsSync(keptFile(dataDir, away.transfer))) return null;
     const facts = listOf(away.transfer, (l) => l.facts());
     const roots = Object.fromEntries(Object.entries(facts.roots).filter(([, folder]) => isDir(folder)));
-    return roots.project ? { of: away.transfer, folder: roots.project, roots, take: facts.take ?? [], marks: facts.marks, heads: Object.fromEntries(Object.entries(facts.git?.trees ?? {}).map(([w, tree]) => [w, String(/** @type {any} */ (tree).head)])) } : null;
+    return roots.project ? { of: away.transfer, folder: roots.project, roots, take: facts.take ?? [], marks: facts.marks } : null;
   };
   /** @param {string} chat @param {string} from @returns {Standing} */
   const stands = (chat, from) => {
@@ -94,6 +93,16 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
   return {
     standing,
     returning,
+    /** …and the branch each of its repositories' folders is on now, for the person to be told which one it leaves. @param {string} chat @param {string} from */
+    async standsNow(chat, from) {
+      const s = standing(chat, from);
+      if (!s) return null;
+      const heads = await Promise.all(Object.keys(listOf(s.of, (l) => l.facts()).git?.trees ?? {}).map(async (w) => {
+        const [key, ...rest] = w.split("/");
+        return [w, s.roots[key] ? (await git.branchFor(join(s.roots[key], ...rest)))?.on : null];
+      }));
+      return { ...s, heads: Object.fromEntries(heads.filter(([, on]) => on)) };
+    },
     /** Why it cannot come back now. @param {string} chat @param {string} from @returns {Promise<{ code: string, words: string }[]>} */
     async blockers(chat, from) {
       const s = standing(chat, from);

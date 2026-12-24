@@ -353,7 +353,7 @@ test("one card per machine: its app's device and its agents' on one card, by the
   const ubuntu = { ...FULL, id: "d-ubu", name: "Filament app on Ubuntu desktop" };
   // Its full device forgotten already: a card by the name its machine gave.
   const pi = { ...AGENTS, id: "d-pi-agents", name: "Filament agents on Raspberry Pi", of: "d-gone", from: "Raspberry Pi" };
-  const cli = { ...FULL, id: "d-cli", name: "Command line on build-box", kind: "cli" };
+  const cli = { ...FULL, id: "d-cli", name: "Command line on build-box", kind: "cli", machine: "6b29fc40-ca47-4067-b31d-00dd010662da" };
   const alone = { ...AGENTS, id: "d-alone", name: "Filament agents on Studio", of: "d-studio-gone", from: "Studio", revokedAt: T0 - 7 };
   const rows = [
     { id: ID.toUpperCase(), name: "MBP", on: true, kept: true, ready: true, words: null },

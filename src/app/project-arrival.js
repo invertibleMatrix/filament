@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSyn
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { folderThere } from "../adapters/git/folder-there.js";
 import { copyFailure, nameTrouble } from "../core/move-wire.js";
 import { credentialFolderOf } from "../core/secret-files.js";
 import { removeEmptyDirSync, removeTree } from "../files/remove-tree.js";
@@ -43,15 +44,21 @@ const KEPT = "arrival.json";
  */
 
 /**
- * @param {{ copiers: import("../services/move/copiers.js").Copiers, projects: () => string[], may?: (folder: string) => string, listed?: () => string[], closed: () => string[], cloneWith?: (folder: string, commit: string) => Promise<string | null>, home?: string }} o
+ * @param {{ copiers: import("../services/move/copiers.js").Copiers, projects: () => string[], may?: (folder: string) => string, listed?: () => string[], closed: () => string[], cloneWith?: (folder: string, commit: string) => Promise<string | null>, there?: (folder: string) => Promise<boolean | null>, home?: string }} o
  *   `projects`: the folders of this machine's projects; `may`: why a chat may not work in a folder that is there, ""
  *   where it may; `listed`: the folders the person lists for chats to work in; `closed`: Filament's own folders, which hold no project;
- *   `cloneWith`: the top folder of the repository a folder is in, where that one has a commit
+ *   `cloneWith`: the top folder of the repository a folder is in, where that one has a commit; `there`: whether a folder is, asked off the server's thread
  */
-export function createArrivals({ copiers, projects, may = () => "", listed = () => [], closed, cloneWith = async () => null, home = homedir() }) {
+export function createArrivals({ copiers, projects, may = () => "", listed = () => [], closed, cloneWith = async () => null, there = folderThere, home = homedir() }) {
   const same = process.platform === "linux" ? (/** @type {string} */ p) => p : (/** @type {string} */ p) => p.toLowerCase();
   const within = (/** @type {string} */ p, /** @type {string} */ dir) => same(p) === same(dir) || same(p).startsWith(same(dir.endsWith(sep) ? dir : dir + sep));
   const isDir = (/** @type {string} */ p) => !!statSync(p, { throwIfNoEntry: false })?.isDirectory();
+  /** Those of some folders that are there: asked off the server's thread, as one on a share gone offline would hold it. @param {readonly string[]} folders */
+  const present = async (folders) => {
+    const all = [...new Map(folders.map((p) => [same(resolve(p)), resolve(p)])).values()];
+    const are = await Promise.all(all.map((p) => there(p)));
+    return all.filter((p, i) => are[i] && isDir(p));
+  };
 
   /** The nearest folder that is there, at or above one, by its real name, and the names under it. @param {string} folder */
   const standing = (folder) => {
@@ -82,12 +89,14 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
    * The folders offered for a project: those most of this machine's projects stand in, the one with the most first; the
    * home's `Projects` where none is. Where a chat may work in none of them, a listed folder that is no project itself.
    */
-  const parents = () => {
+  const parents = async () => {
     /** @type {Map<string, { path: string, n: number }>} */
     const seen = new Map();
-    for (const p of projects()) {
-      const parent = dirname(resolve(p));
-      if (parent === resolve(p) || !isDir(parent) || closed().some((c) => within(parent, c)) || credentialFolderOf(parent)) continue;
+    const at = projects().map((p) => ({ parent: dirname(resolve(p)), top: dirname(resolve(p)) === resolve(p) }));
+    const are = new Set((await present(at.map((p) => p.parent))).map(same));
+    const offers = await present(listed());
+    for (const { parent, top } of at) {
+      if (top || !are.has(same(parent)) || closed().some((c) => within(parent, c)) || credentialFolderOf(parent)) continue;
       const had = seen.get(same(parent));
       if (had) had.n++;
       else seen.set(same(parent), { path: parent, n: 1 });
@@ -95,10 +104,22 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
     const out = [...seen.values()].sort((a, b) => b.n - a.n).map((s) => s.path);
     const usual = out.length ? out : [join(home, "Projects")];
     const open = (/** @type {string} */ p) => !may(standing(p).at);
-    const given = () => listed().filter((p) => isDir(p) && !projects().some((x) => same(resolve(x)) === same(resolve(p))) && !lstatSync(join(p, ".git"), { throwIfNoEntry: false }) && open(p)).map((p) => resolve(p));
+    const given = () => offers.filter((p) => !projects().some((x) => same(resolve(x)) === same(resolve(p))) && !lstatSync(join(p, ".git"), { throwIfNoEntry: false }) && open(p));
     const offered = usual.filter(open);
     const places = offered.length ? offered : given();
     return (places.length ? places : usual).slice(0, PLACES);
+  };
+
+  /**
+   * Why no folder that comes may stand at a path, whatever is there; null where one may. A machine names each folder it
+   * sends, those beside the project too. @param {string} final @param {readonly string[]} names  those of it that are not there yet
+   */
+  const neverAt = (final, names) => {
+    const why = names.map((n) => nameTrouble(n, process.platform)).find(Boolean);
+    if (why) return { code: "NAME", words: `${final}: ${why}` };
+    if (closed().some((c) => within(final, c) || within(c, final))) return { code: "FOLDER", words: `${final} is in or around a folder Filament keeps its own files in` };
+    if (credentialFolderOf(final)) return { code: "FOLDER", words: `${final} is in a folder that holds sign-ins` };
+    return final.split(sep).some((n) => n.toLowerCase() === ".git") ? { code: "FOLDER", words: `${final} is inside a repository's own folder` } : null;
   };
 
   /**
@@ -107,14 +128,14 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
    * another is on its way to are not free, but for the ones it goes in place of (`replaces`). `back`: it stands here, and what changed of it comes.
    * @param {{ folder?: string, roots: Coming[], files?: number, bytes?: number, longest?: number, transfer?: string, replaces?: readonly string[], back?: Back | null }} o
    */
-  const check = ({ folder = "", roots, files = 0, bytes = 0, longest = 0, transfer = "", replaces = [], back = null }) => {
+  const check = async ({ folder = "", roots, files = 0, bytes = 0, longest = 0, transfer = "", replaces = [], back = null }) => {
     const main = roots.find((r) => r.kind === "project");
     if (!main || roots.some((r) => !/^[a-z0-9-]{1,40}$/.test(r.key) || typeof r.name !== "string")) throw copyFailure("a project names its folders", "BAD");
     /** @type {{ code: string, words: string }[]} */
     const blockers = [];
     /** @type {{ code: string, words: string }[]} */
     const notes = [];
-    const places = parents();
+    const places = await parents();
     const asked = back ? back.roots[main.key] : String(folder || "").trim();
     const name = clean(main.name);
     const others = copiers.transfers().filter((t) => t !== transfer && !replaces.includes(t)).flatMap((t) => read(t)?.roots.filter((r) => r.kind !== "chat").map((r) => r.final) ?? []);
@@ -129,12 +150,8 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
       try {
         const s = standing(final);
         final = join(s.at, ...s.rest);
-        const why = s.rest.map((n) => nameTrouble(n, process.platform)).find(Boolean);
-        const own = closed().find((c) => within(final, c) || within(c, final));
-        if (why) no("NAME", `${final}: ${why}`);
-        else if (own) no("FOLDER", `${final} is in or around a folder Filament keeps its own files in`);
-        else if (credentialFolderOf(final)) no("FOLDER", `${final} is in a folder that holds sign-ins`);
-        else if (final.split(sep).some((n) => n.toLowerCase() === ".git")) no("FOLDER", `${final} is inside a repository's own folder`);
+        const never = neverAt(final, s.rest);
+        if (never) no(never.code, never.words);
         else if (!back && !s.rest.length && !empty(final)) no("TAKEN", isDir(final) ? `${final} has files in it already` : `${final} is a file`);
         else if (others.some((o) => same(o) === same(final))) no("TAKEN", `another project is on its way to ${final}`);
         else {
@@ -143,8 +160,10 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
         }
         room = free(s.at);
         if (room - need < SPARE_BYTES) no("ROOM", `the project needs ${gb(need)} and that drive has ${gb(room)} free`);
-        // What comes beside the project takes a free name there: the person chose the project's place, not these.
-        for (const r of roots) at.push({ key: r.key, kind: r.kind, at: "", final: r.kind === "chat" ? "" : r === main ? final : back?.roots[r.key] ?? freeName(dirname(final), clean(r.name, r.key), [final, ...others, ...at.map((a) => a.final)]) });
+        // What comes beside the project takes a free name there: the person chose the project's place, not these. One no
+        // folder may stand under gives way to its key.
+        const beside = (/** @type {Coming} */ r) => (neverAt(join(dirname(final), clean(r.name, r.key)), [clean(r.name, r.key)]) ? r.key : clean(r.name, r.key));
+        for (const r of roots) at.push({ key: r.key, kind: r.kind, at: "", final: r.kind === "chat" ? "" : r === main ? final : back?.roots[r.key] ?? freeName(dirname(final), beside(r), [final, ...others, ...at.map((a) => a.final)]) });
         if (process.platform === "win32" && longest && final.length + 1 + longest > WINDOWS_PATH) notes.push({ code: "LONG", words: `its longest path would be ${final.length + 1 + longest} characters there; many Windows programs open none past 260` });
       } catch (/** @type {any} */ e) {
         no("FOLDER", e?.code === "FOLDER" ? e.message : `${final} could not be looked at (${e?.code || e?.message || e})`);
@@ -159,7 +178,7 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
    */
   const lendersOf = async ({ roots, repo = "", back = null }) => {
     const name = String(roots.find((r) => r.kind === "project")?.name ?? "");
-    const all = back ? [] : projects().map((p) => resolve(p)).filter(isDir);
+    const all = back ? [] : await present(projects());
     /** @type {Map<string, string>} */
     const lends = new Map();
     for (let i = 0; repo && lends.size < LENDERS && i < all.length; i += ASKED_AT_ONCE)
@@ -222,7 +241,7 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
      */
     async land(transfer, o) {
       const lends = await lendersOf(o);
-      const c = check({ ...o, transfer });
+      const c = await check({ ...o, transfer });
       const had = read(transfer);
       if (had && had.roots.some((r) => r.placed)) throw copyFailure("this project stands there already", "PLACED");
       const back = o.back ?? null;

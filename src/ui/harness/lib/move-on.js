@@ -101,7 +101,7 @@ export function sheetWords(move) {
   return {
     goes: [
       { head: "The conversation", sub: [count(turns, "turn"), compactions ? count(compactions, "compaction") : "", threads ? `${count(threads, "child thread")} with it` : ""].filter(Boolean).join(" · ") },
-      s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${s.beside.length > 2 ? `${s.beside.length} more folders its chats work in` : s.beside.join(" and ")} beside it` : ""].filter(Boolean).join(" · ") },
+      s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") },
       { head: "Its goal, task graph and memories", sub: memories ? `${count(memories, "memory", "memories")} about ${threads ? "these chats" : "this chat"}` : "Exactly as they are" },
       ...(models.length ? [{ head: models.length === 1 ? "Its model" : "Their models", sub: `${models.join(", ")}, as ${at} runs ${models.length === 1 ? "it" : "them"}` }] : []),
       { head: "Its permission mode", sub: s.mode ? permissionWords(s.mode) : `As ${at}'s settings say` },
@@ -118,6 +118,12 @@ export function sheetWords(move) {
     folders: s.files.stays.map((/** @type {any} */ f) => ({ path: f.path, name: f.path.slice(f.path.indexOf("/") + 1), sub: [f.bytes == null ? "" : sizeWords(f.bytes), f.why].filter(Boolean).join(" · "), made: f.made, none: f.kind === "live" })),
     foldersMore: s.files.staysMore,
   };
+}
+
+/** The folders that go beside the project's own, by their names. @param {readonly string[]} names */
+function besideWords(names) {
+  const [said, more] = [names.slice(0, 6), Math.max(0, names.length - 6)];
+  return more ? `${said.join(", ")} and ${count(more, "more folder")}` : [said.slice(0, -1).join(", "), said.at(-1)].filter(Boolean).join(" and ");
 }
 
 /** What was changed on both machines since the chat went, and which of each comes to stand. @param {any} back @param {any} move */
@@ -145,8 +151,8 @@ export const turnsWords = (move) => {
 export const newBranchWords = ({ on, name }) => `${name} starts where ${on ?? "the project"} stands now, your uncommitted work with it${on ? `: ${on} stays as it is` : ""}.`;
 
 /**
- * What a sheet comes down to on the card of an agent's offer, a line each: what goes and where to, what is left out,
- * what both machines changed, and what is in the way. @param {any} move  its sheet read
+ * What a sheet comes down to on the card of an agent's offer, a line each: what goes and where to, every folder of it by
+ * name, how freely the chat works there, what is left out, what both machines changed, and what is in the way. @param {any} move  its sheet read
  * @returns {{ words: string, as?: "err" }[]}
  */
 export function offerWords(move) {
@@ -162,10 +168,13 @@ export function offerWords(move) {
   const left = [out(names(false), "not made again there"), out(names(true), "made again there")].filter(Boolean).join("; ");
   return [
     { words: `${s.back ? "What changed in its project" : "A copy of its project"} goes with it${threads ? `, and ${count(threads, "child thread")}` : ""}: ${s.project.files ? `${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them` : "nothing since it came here"}, to ${s.there.folder}. The project here stays, and the chat here is then read only.` },
+    { words: s.beside.length ? `${s.beside.length === 1 ? "Another folder its chats work in goes" : "Other folders its chats work in go"} too: ${besideWords(s.beside)}.` : "" },
     ...(s.branch?.name ? [{ words: newBranchWords(s.branch) }] : []),
     { words: turnsWords(move) },
+    { words: s.mode ? `It keeps its permission mode there: ${permissionWords(s.mode)}.` : "" },
     { words: w.both ? `${count(w.both.files.length + w.both.more, "file")} changed on both machines: the one here goes into place, and ${other.name}'s own is kept there for 30 days.` : "" },
     { words: left ? `Left out: ${left}.` : "" },
+    ...s.notes.map((/** @type {any} */ n) => ({ words: sentence(n.words) })),
     ...inWay,
   ].filter((x) => x.words);
 }

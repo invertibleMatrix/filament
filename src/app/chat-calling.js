@@ -7,7 +7,7 @@
 // here, those alone that read, and after it in the folder they said yes to.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { copyFailure, isTransfer } from "../core/move-wire.js";
+import { asHeard, copyFailure, isTransfer } from "../core/move-wire.js";
 import { replaceFileSync, whileHeldSync } from "../files/replace-file.js";
 import { open as unseal, seal } from "../services/config/secrets.js";
 import { MOVES_DIR } from "../services/move/copiers.js";
@@ -28,8 +28,8 @@ const ENDED = new Set(["done", "cancelled", "failed"]);
 
 /**
  * @typedef {import("../services/move/far-side.js").Way} Way
- * @typedef {{ transfer: string, chat: string, of: { id: string, name: string }, ways: Way[], ticket: string, at: number, folder: string | null }} Called
- *   `of`: the machine that has the chat; `ticket`: the line's there, sealed; `folder`: the one the person said yes to, null until they did
+ * @typedef {{ transfer: string, chat: string, of: { id: string, name: string }, ways: Way[], ticket: string, at: number, folder: string | null, branch?: string }} Called
+ *   `of`: the machine that has the chat; `ticket`: the line's there, sealed; `folder`: the one the person said yes to, null until they did; `branch`: the new one they asked for
  * @typedef {{ t: Called, news: any, seen: string, link: { up: false, why: string } | null, stop: AbortController | null, more: boolean, ended: Promise<void> }} Held
  *   `seen`: the newest word heard over the line, by its number there; `more`: asked to be held on since it last began
  */
@@ -53,16 +53,28 @@ export function callSteps({ handover, lines, may = () => true }) {
     } catch (/** @type {any} */ e) {
       if (e?.status === 503) throw copyFailure(e.message, "ENDED"); // Filament is starting here: asked again
       if (!Number.isInteger(e?.status)) throw e;
-      return { refused: { status: e.status, error: e.message, extra: e.extra ?? {} } };
+      // Which other move is in its way is this machine's to know.
+      const { transfer: _, ...extra } = e.extra ?? {};
+      return { refused: { status: e.status, error: e.message, extra } };
     }
   };
-  /** @param {string} transfer */
-  const now = (transfer) => {
-    const { sheet: _, ...said } = handover().get(transfer);
+  /**
+   * The move a ticket is for, where that ticket's machine asked for it, by a device that may: a ticket is had for any
+   * transfer, and one the person drives from here is no other machine's to read or to stop.
+   * @param {import("../services/move/tickets.js").Ticket} ticket
+   */
+  const its = (ticket) => {
+    const move = handover().get(ticket.transfer);
+    if (!move.line || move.to.id.toLowerCase() !== ticket.from.id.toLowerCase() || !may(ticket, move.chat)) throw refusal(404, "no such move");
+    return move;
+  };
+  /** @param {import("../services/move/tickets.js").Ticket} ticket */
+  const now = (ticket) => {
+    const { sheet: _, ...said } = its(ticket);
     return said;
   };
-  /** Whether the move asks nothing of that machine any more. @param {string} transfer */
-  const over = (transfer) => ENDED.has(now(transfer).state) && handover().resting(transfer);
+  /** Whether the move asks nothing of that machine any more. @param {import("../services/move/tickets.js").Ticket} ticket */
+  const over = (ticket) => ENDED.has(now(ticket).state) && handover().resting(ticket.transfer);
   return {
     begin: (ticket, { chat, folder, take, leave, branch }) =>
       pressed(() => {
@@ -70,21 +82,23 @@ export function callSteps({ handover, lines, may = () => true }) {
         if (!may(ticket, String(chat))) throw refusal(403, `${from.name} reaches this machine as its agents' device, which asks for chats that left ${from.name} alone: ask for this one in the app there, paired with this machine`, { code: "ACCESS" });
         return handover().look({ chat: String(chat), transfer, to: from, line: true, folder: String(folder || ""), take: Array.isArray(take) ? take.map(String) : [], leave: Array.isArray(leave) ? leave.map(String) : [], branch: String(branch || "") });
       }),
-    get: ({ transfer }) => pressed(() => handover().get(transfer)),
-    go: ({ transfer }, { print, summary }) => pressed(() => handover().go(transfer, { print: String(print || ""), summary: summary !== false })),
-    again: ({ transfer }) => pressed(() => handover().again(transfer)),
-    cancel: ({ transfer }) => pressed(() => handover().cancel(transfer)),
-    line: async ({ transfer }, head, body) => {
+    get: (ticket) => pressed(() => its(ticket)),
+    go: (ticket, { print, summary }) => pressed(() => handover().go(its(ticket).transfer, { print: String(print || ""), summary: summary !== false })),
+    again: (ticket) => pressed(() => handover().again(its(ticket).transfer)),
+    cancel: (ticket) => pressed(() => handover().cancel(its(ticket).transfer)),
+    line: async (ticket, head, body) => {
+      const { transfer } = ticket;
       if (!Number.isSafeInteger(head.n) || head.n < 1) throw copyFailure("a line's request has a number", "BAD");
       const said = await pressed(() => {
-        if (!lines.held(transfer)) lines.open(transfer, now(transfer));
+        const move = now(ticket);
+        if (!lines.held(transfer)) lines.open(transfer, move);
         return null;
       });
       // Nothing is kept of it any more: it was cancelled.
       if ("refused" in said) return { over: true };
       const out = await lines.take(transfer, { n: head.n, polls: list(head.polls), busy: list(head.busy), seen: String(head.seen || ""), answer: head.answer, head: head.head }, body);
       if (out.call) return out;
-      const end = await pressed(() => (over(transfer) ? now(transfer) : null));
+      const end = await pressed(() => (over(ticket) ? now(ticket) : null));
       if ("move" in end && !end.move) return out;
       return { over: true, ...(end.move ? { news: { v: out.news?.v ?? "", what: end.move } } : {}) };
     },
@@ -142,10 +156,11 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
     } catch (/** @type {any} */ e) {
       throw refusal(409, e?.name === "TimeoutError" ? `${h.t.of.name} does not answer` : String(e?.message || e), { code: e?.name === "TimeoutError" ? "AWAY" : String(e?.code || "FAILED") });
     }
-    if (r.refused) throw refusal(Number(r.refused.status) || 409, String(r.refused.error), r.refused.extra ?? {});
-    const { sheet: _, ...said } = r.move;
+    if (r.refused) throw refusal(Number(r.refused.status) || 409, asHeard(String(r.refused.error)), asHeard(r.refused.extra ?? {}));
+    const move = asHeard(r.move);
+    const { sheet: _, ...said } = move;
     h.news = said;
-    return view(h, r.move);
+    return view(h, move);
   };
   /** The line's ticket and ways given by the person's window, else opened there by this Filament's own access, and the machine by its name there. @param {Held["t"]} t @param {{ ways?: Way[], ticket?: string }} o */
   const wayTo = async (t, o) => {
@@ -164,6 +179,7 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
     if (of && of !== t.chat) return "another chat was asked for here";
     if (READS.has(head.op)) return null;
     if (t.folder === null) return "the person has not said yes here";
+    if (head.op === "ready" && head.branch && head.branch.name !== t.branch) return "no such branch was asked for here";
     return head.op === "land" && head.folder !== t.folder ? "the person said yes to another folder" : null;
   };
   /** The ticket its calls go by made anew, where that machine was off for so long that it lapsed: the person's yes stands. @param {Held} h */
@@ -215,8 +231,9 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
         const { call, news } = r.head;
         if (news) {
           h.seen = String(news.v) || h.seen;
-          const same = JSON.stringify(news.what) === JSON.stringify(h.news);
-          h.news = news.what;
+          const what = asHeard(news.what);
+          const same = JSON.stringify(what) === JSON.stringify(h.news);
+          h.news = what;
           if (!same) told(view(h));
         }
         if (r.head.over) {
@@ -308,9 +325,9 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
       if (isHere(String(chat))) throw refusal(409, "this chat is on this machine");
       const of = named(at) ?? away(String(chat))?.to;
       if (!of) throw refusal(400, "which machine has the chat?");
-      if (had && had.t.chat !== chat) throw refusal(409, "this transfer is another chat's");
+      if (had && (had.t.chat !== chat || had.t.of.id !== of.id)) throw refusal(409, "this transfer is another chat's, or another machine's");
       // A yes said before stands till that machine takes this: one that is under way it refuses to read anew.
-      const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: had?.t.folder ?? null };
+      const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: had?.t.folder ?? null, branch: String(branch || "").trim() };
       const next = { ...t, ...(had && !by.ticket ? { ways: had.t.ways, ticket: had.t.ticket } : await wayTo(t, by)) };
       try {
         opens(next);

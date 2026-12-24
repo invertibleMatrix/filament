@@ -17,8 +17,9 @@ import { randomBytes } from "node:crypto";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { shortHash } from "../core/hash.js";
-import { MOVE_WIRE, copyFailure, foldedPath, foldsNames, isTransfer, noRoom, underOf } from "../core/move-wire.js";
+import { MOVE_WIRE, asHeard, copyFailure, foldedPath, foldsNames, isTransfer, noRoom, underOf } from "../core/move-wire.js";
 import { stateWords } from "../core/running-state.js";
+import { clip } from "../core/text.js";
 import { farEnd } from "../services/move/far-side.js";
 import { tryRemoveFileSync } from "../files/remove-tree.js";
 import { keptFile, openKept } from "../services/move/kept-list.js";
@@ -69,7 +70,7 @@ const LOCK = Object.freeze({ window: "handover", client: "the move to another ma
  *   `back`: the project it goes back to; `line`: that machine asked for the chat, and is spoken with over the line it holds
  * What stands there of a project whose chat came from there: the transfer it came by, its folder there, by which of its
  * folders each here goes on (`keys`: this machine's path to the key), what the reading of them is told, and what each
- * working folder was on as it went (`heads`).
+ * working folder there is on (`heads`).
  * @typedef {{ of: string, folder: string, keys: Record<string, string>, take: string[], marks: boolean, heads?: Record<string, string> }} Back
  * @typedef {{ t: Going, stop: AbortController | null, ended: Promise<void>, pressed: { print: string, answer: Promise<any> } | null, progress: any, link: { up: boolean, why: string } | null, waits: any[], words: string | null, toldAt: number, late: NodeJS.Timeout | null, asks: number }} Move
  *   `stop`: ends what is under way for it, null where nothing is: one thing at a time; `pressed`: the person's yes, being weighed
@@ -116,7 +117,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
 
   /** A move as the page shows it. @param {Move} m */
   const view = ({ t, progress, link, waits, words }) => ({
-    transfer: t.transfer, state: t.state, chat: t.chat, chats: t.ids, to: t.to, folder: t.sheet?.there?.folder ?? t.folder, at: t.at,
+    transfer: t.transfer, state: t.state, chat: t.chat, chats: t.ids, to: t.to, line: t.line === true, folder: t.sheet?.there?.folder ?? t.folder, at: t.at,
     // Where the chats are, which no failure leaves open: here until they were given, there from then on. `read`: its
     // sheet stands, which a word of it on the events feed leaves out: one that failed since was on its way.
     given: GIVEN.has(t.state), print: t.print, sheet: t.sheet, read: !!t.sheet, progress, link, waits, words, error: t.error ?? null,
@@ -257,6 +258,8 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       throw e;
     }
   };
+  /** What each of its folders there is on, as that machine says it. @param {any} back @returns {Record<string, string>} */
+  const headsOf = (back) => Object.fromEntries(Object.entries(back?.heads ?? {}).filter(([, on]) => typeof on === "string").map(([tree, on]) => [tree, clip(on, 260)]));
   /**
    * The project there that this one came from, where it stands still and the person asks for no other folder; null where
    * the chats go with a whole copy. @param {Move} m @param {readonly { kind: string, path: string }[]} roots  the folders that go @param {AbortSignal} signal @returns {Promise<Back | null>}
@@ -270,7 +273,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     if (same(own.project ?? "") !== same(roots.find((r) => r.kind === "project")?.path ?? "")) return null;
     // Of those that came, the ones that stand there still: another of them goes whole, by a key that list knows nothing of.
     const keys = Object.fromEntries(Object.entries(own).filter(([k]) => back.roots[k]).map(([k, path]) => [same(path), k]));
-    return { of: back.of, folder: String(back.folder), keys, take: Array.isArray(back.take) ? back.take.map(String) : [], marks: back.marks === true, heads: back.heads };
+    return { of: back.of, folder: String(back.folder), keys, take: Array.isArray(back.take) ? back.take.map(String) : [], marks: back.marks === true, heads: headsOf(back) };
   };
   /**
    * The folders that go by the keys they have there. A bare repository's stays: what it keeps goes as commits.
@@ -348,14 +351,23 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     });
     return { ids: f.ids, going: { roots, leave, works, needs, machine: git_ }, stays, notes, blockers: /** @type {Said[]} */ ([...gone, ...f.blockers.map((b) => ({ code: b.code, words: b.text, chat: b.chat })), ...blockers]) };
   };
-  /** What the person says yes to: where it goes, who and which folders go, and what they chose of it. @param {Going} t @param {{ ids: string[], going: Going["going"], folder: string }} f */
-  const printOf = (t, f) => shortHash(JSON.stringify([t.to.id, f.folder, f.ids, (f.going?.roots || []).map((r) => [r.key, r.path]), t.take, t.leave, ...(t.back ? [t.back.of] : []), ...(t.branch ? [{ branch: t.branch }] : [])]), 16);
+  /**
+   * What the yes says of branches: the one a new one starts from (`on`), and the one the project there is on, that it
+   * leaves for the chat's own (`turns`). @param {Going} t @param {Awaited<ReturnType<typeof branchAt>>} own @param {Record<string, string>} [heads]  what each folder there is on
+   * @returns {{ on?: string | null, turns?: { from: string, to: string } }}
+   */
+  const branchesOf = (t, own, heads = {}) => {
+    const was = own?.on && heads[own.tree];
+    return { ...(t.branch ? { on: own?.on ?? null } : {}), ...(own?.on && was && was !== own.on ? { turns: { from: was, to: own.on } } : {}) };
+  };
+  /** What the person says yes to: where it goes, who and which folders go, what they chose of it, and what becomes of the branches. @param {Going} t @param {{ ids: string[], going: Going["going"], folder: string, branches: ReturnType<typeof branchesOf> }} f */
+  const printOf = (t, f) => shortHash(JSON.stringify([t.to.id, f.folder, f.ids, (f.going?.roots || []).map((r) => [r.key, r.path]), t.take, t.leave, ...(t.back ? [t.back.of] : []), ...(t.branch ? [{ branch: t.branch }] : []), ...(Object.keys(f.branches).length ? [f.branches] : [])]), 16);
   /** The chats' models, by their names there. @param {readonly string[]} ids */
   const modelsOf = (ids) => [...new Set(ids.map((id) => archive().chainSettings(id)?.model?.name || archive().chainHead(id)?.model).filter((n) => typeof n === "string" && n).map((n) => modelAway(String(n))))];
   /** What the other machine says of taking it. @param {Move} m @param {Awaited<ReturnType<typeof family>>} f @param {{ files: number, bytes: number }} size @param {AbortSignal} signal */
   const weighed = async (m, f, { files, bytes }, signal) => {
     const { t } = m;
-    const there = await soon(m, signal, (s) => ask(m, { op: "look", folder: t.folder, roots: f.going.roots.map(({ key: k, name, kind }) => ({ key: k, name, kind })), files, bytes, needs: f.going.needs, models: modelsOf(f.ids), chats: f.ids, ...backOf(t) }, s));
+    const there = asHeard(await soon(m, signal, (s) => ask(m, { op: "look", folder: t.folder, roots: f.going.roots.map(({ key: k, name, kind }) => ({ key: k, name, kind })), files, bytes, needs: f.going.needs, models: modelsOf(f.ids), chats: f.ids, ...backOf(t) }, s)));
     if (there.wire !== MOVE_WIRE) throw copyFailure(`${t.to.name} runs another version of Filament: update the older of the two`, "UPDATE");
     if (there.machine.id !== t.to.id) throw copyFailure(`another machine answers at ${t.to.name}'s address: ${there.machine.name}`, "ANOTHER");
     return there;
@@ -412,15 +424,15 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     // What the person is told of is the projects' alone: the chat's own package is Filament's.
     const project = f.going.roots.reduce((sum, r) => ({ files: sum.files + (roots[r.key]?.files ?? 0), bytes: sum.bytes + (roots[r.key]?.bytes ?? 0) }), { files: 0, bytes: 0 });
     const own = await branchAt(t, t.branch);
-    const was = own?.on && t.back?.heads?.[own.tree]?.replace(/^refs\/heads\//, "");
+    const branches = branchesOf(t, own, t.back?.heads);
     // `turns`: the folder there goes from the branch it was on to the chat's.
-    const back = t.back && { folder: t.back.folder, repositories: (await treesOf(t)).length, ...(was && was !== own.on ? { turns: { from: was, to: own.on } } : {}), ...(await clashing(m, signal)) };
+    const back = t.back && { folder: t.back.folder, repositories: (await treesOf(t)).length, ...(branches.turns ? { turns: branches.turns } : {}), ...(await clashing(m, signal)) };
     // A new branch is that machine's to make, in a copy: never where the chat goes back into the project it left.
     const branch = own && !t.back && there.branches === true ? { on: own.on, name: t.branch ?? "" } : null;
     const noBranch = !t.branch ? "" : branch ? own?.bad : t.back ? `the chat goes back into the project it left, on the branch it has now: it takes no new one` : own ? `${t.to.name} runs an older Filament, which makes no new branch` : "the chat works in no git repository with a commit: there is nothing to make a branch of";
     m.progress = null;
     set(m, "asked", {
-      print: printOf(t, { ids: f.ids, going: f.going, folder: there.folder }),
+      print: printOf(t, { ids: f.ids, going: f.going, folder: there.folder, branches }),
       sheet: {
         files, project, there, back, branch, chats: packed.chats, counts: packed.counts, servers: packed.servers, standing: packed.stays,
         // The folders that go beside the project's own: a thread's worktree, another project a thread works in.
@@ -520,8 +532,10 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       if (t.back && (await treesOf(t)).join("\n") !== trees.join("\n")) continue;
       set(m, t.state, { digest: packed.digest });
       // As it stands now: the chat's agent may have made that very branch since, and goes on on it.
+      // Once the chats are given nothing is to be looked at again: they go on without it, and why is told there.
       const own = t.branch ? await branchAt(t, t.branch) : null;
-      if (own?.bad && own.on !== t.branch) throw copyFailure(`${own.bad}, made since you looked: look at it again`, "CHANGED");
+      const no = own?.bad && own.on !== t.branch ? own.bad : "";
+      if (no && !GIVEN.has(t.state)) throw copyFailure(`${no}, made since you looked: look at it again`, "CHANGED");
       const ready = await ask(m, {
         op: "ready", digest: packed.digest, seal: sealOf(t).toString("base64"), epoch: owners.get(t.transfer)?.epoch, stays: stayed(t), machine: t.going?.machine,
         roots: (t.going?.roots || []).map((r) => ({ key: r.key, was: r.spelled })),
@@ -529,7 +543,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
           at: now(), from: { name: from.name, system: system() }, to: { name: t.to.name, system: t.sheet?.there?.system || "" },
           left: behind(t, true), held: behind(t, false),
         },
-        ...(own && !own.bad ? { branch: { tree: own.tree, name: t.branch } } : {}),
+        ...(own && (no || !own.bad) ? { branch: { tree: own.tree, name: t.branch, ...(no ? { not: no } : {}) } } : {}),
       }, signal);
       if (ready.digest !== packed.digest) throw copyFailure(`${t.to.name} did not take the chat in as it was sent`, "DIFFERS");
       if (t.back) return signal.throwIfAborted(); // joined to what stands there, it need not read as it does here
@@ -818,8 +832,13 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     const there = await weighed(m, f, t.sheet.files, new AbortController().signal).catch((e) => {
       throw stands() ? e : changed();
     });
+    // Where it goes back into its project, what that one is on is asked as well: the person was told what it leaves.
+    const still = t.back ? await soon(m, AbortSignal.timeout(LOOK_MS), (s) => ask(m, { op: "stands", chat: t.chat }, s)).catch((e) => {
+      throw stands() ? e : changed();
+    }) : null;
+    const own = await branchAt(t, t.branch);
     if (!stands()) throw changed();
-    if (printOf(t, { ...f, folder: there.folder }) !== print) {
+    if (printOf(t, { ...f, folder: there.folder, branches: branchesOf(t, own, headsOf(still?.back)) }) !== print) {
       set(m, "look", { at: now() });
       under(m, looking);
       throw refusal(409, "what would go changed since you looked: look at it again", { changed: true });

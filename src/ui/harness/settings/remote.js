@@ -280,7 +280,7 @@ export function machinesOf(devices, rows = []) {
   const people = devices.filter((d) => d.scope !== "agent");
   const agents = devices.filter((d) => d.scope === "agent");
   const agentsOf = (/** @type {any} */ d) => agents.find((a) => a.of === d.id && a.revokedAt == null) ?? null;
-  const isApp = (/** @type {any} */ d) => !!d.machine || agents.some((a) => a.of === d.id) || (d.kind === "browser" && String(d.name).startsWith(APP_NAMED));
+  const isApp = (/** @type {any} */ d) => (!!d.machine && d.kind !== "cli") || agents.some((a) => a.of === d.id) || (d.kind === "browser" && String(d.name).startsWith(APP_NAMED));
   const nameOf = (/** @type {any} */ d) => agents.find((a) => a.of === d.id && a.from)?.from || (String(d.name).startsWith(APP_NAMED) ? String(d.name).slice(APP_NAMED.length) : String(d.name));
   /** @type {{ key: string, name: string, app: any, agents: any, row: any }[]} */
   const cards = [];

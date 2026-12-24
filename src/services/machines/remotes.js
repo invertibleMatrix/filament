@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { ANSWER_MAX, CliError, EXIT, bodyText, clientAt, redirectRefusal, redirected, refusalWords } from "./client.js";
 import { certificateAt, pinnedFetch } from "./pinned.js";
 import { usePinBook } from "./key-pins.js";
-import { cleanName, gapWords, protocolGap } from "../machine.js";
+import { cleanName, createMachine, gapWords, protocolGap } from "../machine.js";
 import { isSealed, loadKey, open, seal } from "../config/secrets.js";
 import { printOf } from "../../core/x509.js";
 import { replaceFileSync } from "../../files/replace-file.js";
@@ -373,7 +373,8 @@ export async function connectTo(dataDir, link, { code: typed = "", name = "", fi
   const r = await f(`${url}/api/remote/claim`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code, name: name || `${hostname()} (command line)` }),
+    // Its machine's id, as the desktop app's claim says it: what its agents may take there goes by it (app/chat-calling.js).
+    body: JSON.stringify({ code, name: name || `${hostname()} (command line)`, machine: createMachine({ dataDir }).get().id }),
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   });

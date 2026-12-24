@@ -20,7 +20,7 @@ import { removeFile, removeTree } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { NO_LOCKS, withoutCredentials } from "./inspect.js";
 import { badName, listWorktrees } from "./places.js";
-import { firstLine, git, gitAbove, gitElsewhere, repoPlaceOf } from "./snapshot.js";
+import { firstLine, git, gitAbove, gitElsewhere, gitWithoutHooks, repoPlaceOf } from "./snapshot.js";
 import { TASK_HOME, gitBytes } from "./worktree.js";
 
 /** What git keeps in a working folder's own git folder while a piece of work is half done, and how that is said. */
@@ -635,7 +635,8 @@ function noBranch(name, branches) {
 }
 /**
  * A working folder put on a new branch at the commit it is on: what is staged, changed or untracked in it stands as it
- * was. Done again it changes nothing more. @param {string} folder @param {string} name
+ * was. Done again it changes nothing more. No hook that came with the project runs for it.
+ * @param {string} folder @param {string} name
  */
 export async function branchOff(folder, name) {
   const to = `${HEADS}${name}`;
@@ -645,7 +646,7 @@ export async function branchOff(folder, name) {
   // One a stop left at that commit, the folder not on it yet, is this branch.
   if (had.code === 0 && had.out !== commit.out) throw copyFailure(`the project has a branch ${name} already`, "TAKEN");
   for (const args of [...(had.code === 0 ? [] : [["update-ref", to, commit.out, ""]]), ["symbolic-ref", "-m", "filament: a new branch for the chat that came", "HEAD", to]]) {
-    const r = await git(args, { cwd: folder });
+    const r = await gitWithoutHooks(args, { cwd: folder });
     if (r.code !== 0) throw copyFailure(r.error || firstLine(r.err), "GIT");
   }
 }

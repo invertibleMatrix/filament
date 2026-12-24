@@ -8,7 +8,7 @@ import http from "node:http";
 import { request } from "node:https";
 import { join } from "node:path";
 import { connect } from "node:tls";
-import { FRAME_MOST, UNIT_BYTES, frameOf, frameReader, isWirePath, linkStays, nameTrouble, readFrame } from "../src/core/move-wire.js";
+import { FRAME_MOST, UNIT_BYTES, asHeard, frameOf, frameReader, isWirePath, linkStays, nameTrouble, readFrame } from "../src/core/move-wire.js";
 import { keyPrintOf } from "../src/core/x509.js";
 import { KEY_PINS_FILE } from "../src/services/machines/key-pins.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
@@ -85,6 +85,16 @@ test("a path names one place under its root, and a name a system cannot hold is 
   assert.ok(!linkStays("project/a/b", "../../c"));
   assert.ok(!linkStays("project/a", "/etc/passwd"));
   assert.ok(!linkStays("project/a", "C:/x"));
+});
+
+test("what another machine says for a person to read is plain, of one line and has an end", () => {
+  assert.deepEqual(asHeard({ folder: "H:\\Game", free: 5, there: { ok: true, no: null }, files: [{ name: "a" }] }), { folder: "H:\\Game", free: 5, there: { ok: true, no: null }, files: [{ name: "a" }] });
+  assert.deepEqual([asHeard("a\n\nb\u2028c"), asHeard("x".repeat(9000)).length, asHeard(Array(9000).fill(1)).length, asHeard(() => 1), asHeard(undefined)], ["a b c", 4096, 2000, null, null]);
+  /** @type {any} */
+  let deep = "end";
+  for (let i = 0; i < 50; i++) deep = { deep };
+  assert.ok(JSON.stringify(asHeard(deep)).length < 100);
+  assert.equal(/** @type {any} */ (asHeard(JSON.parse('{"__proto__":{"sly":1}}'))).sly, undefined);
 });
 
 test("a project goes from one machine to the other over its ticket, byte for byte", async () => {

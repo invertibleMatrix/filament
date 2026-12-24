@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { callSteps } from "../src/app/chat-calling.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { moveOver, startTwoMachines } from "./helpers/two-machines.js";
@@ -20,6 +21,36 @@ const put = (/** @type {string} */ folder, /** @type {Record<string, string | Bu
   }
 };
 const textOf = (/** @type {string[]} */ ...p) => readFileSync(join(...p), "utf8");
+
+// (fails before: yes — any transfer's sheet was read, and its move cancelled, by whoever had a ticket for its id)
+test("a line's ticket is for the move that machine asked for, by a device that may: another's is none, and is not named", async () => {
+  /** @type {Record<string, any>} */
+  const moves = {
+    asked: { transfer: "asked", state: "asked", chat: "x", to: { id: "mac" }, line: true, sheet: {} },
+    persons: { transfer: "persons", state: "asked", chat: "x", to: { id: "box" }, line: false, sheet: {} },
+    boxs: { transfer: "boxs", state: "asked", chat: "x", to: { id: "box" }, line: true, sheet: {} },
+  };
+  /** @type {string[]} */
+  const done = [];
+  const refuse = (/** @type {number} */ status, /** @type {any} */ extra = {}) => { throw Object.assign(new Error("no"), { status, extra }); };
+  const act = (/** @type {string} */ what) => (/** @type {string} */ t) => (done.push(`${what} ${t}`), moves[t]);
+  const steps = callSteps({
+    handover: () => /** @type {any} */ ({ get: (/** @type {string} */ t) => moves[t] ?? refuse(404), go: () => refuse(409, { transfer: "persons", code: "X" }), again: act("again"), cancel: act("cancel"), resting: () => true }),
+    lines: /** @type {any} */ ({ held: () => false, open: act("open"), take: async () => ({ call: { id: 1 } }) }),
+    may: (ticket) => ticket.device !== "agents",
+  });
+  const ticket = (/** @type {string} */ transfer, /** @type {string} */ device = "app") => /** @type {any} */ ({ transfer, device, from: { id: "mac", name: "MacBook" } });
+  for (const t of [ticket("persons"), ticket("boxs"), ticket("asked", "agents"), ticket("none")]) {
+    for (const op of ["get", "go", "again", "cancel"]) assert.equal(/** @type {any} */ (await steps[op](t, { print: "p" }, new Uint8Array())).refused?.status, 404, `${op} ${t.transfer}`);
+    assert.deepEqual(await steps.line(t, { n: 1 }, new Uint8Array()), { over: true });
+  }
+  assert.deepEqual(done, []);
+  const own = ticket("asked");
+  assert.deepEqual([await steps.get(own, {}, new Uint8Array()), await steps.line(own, { n: 1 }, new Uint8Array())], [{ move: moves.asked }, { call: { id: 1 } }]);
+  assert.deepEqual(/** @type {any} */ (await steps.go(own, { print: "p" }, new Uint8Array())).refused, { status: 409, error: "no", extra: { code: "X" } });
+  await steps.cancel(own, {}, new Uint8Array());
+  assert.deepEqual(done, ["open asked", "cancel asked"]);
+});
 
 describe("a chat asked for by the copy it left behind", () => {
   /** @type {Awaited<ReturnType<typeof startTwoMachines>>} */
@@ -134,6 +165,11 @@ describe("a chat asked for by the copy it left behind", () => {
       await move.go(asked.print, { folder: asked.sheet.there.folder });
       await until(async () => (await call(two.there, "GET", `/api/moves/${move.transfer}`)).body.state === "failed", "that it failed");
       await until(async () => (await call(two.here, "GET", "/api/moves")).body.moves.find((/** @type {any} */ m) => m.transfer === move.transfer)?.state === "failed", "that it failed, heard here");
+      // The yes said here was to this machine's having it, on the branch it is on. (fails before: yes — both were taken)
+      const ask = two.there.app.moves.lines.end({ transfer: move.transfer, signal: AbortSignal.timeout(20_000) });
+      await assert.rejects(ask({ op: "ready", branch: { tree: "project", name: "surprise" }, n: Date.now() }), /no such branch was asked for/);
+      const elsewhere = await call(two.here, "POST", "/api/moves/here", { chat: w.id, transfer: move.transfer, at: { id: "another", name: "Another" }, ways: [{ url: "https://127.0.0.1:1" }], ticket: "t" });
+      assert.deepEqual([elsewhere.status, held().find((/** @type {any} */ l) => l.transfer === move.transfer).of.id], [409, two.there.machine.id]);
     } finally {
       steps.ready = ready;
     }

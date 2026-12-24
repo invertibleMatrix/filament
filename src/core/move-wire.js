@@ -137,6 +137,20 @@ export function nameTrouble(name, platform) {
   return Buffer.byteLength(name) > 255 ? "its name is longer than 255 bytes" : "";
 }
 
+/** The most characters, rows and levels of what another machine says for a person to read: a path is no longer, a sheet no deeper. */
+const [HEARD_CHARS, HEARD_ROWS, HEARD_DEEP] = [4096, 2000, 8];
+/**
+ * What another machine says for this one's page and its agents, as far as they take it: plain values, each string of one
+ * line, none without end. Paired is no word on what a program there sends. @param {any} v @param {number} [deep] @returns {any}
+ */
+export function asHeard(v, deep = 0) {
+  if (typeof v === "string") return v.slice(0, HEARD_CHARS).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ");
+  if (typeof v === "number" || typeof v === "boolean" || v === null) return v;
+  if (typeof v !== "object" || deep >= HEARD_DEEP) return null;
+  if (Array.isArray(v)) return v.slice(0, HEARD_ROWS).map((x) => asHeard(x, deep + 1));
+  return Object.fromEntries(Object.entries(v).slice(0, HEARD_ROWS).filter(([k]) => k !== "__proto__").map(([k, x]) => [asHeard(k), asHeard(x, deep + 1)]));
+}
+
 /** Whether a system takes two names apart by case alone, or by how an accent is written, for one. @param {string} platform */
 export const foldsNames = (platform) => platform === "win32" || platform === "darwin";
 /** A path as such a system tells it from another. @param {string} path */

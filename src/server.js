@@ -5118,7 +5118,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     closed: () => [dataDir, remoteCopies.root],
     cloneWith,
   });
-  const returns = createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() });
+  const returns = createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks, branchFor }, machine: () => machine.get() });
   const handoverThere = createHandoverThere({
     dataDir,
     copiers: moves.copiers,
@@ -5176,9 +5176,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     ...overrides.handover,
   });
-  // Another machine's agents' device takes no chat of this machine's own: those that left from there alone.
-  const mayAsk = (/** @type {import("./services/move/tickets.js").Ticket} */ { device, from }, /** @type {string} */ chat) =>
-    devices.get(device)?.scope !== "agent" || chatOwners.all().some((o) => o.standing === "here" && o.other.id === from.id && o.chats.includes(chat));
+  // Another machine's agents' device takes no chat of this machine's own: those that left from there alone, and those
+  // that went there. Which machine that is, its pairing says: the ticket's `from` is the caller's own word.
+  const mayAsk = (/** @type {import("./services/move/tickets.js").Ticket} */ { device, from }, /** @type {string} */ chat) => {
+    const d = devices.get(device);
+    if (d?.scope !== "agent") return true;
+    const its = d.of ? devices.get(d.of)?.machine : "";
+    if (!its || its !== from.id.toLowerCase()) return false;
+    return chatOwners.awayOf(chat)?.to.id.toLowerCase() === its || chatOwners.all().some((o) => o.standing === "here" && o.other.id.toLowerCase() === its && o.chats.includes(chat));
+  };
   Object.assign(moveSteps.line, callSteps({ handover: () => chatHandover, lines: moves.lines, may: mayAsk }));
   const chatCalling = createChatCalling({
     dataDir,

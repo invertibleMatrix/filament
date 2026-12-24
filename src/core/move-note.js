@@ -3,6 +3,7 @@
 // carries Filament's word, on its newest message alone — where it works now, which machine it runs on, what came
 // with it, what did not. The move is told once that turn ran to its end (GW-D86); a turn that failed or was cut off
 // leaves it for the next.
+import { clip } from "./text.js";
 import { startOf } from "./turn-facts.js";
 
 /** The files, or folders, a note names at most; the rest are counted. */
@@ -21,6 +22,19 @@ const listed = (names, all = names.length) => names.slice(0, NAMED_MAX).join(", 
  * files and in which folder, the branches by the names they have now, what could not be put and why.
  * @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
  */
+
+/** The most names of what was left behind kept with a chat. */
+const KEPT_MAX = 500;
+/**
+ * What the machine a chat comes from says of the move, as it is kept here and its agent hears it: each word of it known,
+ * of one line and no longer than a name. Where its folders stand here, and the move's id, are this machine's to say.
+ * @param {any} v @returns {Pick<WentTo, "at" | "from" | "to" | "left" | "held">}
+ */
+export function wentFrom(v) {
+  const machine = (/** @type {any} */ m) => ({ name: clip(m?.name, 80), system: clip(m?.system, 80) });
+  const names = (/** @type {any} */ l) => (Array.isArray(l) ? l.slice(0, KEPT_MAX).map((x) => clip(x, 200)) : []);
+  return { at: Number(v?.at) || 0, from: machine(v?.from), to: machine(v?.to), left: names(v?.left), held: names(v?.held) };
+}
 
 /** @param {{ name?: string, system?: string } | undefined} m */
 const machineWords = (m) => `${m?.name || "another machine"}${m?.system ? ` (${m.system})` : ""}`;

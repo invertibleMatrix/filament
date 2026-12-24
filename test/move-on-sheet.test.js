@@ -58,7 +58,11 @@ describe("the words", () => {
       { head: "Your other memories", sub: "3 memories not about these chats" },
       { head: "1 worktree", sub: "None of these chats works in them" },
     ]);
-    assert.match(sheetWords(move(read({ beside: ["a", "b", "c"] }))).goes[1].sub, /with 3 more folders its chats work in beside it$/);
+  });
+
+  test("the folders that go beside the project are named, the first six of them", () => {
+    const beside = (/** @type {string[]} */ names) => sheetWords(move(read({ beside: names }))).goes[1].sub.split(" · ").at(-1);
+    assert.deepEqual([beside(["a"]), beside(["a", "b"]), beside(["a", "b", "c"]), beside([..."abcdefgh"])], ["with a beside it", "with a and b beside it", "with a, b and c beside it", "with a, b, c, d, e, f and 2 more folders beside it"]);
   });
 
   test("the machine that suits the chat best: idle before memory, one its model does not answer on last, one in the way never", () => {

@@ -6,7 +6,7 @@
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchFor, branchOff, differs, stateOf } from "../src/adapters/git/move-repo.js";
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "../src/adapters/git/repo-back.js";
@@ -82,6 +82,10 @@ test("a new branch for what came: made at its commit, once, whatever a stop left
   assert.deepEqual([(await branchFor(folder))?.on, await branchFor(join(folder, "gone"))], [null, null]);
   await branchOff(folder, "off-none");
   assert.deepEqual(on(), ["off-none", second]);
+  // (fails before: yes — it ran before anybody worked there)
+  for (const hook of ["reference-transaction", "post-checkout"]) put(folder, `.git/hooks/${hook}`, "#!/bin/sh\necho ran >> hooked\n"), chmodSync(join(folder, ".git/hooks", hook), 0o755);
+  await branchOff(folder, "quiet");
+  assert.deepEqual([on(), existsSync(join(folder, "hooked")), existsSync(join(folder, ".git", "hooked"))], [["quiet", second], false, false], "no hook that came with it runs");
 });
 
 describe("a repository that comes back", () => {

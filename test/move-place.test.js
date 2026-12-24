@@ -54,7 +54,7 @@ test("a project comes whole into a folder of its own, by one rename, and is noth
   const from = scratchDir("place-from");
   put(from, { "Assets/a.txt": "a", "b.txt": "b" });
   const transfer = id();
-  const c = m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, files: 2, bytes: 2 });
+  const c = await m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, files: 2, bytes: 2 });
   assert.deepEqual(c.blockers, []);
   assert.equal(c.folder, join(m.work, "Game"));
   assert.ok(c.free > 0);
@@ -93,75 +93,89 @@ test("let go of while the copy still comes, nothing of it is made again after it
 });
 
 // (fails before: yes — the home's Projects was offered, where no chat may work)
-test("the folder offered is one a chat may work in: beside its projects, else in one the person lists", (t) => {
+test("the folder offered is one a chat may work in: beside its projects, else in one the person lists", async (t) => {
   /** @type {string[]} */
   const listed = [];
   const m = machine(t, { listed: () => listed, may: (/** @type {string} */ p) => (listed.some((r) => p === r || p.startsWith(r + sep)) ? "" : "outside") });
   const first = () => m.arrivals.check({ roots: GAME });
-  assert.equal(first().folder, join(m.dir, "Projects", "Game"), "none is: the usual one, and why it is not");
-  assert.deepEqual(first().blockers.map((b) => b.code), ["FOLDER"]);
+  assert.equal((await first()).folder, join(m.dir, "Projects", "Game"), "none is: the usual one, and why it is not");
+  assert.deepEqual((await first()).blockers.map((b) => b.code), ["FOLDER"]);
   // A project's own folder is no place for another, listed or not.
   mkdirSync(join(m.work, "Repo", ".git"), { recursive: true });
   mkdirSync(join(m.dir, "Code"));
   listed.push(join(m.work, "Repo"), join(m.dir, "Code"));
-  assert.deepEqual([first().folder, first().blockers], [join(m.dir, "Code", "Game"), []]);
+  assert.deepEqual([(await first()).folder, (await first()).blockers], [join(m.dir, "Code", "Game"), []]);
   // Beside its projects, where a chat may work there.
   mkdirSync(join(m.work, "Other"));
   m.projects.push(join(m.work, "Other"));
-  assert.equal(first().folder, join(m.dir, "Code", "Game"));
+  assert.equal((await first()).folder, join(m.dir, "Code", "Game"));
   listed.push(m.work);
-  assert.equal(first().folder, join(m.work, "Game"));
+  assert.equal((await first()).folder, join(m.work, "Game"));
 });
 
-test("each thing in the way is said before anything is sent", (t) => {
+test("each thing in the way is said before anything is sent", async (t) => {
   const m = machine(t, { may: (/** @type {string} */ p) => (basename(p) === "Closed" ? "no chat may work there" : "") });
   put(m.work, { "Full/x.txt": "x", "file.txt": "x" });
   mkdirSync(join(m.work, "Closed"));
   mkdirSync(join(m.work, "Empty"));
-  const why = (/** @type {string} */ folder, /** @type {any} */ o = {}) => m.arrivals.check({ folder, roots: GAME, ...o }).blockers.map((b) => b.code);
-  assert.deepEqual(why(join(m.work, "Empty")), []);
-  assert.deepEqual(why(join(m.work, "new/deeper/Game")), []);
-  assert.deepEqual(why(join(m.work, "Full")), ["TAKEN"]);
-  assert.deepEqual(why(join(m.work, "file.txt")), ["TAKEN"]);
-  assert.deepEqual(why(join(m.work, "Closed/Game")), ["FOLDER"]);
-  assert.deepEqual(why("Game"), ["FOLDER"]);
-  assert.deepEqual(why(join(m.dataDir, "Game")), ["FOLDER"]);
-  assert.deepEqual(why(m.dir), ["FOLDER"]);
-  assert.deepEqual(why(join(m.dir, ".ssh/Game")), ["FOLDER"]);
-  assert.deepEqual(why(join(m.work, "repo/.git/Game")), ["FOLDER"]);
-  const room = m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, files: 10, bytes: 1e15 }).blockers;
+  const why = async (/** @type {string} */ folder, /** @type {any} */ o = {}) => (await m.arrivals.check({ folder, roots: GAME, ...o })).blockers.map((b) => b.code);
+  assert.deepEqual(await why(join(m.work, "Empty")), []);
+  assert.deepEqual(await why(join(m.work, "new/deeper/Game")), []);
+  assert.deepEqual(await why(join(m.work, "Full")), ["TAKEN"]);
+  assert.deepEqual(await why(join(m.work, "file.txt")), ["TAKEN"]);
+  assert.deepEqual(await why(join(m.work, "Closed/Game")), ["FOLDER"]);
+  assert.deepEqual(await why("Game"), ["FOLDER"]);
+  assert.deepEqual(await why(join(m.dataDir, "Game")), ["FOLDER"]);
+  assert.deepEqual(await why(m.dir), ["FOLDER"]);
+  assert.deepEqual(await why(join(m.dir, ".ssh/Game")), ["FOLDER"]);
+  assert.deepEqual(await why(join(m.work, "repo/.git/Game")), ["FOLDER"]);
+  const room = (await m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, files: 10, bytes: 1e15 })).blockers;
   assert.deepEqual(room.map((b) => b.code), ["ROOM"]);
   assert.match(room[0].words, /needs 1000000\.0 GB and that drive has [\d.]+ [GM]B free/);
-  assert.equal(m.arrivals.check({ folder: join(m.work, "Full"), roots: GAME }).instead, join(m.work, "Full 2"));
+  assert.equal((await m.arrivals.check({ folder: join(m.work, "Full"), roots: GAME })).instead, join(m.work, "Full 2"));
   if (process.platform === "win32") {
-    assert.deepEqual(why(join(m.work, "aux")), ["NAME"]);
-    const long = m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, longest: 250 });
+    assert.deepEqual(await why(join(m.work, "aux")), ["NAME"]);
+    const long = await m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, longest: 250 });
     assert.deepEqual([long.blockers, long.notes.map((n) => n.code)], [[], ["LONG"]]);
   }
   // What goes with the project stands beside it, under a name that is free there and is only a name.
   const beside = [...GAME, ...["Full", "Full", "Game", "../out"].map((name, i) => ({ key: `w-${i}`, name, kind: /** @type {const} */ ("worktree") }))];
-  const c = m.arrivals.check({ folder: join(m.work, "Game"), roots: beside });
+  const c = await m.arrivals.check({ folder: join(m.work, "Game"), roots: beside });
   assert.deepEqual(c.blockers, []);
   assert.deepEqual(c.roots.map((r) => r.final), ["Game", "Full 2", "Full 3", "Game 2", "..-out"].map((n) => join(m.work, n)));
+  // Named as git's own folder, or as one that holds sign-ins, it would speak for all that stands beside it: its key names it.
+  const sly = await m.arrivals.check({ folder: join(m.work, "Game"), roots: [...GAME, ...[".git", ".GIT", ".ssh"].map((name, i) => ({ key: `w-${i}`, name, kind: /** @type {const} */ ("folder") }))] });
+  assert.deepEqual([sly.blockers, sly.roots.map((r) => r.final)], [[], ["Game", "w-0", "w-1", "w-2"].map((n) => join(m.work, n))]);
 });
 
-test("the place offered is where this machine's projects are, under a name that is free", (t) => {
+test("a project on a share that does not answer is not waited on: it offers no place, and lends nothing", async (t) => {
+  /** @type {string[]} */
+  const asked = [];
+  const m = machine(t, { there: async (/** @type {string} */ p) => (asked.push(p), /Offline/.test(p) ? null : true), cloneWith: async (/** @type {string} */ p) => assert.doesNotMatch(p, /Offline/) });
+  put(m.dir, { "Work/One/x": "x", "Offline/Two/x": "x", "Offline/Game/x": "x" });
+  m.projects.push(join(m.work, "One"), join(m.dir, "Offline/Two"), join(m.dir, "Offline/Game"));
+  const c = await m.arrivals.check({ roots: GAME });
+  assert.deepEqual([c.places, asked.filter((p) => /Offline/.test(p)).length], [[m.work], 1]);
+  await m.arrivals.land(id(), { folder: c.folder, roots: GAME, repo: "a".repeat(40) });
+});
+
+test("the place offered is where this machine's projects are, under a name that is free", async (t) => {
   const m = machine(t);
-  assert.equal(m.arrivals.check({ roots: GAME }).folder, join(m.dir, "Projects", "Game"));
+  assert.equal((await m.arrivals.check({ roots: GAME })).folder, join(m.dir, "Projects", "Game"));
   put(m.dir, { "Work/One/x": "x", "Work/Two/x": "x", "Else/Three/x": "x", "Work/Game/x": "x" });
   m.projects.push(join(m.dir, "Else/Three"), join(m.work, "One"), join(m.work, "Two"), join(m.dataDir, "inner"));
-  const c = m.arrivals.check({ roots: GAME });
+  const c = await m.arrivals.check({ roots: GAME });
   assert.deepEqual(c.places, [m.work, join(m.dir, "Else")]);
   assert.equal(c.folder, join(m.work, "Game 2"));
-  assert.deepEqual(m.arrivals.check({ roots: [{ ...GAME[0], name: "What? A: game" }] }).folder, join(m.work, "What- A- game"));
+  assert.deepEqual((await m.arrivals.check({ roots: [{ ...GAME[0], name: "What? A: game" }] })).folder, join(m.work, "What- A- game"));
 });
 
-test("a link on the way is read as the folder it leads to", (t) => {
+test("a link on the way is read as the folder it leads to", async (t) => {
   const m = machine(t);
   symlinkSync(m.work, join(m.dir, "shortcut"), "junction");
-  assert.equal(m.arrivals.check({ folder: join(m.dir, "shortcut/Game"), roots: GAME }).folder, join(m.work, "Game"));
+  assert.equal((await m.arrivals.check({ folder: join(m.dir, "shortcut/Game"), roots: GAME })).folder, join(m.work, "Game"));
   symlinkSync(m.dataDir, join(m.dir, "sneaky"), "junction");
-  assert.deepEqual(m.arrivals.check({ folder: join(m.dir, "sneaky/Game"), roots: GAME }).blockers.map((b) => b.code), ["FOLDER"]);
+  assert.deepEqual((await m.arrivals.check({ folder: join(m.dir, "sneaky/Game"), roots: GAME })).blockers.map((b) => b.code), ["FOLDER"]);
 });
 
 test("a folder of the project there already is not written in, and lends what is equal", async (t) => {
@@ -172,7 +186,7 @@ test("a folder of the project there already is not written in, and lends what is
   put(m.work, { "Game/big.txt": big, "Game/theirs.txt": "mine" });
   m.projects.push(join(m.work, "Game"));
   const transfer = id();
-  const c = m.arrivals.check({ roots: GAME });
+  const c = await m.arrivals.check({ roots: GAME });
   assert.equal(c.folder, join(m.work, "Game 2"));
   await m.arrivals.land(transfer, { folder: c.folder, roots: GAME });
   const out = await send(t, m.copiers, transfer, { project: from });

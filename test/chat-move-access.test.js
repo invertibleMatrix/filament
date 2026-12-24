@@ -133,6 +133,14 @@ describe("who may send a chat to another machine", () => {
     const r = await asks(own, nextId());
     assert.deepEqual([r.status, r.body.code], [403, "ACCESS"], JSON.stringify(r.body));
     assert.match(r.body.error, /reaches this machine as its agents' device/);
+    // Nor one that came there from a third machine, whatever name the caller goes by: its pairing says which it is.
+    // (fails before: yes — the caller's own word was taken for it)
+    const paired = (await call(there, "GET", "/api/remote/devices")).body.devices;
+    const app = paired.find((/** @type {any} */ d) => d.id === paired.find((/** @type {any} */ x) => x.id === there.agents).of);
+    assert.equal(app.machine, here.machine.id.toLowerCase(), "the command line's claim says its machine's id");
+    there.app.chatOwners.take({ transfer: nextId(), epoch: 1, chats: [own], from: { id: "third", name: "Third" } });
+    const begins = async (/** @type {string} */ as) => (await there.app.moveSteps.line.begin({ transfer: nextId(), role: "line", device: there.agents, from: { id: as, name: "Laptop" }, hashes: [], at: 0, usedAt: 0 }, { chat: own }, new Uint8Array())).refused?.status;
+    assert.deepEqual([await begins("third"), await begins(here.machine.id)], [403, 403]);
   });
 
   test("the ticket of a move goes to no address a cancel names: one goes with a ticket for it, and is a press", async () => {
