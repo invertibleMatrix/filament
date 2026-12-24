@@ -32,6 +32,7 @@ import { WORDS } from "./words.js";
  * @property {((folder: string) => void) | null} [moveTo]  its preview for one folder, the place card's; null where no move takes the chat
  * @property {() => void} [worktree]
  * @property {() => void} [moveOn]  Continue on another machine… (move-on-sheet.js)
+ * @property {{ here: (() => void) | null, bring: (() => void) | null, copy?: () => void }} [elsewhere]  for a chat another machine has: Continue here…, Bring back changes…, and its copy here opened; null while a move is under way
  * @property {{ can: true | "project" | "make" | "deleted", run: () => void }} [watch]
  * @property {{ n: number, show: () => void }} [hidden]  the agents' cards hidden in the chat (E37)
  * @property {() => void} [remove]
@@ -77,7 +78,7 @@ export const worktreeItem = (has, live, act) => ({
  * @param {MenuChat} c @param {MenuActs} a @returns {any[]}
  */
 export function chatMenuItems(c, a) {
-  const { header } = a;
+  const { header, elsewhere } = a;
   const copies = header ? [
     { label: "Copy path", icon: "copy", onClick: header.copyPath },
     { label: WORDS.copyChatPath, icon: "copy", disabled: !c.has, onClick: header.copyChatPath },
@@ -89,14 +90,24 @@ export function chatMenuItems(c, a) {
   /** An item the side does with `act`, off where it has none. @param {object} item @param {(() => void) | undefined} act */
   const by = (item, act) => (act ? { ...item, disabled: !c.has, onClick: act } : { ...item, disabled: true, desc: c.has ? NOT_LISTED : "" });
   const watch = watchItem(c, a.watch);
+  /** An item another machine's chat takes there alone. @param {object} item @param {string} what */
+  const there = (item, what) => (c.away ? { ...item, disabled: true, desc: `it is ${c.away}'s: ${what} it there` } : item);
+  // A thread goes where its lead goes: alone, it is detached first.
+  const moveOn = c.away && elsewhere
+    ? [
+        { label: "Continue here…", icon: "laptop", disabled: c.thread || !elsewhere.here, desc: c.thread ? "it comes with its lead" : `the chat comes back from ${c.away}, with what changed in its project there`, onClick: () => elsewhere.here?.() },
+        { label: "Bring back changes…", icon: "download", disabled: !elsewhere.bring, desc: `see what changed in the project on ${c.away}, and bring it into the one here`, onClick: () => elsewhere.bring?.() },
+        ...(elsewhere.copy ? [{ label: "Open the copy here", icon: "eye", desc: `read only, as it was when it went to ${c.away}`, onClick: elsewhere.copy }] : []),
+      ]
+    : [{ label: "Continue on another machine…", icon: "laptop", disabled: !c.has || !!c.away || c.thread || !a.moveOn, desc: c.away ? `it is ${c.away}'s: move it on from there` : c.thread ? "it goes with its lead: detach it to move it alone" : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() }];
   const items = [
     { label: c.pinned ? "Unpin" : "Pin", icon: "pin", disabled: !c.has, onClick: () => a.pin(!c.pinned) },
-    { label: "Rename…", icon: "pencil", disabled: !c.has, onClick: () => a.rename() },
+    there({ label: "Rename…", icon: "pencil", disabled: !c.has, onClick: () => a.rename() }, "rename"),
     c.archived
       ? { label: "Unarchive", icon: "archive", disabled: !c.has, onClick: () => a.unarchive() }
       : { label: "Archive", icon: "archive", disabled: !c.has, onClick: () => a.archive() },
     // Unread, it waits under Now's Done until it is opened.
-    by({ label: "Mark as unread", icon: "circle" }, a.markUnread),
+    there(by({ label: "Mark as unread", icon: "circle" }, a.markUnread), "mark"),
     // A thread becomes a chat of its own (the owner's design of 11-30, screen 8): letters with its lead stop.
     ...(c.thread ? [by({ label: "Detach from its lead", icon: "unlink" }, a.detach)] : []),
     { type: "separator" },
@@ -109,9 +120,8 @@ export function chatMenuItems(c, a) {
     // The older "continue": a fresh chat that receives this session as memory material on its first request.
     ...(header ? [by({ label: "Load into a new chat", icon: "messageCirclePlus" }, a.loadInto)] : []),
     ...(a.moves ?? [{ label: "Move to project…", icon: "folder", disabled: true, desc: c.has ? NOT_LISTED : "" }]),
-    worktreeItem(c.has, c.live, a.worktree),
-    // A thread goes where its lead goes: alone, it is detached first.
-    { label: "Continue on another machine…", icon: "laptop", disabled: !c.has || !!c.away || c.thread || !a.moveOn, desc: c.away ? `it is ${c.away}'s: move it on from there` : c.thread ? "it goes with its lead: detach it to move it alone" : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() },
+    there(worktreeItem(c.has, c.live, a.worktree), "move"),
+    ...moveOn,
     watch,
     ...reload,
     ...(c.has && a.hidden?.n

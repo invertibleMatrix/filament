@@ -127,14 +127,25 @@ async function bar(f, desk, { by = "workspace" } = {}) {
   g.filamentMachines = { onDesk: (/** @type {(d: any) => void} */ fn) => void (tell = fn) };
   const { createSidebar } = await import("../src/ui/harness/sidebar.js");
   const host = document.createElement("div");
-  const sb = createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {}, onAtWork() {} });
+  /** What was opened: a chat here, or an address on another machine. @type {string[]} */
+  const opened = [];
+  const sb = createSidebar(/** @type {any} */ (host), {
+    onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onChanged() {}, onAtWork() {},
+    onOpen: (/** @type {any} */ s) => void opened.push(s.id), openThere: (/** @type {any} */ m, /** @type {string} */ route) => void opened.push(`${m.id} ${route}`),
+  });
   await sb.load();
   await sb.loadRuns();
   tell(desk);
   await until(() => all(host, "sess-row").length > 0, "a chat listed");
   // Every lead's threads opened, then its finished line.
   for (let el; (el = all(host, "row-fold").find((x) => x.getAttribute("aria-expanded") === "false")); ) el.click();
-  return { host, tell, shown: () => shown(host).filter((r) => !/finished$/.test(String(r[0]))) };
+  /** A chat's row pressed, by its name. @param {RegExp} name */
+  const press = (name) => {
+    opened.length = 0;
+    all(host, "sess-row").find((r) => name.test(wordsOf(r, "sess-title"))).click();
+    return opened.join();
+  };
+  return { host, sb, tell, press, opened, shown: () => shown(host).filter((r) => !/finished$/.test(String(r[0]))) };
 }
 
 /** What a bar lists, in words: Now's rows, then under each head its rows, a thread with "> " before it. @param {any} host */
@@ -248,6 +259,46 @@ test("moved on from machine to machine: the copy that knows best says where it i
   const hidden = movedChats(desk({ b: at("c", 20), c: null }), [], new Set(["c"]));
   assert.deepEqual([hidden.gone("b", "c1"), hidden.gone("c", "c1")], [false, false]);
   assert.equal(movedChats(desk({ b: null, c: null }), [{ id: "c1" }]), NONE_MOVED, "no copy says it moved: nothing is joined");
+});
+
+// (fails before: yes — a press opened the copy, whose box takes no words, and the chat a second press on)
+test("a press opens the chat on the machine that has it; its copy here while that machine is silent or it is on its way, and the chat again once it is back", async () => {
+  const m = machines(true);
+  const { sb, tell, press, opened } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(press(BALL), "m-mac #/task/ball");
+  assert.equal(press(/mesh/i), "m-mac #/task/mesh", "its thread too");
+  assert.equal(press(/release/i), "notes", "one of this computer's: here");
+  assert.equal(sb.liveOf("ball")?.machine.id, "m-mac");
+  for (const status of ["offline", "reconnecting", "disconnected"]) {
+    tell(await deskOf(PC, [[MAC, m.mac, status]]));
+    assert.equal(press(BALL), "ball", status);
+  }
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(press(BALL), "m-mac #/task/ball");
+  // On its way back here: its card here has the Cancel.
+  m.mac.sessions = m.mac.sessions.map((s) => ({ ...s, away: { standing: "held", transfer: "tr2", to: PC, at: T } }));
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(press(BALL), "ball");
+  opened.length = 0;
+  assert.equal(sb.openLive("notes"), false);
+  assert.deepEqual(opened, []);
+});
+
+test("a thread that runs on another machine opens there the same way: its stand-in here only while that machine is silent", async () => {
+  const m = machines(true);
+  m.pc.sessions = [{ ...m.pc.sessions[0] }, { ...m.pc.sessions[0], id: "far", title: "Far thread", threadOf: "notes", there: { machine: { id: "M-Mac", name: "Mac" }, chat: "bake", state: "rests", branch: null } }];
+  const { tell, press } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(press(/far/i), "m-mac #/task/bake");
+  tell(await deskOf(PC, [[MAC, m.mac, "offline"]]));
+  assert.equal(press(/far/i), "far");
+});
+
+test("Alt+N opens what needs you newest on whichever machine it waits", async () => {
+  const m = machines(true);
+  m.mac.runs = [{ ...turn("r9", "ball", "running", 1), status: "paused" }];
+  const { sb, opened } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(sb.openNext(), true);
+  assert.deepEqual(opened, ["m-mac #/task/ball"]);
 });
 
 test("a third machine that does not know the one that has it keeps the copy's row, which says where the chat is", async () => {

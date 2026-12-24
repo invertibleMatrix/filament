@@ -156,7 +156,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void, onCount?: (needs: number, works: number) => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onStretch?: (chain: string | null) => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
- *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void,
+ *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
  *   moved?: { kind: import("./lib/moved-notice.js").MovedKind, lines: () => string[], open: () => void, letGo: () => unknown }[] }} cb
  *   `askedChats`: the
@@ -171,7 +171,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   `onStretch`: a chat's work stretch moved, or several did (null). `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27), or their tries again at a failed woken
  *   turn, read or heard; `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
- *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
+ *   — no project added, no folder opened, no Space made (p4-view-ui); `onDesk`: the app told what the other machines
+ *   do now; `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
  *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
@@ -785,6 +786,21 @@ export function createSidebar(host, cb, rail = null) {
     if (cb.openThere) return cb.openThere({ id, name: m.name, flags }, route);
     void (/** @type {any} */ (globalThis).filamentApp?.openOn?.(id, route))?.catch?.(() => {});
   }
+  /**
+   * A chat of this computer's list that runs on another machine — it moved there, or is a thread there of a chat here —
+   * opened there: its own words and box, in place beside the bar. False for one that is this computer's, one on its way,
+   * and where that machine does not answer now: its chat here opens then, which says where it is and as of when.
+   * @param {string} id
+   */
+  function openLive(id) {
+    const live = moved.live.get(id) || null;
+    const s = sessionsIndex().get(id);
+    const there = live ? live.there : s?.there?.chat ? { chain: String(s.there.chat), thread: null } : null;
+    const machine = live?.machine || desk?.machines.find((m) => m.id === String(s?.there?.machine?.id || "").toLowerCase());
+    if (!there || !machine || machine.refused || machine.status !== "online" || live?.away || s?.away?.standing === "held") return false;
+    openOnMachine(machine, deskRoute(there));
+    return true;
+  }
   /** Another machine's Done cleared: each marked seen there, through the app (harness-preload.cjs `seen`). @param {import("./lib/desk.js").DeskRow[]} rows */
   function seenThere(rows) {
     /** @type {Map<string, string[]>} */
@@ -803,6 +819,7 @@ export function createSidebar(host, cb, rail = null) {
         desk = readDesk(d);
         readMoved();
         now.refresh();
+        cb.onDesk?.();
         work?.sync(desk);
         // Their chats stand under the projects too: the list drawn again where what it shows of them moved — not at each
         // word their agents say, which Now alone draws (the review of s1b).
@@ -900,6 +917,7 @@ export function createSidebar(host, cb, rail = null) {
       cb.onSpace?.(r.space.project, r.space.name);
       return;
     }
+    if (!r.thread && openLive(r.chain)) return;
     const s = sessionsIndex().get(r.chain) || { id: r.chain, title: r.title, cwd: "" };
     markSeen(r.chain);
     if (r.thread) { cb.onOpenThread?.(s, r.thread); return; }
@@ -2606,6 +2624,7 @@ export function createSidebar(host, cb, rail = null) {
       "data-chain": f.id,
       ...(f.machine ? { "data-machine": f.machine.key.slice(2, f.machine.key.indexOf("/")) } : {}),
       onclick: () => {
+        if (openLive(f.id)) return;
         markSeen(f.id);
         const s = sOf();
         const chat = s ? chatFor(s) : null;
@@ -3708,12 +3727,13 @@ export function createSidebar(host, cb, rail = null) {
     if (next) /** @type {HTMLElement} */ (next).click();
   }
 
-  /** Alt+N: the newest thing that needs you, opened; false when nothing does. */
+  /** Alt+N: the newest thing that needs you, here or on a machine the bar lists, opened; false when nothing does. */
   function openNext() {
     const r = now.next();
-    if (!r) return false;
-    openRow(r);
-    return true;
+    const theirs = deskNow()?.needs[0];
+    if (theirs && (!r || theirs.at > r.at)) openThere(theirs);
+    else if (r) openRow(r);
+    return !!(r || theirs);
   }
 
   return {
@@ -3729,6 +3749,11 @@ export function createSidebar(host, cb, rail = null) {
     /** Now drawn again, alone: a chat's background commands started or ended as its transcript said (E38). */
     refreshNow: () => now.refresh(),
     wakeAgainSaid,
+    openLive,
+    /** Where a chat of this computer's list is now, by its id: its chat on the machine that has it (lib/desk.js `movedChats`), or null. @param {string} id */
+    liveOf: (id) => moved.live.get(id) || null,
+    /** Whether a machine's chat is an older copy of one that moved on, which a row elsewhere stands for. @param {string} machine @param {string} chain */
+    movedOn: (machine, chain) => moved.gone(machine, chain),
     /** A row of Now opened, as the bar opens it: its chat, or its thread. @param {import("./lib/now.js").NowRow} r */
     openNow: (r) => openRow(r),
     /** The other machines whose chats the bar lists now (the remote desk): Ctrl+K searches them too. */

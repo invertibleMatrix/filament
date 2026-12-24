@@ -16,6 +16,7 @@ import { api } from "./lib/api.js";
 import { store } from "../lib/store.js";
 import { dialog, pills } from "./lib/ui.js";
 import { fileTag, sessionAge } from "./lib/labels.js";
+import { awayRowWords } from "./lib/move-on.js";
 import { ICONS } from "./lib/icons.js";
 import { comboOf } from "./shortcuts.js";
 import { newestOnRecord } from "./conversation/history.js";
@@ -31,7 +32,7 @@ const SCOPES = [
   { id: "files", label: "Files" },
 ];
 
-/** @typedef {{ label: string, run: () => void, detail?: string, snippet?: string, icon?: string, tone?: string, keys?: string, mono?: boolean }} CcRow */
+/** @typedef {{ label: string, run: () => void, detail?: string, snippet?: string, icon?: string, tone?: string, keys?: string, mono?: boolean, chat?: string }} CcRow  `chat`: the chat of this computer's list it opens, wherever that runs */
 /**
  * @typedef {{ id: string, label: string, run: () => void, icon?: string, tone?: string, shortcut?: string, when?: () => boolean }} CcAction
  *   `shortcut` its id in the shortcut registry: the row shows the combo it answers to now; `when`, if it has one, says
@@ -152,11 +153,14 @@ export function settingsPart(raw, scope, facts, found) {
 /**
  * @param {{ actions: () => CcAction[], onOpenTask: (id: string) => void, getFolder?: () => string, onInsert?: (text: string) => void, getChat?: () => any, onOpenChanges?: (path: string) => void,
  *   settings?: () => import("./lib/setting-intents.js").SettingFacts | null, onSetting?: (row: import("./lib/setting-intents.js").SettingRow) => void,
- *   machines?: () => readonly import("./lib/desk.js").DeskMachine[], deskCall?: (p: any) => Promise<any>, onOpenThere?: (machine: string, chain: string, name: string) => void }} cb
+ *   machines?: () => readonly import("./lib/desk.js").DeskMachine[], deskCall?: (p: any) => Promise<any>, onOpenThere?: (machine: string, chain: string, name: string) => void,
+ *   liveOf?: (id: string) => import("./lib/desk.js").DeskChat | null, movedOn?: (machine: string, chain: string) => boolean }} cb
  *   `actions`: the list, or what lists them as they are each time it asks (the panes' doors follow what is open);
  *   `settings`: the open chat as Ctrl+K reads it to change its settings; `onSetting`: a setting row run;
  *   `machines`: the other machines whose chats the left bar lists (the remote desk), searched through `deskCall` (the
- *   app's `filamentMachines.call`); `onOpenThere`: one of their chats opened on its machine, named as its row named it
+ *   app's `filamentMachines.call`); `onOpenThere`: one of their chats opened on its machine, named as its row named it;
+ *   `liveOf`: where a chat of this computer's is now, on the machine it moved to; `movedOn`: whether a machine's chat is
+ *   an older copy of one that moved on (sidebar.js) — a chat is found once, wherever it runs
  * @returns {{ open: () => void, refresh: () => void }}
  */
 export function createCommandCenter(cb) {
@@ -174,7 +178,8 @@ export function createCommandCenter(cb) {
     const said = typeof a?.words === "string" ? a.words.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 300) : "";
     if (!a?.ok) return { rows: [], why: said || `${m.name} did not answer the search` };
     // A thread, or a team's on a chat's side, is none the left bar lists: its chat is (`aside`).
-    return { why: "", rows: readDeskChats(a.json?.chats, m).filter((c) => !c.aside && !c.threadOf).slice(0, THERE_ROWS).map((c) => ({
+    return { why: "", rows: readDeskChats(a.json?.chats, m).filter((c) => !c.aside && !c.threadOf && !cb.movedOn?.(m.id, c.there.chain)).slice(0, THERE_ROWS).map((c) => ({
+      ...(cb.liveOf?.(c.there.chain)?.machine.id === m.id ? { chat: c.there.chain } : {}),
       label: c.title,
       detail: [c.project, c.when ? sessionAge(new Date(c.when).toISOString()) : ""].filter(Boolean).join(" · "),
       icon: "messageSquare",
@@ -296,9 +301,11 @@ export function createCommandCenter(cb) {
         // The reads side by side, each its section's rows; one that fails lists none.
         /** @type {Promise<CcRow[]>[]} */
         const parts = [
-          (want("tasks") ? tasks(raw, signal) : Promise.resolve([])).then((found) => found.slice(0, 8).map((/** @type {any} */ s) => ({
-            label: s.title || s.preview || "(untitled chat)",
-            detail: [listedProjectName(s) || (s.cwd ? String(s.cwd).split(/[\\/]/).pop() : ""), sessionAge(s.when)].filter(Boolean).join(" · "),
+          (want("tasks") ? tasks(raw, signal) : Promise.resolve([])).then((found) => found.slice(0, 8).map((/** @type {any} */ s) => ({ s, live: cb.liveOf?.(String(s.id)) || null })).map(({ s, live }) => ({
+            // One that moved to another machine as it is there.
+            chat: String(s.id),
+            label: live?.title || s.title || s.preview || "(untitled chat)",
+            detail: [listedProjectName(s) || (s.cwd ? String(s.cwd).split(/[\\/]/).pop() : ""), awayRowWords(s.away), sessionAge(live?.when ? new Date(live.when).toISOString() : s.when)].filter(Boolean).join(" · "),
             snippet: q && s.state && String(s.state).toLowerCase().includes(q) ? String(s.state) : undefined,
             icon: "messageSquare",
             tone: TASK_TONE,
@@ -365,7 +372,8 @@ export function createCommandCenter(cb) {
         const [taskRows, changeRows, fileRows] = came.slice(0, LOCAL_PARTS).map((got, k) => (k < upto && got) || []);
         const whole = upto >= LOCAL_PARTS;
         /** The machines drawn, each with its rows, in their order. */
-        const drawn = whole ? order.map((j) => ({ m: machines[j], rows: came[LOCAL_PARTS + j] || [] })) : [];
+        const here = new Set(taskRows.map((r) => r.chat));
+        const drawn = whole ? order.map((j) => ({ m: machines[j], rows: (came[LOCAL_PARTS + j] || []).filter((r) => !r.chat || !here.has(r.chat)) })) : [];
         const theirRows = drawn.flatMap((x) => x.rows);
         /** The machines whose search is still out. */
         const out = machines.filter((_, j) => came[LOCAL_PARTS + j] === null);

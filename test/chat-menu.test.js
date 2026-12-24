@@ -26,6 +26,25 @@ const WHOLE = ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its
 const SIDE = ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "—",
   "Fork…", "New child thread…", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…", "Show 2 hidden agent cards", "—", "Delete chat…"];
 
+// (fails before: yes — a chat another machine has offered none of these but on its open copy's bar, and a rename that wrote the copy)
+test("a chat another machine has: Continue here, Bring back changes and its copy in place of Continue on; what only that machine can do is off, and says so", () => {
+  const { header, ...side } = acts;
+  /** @type {string[]} */
+  const pressed = [];
+  const elsewhere = { here: () => void pressed.push("here"), bring: () => void pressed.push("bring"), copy: () => void pressed.push("copy") };
+  const gone = { ...chat, thread: false, away: "Studio" };
+  const items = chatMenuItems(gone, { ...side, elsewhere });
+  assert.deepEqual(labels(items).slice(8, 12), ["Move to a worktree…", "Continue here…", "Bring back changes…", "Open the copy here"]);
+  for (const l of ["Continue here…", "Bring back changes…", "Open the copy here"]) items.find((i) => i.label === l).onClick();
+  assert.deepEqual(pressed, ["here", "bring", "copy"]);
+  assert.deepEqual(items.filter((i) => i.disabled).map((i) => [i.label, i.desc]), [["Rename…", "it is Studio's: rename it there"], ["Mark as unread", "it is Studio's: mark it there"], ["Move to a worktree…", "it is Studio's: move it there"]]);
+  // A thread comes with its lead; a move under way takes neither.
+  assert.equal(chatMenuItems({ ...gone, thread: true }, { ...side, elsewhere }).find((i) => i.label === "Continue here…").desc, "it comes with its lead");
+  assert.deepEqual(chatMenuItems(gone, { ...side, elsewhere: { here: null, bring: null } }).filter((i) => i.disabled).map((i) => i.label).slice(-2), ["Continue here…", "Bring back changes…"]);
+  // On its way there: nothing to bring back yet.
+  assert.equal(chatMenuItems(gone, side).find((i) => i.label === "Continue on another machine…").desc, "it is Studio's: move it on from there");
+});
+
 test("the sidebar omits the header's copy, load and reload actions and explains only exceptions", () => {
   const { header, ...side } = acts;
   const items = chatMenuItems(chat, side);

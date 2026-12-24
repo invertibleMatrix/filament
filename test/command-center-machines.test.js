@@ -36,9 +36,9 @@ const AWAY = { id: "m-away", name: "Away", color: "pink", icon: "cloud", status:
  * machine's search answers (a promise held lets a test hold it).
  * @param {import("node:test").TestContext} t
  * `bridge` false: the page outside the desktop app, no bridge to call. `settings`: the open chat's setting facts.
- * @param {{ machines?: any[], answer?: (p: any) => any, bridge?: boolean, settings?: () => any }} o
+ * @param {{ machines?: any[], answer?: (p: any) => any, bridge?: boolean, settings?: () => any, cb?: any }} o
  */
-function openOn(t, { machines = [STUDIO, LAB, AWAY], answer = () => ({ ok: true, status: 200, json: { chats: [] } }), bridge = true, settings } = {}) {
+function openOn(t, { machines = [STUDIO, LAB, AWAY], answer = () => ({ ok: true, status: 200, json: { chats: [] } }), bridge = true, settings, cb = {} } = {}) {
   mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const doc = stubDocument();
   const was = { frame: g.requestAnimationFrame, element: g.HTMLElement, local: g.localStorage };
@@ -70,6 +70,7 @@ function openOn(t, { machines = [STUDIO, LAB, AWAY], answer = () => ({ ok: true,
       : {}),
     onOpenThere: (m, chain, name) => void opened.push([m, chain, name]),
     ...(settings ? { settings } : {}),
+    ...cb,
   }).open();
   const input = d.querySelector(".cc-input");
   return {
@@ -120,6 +121,34 @@ test("typing searches each machine the bar lists that answers now, once typing r
   cc.key("ArrowDown");
   cc.key("Enter");
   assert.deepEqual(cc.opened, [["m-studio", "c1", "Studio"]]);
+});
+
+// (fails before: yes — a chat that moved to another machine was listed twice: its copy here, and the chat there)
+test("a chat that moved between machines is found once, as it is on the machine that has it: by its row here, an older copy nowhere", async (t) => {
+  const live = { title: "Parser refactor, live", when: Date.now() - 60_000, machine: STUDIO, there: { chain: "here-1", thread: null } };
+  const chats = (/** @type {[string, string][]} */ list) => ({ ok: true, status: 200, json: { chats: list.map(([chain, title]) => ({ chain, title, project: "shop", when: Date.now() - 3 * 3600_000, unread: false, pinned: false, kind: "interactive", threadOf: null })) } });
+  /** @type {string[]} */
+  const opened = [];
+  const cc = openOn(t, {
+    machines: [STUDIO, LAB],
+    answer: (p) => (p.machine === "m-studio" ? chats([["here-1", "Parser refactor, live"], ["s2", "Parser docs"]]) : chats([["here-1", "Parser refactor, old"], ["s2", "Parser docs, old"]])),
+    cb: { liveOf: (/** @type {string} */ id) => (id === "here-1" ? live : null), movedOn: (/** @type {string} */ m) => m === "m-lab", onOpenTask: (/** @type {string} */ id) => void opened.push(id) },
+  });
+  // Words said there since, which its copy here does not hold: found there.
+  cc.type("zzqq parser");
+  await settle();
+  await cc.wait(THERE_WAIT_MS);
+  await cc.wait(SLOW_PARTS_MS);
+  assert.deepEqual(cc.rows(), ["Parser refactor, live", "Parser docs"]);
+  assert.deepEqual(cc.labels(), ["On Studio"]);
+  cc.type("parser");
+  await settle();
+  await cc.wait(THERE_WAIT_MS);
+  await cc.wait(SLOW_PARTS_MS);
+  assert.deepEqual(cc.rows(), ["Parser refactor, live", "Parser docs"]);
+  assert.deepEqual(cc.labels(), ["Recent chats", "On Studio"]);
+  cc.key("Enter");
+  assert.deepEqual(opened, ["here-1"], "opened as its row in the bar opens it");
 });
 
 // (and the hunt on s1h: a machine that had answered was held behind one before it still out, and said as searching)

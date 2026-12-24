@@ -113,7 +113,7 @@ import { moveOnSheet } from "./move-on-sheet.js";
 import { bringBackSheet } from "./bring-back-sheet.js";
 import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { clockWords } from "./lib/space-dashboards.js";
-import { awayHint, awayWords, cameFromWords, endsOf, isUnderWay, moveCalls, moveCardOf } from "./lib/move-on.js";
+import { awayHint, awayWords, cameFromWords, endsOf, isUnderWay, moveCalls, moveCardOf, silentWords } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -407,7 +407,8 @@ const shell = createShell(must("app"), {
     // Actions that need the sidebar's session for the chat shown.
     listActs: () => {
       const chain = chatOf(state.currentId)?.chainId;
-      return chain ? sidebar.listActs(String(chain)) : null;
+      const acts = chain ? sidebar.listActs(String(chain)) : null;
+      return acts && { ...acts, ...elsewhereActs(String(chain)) };
     },
   },
 });
@@ -5090,6 +5091,8 @@ const commandCenter = createCommandCenter({
   ...(typeof (/** @type {any} */ (globalThis).filamentMachines?.call) === "function" ? { deskCall: (/** @type {any} */ p) => /** @type {any} */ (globalThis).filamentMachines.call(p) } : {}),
   // Named as its row named it: a machine gone from the bar since is still said by its name.
   onOpenThere: (machine, chain, name) => sidebar.openOnMachine({ id: machine, name: name || sidebar.deskEvery().find((m) => m.id === String(machine).toLowerCase())?.name || machine }, deskRoute({ chain, thread: null })),
+  liveOf: (id) => sidebar.liveOf(id),
+  movedOn: (machine, chain) => sidebar.movedOn(machine, chain),
   actions: () => [
     { id: "new", label: WORDS.newChat, icon: "messageCirclePlus", tone: "var(--color-sys-blue)", shortcut: "new-task", when: () => !viewOnlyPage(), run: () => newChatHere() },
     { id: "next-needs", label: "Open what needs you next", icon: "inbox", tone: "var(--color-sys-orange)", shortcut: "next-needs", run: () => openNextNeeds() },
@@ -5132,7 +5135,7 @@ const commandCenter = createCommandCenter({
     .map((a) => ({ ...a, run: () => { a.run(); narrowNav?.asked(a.id); } })),
   // A chat opened from here shows: a full-frame screen goes for it, as for the left bar's (`onOpen`); compact, the chat is
   // the page shown next.
-  onOpenTask: (id) => void leaving(() => { openSession({ id, title: "", cwd: "" }, { push: true }); leaveScreen(); }),
+  onOpenTask: (id) => void openChain(id),
   getFolder: () => chatOf(state.currentId)?.cwd || folderIn.value.trim(),
   getChat: () => chatOf(state.currentId),
   onInsert: (text) => composer.fill(composer.draft() + text),
@@ -5532,6 +5535,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
     return {
       worktree: () => shown(() => { const c = chatOf(state.currentId); if (c) openMoveSheet(c); }),
       ...(row ? { moveOn: () => openMoveOn({ id, title: String(row.title || ""), model: baseModelOf(row.model || ""), live: state.runningChains.has(id) }) } : {}),
+      ...elsewhereActs(id, () => shown(() => {})),
       watch: { can: watchableOf(chatByChain(id) || { chainId: id, cwd: row?.cwd }), run: () => shown(() => watchAsk()) },
       hidden: { n: closedCards.count(id), show: () => shown(() => { if (closedCards.reopen(id)) subagentStore.touch(); }) },
     };
@@ -5555,6 +5559,8 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // A run began or ended, a turn's holder came or went: the views paint again — the Plan tab draws the agent's own task
   // paused once its turn has ended (state.js `atWork`).
   onAtWork: () => { views.pulse(); paintCrafterLine(); paintBrowserLine(); paintAgents(); },
+  // A machine came back, or went: the bar of a chat that moved there says so.
+  onDesk: () => { const chat = chatOf(state.currentId); if (chat?.away) paintAway(chat); },
   // Now's rows moved — a thread waits for you, works or rests —: the Threads button and pane follow them.
   onNow: () => threadsSoon(),
   // Inside an IDE, what needs you in its project marks the IDE's tool window (lib/host-profile.js `attentionInHost`).
@@ -8003,6 +8009,21 @@ function openMoveOn(chat, comes = null, first = "") {
 }
 
 /**
+ * What a chat another machine has takes from its menu here (lib/chat-menu.js); nothing for one this computer has, or
+ * that is on its way there. @param {string} id @param {() => void} [copy]  its copy here opened
+ */
+function elsewhereActs(id, copy) {
+  const row = (state.sessions || []).find((/** @type {any} */ s) => s.id === id);
+  if (row?.away?.standing !== "given") return {};
+  const rests = !isUnderWay(moveWith({ chainId: id }));
+  return { elsewhere: {
+    here: rests ? () => openMoveOn({ id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: false }, row.away.to) : null,
+    bring: rests ? () => openBringBack(row.away, String(row.cwd || "")) : null,
+    ...(copy ? { copy } : {}),
+  } };
+}
+
+/**
  * What the command line gave a link for, the yes to it being the person's press (cli/continue-tools.js): the sheet of
  * that chat, as its own menu and bar open it. @param {string} ref
  */
@@ -8475,15 +8496,16 @@ function paintAway(chat) {
   const given = away.standing === "given";
   if (given) readBrings(away.transfer);
   const last = given ? lastBringWords(brings.get(away.transfer), dayClock) : null;
-  const words = [awayWords(away, dayClock), last?.words].filter(Boolean).join(" ");
+  const silent = given && sidebar.deskEvery().some((m) => m.id === String(away.to.id).toLowerCase() && m.status !== "online");
+  const words = [awayWords(away, dayClock), silent ? silentWords(away) : "", last?.words].filter(Boolean).join(" ");
   // One on its way here says so on its card, and brings what changed with it. A thread comes with its lead.
   const rests = given && !isUnderWay(moveWith(chat));
   const comes = rests && !sidebar.listActs(String(chainId))?.thread;
-  const shown = JSON.stringify([chainId, words, !!open, last, rests, comes]);
+  const shown = JSON.stringify([chainId, words, !!open, last, rests, comes, silent]);
   if (shown === standInShown) return;
   standInShown = shown;
   const needs = `Open on ${away.to.name} ${OPEN_ON_NEEDS}`;
-  const go = given
+  const go = silent ? tryAgain(away.to, String(chainId)) : given
     ? button({ size: "sm", variant: "outline", label: `Open on ${away.to.name}`, title: open ? `Open the chat on ${away.to.name}, where it continues` : needs, class: open ? "" : "is-off", onClick: () => (open ? open(away.to, String(chainId), String(title || "the chat")) : toast(needs)) })
     : null;
   if (!open) go?.setAttribute("aria-disabled", "true");
@@ -8498,6 +8520,21 @@ function paintAway(chat) {
       ...(go ? [go] : []),
     ],
   });
+}
+/**
+ * Try again, for a chat whose machine does not answer: it is asked now, and its chat opened there where it does.
+ * @param {{ id: string, name: string }} machine @param {string} chain
+ */
+function tryAgain(machine, chain) {
+  const el = button({ size: "sm", variant: "outline", label: "Try again", title: `Ask ${machine.name} again, and open the chat there`, onClick: async () => {
+    el.setAttribute("disabled", "");
+    const id = String(machine.id).toLowerCase();
+    const a = await /** @type {any} */ (globalThis).filamentMachines?.call?.({ op: "holders", machine: id }).catch(() => null);
+    el.removeAttribute("disabled");
+    if (a?.ok) sidebar.openOnMachine({ id, name: machine.name }, deskRoute({ chain, thread: null }));
+    else toast(typeof a?.words === "string" && a.words ? a.words : `${machine.name} still does not answer`, "err");
+  } });
+  return el;
 }
 /** Bring back on its way from a stand-in's own page, by its chat. @type {Set<string>} */
 const standInBringing = new Set();
@@ -10943,10 +10980,12 @@ function leaveScreen() {
 let artifactFromList = false;
 
 /**
- * A chat the Artifacts page names — the one that made an artifact, or that a change is asked in — opened over the
- * screen, which leaves for it once the page lets go (`leaving`). @param {string} chain @returns {Promise<boolean>} whether it opened
+ * A chat named somewhere on the page — a link to it, Ctrl+K's row, the Artifacts page's — opened over the screen, which
+ * leaves for it once the page lets go (`leaving`): where it runs, as its row in the left bar opens it.
+ * @param {string} chain @returns {Promise<boolean>} whether it opened here, with its box
  */
 function openChain(chain) {
+  if (sidebar.openLive(chain)) return Promise.resolve(false);
   const row = (state.sessions || []).find((/** @type {any} */ s) => s.id === chain) || { id: chain, title: "", cwd: "" };
   return leaving(() => {
     openSession(row, { push: true });

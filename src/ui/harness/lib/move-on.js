@@ -196,6 +196,9 @@ const sentence = (w) => `${w.charAt(0).toUpperCase()}${w.slice(1)}${/[.!?…]$/.
 export const awayWords = (away, clock) =>
   away.standing === "held" ? `This chat is on its way to ${away.to.name}: it is read only until the move ends or is cancelled.` : `This chat continues on ${away.to.name} since ${clock(away.at)}. The copy here is read only.`;
 
+/** …and that it is not opened there now, its machine silent. @param {{ to: { name: string } }} away */
+export const silentWords = (away) => `${away.to.name} does not answer now, so this is the chat as it stood then.`;
+
 /** …and in the box itself. @param {{ standing: string, to: { name: string } }} away */
 export const awayHint = (away) => (away.standing === "held" ? `This chat is on its way to ${away.to.name}` : `This chat is on ${away.to.name}: write in it there`);
 
