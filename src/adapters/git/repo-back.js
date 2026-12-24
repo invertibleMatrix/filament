@@ -357,7 +357,8 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
   // A module keeps its commits in the git folder of the project it is one of, as it did there.
   for (const m of modules) {
     const { repo } = await repoPlaceOf(dirname(m));
-    if (repo) await git(["submodule", "absorbgitdirs", relative(repo, m).replaceAll("\\", "/")], { cwd: repo });
+    // git says where the project is past any link on the way to it.
+    if (repo) await git(["submodule", "absorbgitdirs", relative(real(repo), real(m)).replaceAll("\\", "/")], { cwd: repo });
   }
   return { ...out, trees };
 }

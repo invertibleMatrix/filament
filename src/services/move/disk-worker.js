@@ -164,10 +164,13 @@ function opened(to, flags) {
   }
 }
 
-/** Which file an open one is, whatever stands under its name since. @param {number} fd */
+/**
+ * Which file an open one is, whatever stands under its name since: by its number, and by when it was made where a number
+ * is given again. macOS gives none again, and moves that time as the file's own is set. @param {number} fd
+ */
 function fileOf(fd) {
   const s = fs.fstatSync(fd, { bigint: true });
-  return `${s.ino}:${s.birthtimeNs}`;
+  return process.platform === "darwin" ? String(s.ino) : `${s.ino}:${s.birthtimeNs}`;
 }
 /** @param {number} fd @param {Uint8Array} b @param {number} pos */
 function put(fd, b, pos) {

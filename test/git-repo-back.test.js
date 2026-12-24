@@ -6,7 +6,7 @@
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { differs, stateOf } from "../src/adapters/git/move-repo.js";
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "../src/adapters/git/repo-back.js";
@@ -28,9 +28,9 @@ const refs = (/** @type {string} */ folder) => Object.fromEntries(git(folder, "f
 
 /**
  * A project on two machines, as it stood when its chat went: a branch checked out, two more, a tag, a stash.
- * `back` brings it from there to here: the working files first, as the copy puts them, then what git keeps.
+ * `linked`: here it is reached through a link. `back` brings it from there to here: the working files first, as the copy puts them, then what git keeps.
  */
-async function apart(/** @type {{ beside?: (here: string) => void }} */ { beside = () => {} } = {}) {
+async function apart(/** @type {{ beside?: (here: string) => void, linked?: boolean }} */ { beside = () => {}, linked = false } = {}) {
   const dir = join(root, String(++made));
   const [here, there, at] = ["here", "there", "came"].map((n) => join(dir, n));
   mkdirSync(join(here, "Game"), { recursive: true });
@@ -46,7 +46,9 @@ async function apart(/** @type {{ beside?: (here: string) => void }} */ { beside
   beside(here);
   cpSync(here, there, { recursive: true });
   const folders = (/** @type {string} */ of) => Object.fromEntries(readdirSync(of).flatMap((n) => [n, `${n}/lib`]).filter((w) => existsSync(join(of, w))).map((w) => [w === "Game" ? "project" : w, join(of, w)]));
-  const place = (/** @type {string} */ w) => join(here, w === "project" ? "Game" : w);
+  const by = linked ? join(dir, "link") : here;
+  if (linked) symlinkSync(here, by, "junction");
+  const place = (/** @type {string} */ w) => join(by, w === "project" ? "Game" : w);
   const base = await gitOf(folders(here));
   const join_ = () => joinGit({ at, place, transfer: TRANSFER, base, here: "This PC", there: "Studio" });
   const back = async ({ files = true, join: joins = true } = {}) => {
@@ -311,8 +313,8 @@ describe("a repository that comes back", () => {
     assert.deepEqual(readdirSync(p.dirs.here).sort(), ["Game", "Game-one", "Game-two"], "nothing is left beside them");
   });
 
-  test("a module added there keeps its commits where the project's git does", async () => {
-    const p = await apart();
+  for (const linked of [false, true]) test(`a module added there keeps its commits where the project's git does${linked ? ", which is reached through a link" : ""}`, async () => {
+    const p = await apart({ linked });
     const lib = join(p.dirs.there, "..", "origin");
     mkdirSync(lib);
     git(lib, "init", "-q", "-b", "trunk");
