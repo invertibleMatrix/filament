@@ -372,6 +372,11 @@ export const closedRecord = (rec, ms = 2000) =>
         });
       });
 
+/**
+ * One row of what memory's own calls came to (`UsageStore.memorySpent`).
+ * @typedef {{ purpose: string | null, provider: string, model: string, usd: number, listUsd: number, requests: number, unpriced: number, input: number, output: number, cacheRead: number, cacheWrite: number }} MemorySpent
+ */
+
 export class UsageStore extends EventEmitter {
   constructor({ dataDir, options }) {
     super();
@@ -438,6 +443,19 @@ export class UsageStore extends EventEmitter {
     this.options = options;
     this.dailyStore.persist = !!(options?.logFile && this.dataDir);
     this.memDailyStore.persist = this.dailyStore.persist;
+  }
+
+  /**
+   * What memory's own calls came to, as far back as the daily sums go (with the request log on), by what they were for,
+   * the provider and the model: totals, as a chat's cost is told (core/chat-export.js `costOf`), which holds none of
+   * them. `unpriced`: the answered ones without a price.
+   * @returns {MemorySpent[]}
+   */
+  memorySpent() {
+    return this.memDailyStore.aggregate().rows.map((/** @type {any} */ r) => ({
+      purpose: r.purpose ?? null, provider: r.upstream, model: r.model, usd: r.cost, listUsd: r.listCost, requests: r.requests, unpriced: Math.max(0, r.ok - r.listCostN),
+      input: r.input, output: r.output, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite,
+    }));
   }
 
   /** The request log's reach (`readLogReach`), worked out once and again after a rotation; the appends since only add

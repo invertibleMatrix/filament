@@ -50,3 +50,33 @@ export async function setLearningModel({ client, term, out, flags }, name) {
   const { models, enabled } = await client.post("/memory/models", body);
   return { ...models, enabled };
 }
+
+/**
+ * What memory holds: for every project, and of the one asked for, or of each (`all`). Each claim names its project, null
+ * where it holds in every one; `more`: how many a long list leaves out.
+ * @param {any} client @param {{ project?: { id: string } | null, all?: boolean }} o @returns {Promise<{ claims: any[], more: number }>}
+ */
+export async function heldClaims(client, { project = null, all = false }) {
+  /** @type {any[]} */
+  const scopes = (await client.get("/memory/claims/scopes")).scopes || [];
+  const asked = scopes.filter((s) => s.claims && (all || s.project === (project?.id ?? null) || s.project === null));
+  const lists = await Promise.all(asked.map(async (s) => {
+    const { claims = [], more = 0 } = await client.get(`/memory/claims?limit=1000${s.project ? `&project=${encodeURIComponent(s.project)}` : ""}`);
+    return { more, claims: claims.map((/** @type {any} */ c) => ({ ...c, project: s.project ? { id: s.project, name: s.name, folder: s.cwd ?? null } : null })) };
+  }));
+  return { claims: lists.flatMap((l) => l.claims), more: lists.reduce((n, l) => n + l.more, 0) };
+}
+
+/** What memory asks the person, in any project. @param {any} client @returns {Promise<any[]>} */
+export async function openQuestions(client) {
+  /** @type {any[]} */
+  const scopes = (await client.get("/memory/claims/scopes")).scopes || [];
+  const lists = await Promise.all(scopes.filter((s) => s.claims || s.project === null).map((s) => client.get(`/memory/inbox${s.project ? `?project=${encodeURIComponent(s.project)}` : ""}`)));
+  return [...new Map(lists.flatMap((l) => l.questions || []).map((/** @type {any} */ q) => [q.id, q])).values()];
+}
+
+/** A question of memory's as a line's cells: its id, what a yes does, about which words, why. @param {any} q */
+export const questionCells = (q) => [q.id, q.proposal?.action || q.kind, String(q.proposal?.text || q.claims?.[0]?.text || "").replace(/\s+/g, " "), q.reason || ""];
+
+/** One claim as a line's cells: its id, whose word it is, where it holds, its words. @param {any} c */
+export const claimCells = (c) => [c.id, c.trust, c.project?.name || "every project", String(c.text).replace(/\s+/g, " ")];

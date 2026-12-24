@@ -498,11 +498,14 @@ export function systemRoutes(a) {
       async (r) => {
         const b = await r.json();
         // `{ unlessAtWork: true }`, as the website that runs this machine asks it (http/embed-door.js `POST /embed/v1/stop`):
-        // held by all that works or waits (core/running-state.js), but what its caller lets go (`waiting`, `commands`).
+        // held by all that works or waits (core/running-state.js), but what its caller lets go (`waiting`, `commands`);
+        // `learn`: what waits to be learned is read first.
         const state = b?.unlessAtWork === true ? a.workNow() : null;
         if (state) {
           const left = leftAtStop(state, { waiting: b.waiting === true, commands: b.commands === true });
           if (left.holds.length || left.waits.length) return sendJson(r.res, 409, { ok: false, state, note: `not stopped: ${stateWords(left)}` });
+          const read = b.learn === true ? memory?.readNow?.() || 0 : 0;
+          if (read) return sendJson(r.res, 409, { ok: false, state: a.workNow(), note: `not stopped: memory reads ${read === 1 ? "a chat" : `${read} chats`} first` });
           const chats = sessions?.compactIdleNow?.() || 0;
           if (chats) return sendJson(r.res, 409, { ok: false, state: a.workNow(), note: `not stopped: ${chats === 1 ? "an idle chat is" : `${chats} idle chats are`} compacted first, while the cache still holds ${chats === 1 ? "it" : "them"}; ask again` });
         }

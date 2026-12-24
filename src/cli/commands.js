@@ -7,12 +7,12 @@ import { BTW_WORD, joinChatWords, parseSubagentCommand } from "../app/commands/p
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
-import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, limitsOf, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
+import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, limitsOf, named, openPage, projectFlag, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { savedTools, savedTurn, toolLine, toolSummary } from "./chat-tools.js";
 import { cacheLine, savedCache } from "./chat-cache.js";
 import { accountOrder } from "./account-order.js";
 import { FALLBACK_USAGE, fallbackOrder } from "./fallback.js";
-import { learningModels, learningWords, modelWords, setLearningModel } from "./memory.js";
+import { claimCells, heldClaims, learningModels, learningWords, modelWords, openQuestions, questionCells, setLearningModel } from "./memory.js";
 import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
@@ -924,9 +924,9 @@ export const COMMANDS = [
   },
   {
     name: "memory",
-    usage: "memory [on | off | models | model <name | auto | off> [--yes] | archive [shrink [--cancel]]]",
-    summary: "Manage Memory and choose how it learns from your chats",
-    more: "filament memory models lists available destinations. Choose one with filament memory model <name>. Review coding agent quota and backup destinations before approving with --yes. Automatic learning (model auto) uses eligible providers. model off pauses learning and keeps chat history and recall. memory off disables recall too. filament memory archive says how large your chat history's file is; shrink gives its empty room back to the disk at Filament's next start.",
+    usage: "memory [on | off | models | model <name | auto | off> [--yes] | list [--project <folder | name | id> | --all] | forget <id> | correct <id> <words> | remember <words> [--project <p>] | questions | answer <id> <yes | no> | archive [shrink [--cancel]]]",
+    summary: "Manage Memory, see what it holds and choose how it learns from your chats",
+    more: "filament memory list shows what holds in every project, with --project one project's too, with --all everything. forget and correct take an id it shows, as your own word; what was forgotten is kept as history on the Memory page. remember adds a line of yours, for every project or for one. questions lists what memory asks you, such as whether a thing learned about you in two projects holds in every one; answer it with yes or no. filament memory models lists available destinations. Choose one with filament memory model <name>. Review coding agent quota and backup destinations before approving with --yes. Automatic learning (model auto) uses eligible providers. model off pauses learning and keeps chat history and recall. memory off disables recall too. filament memory archive says how large your chat history's file is; shrink gives its empty room back to the disk at Filament's next start.",
     async run(r) {
       const [sub = "show", arg] = r.words;
       const { client } = await ready(r);
@@ -946,6 +946,46 @@ export const COMMANDS = [
         const ms = await setLearningModel({ ...r, client }, name);
         if (!ms) return EXIT.needsPerson;
         if (!json(r, ms)) r.out(learningWords(ms));
+        return;
+      }
+      if (sub === "list") {
+        if (r.words.length > 1) throw new CliError("usage: filament memory list [--project <folder | name | id> | --all]", EXIT.usage);
+        const word = projectFlag(r.flags);
+        if (word && r.flags.all === true) throw new CliError("--project shows one project, --all every one: give one of them", EXIT.usage);
+        const { claims, more } = await heldClaims(client, { project: word ? await projectOf(client, word) : null, all: r.flags.all === true });
+        if (!json(r, claims)) r.out(claims.length ? table([["ID", "KNOWN", "WHERE", "WHAT"], ...claims.map(claimCells)]) : "Memory holds nothing there yet.");
+        if (more) r.err(`${more} more are not shown: see Library › Memory.`);
+        return;
+      }
+      if (sub === "forget" || sub === "correct") {
+        const id = need(arg?.trim(), sub === "forget" ? "memory forget <id>" : "memory correct <id> <words>");
+        const words = r.words.slice(2).join(" ").trim();
+        if (sub === "correct") need(words, "memory correct <id> <words>");
+        const done = sub === "forget"
+          ? await client.post("/memory/forget", { id, reason: "forgotten from the command line" })
+          : await client.post(`/memory/items/${encodeURIComponent(id)}/correct`, { text: words, reason: "corrected from the command line" });
+        if (done.ok === false) throw new CliError(done.error || `memory did not ${sub} ${id}`);
+        if (!json(r, done)) r.out(sub === "forget" ? `Forgotten: ${id}.` : `${id} is now ${done.id || "corrected"}.`);
+        return;
+      }
+      if (sub === "remember") {
+        const words = need(r.words.slice(1).join(" ").trim(), "memory remember <words> [--project <folder | name | id>]");
+        const word = projectFlag(r.flags);
+        const done = await client.post("/memory/remember", { text: words, project: word ? (await projectOf(client, word)).id : null });
+        if (!json(r, done)) r.out(`Remembered as ${done.id}.`);
+        return;
+      }
+      if (sub === "questions") {
+        const questions = await openQuestions(client);
+        if (!json(r, questions)) r.out(questions.length ? table([["ID", "ASKS", "ABOUT", "WHY"], ...questions.map(questionCells)]) : "Memory asks you nothing.");
+        return;
+      }
+      if (sub === "answer") {
+        const usage = "memory answer <id> <yes | no>";
+        const id = need(arg?.trim(), usage), said = need(r.words[2]?.trim(), usage);
+        if (said !== "yes" && said !== "no") throw new CliError(`usage: filament ${usage}`, EXIT.usage);
+        const done = await client.post(`/memory/inbox/${encodeURIComponent(id)}`, { answer: said === "yes" ? "accept" : "reject" });
+        if (!json(r, done)) r.out(`${id} is answered: ${said}.`);
         return;
       }
       if (sub === "archive") {

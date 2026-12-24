@@ -652,6 +652,49 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
     }
   });
 
+  test("memory list shows what holds in every project, and one's or all of them; forget, correct, remember and answer are the person's own word", async () => {
+    const claim = (/** @type {string} */ id, /** @type {string} */ text) => ({ id, text, kind: "fact", status: "inferred", trust: "inferred" });
+    const f = await fakeFilament({
+      "GET /memory/claims/scopes": () => ({ scopes: [{ project: null, name: "Everywhere", claims: 1 }, { project: "p1", name: "Studio", cwd: "/s", claims: 1 }, { project: "p2", name: "Site", cwd: "/w", claims: 1 }, { project: "p3", name: "Empty", claims: 0 }] }),
+      "GET /memory/claims?limit=1000": () => ({ claims: [claim("i1", "Likes short answers.")] }),
+      "GET /memory/claims?limit=1000&project=p1": () => ({ claims: [claim("i2", "Uses tabs.")] }),
+      "GET /memory/claims?limit=1000&project=p2": () => ({ claims: [claim("i3", "Uses spaces.")] }),
+      "GET /memory/projects": () => ({ projects: [{ id: "p1", name: "Studio", cwd: "/s" }, { id: "p2", name: "Site", cwd: "/w" }] }),
+      "POST /memory/forget": (body) => (body.id === "i9" ? { ok: false, error: "no memory i9" } : { ok: true, id: body.id }),
+      "POST /memory/items/i2/correct": () => ({ ok: true, id: "i4" }),
+      "POST /memory/remember": (body) => ({ id: body.project ? "i6" : "i5" }),
+      "GET /memory/inbox": () => ({ questions: [{ id: "q3", kind: "everywhere", project: null, proposal: { action: "everywhere", text: "Likes clay looks." }, reason: "learned in 2 projects: said twice", claims: [] }] }),
+      "GET /memory/inbox?project=p1": () => ({ questions: [{ id: "q3", kind: "everywhere", proposal: { action: "everywhere", text: "Likes clay looks." }, claims: [] }, { id: "q4", kind: "close", proposal: { action: "retire" }, reason: "the work was done", claims: [{ text: "Ship the menu." }] }] }),
+      "GET /memory/inbox?project=p2": () => ({ questions: [] }),
+      "POST /memory/inbox/q3": (body) => ({ ok: true, id: "q3", status: body.answer }),
+    });
+    try {
+      const ids = async (/** @type {string[]} */ ...args) => JSON.parse((await run(f.dir, ["memory", "list", ...args, "--json"])).out[0]).map((/** @type {any} */ c) => [c.id, c.project?.folder ?? null]);
+      assert.deepEqual(await ids(), [["i1", null]]);
+      assert.deepEqual(await ids("--project", "Studio"), [["i1", null], ["i2", "/s"]]);
+      assert.deepEqual(await ids("--all"), [["i1", null], ["i2", "/s"], ["i3", "/w"]]);
+      assert.match((await run(f.dir, ["memory", "list"])).out[0], /i1 +inferred +every project +Likes short answers\./);
+      assert.deepEqual((await run(f.dir, ["memory", "forget", "i1"])).out, ["Forgotten: i1."]);
+      assert.equal((await run(f.dir, ["memory", "forget", "i9"])).code, EXIT.failed);
+      assert.deepEqual((await run(f.dir, ["memory", "correct", "i2", "Uses", "spaces."])).out, ["i2 is now i4."]);
+      assert.equal((await run(f.dir, ["memory", "correct", "i2"])).code, EXIT.usage);
+      assert.deepEqual((await run(f.dir, ["memory", "remember", "Hates", "timers."])).out, ["Remembered as i5."]);
+      assert.deepEqual((await run(f.dir, ["memory", "remember", "Hates", "timers.", "--project", "Studio"])).out, ["Remembered as i6."]);
+      const asked = (await run(f.dir, ["memory", "questions"])).out[0];
+      assert.match(asked, /q4 +retire +Ship the menu\. +the work was done/);
+      assert.equal(asked.match(/q3 +everywhere +Likes clay looks\./g)?.length, 1);
+      for (const args of [["memory", "remember", "Hates", "timers.", "--project"], ["memory", "list", "--project"], ["memory", "list", "--all", "--project", "Studio"]]) assert.equal((await run(f.dir, args)).code, EXIT.usage);
+      assert.deepEqual((await run(f.dir, ["memory", "answer", "q3", "yes"])).out, ["q3 is answered: yes."]);
+      assert.equal((await run(f.dir, ["memory", "answer", "q3", "perhaps"])).code, EXIT.usage);
+      const sent = (/** @type {string} */ path) => f.came.filter((r) => r.path.endsWith(path) && r.method === "POST").map((r) => r.body);
+      assert.deepEqual(sent("/correct").map((b) => b.text), ["Uses spaces."]);
+      assert.deepEqual(sent("/memory/remember"), [{ text: "Hates timers.", project: null }, { text: "Hates timers.", project: "p1" }]);
+      assert.deepEqual(sent("/inbox/q3"), [{ answer: "accept" }]);
+    } finally {
+      await f.close();
+    }
+  });
+
   test("chats move never gives an older server a request it would apply immediately", async () => {
     let moved = false;
     const f = await fakeFilament({

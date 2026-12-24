@@ -18,6 +18,7 @@ import { renderConnect, rotateWords, SETUPS } from "../src/ui/harness/settings/c
 import { renderDataPrivacy } from "../src/ui/harness/settings/data-privacy.js";
 import { renderAbout, restartWords, uptimeWords, checkedWords, UPDATES_DESC } from "../src/ui/harness/settings/about.js";
 import { renderMemoryEngine } from "../src/ui/harness/settings/memory-engine.js";
+import { renderMemoryAboutYou, ABOUT_NOTES, ABOUT_WORDS } from "../src/ui/harness/settings/memory-about-you.js";
 import { renderExperimental, sideWords, NAME_DESC, PARALLEL_DESC, STEER_FORK_WORDS, MEMORY_OFF_WORDS, CURSOR_SDK_DESC, HANDOFF_DESC, COMPACTION_ASK_DESC, FRESH_COLD_DESC } from "../src/ui/harness/settings/experimental.js";
 import { SECTIONS } from "../src/ui/harness/settings/page.js";
 import { OTHER_ENGINE_WORDS, RESTART_WORDS, stallWords, uninstallWords } from "../src/ui/lib/engine.js";
@@ -926,6 +927,20 @@ describe("Memory's engine and settings", () => {
     button(rowOf(p.body, "Back up daily"), "Back up daily").dispatch("click");
     await settle();
     assert.deepEqual(p.writes().map((w) => w.set), [{ "memory.backups.enabled": true }], "kept at once");
+  });
+
+  // (fails before: yes — memory had no switch for what it learns of the person)
+  test("Remember you across projects: off at first, what it does said beside it, with what to look for and where to see it", async () => {
+    const p = await open(renderMemoryAboutYou);
+    const drawn = () => all(p.body, "settings-row").map((n) => n.attrs["data-path"]).filter(Boolean);
+    assert.deepEqual(drawn(), ["memory.aboutUser.everywhere", "memory.aboutUser.lookFor"]);
+    assert.equal(button(p.body, "Remember you across projects").attrs["aria-checked"], "false");
+    assert.ok(textOf(p.body).includes(ABOUT_WORDS) && ABOUT_NOTES.every((words) => textOf(p.body).includes(words)));
+    button(p.body, "Remember you across projects").dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes().map((w) => w.set), [{ "memory.aboutUser.everywhere": true }]);
+    assert.deepEqual([button(p.body, "Remember you across projects").attrs["aria-checked"], p.toasts.at(-1)?.[0]], ["true", "Memory remembers you across projects"]);
+    assert.equal(labels(p.body).at(-1), "What it knows of you");
   });
 
   // (fails before: yes — the archive's size was said nowhere, and its empty room never went back)

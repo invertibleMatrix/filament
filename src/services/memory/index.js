@@ -1907,6 +1907,10 @@ export class MemoryService {
       : null;
     return { rows, stats, modelCalls, learning };
   }
+  /** Before this Filament stops: what waits to be learned is read now. How many chats are being read. @returns {number} */
+  readNow() {
+    return this.learner?.readNow() ?? 0;
+  }
   learn(chainId, opts = {}) {
     if (!this.learner) throw new Error("memory is off or has not started: the learner does not run");
     return this.learner.learnChain(chainId, { reason: "manual", force: true, uncapped: true, ...opts });

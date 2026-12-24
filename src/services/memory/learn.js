@@ -13,7 +13,7 @@
 // model is called through Filament's own front door, so its cost is visible in Usage and its requests are never captured
 // (`x-filament-memory: off`).
 import { clip, looksLikeCode } from "../../core/text.js";
-import { slotOf } from "./slots.js";
+import { slotOf, USER_SLOT } from "./slots.js";
 import { asProcedure, procedureSlot } from "./procedures.js";
 import { tokensForChars } from "../../core/tokens.js";
 import { redactSecrets } from "../../core/redact.js";
@@ -126,6 +126,22 @@ Rules for procedures: when the session carried out a multi-step task that worked
 Rules for threads: the session may come with the project's open threads, by id (i12). Put in state.closed only a listed thread this session finished or made moot, saying what did it; in state.still a listed thread it worked on that is not finished. Never repeat a listed thread in state.open. With no list, closed and still are empty.
 Rules for corrected: the numbers of the turns whose User: line pushes back on the assistant's reply just before it, in any language: says it was wrong, undoes it, or asks for it done another way. An answer to a question that reply asked, a new request or thanks is no correction. How the reply before the first turn you read ended may be given.
 Rules for shown notes: the session may come with the notes memory showed it, by id (i12). In contradicted, a listed note the session showed to be wrong (the user said otherwise, or a call that worked proved otherwise), with the turn that shows it and why; in held, a listed note the session relied on and found true. Leave out a note the session did not bear on. With no list, both are empty.`;
+
+/**
+ * What the learner is told beside it where what it learns of the user holds in every project (`memory.aboutUser`).
+ * @param {string} lookFor  what to look for first, in the owner's words
+ */
+export const aboutUserPrompt = (lookFor) => `
+Rules for the user themselves: one person uses this memory, and what a session shows of them is kept for everything they do next. File, as items beside the others (up to 6 more), how they like to work with the assistant, what they had to correct, and their taste in style, each with a slot whose subject is "user" and whose attribute names the one thing ("humor", "drawing style", "how much to be asked"). The session may come with what memory holds of them already, as attribute = value: what still holds goes under the same attribute with the same value, what changed under the same attribute with the new one. multi: true where several values hold at once. What they said of how they like things is a preference or a rule. What only a choice, praise or a change they asked for shows is a fact that says what it rests on ("Picked the hand-drawn look over two realistic ones"), importance 0.5 at most: one choice is a hint. Never the kind of thing they make, its genre or its subject, however often: the next one may be another kind altogether. That, and what they want of this project alone, is the project's, with "project" as its subject. Nothing of their health, beliefs, politics, money, family or whereabouts, nothing of other people, and no guess at their character.${lookFor ? `\nLook first for: ${lookFor}` : ""}`;
+/**
+ * What memory holds of the user, and the things they had it forget, as the learner is shown them.
+ * @param {{ slot: string, slot_value: string | null, text: string }[]} held @param {string[]} forgotten
+ */
+const userList = (held, forgotten) =>
+  redactSecrets(
+    (held.length ? `\n\nWhat memory holds of the user already:\n${held.map((c) => `- ${c.slot.slice(USER_SLOT.length)}${c.slot_value ? ` = ${c.slot_value}` : ""}: ${clip(c.text, 160)}`).join("\n")}` : "") +
+      (forgotten.length ? `\n\nWhat the user had memory forget of themselves; file one again only where they say it outright: ${forgotten.join(", ")}` : ""),
+  );
 
 export const FINDINGS_PROMPT = `A coding session had an AI assistant working in the same project do one task (a sub-agent it launched), and it has reported. You read its task, the calls it made and its report, and file what it established about the project. Later sessions in this project start from what memory holds: keep there only what they could not re-read from the code or git in a moment — a command that fails here and the way that works, a place or a behaviour the assistant had to search for, how the project is built, run or tested as its calls showed. Return ONLY a JSON object:
 {"items": [{"kind": "fact|convention|procedure", "text": "one or two sentences, self-contained, present tense (a procedure: How to <goal>: 1. <step> 2. <step>)", "importance": 0.0-1.0, "slot": {"subject": "what it is about", "attribute": "what about it", "value": "its value as said", "multi": false}}]}
@@ -270,6 +286,7 @@ export class MemoryLearner {
       learn: m.capture?.learn !== false,
       idleMinutes: Number(m.capture?.idleMinutes) || 30,
       dailyCap: Number(m.capture?.dailyCap) || 200,
+      aboutUser: m.aboutUser?.everywhere === true ? { lookFor: String(m.aboutUser.lookFor || "").trim() } : null,
     };
   }
   // Learning runs as durable operations, injected through MemoryService as `learner.onOp` — the same pattern as
@@ -370,10 +387,28 @@ export class MemoryLearner {
     if (this.cfg().learn) this.archive.queueLearning(chainId, true);
     this.pending.add(chainId);
   } // a turn finished on this chain
-  async tick() {
-    const { learn, idleMinutes } = this.cfg();
-    if (!learn || !this.archive) return;
-    const cutoff = this.now() - idleMinutes * 60_000;
+  /** Whether a chat noted is read once it rests: a model can read it now, and it waits for no other try. @param {string} id */
+  #due(id) {
+    const waiting = this.#waitingForModel.get(id);
+    return !this.running.has(id) && !this.archive.awayWhy(id) && !(waiting && !waiting.some((span) => this.model?.(id, span))) && (this.#retries.get(id)?.at ?? 0) <= this.now();
+  }
+  /**
+   * The chats being read that a stop waits for: only where what one session shows of the user is to be known in the
+   * next (`memory.aboutUser.everywhere`). Else a reading cut off is taken up at the next start. @returns {string[]}
+   */
+  get holding() {
+    return this.cfg().aboutUser ? [...this.running] : [];
+  }
+  /** Read what waits now, without its rest: a machine is about to stop. How many chats are read or being read, 0 where a stop waits for none. */
+  readNow() {
+    if (!this.cfg().aboutUser) return 0;
+    const due = this.cfg().learn && !this.#closed ? [...this.pending].filter((id) => this.#due(id)) : [];
+    if (due.length) void this.tick(0).catch((e) => this.log("warn", `memory: reading before a stop failed: ${e.message}`));
+    return new Set([...due, ...this.running]).size;
+  }
+  async tick(restMinutes = this.cfg().idleMinutes) {
+    if (!this.cfg().learn || !this.archive) return;
+    const cutoff = restMinutes ? this.now() - restMinutes * 60_000 : Infinity;
     for (const id of [...this.pending]) {
       if (this.#closed) return; // the sessions left wait for the learner memory builds when it opens
       // When it was last active is all the wait reads of a chat: not its row whole, every minute, for each one waiting.
@@ -384,10 +419,7 @@ export class MemoryLearner {
         continue;
       }
       // One that is another machine's is read there: it waits here, for a move that is cancelled.
-      if (lastAt <= cutoff && !this.running.has(id) && !this.archive.awayWhy(id)) {
-        const waiting = this.#waitingForModel.get(id);
-        if (waiting && !waiting.some((span) => this.model?.(id, span))) continue;
-        if ((this.#retries.get(id)?.at ?? 0) > this.now()) continue;
+      if (lastAt <= cutoff && this.#due(id)) {
         this.#waitingForModel.delete(id);
         this.pending.delete(id);
         const r = await this.learnChain(id, { reason: "idle" });
@@ -727,15 +759,18 @@ export class MemoryLearner {
     const sofar = same && first > 1 && ch.state?.summary ? ` The session so far, as learned from its earlier turns: ${clip(ch.state.summary, 400)}` : "";
     // By the numbers its messages show, which its answer names them by.
     const said = (/** @type {string} */ list, /** @type {string[]} */ ids) => this.archive.refs.said(chainId, list, ids);
-    const user = `Project: ${this.archive.getProject(project)?.name || "unknown"}.${sofar} Session turns ${first} to ${last}:\n\n${redactSecrets(this.#replyBefore(chainId, span[0], after) + span.map((t) => t.text).join("\n\n"))}${said(threadList(shown), shown.map((t) => t.id))}${goalList(goals)}${said(noteList(notes), notes.map((c) => `i${c.id}`))}`;
+    const { aboutUser } = this.cfg();
+    const system = aboutUser ? LEARN_PROMPT + aboutUserPrompt(aboutUser.lookFor) : LEARN_PROMPT;
+    const known = aboutUser ? userList(this.brain.ofUser(), this.brain.removedOfUser()) : "";
+    const user = `Project: ${this.archive.getProject(project)?.name || "unknown"}.${sofar} Session turns ${first} to ${last}:\n\n${redactSecrets(this.#replyBefore(chainId, span[0], after) + span.map((t) => t.text).join("\n\n"))}${said(threadList(shown), shown.map((t) => t.id))}${goalList(goals)}${said(noteList(notes), notes.map((c) => `i${c.id}`))}${known}`;
     beforeCall();
-    let parsed = parseJson(await model({ system: LEARN_PROMPT, user, model: scope.model }));
+    let parsed = parseJson(await model({ system, user, model: scope.model }));
     let retried = false;
     if (!parsed) {
       // one retry with a firmer instruction; small models sometimes answer in prose first
       retried = true;
       beforeCall();
-      parsed = parseJson(await model({ system: LEARN_PROMPT, user: `Return ONLY the JSON object described, nothing else.\n\n${user}`, model: scope.model }));
+      parsed = parseJson(await model({ system, user: `Return ONLY the JSON object described, nothing else.\n\n${user}`, model: scope.model }));
     }
     const closed = check();
     if (!parsed) {
@@ -781,7 +816,7 @@ export class MemoryLearner {
     });
     const out = await this.ingest(parsed, { ...this.archive.getChain(chainId), project_id: project }, chainId, {
       reason: run.reason, uncapped: run.uncapped, through: last, shown: shown.map((t) => t.id),
-      notes: notes.map((c) => c.id), span, check, after, historical: !!closed,
+      notes: notes.map((c) => c.id), span, check, after, historical: !!closed, ofUser: !!aboutUser,
     });
     run.projects.add(project);
     run.passes++;
@@ -995,10 +1030,10 @@ export class MemoryLearner {
   /**
    * @param {any} parsed @param {any} ch @param {string} chainId
    * @param {{ reason?: string, uncapped?: boolean, through?: number | null, shown?: string[], notes?: number[],
-   *   check?: () => void, after?: number, historical?: boolean,
+   *   check?: () => void, after?: number, historical?: boolean, ofUser?: boolean,
    *   span?: readonly { n: number, id: number, startedAt: number | null, text: string }[] | null }} [o]
    */
-  async ingest(parsed, ch, chainId, { reason = "manual", uncapped = false, through = null, shown = [], notes = [], span = null, check, after = 0, historical = false } = {}) {
+  async ingest(parsed, ch, chainId, { reason = "manual", uncapped = false, through = null, shown = [], notes = [], span = null, check, after = 0, historical = false, ofUser = false } = {}) {
     /**
      * @type {{ title: string | null, state: Record<string, any> | null, turns: number, items: number, dedupedItems: number, junk: number, long: number, reason: string,
      *   threads: { closed: number, asked: number, still: number } | null, corrected: number, contradicted: number, held: number, capped?: boolean, through?: any }}
@@ -1060,7 +1095,7 @@ export class MemoryLearner {
     // again on the file they name. Their words are filed whole, as an item's are.
     const unfinished = parsed.state && typeof parsed.state === "object" ? [...wholeArr(parsed.state.open, 8), ...wholeArr(parsed.state.next, 8)] : [];
     const last = tail?.n ?? null;
-    const items = [...(Array.isArray(parsed.items) ? parsed.items.slice(0, 12) : []), ...unfinished.map((text) => ({ kind: "thread", text, importance: THREAD_IMPORTANCE, turn: last }))];
+    const items = [...(Array.isArray(parsed.items) ? parsed.items.slice(0, ofUser ? 18 : 12) : []), ...unfinished.map((text) => ({ kind: "thread", text, importance: THREAD_IMPORTANCE, turn: last }))];
     for (const it of items) {
       if (!it || !KINDS.has(it.kind) || !it.text || String(it.text).length < 8) continue;
       // A fragment of code or markup is not a fact about the project (HarnessV2 F11: canon once held `a2.fw.res; }`
@@ -1103,7 +1138,7 @@ export class MemoryLearner {
           importance,
           slot: p ? procedureSlot(p) : slotOf(it.slot),
         },
-        { via: `filament-${reason}`, check },
+        { via: `filament-${reason}`, ofUser, check },
       );
       if (filed.filed !== "added") {
         out.dedupedItems++;
