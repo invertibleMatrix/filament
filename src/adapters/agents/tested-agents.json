@@ -1,48 +1,48 @@
 {
   "agents": {
     "antigravity-acp": {
-      "version": "1.5.29",
-      "at": "2026-12-11",
+      "version": "1.6.4",
+      "at": "2026-12-24",
       "feed": {
         "darwin_amd64": {
-          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/darwin-x64/cli_mac_x64.tar.gz",
-          "sha512": "38520edc21bed0e0a5828511ce40f858beb50b23f042dd11bbae03d6d912d4aa30dea6eba9101e02ad005c8c2d66700d4b6b1229cf9a11271ef8756947e9a763"
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/darwin-x64/cli_mac_x64.tar.gz",
+          "sha512": "722eef2cb110c311eda0ea161cc87234d87591f52c3af3c87f4f1c64071fd4cbcf273ac4f4670f06d2f17dfc2dfaa493c0eccf3b672d58e97453da4eddc68d3e"
         },
         "darwin_arm64": {
-          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/darwin-arm/cli_mac_arm64.tar.gz",
-          "sha512": "262f2eaadd97abf27d27a313240c83a05179ea1904c85ab9454d8c0da13ec4ff5dc40d7d1e0ce7ea158805c8c1c5c6ac57b57361199d11f4ece618b23da590b5"
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/darwin-arm/cli_mac_arm64.tar.gz",
+          "sha512": "e250fdfbb7203499e66f1516668378a42695ce4500808cfc2bed571579c0f567d66fd7918c60782021685642cf4ac1ccb371f8785e5b3c69b6ea97b6b43c31e9"
         },
         "linux_amd64": {
-          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-x64/cli_linux_x64.tar.gz",
-          "sha512": "c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26"
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz",
+          "sha512": "ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272"
         },
         "linux_arm64": {
-          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-arm/cli_linux_arm64.tar.gz",
-          "sha512": "040fbdca9f8baac95744e03d5861229745861d694ef59c5c52d24b9fc430e31f99f3a355debac8692dde8a9f260e2a85842c9611d0df4dc52cf92149b3ec1b3b"
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-arm/cli_linux_arm64.tar.gz",
+          "sha512": "4ccca64dd7eb8aafcc0513350f4d7f3b46c71c2a71751eca329a0c492b4c59fe627d9e741786dcba0fb02c70143747392eb1380573ce0629690868afee409265"
         },
         "windows_amd64": {
-          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/windows-x64/cli_windows_x64.exe",
-          "sha512": "63eefc00e67f8ccde8a0d24abcb1af4a6ebb275f81391ffd2d6393f67048e5368b4bcfa3fcf8eeb73ab219a8ca4ac03fc56eae12ac1154f2507805cc9a0bd4ab"
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/windows-x64/cli_windows_x64.exe",
+          "sha512": "23a63ac81eac53b55b62f41638b684a38c80a961a875999e71a14279e6e338582264a270c1fa09871006522839c3af8dd1e22a980f14e6e6728c90fced14bb2c"
         },
         "windows_arm64": {
-          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/windows-arm/cli_windows_arm64.exe",
-          "sha512": "d52c46048399dd3f880ecadf9667b716ceb45086055fde6c6079cedacdcd75b4b7ec17169ea721a07957c298a5fb6b2e59e8c88d368c5807a89f0ecba962c1b6"
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/windows-arm/cli_windows_arm64.exe",
+          "sha512": "341f64047dc01d631ff023af9f739989812cd476f9d5137e1e986a286154308f57fdf298b05fe659db6fb5d92cc0cde8ef722db683bce0fc1a2c5f8f05a6ab2d"
         }
       }
     },
     "claude-code": {
-      "version": "0.119.0",
-      "at": "2026-12-21",
+      "version": "0.119.2",
+      "at": "2026-12-24",
       "npm": {
         "package": "@agentclientprotocol/claude-agent-acp",
         "lock": {
           "node_modules/@agentclientprotocol/claude-agent-acp": {
-            "version": "0.119.0",
-            "resolved": "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.119.0.tgz",
-            "integrity": "sha512-WNUv2JCsADNzQMbjTCGmmVc+ToMwQ3onGBgIIEs4Jbg7hlpmi5KkJensVFef8rHbwNfGYmuyH3INEWPZgBfJ5g==",
+            "version": "0.119.2",
+            "resolved": "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.119.2.tgz",
+            "integrity": "sha512-q8WvXvC+k6AbGw42kZhDe05TSTZ6PlADdm2OAblvc8RBarMNDTuv3ck0i1QEEAqTHgMkKqExh2tk/KzudGTz9g==",
             "dependencies": {
               "@agentclientprotocol/sdk": "2.15.0",
-              "@anthropic-ai/claude-agent-sdk": "0.3.353",
+              "@anthropic-ai/claude-agent-sdk": "0.3.355",
               "diff": "9.0.0",
               "zod": "4.6.7"
             },
@@ -68,21 +68,21 @@
             }
           },
           "node_modules/@anthropic-ai/claude-agent-sdk": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.353.tgz",
-            "integrity": "sha512-hdFaGUX33nWSO+jr3wkwv48JOYfmWsyetA6u6HB5P9ig925ImL1qh613YZDW0Ut/dF5Qi1MX9kyrYA5s/fJ6qw==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.355.tgz",
+            "integrity": "sha512-17eq37sz6AMnrKjmIcFA840LZX6lUFTYk2NGNtoKPH9zwTeKXs7GkROWNV7lpC8ipIfGERQ/ZhNA8YwKsyfyxQ==",
             "engines": {
               "node": ">=18.14.0"
             },
             "optionalDependencies": {
-              "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.353",
-              "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.353",
-              "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.353",
-              "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.353",
-              "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.353",
-              "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.353",
-              "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.353",
-              "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.353"
+              "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.355",
+              "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.355",
+              "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.355",
+              "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.355",
+              "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.355",
+              "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.355",
+              "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.355",
+              "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.355"
             },
             "peerDependencies": {
               "@anthropic-ai/sdk": ">=0.93.0",
@@ -91,9 +91,9 @@
             }
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.353.tgz",
-            "integrity": "sha512-PrZoJvdaWRwgDa/9bxAuXzeuYWcK4p833K5q9q9ESGD6MXEgEnwzNzgLdzQS6nZE+t67Dh8i6Gi2GZDd9+DlCg==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.355.tgz",
+            "integrity": "sha512-QSh2J//lY2glxWW7OZrlDVuOgD1uoZkofdz8qsmFEMGHgyuJzR/ulPp9qngD43EotkRbdiPqywRLHqZmBvtGjA==",
             "cpu": [
               "arm64"
             ],
@@ -103,9 +103,9 @@
             ]
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-darwin-x64": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.353.tgz",
-            "integrity": "sha512-HAikHkZy0gjDn+70ivuB1PipiUOvdbIG3nRZ5yn69fcinG2b+++UOFs6DE9BcLfSLRHRUILP1kFgVwiiVMDx5w==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.355.tgz",
+            "integrity": "sha512-rqrXcJsK7VEICMDGyyafbJzHvpYgY/NQn6y1ZwOBLZiVZdZUyPHOMPCS/nTQCNrnLRvhukvHzfN5Fs09exhRrQ==",
             "cpu": [
               "x64"
             ],
@@ -115,9 +115,9 @@
             ]
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.353.tgz",
-            "integrity": "sha512-H0/BS6MeTSNRFuza4Pd1fw5X7L5zyz+vP6P6fpI+FTXN2oS8lpGVecwblvet7oy7hx5VZ1TpGCYrq7GhtuaTkw==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.355.tgz",
+            "integrity": "sha512-jWqtzC2hGof1E0xSt5j8t0lpjmApx5vLRuRxDKcqvlb0cdoF8v25Zy6Cp4AAk8Y5USHQHj7VmbWOuso4vH6K/g==",
             "cpu": [
               "arm64"
             ],
@@ -127,9 +127,9 @@
             ]
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64-musl": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.353.tgz",
-            "integrity": "sha512-1Zdt+d5+pcHVR10cjx1EU0HydXZCm6e50dP89lJU9oF0/IFUK/6+As0CgL90ivKuicnpbyZjesXYDDrXldIOtg==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.355.tgz",
+            "integrity": "sha512-eyYDmNf7OwC69d5aTMfvfPcO1dMSsvUflNZxHKmbK6oTLFCPc4j6UUxmt9hCVHbiu6Qnie76FVr+I3G5FuQs/A==",
             "cpu": [
               "arm64"
             ],
@@ -139,9 +139,9 @@
             ]
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.353.tgz",
-            "integrity": "sha512-AF7R6OtP+8PDb9+NomBUjWR32hPpbZyKaSDd5ZKqEbtfV8K8SAxZvKqyeOE7bfO+G9TwkNmjZDhuLjqzllS5Mw==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.355.tgz",
+            "integrity": "sha512-BAY9OFThLVV2U+m1PLFkYsOiifrV83pM5zBfANZ8GPKkTyyKGG0gOb1tJLhJvYdosL0AlkjwQ8zkmdLvk8YAEg==",
             "cpu": [
               "x64"
             ],
@@ -151,9 +151,9 @@
             ]
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.353.tgz",
-            "integrity": "sha512-8tZv/e2Z76SZPXGBFglnVD1Fir4Z1cz4EggXgFdiMIhP1w3D+aK8AIqkRq7xYUfRMnpKWOo2EtBA9hOIX18H3g==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.355.tgz",
+            "integrity": "sha512-Gt0U5RE+ZZ2We3Iu8h2vUmU/vblFTwXMvJ5RqZ2zNS41HIb5ShAWli/85V0CIPV3nIz0QUQ+afbJNIPL2dCGnA==",
             "cpu": [
               "x64"
             ],
@@ -163,9 +163,9 @@
             ]
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-win32-arm64": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.353.tgz",
-            "integrity": "sha512-GX0IrLl78Lo94tTu9fmob4rLa2VMKsv16/RAFJ2CukwcVPAhgMYp4FdBeaFmz6VMiQGmQrnhT+pbM4BV/YEITw==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.355.tgz",
+            "integrity": "sha512-EkXDRKLvsR9q+FtChqSSADFUsx9yjlWstl0Yq8e+7ZnzxemZ/GS+jjx1MG5rTHeyYAY4j/F61GTzoNYi4jNoiQ==",
             "cpu": [
               "arm64"
             ],
@@ -175,9 +175,9 @@
             ]
           },
           "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64": {
-            "version": "0.3.353",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.353.tgz",
-            "integrity": "sha512-7+i/KMr108ITvmdzM/+lSqwkvkorcXYPsL001VAxZkkIH6v+7x2H3eHJ3O5mUgm7vGPKt8DB64ARl+Tp8xev8Q==",
+            "version": "0.3.355",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.355.tgz",
+            "integrity": "sha512-RIW7S1ifY32aJZrgc3uDxj4PCCidfs7naI7x+EEMN/4FDnySTpqhi7UirKVYIc3ePND7o1oouZ1WwAAsynkR7w==",
             "cpu": [
               "x64"
             ],
@@ -187,9 +187,9 @@
             ]
           },
           "node_modules/@anthropic-ai/sdk": {
-            "version": "1.24.0",
-            "resolved": "https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-1.24.0.tgz",
-            "integrity": "sha512-FvU0d+67HEz7d/66DA10xmhW6Qi8krvlVvGPv6tdWQ+RZKmXRh6pcWAwo/eb+SwpWTiaXtdznoR9FcPC9DWILw==",
+            "version": "1.25.0",
+            "resolved": "https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-1.25.0.tgz",
+            "integrity": "sha512-+PBRxK7amKUKyBpP32pyTOZlStogmvBf36RBeBK5osjWmpCupq9Z6FrdN+UiIR6+KdwbCR6196UWH9YOJAiuQQ==",
             "peer": true,
             "dependencies": {
               "@opentelemetry/api": "^1.4.1",
@@ -217,11 +217,11 @@
             }
           },
           "node_modules/@hono/node-server": {
-            "version": "2.1.13",
-            "resolved": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.13.tgz",
-            "integrity": "sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==",
+            "version": "2.2.0",
+            "resolved": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.2.0.tgz",
+            "integrity": "sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==",
             "engines": {
-              "node": ">=20"
+              "node": ">=22.12.0"
             },
             "peerDependencies": {
               "hono": "^4 || ^5.0.0-0"
@@ -725,9 +725,9 @@
             }
           },
           "node_modules/hono": {
-            "version": "4.13.27",
-            "resolved": "https://registry.npmjs.org/hono/-/hono-4.13.27.tgz",
-            "integrity": "sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==",
+            "version": "4.13.28",
+            "resolved": "https://registry.npmjs.org/hono/-/hono-4.13.28.tgz",
+            "integrity": "sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==",
             "peer": true,
             "engines": {
               "node": ">=16.9.0"
@@ -765,9 +765,9 @@
             "integrity": "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ=="
           },
           "node_modules/ip-address": {
-            "version": "10.7.7",
-            "resolved": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz",
-            "integrity": "sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==",
+            "version": "10.7.8",
+            "resolved": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.8.tgz",
+            "integrity": "sha512-+8FnKCMojco38ZaIPeXH3tuGvPugGeu9qn3047/yst8m7wfd4B9H4rXTi9rD3hRTIQqYEj8EAea0MpBHR0m6Lg==",
             "engines": {
               "node": ">= 12"
             }
@@ -1240,54 +1240,54 @@
         }
       },
       "cli": {
-        "version": "2.1.354",
-        "sdk": "0.3.354",
+        "version": "2.1.358",
+        "sdk": "0.3.358",
         "programs": {
           "darwin-arm64": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.354.tgz",
-            "sha512": "c24ecdfa0196cb57df3658daa070e4e95560fb1ca9bc7cfd9b390bef1cb6de1bfa221b3770640ea71195e06cb497052a84a68cb4b46b22e4c2e90b4d1e15640a"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.358.tgz",
+            "sha512": "268b5191a6c3f80c81fd9cc00d1d384d53c08f4dc2365958b016ed62219a3d738712c636c3fdcf54679eb88693bb5e3f14f494c24fd99ea325780c4a6a8b49ed"
           },
           "darwin-x64": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.354.tgz",
-            "sha512": "027486d950e961a967dd1bd4b085274b17758b2aa1193c39aaaae3456644fba0ebe1caf050dd645acdb9eccb37ab5f119b90993d4b0bb2f32257f61d39a4113b"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.358.tgz",
+            "sha512": "24be81bb77afb1992ec11b16f01ef02d3c19f50af68c571d22a35e4f54836af1087360dad3737c87d157828f59e2281a8538393fdd11109d638c261b084e477b"
           },
           "linux-arm64": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.354.tgz",
-            "sha512": "25fdb4b21075fe81e406c271b5c2d336e42e1edef416ceaa88e5d936dec0684208d95e988b0b38b36226a4fe817ae02a4a2e801ad31c55b75f0302a9b37aa385"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.358.tgz",
+            "sha512": "42c0c7812aa4ed7dc125fe55ba4deab0f3dbd4baef2f653779f692c377e188578807e5d92d6f946d52dfdd89f536260bc3d2002ae0e702d00a8b4563b41a9bfe"
           },
           "linux-arm64-musl": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.354.tgz",
-            "sha512": "cbc4c8f42f92c0d187c9107742ee7397b658572c0423632f679bc8314f59d74a2e1ded66cafe77c542e6e92d06c769c12f8e6e0e6d879d2267b8596539fec17f"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.358.tgz",
+            "sha512": "5ee07e791dc3279db59eef90473589d50472b3e4c0c361925097625920538f966e69518a89e30a1a4218dc600d34c6645c2fcb572446e04be26fb499eca799d3"
           },
           "linux-x64": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.354.tgz",
-            "sha512": "0efd0b35de591aeee05956097d87c4bed66371e9be2d931cef6f5c34cb771dacd6b963970ea9324d0fe3f3b206be74e67f50827bc3fa4fc00dd424534440a570"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.358.tgz",
+            "sha512": "6d97c2c765136017824cdb7f80f4522be1a7947beacdbb6097425832cad63a1e5c57bd5da0ee0683f702e10cdfddcbfe2738fb1e38391f8206ff78ee31f9c65c"
           },
           "linux-x64-musl": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.354.tgz",
-            "sha512": "bff1ff90ef37b6fa624d21717dba034860d752665699500d4abbab9ad97a86d1bfb2065bf81f804585952ce3ac6180bdf0595a7bafc7da849887da5df8f446f7"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.358.tgz",
+            "sha512": "302371ca20eca819ac9d1dde88cdb5e01ad2f3a3ff29b2a60b02984aba24e292082ae389358ec04d2adc5ea603b07d5959966c8be6ce18f3d1097fd757ec174b"
           },
           "win32-arm64": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.354.tgz",
-            "sha512": "c854cd65f157c9f04bdf98bd15708670db74a8cf52167dd3afc9f95bdc7458b14bce45b4d6e298dc6cee6b5c588cd68cc4fd9fc253c357c43031170a77778887"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.358.tgz",
+            "sha512": "36304d323157758c5f66db866148d7b5f8473d297525d12c79271cd22ad2504573ee08c55c61c03bfd4849d13857c214f592fef54d6fd11ebbc9d6b2740ddf67"
           },
           "win32-x64": {
-            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.354.tgz",
-            "sha512": "1972bf83c1f0b28084fc77fc237b73b20931596e21f22cd2e85136547faa7acb95273353e8989c11a846a44fae90fe5d44e22c149141405988f8c131991dfbf2"
+            "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.358.tgz",
+            "sha512": "2172beddd2f131fff4404794a3a1bc0bf22dfd019969aa1bc433ac057424139c49dcbfded99c063e78c3b45e12a30f6479e7affe4bb012816c1a8c7b35f66daf"
           }
         }
       }
     },
     "codex": {
-      "version": "0.177.1",
-      "at": "2026-12-11",
+      "version": "0.180.0",
+      "at": "2026-12-24",
       "npm": {
         "package": "@openai/codex",
         "lock": {
           "node_modules/@openai/codex": {
-            "version": "0.177.1",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1.tgz",
-            "integrity": "sha512-90tr4hE1orjRuEGOpDnnhZgKhD/pLd/bmHXo79ZCu1JwQy1P8r2iyIbC2ReOC/eHphW0s9rvMmtGSHmBCRQVYA==",
+            "version": "0.180.0",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0.tgz",
+            "integrity": "sha512-zzTQhaseqFwVMeOSQmZEsNfdB/WfNwntpu2AQ9LBpolgdCPJswsdPSbjqT4e4jzrUjM/bcNyCtzoVEfk3UUNXA==",
             "bin": {
               "codex": "bin/codex.js"
             },
@@ -1295,19 +1295,19 @@
               "node": ">=16"
             },
             "optionalDependencies": {
-              "@openai/codex-darwin-arm64": "npm:@openai/codex@0.177.1-darwin-arm64",
-              "@openai/codex-darwin-x64": "npm:@openai/codex@0.177.1-darwin-x64",
-              "@openai/codex-linux-arm64": "npm:@openai/codex@0.177.1-linux-arm64",
-              "@openai/codex-linux-x64": "npm:@openai/codex@0.177.1-linux-x64",
-              "@openai/codex-win32-arm64": "npm:@openai/codex@0.177.1-win32-arm64",
-              "@openai/codex-win32-x64": "npm:@openai/codex@0.177.1-win32-x64"
+              "@openai/codex-darwin-arm64": "npm:@openai/codex@0.180.0-darwin-arm64",
+              "@openai/codex-darwin-x64": "npm:@openai/codex@0.180.0-darwin-x64",
+              "@openai/codex-linux-arm64": "npm:@openai/codex@0.180.0-linux-arm64",
+              "@openai/codex-linux-x64": "npm:@openai/codex@0.180.0-linux-x64",
+              "@openai/codex-win32-arm64": "npm:@openai/codex@0.180.0-win32-arm64",
+              "@openai/codex-win32-x64": "npm:@openai/codex@0.180.0-win32-x64"
             }
           },
           "node_modules/@openai/codex-darwin-arm64": {
             "name": "@openai/codex",
-            "version": "0.177.1-darwin-arm64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-darwin-arm64.tgz",
-            "integrity": "sha512-fkt62/+9me24/hk4qhAR/1TZa32xDOIjk9G3kG2F1ylcopsKMnvGlKELkLk3iSJL8XAkQ/M7hZYGEvQdwAbNPA==",
+            "version": "0.180.0-darwin-arm64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-darwin-arm64.tgz",
+            "integrity": "sha512-19IG8fNGmwNPqdkP9EusfDJKCP1iexr+WqpgUMSBD5fSstK25p4G+g4w43G1Mlu286PI+nFEDWyA1bjVSTxAJA==",
             "cpu": [
               "arm64"
             ],
@@ -1321,9 +1321,9 @@
           },
           "node_modules/@openai/codex-darwin-x64": {
             "name": "@openai/codex",
-            "version": "0.177.1-darwin-x64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-darwin-x64.tgz",
-            "integrity": "sha512-xlseFadMM06qv7w1YBlbgQY0Db7IFs4s6Eec7YKldioj9XiIk09nyhBIHatBVtk3nYWKzaU16e/emtLwniwQlw==",
+            "version": "0.180.0-darwin-x64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-darwin-x64.tgz",
+            "integrity": "sha512-ActayWiZ1sOVQCZkZEMFzRB5eEYi8Baiesav+QLZSkwjH8ZTPMRVVM/9mRkHRXv0LYdsjYrEr8okKSPNiqmHCA==",
             "cpu": [
               "x64"
             ],
@@ -1337,9 +1337,9 @@
           },
           "node_modules/@openai/codex-linux-arm64": {
             "name": "@openai/codex",
-            "version": "0.177.1-linux-arm64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-linux-arm64.tgz",
-            "integrity": "sha512-R9GrySDMC4AgfeBUp+bMJMOfxUVwXbIQukNxUbMmnM2g5A/+PxcirrrprxXmSSeWXPWET3m4DHSddtVyJMlnyw==",
+            "version": "0.180.0-linux-arm64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-arm64.tgz",
+            "integrity": "sha512-8biBqj5XLrjfB1PKB5/WlZjKUGhQ8koRBVi5CIRwg97ZXlcd039vizJ3gOfr/3z/0sUaI+9Rx8GVEtS+fsQ5sA==",
             "cpu": [
               "arm64"
             ],
@@ -1353,9 +1353,9 @@
           },
           "node_modules/@openai/codex-linux-x64": {
             "name": "@openai/codex",
-            "version": "0.177.1-linux-x64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-linux-x64.tgz",
-            "integrity": "sha512-Mc+UOWLJuphmX1b19+VbfEF1nGslYIhrI5Rpn69LRFDmadZiC3GyfcV76y7VbT/7mh8/Kvkz9RRvtkceho5VGQ==",
+            "version": "0.180.0-linux-x64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-x64.tgz",
+            "integrity": "sha512-J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg==",
             "cpu": [
               "x64"
             ],
@@ -1369,9 +1369,9 @@
           },
           "node_modules/@openai/codex-win32-arm64": {
             "name": "@openai/codex",
-            "version": "0.177.1-win32-arm64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-win32-arm64.tgz",
-            "integrity": "sha512-RZx+8fRCLE6Da1bUq4ZjmpuaE2N7s07VE0syr2BlRH5YeGiykDFJ52tTu9Sg8ZVe+dfhX3B2nDUT3v9JLBUj6A==",
+            "version": "0.180.0-win32-arm64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-arm64.tgz",
+            "integrity": "sha512-Xgm/yL/aXoyP3AGMPKCGf7n0MK6svAjEr9KZCjodbGnhESTLEpxgw13Qotc4swycbqmRVLOTMvArq/jrVOFbcw==",
             "cpu": [
               "arm64"
             ],
@@ -1385,9 +1385,9 @@
           },
           "node_modules/@openai/codex-win32-x64": {
             "name": "@openai/codex",
-            "version": "0.177.1-win32-x64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-win32-x64.tgz",
-            "integrity": "sha512-o/nWFQg8XjCLOZh+VU4iISUlZcosDO1kxY3e58Jr7ZCzXi5NH8num7XjAUudzPsXtXOPTl1HPmzhmGMU9VrYmg==",
+            "version": "0.180.0-win32-x64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz",
+            "integrity": "sha512-d2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q==",
             "cpu": [
               "x64"
             ],

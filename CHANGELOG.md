@@ -3,6 +3,61 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.97
+
+This one is about working on several computers: a chat, and the project it works on, can move to another of your
+machines while you stay where you are. Update every machine you want to use this with.
+
+### New
+
+- **Continue a chat on another machine.** In a chat's **⋯** menu, choose **Continue on another machine…** and pick
+  one. The conversation goes with its threads, task graph and memories, and so does a copy of the project, your
+  uncommitted work included. It needs no Git, so a large game project moves too: what can be made again, such as
+  Unity's `Library` or `node_modules`, stays behind unless you tick it. Your project here isn't touched.
+- **You stay where you are.** The chat keeps its one row in the left bar, with *on Studio* under its name. Press it and
+  write as always; it runs over there.
+- **Bring it home, or take it with you.** **Continue here…** brings a chat back into the project it left, with only
+  what changed. It also brings any chat you left on another machine to the one you sit at. **Bring back changes…**
+  fetches the changed files alone.
+- **Just ask.** Write "continue this on my MacBook", or "…on a new branch". The agent offers the move on a card, and
+  nothing goes until you press **Move**.
+- **See how busy each machine is.** The machines menu now shows every machine's CPU, memory and disk, live, with its
+  buttons right there. **Settings › Machines** and the move's own window show the same.
+- **A word when a machine is overloaded.** While chats work on it, a card names the ones that take the most, each with
+  **Move…**. Turn it off in **Settings › Machines**.
+- **Chat view.** Type `/chat` to see the messages and the message box alone, and `/full` for all of Filament.
+  **Settings › Appearance › Windows open on** picks which one a window starts with.
+- **Filament's chat on your own website.** Your visitors can chat with an agent you choose, each in a space of their
+  own. `filament embed` says how, and `filament embed example` writes a small site to try it with.
+- **Packs.** Save a team of agents as a folder with `filament pack save`, and start any Filament with it.
+- **Memory can know you across projects.** Off at first: **Settings › Memory › About you › Remember you across
+  projects**.
+
+### Better
+
+- **Long chats load as you scroll.** No more buttons for earlier messages and earlier work.
+- **An agent you pick works in the chat's own permission mode,** with every tool, as a plain model does. Its card's
+  limits hold where another agent uses it.
+- **More on an agent's card.** Search and tick its skills, choose how long its prompt cache is kept, and have it
+  compacted while it rests between two tasks. Its own words can be its whole system prompt (**Settings ›
+  Experimental**).
+- **Less to read again after a compaction,** for every coding agent, with your rules kept word for word.
+- **Your claude.ai and ChatGPT connectors stay out of coding agents' chats** until you switch them on, at **Agent
+  account access** in the list of connectors. They took room in every chat.
+- **A sub-agent follows its chat** when you change the chat's model or account.
+- **The line count under the message box has a dot only while something is uncommitted.**
+- **Stop can end a chat's sub-agents too:** `/set subagents.stopWithTurn true`.
+- **"Picture 1" means the last picture you sent,** also when it came a message earlier.
+
+### Fixed
+
+- **Other chats open at once while several run.** In a browser, four busy chats could keep a fifth from opening.
+- **A stopped or failed turn is counted once** in what you spent.
+- **Connectors stay connected through a long turn,** and a connector's warning goes away once it answers again.
+- **A lost connection no longer leaves a blank page.** It loads again by itself.
+- **Changing the model again during a handover** no longer asks when you turned asking off.
+- **"Check passed" lines stand at the step they belong to,** not in a pile at the end.
+
 ## 0.9.96
 
 Three fixes on top of 0.9.95. If you skipped 0.9.95, read its part below too: you get all of it.
