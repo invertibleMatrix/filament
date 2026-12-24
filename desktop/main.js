@@ -1907,13 +1907,13 @@ async function run() {
   let deskNow = null;
   let deskSaid = "";
   /**
-   * What this computer's page lists every machine's chats from: This computer as it wears itself, and each other machine
-   * kept — its state, its colour and icon, its Now's rows, its chats and what its Filament does for the desk (`flags`,
-   * watch.js `deskFlagsOf`: what one lacks, the desk greys). Another machine's page hears none of it: no page there
-   * hears another machine's names (lib/rail.js).
+   * What this computer's page lists every machine's chats from: This computer as it wears itself, with the id the
+   * others know it by (`machine`), and each other machine kept — its state, its colour and icon, its Now's rows, its
+   * chats and what its Filament does for the desk (`flags`, watch.js `deskFlagsOf`: what one lacks, the desk greys).
+   * Another machine's page hears none of it: no page there hears another machine's names (lib/rail.js).
    */
   const deskOf = () => ({
-    here: { id: LOCAL_ID, name: LOCAL_NAME, ...hereLook() },
+    here: { id: LOCAL_ID, machine: hereId(), name: LOCAL_NAME, ...hereLook() },
     machines: readKept(machinesFile).map((k) => {
       const row = machineRows.find((r) => r.id === k.id);
       const refused = !k.off && !!row?.refused;
@@ -1985,7 +1985,8 @@ async function run() {
     keepSignIn,
     learn: learner.learn,
     tell: (f) => {
-      if (f.type === "turn" || f.type === "ask" || f.type === "hello") lookSoon(f.machine);
+      if (f.type === "moved") fleet.reread(f.machine, f.chains);
+      if (f.type !== "writer" && f.type !== "down") lookSoon(f.machine);
     },
   });
   ipcMain.handle("filament:desk-call", (e, p) => (deskPage(e) ? desk.call(p) : null));

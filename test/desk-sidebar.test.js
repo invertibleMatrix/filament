@@ -87,6 +87,26 @@ describe("lib/desk.js: what the app tells, read", () => {
     assert.deepEqual([dots?.machines.map((m) => m.id), dots?.machines[0].recent.map((c) => c.there.chain)], [["m-y"], ["c.1"]]);
   });
 
+  // (fails before: yes — the desk's page knew neither this computer's id nor where a chat of another machine's went)
+  test("where a chat is now that its machine holds a copy of, and this computer's id as the others know it: each read, checked, and drawn again as it moves", () => {
+    const raw = /** @type {any} */ (told());
+    raw.here.machine = "M-Here";
+    const to = { id: "M-Here", name: "Desk" };
+    const said = (/** @type {any} */ away) => {
+      raw.machines[0].recent[0].away = away;
+      return readDesk(raw);
+    };
+    const d = said({ standing: "given", to, at: T });
+    assert.equal(d?.here.machine, "m-here");
+    assert.deepEqual(d?.machines[0].recent[0].away, { standing: "given", to: { id: "m-here", name: "Desk" }, at: T });
+    assert.equal(d?.machines[0].recent[1].away, null);
+    assert.equal(said({ standing: "held", to: { id: "m-z" }, at: "x" })?.machines[0].recent[0].away?.to.name, "another machine");
+    for (const away of [{ standing: "lost", to }, { standing: "given", to: { id: "../x" } }, { standing: "given" }, "given", null]) assert.equal(said(away)?.machines[0].recent[0].away, null, JSON.stringify(away));
+    assert.equal(readDesk(told())?.here.machine, "");
+    const key = (/** @type {any} */ x) => deskListKey(x, new Set(), new Map());
+    assert.notEqual(key(said({ standing: "given", to, at: T })), key(said({ standing: "held", to, at: T })));
+  });
+
   test("mergeKey: a key that names a host; a folder, a relative path, a drive, a home folder, none", () => {
     assert.equal(mergeKey("github.com/o/r"), "github.com/o/r");
     assert.equal(mergeKey("GitLab.Example/Group/Sub/R"), "gitlab.example/group/sub/r");

@@ -363,6 +363,32 @@ describe("the harness, watched", () => {
     assert.deepEqual(later.rows.done.map((/** @type {any} */ r) => [r.chain, r.at]), [["c2", t - WATCH_MS - 1000]]);
   });
 
+  // (fails before: yes — a chat that went to another machine stood in the desk as this machine's own, unread for good)
+  test("a chat it holds a copy of says where it is now; the copy left behind is unread nowhere, one on its way as it was", async () => {
+    let t = 50_000_000;
+    const { f, call } = fake();
+    const to = { id: "M-Mac", name: "Mac mini" };
+    f.chats = /** @type {any} */ ([
+      { id: "c1", title: "Went", lastAt: t - 1000, unread: true, away: { standing: "given", transfer: "t1", to, at: t - 500 } },
+      { id: "c2", title: "On its way", lastAt: t - 2000, unread: true, away: { standing: "held", transfer: "t2", to, at: t - 400 } },
+      { id: "c3", title: "Odd", lastAt: t - 3000, unread: true, away: { standing: "given", to: {} } },
+    ]);
+    const w = createWatch({ call, now: () => t });
+    f.runs = ["c1", "c2", "c3"].map((chain, i) => turn({ id: `r${i}`, chain, status: "done", startedAt: t - 9000, endedAt: t - 1000 * (i + 1) }));
+    const l = /** @type {any} */ (await w.look());
+    assert.deepEqual(l.recent.map((/** @type {any} */ c) => [c.chain, c.unread, c.away]), [
+      ["c1", false, { standing: "given", to: { id: "m-mac", name: "Mac mini" }, at: t - 500 }],
+      ["c2", true, { standing: "held", to: { id: "m-mac", name: "Mac mini" }, at: t - 400 }],
+      ["c3", true, undefined],
+    ]);
+    assert.deepEqual(l.rows.done.map((/** @type {any} */ r) => r.chain), ["c2", "c3"], "none under Done for the copy left behind");
+    // It comes home: the row of it read again says so.
+    f.chats = f.chats.map((/** @type {any} */ c) => (c.id === "c1" ? { ...c, away: undefined } : c));
+    w.reread("c1");
+    t += WATCH_MS;
+    assert.equal((/** @type {any} */ (await w.look())).recent.find((/** @type {any} */ c) => c.chain === "c1").away, undefined);
+  });
+
   // (fails before: yes — the owner's of 12-22: a pinned chat behind the newest 200 came to no other machine's left bar)
   test("its chats are read whole, a page at a time: the newest 500 told, and those they stand under, each pinned chat and its threads, whatever their age; how a turn ended that did not finish", async () => {
     const t = 50_000_000;
@@ -1430,7 +1456,7 @@ describe("every machine, watched", () => {
     assert.match(main, /const id = hereId\(\);\n\s+return \{ color: h\.color \|\| colorOf\(\{ id: id \|\| LOCAL_ID \}\), icon: iconOf\(h\) \};/);
     assert.match(main, /const hereId = \(\) => \{\n\s+try \{\n\s+return String\(JSON\.parse\(readFileSync\(join\(dataDir, "machine\.json"\), "utf8"\)\)\?\.id \|\| ""\)\.toLowerCase\(\);/);
     assert.match(main, /machines: \(\) => readMachines\(machinesFile, origin\)\.map\(\(m\) => \(m\.local \? \{ \.\.\.m, \.\.\.hereLook\(\) \} : m\)\),/);
-    assert.match(main, /here: \{ id: LOCAL_ID, name: LOCAL_NAME, \.\.\.hereLook\(\) \},/);
+    assert.match(main, /here: \{ id: LOCAL_ID, machine: hereId\(\), name: LOCAL_NAME, \.\.\.hereLook\(\) \},/);
     assert.match(main, /const colorNow = \(id\) => \(id === LOCAL_ID \? hereLook\(\)\.color :/);
   });
 

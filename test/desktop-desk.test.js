@@ -379,7 +379,9 @@ test("a frame of a machine's events stream, cut to what the desk reads: ids by p
   assert.deepEqual(frameOf({ type: "writer", chainId: "c1", tab: "t", where: { key: "device:d", name: "Laptop\u0000\n" } }, "t"), { type: "writer", chain: "c1", mine: true, where: "Laptop" });
   assert.deepEqual(frameOf({ type: "writer", chainId: "c1", tab: "other", where: null }, "t"), { type: "writer", chain: "c1", mine: false, where: null });
   assert.deepEqual(frameOf({ type: "ask", chainId: "c1", id: "r1.2", open: true, question: "rm -rf?" }, "t"), { type: "ask", chain: "c1", ask: "r1.2", open: true });
-  for (const d of [{ type: "turn", chainId: "../x" }, { type: "turn" }, { type: "ask", chainId: "c1", id: "a b" }, { type: "start", chainId: "c1", record: {} }, { type: "progress" }, null, "hello"])
+  // (fails before: yes — a chat gone to another machine was told at the next whole read of the list, a minute on)
+  assert.deepEqual(frameOf({ type: "sessions-moved", chainIds: ["c1", "../x", 7, "c2"] }, "t"), { type: "moved", chains: ["c1", "c2"] });
+  for (const d of [{ type: "sessions-moved" }, { type: "sessions-moved", chainIds: ["../x"] }, { type: "sessions-moved", chainIds: "c1" }, { type: "turn", chainId: "../x" }, { type: "turn" }, { type: "ask", chainId: "c1", id: "a b" }, { type: "start", chainId: "c1", record: {} }, { type: "progress" }, null, "hello"])
     assert.equal(frameOf(d, "t"), null, JSON.stringify(d));
 });
 
@@ -671,7 +673,7 @@ test("close during a stream's wait to join again ends it there: no stream asked 
 test("main.js: the desk's bridge heard from Filament's own page in the harness window alone; its frames have the machine looked at again; reach is lib/reach.js's", () => {
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /ipcMain\.handle\("filament:desk-call", \(e, p\) => \(deskPage\(e\) \? desk\.call\(p\) : null\)\);/, "This computer's page alone, not a popped pane's (the hunt on s1e)");
-  assert.match(main, /if \(f\.type === "turn" \|\| f\.type === "ask" \|\| f\.type === "hello"\) lookSoon\(f\.machine\);/);
+  assert.match(main, /if \(f\.type === "moved"\) fleet\.reread\(f\.machine, f\.chains\);\n\s+if \(f\.type !== "writer" && f\.type !== "down"\) lookSoon\(f\.machine\);/);
   assert.match(main, /machineBrowsers\.sync\(\);\n\s+desk\.sync\(\);/, "its streams follow the machines kept, at each look");
   assert.match(main, /machineBrowsers\.destroy\(\);\n\s+desk\.close\(\);/, "and end as the app does");
   const agents = readFileSync(new URL("../desktop/lib/machine-agents.js", import.meta.url), "utf8");

@@ -57,12 +57,14 @@ const AGAIN_MAX_MS = 60_000;
 const STOOD_MS = 60_000;
 /** The most an unfinished frame of its may hold before the stream is let go: no frame the desk reads is near it. */
 const FRAME_MAX = 4 * 1024 * 1024;
+/** The most chats one frame's word that the list moved is read for: the rest wait for the watch's whole read. */
+const MOVED_MOST = 100;
 /**
  * The frames the desk reads off a machine's events stream, by their `type`: each is cut to its fields (`frameOf`). An
  * ask's comes from a Filament that publishes one as an ask opens or closes (s1f); from one before, a chat's own ask
  * still says itself by its turn's end, and another's at the watch's next look.
  */
-const HEARD = new Set(["hello", "turn", "writer", "ask"]);
+const HEARD = new Set(["hello", "turn", "writer", "ask", "sessions-moved"]);
 
 /**
  * What a call came to, for the page: `json` the machine's answer where it took it — a list's cut to the desk's fields —,
@@ -74,8 +76,8 @@ const HEARD = new Set(["hello", "turn", "writer", "ask"]);
  * A frame of a machine's events stream, as main hears it: `hello` its stream (re)joined — what moved meanwhile is
  * read again —, `down` its stream lost; `turn` a chat's turn began or ended (`busy`); `writer` who writes a chat now —
  * this desk (`mine`), or a page elsewhere (`where`, its machine's name where one names it); `ask` an ask opened or closed
- * in a chat.
- * @typedef {{ machine: string, type: "hello" | "down" } | { machine: string, type: "turn", chain: string, busy: boolean }
+ * in a chat; `moved` chats its list moved: gone to another machine, come from one, deleted, forked.
+ * @typedef {{ machine: string, type: "hello" | "down" } | { machine: string, type: "moved", chains: string[] } | { machine: string, type: "turn", chain: string, busy: boolean }
  *   | { machine: string, type: "writer", chain: string, mine: boolean, where: string | null }
  *   | { machine: string, type: "ask", chain: string, ask: string, open: boolean }} DeskFrame
  * One operation's request: its method and path under /api, its body; `chat` the chat it writes (the tab's heads),
@@ -199,6 +201,10 @@ export const DESK_OPS = Object.freeze(Object.keys(OPS));
 export const frameOf = (d, tab) => {
   const chain = typeof d?.chainId === "string" && ID.test(d.chainId) ? d.chainId : null;
   if (d?.type === "hello") return { type: /** @type {const} */ ("hello") };
+  if (d?.type === "sessions-moved") {
+    const chains = (Array.isArray(d.chainIds) ? d.chainIds : []).filter((/** @type {unknown} */ c) => typeof c === "string" && ID.test(c)).slice(0, MOVED_MOST);
+    return chains.length ? { type: /** @type {const} */ ("moved"), chains } : null;
+  }
   if (!chain) return null;
   if (d.type === "turn") return { type: /** @type {const} */ ("turn"), chain, busy: !!d.holder };
   if (d.type === "writer") return { type: /** @type {const} */ ("writer"), chain, mine: typeof d.tab === "string" && d.tab === tab, where: said(d.where?.name, 80) || null };
