@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ROWS_PAGE, UNIT_BYTES, copyFailure, isWirePath, linkStays, nameTrouble } from "../../core/move-wire.js";
+import { ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, copyFailure, isWirePath, linkStays, nameTrouble } from "../../core/move-wire.js";
 import { createHands } from "./disk-hands.js";
 import { LEFT_MOST, keepList, readNow, readOf } from "./kept-list.js";
 import { createPutting } from "./put-in-place.js";
@@ -297,12 +297,14 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
     async lacks({ pass: of, root, after = "" }) {
       ofPass(of);
       const [first, last] = span(root);
-      const rows = /** @type {any[]} */ (db.prepare("SELECT path, size, sha FROM entries WHERE kind=0 AND have=0 AND path>? AND path<? ORDER BY path LIMIT ?").all(after || first, last, ROWS_PAGE));
+      const found = /** @type {any[]} */ (db.prepare("SELECT path, size, sha FROM entries WHERE kind=0 AND have=0 AND path>? AND path<? ORDER BY path LIMIT ?").all(after || first, last, ROWS_PAGE));
+      let chars = 0;
+      const rows = found.filter((r) => (chars += r.path.length + 80) <= ROWS_CHARS);
       const held = db.prepare("SELECT count(*) n FROM blocks WHERE path=?");
       const all = after ? null : /** @type {any} */ (db.prepare("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0 AND have=0").get());
       return {
         files: rows.map((r) => (r.size > UNIT_BYTES ? [r.path, r.size, Number(/** @type {any} */ (held.get(r.path)).n)] : r.sha ? [r.path, r.size, Buffer.from(r.sha).toString("hex")] : [r.path, r.size])),
-        next: rows.length === ROWS_PAGE ? rows[rows.length - 1].path : "",
+        next: found.length === ROWS_PAGE || rows.length < found.length ? rows[rows.length - 1].path : "",
         ...(all ? { all: { files: Number(all.files), bytes: Number(all.bytes) } } : {}),
       };
     },

@@ -44,7 +44,7 @@ const envOf = () => {
  * @typedef {{ role: "source", what: { roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], since?: import("./source.js").Since } }
  *   | { role: "landing", what: { roots: Record<string, import("./landing.js").LandingRoot>, into?: import("./put-in-place.js").Into } }} Opened
  * The other machine: by its addresses and the transfer's ticket there, or over the line it holds here (lines.js).
- * @typedef {{ ways: import("./far-side.js").Way[], ticket: string } | { line: true }} Far
+ * @typedef {{ ways: import("./far-side.js").Way[], machine: string, ticket: string } | { line: true }} Far
  * @typedef {{ onProgress?: (p: import("./pump.js").Progress) => void, onLink?: (up: boolean, why: string) => void, signal?: AbortSignal, passes?: number, paused?: () => boolean }} RunO
  */
 
@@ -115,7 +115,16 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
       if (m.failed) a.fail(copyFailure(m.failed.error, m.failed.code, m.failed.files, m.failed.more));
       else a.done({ head: m.head, body: body.length ? body : null });
     });
-    pipe.on("data", (chunk) => read(/** @type {Buffer} */ (chunk)));
+    pipe.on("data", (chunk) => {
+      try {
+        read(/** @type {Buffer} */ (chunk));
+      } catch (/** @type {any} */ e) {
+        // What it says cannot be followed any more: ended, all that was asked of it fails, and is asked of the next.
+        words = String(e?.message || e);
+        pipe.destroy();
+        child.kill();
+      }
+    });
     pipe.on("error", () => {});
     lanes.set(transfer, lane);
     lane.ready = Promise.race([up, lane.gone]).then(() => tellOpen(lane, transfer, opened, anew));
@@ -216,7 +225,7 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
           .then((r) => send(lane, { op: "heard", n: m.far, head: r.head }, r.body), (e) => send(lane, { op: "heard", n: m.far, failed: failureHead(e) }))
           .catch(() => {}); // the copy's process ended: it is asked for again as the copy is
       try {
-        return (await send(lane, { op: "run", far: { ...far, transfer }, streams, ...(passes ? { passes } : {}) }, null, (m, body) => (m.far ? relayed(m, body) : m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
+        return (await send(lane, { op: "run", far: { ...far, transfer }, book: dataDir, streams, ...(passes ? { passes } : {}) }, null, (m, body) => (m.far ? relayed(m, body) : m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
       } finally {
         ended.abort(copyFailure("the copy ended", "ENDED"));
         clearInterval(pacing);

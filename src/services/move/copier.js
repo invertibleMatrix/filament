@@ -4,7 +4,8 @@
 // calls to the other one. It holds one side (source.js or landing.js) and answers frames on one pipe, by number; it
 // ends as the pipe does, and what it had under way with it: the journal says what stands.
 import net from "node:net";
-import { copyFailure, failureHead, frameOf, frameReader } from "../../core/move-wire.js";
+import { FRAME_MOST, copyFailure, failureHead, frameOf, frameReader } from "../../core/move-wire.js";
+import { usePinBook } from "../machines/key-pins.js";
 import { farEnd } from "./far-side.js";
 import { createLanding } from "./landing.js";
 import { STREAMS, copy } from "./pump.js";
@@ -28,7 +29,11 @@ const asked = new Map();
 let calls = 0;
 
 /** @param {any} head @param {Uint8Array | null} [body] */
-const say = (head, body = null) => void pipe.write(frameOf(head, body));
+const say = (head, body = null) => {
+  const frame = frameOf(head, body);
+  // One that Filament would not take is said as a failure: the call has an answer all the same.
+  pipe.write(frame.length <= FRAME_MOST ? frame : frameOf({ id: head.id, failed: failureHead(copyFailure("an answer of the copy is too large", "BAD")) }));
+};
 
 /** That machine, asked through Filament. @param {number} id  the run it is for @param {AbortSignal} signal @returns {import("./pump.js").End} */
 const byLine = (id, signal) => (head, body = null) =>
@@ -65,9 +70,10 @@ const does = {
     return side.end(head, body);
   },
   /** The copy made, from this side or to it: what it came to. */
-  async run({ id, far, passes, streams = STREAMS }) {
+  async run({ id, far, book, passes, streams = STREAMS }) {
     if (!side) throw copyFailure("this copy is not open", "CLOSED");
     if (driving) throw copyFailure("this copy is under way", "BUSY");
+    usePinBook(book); // a certificate its key renewed is that machine's still
     const stop = (driving = new AbortController());
     pace = streams;
     try {

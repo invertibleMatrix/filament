@@ -139,6 +139,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       await arrivals.settled(transfer);
       // The list it came back by is of a move that is over, where every chat of it came back.
       if (back && !owners.stands(back.of)) tryRemoveFileSync(back.kept);
+      tickets.end(transfer);
     } catch (/** @type {any} */ e) {
       log("info", `[move] what was kept of a chat's move goes at the next start (${e?.message || e})`);
     }
@@ -277,6 +278,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     cancel: (ticket, head) =>
       step(ticket.transfer, "cancel", head, async () => {
         await dropped(ticket.transfer);
+        tickets.end(ticket.transfer);
         return { gone: true };
       }),
   };

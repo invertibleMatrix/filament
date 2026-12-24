@@ -75,7 +75,7 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
   };
   /** The other machine's part, asked. @param {Bring} m @param {AbortSignal} signal */
   const farOf = (m, signal) => {
-    const far = farEnd({ ways: m.b.ways, transfer: m.b.transfer, ticket: unseal(m.b.ticket, key()), signal, onLink: (up, why) => linked(m, up, why) });
+    const far = farEnd({ ways: m.b.ways, machine: m.b.from.id, transfer: m.b.transfer, ticket: unseal(m.b.ticket, key()), signal, onLink: (up, why) => linked(m, up, why) });
     return async (/** @type {any} */ head) => (await far(head)).head;
   };
   /** What was fetched and all that is kept of a bring gone. @param {Bring} m */
@@ -132,7 +132,7 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
       set(m, "reading", { staged: Object.values(roots).map((r) => r.at) });
       const own = copiers.folderOf(b.transfer);
       await copiers.open(b.transfer, { role: "landing", what: { roots, into: { roots: facts.roots, kept: file, was: join(own, "was"), marks: facts.marks } } });
-      const copied = await copiers.run(b.transfer, { ways: b.ways, ticket: unseal(b.ticket, key()) }, {
+      const copied = await copiers.run(b.transfer, { ways: b.ways, machine: b.from.id, ticket: unseal(b.ticket, key()) }, {
         signal,
         onProgress: (p) => {
           m.progress = p;
@@ -366,10 +366,10 @@ const besideOf = (final, transfer) => join(dirname(final), `.${basename(final)}.
 /**
  * What the machine the chat is on answers of it, under a ticket for its files (services/move/index.js `answer`).
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, machine: () => { id: string, name: string }, system: () => string,
- *   commitsSince: (folder: string, commit: string) => Promise<number> }} o
+ *   commitsSince: (folder: string, commit: string) => Promise<number>, ended: (transfer: string) => void }} o  `ended`: a transfer is over
  * @returns {Record<string, import("../services/move/index.js").Step>}
  */
-export const bringSteps = ({ dataDir, copiers, machine, system, commitsSince }) => ({
+export const bringSteps = ({ dataDir, copiers, machine, system, commitsSince, ended }) => ({
   /** What changed here since the project came, made ready to be read. `heads`: the commit each repository was on then. */
   changes: async (ticket, head) => {
     const file = keptFile(dataDir, String(head.of));
@@ -389,6 +389,7 @@ export const bringSteps = ({ dataDir, copiers, machine, system, commitsSince }) 
   /** The other machine has what it needs of it. */
   over: async (ticket) => {
     await copiers.drop(ticket.transfer);
+    ended(ticket.transfer);
     return {};
   },
 });

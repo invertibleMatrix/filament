@@ -4,14 +4,19 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { request } from "node:https";
 import { join } from "node:path";
+import { connect } from "node:tls";
 import { FRAME_MOST, UNIT_BYTES, frameOf, frameReader, isWirePath, linkStays, nameTrouble, readFrame } from "../src/core/move-wire.js";
+import { keyPrintOf } from "../src/core/x509.js";
+import { KEY_PINS_FILE } from "../src/services/machines/key-pins.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { farEnd } from "../src/services/move/far-side.js";
 import { createTickets, TICKET_DAYS } from "../src/services/move/tickets.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { scratchDir } from "./helpers/scratch.js";
+import { until } from "./helpers/wait.js";
 
 /** @type {Awaited<ReturnType<typeof startTwoMachines>>} */
 let two;
@@ -100,7 +105,7 @@ test("a project goes from one machine to the other over its ticket, byte for byt
   await mine.open(transfer, { role: "source", what: { roots: [{ key: "project", path: from }] } });
   /** @type {string[]} */
   const phases = [];
-  const out = await mine.run(transfer, { ways: way(), ticket: t.ticket }, { onProgress: (p) => phases.push(p.phase) });
+  const out = await mine.run(transfer, { ways: way(), machine: two.there.machine.id, ticket: t.ticket }, { onProgress: (p) => phases.push(p.phase) });
   assert.equal(out.settled, true);
   assert.equal(out.files, 701);
   assert.equal(hash(readFileSync(join(to, "Assets/Models/tree.fbx"))), hash(big));
@@ -136,7 +141,7 @@ test("a process that ends on either side is started again, and the copy goes on"
   /** @type {boolean[]} */
   const links = [];
   const far = two.there.app.moves.copiers;
-  const run = mine.run(transfer, { ways: way(), ticket: t.ticket }, {
+  const run = mine.run(transfer, { ways: way(), machine: two.there.machine.id, ticket: t.ticket }, {
     onLink: (up) => links.push(up),
     onProgress: (p) => {
       if (p.phase === "send" && killed < 2 && p.doneBytes > (killed + 1) * 10 * UNIT_BYTES) (killed++, process.kill(/** @type {number} */ (far.pids()[0]), "SIGKILL"));
@@ -146,9 +151,9 @@ test("a process that ends on either side is started again, and the copy goes on"
   assert.ok(killed >= 1);
   // This side's killed: the run ends in words, and the next goes on.
   for (let i = 0; i < 40; i++) writeFileSync(join(from, `${i}.bin`), randomBytes(2 * UNIT_BYTES));
-  const cut = mine.run(transfer, { ways: way(), ticket: t.ticket }, { onProgress: (p) => p.phase === "send" && p.doneBytes > 20 * UNIT_BYTES && process.kill(/** @type {number} */ (mine.pids()[0]), "SIGKILL") });
+  const cut = mine.run(transfer, { ways: way(), machine: two.there.machine.id, ticket: t.ticket }, { onProgress: (p) => p.phase === "send" && p.doneBytes > 20 * UNIT_BYTES && process.kill(/** @type {number} */ (mine.pids()[0]), "SIGKILL") });
   await assert.rejects(cut, (/** @type {any} */ e) => e.code === "ENDED");
-  const out = await mine.run(transfer, { ways: way(), ticket: t.ticket });
+  const out = await mine.run(transfer, { ways: way(), machine: two.there.machine.id, ticket: t.ticket });
   assert.equal(out.settled, true);
   assert.ok(out.sentBytes < 70 * UNIT_BYTES, `what was there was not sent again (${Math.round(out.sentBytes / UNIT_BYTES)} of 80 MiB)`);
   for (let i = 0; i < 40; i++) assert.equal(hash(readFileSync(join(to, `${i}.bin`))), hash(readFileSync(join(from, `${i}.bin`))));
@@ -202,7 +207,7 @@ test("a call answers in its time while the folders are read, and says there is m
   const transfer = id();
   const t = await opens({ transfer, role: "source", from: { id: "", name: "Laptop" } });
   await two.there.app.moves.copiers.open(transfer, { role: "source", what: { roots: [{ key: "project", path: from }] } });
-  const far = farEnd({ ways: way(), transfer, ticket: t.ticket, signal: new AbortController().signal });
+  const far = farEnd({ ways: way(), machine: two.there.machine.id, transfer, ticket: t.ticket, signal: new AbortController().signal });
   const started = Date.now();
   const look = (await far({ op: "scan", pass: 1 })).head;
   assert.equal(look.done, true);
@@ -212,6 +217,7 @@ test("a call answers in its time while the folders are read, and says there is m
   const tried = [];
   const dead = farEnd({
     ways: [{ url: "https://127.0.0.1:1", fingerprint: two.there.lan.fingerprint }, ...way()],
+    machine: two.there.machine.id,
     transfer,
     ticket: t.ticket,
     signal: new AbortController().signal,
@@ -220,6 +226,108 @@ test("a call answers in its time while the folders are read, and says there is m
   assert.deepEqual((await dead({ op: "rows", after: "" })).head.rows.map((/** @type {any} */ r) => r[0]), ["project/a.txt"]);
   await dead({ op: "rows", after: "" });
   assert.deepEqual(tried, ["https://127.0.0.1:1", two.there.far, two.there.far]);
+});
+
+/** What answers at an address of this computer: `does` says what, and `asked` keeps each request's path and ticket. @param {(req: http.IncomingMessage, res: http.ServerResponse) => void} does @param {number} [port] */
+const answers = async (does, port = 0) => {
+  /** @type {{ path: string, ticket: string }[]} */
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push({ path: String(req.url), ticket: String(req.headers.authorization ?? "") });
+    req.resume().on("end", () => does(req, res));
+  });
+  await new Promise((r) => server.listen(port, "127.0.0.1", () => r(null)));
+  const at = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+  const close = () => new Promise((r) => (server.close(r), server.closeAllConnections()));
+  return { url: `http://127.0.0.1:${at}`, port: at, asked, close };
+};
+/** A machine of this id, which says of every call what it is. @param {string} who */
+const isMachine = (who) => (/** @type {http.IncomingMessage} */ req, /** @type {http.ServerResponse} */ res) => void res.end(req.url === "/.well-known/filament" ? JSON.stringify({ id: who }) : frameOf({ who }));
+
+test("a ticket goes to that machine alone: what else answers at an address of it is never sent it", async (t) => {
+  const signal = AbortSignal.timeout(30_000);
+  const [another, page] = [await answers(isMachine("another")), await answers((_, res) => void res.end("<html>sign in to this network</html>"))];
+  let that = await answers(isMachine("studio"));
+  t.after(() => Promise.all([another, page, that].map((s) => s.close())));
+  /** @type {string[]} */
+  const said = [];
+  const far = farEnd({ ways: [another, page, that].map((s) => ({ url: s.url })), machine: "studio", transfer: id(), ticket: "fmt_secret", signal, onLink: (_, why) => said.push(why) });
+  assert.equal((await far({ op: "state" })).head.who, "studio");
+  assert.deepEqual([...another.asked, ...page.asked].map((a) => [a.path, a.ticket]), [["/.well-known/filament", ""], ["/.well-known/filament", ""]]);
+  assert.equal((await far({ op: "state" })).head.who, "studio");
+  assert.equal(that.asked.filter((a) => a.path === "/.well-known/filament").length, 1, "one that just answered is not asked again");
+  // Its port is another's by the next call: a tunnel that ended, and what listens there since.
+  const only = farEnd({ ways: [{ url: that.url }], machine: "studio", transfer: id(), ticket: "fmt_secret", signal, onLink: (_, why) => said.push(why) });
+  await only({ op: "state" });
+  const { port } = that;
+  await that.close();
+  const other = await answers(isMachine("another"), port);
+  const waits = only({ op: "state" });
+  await until(() => other.asked.length > 1, "it is asked who it is");
+  assert.ok(other.asked.every((a) => a.ticket === "" && a.path === "/.well-known/filament"), JSON.stringify(other.asked));
+  assert.match(said.at(-1) ?? "", /another Filament answers at/);
+  await other.close();
+  that = await answers(isMachine("studio"), port);
+  assert.equal((await waits).head.who, "studio", "and it goes on once that machine is there again");
+});
+
+test("what is no answer of a copy is read no further than one may be", async (t) => {
+  const far = await answers((req, res) => {
+    if (req.url === "/.well-known/filament") return void res.end(JSON.stringify({ id: "studio" }));
+    const more = () => res.write(Buffer.alloc(1024 * 1024)) ? setImmediate(more) : res.once("drain", more);
+    more();
+  });
+  t.after(far.close);
+  await assert.rejects(farEnd({ ways: [far], machine: "studio", transfer: id(), ticket: "s", signal: AbortSignal.timeout(20_000) })({ op: "state" }), { code: "BAD" });
+});
+
+test("a way is given up for good only where each shows another certificate, and one that says not now for long is left for the next", async () => {
+  const signal = AbortSignal.timeout(30_000);
+  const pin = () => Promise.reject(Object.assign(new Error("another certificate"), { code: "FILAMENT_PIN" }));
+  const ok = async () => new Response(frameOf({ ok: true }));
+  /** @param {(() => Promise<Response>)[]} does  each way's, in turn */
+  const over = (does) => farEnd({ ways: does.map((_, i) => ({ url: `https://w${i}.test`, fingerprint: "AB" })), machine: "m", transfer: id(), ticket: "s", signal, fetchOf: (w) => /** @type {any} */ (does[Number(/w(\d)/.exec(w.url)?.[1])]) });
+  let tries = 0;
+  assert.equal((await over([() => (++tries > 1 ? ok() : Promise.reject(new Error("asleep"))), pin])({ op: "state" })).head.ok, true);
+  await assert.rejects(over([pin, pin])({ op: "state" }), { code: "REFUSED" });
+  assert.equal((await over([async () => new Response("{}", { status: 503 }), ok])({ op: "state" })).head.ok, true);
+});
+
+test("a copy knows that machine by a certificate its key renewed, in its own process too", async () => {
+  const { hostname, port } = new URL(two.there.far);
+  const cert = await new Promise((/** @type {(raw: Buffer) => void} */ done, fail) => {
+    const s = connect({ host: hostname, port: Number(port), rejectUnauthorized: false }, () => (done(s.getPeerCertificate().raw), s.end()));
+    s.on("error", fail);
+  });
+  // The one this machine pinned was another, of the same key: its book says so.
+  const old = Array(32).fill("CD").join(":");
+  const book = join(two.here.dataDir, KEY_PINS_FILE);
+  const had = existsSync(book) ? JSON.parse(readFileSync(book, "utf8")).keys : {};
+  writeFileSync(book, JSON.stringify({ version: 1, keys: { ...had, [old]: keyPrintOf(cert) } }));
+  const transfer = id();
+  const t = await opens({ transfer, role: "landing", from: { id: "", name: "Laptop" } });
+  const [from, to] = [scratchDir("move-renewed"), join(scratchDir("move-to"), "Game")];
+  writeFileSync(join(from, "a.txt"), "a");
+  await landsIn(transfer, to);
+  const mine = two.here.app.moves.copiers;
+  await mine.open(transfer, { role: "source", what: { roots: [{ key: "project", path: from }] } });
+  const out = await mine.run(transfer, { ways: [{ url: two.there.far, fingerprint: old }], machine: two.there.machine.id, ticket: t.ticket }, { signal: AbortSignal.timeout(30_000) });
+  assert.equal(out.settled, true);
+  await mine.drop(transfer);
+});
+
+test("more asked for at once than a unit holds is refused, and the copy goes on", async () => {
+  const from = scratchDir("move-greedy");
+  for (let i = 0; i < 8; i++) writeFileSync(join(from, `${i}.bin`), randomBytes(UNIT_BYTES - 1));
+  const transfer = id();
+  const t = await opens({ transfer, role: "source", from: { id: "", name: "Laptop" } });
+  await two.there.app.moves.copiers.open(transfer, { role: "source", what: { roots: [{ key: "project", path: from }] } });
+  const far = farEnd({ ways: way(), machine: two.there.machine.id, transfer, ticket: t.ticket, signal: AbortSignal.timeout(30_000) });
+  await far({ op: "scan", pass: 1 });
+  const all = Array.from({ length: 8 }, (_, i) => `project/${i}.bin`);
+  await assert.rejects(far({ op: "unit", paths: all }), { code: "BAD" });
+  await assert.rejects(far({ op: "unit", paths: Array(2000).fill("project/none") }), { code: "BAD" });
+  assert.equal((await far({ op: "unit", paths: [all[0]] })).body?.length, UNIT_BYTES - 1);
 });
 
 test("a device revoked ends its tickets, and what they have under way", async () => {
@@ -232,7 +340,7 @@ test("a device revoked ends its tickets, and what they have under way", async ()
   const mine = two.here.app.moves.copiers;
   await mine.open(transfer, { role: "source", what: { roots: [{ key: "project", path: from }] } });
   let revoked = false;
-  const run = mine.run(transfer, { ways: way(), ticket: t.ticket }, {
+  const run = mine.run(transfer, { ways: way(), machine: two.there.machine.id, ticket: t.ticket }, {
     onProgress: (p) => {
       if (p.phase !== "send" || revoked || p.doneBytes < 10 * UNIT_BYTES) return;
       revoked = true;
@@ -259,6 +367,16 @@ test("a ticket is kept by its hash over a restart, and goes unused after a month
   now += (TICKET_DAYS + 1) * 86_400_000;
   assert.equal(store().open(secret, transfer), null);
   const next = store().mint({ transfer, role: "landing", device: "d1", from: { id: "", name: "Laptop" } });
+  // Its copy over, it is taken a day longer: the last answer may be asked for again.
+  store().end(transfer);
+  now += 86_400_000;
+  assert.ok(store().open(next, transfer));
+  store().end(transfer);
+  now += 1000;
+  assert.equal(store().open(next, transfer), null);
+  const last = store().mint({ transfer, role: "landing", device: "d1", from: { id: "", name: "Laptop" } });
+  now += 2 * 86_400_000;
+  assert.ok(store().open(last, transfer), "asked for anew, it is a ticket like any other");
   device.scope = "view";
-  assert.equal(store().open(next, transfer), null, "a device that may only read opens none");
+  assert.equal(store().open(last, transfer), null, "a device that may only read opens none");
 });

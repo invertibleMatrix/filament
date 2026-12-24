@@ -249,14 +249,15 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   },
   /**
    * A chat of this computer's that goes on on another machine (desktop/lib/chat-moves.js `MOVE_OPS`): `{ op, machine,
-   * chat, transfer, folder, take, leave }` — its fields alone go, as plain values. → what came of it (`MoveAnswer`); the
+   * chat, transfer, bring, folder, take, leave, comes }` — its fields alone go, as plain values. → what came of it (`MoveAnswer`); the
    * way in there stays with the app. @param {any} p @returns {Promise<any>}
    */
   move: (p) => {
-    /** @type {Record<string, string | string[]>} */
+    /** @type {Record<string, string | string[] | boolean>} */
     const q = {};
-    for (const k of ["op", "machine", "chat", "transfer", "folder"]) if (typeof p?.[k] === "string") q[k] = p[k];
+    for (const k of ["op", "machine", "chat", "transfer", "bring", "folder"]) if (typeof p?.[k] === "string") q[k] = p[k];
     for (const k of ["take", "leave"]) if (Array.isArray(p?.[k])) q[k] = p[k].map(String);
+    if (p?.comes === true) q.comes = true;
     return ipcRenderer.invoke("filament:chat-move", q);
   },
   /**

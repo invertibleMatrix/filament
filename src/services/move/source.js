@@ -7,7 +7,7 @@ import { existsSync, lstatSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, copyFailure, foldedPath, foldsNames, isWirePath, nameTrouble } from "../../core/move-wire.js";
+import { PACK_FILES, ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, copyFailure, foldedPath, foldsNames, isWirePath, nameTrouble } from "../../core/move-wire.js";
 import { createHands } from "./disk-hands.js";
 import { keepList, marksAsWere, readNow, readOf, untouched } from "./kept-list.js";
 import { FILE, FOLDER, GONE, LINK, longPath, scanRoots } from "./scan.js";
@@ -369,6 +369,7 @@ export function createSource({ file, readers = READERS }) {
     async unit(u) {
       const row = db.prepare("SELECT size, mtime, mode FROM entries WHERE path=? AND kind=0");
       if (u.paths) {
+        if (!Array.isArray(u.paths) || u.paths.length > PACK_FILES) throw copyFailure("a pack is too large", "BAD");
         /** @type {any[]} */
         const files = [];
         /** @type {{ path: string, why: string }[]} */
@@ -378,6 +379,7 @@ export function createSource({ file, readers = READERS }) {
           if (e) files.push({ path, at: at(path), size: e.size, mtime: e.mtime, mode: e.mode, has: u.hashes?.[path] ?? "" });
           else moved.push({ path, why: "gone" });
         }
+        if (files.reduce((n, f) => n + f.size, 0) > UNIT_BYTES) throw copyFailure("a pack is too large", "BAD");
         const out = await hands.do({ op: "pack", files, press: u.press === true });
         const keep = gathered();
         for (const f of out.files) keep.add(() => setSha.run(Buffer.from(f.sha, "hex"), f.path, f.size, f.mtime));
@@ -398,6 +400,7 @@ export function createSource({ file, readers = READERS }) {
      * are `moved`, for the next pass. @param {{ paths: string[] }} o
      */
     async whole({ paths }) {
+      if (!Array.isArray(paths) || paths.length > PACK_FILES) throw copyFailure("a list of files is too long", "BAD");
       /** @type {{ path: string, size: number, mtime: number, mode: number, sha: string }[]} */
       const files = [];
       /** @type {{ path: string, why: string }[]} */

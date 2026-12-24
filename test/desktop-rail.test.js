@@ -2703,6 +2703,11 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     vm.runInNewContext(src, { require: (/** @type {string} */ m) => (m === "electron" ? electron : null) });
     return { bridge, sent, heard, invoked };
   };
+  // What the page asks of a chat's move, each word of it (desktop/lib/chat-moves.js), and nothing else.
+  const page = loadPreload("harness-preload.cjs");
+  const move = { op: "bring", machine: "m", chat: "c", transfer: "t", bring: "b", folder: "/w", take: ["a"], leave: [], comes: true };
+  void Object.values(page.bridge).find((b) => typeof b?.move === "function").move({ ...move, ticket: "dropped", ways: ["dropped"] });
+  assert.deepEqual(JSON.parse(JSON.stringify(page.invoked)), [["filament:chat-move", move]]);
   const m = loadPreload("machine-preload.cjs");
   // Its Browser pane's too (b-remote), the shape This computer's has, so the pane draws a page the app holds for it.
   assert.deepEqual(Object.keys(m.bridge), ["filamentMachines", "filamentBrowser"], "no other bridge");

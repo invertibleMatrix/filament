@@ -5116,7 +5116,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     ...overrides.handoverThere,
   });
   Object.assign(moveSteps.landing, handoverThere.steps);
-  Object.assign(moveSteps.source, bringSteps({ dataDir, copiers: moves.copiers, machine: () => machine.get(), system: systemName, commitsSince }));
+  Object.assign(moveSteps.source, bringSteps({ dataDir, copiers: moves.copiers, machine: () => machine.get(), system: systemName, commitsSince, ended: moves.tickets.end }));
   /** @type {ReturnType<typeof createMoveRecords<import("./app/chat-handover.js").Going>>} */
   const goings = createMoveRecords({ dataDir, role: "here", log });
   const chatHandover = createChatHandover({
@@ -5145,7 +5145,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       events.publish("turns", { type: "chat-move", chainId: move.chat, move });
       moves.lines.tell(move.transfer, move);
     },
-    ended: (transfer) => moves.lines.close(transfer),
+    ended(transfer, over) {
+      moves.lines.close(transfer);
+      if (over) moves.tickets.end(transfer);
+    },
     log,
     ...overrides.handover,
   });

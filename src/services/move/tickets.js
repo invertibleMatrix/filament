@@ -2,7 +2,8 @@
 // The tickets of the copies another machine drives here: a paired device with full access (devices.js `fullAccess`) opens
 // one for one transfer (http/admin/move.js), and the calls of that copy alone are let in with it, for as long as the
 // device is paired so. Kept by
-// hash in `<dataDir>/moves/tickets.json`, so a copy goes on after a restart here; one not used for a month goes.
+// hash in `<dataDir>/moves/tickets.json`, so a copy goes on after a restart here; one not used for a month goes, and one
+// whose copy is over a day after: the last answer may have been lost, and is asked for again.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -21,10 +22,10 @@ const USED_MS = 3600_000;
 
 /**
  * @typedef {"landing" | "source" | "line"} Role
- * @typedef {{ transfer: string, role: Role, device: string, from: { id: string, name: string }, hashes: string[], at: number, usedAt: number }} Ticket
+ * @typedef {{ transfer: string, role: Role, device: string, from: { id: string, name: string }, hashes: string[], at: number, usedAt: number, ends?: number }} Ticket
  *   `role`: this machine's side of the copy, or `line` where the other one asks for a chat of this machine's and holds the
  *   line its copy is driven over (lines.js); `from`: that machine, as it named itself; `device`: "" where the person here
- *   asked for the copy, and its calls come over the line this machine holds
+ *   asked for the copy, and its calls come over the line this machine holds; `ends`: when it is taken no more, its copy over
  */
 
 /**
@@ -45,9 +46,10 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
     writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, tickets: [...tickets.values()] }), { mode: 0o600, flush: true });
     replaceFileSync(`${file}.tmp`, file);
   };
+  const ended = (/** @type {Ticket} */ t) => now() > (t.ends ?? Infinity) || now() - t.usedAt > TICKET_DAYS * DAY_MS || !alive(t.device);
   const sweep = () => {
     let gone = false;
-    for (const t of tickets.values()) if (now() - t.usedAt > TICKET_DAYS * DAY_MS || !alive(t.device)) gone = tickets.delete(t.transfer);
+    for (const t of tickets.values()) if (ended(t)) gone = tickets.delete(t.transfer);
     if (gone) save();
   };
   /** Whether the device a ticket was opened by is still paired, with full access. @param {string} id */
@@ -77,12 +79,19 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
     open(secret, transfer) {
       const t = tickets.get(transfer);
       if (!t || !secret.startsWith(TICKET_PREFIX) || !t.hashes.some((h) => timingSafeEqual(Buffer.from(hashOf(secret)), Buffer.from(h)))) return null;
-      if (!alive(t.device)) return sweep(), null;
+      if (ended(t)) return sweep(), null;
       if (now() - t.usedAt > USED_MS) {
         t.usedAt = now();
         save();
       }
       return t;
+    },
+    /** A transfer's copy is over: its ticket is taken for a day more. @param {string} transfer */
+    end(transfer) {
+      const t = tickets.get(transfer);
+      if (!t || t.ends) return;
+      t.ends = now() + DAY_MS;
+      save();
     },
     /** @param {string} transfer */
     get: (transfer) => tickets.get(transfer) ?? null,

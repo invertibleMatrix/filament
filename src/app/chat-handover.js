@@ -92,7 +92,7 @@ const GIVEN = new Set(["giving", "given", "done"]);
  *   settle: (chat: string) => Promise<void>,
  *   sessionTurns: Pick<import("../services/session-turns.js").SessionTurns, "acquire" | "release">, work: () => import("../core/running-state.js").RunningState,
  *   learning: (chat: string) => boolean, unapplied: (chat: string) => number, flowsOf: (chat: string) => readonly any[], modelAway: (name: string) => string,
- *   ended?: (transfer: string) => void, line: import("../services/move/lines.js").Lines["end"], ticketAt: (o: { machine: string, transfer: string }) => Promise<{ to: { id: string, name: string }, ways: Way[], ticket: string }>,
+ *   ended?: (transfer: string, over: boolean) => void, line: import("../services/move/lines.js").Lines["end"], ticketAt: (o: { machine: string, transfer: string }) => Promise<{ to: { id: string, name: string }, ways: Way[], ticket: string }>,
  *   machine: () => { id: string, name: string }, system: () => string, key: () => Buffer, notYet?: () => string, told?: (move: any) => void,
  *   now?: () => number, restMs?: number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
  *   `settle`: what the chat's coding agents spent that no turn showed, booked on its record while it is written here;
@@ -180,7 +180,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     keep({ ...t, n: t.n + 1 });
     const head = { ...what, n: ++t.n };
     const onLink = (/** @type {boolean} */ up, /** @type {string} */ why) => linked(m, up, why);
-    const far = t.line ? line({ transfer: t.transfer, signal, onLink }) : farEnd({ ways: t.ways, transfer: t.transfer, ticket: unseal(t.ticket, key()), signal, onLink });
+    const far = t.line ? line({ transfer: t.transfer, signal, onLink }) : farEnd({ ways: t.ways, machine: t.to.id, transfer: t.transfer, ticket: unseal(t.ticket, key()), signal, onLink });
     for (;;) {
       const { head: said } = await far(head).catch((e) => {
         throw noRoom(e) ? copyFailure(fullWords(`${t.to.name}'s`), "FULL") : e;
@@ -222,7 +222,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   };
   /** The files sent, until both machines hold the same or they keep changing. @param {Move} m @param {AbortSignal} signal */
   const send = (m, signal) =>
-    copiers.run(m.t.transfer, m.t.line ? { line: true } : { ways: m.t.ways, ticket: unseal(m.t.ticket, key()) }, {
+    copiers.run(m.t.transfer, m.t.line ? { line: true } : { ways: m.t.ways, machine: m.t.to.id, ticket: unseal(m.t.ticket, key()) }, {
       signal,
       onProgress: (p) => {
         m.progress = p;
@@ -645,7 +645,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       })
       .finally(() => {
         m.stop = null;
-        if (!stopping && !UNDER_WAY.has(m.t.state) && !["look", "asked"].includes(m.t.state)) ended(m.t.transfer);
+        if (!stopping && !UNDER_WAY.has(m.t.state) && !["look", "asked"].includes(m.t.state)) ended(m.t.transfer, m.t.state !== "failed");
       });
   };
   /**
@@ -673,10 +673,11 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     next();
     return view(m);
   };
-  /** That machine's ways and the ticket it takes, where there are new ones. @param {Move} m @param {Way[]} [ways] @param {string} [ticket] */
+  /** That machine's ways and the ticket it takes, where there are new ones: the one it took goes to no address but its own. @param {Move} m @param {Way[]} [ways] @param {string} [ticket] */
   const reached = (m, ways, ticket) => {
+    if (!ticket) return;
     if (ways?.length) m.t.ways = ways;
-    if (ticket) m.t.ticket = seal(ticket, key());
+    m.t.ticket = seal(ticket, key());
   };
   /** The ways and the ticket given, else new ones this Filament opens; none where it cannot, and those it has are tried. @param {Move} m @param {{ ways?: Way[], ticket?: string }} o */
   const renewed = (m, o) => (o.ticket || m.t.line ? Promise.resolve(o) : ticketAt({ machine: m.t.to.id, transfer: m.t.transfer }).catch(() => /** @type {{ ways?: Way[], ticket?: string }} */ ({})));

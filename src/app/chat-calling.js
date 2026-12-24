@@ -124,7 +124,7 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     return h;
   };
   /** The machine that has the chat. @param {Held} h @param {AbortSignal} signal @param {(up: boolean, why: string) => void} [onLink] */
-  const there = (h, signal, onLink) => farEnd({ ways: h.t.ways, transfer: h.t.transfer, ticket: unseal(h.t.ticket, key()), signal, onLink });
+  const there = (h, signal, onLink) => farEnd({ ways: h.t.ways, machine: h.t.of.id, transfer: h.t.transfer, ticket: unseal(h.t.ticket, key()), signal, onLink });
   /** What the person pressed, asked there; its refusal as it was given. @param {Held} h @param {any} what */
   const press = async (h, what) => {
     let r;

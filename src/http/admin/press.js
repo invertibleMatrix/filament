@@ -753,7 +753,8 @@ export const PRESS_TABLE = [
   ["POST /moves/here", ALWAYS],
   ["POST /moves/:transfer/go", ALWAYS],
   ["POST /moves/:transfer/again", ALWAYS],
-  ["POST /moves/:transfer/cancel", NARROWS],
+  // With a ticket, or an address to take it to, it says where what the machine takes goes.
+  ["POST /moves/:transfer/cancel", body((b) => b?.ways != null || b?.ticket != null)],
   ["GET /moves/:transfer/bring", READS],
   ["GET /moves/:transfer/bring/files", READS],
   ["POST /moves/:transfer/bring", ALWAYS],

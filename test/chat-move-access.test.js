@@ -4,11 +4,13 @@
 // move, on either side, and access taken back ends what is under way.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { join } from "node:path";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { keptForAgents, startMachine } from "./helpers/two-machines.js";
+import { pressClass } from "../src/http/admin/press.js";
 import { answering } from "../src/services/machines/facts.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { until } from "./helpers/wait.js";
@@ -99,8 +101,32 @@ describe("who may send a chat to another machine", () => {
     assert.equal((await call(here, "POST", `/api/moves/${transfer}/go`, { print: sheet.print })).status, 200);
     await until(async () => (await get()).state === "done", "the chat there");
     assert.equal(readFileSync(join(theirs, "Whale", "level.txt"), "utf8"), "Whale\n");
+    await until(() => !!there.app.moves.tickets.get(transfer)?.ends, "its ticket ends with it");
     assert.equal((await call(there, "POST", `/api/sessions/${id}/turns`, { content: "a word there", stream: false })).status, 200);
     assert.equal((await call(here, "POST", `/api/sessions/${id}/turns`, { content: "a word here", stream: false })).status, 410);
+  });
+
+  test("the ticket of a move goes to no address a cancel names: one goes with a ticket for it, and is a press", async () => {
+    await grant({ full: true });
+    /** @type {string[]} */
+    const heard = [];
+    const s = http.createServer((req, res) => (heard.push(String(req.headers.authorization)), res.end()));
+    await new Promise((r) => s.listen(0, "127.0.0.1", () => r(null)));
+    try {
+      const id = await chat("Otter");
+      const transfer = nextId();
+      assert.equal((await call(here, "POST", "/api/moves", { chat: id, transfer, to: { id: there.machine.id }, folder: join(theirs, "Otter") })).status, 200);
+      const get = async () => (await call(here, "GET", `/api/moves/${transfer}`)).body;
+      await until(async () => (await get()).state === "asked", "the sheet");
+      const url = `http://127.0.0.1:${/** @type {any} */ (s.address()).port}`;
+      assert.equal((await call(here, "POST", `/api/moves/${transfer}/cancel`, { ways: [{ url }] })).status, 200);
+      await until(() => !existsSync(join(here.dataDir, "moves", transfer)), "what was kept of it gone");
+      assert.deepEqual(heard, []);
+    } finally {
+      await new Promise((r) => s.close(r));
+    }
+    const cancel = /** @type {any} */ (pressClass("POST /moves/:transfer/cancel"));
+    assert.deepEqual([{}, { ways: [] }, { ticket: "t" }].map((b) => cancel.when(b, {})), [false, true, true]);
   });
 
   test("full access taken back ends the ticket opened by it; given again, a new one is opened and the move ends", async () => {
