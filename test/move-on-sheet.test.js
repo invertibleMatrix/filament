@@ -17,7 +17,8 @@ const GB = 1024 ** 3;
 const machine = (id, o = {}) => ({ id, name: id, answers: true, words: null, cpus: 10, load1: 1, busy: null, memFree: 8 * GB, memTotal: 16 * GB, models: ["m-1"], personCopy: false, maker: null, clones: null, ...o });
 
 /** A sheet as the server read it. @param {Record<string, any>} [o] @returns {any} */
-const read = ({ files = {}, there = {}, counts = {}, ...o } = {}) => ({
+const read = ({ files = {}, project = {}, there = {}, counts = {}, ...o } = {}) => ({
+  project: { files: 1200, bytes: 3 * GB, ...project },
   files: { files: 1200, bytes: 3 * GB, folders: 80, stays: [{ path: "project/node_modules", bytes: 5 * 1024 ** 2, why: "the package manager downloads it again" }], staysMore: 0, ...files },
   there: { folder: "/work/Game", instead: null, system: "macOS 26", free: 200 * GB, models: { "m-1": true }, ...there },
   chats: [{ id: "c1" }], counts: { turns: 38, messages: 90, compactions: 1, memories: 12, memoriesStay: 0, ...counts },
@@ -72,7 +73,7 @@ describe("the words", () => {
 
   test("back into the project it left: what changed alone goes, and what both changed is named with whose stands", () => {
     const back = { folder: "/w/Game", repositories: 1, files: [{ path: "project/src/crab.txt", here: { size: 2048 }, there: { size: 1024 } }, { path: "project/old.txt", here: null, there: { size: 1024 } }], more: 0 };
-    const s = read({ files: { files: 3, bytes: 4096, gone: 1 }, servers: ["figma"], standing: ["alwaysRun", "loop.addedFolders"], leaving: { form: "fold" }, back });
+    const s = read({ files: { gone: 1 }, project: { files: 3, bytes: 4096 }, servers: ["figma"], standing: ["alwaysRun", "loop.addedFolders"], leaving: { form: "fold" }, back });
     const goes = move(s);
     assert.deepEqual(sheetWords(goes).goes[1], { head: "What changed in the project", sub: "3 files, 4 KB, uncommitted work with them · 1 file deleted here" });
     assert.deepEqual(sheetWords(goes).both, { head: "Changed on both machines. The one here goes into place, and Studio's own is kept there for 30 days.", files: [{ name: "src/crab.txt", sub: "2 KB here · 1 KB on Studio" }, { name: "old.txt", sub: "deleted here · 1 KB on Studio" }], more: 0 });
@@ -90,7 +91,7 @@ describe("the words", () => {
     assert.match(startWords(comes), /starts a new session on this machine/);
     assert.match(commitWords(comes), /^Commits you made here meanwhile are kept/);
     assert.equal(commitWords(move(read())), "");
-    const none = sheetWords({ ...comes, sheet: read({ files: { files: 0, bytes: 0, gone: 0 }, back: { ...back, files: [] } }) });
+    const none = sheetWords({ ...comes, sheet: read({ files: { gone: 0 }, project: { files: 0, bytes: 0 }, back: { ...back, files: [] } }) });
     assert.deepEqual([none.goes[1].sub, none.both], ["Nothing since the chat came to Studio", null]);
   });
 
@@ -145,9 +146,9 @@ describe("the sheet", () => {
   /**
    * The sheet over the machines given, each a row or a promise of one. What the server holds of a move is \`moves\`, by its
    * transfer; \`tell\` says one moved on, as the events feed does.
-   * @param {Record<string, any>} rows @param {{ comes?: { id: string, name: string }, sheet?: (o: any) => any, live?: boolean, go?: (t: string, o: any) => any, pickAfterMs?: number }} [o]
+   * @param {Record<string, any>} rows @param {{ comes?: { id: string, name: string }, first?: string, sheet?: (o: any) => any, live?: boolean, go?: (t: string, o: any) => any, pickAfterMs?: number }} [o]
    */
-  const opened = (rows, { comes, sheet = () => read(), live = false, go, pickAfterMs = 5 } = {}) => {
+  const opened = (rows, { comes, first, sheet = () => read(), live = false, go, pickAfterMs = 5 } = {}) => {
     /** @type {Map<string, any>} */
     const moves = new Map();
     /** @type {any[]} */
@@ -184,7 +185,7 @@ describe("the sheet", () => {
       cancel: async (/** @type {any} */ o) => void asked.push(["cancel", o]),
     };
     let t = 0;
-    const d = moveOnSheet({ chat: { id: "c1", title: "Crab boss", model: "m-1", live }, comes, calls, newTransfer: () => `t${++t}`, hear: (fn) => ((hears = fn), () => void (hears = () => {})), onGoing: (m) => void going.push(m), onPair: () => void paired++, pickAfterMs });
+    const d = moveOnSheet({ chat: { id: "c1", title: "Crab boss", model: "m-1", live }, comes, first, calls, newTransfer: () => `t${++t}`, hear: (fn) => ((hears = fn), () => void (hears = () => {})), onGoing: (m) => void going.push(m), onPair: () => void paired++, pickAfterMs });
     const body = doc.document.body;
     const all = (/** @type {string} */ sel) => /** @type {any[]} */ ([...body.querySelectorAll(sel)]);
     return {
@@ -210,6 +211,12 @@ describe("the sheet", () => {
     await until(() => s.going.length === 1, "on its way");
     assert.deepEqual(s.asked.slice(1), [["go", "t1", { print: "print 1", summary: true }]], "nothing of it cancelled as the sheet closed");
     assert.equal(s.all(".zc-dialog").length, 0);
+  });
+
+  test("asked for one machine, that one is picked though another suits it better", async () => {
+    const s = opened({ Studio: machine("Studio"), Laptop: machine("Laptop", { load1: 8 }) }, { first: "Laptop" });
+    await s.isRead();
+    assert.deepEqual(s.machines().map(([name, , best, on]) => [name, best, on]), [["Studio", true, false], ["Laptop", false, true]]);
   });
 
   test("continue here: the machine that has the chat is asked at once, and the yes names the folder it was given to", async () => {

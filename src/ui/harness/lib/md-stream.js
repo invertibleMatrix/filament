@@ -97,6 +97,11 @@ function inlinePlain(s) {
       if (!move || txt !== (move[2].startsWith("undo-") ? "Review Undo" : "Review move")) return txt;
       return `<button type="button" class="ref-chip is-chat" data-chat-move="${move[1]}">${txt}</button>`;
     }
+    if (url.startsWith("continue:")) {
+      const [, ref, act] = /^continue:([\w-]{1,64}\/(on|here|bring)(?:-[\w-]{1,64})?)$/.exec(url) ?? [];
+      if (!ref || txt !== { on: "Continue on another machine", here: "Continue here", bring: "Bring back changes" }[act]) return txt;
+      return `<button type="button" class="ref-chip is-chat" data-chat-continue="${ref}">${txt}</button>`;
+    }
     const u = esc(url).replace(/&amp;/g, "&");
     return /^(https?:\/\/|\/|#)/.test(u) && !ownApi(unesc(u)) ? `<a href="${u}" target="_blank" rel="noopener">${txt}</a>` : txt;
   });

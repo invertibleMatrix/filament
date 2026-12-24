@@ -113,7 +113,7 @@ describe("a chat goes back to the machine it came from", () => {
     const back = await moved(home, w.id, {
       sheet: (s) => {
         assert.deepEqual([s.back.folder, s.back.repositories, s.back.files, s.back.more, s.there.folder], [w.here, 1, [], 0, w.here]);
-        assert.equal(s.files.files - s.files.gone < 40, true);
+        assert.deepEqual([s.project.files, s.files.gone], [4, 1]);
       },
     });
     assert.deepEqual([textOf(w.here, "src/crab.txt"), textOf(w.here, "src/claw.txt"), textOf(w.here, "notes.txt"), existsSync(join(w.here, "old.txt"))], ["a bigger crab\n", "a claw\n", "not committed\n", false]);

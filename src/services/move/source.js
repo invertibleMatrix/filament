@@ -249,6 +249,8 @@ export function createSource({ file, readers = READERS }) {
         bytes: Number(all.bytes),
         folders: Number(one("SELECT count(*) n FROM entries WHERE kind=1").n),
         gone: Number(one("SELECT count(*) n FROM entries WHERE kind=3").n),
+        // …of which each folder that goes, by its name on the wire.
+        roots: Object.fromEntries(db.prepare("SELECT substr(path,1,instr(path,'/')-1) root, count(*) files, sum(size) bytes FROM entries WHERE kind=0 GROUP BY root").all().map((/** @type {any} */ r) => [r.root, { files: Number(r.files), bytes: Number(r.bytes) }])),
         largest: Number(one("SELECT coalesce(max(size),0) n FROM entries WHERE kind=0").n),
         stays: stays.map((/** @type {any} */ s) => ({ ...s, folder: s.folder === 1 })),
         staysMore: Math.max(0, Number(one("SELECT count(*) n FROM stays").n) - stays.length),

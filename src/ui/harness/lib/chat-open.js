@@ -79,7 +79,8 @@ export async function openChatThere(machine, chat, title, { say = toast } = {}) 
  * no row's own press handles it; a row that carries a chat's id of its own (Import's) is its own. A press with a
  * modifier, or another button, is left to the browser.
  * @param {{ addEventListener: (type: string, fn: (e: any) => void, capture?: boolean) => void }} root
- * @param {Parameters<typeof openTaggedChat>[2] & { reviewMove?: (ref: string) => void }} [o]
+ * @param {Parameters<typeof openTaggedChat>[2] & { reviewMove?: (ref: string) => void, continueChat?: (ref: string) => void }} [o]
+ *   `reviewMove`, `continueChat`: what a link the command line gave for the person's yes opens (cli/commands.js, cli/continue-tools.js)
  */
 export function chatLinks(root, o = {}) {
   root.addEventListener(
@@ -91,6 +92,12 @@ export function chatLinks(root, o = {}) {
         e.preventDefault();
         e.stopPropagation?.();
         return o.reviewMove?.(move.getAttribute("data-chat-move"));
+      }
+      const goes = o.continueChat && e.target?.closest?.("button[data-chat-continue]");
+      if (goes) {
+        e.preventDefault();
+        e.stopPropagation?.();
+        return o.continueChat?.(goes.getAttribute("data-chat-continue"));
       }
       const el = e.target?.closest?.(CHAT_LINK_EL);
       if (!el) return;

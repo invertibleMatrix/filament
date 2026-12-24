@@ -27,6 +27,7 @@ import { chatWorktree, CHECKOUT_WAIT, REPOSITORIES_HELP, REPOSITORIES_USAGE, run
 import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 import { DESK_USAGE, runDesk } from "./desk-tools.js";
 import { EMBED_USAGE, runEmbed } from "./embed.js";
+import { BRING_USAGE, CONTINUE_USAGE, runBring, runContinue } from "./continue-tools.js";
 import { PACK_USAGE, runPack } from "./pack.js";
 
 /**
@@ -967,8 +968,8 @@ export const COMMANDS = [
   },
   {
     name: "chats",
-    usage: "chats [archived] | chats search <words> | chats show <id> | chats recovery <id> | chats changes <id> [turn] | chats tools <id> [turn] | chats cache <id> | chats context <id> [retry] | chats projects | chats stop|reset|archive|unarchive|detach|pin|unpin <id> | chats attach <id> --to <lead> | chats rename <id> <title> | chats move <id> … | chats workers <id> …",
-    summary: "Find chats and projects, inspect a chat, move it or undo a move, stop, archive, pin, rename, detach or attach it",
+    usage: "chats [archived] | chats search <words> | chats show <id> | chats recovery <id> | chats changes <id> [turn] | chats tools <id> [turn] | chats cache <id> | chats context <id> [retry] | chats projects | chats stop|reset|archive|unarchive|detach|pin|unpin <id> | chats attach <id> --to <lead> | chats rename <id> <title> | chats move <id> … | chats continue <id> … | chats bring <id> … | chats workers <id> …",
+    summary: "Find chats and projects, inspect a chat, move it to another project, continue it on another machine, stop, archive, pin, rename, detach or attach it",
     more: [
       "filament chats                     the newest 20, pinned ones and threads marked; chats archived lists the archived ones",
       "filament chats search <words>      search chat names and messages. Keep double quotes around an exact phrase.",
@@ -1000,6 +1001,13 @@ export const COMMANDS = [
       "  Linked chats stay behind.",
       "  After a new turn, Undo expires. Exit 5 may offer a fresh move back (reviewMoveBack in JSON). It requires separate approval.",
       "  Preview the move or undo, then repeat with the confirmation shown. Files stay in place. --json gives version for a move and undo for Undo.",
+      `filament ${CONTINUE_USAGE}`,
+      "  Continue a chat on another of your machines, with its threads, memories, task graph and a copy of its project. Alone, it says how a move stands, or the machines it can go on on.",
+      "  --to shows what goes and what stays, and changes nothing; repeat with the confirmation shown. --here brings back a chat that continues on another machine. --folder is the project's folder where it goes.",
+      "  One machine alone can write in a chat. The project left behind stays, and the chat there is kept to read.",
+      `filament ${BRING_USAGE}`,
+      "  Bring what changed in the project of a chat that continues on another machine into the one here; the chat stays there. It lists the files first: --take takes that machine's, --keep the one here, --merge both changes.",
+      "  --put puts them in place, --undo takes the last ones back. With the desktop app running, exit 4 returns a link to the sheet for your approval.",
       "A thread's title reads (thread of <its lead's id>), a lead's ends · 3 threads; --json gives threadOf and threads.",
       "Deleting a chat stays the harness's (its ⋯ › Delete…): it cannot be undone.",
     ].join("\n"),
@@ -1175,6 +1183,8 @@ export const COMMANDS = [
       }
       const usage = "chats search <words> | chats stop|reset|archive|unarchive|detach|pin|unpin <id> | chats attach <id> --to <lead> | chats rename <id> <title>";
       if (sub === "move") return moveChat(r, client, need(id, MOVE_USAGE));
+      if (sub === "continue") return runContinue(r, client, need(id, CONTINUE_USAGE));
+      if (sub === "bring") return runBring(r, client, need(id, BRING_USAGE));
       need(id, usage);
       const chat = `/sessions/${encodeURIComponent(String(id))}`;
       // Reset (the owner's of 12-19): the coding agent's next turn starts a fresh session from Filament's copy.

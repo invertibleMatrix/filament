@@ -7984,11 +7984,13 @@ async function moveAct(act) {
 /**
  * Its sheet, for a chat open here or not; `comes`, for one that is on that machine and is to continue here.
  * @param {{ id: string, title: string, model: string, live: boolean }} chat @param {{ id: string, name: string } | null} [comes]
+ * @param {string} [first]  the machine it was asked to go on on
  */
-function openMoveOn(chat, comes = null) {
+function openMoveOn(chat, comes = null, first = "") {
   moveOnSheet({
     chat,
     comes,
+    first,
     calls: moveOn,
     newTransfer: newSendId,
     hear: onBus,
@@ -7998,6 +8000,27 @@ function openMoveOn(chat, comes = null) {
     },
     onPair: () => void (location.hash = routeFor("settings", { section: "remote" })),
   });
+}
+
+/**
+ * What the command line gave a link for, the yes to it being the person's press (cli/continue-tools.js): the sheet of
+ * that chat, as its own menu and bar open it. @param {string} ref
+ */
+async function continueChat(ref) {
+  const [id, act] = ref.split("/");
+  /** @type {any} */
+  let row;
+  try {
+    row = (await api(`/memory/sessions?kind=interactive,fork&ids=${encodeURIComponent(id)}`)).sessions?.find((/** @type {any} */ s) => s.id === id);
+  } catch (e) {
+    return void toast(errText(e), "err");
+  }
+  if (!row) return void toast("That chat is not here any more", "err");
+  const chat = { id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: state.runningChains.has(id) };
+  if (act.startsWith("on-")) return row.away ? void toast(`It is ${row.away.to.name}'s: move it on from there`) : openMoveOn(chat, null, act.slice(3));
+  if (row.away?.standing !== "given") return void toast("That chat is on this machine");
+  if (act === "here") openMoveOn(chat, row.away.to);
+  else openBringBack(row.away, String(row.cwd || ""));
 }
 
 /** Bring back changes, from a chat that is on another machine now (app/bring-back.js): what the server says of each move's, by its transfer. */
@@ -11165,7 +11188,7 @@ window.addEventListener("beforeunload", (e) => {
   e.returnValue = "";
 });
 // A tagged chat's link, wherever it shows — the box, a bubble, a reply — opens the chat, or says it is no longer kept.
-chatLinks(document, { reviewMove: sidebar.reviewMove });
+chatLinks(document, { reviewMove: sidebar.reviewMove, continueChat: (ref) => void continueChat(ref) });
 
 /**
  * The device /api/state says this page is (the owner's remote Filament of 11-06), wherever /state is read: read from

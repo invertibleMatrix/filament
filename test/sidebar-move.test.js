@@ -120,6 +120,24 @@ function choose(value = "") {
   select.dispatch("change");
 }
 
+test("a link the command line gave to continue a chat opens its sheet, by the words that say so alone", async (t) => {
+  const { body } = await bar(t);
+  const { inline } = await import("../src/ui/harness/lib/md-stream.js");
+  const { chatLinks } = await import("../src/ui/harness/lib/chat-open.js");
+  /** @type {any[]} */
+  const asked = [];
+  chatLinks(body, { continueChat: (ref) => void asked.push(ref) });
+  for (const link of ["[Continue on another machine](continue:c1/on-mac)", "[Continue here](continue:c1/here)", "[Bring back changes](continue:c1/bring)"]) {
+    const ref = /data-chat-continue="([^"]+)"/.exec(inline(link))?.[1];
+    assert.ok(ref, link);
+    const pressed = document.createElement("button");
+    pressed.setAttribute("data-chat-continue", ref);
+    body.dispatch("click", { button: 0, target: pressed });
+  }
+  assert.deepEqual(asked, ["c1/on-mac", "c1/here", "c1/bring"]);
+  for (const text of ["[Approve](continue:c1/on-mac)", "[Continue here](continue:c1/on-mac)", "[Continue here](continue:../here)", "`[Continue here](continue:c1/here)`"]) assert.doesNotMatch(inline(text), /data-chat-continue/);
+});
+
 test("a desktop review link opens a current preview only for the named chat, source and receipt", async (t) => {
   const { sb, body, calls, item, moved } = await bar(t);
   const { inline } = await import("../src/ui/harness/lib/md-stream.js");

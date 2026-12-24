@@ -20,13 +20,14 @@ const PICK_AFTER_MS = 800;
  */
 
 /**
- * @param {{ chat: { id: string, title: string, model: string, live: boolean }, comes?: { id: string, name: string } | null, calls: import("./lib/move-on.js").MoveCalls, newTransfer: () => string,
+ * @param {{ chat: { id: string, title: string, model: string, live: boolean }, comes?: { id: string, name: string } | null, first?: string, calls: import("./lib/move-on.js").MoveCalls, newTransfer: () => string,
  *   hear: (fn: (msg: any) => void) => () => void, onGoing: (move: any) => void, onPair: () => void, pickAfterMs?: number }} o
  *   `comes`: the machine that has the chat, where it is to continue here: that one alone is asked;
+ *   `first`: the machine picked as the sheet opens, where it can take the chat;
  *   `hear`: the events feed while the sheet is open (lib/bus.js \`onBus\`); `onGoing`: the move, once it is on its way;
  *   `onPair`: Settings › Remote access, where no machine is kept
  */
-export function moveOnSheet({ chat, comes = null, calls, newTransfer, hear, onGoing, onPair, pickAfterMs = PICK_AFTER_MS }) {
+export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer, hear, onGoing, onPair, pickAfterMs = PICK_AFTER_MS }) {
   /** @type {Map<string, { name: string, place: import("./lib/run-on.js").Place | null, row: HTMLElement, input: HTMLInputElement, why: HTMLElement, best: HTMLElement }>} */
   const machines = new Map();
   /** @type {Map<string, Look>} */
@@ -240,6 +241,7 @@ export function moveOnSheet({ chat, comes = null, calls, newTransfer, hear, onGo
     m.input.disabled = !open(place);
     m.row.classList.toggle("is-off", !open(place));
     const left = [...machines.values()].some((x) => !x.place);
+    if (id === first && open(place) && !picked) pick(id);
     weigh(!left);
     if (left && open(place)) soon ??= setTimeout(() => weigh(true), pickAfterMs);
   };

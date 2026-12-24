@@ -366,16 +366,18 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     const size = (await copiers.call(t.transfer, { op: "summary" })).head;
     const there = await weighed(m, f, size, signal);
     // What that system cannot hold is asked of the list once the system is known.
-    const { scanned: _, ...files } = (await copiers.call(t.transfer, { op: "summary", platform: there.platform })).head;
+    const { scanned: _, roots, ...files } = (await copiers.call(t.transfer, { op: "summary", platform: there.platform })).head;
     const no = (/** @type {readonly { path: string, why: string }[]} */ list, /** @type {number} */ more, /** @type {string} */ code, /** @type {string} */ words) => (list.length ? [{ code, words: `${list.length + more === 1 ? "one file" : `${list.length + more} files`} ${words}: ${list.slice(0, 3).map((x) => `${x.path} (${x.why})`).join(", ")}` }] : []);
     const away = Object.keys(there.models).filter((n) => !there.models[n]);
     const waiting = t.ids.filter((id) => unapplied(id) > 0);
+    // What the person is told of is the projects' alone: the chat's own package is Filament's.
+    const project = f.going.roots.reduce((sum, r) => ({ files: sum.files + (roots[r.key]?.files ?? 0), bytes: sum.bytes + (roots[r.key]?.bytes ?? 0) }), { files: 0, bytes: 0 });
     const back = t.back && { folder: t.back.folder, repositories: (await treesOf(t)).length, ...(await clashing(m, signal)) };
     m.progress = null;
     set(m, "asked", {
       print: printOf(t, { ids: f.ids, going: f.going, folder: there.folder }),
       sheet: {
-        files, there, back, chats: packed.chats, counts: packed.counts, servers: packed.servers, standing: packed.stays,
+        files, project, there, back, chats: packed.chats, counts: packed.counts, servers: packed.servers, standing: packed.stays,
         // The folders that go beside the project's own: a thread's worktree, another project a thread works in.
         beside: f.going.roots.filter((r) => r.kind !== "project").map((r) => r.name),
         worktrees: f.stays, leaving: await sessions.leavingOf(t.chat),

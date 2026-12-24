@@ -90,7 +90,7 @@ export const roomWords = (there) => [there.system, `${sizeWords(there.free)} fre
 export function sheetWords(move) {
   const s = move.sheet;
   const { other, comes, to, at, there, from } = endsOf(move);
-  const changed = [s.files.files ? `${count(s.files.files, "file")}, ${sizeWords(s.files.bytes)}, uncommitted work with them` : "", s.files.gone ? `${count(s.files.gone, "file")} deleted ${from}` : ""].filter(Boolean).join(" · ");
+  const changed = [s.project.files ? `${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them` : "", s.files.gone ? `${count(s.files.gone, "file")} deleted ${from}` : ""].filter(Boolean).join(" · ");
   const { turns, compactions, memories, memoriesStay } = s.counts;
   const threads = s.chats.length - 1;
   const models = Object.keys(s.there.models || {});
@@ -98,7 +98,7 @@ export function sheetWords(move) {
   return {
     goes: [
       { head: "The conversation", sub: [count(turns, "turn"), compactions ? count(compactions, "compaction") : "", threads ? `${count(threads, "child thread")} with it` : ""].filter(Boolean).join(" · ") },
-      s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.files.files, "file")}, ${sizeWords(s.files.bytes)}, uncommitted work with them`, s.beside.length ? `with ${s.beside.length > 2 ? `${s.beside.length} more folders its chats work in` : s.beside.join(" and ")} beside it` : ""].filter(Boolean).join(" · ") },
+      s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${s.beside.length > 2 ? `${s.beside.length} more folders its chats work in` : s.beside.join(" and ")} beside it` : ""].filter(Boolean).join(" · ") },
       { head: "Its goal, task graph and memories", sub: memories ? `${count(memories, "memory", "memories")} about ${threads ? "these chats" : "this chat"}` : "Exactly as they are" },
       ...(models.length ? [{ head: models.length === 1 ? "Its model" : "Their models", sub: `${models.join(", ")}, as ${at} runs ${models.length === 1 ? "it" : "them"}` }] : []),
     ],
