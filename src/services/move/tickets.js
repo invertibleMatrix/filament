@@ -1,9 +1,9 @@
 // @ts-check
 // The tickets of the copies another machine drives here: a paired device with full access (devices.js `fullAccess`) opens
 // one for one transfer (http/admin/move.js), and the calls of that copy alone are let in with it, for as long as the
-// device is paired so. Kept by
-// hash in `<dataDir>/moves/tickets.json`, so a copy goes on after a restart here; one not used for a month goes, and one
-// whose copy is over a day after: the last answer may have been lost, and is asked for again.
+// device is paired so. Kept by hash in `<dataDir>/moves/tickets.json`, so a copy goes on after a restart here; one not
+// used for a month goes. Its copy over, it is taken for the step that ended it alone: that answer may have been lost, and
+// the machine that asks for it again may have been off for days.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,10 +22,10 @@ const USED_MS = 3600_000;
 
 /**
  * @typedef {"landing" | "source" | "line"} Role
- * @typedef {{ transfer: string, role: Role, device: string, from: { id: string, name: string }, hashes: string[], at: number, usedAt: number, ends?: number }} Ticket
+ * @typedef {{ transfer: string, role: Role, device: string, from: { id: string, name: string }, hashes: string[], at: number, usedAt: number, over?: string }} Ticket
  *   `role`: this machine's side of the copy, or `line` where the other one asks for a chat of this machine's and holds the
  *   line its copy is driven over (lines.js); `from`: that machine, as it named itself; `device`: "" where the person here
- *   asked for the copy, and its calls come over the line this machine holds; `ends`: when it is taken no more, its copy over
+ *   asked for the copy, and its calls come over the line this machine holds; `over`: the step its copy ended with, the one it is still taken for (index.js `answer`)
  */
 
 /**
@@ -46,7 +46,7 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
     writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, tickets: [...tickets.values()] }), { mode: 0o600, flush: true });
     replaceFileSync(`${file}.tmp`, file);
   };
-  const ended = (/** @type {Ticket} */ t) => now() > (t.ends ?? Infinity) || now() - t.usedAt > TICKET_DAYS * DAY_MS || !alive(t.device);
+  const ended = (/** @type {Ticket} */ t) => now() - t.usedAt > TICKET_DAYS * DAY_MS || !alive(t.device);
   const sweep = () => {
     let gone = false;
     for (const t of tickets.values()) if (ended(t)) gone = tickets.delete(t.transfer);
@@ -86,11 +86,11 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
       }
       return t;
     },
-    /** A transfer's copy is over: its ticket is taken for a day more. @param {string} transfer */
-    end(transfer) {
+    /** A transfer's copy is over: `step`, what ended it. @param {string} transfer @param {string} step */
+    end(transfer, step) {
       const t = tickets.get(transfer);
-      if (!t || t.ends) return;
-      t.ends = now() + DAY_MS;
+      if (!t || t.over) return;
+      t.over = step;
       save();
     },
     /** @param {string} transfer */

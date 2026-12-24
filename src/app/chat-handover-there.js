@@ -12,7 +12,7 @@
 //
 // A chat that left this machine comes back to the project it left, where that stands still (project-return.js): `stands`
 // says so first, `brought` and `clash` what this machine did to it since, `tips` what its repositories have.
-import { MOVE_WIRE, copyFailure, underOf } from "../core/move-wire.js";
+import { MOVE_WIRE, copyFailure, isTransfer, underOf } from "../core/move-wire.js";
 import { pathsThere } from "../core/chat-rows.js";
 import { KEPT_DIR, keptFile, openKept } from "../services/move/kept-list.js";
 import { tryRemoveFileSync } from "../files/remove-tree.js";
@@ -139,7 +139,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       await arrivals.settled(transfer);
       // The list it came back by is of a move that is over, where every chat of it came back.
       if (back && !owners.stands(back.of)) tryRemoveFileSync(back.kept);
-      tickets.end(transfer);
+      tickets.end(transfer, "open");
     } catch (/** @type {any} */ e) {
       log("info", `[move] what was kept of a chat's move goes at the next start (${e?.message || e})`);
     }
@@ -162,12 +162,36 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
   const asking = (ticket, head) => {
     const back = backTo(ticket, head);
     const own = [CHAT_ROOT, ...(back ? [GIT_ROOT] : [])].map((key) => ({ key, name: key, kind: /** @type {const} */ ("chat") }));
-    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, back, replaces: Array.isArray(head.replaces) ? head.replaces.map(String) : [] };
+    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, back };
   };
   /** Everything of a transfer that did not become this machine's gone. @param {string} transfer */
   const dropped = async (transfer) => {
     await returns.drop(transfer);
     await arrivals.drop(transfer);
+  };
+  /**
+   * The moves a new one goes in place of, as their machine says (`replaces`): each set aside, or — `gone` — away for good.
+   * Not one of another machine's, nor one whose chats are this machine's; one a program holds a file of stays, and what it
+   * takes is taken. @param {import("../services/move/tickets.js").Ticket} ticket @param {any} head @param {boolean} gone @returns {Promise<string[]>}
+   */
+  const inPlaceOf = async (ticket, head, gone) => {
+    const out = [];
+    for (const id of Array.isArray(head.replaces) ? head.replaces.map(String) : []) {
+      if (!isTransfer(id) || id === ticket.transfer || isOpen(id)) continue;
+      const its = records.read(id) ?? tickets.get(id);
+      if (its ? its.from.id !== ticket.from.id : arrivals.of(id)) continue;
+      const job = jobs.get(id);
+      job?.stop.abort(copyFailure("another move goes in its place", "STOPPED"));
+      await job?.ended;
+      try {
+        await (gone ? dropped(id) : arrivals.back(id));
+        if (gone) tickets.end(id, "cancel");
+        out.push(id);
+      } catch (/** @type {any} */ e) {
+        log("info", `[move] what came of a move before could not be ${gone ? "taken away" : "set aside"} yet (${e?.message || e})`);
+      }
+    }
+    return out;
   };
 
   /** @type {Record<string, import("../services/move/index.js").Step>} */
@@ -181,7 +205,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     look: (ticket, head) =>
       step(ticket.transfer, "look", head, async () => {
         await arrivals.back(ticket.transfer);
-        const c = arrivals.check({ ...asking(ticket, head), transfer: ticket.transfer });
+        const c = arrivals.check({ ...asking(ticket, head), transfer: ticket.transfer, replaces: await inPlaceOf(ticket, head, false) });
         const had = arrivals.of(ticket.transfer);
         const m = machine();
         return {
@@ -200,9 +224,10 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         const [no] = head.back ? await returns.blockers(String(head.back), ticket.from.id) : [];
         if (no) throw copyFailure(no.words, "CHANGED");
         await returns.drop(t);
+        const replaced = await inPlaceOf(ticket, head, true);
         const { folder } = await arrivals.land(t, asking(ticket, head));
         records.write(t, { role: "there", state: "landing", at: now(), from: ticket.from });
-        return { folder };
+        return { folder, replaced };
       }),
     /**
      * All that came proven, and in its place. `digest`: the package's as that machine packed it; `roots`: every way each
@@ -278,7 +303,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     cancel: (ticket, head) =>
       step(ticket.transfer, "cancel", head, async () => {
         await dropped(ticket.transfer);
-        tickets.end(ticket.transfer);
+        tickets.end(ticket.transfer, "cancel");
         return { gone: true };
       }),
   };

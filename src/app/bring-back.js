@@ -367,7 +367,7 @@ const besideOf = (final, transfer) => join(dirname(final), `.${basename(final)}.
 /**
  * What the machine the chat is on answers of it, under a ticket for its files (services/move/index.js `answer`).
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, machine: () => { id: string, name: string }, system: () => string,
- *   commitsSince: (folder: string, commit: string) => Promise<number>, ended: (transfer: string) => void }} o  `ended`: a transfer is over
+ *   commitsSince: (folder: string, commit: string) => Promise<number>, ended: (transfer: string, step: string) => void }} o  `ended`: a transfer is over, by which step
  * @returns {Record<string, import("../services/move/index.js").Step>}
  */
 export const bringSteps = ({ dataDir, copiers, machine, system, commitsSince, ended }) => ({
@@ -390,7 +390,7 @@ export const bringSteps = ({ dataDir, copiers, machine, system, commitsSince, en
   /** The other machine has what it needs of it. */
   over: async (ticket) => {
     await copiers.drop(ticket.transfer);
-    ended(ticket.transfer);
+    ended(ticket.transfer, "over");
     return {};
   },
 });

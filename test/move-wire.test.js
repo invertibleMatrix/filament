@@ -367,16 +367,14 @@ test("a ticket is kept by its hash over a restart, and goes unused after a month
   now += (TICKET_DAYS + 1) * 86_400_000;
   assert.equal(store().open(secret, transfer), null);
   const next = store().mint({ transfer, role: "landing", device: "d1", from: { id: "", name: "Laptop" } });
-  // Its copy over, it is taken a day longer: the last answer may be asked for again.
-  store().end(transfer);
-  now += 86_400_000;
-  assert.ok(store().open(next, transfer));
-  store().end(transfer);
-  now += 1000;
-  assert.equal(store().open(next, transfer), null);
+  // Its copy over, it is taken as long, for the step that ended it.
+  store().end(transfer, "open");
+  store().end(transfer, "cancel");
+  now += (TICKET_DAYS - 1) * 86_400_000;
+  assert.equal(store().open(next, transfer)?.over, "open");
   const last = store().mint({ transfer, role: "landing", device: "d1", from: { id: "", name: "Laptop" } });
   now += 2 * 86_400_000;
-  assert.ok(store().open(last, transfer), "asked for anew, it is a ticket like any other");
+  assert.deepEqual([store().open(last, transfer)?.device, store().open(last, transfer)?.over], ["d1", undefined], "asked for anew, it is a ticket like any other");
   device.scope = "view";
   assert.equal(store().open(last, transfer), null, "a device that may only read opens none");
 });

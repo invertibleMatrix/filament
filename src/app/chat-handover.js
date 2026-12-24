@@ -46,6 +46,8 @@ const AGAIN_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const TOLD_MS = 500;
 /** How long a sheet nobody pressed is kept. */
 const SHEET_MS = 3600_000;
+/** How long a chat that was given stays here undeleted while that machine does not say that it opened it. */
+const UNOPENED_MS = 30 * 86_400_000;
 /** How soon a hold that could not be let go of, its file held by another program, is let go of again. */
 const FREE_MS = 5000;
 /** Who holds the chats' turns for the moment they are judged at rest in, and held. */
@@ -174,16 +176,21 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
 
   // The two ends -----------------------------------------------------------------------------------------------------
 
-  /** One step asked of the other machine, until it is done with it; the same one however often it is asked. @param {Move} m @param {Record<string, any>} what @param {AbortSignal} signal @returns {Promise<any>} */
-  const ask = async (m, what, signal) => {
+  /** One step asked of the other machine, until it is done with it; the same one however often it is asked. @param {Move} m @param {Record<string, any>} what @param {AbortSignal} signal @param {boolean} [again] @returns {Promise<any>} */
+  const ask = async (m, what, signal, again = false) => {
     const { t } = m;
     keep({ ...t, n: t.n + 1 });
     const head = { ...what, n: ++t.n };
     const onLink = (/** @type {boolean} */ up, /** @type {string} */ why) => linked(m, up, why);
     const far = t.line ? line({ transfer: t.transfer, signal, onLink }) : farEnd({ ways: t.ways, machine: t.to.id, transfer: t.transfer, ticket: unseal(t.ticket, key()), signal, onLink });
     for (;;) {
-      const { head: said } = await far(head).catch((e) => {
-        throw noRoom(e) ? copyFailure(fullWords(`${t.to.name}'s`), "FULL") : e;
+      const { head: said } = await far(head).catch(async (e) => {
+        // That machine takes this ticket no more, for it was paired anew since: once more with another, where this Filament opens one.
+        const { ways, ticket } = e?.code === "TICKET" && !again ? await renewed(m, {}) : {};
+        if (!ticket) throw noRoom(e) ? copyFailure(fullWords(`${t.to.name}'s`), "FULL") : e;
+        signal.throwIfAborted();
+        reached(m, ways, ticket);
+        return { head: await ask(m, what, signal, true) };
       });
       if (!said.more) return said;
     }
@@ -549,6 +556,11 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       there = await open();
     } catch (/** @type {any} */ e) {
       if (e?.code !== "GONE") throw e;
+      // Deleted here meanwhile, there is nothing to send again.
+      if (!archive().hasChain(t.chat)) {
+        set(m, "done", { left: null });
+        return void ((await cleared(t)) && moves.delete(t.transfer));
+      }
       // What came there went before it was opened. The chats stand here as they were given: all of it goes once more.
       log("warn", `[move] what ${t.to.name} was given is not there any more: it is sent again`);
       await landed(m, signal);
@@ -608,8 +620,21 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   const landed = async (m, signal) => {
     const { t } = m;
     if (!t.landed) set(m, t.state, { landed: true }); // from here on there is something there to let go of
-    await ask(m, { op: "land", folder: t.sheet.there.folder, roots: rootsOf(t), files: t.sheet.files.files, bytes: t.sheet.files.bytes, ...backOf(t) }, signal);
+    const { replaced: gone = [] } = await ask(m, { op: "land", folder: t.sheet.there.folder, roots: rootsOf(t), files: t.sheet.files.files, bytes: t.sheet.files.bytes, ...backOf(t) }, signal);
+    for (const o of [...moves.values()]) {
+      if (o === m || !replaced(o, t.ids)) continue;
+      const over = gone.includes(o.t.transfer);
+      if (!over && o.t.state !== "failed") continue; // it is asked again to let go of it, there
+      void (over ? forgotten(o) : cancelled(o)).catch((/** @type {any} */ e) => log("info", `[move] a move that failed before could not be let go of (${e?.message || e})`));
+    }
   };
+  /** A move that came to nothing, of which nothing is left there: what this machine keeps of it goes too. @param {Move} m */
+  const forgotten = (m) =>
+    instead(m, () => ["failed", "cancelled"].includes(m.t.state), () => {
+      free(m);
+      end(m, "cancelled", { error: null });
+      under(m, async () => void ((await cleared(m.t)) && moves.delete(m.t.transfer)));
+    });
 
   /** A move from wherever it stands to its end. @param {Move} m @param {AbortSignal} signal */
   async function drive(m, signal) {
@@ -770,10 +795,6 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     noOther(m, f.ids);
     set(m, "copying", { summary: summary && !!t.sheet.leaving?.summary, at: now() });
     under(m, drive);
-    // One of theirs that failed before is let go of: this one goes in its place.
-    for (const o of [...moves.values()])
-      if (o !== m && o.t.state === "failed" && replaced(o, f.ids))
-        void cancelled(o).catch((/** @type {any} */ e) => log("info", `[move] a move that failed before could not be let go of (${e?.message || e})`));
     return view(m);
   }
   /** A move taken back (`cancel`). @param {Move} m @param {{ ways?: Way[], ticket?: string }} [o] */
@@ -802,12 +823,13 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     get: (transfer) => view(moveOf(transfer)),
     /**
      * Why a chat that was given away is not to be deleted here, or null: that machine has not opened it yet, and where
-     * what it was sent is gone there, all of it goes from here once more. @param {string} chat
+     * what it was sent is gone there, all of it goes from here once more. One that does not answer for UNOPENED_MS may
+     * never again: the copy is the person's to delete. @param {string} chat
      */
     unopened(chat) {
       if (!started) return owners.awayOf(chat)?.standing === "given" ? notYet() : null;
       const m = [...moves.values()].find(({ t }) => ["giving", "given"].includes(t.state) && t.ids.includes(chat));
-      return m ? `this chat was given to ${m.t.to.name}, which has not opened it yet: it stays here until then` : null;
+      return m && now() - m.t.at < UNOPENED_MS ? `this chat was given to ${m.t.to.name}, which has not opened it yet: it stays here until then, or for ${UNOPENED_MS / 86_400_000} days` : null;
     },
     /** Whether nothing of it is under way, nor will be by itself. @param {string} transfer */
     resting(transfer) {
@@ -897,13 +919,14 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       const unread = new Set();
       for (const transfer of records.transfers()) {
         const t = records.read(transfer);
-        if (!t) {
-          if (records.has(transfer)) unread.add(transfer);
-          continue;
-        }
-        const m = kept(t);
+        if (t) kept(t);
+        else if (records.has(transfer)) unread.add(transfer);
+      }
+      // All are known before one goes on: it may go in place of another.
+      for (const m of [...moves.values()]) {
+        const { t } = m;
         if (t.state === "done") under(m, finished);
-        else if (UNDER_WAY.has(t.state) || owners.get(transfer)?.standing === "given") under(m, drive);
+        else if (UNDER_WAY.has(t.state) || owners.get(t.transfer)?.standing === "given") under(m, drive);
         else {
           free(m);
           if (t.state !== "failed") under(m, letGo); // cancelled, or a sheet nobody answered

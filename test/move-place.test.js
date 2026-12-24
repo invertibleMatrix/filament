@@ -11,6 +11,7 @@ import { copy } from "../src/services/move/pump.js";
 import { createSource } from "../src/services/move/source.js";
 import { createCopiers } from "../src/services/move/copiers.js";
 import { scratchDir } from "./helpers/scratch.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const id = () => randomBytes(16).toString("hex");
 /** @param {string} root @param {Record<string, string>} files */
@@ -189,6 +190,26 @@ test("a stop at any point leaves it whole or nothing, and the next start goes on
   await again.arrivals.drop(transfer);
   assert.deepEqual(readdirSync(m.work), ["Other"]);
   assert.ok(!existsSync(again.copiers.folderOf(transfer)));
+});
+
+test("a folder of the person's own under that name since is theirs, however the arrival ends", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-from");
+  put(from, { "a.txt": "a" });
+  const transfer = id();
+  const folder = join(m.work, "Game");
+  await m.arrivals.land(transfer, { folder, roots: GAME });
+  await send(t, m.copiers, transfer, { project: from });
+  await m.arrivals.place(transfer);
+  await removeDirs(folder);
+  put(folder, { "theirs.txt": "x" });
+  // Set aside as Filament starts, and then let go of.
+  await m.copiers.stop();
+  const next = m.start();
+  await next.arrivals.back(transfer);
+  assert.deepEqual([readdirSync(m.work), readdirSync(folder)], [["Game"], ["theirs.txt"]]);
+  await next.arrivals.drop(transfer);
+  assert.deepEqual([readdirSync(m.work), readdirSync(folder)], [["Game"], ["theirs.txt"]]);
 });
 
 test("a folder made there meanwhile is never written over", async (t) => {

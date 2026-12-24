@@ -154,12 +154,18 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     if (t.folder === null) return "the person has not said yes here";
     return head.op === "land" && head.folder !== t.folder ? "the person said yes to another folder" : null;
   };
+  /** The ticket its calls go by made anew, where that machine was off for so long that it lapsed: the person's yes stands. @param {Held} h */
+  const renewed = ({ t }) => {
+    if (t.folder === null) return null;
+    moves.tickets.mint({ transfer: t.transfer, role: "landing", device: "", from: t.of });
+    return moves.tickets.get(t.transfer);
+  };
   /** One call answered as if that machine had come in with it. @param {Held} h @param {any} head @param {Uint8Array} body @param {AbortSignal} signal */
   const answer = async (h, head, body, signal) => {
     const no = refused(h, head);
     if (no) return { head: { error: no, code: "REFUSED" } };
     for (;;) {
-      const ticket = moves.tickets.get(h.t.transfer);
+      const ticket = moves.tickets.get(h.t.transfer) ?? renewed(h);
       if (!ticket) return { head: { error: "nothing is kept here of this move any more", code: "TICKET" } };
       try {
         return await moves.answer(ticket, head, body);

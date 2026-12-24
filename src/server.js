@@ -66,6 +66,7 @@ import { commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks,
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
 import { sweepKept } from "./services/move/kept-list.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
+import { usePinBook } from "./services/machines/key-pins.js";
 import { loadKey } from "./services/config/secrets.js";
 import { createMoves } from "./services/move/index.js";
 import { createMoveRecords } from "./services/move/records.js";
@@ -441,6 +442,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Projects copied to another paired machine and from it, each copy in a process of its own (services/move).
   /** What another machine asks of a copy it drives here beside the copy's own calls, by the side this machine is: what comes (app/chat-handover-there.js), what changed here since (app/bring-back.js), a chat of this machine's it asks for (app/chat-calling.js). @type {Record<"landing" | "source" | "line", Record<string, import("./services/move/index.js").Step>>} */
   const moveSteps = { landing: {}, source: {}, line: {} };
+  usePinBook(dataDir); // a machine whose certificate its key renewed is that machine still, in every call from here
   const moves = createMoves({ dataDir, devices, git: gitElsewhere, steps: moveSteps, busy: () => sessions.running().length > 0, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
@@ -5153,7 +5155,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     ended(transfer, over) {
       moves.lines.close(transfer);
-      if (over) moves.tickets.end(transfer);
+      if (over) moves.tickets.end(transfer, "line");
     },
     log,
     ...overrides.handover,

@@ -91,6 +91,11 @@ test("a chat that came from another machine is whole there and at rest, through 
     asked.length = 0;
     await shim.app.chatPackages.stage({ from: at("pack"), seal, at: at("staged") });
     assert.equal((await shim.app.chatPackages.settle({ at: at("staged"), ids: family, transfer: "t1", projects: [archive().ensureProject(now).id], homes: [{ was, now }] })).put, true);
+    // Asked again, nothing is put there, and what a chat at work by then knows is not read anew.
+    const { chainArrived } = archive();
+    archive().chainArrived = () => assert.fail("read anew");
+    assert.equal((await shim.app.chatPackages.settle({ at: at("staged"), ids: family, transfer: "t1", projects: [archive().ensureProject(now).id], homes: [{ was, now }] })).put, false);
+    archive().chainArrived = chainArrived;
     assert.equal(shown(lead), before, "its task graph reads as it did");
     const { until: _until, onTimeout: _onTimeout, ...stands } = offer;
     assert.deepEqual(graphOf(lead).offer, stands, "a card that would have answered itself waits for the person");

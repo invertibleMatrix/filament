@@ -32,7 +32,7 @@ const KEPT = "arrival.json";
  * One folder that comes: its key on the wire, its name, and what it is. The project's own stands where the person chose,
  * a worktree of it or another folder the chats work in beside it, a chat's own package in the data folder.
  * @typedef {{ key: string, name: string, kind: "project" | "worktree" | "folder" | "chat" }} Coming
- * @typedef {{ key: string, at: string, final: string, kind: string, placed?: boolean, placing?: boolean }} Standing
+ * @typedef {{ key: string, at: string, final: string, kind: string, placed?: boolean, placing?: boolean, mark?: { id: string, born: string } }} Standing
  * What a project that stands here gets the changes of: the transfer its chat went by, each folder by its key, its list
  * (services/move/kept-list.js), where this machine's own files are kept, and whether run marks say the same on both.
  * @typedef {{ of: string, roots: Record<string, string>, kept: string, was: string, marks: boolean }} Back
@@ -169,9 +169,11 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
     const a = read(transfer);
     for (const r of a?.roots || []) {
       if (r.kind === "chat" || !(r.placed || r.placing)) continue;
-      if (!lstatSync(r.at, { throwIfNoEntry: false }) && lstatSync(r.final, { throwIfNoEntry: false })) await moved(r.final, r.at);
+      // Another folder under that name is the person's: they took the one that came away themselves.
+      if (!lstatSync(r.at, { throwIfNoEntry: false }) && lstatSync(r.final, { throwIfNoEntry: false }) && isThat(r.final, r.mark)) await moved(r.final, r.at);
       delete r.placed;
       delete r.placing;
+      delete r.mark;
       keep(transfer, /** @type {Arrival} */ (a));
     }
   };
@@ -237,11 +239,13 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
             removeEmptyDirSync(r.final);
           }
           r.placing = true;
+          r.mark = markOf(r.at);
           keep(transfer, a);
           await moved(r.at, r.final);
         }
         delete r.placing;
         r.placed = true;
+        r.mark = markOf(r.final);
         keep(transfer, a);
       }
       return { folder: a.folder, roots: a.roots.map((r) => ({ key: r.key, folder: r.final })) };
@@ -258,6 +262,18 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
 }
 
 /** @typedef {ReturnType<typeof createArrivals>} Arrivals */
+
+/** What a folder is known by under any name: by either of the two, for a drive may keep only one of them over a rename. @param {string} p */
+const markOf = (p) => {
+  const s = lstatSync(p, { bigint: true });
+  return { id: `${s.dev}:${s.ino}`, born: String(s.birthtimeNs) };
+};
+/** Whether what stands at a path is the folder that was put there. @param {string} p @param {Standing["mark"]} mark */
+const isThat = (p, mark) => {
+  if (!mark) return true;
+  const m = markOf(p);
+  return m.id === mark.id || m.born === mark.born;
+};
 
 /** What the copy is opened with. @param {Arrival} a @param {string[]} lends @returns {{ roots: Record<string, import("../services/move/landing.js").LandingRoot>, into?: import("../services/move/put-in-place.js").Into }} */
 const openedAs = (a, lends) =>

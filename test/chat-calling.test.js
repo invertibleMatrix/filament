@@ -145,6 +145,24 @@ describe("a chat asked for by the copy it left behind", () => {
     await until(() => held().length === 0, "the line let go of");
   });
 
+  test("the ticket its calls go by lapsed, the yes said here opens another", async () => {
+    const w = await went();
+    const move = asksFor();
+    const asked = await move.look(w.id);
+    const { tickets } = two.here.app.moves;
+    const { get, mint } = tickets;
+    let lapsed = 1;
+    Object.assign(tickets, { get: (/** @type {string} */ t) => (lapsed ? null : get(t)), mint: (/** @type {any} */ o) => ((lapsed = 0), mint(o)) });
+    try {
+      await move.go(asked.print, { folder: asked.sheet.there.folder });
+      await until(async () => (await call(two.here, "GET", `/api/moves/${move.transfer}`)).status === 404, "the end heard here");
+      assert.equal(await says(two.here, w.id, "home again"), 200);
+    } finally {
+      Object.assign(tickets, { get, mint });
+    }
+    await gone(move.transfer);
+  });
+
   test("one that failed is let go of here once the chat came by another move", async () => {
     const w = await went();
     const steps = two.here.app.moveSteps.landing;

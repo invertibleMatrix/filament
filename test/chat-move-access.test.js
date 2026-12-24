@@ -4,7 +4,7 @@
 // move, on either side, and access taken back ends what is under way.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
@@ -101,7 +101,10 @@ describe("who may send a chat to another machine", () => {
     assert.equal((await call(here, "POST", `/api/moves/${transfer}/go`, { print: sheet.print })).status, 200);
     await until(async () => (await get()).state === "done", "the chat there");
     assert.equal(readFileSync(join(theirs, "Whale", "level.txt"), "utf8"), "Whale\n");
-    await until(() => !!there.app.moves.tickets.get(transfer)?.ends, "its ticket ends with it");
+    // Its ticket says once more that it opened, however late, and begins nothing.
+    await until(() => there.app.moves.tickets.get(transfer)?.over === "open", "its ticket ends with it");
+    const says = async (/** @type {string} */ op) => (await there.app.moves.answer(/** @type {any} */ (there.app.moves.tickets.get(transfer)), { op, n: Date.now() * 2 }, new Uint8Array())).head;
+    assert.deepEqual([(await says("open")).open, (await says("land")).code, (await says("lacks")).code], [true, "TICKET", "TICKET"]);
     assert.equal((await call(there, "POST", `/api/sessions/${id}/turns`, { content: "a word there", stream: false })).status, 200);
     assert.equal((await call(here, "POST", `/api/sessions/${id}/turns`, { content: "a word here", stream: false })).status, 410);
   });
@@ -146,5 +149,31 @@ describe("who may send a chat to another machine", () => {
     await until(async () => (await get()).state === "asked", "the sheet anew");
     assert.equal((await call(here, "POST", `/api/moves/${transfer}/go`, { print: (await get()).print })).status, 200);
     await until(async () => (await get()).state === "done", "the chat there");
+  });
+
+  test("what came of a move that failed is taken away there by a ticket opened anew, where the one it had lapsed", async () => {
+    await grant({ full: true });
+    const id = await chat("Shrimp");
+    const transfer = nextId();
+    const get = async () => (await call(here, "GET", `/api/moves/${transfer}`)).body;
+    const steps = there.app.moveSteps.landing;
+    const { ready } = steps;
+    steps.ready = async () => { throw Object.assign(new Error("the drive said no"), { code: "NO" }); };
+    try {
+      assert.equal((await call(here, "POST", "/api/moves", { chat: id, transfer, to: { id: there.machine.id }, folder: join(theirs, "Shrimp") })).status, 200);
+      await until(async () => (await get()).state === "asked", "the sheet");
+      await call(here, "POST", `/api/moves/${transfer}/go`, { print: (await get()).print });
+      await until(async () => (await get()).state === "failed", "that it failed");
+    } finally {
+      steps.ready = ready;
+    }
+    const left = () => readdirSync(theirs).filter((f) => f.includes("Shrimp"));
+    assert.equal(left().length, 1);
+    await grant({ full: false });
+    await grant({ full: true });
+    assert.equal(there.app.moves.tickets.get(transfer), null);
+    assert.equal((await call(here, "POST", `/api/moves/${transfer}/cancel`)).status, 200);
+    await until(async () => (await call(here, "GET", `/api/moves/${transfer}`)).status === 404, "that all of it went");
+    assert.deepEqual(left(), []);
   });
 });

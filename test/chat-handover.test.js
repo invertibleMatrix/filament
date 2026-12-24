@@ -53,9 +53,11 @@ describe("a chat that goes on on another machine", () => {
     cfg.memory.autopilot = { enabled: false };
     cfg.memory.capture = { ...cfg.memory.capture, learn: false };
   };
+  /** How far the first machine's moves are ahead of the clock. */
+  let ahead = 0;
   /** What else is done as the chats are being held. @type {() => Promise<void>} */
   let settles = async () => {};
-  const overrides = { handover: { restMs: 50, againMs: [200], settle: () => settles() }, handoverThere: { againMs: [200] } };
+  const overrides = { handover: { restMs: 50, againMs: [200], now: () => Date.now() + ahead, settle: () => settles() }, handoverThere: { againMs: [200] } };
   const archive = (/** @type {any} */ m) => /** @type {import("../src/services/memory/archive.js").Archive} */ (m.app.memory.archive);
   /** @param {any} m @param {string} method @param {string} path @param {any} [body] */
   const call = async (m, method, path, body) => {
@@ -516,6 +518,10 @@ describe("a chat that goes on on another machine", () => {
       const asks = await move.until((m) => m.error, "the first answer lost");
       // Where what it sent is lost there, all of it goes from here once more: till that machine says it opened it, this copy stays.
       await assert.rejects(two.here.app.memory.deleteSession(id), { status: 409, message: /has not opened it yet/ });
+      // …or a machine that never answers again keeps the person from it no longer than that.
+      ahead = 30 * 86_400_000;
+      assert.equal(two.here.app.memory.awayWhy(id, { held: true }), null);
+      ahead = 0;
       assert.deepEqual([asks.state, asks.given, asks.error.words], ["given", true, "the answer was lost"]);
       assert.equal((await say(two.here, id, "go on")).status, 410);
       const cancel = await move.call("POST", `/api/moves/${move.transfer}/cancel`);
@@ -547,7 +553,21 @@ describe("a chat that goes on on another machine", () => {
     const other = moveOver(two, nextId());
     assert.deepEqual((await other.look((await game()).id, { folder: join(theirs, "first try") })).sheet.blockers.map((/** @type {any} */ b) => b.code), ["TAKEN"]);
     await other.cancel();
+    // Nor does a machine that names the first one get its place, where it was another's.
+    const { moves, moveSteps } = two.there.app;
+    const third = nextId();
+    moves.tickets.mint({ transfer: third, role: "landing", device: "", from: { id: "another", name: "Another" } });
+    const { head } = await moves.answer(/** @type {any} */ (moves.tickets.get(third)), { op: "look", n: 1, folder: join(theirs, "first try"), roots: [{ key: "project", name: "Game", kind: "project" }], replaces: [first.transfer] }, new Uint8Array());
+    assert.deepEqual(head.blockers.map((/** @type {any} */ b) => b.code), ["TAKEN"]);
+    // What came of the first is gone there before room is made for the second.
+    const { land } = moveSteps.landing;
+    /** @type {any} */
+    let landed = null;
+    moveSteps.landing.land = async (...a) => (landed ??= { ...(await land(...a)), left: existsSync(join(two.there.dataDir, "moves", first.transfer)) });
     await second.go(print);
+    await until(() => landed, "room made there");
+    moveSteps.landing.land = land;
+    assert.deepEqual([landed.replaced, landed.left], [[first.transfer], false]);
     assert.equal((await second.until((m) => ["done", "failed"].includes(m.state), "its end")).state, "done");
     await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", first.transfer))), "what was kept of the first gone");
     assert.deepEqual([(await first.call("GET", `/api/moves/${first.transfer}`)).status, readdirSync(theirs).filter((f) => f.includes("first try"))], [404, ["first try"]]);

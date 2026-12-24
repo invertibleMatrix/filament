@@ -100,11 +100,13 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
       const came = await readdir(join(at, "files", "artifacts")).catch(() => /** @type {string[]} */ ([]));
       /** @type {{ put: boolean, apart: string[] }} */
       let done;
+      let put = true;
       try {
         done = (await hand("settle", { at, ids, transfer, projects, homes, went, back, stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
+        put = done.put;
       } finally {
-        // Cut short, it may have written some of it: what each knew before is read again however it ended.
-        for (const id of ids) {
+        // Cut short, it may have written some of it: what each knew before is read again. Put there already, a chat may be at work by now.
+        for (const id of put ? ids : []) {
           a.chainArrived(id);
           results?.reread(`chain:${id}`);
           notes?.reread(id);
