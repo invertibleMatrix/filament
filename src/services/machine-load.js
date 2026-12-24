@@ -4,6 +4,7 @@
 // GET /api/machine/load answers it (http/admin/system.js), to the person's own devices, a view-only one and another
 // machine's agents too. The ask is the demand: nothing is read while nobody looks. What a machine is — its CPUs' model,
 // its GPUs — is machine-caps.js's, which starts nvidia-smi for it.
+import { readFile } from "node:fs/promises";
 import { cpus as osCpus, freemem, totalmem } from "node:os";
 import { VM_STAT, busyBetween, macAvailable, runOut } from "./machine-caps.js";
 
@@ -43,12 +44,30 @@ const SAME_ROOM = 64 * 1024 * 1024;
 export const systemPath = (platform) => (platform === "win32" ? `${process.env.SystemDrive || "C:"}\\` : platform === "darwin" ? "/System/Volumes/Data" : "/");
 
 /**
+ * What of a container's memory holds files it read and has not used lately: counted as used, and given to a program that
+ * asks for memory. 0 where its system does not say. @param {(path: string) => Promise<string>} [read] @returns {Promise<number>}
+ */
+export async function cachedInContainer(read = (path) => readFile(path, "utf8")) {
+  const said = (/** @type {string} */ path) => read(path).catch(() => "");
+  const own = (await said("/proc/self/cgroup")).split("\n").map((l) => /^\d+:([^:]*):(.*)$/.exec(l));
+  const old = own.find((l) => l?.[1].split(",").includes("memory"));
+  const [root, at, name] = old ? ["/sys/fs/cgroup/memory", old[2], "total_inactive_file"] : ["/sys/fs/cgroup", own.find((l) => l?.[1] === "")?.[2] ?? "", "inactive_file"];
+  // Its own group, which a container sees as the root.
+  for (const dir of new Set([`${root}${at.replace(/\/+$/, "")}`, root])) {
+    const n = new RegExp(`^${name} (\\d+)$`, "m").exec(await said(`${dir}/memory.stat`));
+    if (n) return Number(n[1]);
+  }
+  return 0;
+}
+
+/**
  * @param {{ room: (path: string) => Promise<{ dev: string, freeBytes: number, totalBytes: number } | null>, places?: () => Place[],
  *   platform?: string, cpus?: () => { times: Record<string, number> }[], free?: () => number, total?: () => number,
- *   limit?: () => number | undefined, allowed?: () => number,
- *   run?: (file: string, args: readonly string[], timeoutMs: number) => Promise<string | null>, wait?: (ms: number) => Promise<void>, now?: () => number }} o
+ *   limit?: () => number | undefined, allowed?: () => number, cached?: () => Promise<number>,
+ *   run?: (file: string, args: readonly string[], timeoutMs: number) => Promise<string | null>, wait?: (ms: number) => Promise<void>, now?: () => number, clock?: () => number }} o
  *   `room`: a folder's disk, null where it does not answer (adapters/git/folder-there.js `roomAt`); `places`: the folders
- *   asked beside the system's; `limit`, `allowed`: a container's memory, all of it and what is left (Node's own)
+ *   asked beside the system's; `limit`, `allowed`: a container's memory, all of it and what is left (Node's own);
+ *   `cached`: what of the rest it gives back; `now`: the time that passes, which no clock set anew moves; `clock`: the time of day
  */
 export function createMachineLoad({
   room,
@@ -59,13 +78,15 @@ export function createMachineLoad({
   total = totalmem,
   limit = () => process.constrainedMemory?.(),
   allowed = () => process.availableMemory(),
+  cached = cachedInContainer,
   run = runOut,
   wait = (ms) => new Promise((r) => setTimeout(r, ms)),
-  now = Date.now,
+  now = () => performance.now(),
+  clock = Date.now,
 }) {
   /** The CPUs' last reading. @type {{ at: number, cpus: { times: Record<string, number> }[] } | null} */
   let last = null;
-  /** @type {MachineLoad | null} */
+  /** @type {{ at: number, load: MachineLoad } | null} */
   let said = null;
   /** @type {Promise<MachineLoad> | null} */
   let reading = null;
@@ -79,10 +100,10 @@ export function createMachineLoad({
       last = { at: now(), cpus: cpus() };
       await wait(WATCH_MS);
     }
-    const is = cpus();
-    const busyPercent = busyBetween(last.cpus, is);
-    last = { at: now(), cpus: is };
-    return { count: is.length, busyPercent };
+    const next = { at: now(), cpus: cpus() };
+    const busyPercent = busyBetween(last.cpus, next.cpus, platform === "linux" ? next.at - last.at : 0);
+    last = next;
+    return { count: next.cpus.length, busyPercent };
   }
 
   /** @returns {Promise<MachineLoad["memory"]>} */
@@ -95,7 +116,7 @@ export function createMachineLoad({
     }
     // Inside a container what it may take is less than what the machine has.
     const most = Number(limit()) || 0;
-    if (platform === "linux" && most > 0 && most < all) return { availableBytes: Math.min(allowed(), free()), totalBytes: most, pressure: null };
+    if (platform === "linux" && most > 0 && most < all) return { availableBytes: Math.min(allowed() + (await cached()), free(), most), totalBytes: most, pressure: null };
     return { availableBytes: free(), totalBytes: all, pressure: null };
   }
 
@@ -128,9 +149,9 @@ export function createMachineLoad({
   return {
     /** How loaded it is now. @returns {Promise<MachineLoad>} */
     read() {
-      if (said && now() - said.at < FRESH_MS) return Promise.resolve(said);
+      if (said && now() - said.at < FRESH_MS) return Promise.resolve(said.load);
       return (reading ??= Promise.all([cpuNow(), memoryNow(), disksNow()])
-        .then(([cpu, memory, room]) => (said = { at: now(), cpu, memory, disks: room }))
+        .then(([cpu, memory, room]) => (said = { at: now(), load: { at: clock(), cpu, memory, disks: room } }).load)
         .finally(() => (reading = null)));
     },
   };

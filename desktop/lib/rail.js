@@ -233,12 +233,12 @@ export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, a
         const acts = actsOf(r, { bar: r.local || !out ? null : !out.has(r.id), update: updateOf(r.id) });
         return (
           `<div class="machine" role="none"><div class="row s-${r.status}${r.active ? " on" : ""}" role="none">` +
-          `<button type="button" class="pick" role="menuitemradio" aria-checked="${r.active}" data-machine="${esc(r.id)}" title="${esc(tip)}" aria-label="${esc(label)}">` +
+          `<button type="button" class="pick" role="menuitemradio" aria-checked="${r.active}" data-machine="${esc(r.id)}" title="${esc(tip)}" aria-label="${esc(label)}"${online ? ` aria-describedby="load-${esc(r.id)}"` : ""}>` +
           `<i class="dot"></i><span class="mi c-${esc(r.color)}">${glyphOf(r.icon)}</span><span class="nm"><b>${esc(r.name)}</b><small>${online ? `<span data-system="${esc(r.id)}"></span><span>${esc(why)}</span>` : esc(why)}</small></span>` +
           (r.waiting ? `<span class="ct">${countWords(r.waiting)}</span>` : "") +
           `<span class="tick">${r.active ? TICK_SVG : ""}</span>${r.slot ? `<kbd>${esc(`${mod}${r.slot}`)}</kbd>` : "<kbd></kbd>"}</button>` +
           `<button type="button" class="more" data-more="${esc(r.id)}" title="${esc(`${r.name}: Colour, Icon${r.local ? "" : `${leftBar ? ", Show chats in the left bar" : ""}, ${off ? "Connect" : "Disconnect"}, Remove…`}`)}" aria-label="${esc(`More for ${r.name}`)}">${MORE_SVG}</button>` +
-          `</div>${online ? `<div class="gauges" data-load="${esc(r.id)}"></div>` : ""}${acts ? `<div class="acts-row" role="none">${acts}</div>` : ""}</div>`
+          `</div>${online ? `<div class="gauges" id="load-${esc(r.id)}" data-load="${esc(r.id)}"></div>` : ""}${acts ? `<div class="acts-row" role="none">${acts}</div>` : ""}</div>`
         );
       })
       .join("") +

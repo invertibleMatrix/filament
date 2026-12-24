@@ -14,7 +14,8 @@ async function askLoad(name, machine, client) {
     const load = readLoad(await (await client()).get("/machine/load"));
     return { name, machine, load, words: load ? "" : "its answer does not read" };
   } catch (/** @type {any} */ e) {
-    return { name, machine, load: null, words: e?.status === 404 ? "update Filament there to see its load" : String(e?.message || e) };
+    // An older Filament has no such answer, and says so as it lets a device that may not do all there do what it may.
+    return { name, machine, load: null, words: e?.status === 404 || e?.status === 403 ? "update Filament there to see its load" : String(e?.message || e) };
   }
 }
 

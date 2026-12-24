@@ -25,7 +25,7 @@ import { pill } from "../lib/parts.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { manageThreadViews } from "../panes/thread-view.js";
-import { LOOK_MS, moveGauges } from "./machine-gauges.js";
+import { LOOK_MS, NEW_MS, moveGauges } from "./machine-gauges.js";
 import { agoWords, machinePanel } from "./machine-map.js";
 import { routeFor } from "../lib/router.js";
 import { maskEmail } from "../../lib/accounts.js";
@@ -1228,6 +1228,7 @@ export function renderRemote(body, cb = {}, io = {}) {
   const lookLoads = () => {
     looking = true;
     let asked = false;
+    let readAt = -Infinity;
     const look = async () => {
       if (asked) return;
       asked = true;
@@ -1236,6 +1237,7 @@ export function renderRemote(body, cb = {}, io = {}) {
       } catch {
         loads = {};
       }
+      readAt = now();
       asked = false;
       moveGauges(body, loads || {});
     };
@@ -1243,7 +1245,10 @@ export function renderRemote(body, cb = {}, io = {}) {
     void look();
     const stop = every(() => {
       if (/** @type {any} */ (body).isConnected === false) return stop();
-      if (globalThis.document?.visibilityState !== "hidden") void look();
+      // With no gauge in sight — the list, the map not read yet — nothing is asked, and no figure kept past its time.
+      const seen = Array.from(body.querySelectorAll("[data-load]")).some((el) => el.getClientRects?.().length !== 0);
+      if (seen && globalThis.document?.visibilityState !== "hidden") void look();
+      else if (now() - readAt > NEW_MS) loads = {};
     }, LOOK_MS);
   };
   /** Focus, once the page is drawn again, on the one that shows. @param {string} selector @param {(el: HTMLElement) => boolean} [is] */

@@ -85,14 +85,17 @@ export const runOut = (file, args, timeoutMs) =>
 
 /**
  * How busy the CPUs were between two readings of their times, in %: what they spent on anything but idle. Null where no
- * time passed. @param {{ times: Record<string, number> }[]} a @param {{ times: Record<string, number> }[]} b
+ * time passed. `elapsedMs`: how long it was by the clock, where that is known: Linux waits for a disk in a time Node
+ * leaves out, which is idle all the same.
+ * @param {{ times: Record<string, number> }[]} a @param {{ times: Record<string, number> }[]} b @param {number} [elapsedMs]
  */
-export const busyBetween = (a, b) => {
+export const busyBetween = (a, b, elapsedMs = 0) => {
   const sum = (/** @type {{ times: Record<string, number> }[]} */ cs) => cs.reduce((t, c) => ({ all: t.all + Object.values(c.times).reduce((x, y) => x + y, 0), idle: t.idle + c.times.idle }), { all: 0, idle: 0 });
   const x = sum(a);
   const y = sum(b);
-  const all = y.all - x.all;
-  return all > 0 ? Math.round((100 * (all - (y.idle - x.idle))) / all) : null;
+  const counted = y.all - x.all;
+  const all = Math.max(counted, elapsedMs * Math.min(a.length, b.length));
+  return counted > 0 ? Math.round((100 * (counted - (y.idle - x.idle))) / all) : null;
 };
 
 /**

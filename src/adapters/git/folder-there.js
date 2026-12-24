@@ -235,20 +235,18 @@ export async function folderThere(folder, { ms = FOLDER_STAT_MS, statOf = stat }
 /**
  * The disk a folder is on, as far as a program may use it: its number, the room left there and its size. Null where the
  * folder is not there, or its disk does not answer within `ms` (`folderThere`, asked first: a share that hangs is not
- * asked for its room). @param {string} folder @param {{ ms?: number }} [o]
+ * asked for its room). Its asks are of those `FOLDER_STATS_HUNG` counts, one that hangs asked once. `statOfDisk`: the disk's own answer (the tests').
+ * @param {string} folder @param {{ ms?: number, statOfDisk?: (path: string) => Promise<{ bavail: bigint, blocks: bigint, bsize: bigint }> }} [o]
  * @returns {Promise<{ dev: string, freeBytes: number, totalBytes: number } | null>}
  */
-export async function roomAt(folder, { ms = FOLDER_STAT_MS } = {}) {
-  if (!(await folderThere(folder, { ms }))) return null;
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let timer;
-  const read = Promise.all([stat(folder, { bigint: true }), statfs(folder, { bigint: true })]).then(
-    ([at, on]) => ({ dev: String(at.dev), freeBytes: Number(on.bavail * on.bsize), totalBytes: Number(on.blocks * on.bsize) }),
-    () => null,
-  );
-  try {
-    return await Promise.race([read, new Promise((r) => (timer = setTimeout(() => r(null), ms)))]);
-  } finally {
-    clearTimeout(timer);
-  }
+export async function roomAt(folder, { ms = FOLDER_STAT_MS, statOfDisk = (path) => statfs(path, { bigint: true }) } = {}) {
+  const f = String(folder);
+  if (!(await folderThere(f, { ms }))) return null;
+  /** @type {Stat & { room?: { dev: string, freeBytes: number, totalBytes: number } }} */
+  const it = ask(`${f}\0room`, ms, async () => {
+    const at = await stat(f, { bigint: true });
+    const on = await statOfDisk(f);
+    it.room = { dev: String(at.dev), freeBytes: Number(on.bavail * on.bsize), totalBytes: Number(on.blocks * on.bsize) };
+  });
+  return (await within(it, ms)) ? it.room ?? null : null;
 }

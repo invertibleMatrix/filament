@@ -6,6 +6,8 @@ import { h } from "../../lib/dom.js";
 
 /** How often the app is asked while the page shows, as the machines menu asks. */
 export const LOOK_MS = 3000;
+/** How long figures kept while no gauge shows may still be shown, as the app keeps its own (desktop/lib/loads.js). */
+export const NEW_MS = 10_000;
 
 /**
  * @typedef {{ id: string, name: string, value: string, used: number | null, short: boolean, title: string }} Gauge

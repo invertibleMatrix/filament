@@ -2506,7 +2506,8 @@ describe("adding a machine", () => {
     assert.match(html(), /role="menuitemcheckbox" aria-checked="false" data-act="bar" data-on="m-mac"/);
     assert.match(html(), /<span data-system="m-box"><\/span><span>2 running<\/span>/);
     assert.match(html(), /<span data-system="m-mac"><\/span><span>idle<\/span>/);
-    assert.match(html(), /<div class="gauges" data-load="m-mac"><\/div>/);
+    assert.match(html(), /<div class="gauges" id="load-m-mac" data-load="m-mac"><\/div>/);
+    assert.match(html(), /data-machine="m-mac"[^>]* aria-describedby="load-m-mac"/, "its gauges said with it");
     // Its loads: figures alone, said as they move, the rows left as they are.
     assert.deepEqual([looks, said.splice(0)], [1, ["look local m-box m-mac"]]);
     const drawn = t.railView().webContents.sent.length;
@@ -3013,6 +3014,10 @@ describe("the app's page", () => {
     drawRail(doc, { list: "<div>rows</div>", at: { x: 1300, y: 10, width: 120, height: 28 }, dark: false });
     assert.deepEqual(focused, ["m-box", "local"]);
     assert.ok(!roots.has("dark"));
+    // (fails before: yes — Connect pressed by its key left the keys on nothing, Disconnect standing in its place)
+    doc.activeElement = { getAttribute: (/** @type {string} */ k) => (k === "data-act" ? "on" : k === "data-on" ? "m-box" : null) };
+    drawRail(doc, { list: "<div>connected</div>", at: { x: 1300, y: 10, width: 120, height: 28 }, dark: false });
+    assert.deepEqual(focused, ["m-box", "local", "m-box"], "its button gone: on its machine");
     // The sheet: over all, the popover gone.
     drawRail(doc, { list: "", at: null, adding: true, bar: 0 });
     assert.deepEqual([classes.has("pop"), classes.has("adding"), props["--bar"]], [false, true, "0px"]);
@@ -3055,9 +3060,9 @@ describe("the app's page", () => {
     const on = {};
     /** @type {any[]} */
     const drawn = [];
-    const draw = heldWhilePressed({ addEventListener: (/** @type {string} */ ev, /** @type {Function} */ fn) => void (on[ev] = fn) }, (/** @type {any} */ s) => void drawn.push(s.n));
+    const draw = heldWhilePressed({ addEventListener: (/** @type {string} */ ev, /** @type {Function} */ fn) => void (on[ev] = fn), defaultView: { addEventListener: (/** @type {string} */ ev, /** @type {Function} */ fn) => void (on[ev] = fn) } }, (/** @type {any} */ s) => void drawn.push(s.n));
     draw({ n: 1, at: {} });
-    on.pointerdown();
+    on.pointerdown({ button: 0 });
     draw({ n: 2, at: {} });
     draw({ n: 3, at: {} });
     assert.deepEqual(drawn, [1]);
@@ -3065,12 +3070,23 @@ describe("the app's page", () => {
     assert.deepEqual(drawn, [1], "its click comes after");
     await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual(drawn, [1, 3]);
-    on.pointerdown();
+    on.pointerdown({ button: 0 });
     draw({ n: 4, at: {} });
     draw({ n: 5, at: null });
     on.pointercancel();
     await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual(drawn, [1, 3, 5], "the popover shut under the press: nothing older after it");
+    // (fails before: yes — a right-click's menu took the pointer's up, and the rows stood still from then on)
+    on.pointerdown({ button: 2 });
+    draw({ n: 6, at: {} });
+    on.pointerdown({ button: 0 });
+    draw({ n: 7, at: {} });
+    on.contextmenu();
+    draw({ n: 8, at: {} });
+    on.pointerdown({ button: 0 });
+    draw({ n: 9, at: {} });
+    on.blur();
+    assert.deepEqual(drawn, [1, 3, 5, 6, 7, 8, 9], "a press that ends in a menu, or as the window is left, holds nothing");
   });
   test("an item pressed asks the app for its machine, its ⋯ for its menu, Add a machine for the sheet, Update all machines for theirs; a press outside the popover closes it; elsewhere nothing", () => {
     const { hearRail } = load();
@@ -3090,6 +3106,8 @@ describe("the app's page", () => {
     on.click({ target: target({ "[data-update-all]": {} }) });
     on.click({ target: target({ "[data-page]": {} }) });
     on.click({ target: target({ "[data-act]": { getAttribute: (/** @type {string} */ k) => (k === "data-act" ? "bar" : "m-box") } }) });
+    // (fails before: yes — a double-click on Connect connected it and pressed the Disconnect that took its place)
+    on.click({ detail: 2, target: target({ "[data-act]": { getAttribute: (/** @type {string} */ k) => (k === "data-act" ? "off" : "m-box") } }) });
     on.click({ target: target({}, "scrim") });
     on.click({ target: target({}, "pop") });
     classes.delete("pop");

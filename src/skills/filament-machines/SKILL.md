@@ -55,12 +55,13 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   do, and three gauges that move while it is open: **CPU** in use, **Memory** a program can still take, and the
   **Disk** with the least room. A gauge turns orange from 85% CPU, under 15% memory (on a Mac, when macOS itself says
   memory is short), or under 20 GB that is also under a tenth of the disk.
-- **Settings › Machines** has the same gauges on each machine's card. They are read only while they show.
+- **Settings › Machines** has the same gauges on each card of its **Map** (its **List** has none). They are read only
+  while they show, and a machine that stops answering has none.
 - Where a machine is chosen, its line says how idle it is, its free memory and the free disk its projects are on: the
   sheet of *Continue on another machine*, **Run on**'s menu, `filament chats continue <id>`, and the agent tool's
   `list_machines`.
 - From a shell: `filament machines --load` (`--json` for figures), this machine and each this command line is
-  connected to. One on an older Filament says to update it there.
+  connected to. An older Filament there has no figures: its line says to update it, and the rest works on.
 - Asked where to work, read the loads, name the machine and why in a line, and let the person choose.
 
 ## The machines menu and page
@@ -109,6 +110,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - A press opens the live chat on its machine, in place, ready to type.
 - While that machine does not answer, the same press opens **the copy here**. It reads only, and its bar says it is the
   chat as it stood then. **Try again** asks that machine now and opens the live chat once it answers.
+- After it went on from there to a third machine, the copy's bar says so: the chat is on the last one, and comes back
+  from it.
 - The row's menu: **Continue here…**, **Bring back changes…** and **Open the copy here**.
 
 ## Continue on another machine: this chat goes there
@@ -186,7 +189,12 @@ there (skill **filament-servers**). An older machine opens its whole page instea
 
 - **Sign in again** on a machine: it signed this one out. Make a code there, then **Pair again…** in its inspector
   here; it keeps its place and settings.
-- **A machine does not answer, a certificate warning, signed out, locked out of pairing**: the ways in, the certificate
+- **"Why does it say offline?"**: the machines menu says why under its name, and its hover says more. Then check, on
+  that machine: it is awake, Filament is open there, and it is on the same network, tailnet or tunnel as when it was
+  paired. It comes back by itself once it answers; **Disconnected** is the person's own press, and **Connect** ends it.
+- **"Bring everything back"**: one chat at a time, each with its threads and its project's changes. Find them by "on
+  <machine>" under their names, or in **Group by › Machine**.
+- **A machine does not answer still, a certificate warning, signed out, locked out of pairing**: the ways in, the certificate
   and devices are in the skill **filament-remote-access**.
 - **The sheet lists no machine, or says one lets no chat in**: pair it as **Full**, or switch **Full control** on.
 - **"lets no chat of yours run there"**: Run on (or Agents) is off on that machine's card for this computer.

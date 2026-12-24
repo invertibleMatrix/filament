@@ -64,7 +64,7 @@ test("the page asks the app at once and every few seconds while it stands, one a
           timers.push(t);
           return () => void (t.over = true);
         },
-        api: async (/** @type {string} */ path) => (path === "/state" ? { config: {}, configVersion: 1, ...state } : { devices: [] }),
+        api: async (/** @type {string} */ path) => (path === "/state" ? { config: {}, configVersion: 1, ...state } : { devices: [{ id: "d1", name: "Studio", machine: "m-mac", kind: "browser", scope: "full", lastSeenAt: 1 }] }),
         app: { machineMap: async () => ({ at: 1, here: { system: "win32" }, nodes: [] }), machineLoads: () => (asked++, new Promise((r) => (answer = r))) },
         desk: { hidden: () => new Set(), move: async () => ({ ok: true }) },
       });
@@ -79,9 +79,20 @@ test("the page asks the app at once and every few seconds while it stands, one a
     await settle();
     p.looks()[0].fn();
     assert.equal(p.asked(), 2);
+    p.answer({ local: view([cpu(41)]) });
+    await settle();
+    // (fails before: yes — the list, which has no gauge, had every machine asked every three seconds)
+    const places = /** @type {any[]} */ ([...p.body.querySelectorAll("[data-load]")]);
+    assert.ok(places.length > 0);
+    for (const place of places) place.getClientRects = () => [];
+    p.looks()[0].fn();
+    assert.equal(p.asked(), 2, "no gauge in sight: nothing is asked");
+    for (const place of places) place.getClientRects = () => [{}];
+    p.looks()[0].fn();
+    assert.equal(p.asked(), 3);
     p.body.remove();
     p.looks()[0].fn();
-    assert.deepEqual([p.asked(), p.looks().length], [2, 0], "left: nothing more is asked");
+    assert.deepEqual([p.asked(), p.looks().length], [3, 0], "left: nothing more is asked");
     const away = await open({ viewer: "remote", machine: { id: "m-mac", name: "Studio" }, device: { id: "d1", scope: "full" } });
     assert.equal(away.asked(), 0);
   } finally {

@@ -51,6 +51,7 @@ function drawRail(doc, s) {
   const list = doc.getElementById("pop-list");
   // The focused row or button kept across a draw: the arrows and Enter go on where they were.
   const had = keyOf(doc.activeElement);
+  const hadOf = ["data-on", "data-more"].map((k) => doc.activeElement?.getAttribute?.(k)).find((id) => id != null);
   const was = doc.body.classList.contains("pop");
   // Rows that say what they said stay as they are, their gauges in them.
   const html = String(s.list || "");
@@ -71,7 +72,8 @@ function drawRail(doc, s) {
   }
   if (!open || !list) return;
   const picks = [...list.querySelectorAll("[data-machine]")];
-  const back = had ? itemsIn(list).find((b) => keyOf(b) === had) : null;
+  // A button that did its work and is there no more — Connect, Cancel update — leaves them on its machine.
+  const back = had ? itemsIn(list).find((b) => keyOf(b) === had) ?? picks.find((b) => b.getAttribute("data-machine") === hadOf) : null;
   // Opened: the keys on the machine showing, as a menu opens on its checked item.
   if (back) back.focus();
   else if (!was) (picks.find((b) => b.getAttribute("aria-checked") === "true") || picks[0])?.focus();
@@ -132,7 +134,8 @@ function hearRail(doc, bridge) {
     if (t?.closest?.("[data-update-all]")) return bridge.updateAll?.();
     if (t?.closest?.("[data-page]")) return bridge.openPage?.();
     const act = t?.closest?.("[data-act]");
-    if (act) return bridge.act?.(String(act.getAttribute("data-on")), String(act.getAttribute("data-act")));
+    // The second press of a double-click is for the button that stood there, not the one its first press brought.
+    if (act) return e.detail > 1 ? undefined : bridge.act?.(String(act.getAttribute("data-on")), String(act.getAttribute("data-act")));
     const more = t?.closest?.("[data-more]");
     if (more) return bridge.menu?.(String(more.getAttribute("data-more")));
     const b = t?.closest?.("[data-machine]");
@@ -181,23 +184,26 @@ function heldWhilePressed(doc, draw) {
   let pressed = false;
   /** @type {{ s: any } | null} */
   let held = null;
-  doc.addEventListener("pointerdown", () => void (pressed = true), true);
-  const up = () => {
-    if (!pressed) return;
-    // The click comes after the pointer's up.
-    setTimeout(() => {
-      pressed = false;
-      const next = held;
-      held = null;
-      if (next) draw(next.s);
-    }, 0);
+  const over = () => {
+    pressed = false;
+    const next = held;
+    held = null;
+    if (next) draw(next.s);
   };
+  // The main button's alone: another's opens a menu over the page, which hears no more of it.
+  doc.addEventListener("pointerdown", (/** @type {any} */ e) => void (pressed = e.button === 0), true);
+  // The click comes after the pointer's up.
+  const up = () => void (pressed && setTimeout(over, 0));
   doc.addEventListener("pointerup", up, true);
   doc.addEventListener("pointercancel", up, true);
+  // A press that ends in a menu, or as the page loses the keys, has no up.
+  doc.addEventListener("contextmenu", over, true);
+  doc.defaultView?.addEventListener?.("blur", over);
   return (/** @type {any} */ s) => {
     // Shut or gone to the Add sheet: drawn at once, there is no row left to press.
     if (pressed && s?.at && !s.adding) held = { s };
     else {
+      pressed = false;
       held = null;
       draw(s);
     }

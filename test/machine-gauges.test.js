@@ -95,6 +95,7 @@ describe("the window's reader", () => {
         return ask(id);
       },
       now: () => now,
+      readMs: 20,
       every: /** @type {any} */ ((/** @type {Function} */ fn, /** @type {number} */ ms) => (assert.equal(ms, LOOK_MS), ticks.push(fn))),
       stopEvery: /** @type {any} */ (() => void ticks.splice(0)),
     });
@@ -119,6 +120,13 @@ describe("the window's reader", () => {
     late({ load: PC });
     await t.settle();
     assert.equal(landed, 2, "nothing told once nobody looks");
+  });
+
+  // (fails before: yes — one machine asleep left every other's gauges empty until it gave up)
+  test("a page that asks once has what landed in a moment, one that is slow with none yet", async () => {
+    const t = rig((id) => (id === "slow" ? new Promise(() => {}) : { load: PC }));
+    const now = await t.loads.read(["local", "slow"]);
+    assert.deepEqual([now.local.gauges?.length, now.slow], [3, { system: "", gauges: null, words: "" }]);
   });
 
   test("a figure past its time is not shown, and a machine that stopped answering has none at once; its system stays known", async () => {
