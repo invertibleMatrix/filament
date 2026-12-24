@@ -185,7 +185,7 @@ display. Use more backticks on both outer fences than any run inside the draft.
 
 - Drag or right-click **Move to project…**. **Choose a folder…** opens Explorer/Finder.
   Once nothing runs, a fresh agent gets the history (**⋯** cancels). Links detach. Files and grants stay.
-  Past turns teach the old project. **Undo move…** before sending. See **filament-setup** for `chats move`.
+  **Undo move…** before sending. `chats move`: **filament-setup**. To another machine: **filament-machines**.
   Exit 4 with `review`? Send that link unchanged for desktop approval. Verify with `chats show <id>`.
 - Hover *folder* for its path. **Open in** offers editors, file manager and Copy path.
 - The branch chip offers **Open Changes**, **Move to a worktree…** and, where agents work in another project,

@@ -188,6 +188,8 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament chats recovery <id> --json` | Check the latest turn and its account continuation. Wait if busy. When `agent` is set, use `filament agents order <agent>` to review the original account order. Neither command sends a message. |
 | `filament chats workers <id> --json` | List waiting workers and recent decisions. Add `<choice> --model <name>` to preview a worker, then `--confirm <target.version>` to start it. Use `<choice> --cancel` instead to cancel it. |
 | `filament chats move <id>` with `--project <id, name or folder>` (and `--lead <chat>`), `--outside` or `--undo` | Preview the move or undo. With `--lead`, it also becomes a thread of that chat, one in that project, in the same step and with no Undo. Check the folder, settings and memories, then repeat with `--confirm <value>` using the value shown. With `--json`, use `version` for a move or `undo` for Undo. If the desktop app requires your approval, the command exits with 4 and returns a review link (`review` in JSON). An agent can include it in a reply. Open it to review the current preview, then confirm or cancel. Check the result with `filament chats show <id>`. |
+| `filament chats continue <id>` with `--to <machine>` or `--here` (and `--folder <path>`, `--take <paths>`, `--no-summary`) · `chats continue <id> --again\|--cancel` | Continue a chat on another paired machine, or here again ([how](#continue-a-chat-on-another-machine)). Alone, it says where the chat is, how a move of it goes, and which machines can take it. With a machine, it prints what goes, what is left out and what is in the way, and the value to repeat it with (`--confirm <value>`). `--take` sends what the sheet left out, `--again` and `--cancel` act on a move under way. If the desktop app keeps the yes for you, it exits with 4 and prints a link to the sheet (`review` in JSON). |
+| `filament chats bring <id>` · `chats bring <id> --take\|--keep\|--merge <paths or all>` · `chats bring <id> --put\|--undo\|--cancel` | Bring back what changed in the project of a chat that continues on another machine; the chat stays there. The first lists the changes and the files both machines changed; `--take` picks that machine's of one, `--keep` the one here, `--merge` both changes together. `--put` writes them here as uncommitted edits, `--undo` takes them back. |
 | `filament chats` · `chats archived` · `chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>` · `chats archive <id> --threads` · `chats attach <id> --to <lead>` · `chats rename <id> <title>` · `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | Your newest chats (pinned ones marked, a thread as `(thread of <its lead's id>)` and a lead with how many threads it started; `--json` gives `threadOf` and `threads`; `archived` lists the archived); one's turn stopped (`--force`: Force stop; `--check`: only the check Filament runs for its task graph), archived or back, pinned or let go, or renamed, as the sidebar and Stop do (deleting one stays the harness's). `archive` is the page's Archive: a thread's own folder put away and its branch kept, unless it holds uncommitted work; a chat with threads goes alone (Only this chat), the command saying how many stay, and `--threads` takes every thread under it too (Archive all), which `unarchive` brings back with it and names. `detach` makes a thread a chat of its own, its folder and branch kept; a chat that is no thread is refused (exit 2). `attach` makes a chat a thread of `<lead>`, as dropping it on that chat's row does, leaving the lead it had: two levels deep at most and never under its own thread, else refused (exit 2) with why. The two then write each other unasked, so while the desktop app runs it is the app's to make, as a move is; one of another project moves there with `chats move <id> --project <p> --lead <lead>`. A plain new chat starts in **No Project**. For coordinated worktrees use the same `--folder` as the repository preview. If omitted, the source is the terminal folder locally or the newest chat’s folder on the remote machine. For local chats, `--folder .` uses your terminal folder. With `--machine`, use `--folder <full path there>`. The remote server resolves relative paths from its own working folder. Send one its message (a new chat where `--chat` names none, on `--model` or else the model new chats start on while the picker offers it), the reply printed as it comes. The message may come on stdin, and goes as typed, past the questions a send can ask in the harness. Where the agent asks you something — a permission, a question, a sub-agent's call — at a terminal it is asked there, its answers numbered, and the turn goes on; with no terminal (or a form of several questions) the command says so and ends (exit 4), naming the ask's id: answer it in the harness, where the turn waits, or by `POST /api/sessions/<chat>/asks/<ask>/answer`. Ctrl+C stops watching; the turn goes on. A thread that runs on another machine takes no message here: `filament chat` says where it runs and ends (exit 1, not 5), and you write in it on that machine. |
 | `filament threads <chat>` · `threads letters <chat>` · `threads new <chat> [--title <t>] [--tell]` · `threads start <chat> --brief <words> [--title <t>] [--as <orchestrator or agent>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy]` · `threads back <thread>` | A chat's lead, and each thread its agent started: its id and title, whether it waits on you, is at work or rests, the machine it runs on where that is another (its state there, and why where that machine does not answer or it is out of reach), its own branch (for one on another machine, the branch its work comes back onto here), whether it is archived (`--json` gives them whole). `letters` lists the chat's letters with its threads and its lead: when, from or to whom, the subject and the first words. `new` makes an empty thread of that chat, as its menu's New child thread… does: in its folder on its model, named by `--title` or by its first message; `--tell` tells the chat's agent it started, with its id. `start` starts a thread of that chat as its agent's thread tool does, with every field the tool takes (`--on-machine` is the tool's `machine`, since `--machine` names the Filament a command talks to), held to the tool's checks: the chat's switch for the thread tool and how deep threads go. No turn runs to ask you, so your yes comes on the command line: `--yes` for a folder the chat's mode and rules would ask about, as they would its agent's write there (without it the command says which folder and ends, exit 2; one they refuse, in Read only or by a deny rule, stays refused), `--copy` for a project's first copy to another machine (without it the command says how many files and how big, and ends, exit 2). While the desktop app runs on this computer, a copy goes on your press alone, as Run on's send does: ask for the thread in the chat, whose card asks you, or start it from a device paired with full control. A refused start ends with exit 1, never 5: none reads as a busy chat. Once started, it says how to write in the thread: `filament chat --chat <id>`, or on its machine for one there; the chat's agent is told of it once, with its next turn. `back` brings what a thread on another machine changed there onto its branch here now, as Bring back does, waiting for that machine an hour at most: it says what came (git's conflict markers, files kept off the branch) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no branch here or that machine refuses until its next turn ends, 5 where it was cut short (asked again later). An agent's shell reads a chat's threads unasked; its letters, `back` and a start are judged as any command it runs. A letter is written by a chat's agent, with its envelope tool. |
 | `filament desk map [--json]` | Lists saved desktop connections and incoming app and agent access on this computer. To check live routes, load and available models, open **Settings › Machines** on the local desktop and choose **Refresh**. |
@@ -241,6 +243,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `remotes.json` | The machines this command line is connected to (`filament connect`), and beside each the agents' device the desktop app keeps where this Filament's agents may work ([Remote access](#remote-access-this-filament-from-another-machine)): each one's address, id, name, device token and pinned certificate fingerprint. Readable by its owner alone; each token is encrypted with `secret.key` (unless Seal secrets on disk is off), and one written before that is encrypted the first time it is read. |
 | `remote-sends.json` | The projects each of your machines was sent a copy of with your yes, for a sub-agent or a thread there, so a project's first copy to a machine is asked once whoever sends it. Delete it and the next copy of each project to each machine asks again. |
 | `remote-threads-owed.json` | What this Filament owes the machines its threads run on, where they did not answer: a thread's chat there to archive or bring back, as you archived, deleted, detached or brought back its stand-in here, and what a start whose answer never came made there, by the key that start carried. Each goes as that machine answers, also after a restart, and leaves the file once that machine took it, or never will. |
+| `chat-owners/`, `moves/`, `moves-kept/` | Chats continued on another machine: which machine each may be written on, what a move under way has done so far, so it goes on after a restart, and how the project stood when it left, so the way back brings only what changed. In `moves-kept/` are also your own versions of files a returning chat replaced, each for 30 days. Delete none of them while a chat is on another machine: this one would no longer know where the chat is. |
 | `lan-tls/` | The certificate Reach this machine on my network serves, and its key (readable by its owner alone): made the first time it is turned on, and renewed a month before its 825 days run out with the same key, a Filament that runs all along included (it looks once a day) — a new fingerprint, which each paired machine and command line that reached it since this version takes by its key (`key-pins.json`). Settings › Remote access › Certificate key › **New key…** makes the key anew: every machine and command line paired over the network pairs again, and a browser warns once more. |
 | `key-pins.json` | The public key behind each certificate this computer pinned on another machine's network address, learned at each connection the pinned certificate made: the command line, this Filament's agents and the desktop app take that machine's renewed certificate by it. |
 | `runs/` | Each run's events (`<id>.jsonl`), which bring a turn back after a reload, kept for `observability.runEvents.retentionDays`; `runs/images/` holds the pictures the calls' cards show. |
@@ -870,6 +873,70 @@ they run in Chrome on that machine, or nowhere. It needs the same full device ov
 
 **The admin token** (`server.adminToken`) still opens the admin API to a script on another machine, sent as
 `x-filament-admin` or a Bearer token. A browser pairs instead.
+
+### Continue a chat on another machine
+
+A chat can leave this computer and continue on another of yours: Filament copies its project there, and the chat goes
+with everything it has. Use it when this computer is too busy, or when you go to sit at the other one.
+[Run on](#remote-access-this-filament-from-another-machine) is something else: it starts a *new* chat there, and what
+it changed comes back here.
+
+**Before you start.** The other machine must be paired with this one and give it full access: paired as **Full**, or
+with **Full control** on for your agents there. Then nobody has to press anything on it. Both need a Filament that has
+this feature; one that is too old says so on the sheet.
+
+**Moving it.** Open the chat's **⋯** menu, or right-click its row, and choose **Continue on another machine…**. The
+sheet lists your machines, with the free memory, load and disk of each and the one that suits best marked
+**Recommended**. Pick one and read what it says:
+
+- **Folder there** is where the copy of the project will stand. You can type another place.
+- **Goes**: the conversation with all its child threads, the copy of the project with your uncommitted work, the chat's
+  goal, task graph and memories exactly as they are, and its model and permission mode.
+- **Stays here**: the project itself, of which nothing is moved or deleted; your sign-ins and keys; what you always
+  allow, which the other machine asks again; your memories that are not about this chat.
+- **Left out**: what the project's own program makes again, each with its size and why. That is Unity's `Library`,
+  Unreal's `DerivedDataCache` and `Intermediate`, `node_modules`, Rust's `target` and the like. Files that hold
+  secrets, such as `.env`, are listed there too. Tick one to send it as well. A file that git tracks always goes.
+- **What is in the way**, where something is: that drive has too little room, or the folder has files in it already.
+
+Then press **Continue on Studio**. The project needs no git: every file is copied, and one that the other machine has
+already, in a folder of the same name, is not sent again. The copy runs beside your work: you can go on writing in the
+chat, and in any other. Once the files are there, Filament waits until nothing runs in the chat or its threads, sends
+what changed meanwhile, checks on the other machine that all of it arrived, and hands the chat over. A card over the
+message box says each step, what the move waits for, and has **Cancel**.
+
+A connection that drops, a computer that sleeps or a Filament that restarts does not end a move: it goes on from the
+file it was at. If it fails before the chat was handed over, the card says why and that nothing moved, and **Try again**
+sends only what is still missing. The copy it began there is taken away again when you cancel.
+
+**One owner.** Only one machine can write in the chat. Here it becomes a copy to read, marked *on Studio* in the left
+bar, with **Open on Studio** over its message box. There it is an ordinary chat, marked as come from this computer. A
+thread goes with its lead; to move one by itself, detach it first. From there the chat can move again, to a third machine
+too, and the older copies say where it is now.
+
+**A coding agent's chat.** Claude Code, Codex and the others keep their own session on the computer they ran on. There
+the agent starts a new session, and Filament hands it the conversation. For a long chat the sheet has a tick, on by
+itself, that has the model write a summary here first, so the new session reads less. The first message there is read
+whole once, which costs more than a usual one.
+
+**What the agent is told.** Its first turn there carries a note from Filament: which computer it runs on now, where each
+folder it knew stands, and what was left out and has to be installed or built again.
+
+**Bring back changes.** On the copy left here, this brings the project's changed files home and leaves the chat there.
+The sheet lists what changed on Studio since the chat left, and asks about each file you changed here too: Studio's, the
+one here, or both changes joined where they fit together. They come as uncommitted edits, and nothing is staged or
+committed. **Undo** on the card takes them back, file by file, except one you changed again since.
+
+**Continue here.** **Continue here…** on the same copy brings the chat itself home. It comes back into the project it left, with the
+turns made there, and only what changed there travels. Where a file changed on both machines, the chat's version comes
+into place; the one that stood here is kept for 30 days, and the sheet and the chat's agent both name the folder. A
+branch with commits on both sides keeps both: yours gets a second name, such as `main-on-Laptop`. This works from
+this computer alone, even where the other one cannot reach it.
+
+**From a terminal.** `filament chats continue <id> --to Studio` prints the same sheet and the value that says yes to it;
+`--here` brings the chat home, and `filament chats bring <id>` brings back the changed files alone. While the desktop app
+runs, the yes is yours: the command prints a link instead, which opens the sheet. You can also just ask the chat to
+continue on another machine: its agent runs the command and gives you that link.
 
 ### Your agents on your other machines
 
@@ -3734,7 +3801,7 @@ with a dozen agents at work, say — the projects are a scroll away. Its **+** a
 project or by time, sorts them by when they were updated or created, and has three switches: **Now on top** (off puts
 Now under the projects), **Show archived**, and **Rounds and agents** (lists the transcripts of Filament's own rounds and
 of sub-agents too, each marked). Right-click a chat for Pin, Rename…, Archive, Mark as unread,
-Detach from its lead (for a thread), Fork…, New child thread…, Move to project…, Move to a worktree…, Watch this chat…
+Detach from its lead (for a thread), Fork…, New child thread…, Move to project…, Move to a worktree…, Continue on another machine…, Watch this chat…
 and Delete chat…. Actions that need the chat open will open it first. When you archive a chat whose agent started
 threads, you can choose whether to archive its threads too (see *Threads*). Open the dropdown by the chat title at
 the top left for **Copy path**, **Copy chat path**, **Copy session ID**, **Load into a new chat** and **Reload session**.

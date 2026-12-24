@@ -71,6 +71,7 @@ providers. Check `filament agents` and `filament models` first. A subscription a
 | Start or cancel one worker on request | `filament chats workers --help` and **filament-coding-agents** | no |
 | Preview a move or undo | `filament chats move <id>` with `--project <id, name or folder>`, `--outside` (No Project) or `--undo`; `--cancel` takes a queued one back | yes |
 | Apply the move or undo | Repeat with `--confirm <value>` from that preview | no |
+| Continue a chat on another machine or here again; bring back its files | `filament chats continue <id> --to <machine>` or `--here`, `chats bring <id>` (skill **filament-machines**) | no |
 | Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |
 | Inspect and manage repository worktrees | `filament repositories --help` | no |
 | The whole walk-through | `filament setup` — the person runs it, at a terminal | no |

@@ -1,6 +1,6 @@
 ---
 name: filament-machines
-description: Load it when the person asks to run a chat or agent on another machine, to answer its chats, what a machine may do here, or why one does not answer. It covers Filament across the person's paired machines: the desk (one chat list, chats in place, Needs you, Ctrl+K), Run on and Bring back, agents, commands and models on another machine, what each machine lets the others do, and versions.
+description: Load it when the person asks to run or continue a chat or agent on another machine, to answer its chats, what a machine may do here, or why one does not answer. It covers Filament across the person's paired machines: the desk (one chat list, chats in place, Needs you, Ctrl+K), Continue on another machine, Run on and Bring back, agents, commands and models on another machine, what each machine lets the others do, and versions.
 ---
 
 # Filament across your machines
@@ -71,6 +71,23 @@ coding agents checkbox before **Pair**. Model access, browser access and acting 
   opens in place, and is answered there. **Clear** under Done marks those rows seen on their machines too.
 - **Ctrl+K** searches chats on each machine that answers, six results each under **On <name>**.
 - The tray has a row per machine with its waiting count; a notification opens that machine at the chat.
+
+## Continue on another machine: this chat goes there
+
+- The chat moves whole (child threads, memories, task graph, goal, mode) with a **copy** of its project: uncommitted
+  work too, no git needed. The project here stays. Only one machine can write in the chat. **Run on**, below, starts a
+  new chat instead.
+- **⋯** › **Continue on another machine…**: a sheet with each machine, what goes, stays and is left out (folders made
+  again there, secrets' files; a tick sends one). It needs that machine paired as **Full**, or **Full control** on. A
+  thread goes with its lead.
+- The chat works on while files copy; the move waits for its turn to end, survives restarts, and is cancelled or tried
+  again on the card over the box. A coding agent starts a new session there from the conversation.
+- The copy left here reads only. On it: **Open on <machine>**, **Bring back changes** (files alone, uncommitted, with
+  **Undo**), **Continue here…** (the chat comes home; where both changed a file, the chat's stands and the one here is
+  kept 30 days).
+- Asked to do it: `filament chats continue <id> --to <machine>` or `--here`; `filament chats bring <id>` for the files.
+  Exit 4 with a link: give that link unchanged, the person's press opens the sheet. Never offer a move as a way to
+  keep a warm cache: the first message there is read whole.
 
 ## Run on: a new chat on another machine
 
@@ -225,6 +242,9 @@ there (skill **filament-servers**). An older machine opens its whole page instea
 | `filament machines [--json]`, `filament desk [list]`, `filament desk map`, `filament status --machine <name>` | yes |
 | `filament desk hide\|show <machine>` (its chats in this computer's left bar) | no |
 | `filament pair`, `connect`, `disconnect`, `devices` and `open` (pairing and devices; skill **filament-remote-access**) | as there |
+| `filament chats continue <id>` (where it is, which machines can take it) | yes |
+| `filament chats continue <id> --to <machine>\|--here`, then `--confirm <value>`; `--again`, `--cancel` | no |
+| `filament chats bring <id>`, then `--put`; `--undo` | no |
 | `filament threads start <chat> --brief <words> --on-machine <name> [--copy]` (a thread there; skill **filament-threads**) | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
 
