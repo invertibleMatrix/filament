@@ -1503,6 +1503,14 @@ describe("Library › Agents: Orchestrators", () => {
     /** @type {any} */ (btn(ed, "Save")).dispatch("click");
     await settle();
     assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/security", { cache: "1h" }]);
+    ed = editing();
+    const rest = field(ed, "Compact it while it rests");
+    assert.equal(rest.checked, false);
+    rest.checked = true;
+    rest.dispatch("change");
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.equal(p.writes().at(-1)?.[2].idleCompact, true);
 
     const other = await open({ saved: [{ ...SECURITY, models: ["glm-5.3"] }], families: [claude] });
     /** @type {any} */ (btn(footOf(other.body, "security"), "Edit")).dispatch("click");

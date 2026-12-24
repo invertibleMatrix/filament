@@ -137,7 +137,7 @@ const cacheWords = (c) => (c?.cache ? `${c.cache === "1h" ? "1 hour" : "5 minute
 /**
  * The card fields the flags give: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off,
  * --servers (the only MCP servers it is given; `all` for every one), --cache (how long its prompt cache is kept: 5m, 1h,
- * or `default`), --skills (each of --models, --may-run, --tools-off, --servers and --skills `none` for none: --models none runs it on the chat's model; --skills a,b=demand
+ * or `default`), --idle-compact on|off (compacted once while it rests), --skills (each of --models, --may-run, --tools-off, --servers and --skills `none` for none: --models none runs it on the chat's model; --skills a,b=demand
  * as `skillsTyped` reads it); an orchestrator's --orchestrator, and its workers' --workers-models, --ask (tags,
  * `none`, or `default`: the chat's list), --only, --parallel, --one-writer and --same-provider on|off, over the piped body's workers.
  * `sees` keeps what the card sees of the running turn and the changes: the piped body's, else the card's.
@@ -147,7 +147,7 @@ function cardFields(r, card, piped) {
   /** @type {Record<string, any>} */
   const out = {};
   /** What each flag that takes words takes, as its usage error says it. @type {Record<string, string>} */
-  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first, or none", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", servers: "MCP servers, none, or all", cache: "5m, 1h, or default", skills: "skills (a,b=demand), or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", only: "on or off", parallel: "on or off", "one-writer": "on or off", "same-provider": "on or off" };
+  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first, or none", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", servers: "MCP servers, none, or all", cache: "5m, 1h, or default", "idle-compact": "on or off", skills: "skills (a,b=demand), or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", only: "on or off", parallel: "on or off", "one-writer": "on or off", "same-provider": "on or off" };
   for (const [n, takes] of Object.entries(TAKES)) wordsOf(r, n, takes);
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
   if (f("name")) out.name = f("name");
@@ -160,6 +160,7 @@ function cardFields(r, card, piped) {
   if (f("tools-off")) out.toolsOff = f("tools-off").trim() === "none" ? [] : listOf(f("tools-off"));
   if (f("servers")) out.servers = f("servers").trim() === "all" ? null : f("servers").trim() === "none" ? [] : listOf(f("servers"));
   if (f("cache")) out.cache = f("cache").trim() === "default" ? null : f("cache").trim();
+  if (f("idle-compact")) out.idleCompact = switchOf(f("idle-compact"), "--idle-compact");
   if (f("skills")) out.skills = f("skills").trim() === "none" ? [] : skillsTyped(f("skills"));
   if (r.flags.orchestrator === true) out.meta = true;
   /** @type {Record<string, any>} */
@@ -192,6 +193,7 @@ function cardLines(c, all) {
     ...(c.servers ? [`  MCP servers, as a sub-agent: ${c.servers.length ? `only ${c.servers.join(", ")}` : "none"}`] : []),
     `  skills: ${skillsWords(c)}`,
     `  keeps its prompt cache: ${cacheWords(c)}`,
+    ...(c.idleCompact ? ["  compacted once while it rests, before its hour-long cache ends"] : []),
     `  your agent may use it: ${use}`,
     ...(c.plugin ? [] : [`  a chat runs as it (a Custom agent, in the chat's mode, with every tool): ${CUSTOM_WORDS.replace("<tag>", c.tag)}`]),
     ...(c.thinks ? ["  how it thinks:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
@@ -225,6 +227,7 @@ function orchestratorLines(c, all) {
     ...(c.servers ? [`  MCP servers, in one another agent starts: ${c.servers.length ? `only ${c.servers.join(", ")}` : "none"}`] : []),
     `  skills: ${skillsWords(c)}`,
     `  keeps its prompt cache: ${cacheWords(c)}`,
+    ...(c.idleCompact ? ["  as another agent's sub-agent, compacted once while it rests, before its hour-long cache ends"] : []),
     ...(c.thinks ? ["  how it leads:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
   ];
 }
@@ -281,8 +284,8 @@ export async function runAgents(client, r) {
     const tag = tagOf(need(arg, "library agents edit <tag> [--name …] [--models a,b] …"));
     const card = cardIn(all, tag);
     const piped = await bodyIn(r);
-    const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "servers", "skills", "cache", "workers"]), ...(r.flags.reset === true ? { reset: true } : {}) };
-    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, --servers, --cache, --skills, an orchestrator's --workers-models, --ask, --only, --parallel, --one-writer or --same-provider, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
+    const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "servers", "skills", "cache", "idleCompact", "workers"]), ...(r.flags.reset === true ? { reset: true } : {}) };
+    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, --servers, --cache, --idle-compact, --skills, an orchestrator's --workers-models, --ask, --only, --parallel, --one-writer or --same-provider, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
     /** @type {any} */
     const done = await client.put(`/agents/${encodeURIComponent(tag)}`, body);
     return { lines: [`@${done.agent.tag} changed: ${Object.keys(body).join(", ")}.`, ...problemLines(done, done.agent.tag)], json: done.agent };

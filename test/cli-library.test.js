@@ -122,6 +122,11 @@ describe("filament library, against a running Filament", () => {
       assert.match((await run(["library", "agents", "show", "qa"])).out.join("\n"), said);
     }
     assert.notEqual((await run(["library", "agents", "edit", "qa", "--cache", "12h"])).code, EXIT.ok);
+    for (const typed of ["on", "off"]) {
+      assert.equal((await run(["library", "agents", "edit", "qa", "--idle-compact", typed])).code, EXIT.ok);
+      assert.equal((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").idleCompact, typed === "on");
+      assert.equal(/compacted once while it rests/.test((await run(["library", "agents", "show", "qa"])).out.join("\n")), typed === "on");
+    }
     // (fails before: yes — the list was written back whole, a gone agent's tag with it, which the route refuses; the
     // second read of x81b)
     const on = await run(["library", "agents", "use", "qa", "on"]);

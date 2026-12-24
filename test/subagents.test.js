@@ -3427,7 +3427,7 @@ const BUDGET = 10_000;
 test("the registry holds ended conversations to KEPT_CHARS, about 150 MB of heap, unless told another", () => {
   assert.equal(KEPT_CHARS, 100_000_000);
   const subagents = readFileSync(new URL("../src/app/agent/subagents.js", import.meta.url), "utf8");
-  assert.match(subagents, /remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null \}\) \{/);
+  assert.match(subagents, /remoteWait = undefined, keptChars = KEPT_CHARS, /);
 });
 
 // (fails before: yes — the registry kept every ended sub-agent's conversation whole, a hundred of them: a lead's twelve

@@ -1547,6 +1547,8 @@ export const COMMANDS = [
       "      [--servers a,b, none, or all: the only MCP servers it is given, of the chat's, where another agent uses it]",
       "      [--cache 5m|1h|default: how long its prompt cache is kept, on Claude; other providers set their own time.",
       "      Every sub-agent whose card says none: filament settings set agentLoop.subagents.cache 5m|1h]",
+      "      [--idle-compact on|off: for a sub-agent you keep going back to. Its conversation, from 100K tokens, is",
+      "      compacted once while it rests, before its hour-long cache ends (--cache 1h) or as Filament is asked to stop]",
       "      [--skills a,b=demand or none: your Library's skills it carries wherever it runs, each whole in its",
       "      instructions, or <name>=demand to be loaded when it needs it] [--from <tag>: a copy of that agent]",
       "  edit <tag> takes the same fields; a shipped agent also --put-back <fields> or --reset (as it ships)",

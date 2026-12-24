@@ -648,6 +648,7 @@ export function settingsChangeOfLine(line) {
  *     usedSince?: (chainId: string, since: number) => Set<string>,
  *     carried: (chainId: string, turn: number, carried: readonly { agentId: string, exchange: number, kind: string }[]) => void,
  *     forkCall: (chainId: string, instruction: string, o?: any) => Promise<any>, cacheOf: (chainId: string) => any,
+ *     compactIdleNow?: () => number, endIdleRoom?: () => void,
  *     atWork?: () => string[], writingIn?: (chainId: string) => { id: string, description: string, folder: string }[] } | null,
  *   records?: { detail: (id: string) => any, byId?: Map<string, any>, on?: (ev: "event", fn: (e: any) => void) => any,
  *     speedOf?: (model: string) => { ttftMs: number, tps: number, calls: number } | null,
@@ -12285,9 +12286,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /**
      * The timers of the chats that rest let go: Filament stopping.
      */
-    endIdleRoom: () => idleRoom.dispose(),
-    /** The chats that rest compacted now, where idle compaction is on: Filament is asked to stop, and no timer of theirs outlives it. → how many are being compacted. */
-    compactIdleNow: () => idleRoom.now(),
+    endIdleRoom() {
+      idleRoom.dispose();
+      subagents?.endIdleRoom?.();
+    },
+    /** The chats that rest compacted now, where idle compaction is on, and the sub-agents whose cards ask for it: Filament is asked to stop, and no timer of theirs outlives it. → how many are being compacted. */
+    compactIdleNow: () => idleRoom.now() + (subagents?.compactIdleNow?.() || 0),
     /**
      * The person stopped the chat: its idle wake dropped, its back-off from the start, and a check-in that waits untold
      * goes too (hands.js `dropIdleNotes`). @param {string} chainId

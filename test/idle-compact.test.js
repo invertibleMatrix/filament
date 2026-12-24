@@ -1,7 +1,7 @@
 // @ts-check
 // Idle compaction (Settings › Experimental, off by default): a chat left alone is compacted once, five minutes before
 // its hour-long cache ends, from that cache. The timer alone (sessions/idle-compact.js), then through the app for a
-// coding agent's session and for Filament's own agent.
+// coding agent's session and for Filament's own agent. A sub-agent is compacted at rest by its card's word alone.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, existsSync, readFileSync } from "node:fs";
@@ -130,6 +130,11 @@ describe("through the app", () => {
   /** What the provider says it cached, and how it answers a summary. */
   let cached = /** @type {any} */ ({ ephemeral_1h_input_tokens: 120_000 });
   let summary = "THE CHAT, IN SHORT. ".repeat(20);
+  /** What the main agent asks of its `agent` tool in its next turn. */
+  let worker = /** @type {any} */ (null);
+  let launches = 0;
+  /** @param {any} body */
+  const forWorker = (body) => JSON.stringify(body?.system ?? "").includes("You are a sub-agent run by Filament");
   const clock = heldClock();
   const calls = () => (existsSync(join(root, "calls.jsonl")) ? readFileSync(join(root, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
   before(async () => {
@@ -139,6 +144,8 @@ describe("through the app", () => {
     up = await fakeUpstream((call) => {
       const asked = JSON.stringify(call.body?.messages?.at(-1) ?? "");
       const text = /summar/i.test(asked) ? summary : "done";
+      if (!forWorker(call.body) && worker && !asked.includes("tool_result"))
+        return anthropicReply("", { model: call.body?.model, stop: "tool_use", blocks: [{ type: "tool_use", id: `toolu_${++launches}`, name: "agent", input: worker }], usage: { input_tokens: 10, output_tokens: 5 } });
       return anthropicReply(text, { model: call.body?.model, usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 120_000, cache_creation: cached } });
     });
     shim = await startApp({
@@ -166,9 +173,9 @@ describe("through the app", () => {
   const turnOn = async (on) => assert.equal((await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.idleCompaction": on } } })).status, 200);
   /** @param {string} model @param {any} [settings] */
   const open = async (model, settings) => String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: join(root, "project"), model, ...(settings ? { settings } : {}) } })).json()).id);
-  /** @param {string} id @param {string} content */
-  const send = async (id, content) => {
-    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
+  /** @param {string} id @param {string} content @param {any} [more] */
+  const send = async (id, content, more = {}) => {
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false, ...more } });
     assert.equal(r.status, 200, await r.clone().text());
     await r.text();
   };
@@ -269,7 +276,77 @@ describe("through the app", () => {
   });
 
   // (fails before: yes — the command's end set the timer again, past the cache's end)
+  /** A sub-agent of a Filament chat after its first task, its card saying `card`. @param {any} card */
+  const restingWorker = async (card) => {
+    await turnOn(false);
+    const put = await shim.api("/api/agents/reviewer", { method: "PUT", body: card });
+    assert.equal(put.status, 200, await put.clone().text());
+    const id = await open("claude-sonnet-5-6");
+    worker = { subagent_type: "reviewer", description: "Map the folder", prompt: `Map the folder. ${"words ".repeat(400)}`, run_in_background: false };
+    await send(id, "map it").finally(() => (worker = null));
+    const { subagents } = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json();
+    return { id, agent: String(subagents[0].id) };
+  };
+  /** Its next task; → the messages it was sent with. @param {{ id: string, agent: string }} at */
+  const again = async ({ id, agent }) => {
+    const mark = up.received.length;
+    worker = { agent_id: agent, prompt: "Now the tests.", run_in_background: false };
+    await send(id, "and the tests", { sendAsIs: true }).finally(() => (worker = null));
+    return JSON.stringify(up.received.slice(mark).find((r) => forWorker(r.body))?.body.messages);
+  };
+  const REST = { cache: "1h", idleCompact: true };
+
+  // (fails before: yes — a sub-agent asked again after an hour wrote its whole conversation to a cold cache)
+  test("a sub-agent whose card asks for it is compacted once while it rests, and goes on from the summary", async () => {
+    const at = await restingWorker(REST);
+    const sent = up.received.length;
+    await clock.move(55 * MIN);
+    await until(() => up.received.length > sent, "the fork");
+    const ask = up.received[sent].body;
+    assert.ok(forWorker(ask) && /Map the folder/.test(JSON.stringify(ask.messages)), "a fork of the sub-agent's own request");
+    await new Promise((r) => setTimeout(r, 100));
+    await clock.move(120 * MIN);
+    assert.equal(up.received.length, sent + 1, "once, and nothing of the chat itself");
+    const said = await again(at);
+    assert.match(said, /THE CHAT, IN SHORT/);
+    assert.match(said, /Now the tests/);
+    assert.doesNotMatch(said, /words words/);
+  });
+
+  test("a sub-agent rests as it is: no word on its card, a five-minute cache, or a summary its model did not write", async () => {
+    await clock.move(120 * MIN);
+    for (const card of [{ cache: "1h", idleCompact: false }, { cache: "5m", idleCompact: true }]) {
+      if (card.cache === "5m") cached = { ephemeral_5m_input_tokens: 120_000 };
+      const at = await restingWorker(card).finally(() => (cached = { ephemeral_1h_input_tokens: 120_000 }));
+      const sent = up.received.length;
+      await clock.move(55 * MIN);
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(up.received.length, sent, JSON.stringify(card));
+      assert.match(await again(at), /words words/);
+    }
+    const at = await restingWorker(REST);
+    const sent = up.received.length;
+    summary = "";
+    try {
+      await clock.move(55 * MIN);
+      await until(() => up.received.length > sent, "the fork");
+      await new Promise((r) => setTimeout(r, 200));
+    } finally {
+      summary = "THE CHAT, IN SHORT. ".repeat(20);
+    }
+    assert.match(await again(at), /words words/);
+  });
+
+  test("a website's stop has a resting sub-agent compacted first", async () => {
+    const at = await restingWorker(REST);
+    const first = await shim.api("/api/shutdown", { method: "POST", body: { unlessAtWork: true } });
+    assert.equal(first.status, 409);
+    await until(() => shim.app.sessions.compactIdleNow() === 0, "its summary");
+    assert.match(await again(at), /THE CHAT, IN SHORT/);
+  });
+
   test("a command Filament answers itself, sent while the chat rests, moves nothing", async () => {
+    await turnOn(true);
     const id = await agentChat(IDLE_COMPACT_MIN_TOKENS + 50_000);
     await clock.move(30 * MIN);
     await send(id, "/help");

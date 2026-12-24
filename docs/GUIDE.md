@@ -3855,7 +3855,10 @@ ceiling**, 85% of its model's window alone —, kept as you leave the field or p
 starts and keeps it, so a change holds for the ones started after it. **Sub-agents keep their cache** is how long
 each one's prompt cache is kept, 5 minutes by default or 1 hour, on Claude and in Claude Code; other providers set
 their own time. A card's Model part has its own, **Keep its prompt cache**: it holds wherever that agent runs, and a
-chat it leads takes it unless the chat chose its own. A row says whether the value is yours, with **Reset**, as
+chat it leads takes it unless the chat chose its own. Under it, **Compact it while it rests** is for a sub-agent you
+or your agent keep going back to, off unless its card turns it on: its conversation is compacted once, before its
+hour-long cache ends or as a website asks Filament to stop, and its next task starts from the summary. It holds
+where Filament runs the sub-agent itself, from 100,000 tokens on; a coding agent keeps its own session. A row says whether the value is yours, with **Reset**, as
 Settings' rows do. **How to use them** opens, over the lists, how each is used in a chat: Pick an
 orchestrator (the model picker's Orchestrators tab), Run a chat as one (its Custom tab), Ask (@ and its name: at a message's start for you alone, later in
 a message to your agent for its answer to go there too), Start one beside you (a chat's Agents tab › New agent, or
@@ -9981,7 +9984,8 @@ Through the API a turn's `carry`, `sendAsIs` or Compact and send is followed as 
   (off by default), a chat you leave is compacted once, five minutes before its one-hour cache ends. The summary then
   reads the cache at its low price, and your next message writes the short conversation instead of all the chat held. A
   coding agent compacts its own session, or writes the summary in it, whichever way the chat takes; Filament's own
-  agent writes it from its cache. It is for chats and threads, never sub-agents, and only where:
+  agent writes it from its cache. It is for chats and threads; a sub-agent has it only by its own card (Library › Agents,
+  **Compact it while it rests**). It happens only where:
   - the chat holds 100,000 tokens or more, and its model's last request said its cache lives an hour or longer;
   - no question waits for you, no turn runs, and no come-back is due before the cache ends;
   - the chat is still on the model that answered last, and is not archived.

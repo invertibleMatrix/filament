@@ -75,9 +75,10 @@ import { orderFor } from "../../core/account-priority.js";
 import { agentKey } from "../../core/catalogues.js";
 import { takesCodexSpeed } from "../../core/model-caps.js";
 import { changeSource, heldInChange } from "../sessions/changes-view.js";
-import { workerCacheNow } from "../sessions/cache-clock.js";
-import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
-import { ASSUMED_WINDOW } from "../sessions/compactor.js";
+import { AGENT_CACHE_MS, workerCacheNow } from "../sessions/cache-clock.js";
+import { sideLineMostNow, sideLineMostOf, sideLineOf, summaryHead, summaryLead, summaryOfReply } from "../sessions/compaction.js";
+import { ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION } from "../sessions/compactor.js";
+import { IDLE_COMPACT_MIN_TOKENS, createIdleCompactor } from "../sessions/idle-compact.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { workerCompare, workerDiff, workerFiles, workerMarks } from "../worktree-apply.js";
 import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, appliedCommit, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, writtenIn, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
@@ -1231,8 +1232,11 @@ const heldTools = ({ toolsOff, servers }) => ({
   ...(Array.isArray(toolsOff) && toolsOff.length ? { toolsOff: CARD_TOOLS.filter((g) => toolsOff.includes(g)) } : {}),
   ...(Array.isArray(servers) ? { servers: servers.map(String) } : {}),
 });
-/** The time a card gives its agent's cache, where it names one. @param {{ cache?: unknown }} card @returns {{ cache?: "5m" | "1h" }} */
-const cacheKept = ({ cache }) => (cache === "5m" || cache === "1h" ? { cache } : {});
+/**
+ * What a card says of its agent's context, where it says any: how long its cache is kept, and that it is compacted at rest.
+ * @param {{ cache?: unknown, idleCompact?: unknown }} card @returns {{ cache?: "5m" | "1h", idleCompact?: true }}
+ */
+const cacheKept = ({ cache, idleCompact }) => ({ ...(cache === "5m" || cache === "1h" ? { cache } : {}), ...(idleCompact === true ? { idleCompact: /** @type {const} */ (true) } : {}) });
 /**
  * @typedef {object} Outcome  how one exchange with a sub-agent ended
  * @property {string} status  the loop's word ("done", "budget-stopped", "stopped", "aborted", "failed")
@@ -1308,6 +1312,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {any[]} [start]  a coding agent's run whose earlier exchanges gave way before its prompt went (acp-turn.js
  *   `exchangesGiveWay`): the messages it went from — a fresh session's seed — which a next try of the exchange goes
  *   from too
+ * @property {{ snap: CacheSnapshot | null, window: number }} [rest]  its card has it compacted at rest: its last request,
+ *   to fork, and its model's window
  */
 /**
  * @typedef {object} Progress  how a running exchange goes, from its run's events (HarnessV3-AtHome AH-O5): what a team's
@@ -2599,7 +2605,8 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   later?: (fn: () => void, ms: number) => void,
  *   runCheck?: (command: string, o: { root: string, signal: AbortSignal, pasted?: boolean }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
  *   selfBase?: () => string, machines?: import("../../services/machines/index.js").Machines | null, cli?: string, sendsFile?: string | null,
- *   remoteWait?: (ms: number, signal: AbortSignal) => Promise<void>, keptChars?: number, dataDir?: string | null }} deps
+ *   remoteWait?: (ms: number, signal: AbortSignal) => Promise<void>, keptChars?: number, dataDir?: string | null,
+ *   wakeClock?: import("../../core/ports.js").WakeClock }} deps
  *   `call` replaces the front door (tests); `context` is late-bound (`setContext`) because the sessions it reads are
  *   built after the loop that launches from them. `later` runs a function once that many ms have passed (tests hold
  *   it). `runCheck` runs one command of a worker's check in its worktree (TG2-D45): in bash, with no clock of its own.
@@ -2611,9 +2618,10 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   pause between two reads of a sub-agent's turn on another machine (remote-agents.js `wait`; tests shorten it).
  *   `keptChars`: the ended conversations' budget (`KEPT_CHARS`; tests hold it to their own). `dataDir`: Filament's data
  *   folder, which a call's `attach` never reads from (attach.js). `liveWords`: where a running turn's words are held
- *   (services/live-words.js), a turn on another machine's among them (`mirrorRun`).
+ *   (services/live-words.js), a turn on another machine's among them (`mirrorRun`). `wakeClock`: the timers of the
+ *   compactions at rest (tests hold them).
  */
-export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted }) => runOwnCommand(command, { root, pasted, signal, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null }) {
+export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted }) => runOwnCommand(command, { root, pasted, signal, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null, wakeClock = undefined }) {
   const post = call || createInternalCall({ config, log, ...(selfBase ? { selfBase } : {}) });
   // The other machines' side of a sub-agent launched there (the remote-agents plan's s-launch).
   const remote = createRemoteAgents({ machines, ...(remoteWait ? { wait: remoteWait } : {}),
@@ -5707,6 +5715,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const ex = { prompt, description, by, runId: null, status: "running", startedAt: now(), endedAt: null, outcome: null, delivery: null, ...(sentIn ? { sentIn } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}), ...(handed ? { handed: { source: handed, files: null } } : {}), ...(fresh ? { fresh } : {}), ...(why ? { why } : {}), ...(bounce ? { bounce: bounce.n } : {}) };
     sa.exchanges.push(ex);
     sa.status = "running";
+    endRest(sa.id);
     // A mark before it can be undone no more (`markUndoable`): what it held goes now, whatever this exchange comes to.
     if (sa.work?.applied.at(-1)?.hand && !sa.work.set) void dropMarkHold(sa.work.repo, sa.id).catch(() => false);
     // A restart's cut was an earlier exchange's: this one ends in its own words.
@@ -5914,6 +5923,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // Its slot is free: a worker that waits for one may start (team_v2_plan §5.7).
       pumpSlots();
       sa.convo = convoOf(fin, messages, o);
+      if (o.ok && fin?.rest) rests(sa, fin.rest);
       // It holds a conversation of its own again.
       if (ex.fresh && sa.convo.length) sa.restored = null;
       // What it found reaches memory, which reads it off the request path (HarnessV3-Memory M7-2): an exchange that
@@ -9641,6 +9651,58 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return { state: /** @type {"warm" | "cold" | "uncached" | "none"} */ (state), running: !!live, leftMs, ttlMs: snap.ttlMs, tokens: snap.tokens, model: String(snap.body?.model || "") || null, thinking: Number(snap.body?.thinking?.budget_tokens) || null, forkable };
   };
 
+  /**
+   * The sub-agents that rest between two tasks and whose cards have them compacted then (`idleCompact`): the last request
+   * of each, which its provider still caches, and the conversation it stands for. `cut` ends a summary being written, as
+   * its next task comes first.
+   * @type {Map<string, { snap: CacheSnapshot, window: number, convo: any[], cut: AbortController }>}
+   */
+  const atRest = new Map();
+  /** @param {string} id */
+  const endRest = (id) => {
+    atRest.get(id)?.cut.abort();
+    atRest.delete(id);
+  };
+  /** @param {string} id */
+  const restOf = (id) => {
+    const rest = atRest.get(id);
+    const sa = subs.get(id);
+    return rest && sa && sa.status !== "running" && sa.convo === rest.convo ? { rest, sa } : null;
+  };
+  const idleWorkers = createIdleCompactor({
+    weigh(id) {
+      const at = restOf(id);
+      const leftMs = at ? at.rest.snap.sentAt + at.rest.snap.ttlMs - now() : 0;
+      if (leftMs > 0) return { leftMs };
+      atRest.delete(id);
+      return null;
+    },
+    /** @param {string} id */
+    async compact(id) {
+      const { rest, sa } = /** @type {NonNullable<ReturnType<typeof restOf>>} */ (restOf(id));
+      try {
+        const got = await forkCall(sa.chainId, FORK_SUMMARY_INSTRUCTION, { of: rest.snap, window: rest.window, stream: true, textOnly: true, forkFor: "compaction", retry: true, signal: rest.cut.signal });
+        const text = got?.ok ? summaryOfReply(got.text) : "";
+        if (rest.cut.signal.aborted || restOf(id)?.rest !== rest) return;
+        if (!text) throw new Error(got && !got.ok ? got.error : "its model wrote no summary");
+        sa.convo = summaryHead(summaryLead(1, sa.exchanges.length, text));
+        sa.promptAccepted = false;
+        sa.lastPrompt = null;
+        changed(sa);
+      } finally {
+        if (atRest.get(id) === rest) atRest.delete(id);
+      }
+    },
+    clock: wakeClock,
+    log,
+  });
+  /** Its task ended well, on a cache that lives an hour: kept for a compaction at rest. @param {Subagent} sa @param {NonNullable<HostFinish["rest"]>} rest */
+  const rests = (sa, { snap, window }) => {
+    if (sa.engine === "acp" || sa.remote || sa.fork || snap?.cached !== true || snap.ttlMs < AGENT_CACHE_MS || snap.tokens < IDLE_COMPACT_MIN_TOKENS) return;
+    atRest.set(sa.id, { snap, window, convo: sa.convo, cut: new AbortController() });
+    idleWorkers.ended(sa.id, snap.sentAt + snap.ttlMs - now());
+  };
+
   /** Two model names for the same model, the suffixes aside (effort, fast) — the provider caches per model. @param {string} a @param {string} b */
   const sameModel = (a, b) => {
     const base = (/** @type {string} */ m) => parseModelSuffix(String(m || "").replace(/^agent\//, ""), config()?.rules).base.toLowerCase();
@@ -9668,17 +9730,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * provider busy for a moment is tried again, as the loop's rounds are (HarnessV3-AtHome AH-F4), each wait logged and
    * `signal` ending it — the compactor's fork asks it; Enhance, a click the developer waits on, is tried once. `job`
    * names the compaction the fork is part of, for its progress (HarnessV3-FailurePoints §5.1 item 3). Only an
-   * in-turn compaction sets an idle limit per attempt.
+   * in-turn compaction sets an idle limit per attempt. `of`: a resting sub-agent's last request, forked in its place.
    * @param {string} chainId @param {string} instruction
-   * @param {{ model?: string | null, signal?: AbortSignal | null, endsWith?: string | null, window?: number, minTokens?: number, stream?: boolean, textOnly?: boolean, forkFor?: "compaction" | null, retry?: boolean, idleMs?: number, job?: string | null, question?: CacheSnapshot | null, images?: import("../../core/media.js").SteerImage[] }} [o]
+   * @param {{ model?: string | null, signal?: AbortSignal | null, endsWith?: string | null, window?: number, minTokens?: number, stream?: boolean, textOnly?: boolean, forkFor?: "compaction" | null, retry?: boolean, idleMs?: number, job?: string | null, question?: CacheSnapshot | null, of?: CacheSnapshot | null, images?: import("../../core/media.js").SteerImage[] }} [o]
    * @returns {Promise<{ ok: true, text: string, usage: TokenUsage | null, requestId: string | null } | { ok: false, error: string } | null>}
    */
-  const forkCall = async (chainId, instruction, { model = null, signal = null, endsWith = null, window = 0, minTokens = 0, stream = false, textOnly = false, forkFor = null, retry = false, idleMs = 0, job = null, question = null, images = [] } = {}) => {
-    const live = liveTurnOf(chainId);
+  const forkCall = async (chainId, instruction, { model = null, signal = null, endsWith = null, window = 0, minTokens = 0, stream = false, textOnly = false, forkFor = null, retry = false, idleMs = 0, job = null, question = null, of = null, images = [] } = {}) => {
+    const live = of ? null : liveTurnOf(chainId);
     const liveSnap = question ? null : live?.cache?.() || null;
     const snap = liveSnap || chains.get(chainId)?.warm || null;
     const warm = !!snap && snap.cached === true && now() < snap.sentAt + snap.ttlMs;
-    const source = question || (!warm ? null : liveSnap ? live?.fork?.() || null : snap);
+    const source = question || of || (!warm ? null : liveSnap ? live?.fork?.() || null : snap);
     if (!source) return null;
     if (model && !sameModel(source.body?.model, model)) return null;
     if (endsWith != null) {
@@ -9720,7 +9782,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const usage = usageOf(r.json);
     // A read renews the provider's lifetime for the prefix: the last turn's request stays warm from the fork on —
     // unless a turn ran while the fork was out, and the session keeps that turn's newer request now.
-    if (!question && !liveSnap && snap && usage?.cacheRead && chains.get(chainId)?.warm === snap) keepWarm(chainId, { ...snap, sentAt });
+    if (!question && !of && !liveSnap && snap && usage?.cacheRead && chains.get(chainId)?.warm === snap) keepWarm(chainId, { ...snap, sentAt });
     const declined = declinedOf(r.json);
     if (declined && forkFor === "compaction") throw new SummaryRefusal(declined, r.id);
     if (declined) return { ok: false, error: declinedSaid(declined) };
@@ -9989,6 +10051,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     send,
     detach,
     cacheOf,
+    /** The resting sub-agents whose cards ask for it compacted now: Filament is asked to stop. → how many are being compacted. */
+    compactIdleNow: () => idleWorkers.now(),
+    endIdleRoom: () => idleWorkers.dispose(),
     /** What the registry holds, for the server's memory census (services/memory-log.js `registryCensus`). */
     census: () => registryCensus(/** @type {Iterable<any>} */ (subs.values()), convoSizes),
     /**

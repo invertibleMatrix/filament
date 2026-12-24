@@ -260,6 +260,7 @@ export function pluginAgentCard(p, file, text) {
     toolsOff,
     servers: null,
     cache: null,
+    idleCompact: false,
     skills: [],
     meta: false,
     workers: null,

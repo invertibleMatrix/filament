@@ -3512,6 +3512,7 @@ export function createAgentLoopTurn(deps) {
         stoppedBy: out.stoppedBy ?? null,
         taskReport: out.report ?? null,
         failure: out.failure ?? null,
+        ...(host.card.idleCompact ? { rest: { snap: cacheSnapshot(), window: compact.window } } : {}),
       });
     }
     // filament_recall runs inside the rounds' own ticks; the turn's record tells the whole story (the footer reads it).

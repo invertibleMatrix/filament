@@ -111,7 +111,10 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    anyway and the next runs meanwhile. Under them its **Prompt cache**, the row *Keep its prompt cache*: *As every
    sub-agent*, 5 minutes or 1 hour, on Claude and in Claude Code; other providers set their own time. An hour suits an
    agent that waits on long commands or is asked again within it: writes cost 2× the input price, against 1.25×, and a
-   pause of up to an hour does not make it write its whole context again. The row says what its models take.
+   pause of up to an hour does not make it write its whole context again. The row says what its models take. Then
+   *Compact it while it rests*, off: with an hour's cache, a sub-agent of 100K tokens or more is compacted once before
+   that hour ends, and its next task starts from the summary. For one the chat keeps going back to over a day; not
+   for a one-off, and not where a coding agent runs it (it keeps its own session).
 8. **Sees**: **Of the chat** (Nothing, Folded, Context window), **And the turn running now**,
    **And the code changes, as a patch**. A new card sees only what it is asked.
 9. **Save**. The card's foot has its one tick, **Your agent may use it**: the main agent may then use it by itself.
@@ -119,7 +122,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
 **An orchestrator** (**New orchestrator…** beside New agent…; Orchestrator and Bug Hunter ship) takes the same
 **Tag**, **Name**, **Good for**, **How it thinks**, **Skills** and **Its tools**; in place of May do, **Permissions** (it may change
 files, or reads only); in place of Model, **Backing model**: the models it runs on in order, each at an effort (none:
-the chat's current model), and **Keep its prompt cache**; and **Workers**: **Default worker models**, **Per-worker model overrides**, **Worker agents
+the chat's current model), **Keep its prompt cache** and **Compact it while it rests** (where another agent uses it); and **Workers**: **Default worker models**, **Per-worker model overrides**, **Worker agents
 it may use** and **Workers that change files**. It is picked in a
 chat's model picker under **Orchestrators**, never asked by `@` nor launched as a worker (skill
 **filament-orchestrators**).
@@ -132,7 +135,7 @@ updates, and **Put back all**. **Make a copy** gives any card a new tag and lets
 agent uses it); `library agents show <tag>` gives one whole. `filament library agents add qa --name QA --good-for
 "<one line>" --thinks "<paragraph>" --may read --models <first>,<then> --sees folded` makes one (`--from <tag>` copies
 one); `library agents edit <tag>` takes the same flags, and `--put-back <fields>` or `--reset` a shipped one;
-`--tools-off shell,browser,web,mcp,visuals,space`; `--servers <a>,<b>` (`none`, `all`) its connectors; `--cache 5m|1h|default` its prompt cache; `--skills release-checks,pr-review=demand` (each in full unless
+`--tools-off shell,browser,web,mcp,visuals,space`; `--servers <a>,<b>` (`none`, `all`) its connectors; `--cache 5m|1h|default` its prompt cache; `--idle-compact on|off` its compaction at rest; `--skills release-checks,pr-review=demand` (each in full unless
 `=demand`; `none` takes them all off); `--may-run "npm test"` (or a JSON list) is the person's press
 while the desktop app runs, as on the page, and so is a copy of a card that runs commands unasked (`--may-run none`
 there copies it with none). `library agents use <tag> on` is the card's tick **Your agent may use
