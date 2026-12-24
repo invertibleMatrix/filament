@@ -40,8 +40,17 @@ const SAME_ROOM = 64 * 1024 * 1024;
  */
 /** @typedef {{ of: "system" | "data" | "projects", path: string }} Place  a folder whose disk is asked, and what stands there */
 
-/** Where a system's own disk is asked: a Mac's is sealed apart from the volume its files are on, which has the room. @param {string} platform */
-export const systemPath = (platform) => (platform === "win32" ? `${process.env.SystemDrive || "C:"}\\` : platform === "darwin" ? "/System/Volumes/Data" : "/");
+/**
+ * Where a system's own disk is asked: a Mac's is sealed apart from the volume its files are on, which has the room. So is
+ * a Linux's whose root is an image, read alone and always full: what it writes is under /var. @param {string} platform
+ * @param {string} [mounts]  a Linux's, as it lists them (/proc/self/mounts)
+ */
+export function systemPath(platform, mounts = "") {
+  if (platform === "win32") return `${process.env.SystemDrive || "C:"}\\`;
+  if (platform === "darwin") return "/System/Volumes/Data";
+  const root = mounts.split("\n").map((l) => l.split(" ")).findLast((m) => m[1] === "/");
+  return root?.[3]?.split(",").includes("ro") ? "/var" : "/";
+}
 
 /**
  * What of a container's memory holds files it read and has not used lately: counted as used, and given to a program that
@@ -63,11 +72,11 @@ export async function cachedInContainer(read = (path) => readFile(path, "utf8"))
 /**
  * @param {{ room: (path: string) => Promise<{ dev: string, freeBytes: number, totalBytes: number } | null>, places?: () => Place[],
  *   platform?: string, cpus?: () => { times: Record<string, number> }[], free?: () => number, total?: () => number,
- *   limit?: () => number | undefined, allowed?: () => number, cached?: () => Promise<number>,
+ *   limit?: () => number | undefined, allowed?: () => number, cached?: () => Promise<number>, mounts?: () => Promise<string>,
  *   run?: (file: string, args: readonly string[], timeoutMs: number) => Promise<string | null>, wait?: (ms: number) => Promise<void>, now?: () => number, clock?: () => number }} o
  *   `room`: a folder's disk, null where it does not answer (adapters/git/folder-there.js `roomAt`); `places`: the folders
  *   asked beside the system's; `limit`, `allowed`: a container's memory, all of it and what is left (Node's own);
- *   `cached`: what of the rest it gives back; `now`: the time that passes, which no clock set anew moves; `clock`: the time of day
+ *   `cached`: what of the rest it gives back; `mounts`: a Linux's, as it lists them; `now`: the time that passes, which no clock set anew moves; `clock`: the time of day
  */
 export function createMachineLoad({
   room,
@@ -79,6 +88,7 @@ export function createMachineLoad({
   limit = () => process.constrainedMemory?.(),
   allowed = () => process.availableMemory(),
   cached = cachedInContainer,
+  mounts = () => readFile("/proc/self/mounts", "utf8"),
   run = runOut,
   wait = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = () => performance.now(),
@@ -124,7 +134,7 @@ export function createMachineLoad({
   async function lookAtDisks() {
     /** @type {(DiskRoom & { dev: string })[]} */
     const found = [];
-    const asked = [/** @type {Place} */ ({ of: "system", path: systemPath(platform) }), ...places()];
+    const asked = [/** @type {Place} */ ({ of: "system", path: systemPath(platform, platform === "linux" ? await mounts().catch(() => "") : "") }), ...places()];
     const projects = asked.filter((p) => p.of === "projects").slice(0, PROJECTS_MOST);
     for (const p of [...asked.filter((x) => x.of !== "projects"), ...projects]) {
       const drive = platform === "win32" ? /^[A-Za-z]:/.exec(p.path)?.[0].toUpperCase() ?? null : null;
@@ -154,10 +164,11 @@ export function createMachineLoad({
         .then(([cpu, memory, room]) => (said = { at: now(), load: { at: clock(), cpu, memory, disks: room } }).load)
         .finally(() => (reading = null)));
     },
-    /** What a watch on this machine reads beside the CPUs' counters (machine-overload.js). */
+    /** What a watch on this machine reads beside the CPUs' counters (machine-overload.js): no room that was read long ago, which says nothing of now. */
     async memoryAndDisks() {
-      const [memory, disks] = await Promise.all([memoryNow(), disksNow()]);
-      return { memory, disks };
+      const [memory] = await Promise.all([memoryNow(), disksNow()]);
+      if (looking) await Promise.race([looking, wait(DISKS_WAIT_MS)]);
+      return { memory, disks: now() - disks.at < DISKS_MS ? disks.list : null };
     },
   };
 }

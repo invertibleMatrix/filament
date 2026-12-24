@@ -144,11 +144,27 @@ describe("what the machine is asked (services/machine-load.js)", () => {
     assert.equal((await m.load.read()).disks?.[1].freeBytes, 90 * GIB);
   });
 
+  // (fails before: yes — the last ones, however old, and a disk freed hours ago was said to be full)
+  test("a watch on the machine goes by no disk read long ago: it waits for them to be read anew, not for long", async () => {
+    let free = 2 * GIB;
+    /** @type {Promise<any> | null} */
+    let held = null;
+    const m = machine({ room: async () => (await held, { dev: "C", freeBytes: free, totalBytes: 460 * GIB }), wait: async () => {} });
+    assert.equal((await m.load.memoryAndDisks()).disks?.[0].freeBytes, 2 * GIB);
+    free = 100 * GIB;
+    m.pass(DISKS_MS, 0);
+    held = new Promise(() => {});
+    assert.equal((await m.load.memoryAndDisks()).disks, null, "one that does not answer says nothing");
+  });
+
   test("a Mac's volumes that share one disk are one, by its size and room", async () => {
     const m = machine({ platform: "darwin", run: async () => null, places: () => [{ of: "data", path: "/Users/kai/data" }], room: async (/** @type {string} */ p) => ({ dev: p, freeBytes: (p.startsWith("/Users") ? 200 : 200.01) * GIB, totalBytes: 494 * GIB }) });
     assert.deepEqual((await m.load.read()).disks?.map((d) => [d.of, d.drive]), [[["system", "data"], null]]);
     assert.equal(systemPath("darwin"), "/System/Volumes/Data", "never the sealed system's own volume");
     assert.equal(systemPath("linux"), "/");
+    // (fails before: yes — an image is full by design, and its machine was said to be out of disk for good)
+    const mounts = (/** @type {string} */ opts) => `proc /proc proc rw,nosuid 0 0\ncomposefs / overlay ${opts} 0 0\n/dev/sda3 /var btrfs rw 0 0\n`;
+    assert.deepEqual([systemPath("linux", mounts("ro,relatime")), systemPath("linux", mounts("rw,relatime,errors=remount-ro"))], ["/var", "/"]);
   });
 
   test("a disk that hangs is left out, and holds no answer; the newest projects alone are asked", async () => {

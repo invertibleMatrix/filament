@@ -25,7 +25,7 @@ const READS_FOR_MS = 60 * 60_000;
 
 /**
  * The card, or null where the turn offers none that stands: it ended, was not stopped, and the person wrote nothing since.
- * @param {{ moveOffer?: { to: { id: string, name: string }, branch?: string } | null, status?: string, stopped?: unknown, cutOff?: boolean, endedAt?: number }} turn
+ * @param {{ moveOffer?: { to: { id: string, name: string }, branch?: string } | null, status?: string, stopped?: unknown, cutOff?: boolean, past?: boolean, startedAt?: number, endedAt?: number }} turn
  * @param {boolean} stands @param {OfferActs | null} on @param {OfferKept} kept
  */
 export function moveOfferEl(turn, stands, on, kept) {
@@ -35,7 +35,9 @@ export function moveOfferEl(turn, stands, on, kept) {
     kept.el = kept.end = undefined;
     return null;
   }
-  return (kept.el ??= card(turn.moveOffer, on, kept, Date.now() - (turn.endedAt || Date.now()) < READS_FOR_MS));
+  // One read back that never came to its end — it failed, or Filament stopped under it — is as old as its beginning.
+  const at = turn.endedAt || (turn.past ? turn.startedAt || 0 : Date.now());
+  return (kept.el ??= card(turn.moveOffer, on, kept, Date.now() - at < READS_FOR_MS));
 }
 
 /** @param {{ to: { id: string, name: string }, branch?: string }} offer @param {OfferActs} on @param {OfferKept} kept @param {boolean} fresh @returns {HTMLElement} */

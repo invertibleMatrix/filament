@@ -40,9 +40,9 @@ export function readWindowsRows(text) {
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), startedAt: Number(m[3]), name: m[4] }));
 }
 
-/** ps's age of a process or its time of the CPUs, `[[dd-]hh:]mm:ss[.ss]`, in ms; null where it is none. @param {string} time */
+/** ps's age of a process or its time of the CPUs, `[[dd-]hh:]mm:ss[.ss]`, in ms; null where it is none. A Mac's writes the point as its person's language does. @param {string} time */
 function timeMs(time) {
-  const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(time);
+  const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(time.replace(",", "."));
   return m ? (((Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 60 + Number(m[3])) * 60 + Number(m[4])) * 1000 : null;
 }
 

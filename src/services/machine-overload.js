@@ -46,7 +46,8 @@ const diskOut = (/** @type {Disk} */ d, times = 1) => d.freeBytes < DISK_OUT_BYT
 
 /**
  * The spells, told by the looks taken: `look` answers those that stand after it. A chat at work is what one is about:
- * none begins while none works, and one is over once none has for as long as calm takes.
+ * none begins while none works, and one is over once none has for as long as calm takes. A disk stays full meanwhile: as
+ * the chats work again and it is, that is the same one, since when it was.
  */
 export function createSpells({ platform = process.platform } = {}) {
   /** The CPUs' readings, the oldest first: as far back as a spell of theirs needs. @type {{ at: number, cpus: Cpus }[]} */
@@ -57,6 +58,8 @@ export function createSpells({ platform = process.platform } = {}) {
   const outSince = new Map();
   /** @type {Map<Spell["of"], number>} */
   const calmSince = new Map();
+  /** Since when a disk is full whose spell ended with it full still, for no chat worked; null where it was not. @type {number | null} */
+  let fullSince = null;
 
   /** How busy the CPUs were over the last `ms`; null where they were not read for as long. @param {number} at @param {number} ms */
   const busyOver = (at, ms) => {
@@ -75,6 +78,7 @@ export function createSpells({ platform = process.platform } = {}) {
       const since = calmSince.get(of) ?? l.at;
       calmSince.set(of, since);
       if (l.at - since < CALM_MS) return;
+      if (of === "disk") fullSince = calm ? null : standing.get(of)?.since ?? null;
       standing.delete(of);
       calmSince.delete(of);
       outSince.delete(of);
@@ -82,10 +86,11 @@ export function createSpells({ platform = process.platform } = {}) {
       if (of === "cpu") readings = readings.slice(-1);
       return;
     }
+    if (of === "disk" && calm) fullSince = null;
     if (!out || !l.working) return void outSince.delete(of);
     const since = outSince.get(of) ?? l.at;
     outSince.set(of, since);
-    if (l.at - since >= forMs) standing.set(of, { of, since: l.clock, ...figures });
+    if (l.at - since >= forMs) standing.set(of, { of, since: (of === "disk" && fullSince) || l.clock, ...figures });
   };
 
   return {
@@ -99,6 +104,8 @@ export function createSpells({ platform = process.platform } = {}) {
         outSince.clear();
         calmSince.clear();
       }
+      // What was at its limit as the chats rested is looked at anew as they work: its minutes passed unseen.
+      if (!l.working) outSince.clear();
       readings.push({ at: l.at, cpus: l.cpus });
       while (readings.length > 1 && l.at - readings[1].at >= CPU_MS) readings.shift();
       if (l.memory) judge(l, "memory", memoryOut(l.memory), memoryCalm(l.memory), MEMORY_MS, { freeBytes: l.memory.availableBytes, totalBytes: l.memory.totalBytes });

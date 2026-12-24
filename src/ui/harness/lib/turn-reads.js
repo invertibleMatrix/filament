@@ -15,7 +15,8 @@ const ended = (t) => t?.status === "done" || t?.status === "error" || t?.status 
  * turn's cards from instead of reading the log again), and its changes card (`tree`). A turn whose changes were asked for and not
  * yet answered asks again: its answer lands on the turn it was asked for. The lines the person opened under a turn's
  * capsule (`linesOpen`, turn.js `ownLine`) go onto its fresh copy whether it has ended or runs still: a coding agent's
- * own turn lists its tasks while it runs, and a reading then makes it anew too.
+ * own turn lists its tasks while it runs, and a reading then makes it anew too. So does the card of a move its agent
+ * offered (conversation/move-offer.js), which stands under a turn that was cut off too and reads the project by itself.
  * @param {any[]} turns  a fresh reading's turns @param {any[] | null | undefined} was  the chat's turns as drawn
  * @param {(from: any, to: any) => void} [also]  what else the page keeps of a turn (the meter's record), carried with it
  * @returns {any[]} `turns`
@@ -26,7 +27,10 @@ export function withReadRuns(turns, was, also) {
     const old = had.get(t.turnId);
     if (!old || old === t) continue;
     if (old.linesOpen) t.linesOpen = old.linesOpen;
-    if (!ended(t) || (old.runId || null) !== (t.runId || null)) continue;
+    if (!ended(t) || (old.runId || null) !== (t.runId || null)) {
+      if (old.cardKept?.move) t.cardKept = { ...t.cardKept, move: old.cardKept.move };
+      continue;
+    }
     // A copy of the cache: a log handed to the old turn after this (a late frame of its follow) starts that one over,
     // never the fresh turn's.
     if (t.runId && old.alignCache?.whole) {

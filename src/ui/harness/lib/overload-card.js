@@ -3,7 +3,8 @@
 // minutes, or a disk of theirs all but full (src/services/machine-overload.js says when) — with the chats that take the
 // most of it, each with Move…, which opens the sheet that chat goes on elsewhere by. One card for this machine and every
 // other one the desk tells. Not now holds for as long as it lasts, and an hour at least. Nothing is said that nothing
-// here helps: no chat of Filament's takes much of it — a game does —, or there is no other machine to go to.
+// here helps: no chat of Filament's takes much of it — a game does —, or there is no other machine to go to. What its
+// chats take is asked of the very machine that is out of breath: where it does not answer, what it said last stands.
 import { h, setHtml } from "../../lib/dom.js";
 import { spellsOf } from "./desk.js";
 import { ICONS } from "./icons.js";
@@ -83,6 +84,8 @@ export function overloadCard({ hear, name, others, on, takes, elsewhere, titleOf
   let asked = 0;
   /** What was due as it was last read. */
   let dueNow = "[]";
+  /** What the chats of each machine asked took, as it last said. @type {Map<string, Takes[]>} */
+  let told = new Map();
   /** What is drawn, by its machines, spells and chats: figures alone move in place. */
   let drawn = "";
 
@@ -102,11 +105,13 @@ export function overloadCard({ hear, name, others, on, takes, elsewhere, titleOf
   /** @param {{ machine: Machine, spell: Spell }[]} all @returns {Promise<Said[]>} */
   const worth = async (all) => {
     const reach = await elsewhere().catch(() => false);
-    const read = new Map(await Promise.all([...new Set(all.filter((x) => x.spell.of !== "disk").map((x) => x.machine.id))].map(async (id) => /** @type {const} */ ([id, await takes(id).catch(() => null)]))));
+    const read = new Map(await Promise.all([...new Set(all.filter((x) => x.spell.of !== "disk").map((x) => x.machine.id))].map(async (id) => /** @type {const} */ ([id, (await takes(id).catch(() => null)) ?? told.get(id)]))));
+    told = new Map([...read].flatMap(([id, t]) => (t ? [[id, t]] : [])));
     return all.flatMap((x) => {
       if (!x.machine.id && !reach) return [];
-      const chats = heaviest(x.spell, read.get(x.machine.id) ?? []).map((c) => ({ ...c, title: titleOf(x.machine.id, c.chat) || "A chat" }));
-      return x.spell.of === "disk" || chats.length ? [{ ...x, chats }] : [];
+      const take = read.get(x.machine.id);
+      const chats = heaviest(x.spell, take ?? []).map((c) => ({ ...c, title: titleOf(x.machine.id, c.chat) || "A chat" }));
+      return x.spell.of === "disk" || !take || chats.length ? [{ ...x, chats }] : [];
     });
   };
 

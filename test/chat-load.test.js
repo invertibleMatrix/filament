@@ -6,11 +6,11 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { cpus, totalmem } from "node:os";
-import { listProcesses } from "../src/adapters/agents/left-running.js";
+import { listProcesses, readPsRows } from "../src/adapters/agents/left-running.js";
 import { SHELL, commandsAtWork, startCommand } from "../src/adapters/tools/shell.js";
 import { threadLead } from "../src/core/threads.js";
 import { AGENT_ROUTES, VIEW_ROUTES } from "../src/http/admin/remote.js";
-import { createChatLoad, whose } from "../src/services/chat-load.js";
+import { SINCE_MS, WATCH_MS, createChatLoad, whose } from "../src/services/chat-load.js";
 import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
 import { NODE } from "./helpers/runtime.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -56,23 +56,56 @@ describe("what each takes", () => {
     let at = 10_000;
     let table = [proc(1, 0, 0, 9e6, 4000), proc(20, 1, 0, 1000, 50), proc(21, 20, 8000, 1500, 100), proc(30, 1, 0, 0, 900), proc(50, 1, 0, 0, 200), proc(60, 1, 0, 5000, 300)];
     const programs = [{ pid: 20, at: 0, chat: "build" }, { pid: 30, at: 0, chat: "big" }, { pid: 50, at: 0, turns: [{ chat: "a", from: 1, to: 2 }, { chat: "", from: 3, to: 4 }] }, { pid: 60, at: 0, turns: [{ chat: "", from: 1 }] }];
-    const load = createChatLoad({ table: async () => table, programs: () => programs, cpus: () => 4, total: () => 16_000 * MB, now: () => at });
-    // 1,000 ms in its 10 s, 1,500 ms in its child's 2 s, of four CPUs.
+    // Watched for a moment at the first look: 400 ms of one CPU in it, and all of another by a child begun half way.
+    const wait = async (/** @type {number} */ ms) => {
+      at += ms;
+      table = [proc(1, 0, 0, 9e6, 4000), proc(20, 1, 0, 1400, 50), proc(21, 20, at - WATCH_MS / 2, WATCH_MS, 100), proc(30, 1, 0, 0, 900), proc(50, 1, 0, 0, 200), proc(60, 1, 0, 5000, 300)];
+    };
+    const load = createChatLoad({ table: async () => table, programs: () => programs, cpus: () => 4, total: () => 16_000 * MB, now: () => at, wait });
     assert.deepEqual(await load.read(), {
-      at: 10_000,
-      chats: [{ chat: "build", memoryBytes: 150 * MB, cpuPercent: 21.3, programs: 2 }, { chat: "big", memoryBytes: 900 * MB, cpuPercent: 0, programs: 1 }],
+      at: 10_000 + WATCH_MS,
+      chats: [{ chat: "build", memoryBytes: 150 * MB, cpuPercent: 35, programs: 2 }, { chat: "big", memoryBytes: 900 * MB, cpuPercent: 0, programs: 1 }],
       shared: [{ chats: ["a"], memoryBytes: 200 * MB, cpuPercent: 0, programs: 1 }],
     });
+    const since = table;
     at += 5000;
-    table = [proc(20, 1, 0, 1000, 50), proc(21, 20, 8000, 1500, 100), proc(30, 1, 0, 10_000, 900)];
+    table = [...since.slice(1, 3), proc(30, 1, 0, 10_000, 900)];
     assert.deepEqual((await load.read())?.chats.map((c) => [c.chat, c.cpuPercent]), [["big", 50], ["build", 0]], "as it is now, not over their lives");
+    // Hours on, what one took meanwhile is not what it takes: watched anew.
+    at += SINCE_MS + 1;
+    table = [proc(20, 1, 0, 9e6, 50)];
+    assert.deepEqual((await load.read())?.chats, [{ chat: "build", memoryBytes: 150 * MB, cpuPercent: 25, programs: 2 }, { chat: "big", memoryBytes: 900 * MB, cpuPercent: 0, programs: 1 }]);
+  });
+
+  // (fails before: yes — it was another process at each reading, its share that of its whole life; and none of Filament's)
+  test("a table that knows ages to the second alone, and takes its time: the same process at each reading, and its program's still", async () => {
+    // Ten hours up and idle, then all of a CPU.
+    let at = 36_000_400;
+    let took = 0;
+    let cpu = 60;
+    const table = async () => {
+      const age = Math.floor(at / 1000);
+      at += took;
+      return readPsRows(` 50 1 ${Math.floor(age / 3600)}:${String(Math.floor(age / 60) % 60).padStart(2, "0")}:${String(age % 60).padStart(2, "0")} ${Math.floor(cpu / 60)}:${String(cpu % 60).padStart(2, "0")},25 1024 node\n`, at);
+    };
+    const load = createChatLoad({ table, programs: () => [{ pid: 50, at: 0, chat: "a" }], cpus: () => 1, total: () => 1000 * MB, now: () => at, wait: async (ms) => void (at += ms) });
+    assert.equal((await load.read())?.chats[0].cpuPercent, 0);
+    for (const more of [30_250, 29_900, 30_650]) {
+      at += more;
+      cpu += 30;
+      const percent = (await load.read())?.chats[0].cpuPercent ?? 0;
+      assert.ok(percent > 95, String(percent));
+    }
+    at += 5000;
+    took = 4000;
+    assert.equal((await load.read())?.chats.length, 1, "read for four seconds, it is said to have begun as much later");
   });
 
   test("a thread's share is its lead's, which it goes nowhere without; a program the two share is no one else's", async () => {
     const table = [proc(20, 1, 0, 0, 50), proc(30, 1, 0, 0, 70), proc(40, 1, 0, 0, 10), proc(50, 1, 0, 0, 100)];
     const from = /** @type {Record<string, string>} */ ({ thread: "lead", under: "thread" });
     const programs = [{ pid: 20, at: 0, chat: "lead" }, { pid: 30, at: 0, chat: "under" }, { pid: 40, at: 0, chat: "other" }, { pid: 50, at: 0, turns: [{ chat: "lead", from: 1, to: 2 }, { chat: "thread", from: 3, to: 4 }] }];
-    const load = createChatLoad({ table: async () => table, programs: () => programs, cpus: () => 1, total: () => 1000 * MB, leadOf: (chat) => threadLead((id) => from[id] ?? null, chat), now: () => 5000 });
+    const load = createChatLoad({ table: async () => table, programs: () => programs, cpus: () => 1, total: () => 1000 * MB, leadOf: (chat) => threadLead((id) => from[id] ?? null, chat), now: () => 5000, wait: async () => {} });
     const said = await load.read();
     assert.deepEqual([said?.chats.map((c) => [c.chat, c.memoryBytes / MB, c.programs]), said?.shared], [[["lead", 220, 3], ["other", 10, 1]], []]);
   });
@@ -84,14 +117,14 @@ describe("what each takes", () => {
     /** @type {any[]} */
     let programs = [];
     let table = [proc(20, 1, 0)];
-    const load = createChatLoad({ table: async () => (reads++, await held.promise, table), programs: () => programs, cpus: () => 1, total: () => 1, now: () => at });
+    const load = createChatLoad({ table: async () => (reads++, await held.promise, table), programs: () => programs, cpus: () => 1, total: () => 1, now: () => at, wait: async () => {} });
     assert.deepEqual([(await load.read())?.chats, reads], [[], 0]);
     programs = [{ pid: 20, at: 0, chat: "a" }];
     at += 5000;
     const both = Promise.all([load.read(), load.read()]);
     held.open();
     await both;
-    assert.equal(reads, 1);
+    assert.equal(reads, 2, "the table twice, a moment apart, for both");
     at += 5000;
     table = /** @type {any} */ ([{ pid: 20, ppid: 1, startedAt: 0, name: "x" }]);
     assert.equal(await load.read(), null);

@@ -29,8 +29,12 @@ function machine() {
   /** @type {string[]} */
   const told = [];
   let was = "";
+  /** @type {ReturnType<ReturnType<typeof createSpells>["look"]>} */
+  let now = [];
   return {
     told,
+    /** Those that stand after the last look. */
+    stand: () => now,
     /** @param {number} minutes @param {{ busy?: number | ((step: number) => number), free?: number, pressure?: string | null, disk?: number, working?: boolean, gap?: number }} [o] */
     run(minutes, { busy = 10, free = 8, pressure = null, disk = 200, working = true, gap = 0 } = {}) {
       at += gap;
@@ -39,9 +43,10 @@ function machine() {
         const share = typeof busy === "function" ? busy(step) : busy;
         used += (LOOK_MS * share) / 100;
         idle += (LOOK_MS * (100 - share)) / 100;
-        const now = spells.look({
-          at, clock: 1e12 + at, working, cpus: [{ times: { user: used, idle } }], memory: { availableBytes: free * GB, totalBytes: 32 * GB, pressure },
-          disks: [{ drive: "C:", freeBytes: 900 * GB, totalBytes: 1000 * GB }, { drive: "D:", freeBytes: disk * GB, totalBytes: 1000 * GB }],
+        const reads = spells.reads(working);
+        now = spells.look({
+          at, clock: 1e12 + at, working, cpus: [{ times: { user: used, idle } }], memory: reads ? { availableBytes: free * GB, totalBytes: 32 * GB, pressure } : null,
+          disks: !reads ? null : [{ drive: "C:", freeBytes: 900 * GB, totalBytes: 1000 * GB }, { drive: "D:", freeBytes: disk * GB, totalBytes: 1000 * GB }],
         });
         const key = now.map((s) => s.of).join("+");
         if (key !== was) told.push(`${at / MIN}: ${(was = key) || "over"}`);
@@ -117,6 +122,29 @@ describe("when a machine is overloaded", () => {
     m.run(3, { busy: 100 });
     m.run(4, { busy: 100, gap: 60 * MIN });
     assert.equal(m.told.length, 2, "the hour it slept is no hour of work");
+  });
+
+  // (fails before: yes — each pause of the chats' work began another, which Not now did not hold for)
+  test("a disk still full as the chats go on after a rest is the same one; full anew after it had room, another", () => {
+    const m = machine();
+    const since = () => (m.run(0.25, { disk: 4 }), m.stand()[0]?.since);
+    const first = since();
+    m.run(3, { disk: 4, working: false });
+    assert.deepEqual(m.told, ["0.25: disk", "2.5: over"]);
+    assert.equal(since(), first);
+    m.run(3, { disk: 60 });
+    assert.notEqual(since(), first);
+  });
+
+  // (fails before: yes — half a minute of it was counted over the hours nothing was read in)
+  test("what was out for a moment as the chats rested is not out as long as they did", () => {
+    const m = machine();
+    m.run(0.25, { free: 1 });
+    m.run(60, { working: false, free: 1 });
+    m.run(0.25, { free: 1 });
+    assert.deepEqual(m.told, []);
+    m.run(0.5, { free: 1 });
+    assert.deepEqual(m.told, ["61: memory"]);
   });
 
   test("the figures it began with, and when", () => {
@@ -337,8 +365,18 @@ describe("the card", () => {
     off.s.on = true;
     await off.look();
     assert.equal(off.lines()[0], "This computer is almost out of memory", "switched on, it is said");
+  });
+
+  // (fails before: yes — no answer was taken for chats that take nothing, and the card went)
+  test("a machine too busy to say what its chats take: what it said last stands, and it is said without them before", async () => {
+    const c = made();
+    await c.say({ type: "overload", spells: [memory()] });
+    const before = c.lines();
+    c.s.takes = {};
+    await c.tick();
+    assert.deepEqual(c.lines(), before);
     const silent = made({ takes: {} });
     await silent.say({ type: "overload", spells: [memory(), { of: "disk", since: 2, freeBytes: GB, totalBytes: 500 * GB }] });
-    assert.deepEqual(silent.lines(), ["This computer: its disk is almost full", "1.0 GB free of 500.0 GB, builds and agents there can fail"]);
+    assert.deepEqual([silent.lines()[0], silent.lines().at(-1)], ["This computer is almost out of memory", "This computer: its disk is almost full too"]);
   });
 });

@@ -41,6 +41,14 @@ test("an ended turn's alignment and changes come with it, by its id, its log let
   assert.deepEqual(also, [[was[0], now[0]]], "what else the page keeps of the turn goes with it");
 });
 
+// (fails before: yes — each reading of a turn that was cut off drew the card anew, which read the project again)
+test("the card of a move its agent offered stays with a turn that was cut off", () => {
+  const move = { el: {}, end() {} };
+  const now = [{ turnId: "t1", runId: "r1", status: "open" }];
+  withReadRuns(now, [{ turnId: "t1", runId: "r1", status: "open", cardKept: { move, ask: { work: true } } }]);
+  assert.deepEqual(/** @type {any} */ (now[0]).cardKept, { move });
+});
+
 test("nothing comes onto a turn still open, another run's, or one with no id", () => {
   const { cache, aligned } = wholeRun();
   const was = [
