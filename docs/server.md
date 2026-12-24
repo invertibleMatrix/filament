@@ -503,6 +503,8 @@ your website signs, and reach nothing of Filament but their own chats. The guide
    filament settings set server.embed.enabled true
    ```
 
+   Another machine of yours takes another name: a ticket opens every door of its name and key.
+
    In a container, the variable `FILAMENT_EMBED` holds the same as one object: `{"host":"0.0.0.0","name":"my-app","keys":["<public
    key>"],"sites":["https://app.example.com"]}`.
 3. Give port 20347 an https address of its own by the proxy on the server. With Caddy:

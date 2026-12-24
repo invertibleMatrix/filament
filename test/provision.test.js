@@ -571,6 +571,9 @@ describe("Filament started with a pack", async () => {
     assert.equal((await patch({ patch: { "model.meta": "lead", model: { meta: "bughunter" } } })).status, 403);
     assert.equal((await patch({ patch: { "model.name": "one/beta", model: { name: "one/gamma" } } })).status, 403);
     assert.equal((await send("POST", "/sessions", { cwd, model: "one/beta", settings: { model: {}, "model.name": "one/gamma", "model.meta": "lead" } })).body.model, "one/beta");
+    // (fails before: yes — a turn that takes no chat commands passed the lock)
+    for (const settingsPatch of [{ "model.meta": "bughunter" }, { model: { name: "one/gamma" } }])
+      assert.equal((await send("POST", `/sessions/${id}/turns`, { content: "Hello", commands: false, settingsPatch })).status, 403);
   });
 
   test("no page of a language server shows its key, and no address that carries one is signed in to", async () => {

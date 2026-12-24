@@ -8294,7 +8294,8 @@ For a website of your own:
 3. **Open the door**, with `filament settings set` ([the four lines](server.md#12-a-website-of-yours-shows-its-chat)) or, for a
    hosted Filament, in one variable that wins over the settings:
    `FILAMENT_EMBED='{"host":"0.0.0.0","name":"my-app","keys":["<public key>"],"sites":["https://app.example.com"]}'`.
-   It listens at port 20347 over plain http, so give it an https address of its own by your host or a proxy: the visit's
+   The name says which machine a ticket is for: more than one machine, a name of its own for each, or one's ticket opens
+   the others. It listens at port 20347 over plain http, so give it an https address of its own by your host or a proxy: the visit's
    cookie works over https alone (`localhost` aside).
 4. **Sign a ticket on your server and frame the page**: `https://<the door>/embed#ticket=<ticket>`.
 5. **`filament embed`** on that machine says whether the door is open, where, and what keeps it shut.
@@ -8383,7 +8384,8 @@ chat its file tools keep out of Filament's data folder, in Full access too, but 
 with a shell can be asked for anything that machine holds, the keys Filament keeps among them. So give a visitor you do not know
 an agent whose card goes without the shell and without files, or a machine of their own, set up like this:
 
-- One visitor to a machine, with nobody else's data on it.
+- One visitor to a machine, with nobody else's data on it, and a `name` of its own (`server.embed.name`), which each ticket's
+  `aud` says.
 - No provider key on it that opens more than that machine's use: one key per machine with a spending cap at the provider, or a
   proxy of yours that holds the real key outside the machine. A connector's key opens that visitor's own data alone.
 - `server.loopbackTrust` left on `token`, or a command there can do whatever you can in Filament.

@@ -24,6 +24,8 @@ const LEFT_MIN_MS = 60_000;
 export function createIdleCompactor({ weigh, compact, clock = SYSTEM_WAKE_CLOCK, log = () => {} }) {
   /** @type {Map<string, unknown>} */
   const timers = new Map();
+  /** The chats being compacted. @type {Set<string>} */
+  const making = new Set();
   /** @param {string} chat */
   const drop = (chat) => {
     if (!timers.has(chat)) return;
@@ -53,22 +55,29 @@ export function createIdleCompactor({ weigh, compact, clock = SYSTEM_WAKE_CLOCK,
   /** @param {string} chat @param {T} at */
   const make = async (chat, at) => {
     log("info", `sessions: ${chat} is idle and its cache ends in ${Math.round(at.leftMs / 60_000)} min: compacted now, from that cache`);
-    await compact(chat, at);
+    making.add(chat);
+    try {
+      await compact(chat, at);
+    } finally {
+      making.delete(chat);
+    }
   };
   return {
     /** A turn of the chat's ended. @param {string} chat @param {number} [leftMs]  what is left of a cache it is known to have */
     ended: (chat, leftMs = 0) => arm(chat, leftMs > IDLE_COMPACT_LEAD_MS ? leftMs : AGENT_CACHE_MS),
-    /** Filament is asked to stop: every resting chat worth it is compacted now. @returns {number} how many were begun */
+    /** Filament is asked to stop: every resting chat worth it is compacted now. @returns {number} how many are being compacted, one begun before among them */
     now() {
-      let begun = 0;
-      for (const chat of [...timers.keys()]) {
-        const at = weigh(chat);
-        if (!at || at.leftMs < LEFT_MIN_MS) continue;
-        drop(chat);
-        begun++;
-        make(chat, at).catch((e) => wroteNothing(chat, e));
-      }
-      return begun;
+      for (const chat of [...timers.keys()])
+        try {
+          const at = weigh(chat);
+          if (!at || at.leftMs < LEFT_MIN_MS) continue;
+          drop(chat);
+          make(chat, at).catch((e) => wroteNothing(chat, e));
+        } catch (/** @type {any} */ e) {
+          drop(chat);
+          wroteNothing(chat, e);
+        }
+      return making.size;
     },
     pending: () => timers.size,
     dispose() {

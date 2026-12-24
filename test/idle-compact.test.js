@@ -100,6 +100,8 @@ describe("the timer", () => {
     const r = rig((chat) => left[chat]);
     for (const c of ["a", "b", "c"]) r.idle.ended(c);
     assert.deepEqual([r.idle.now(), r.made, r.idle.pending()], [1, ["a"], 2]);
+    assert.deepEqual([r.idle.now(), r.made], [1, ["a"]], "asked again meanwhile: still at it, and not twice");
+    await new Promise((ok) => setImmediate(ok));
     assert.equal(r.idle.now(), 0, "and Filament may stop");
     const said = [];
     const down = createIdleCompactor({ weigh: () => ({ leftMs: 30 * MIN }), compact: async () => { throw new Error("the provider is down"); }, clock: heldClock(), log: (_, m) => said.push(m) });
@@ -108,6 +110,9 @@ describe("the timer", () => {
     await new Promise((ok) => setImmediate(ok));
     assert.match(said.at(-1) || "", /wrote nothing \(the provider is down\)/);
     assert.equal(down.now(), 0, "one that failed holds no stop back");
+    const torn = createIdleCompactor({ weigh: () => { throw new Error("no such chat"); }, compact: async () => {}, clock: heldClock(), log: (_, m) => said.push(m) });
+    torn.ended("c");
+    assert.deepEqual([torn.now(), torn.pending()], [0, 0], "nor one that can't be weighed");
   });
 
   test("its row says when it was made", () => {

@@ -5,6 +5,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { connect } from "node:net";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VISIT_COOKIES } from "../src/http/embed-door.js";
@@ -79,6 +80,26 @@ describe("a visitor at the door", () => {
     assert.equal(await send({ "content-type": "application/json" }), 403);
     assert.equal(await send({ "content-type": "text/plain", origin: h.door }), 415);
     assert.equal(await send({ "content-type": "application/json", origin: h.door }), 200);
+  });
+
+  // (fails before: yes — each one was an error with its stack in the record of operations)
+  test("a stranger who hangs up in the middle of a ticket is no error", async () => {
+    const said = async () => {
+      const r = await h.t.api("/api/ops?limit=200", { headers: { "x-filament-admin": "admin-token" } });
+      assert.equal(r.status, 200);
+      return r.text();
+    };
+    const { hostname, port } = new URL(h.door);
+    await new Promise((resolve) => {
+      const c = connect(Number(port), hostname, () => {
+        c.write(`POST /embed/enter HTTP/1.1\r\nhost: ${hostname}:${port}\r\norigin: ${h.door}\r\ncontent-type: application/json\r\ncontent-length: 5000\r\n\r\n{"ticket":`);
+        setTimeout(() => c.destroy(), 100);
+      });
+      c.on("close", resolve);
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.doesNotMatch(await said(), /embed: POST \/embed\/enter/);
+    assert.equal((await fetch(`${h.door}/embed/health`)).status, 200);
   });
 
   test("a visit opens on the chat its ticket names, where that is theirs", async () => {
