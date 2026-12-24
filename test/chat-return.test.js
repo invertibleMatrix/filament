@@ -5,6 +5,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -205,6 +206,22 @@ describe("a chat goes back to the machine it came from", () => {
     await moved(two, id, { folder: here, branch: "reef-2", comes: true, sheet: (s) => assert.deepEqual(s.branch, { on: "reef", name: "reef-2" }) });
     const work = String(two.here.app.memory.archive?.metaOf(id, ["cwd"])?.cwd);
     assert.deepEqual([git(work, "branch", "--show-current"), git(here, "branch", "--show-current"), git(here, "rev-parse", "reef-2")], ["reef-2", "main", git(there, "rev-parse", "reef")], "the chat's own folder alone");
+  });
+
+  // (fails before: yes — the project there was looked for by its folder's name alone, and all of it went again)
+  test("a second chat of a project that is there under another name has a folder of its own, and only what differs goes", async () => {
+    const big = randomBytes(2_000_000).toString("base64");
+    const first = await went({ begin: (here) => commit(here, { "big.txt": big }, "big") });
+    const id = String((await call(two.here, "POST", "/api/sessions", { cwd: first.here, model: "m-1", preset: "plain" })).body.id);
+    assert.equal(await says(two.here, id, "the tide"), 200);
+    put(first.here, { "tide.txt": "a tide\n" });
+    const folder = join(dir, `there${n}`, "Tide");
+    const before = two.there.relay.passed();
+    await moved(two, id, { folder });
+    const passed = two.there.relay.passed() - before;
+    assert.ok(passed < big.length / 2, `${passed} bytes went`);
+    assert.deepEqual([textOf(folder, "big.txt") === big, textOf(folder, "tide.txt"), existsSync(join(first.there, "tide.txt"))], [true, "a tide\n", false]);
+    assert.equal(git(folder, "status", "--porcelain"), git(first.here, "status", "--porcelain"));
   });
 
   test("a name that is taken, or none for a branch, is said on the sheet; none is offered where there is nothing to branch, nor on a machine that makes none", async () => {

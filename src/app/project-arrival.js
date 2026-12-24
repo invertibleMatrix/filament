@@ -23,6 +23,9 @@ const SPARE_BYTES = 1024 ** 3;
 const PLACES = 5;
 /** Windows' limit on a path where a program does not ask for more. */
 const WINDOWS_PATH = 259;
+/** How many of the projects here a copy takes its equal files from, and how many are asked at once whether they are one of the same repository. */
+const LENDERS = 2;
+const ASKED_AT_ONCE = 8;
 /** How long a rename waits for a program that holds a file of the folder: a scanner looks at what just came. */
 const HELD_MS = 20_000;
 /** Where a transfer's arrival is kept, in its folder in the data folder. */
@@ -40,11 +43,12 @@ const KEPT = "arrival.json";
  */
 
 /**
- * @param {{ copiers: import("../services/move/copiers.js").Copiers, projects: () => string[], may?: (folder: string) => string, listed?: () => string[], closed: () => string[], home?: string }} o
+ * @param {{ copiers: import("../services/move/copiers.js").Copiers, projects: () => string[], may?: (folder: string) => string, listed?: () => string[], closed: () => string[], cloneWith?: (folder: string, commit: string) => Promise<string | null>, home?: string }} o
  *   `projects`: the folders of this machine's projects; `may`: why a chat may not work in a folder that is there, ""
- *   where it may; `listed`: the folders the person lists for chats to work in; `closed`: Filament's own folders, which hold no project
+ *   where it may; `listed`: the folders the person lists for chats to work in; `closed`: Filament's own folders, which hold no project;
+ *   `cloneWith`: the top folder of the repository a folder is in, where that one has a commit
  */
-export function createArrivals({ copiers, projects, may = () => "", listed = () => [], closed, home = homedir() }) {
+export function createArrivals({ copiers, projects, may = () => "", listed = () => [], closed, cloneWith = async () => null, home = homedir() }) {
   const same = process.platform === "linux" ? (/** @type {string} */ p) => p : (/** @type {string} */ p) => p.toLowerCase();
   const within = (/** @type {string} */ p, /** @type {string} */ dir) => same(p) === same(dir) || same(p).startsWith(same(dir.endsWith(sep) ? dir : dir + sep));
   const isDir = (/** @type {string} */ p) => !!statSync(p, { throwIfNoEntry: false })?.isDirectory();
@@ -146,9 +150,22 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
         no("FOLDER", e?.code === "FOLDER" ? e.message : `${final} could not be looked at (${e?.code || e?.message || e})`);
       }
     }
-    // A folder of the same name among the projects here may hold the same files: it lends what is equal, by its bytes.
-    const lends = back ? [] : projects().filter((p) => [name, main.name].some((n) => same(basename(resolve(p))) === same(n)) && isDir(p)).slice(0, 2);
-    return { folder: final, free: room, need, places, lends, blockers, notes, roots: at, ...(blockers.some((b) => b.code === "TAKEN") ? { instead: freeName(dirname(final), basename(final), others) } : {}) };
+    return { folder: final, free: room, need, places, blockers, notes, roots: at, ...(blockers.some((b) => b.code === "TAKEN") ? { instead: freeName(dirname(final), basename(final), others) } : {}) };
+  };
+  /**
+   * The projects here that may hold the same files, each lending what is equal by its bytes: those of the same repository,
+   * known by its first commit whatever their folder is called, the newest first; then those of the folder's name.
+   * @param {{ roots: Coming[], repo?: string, back?: Back | null }} o
+   */
+  const lendersOf = async ({ roots, repo = "", back = null }) => {
+    const name = String(roots.find((r) => r.kind === "project")?.name ?? "");
+    const all = back ? [] : projects().map((p) => resolve(p)).filter(isDir);
+    /** @type {Map<string, string>} */
+    const lends = new Map();
+    for (let i = 0; repo && lends.size < LENDERS && i < all.length; i += ASKED_AT_ONCE)
+      for (const top of await Promise.all(all.slice(i, i + ASKED_AT_ONCE).map((p) => cloneWith(p, repo)))) if (top) lends.set(same(top), top);
+    for (const p of all) if ([name, clean(name)].some((n) => same(basename(p)) === same(n)) && !lends.has(same(p))) lends.set(same(p), p);
+    return [...lends.values()].slice(0, LENDERS);
   };
   const fileOf = (/** @type {string} */ transfer) => join(copiers.folderOf(transfer), KEPT);
   /** @param {string} transfer @returns {Arrival | null} */
@@ -200,9 +217,11 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
     of: read,
     /**
      * The folders made ready to take it, beside where they will stand. Asked again it goes on, with a folder more or less
-     * than before; for another place, what came to the first one goes. @param {string} transfer @param {Parameters<typeof check>[0]} o
+     * than before; for another place, what came to the first one goes. `repo`: the first commit of the project's repository.
+     * @param {string} transfer @param {Parameters<typeof check>[0] & { repo?: string }} o
      */
     async land(transfer, o) {
+      const lends = await lendersOf(o);
       const c = check({ ...o, transfer });
       const had = read(transfer);
       if (had && had.roots.some((r) => r.placed)) throw copyFailure("this project stands there already", "PLACED");
@@ -221,7 +240,7 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
           for (const r of gone) await removeTree(r.at, { tries: 10, delayMs: 200 });
           keep(transfer, { folder: had.folder, roots, back });
         }
-        await copiers.open(transfer, { role: "landing", what: openedAs({ folder: had.folder, roots, back }, c.lends) });
+        await copiers.open(transfer, { role: "landing", what: openedAs({ folder: had.folder, roots, back }, lends) });
         return { folder: had.folder };
       }
       if (c.blockers.length) throw copyFailure(c.blockers[0].words, c.blockers[0].code);
@@ -229,7 +248,7 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
       const a = { folder: c.folder, roots: c.roots.map((r) => arriving(transfer, r)), back };
       // Kept first: what is made after it is known for this transfer's, whenever this Filament stops.
       keep(transfer, a);
-      await copiers.open(transfer, { role: "landing", what: openedAs(a, c.lends) });
+      await copiers.open(transfer, { role: "landing", what: openedAs(a, lends) });
       return { folder: a.folder };
     },
     /** What came, whole, takes its place: one rename for each folder, the project's own last. @param {string} transfer */

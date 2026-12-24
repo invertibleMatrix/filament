@@ -162,7 +162,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
   const asking = (ticket, head) => {
     const back = backTo(ticket, head);
     const own = [CHAT_ROOT, ...(back ? [GIT_ROOT] : [])].map((key) => ({ key, name: key, kind: /** @type {const} */ ("chat") }));
-    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, back };
+    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, repo: String(head.repo || ""), back };
   };
   /** Everything of a transfer that did not become this machine's gone. @param {string} transfer */
   const dropped = async (transfer) => {
@@ -210,7 +210,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         const m = machine();
         return {
           wire: MOVE_WIRE, version, branches: true, platform: process.platform, system: system(), machine: { id: m.id, name: m.name },
-          folder: c.folder, instead: c.instead ?? null, free: c.free, need: c.need, places: c.places, lends: c.lends, notes: c.notes,
+          folder: c.folder, instead: c.instead ?? null, free: c.free, need: c.need, places: c.places, notes: c.notes,
           // What came of it already takes some of that room itself.
           blockers: [...c.blockers.filter((b) => b.code !== "ROOM" || had?.folder !== c.folder), ...(head.needs ? await git.gitThere(head.needs) : []), ...hereAlready(head.chats || []), ...(head.back ? await returns.blockers(String(head.back), ticket.from.id) : [])],
           models: Object.fromEntries((head.models || []).map((/** @type {string} */ n) => [n, resolves(String(n))])),

@@ -2,9 +2,12 @@
 // whole or not at all, and never over what is there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
+import { cloneWith } from "../src/adapters/git/move-repo.js";
+import { repoKeyOf } from "../src/app/agent/remote-agents.js";
 import { createArrivals } from "../src/app/project-arrival.js";
 import { endOf, sourceCalls } from "../src/services/move/sides.js";
 import { copy } from "../src/services/move/pump.js";
@@ -170,13 +173,50 @@ test("a folder of the project there already is not written in, and lends what is
   m.projects.push(join(m.work, "Game"));
   const transfer = id();
   const c = m.arrivals.check({ roots: GAME });
-  assert.deepEqual([c.folder, c.lends], [join(m.work, "Game 2"), [join(m.work, "Game")]]);
+  assert.equal(c.folder, join(m.work, "Game 2"));
   await m.arrivals.land(transfer, { folder: c.folder, roots: GAME });
   const out = await send(t, m.copiers, transfer, { project: from });
   assert.ok(out.sentBytes < 1000, `${out.sentBytes} bytes went`);
   await m.arrivals.place(transfer);
   assert.deepEqual(readdirSync(join(m.work, "Game 2")).sort(), ["big.txt", "new.txt"]);
   assert.deepEqual(readdirSync(join(m.work, "Game")).sort(), ["big.txt", "theirs.txt"]);
+});
+
+// (fails before: yes — a project was known by its folder's name alone)
+test("a second copy of one repository, under another name, sends what differs alone, into a folder of its own", async (t) => {
+  const git = (/** @type {string} */ at, /** @type {string[]} */ ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], { cwd: at, encoding: "utf8" }).trim();
+  const m = machine(t, { cloneWith });
+  const from = scratchDir("place-from");
+  const big = randomBytes(300_000).toString("base64");
+  git(from, "init", "-q");
+  put(from, { "big.txt": big, "a.txt": "a" });
+  git(from, "add", ".");
+  git(from, "commit", "-q", "-m", "first");
+  const repo = await repoKeyOf(from);
+  // One in another's way: a project of no repository, one of another's, and a folder gone.
+  for (const other of ["Plain", "Else"]) put(m.work, { [`${other}/big.txt`]: "small" });
+  git(join(m.work, "Else"), "init", "-q");
+  git(join(m.work, "Else"), "add", ".");
+  git(join(m.work, "Else"), "commit", "-q", "-m", "another");
+  m.projects.push(...["Gone", "Plain", "Else"].map((n) => join(m.work, n)));
+  const sent = async (/** @type {string} */ name) => {
+    const transfer = id();
+    await m.arrivals.land(transfer, { folder: join(m.work, name), roots: GAME, repo });
+    const out = await send(t, m.copiers, transfer, { project: from });
+    await m.arrivals.place(transfer);
+    return out.sentBytes;
+  };
+  assert.ok((await sent("Crab")) > big.length, "the first goes whole");
+  m.projects.unshift(join(m.work, "Crab"));
+  put(from, { "new.txt": "new" });
+  const again = await sent("Tide");
+  assert.ok(again < 1000, `${again} bytes went`);
+  assert.deepEqual(readdirSync(m.work).sort(), ["Crab", "Else", "Plain", "Tide"]);
+  assert.deepEqual([readFileSync(join(m.work, "Tide/big.txt"), "utf8") === big, git(join(m.work, "Tide"), "status", "--porcelain"), existsSync(join(m.work, "Crab/new.txt"))], [true, "?? new.txt", false]);
+  // Nor is a project that lies in a folder of its repository passed over.
+  m.projects.splice(0, 1, join(m.work, "Tide/tools"));
+  mkdirSync(join(m.work, "Tide/tools"));
+  assert.ok((await sent("Third")) < 1000);
 });
 
 test("a stop at any point leaves it whole or nothing, and the next start goes on", async (t) => {

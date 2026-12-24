@@ -62,7 +62,7 @@ import { bringSteps, createBringBack } from "./app/bring-back.js";
 import { createArrivals } from "./app/project-arrival.js";
 import { createReturns } from "./app/project-return.js";
 import { createMovePlaces } from "./app/move-places.js";
-import { branchFor, branchOff, commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
+import { branchFor, branchOff, cloneWith, commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
 import { sweepKept } from "./services/move/kept-list.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
@@ -115,7 +115,7 @@ import { forksOf, forkHeldBack, heldBack, leftBehind, ownWorktree, readWorktree,
 import { bringUncommitted } from "./adapters/git/carry.js";
 import { taskFolders } from "./adapters/git/changes.js";
 import { createSubagentRegistry } from "./app/agent/subagents.js";
-import { createRemoteAgents } from "./app/agent/remote-agents.js";
+import { createRemoteAgents, repoKeyOf } from "./app/agent/remote-agents.js";
 import { createRemoteWork } from "./app/remote-work.js";
 import { copiesOf, mergeFile, setCopiesHome, sweepTaskWorktrees, unsavedCopies } from "./adapters/git/worktree.js";
 import { sweepVerificationCopies } from "./adapters/git/verification-copy.js";
@@ -5107,6 +5107,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     may: mayWorkIn,
     listed: () => (config.get().agentLoop?.roots || []).map(String),
     closed: () => [dataDir, remoteCopies.root],
+    cloneWith,
   });
   const returns = createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() });
   const handoverThere = createHandoverThere({
@@ -5139,7 +5140,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
-    git: { goingWith, stateOf, differs, branchFor, gitOf, packGit },
+    git: { goingWith, stateOf, differs, branchFor, gitOf, packGit, repoKeyOf },
     sessions,
     settle: (chainId) => bridge.chatGoing(chainId),
     sessionTurns,

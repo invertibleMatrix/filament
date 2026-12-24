@@ -917,10 +917,11 @@ there; the one that suits best is marked **Recommended**. Pick one and read what
 - **What is in the way**, where something is: that drive has too little room, or the folder has files in it already.
 
 Then press **Continue on Studio**. The project needs no git: every file is copied, and one that the other machine has
-already, in a folder of the same name, is not sent again. The copy runs beside your work: you can go on writing in the
-chat, and in any other. Once the files are there, Filament waits until nothing runs in the chat or its threads, sends
-what changed meanwhile, checks on the other machine that all of it arrived, and hands the chat over. A card over the
-message box says each step, what the move waits for, and has **Cancel**.
+already, in a clone or an earlier copy of the project or in a project of the same name, is not sent again. A second chat
+of a project goes much faster than the first, and still gets a folder of its own. The copy runs beside your work: you
+can go on writing in the chat, and in any other. Once the files are there, Filament waits until nothing runs in the chat
+or its threads, sends what changed meanwhile, checks on the other machine that all of it arrived, and hands the chat
+over. A card over the message box says each step, what the move waits for, and has **Cancel**.
 
 A connection that drops, a computer that sleeps or a Filament that restarts does not end a move: it goes on from the
 file it was at. If it fails before the chat was handed over, the card says why and that nothing moved, and **Try again**

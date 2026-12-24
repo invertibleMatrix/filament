@@ -657,6 +657,15 @@ export async function fileAt(folder, commit, path) {
   const r = await gitBytes(["cat-file", "--filters", `${commit}:./${path}`], { cwd: folder, env: { GIT_LFS_SKIP_SMUDGE: "1" } });
   return r.code === 0 ? r.out : null;
 }
+/**
+ * The working folder of the repository a folder is in, where that one has a commit: a clone or a copy of the project the
+ * commit is of, whatever its folder is called. Null else; nothing is fetched to know it. @param {string} folder @param {string} commit
+ */
+export async function cloneWith(folder, commit) {
+  if (!COMMIT.test(commit) || !gitAbove(folder)) return null;
+  const top = (await repoPlaceOf(folder)).repo;
+  return top && (await git(["cat-file", "-e", commit], { cwd: top, env: { GIT_NO_LAZY_FETCH: "1" } })).code === 0 ? real(top) : null;
+}
 /** How many commits a working folder's branch has that a commit has not; none where git cannot say. @param {string} folder @param {string} commit */
 export async function commitsSince(folder, commit) {
   if (!COMMIT.test(commit)) return 0;

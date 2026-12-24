@@ -91,7 +91,7 @@ const GIVEN = new Set(["giving", "given", "done"]);
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Going>>,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
- *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "differs" | "branchFor"> & Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "packGit">,
+ *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "differs" | "branchFor"> & Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "packGit"> & Pick<typeof import("./agent/remote-agents.js"), "repoKeyOf">,
  *   sessions: { leavingOf: (chat: string) => Promise<any>, summaryToLeave: (chat: string, signal: AbortSignal) => Promise<{ made: boolean, words: string | null }>, forgetAgentsOf: (chat: string) => void },
  *   settle: (chat: string) => Promise<void>,
  *   sessionTurns: Pick<import("../services/session-turns.js").SessionTurns, "acquire" | "release">, work: () => import("../core/running-state.js").RunningState,
@@ -653,7 +653,8 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   const landed = async (m, signal) => {
     const { t } = m;
     if (!t.landed) set(m, t.state, { landed: true }); // from here on there is something there to let go of
-    const { replaced: gone = [] } = await ask(m, { op: "land", folder: t.sheet.there.folder, roots: rootsOf(t), files: t.sheet.files.files, bytes: t.sheet.files.bytes, ...backOf(t) }, signal);
+    const project = t.going?.roots.find((r) => r.kind === "project")?.path;
+    const { replaced: gone = [] } = await ask(m, { op: "land", folder: t.sheet.there.folder, roots: rootsOf(t), ...(project && !t.back ? { repo: await git.repoKeyOf(project) } : {}), files: t.sheet.files.files, bytes: t.sheet.files.bytes, ...backOf(t) }, signal);
     for (const o of [...moves.values()]) {
       if (o === m || !replaced(o, t.ids)) continue;
       const over = gone.includes(o.t.transfer);
