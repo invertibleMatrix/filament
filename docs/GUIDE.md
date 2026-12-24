@@ -8206,11 +8206,13 @@ nothing):
 5. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
 6. **Default worker models**: first choice first, each at an effort, for a worker with no override.
 7. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
-8. **Worker agents it may use**: the saved worker agents it may launch by itself: the chat's default list, the ones
+8. **Stay with the chat's provider**: the models above are taken from the provider, key or plan the chat runs on, and
+   a worker whose model isn't there runs on the chat's own; off, each runs where its row says.
+9. **Worker agents it may use**: the saved worker agents it may launch by itself: the chat's default list, the ones
    named beside Builder and Reviewer, or the ones named and nobody else.
-9. **Workers that change files**: each waits for your OK, one at a time, or side by side; a chat can override it.
-10. **Its tools** and the connectors it is given: as a worker card's, where another agent starts it.
-11. **Save**.
+10. **Workers that change files**: each waits for your OK, one at a time, or side by side; a chat can override it.
+11. **Its tools** and the connectors it is given: as a worker card's, where another agent starts it.
+12. **Save**.
 
 **Edit** changes one later. A shipped one is changed in place, all but its tag; each part changed shows **Put back**,
 and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of yours
@@ -8221,8 +8223,8 @@ From a shell, `filament library agents` lists the worker agents, then the orches
 its workers run on, whether its workers run side by side. `library agents show orchestrator` gives one whole;
 `filament library agents add lead --orchestrator --name Lead --good-for "<one line>" --thinks "<how it leads>" --may
 edit --models <first>,<then> --workers-models <a>,<b> --ask none --parallel on` makes one (`--ask default` is the
-chat's list, or name tags; `--ask builder,artist --only on` those and nobody else; `--one-writer on` one at a time);
-`library agents edit <tag>` takes the same flags, and a shipped one `--put-back workers`
+chat's list, or name tags; `--ask builder,artist --only on` those and nobody else; `--one-writer on` one at a time; `--same-provider on` keeps
+them with the chat's provider); `library agents edit <tag>` takes the same flags, and a shipped one `--put-back workers`
 or `--reset`. `--json-stdin` takes what the flags leave out: each model's effort, and the workers' efforts and
 per-worker overrides.
 
@@ -8470,11 +8472,12 @@ an agent whose card goes without the shell and without files, or a machine of th
 
 | Call | What it does |
 |---|---|
-| `POST /embed/v1/chats` | `{ visitor, folder, title?, key? }` makes a chat for a visitor. The same `key` again answers the same chat. |
-| `GET /embed/v1/chats/<id>` | Whose it is, its title, whether it is busy or waits for an answer, the number of its newest `turn`, and its `cost` so far, as the feed says it. |
+| `POST /embed/v1/chats` | `{ visitor, folder, title?, key?, model? }` makes a chat for a visitor, on your pack's agent; `model` puts it on another model than the agent's own, where the pack's lock leaves that free. The same `key` again answers the same chat. |
+| `GET /embed/v1/chats/<id>` | Whose it is, its title, the `model` it goes on, whether it is busy or waits for an answer, the number of its newest `turn`, and its `cost` so far, as the feed says it. |
 | `GET /embed/v1/chats/<id>/turns` | The whole chat, readable: each turn's message, then the agent's words and steps. A turn that failed stays `open`, for the next message to go on from, and says why in `failed`. |
 | `GET /embed/v1/pictures/<ref>` | A picture the feed or a chat's turns name. |
 | `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
+| `POST /embed/v1/chats/<id>/model` | `{ model }` puts the chat on another model, by its name in Filament's model list, as the picker does. |
 | `POST /embed/v1/chats/<id>/stop` · `DELETE /embed/v1/chats/<id>` | Stops its turn · deletes it. |
 | `POST /embed/v1/visitors/leave` | `{ visitor }` ends every visit of theirs. |
 | `GET /embed/v1/state` | What Filament is at, for the whole machine: below. |

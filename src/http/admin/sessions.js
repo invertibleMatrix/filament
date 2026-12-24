@@ -712,7 +712,7 @@ export function sessionRoutes(a) {
           return sendJson(r.res, 400, { error: "visitor names whom a website's chat is for: its own door says it, and nobody else" });
         const visitor = r.who?.kind === "guest" ? r.who.visit.visitor : visitorIdOf(b.visitor);
         if (b.visitor != null && !visitor) return sendJson(r.res, 400, { error: "visitor is one line, 128 characters at most" });
-        const settings = agentsDevice(r.who) ? b.settings ?? null : native().started(b.settings ?? null, b.model ?? null);
+        const settings = agentsDevice(r.who) ? b.settings ?? null : native().started(b.settings ?? null, b.model ?? null, { visitor: !!visitor });
         // `agents`: started by another machine's agents' device — the one kind of chat Filament's copies folder is a root for.
         const args = { cwd: b.cwd, model: b.model ?? null, title: b.title ?? null, autoTitle: b.autoTitle === true, settings, preset: b.preset ?? null, kind: b.kind || "interactive", ...(b.from ? { from: { space: String(b.from.space) } } : {}), ...(agentsDevice(r.who) ? { agents: true } : {}), ...(visitor ? { visitor, siteKey: b.siteKey ?? null } : {}) };
         // A copy another launch's chat works in is that chat's alone: a second chat there would work under its turns. One

@@ -98,18 +98,18 @@ const refused = (status, message) => new TicketRefused(message, status);
  *   front: (req: Req, res: Res) => unknown,
  *   upgrades: { runs: (req: Req, socket: import("node:stream").Duplex, head: Buffer) => boolean, terminal: (req: Req, socket: import("node:stream").Duplex, head: Buffer) => unknown },
  *   archive: () => any, sessions: () => any,
- *   call: (path: string, body: unknown) => Promise<Response>, messages: Pick<import("../app/site-messages.js").SiteMessages, "send">,
+ *   call: (path: string, body: unknown) => Promise<Response>, modelProblem: (name: string) => string | null, messages: Pick<import("../app/site-messages.js").SiteMessages, "send">,
  *   work: Pick<import("../app/work-now.js").WorkNow, "look">,
  *   feed?: Pick<ReturnType<typeof import("../app/outside-feed.js").createOutsideFeed>, "tells" | "waits">, copyOf?: (chat: string) => any[],
  *   picture?: (ref: string) => { type: string, bytes: Buffer } | null,
  *   machine?: () => { number: number, data: import("../services/safe-copies.js").DataState } | null, begun?: () => boolean,
  *   port: () => number, ready: () => boolean, maxBytes: () => number,
  *   log?: (level: string, msg: string) => void, sweepMs?: number,
- * }} o  `feed`, `copyOf`: which chats the website is told of beside its visitors', and one's turns readable
+ * }} o  `modelProblem`: why a chat can go on no such model; `feed`, `copyOf`: which chats the website is told of beside its visitors', and one's turns readable
  *   (core/chat-export.js); `picture`: one kept here, by its name; `machine`: this machine's number and what its start found of the data, where the data folder moves between machines; `begun`: the start is done, whether or not the archive opened; `front`: the front door, which the admin API is asked through; `call`: a POST to Filament's own admin API as this
  *   computer (services/loopback.js), which the website's calls are done by
  */
-export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, work, feed = { tells: () => false, waits: () => null }, copyOf = () => [], picture = () => null, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
+export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, modelProblem, messages, work, feed = { tells: () => false, waits: () => null }, copyOf = () => [], picture = () => null, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
   /** What each visit holds open: its streams, its sockets, its requests. @type {Map<string, Set<() => void>>} */
   const held = new Map();
   /** @param {string} id @param {() => void} close @returns {() => void} what lets it go */
@@ -259,6 +259,16 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
   /** @param {string} chat */
   const at = (chat) => `sessions/${encodeURIComponent(chat)}`;
 
+  /** A model the website names for a chat, as Filament's own list names it. @param {unknown} name */
+  const modelNamed = (name) => {
+    const n = typeof name === "string" ? name.trim() : "";
+    const why = n ? modelProblem(n) : "model is one of this Filament's models, by its name";
+    if (why) throw refused(400, why);
+    return n;
+  };
+  /** @param {string} chat */
+  const modelOf = (chat) => String(sessions().effectiveOf(chat)?.model?.name || archive().chainHead(chat)?.model || "") || null;
+
   /** @param {any} b */
   const makeChat = (b) => {
     const visitor = visitorIdOf(b.visitor);
@@ -269,7 +279,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     const make = async () => {
       const had = b.key ? archive().visitorChats({ visitor }).find((/** @type {any} */ c) => c.key === b.key) : null;
       if (had) return { id: had.id, made: false };
-      const made = await asked("sessions", { cwd: b.folder, title: b.title ?? null, autoTitle: !b.title, visitor, ...(b.key ? { siteKey: b.key } : {}) });
+      const made = await asked("sessions", { cwd: b.folder, title: b.title ?? null, autoTitle: !b.title, visitor, ...(b.model != null ? { model: modelNamed(b.model) } : {}), ...(b.key ? { siteKey: b.key } : {}) });
       return { id: String(made.id), made: true };
     };
     return b.key ? once(`chat\0${visitor}\0${b.key}`, make) : make();
@@ -332,10 +342,19 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     if (what === "GET chats/:id") {
       const s = sessions().threadState(chat);
       const { busy, asking, goesOn, archived, began, last } = s;
-      return sendJson(res, 200, { id: chat, visitor, title: archive().chainHead(chat)?.title || null, busy, asking, goesOn, archived, began, last, turn: Number(archive().newestTurnN(chat)) || 0, cost: costOf(usageOf({ meta: archive().metaOf(chat, ["spend"]) })) });
+      return sendJson(res, 200, { id: chat, visitor, title: archive().chainHead(chat)?.title || null, model: modelOf(chat), busy, asking, goesOn, archived, began, last, turn: Number(archive().newestTurnN(chat)) || 0, cost: costOf(usageOf({ meta: archive().metaOf(chat, ["spend"]) })) });
     }
     if (what === "GET chats/:id/turns") return sendJson(res, 200, { id: chat, turns: copyOf(chat) });
     if (what === "POST chats/:id/messages") return sendJson(res, 200, await once(`send\0${chat}\0${b.id}`, () => messages.send(chat, b)));
+    if (what === "POST chats/:id/model") {
+      const name = modelNamed(b.model);
+      try {
+        sessions().patchSettings(chat, { patch: { model: { name } } }, { via: "the website" });
+      } catch (/** @type {any} */ e) {
+        throw e?.status ? refused(e.status, e.message) : e;
+      }
+      return sendJson(res, 200, { ok: true, model: modelOf(chat) });
+    }
     if (what === "POST chats/:id/stop") return sendJson(res, 200, { ok: true, stopped: (await asked(`${at(chat)}/stop`, {})).stopped ?? null });
     if (what === "DELETE chats/:id") {
       await asked(`${at(chat)}/stop`, {});

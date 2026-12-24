@@ -1419,17 +1419,22 @@ describe("Library › Agents: Orchestrators", () => {
     add.press("security");
     assert.deepEqual([add.on().sort(), hintOf(ed).includes("It launches these alone, and starts no thread.")], [["builder", "security"], true]);
     pick(field(ed, "Workers that change files"), "one");
+    const stays = () => /** @type {any} */ (field(ed, "Stay with the chat's provider"));
+    stays().checked = true;
+    stays().dispatch("change");
     /** @type {any} */ (btn(ed, "Save")).dispatch("click");
     await settle();
-    assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/lead", { workers: { models: [], efforts: {}, byCard: {}, ask: ["builder", "security"], only: true, parallelize: false, oneWriter: true } }]);
+    assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/lead", { workers: { models: [], efforts: {}, byCard: {}, ask: ["builder", "security"], only: true, parallelize: false, oneWriter: true, sameProvider: true } }]);
 
     ed = lead();
-    assert.deepEqual([field(ed, "Worker agents it may use").value, field(ed, "Workers that change files").value], ["only", "one"], "as saved");
+    assert.deepEqual([field(ed, "Worker agents it may use").value, field(ed, "Workers that change files").value, stays().checked], ["only", "one", true], "as saved");
+    stays().checked = false;
+    stays().dispatch("change");
     pick(field(ed, "Worker agents it may use"), "");
     pick(field(ed, "Workers that change files"), "");
     /** @type {any} */ (btn(ed, "Save")).dispatch("click");
     await settle();
-    assert.deepEqual(p.writes().at(-1)?.[2], { workers: { models: [], efforts: {}, byCard: {}, ask: null, only: false, parallelize: false, oneWriter: false } });
+    assert.deepEqual(p.writes().at(-1)?.[2], { workers: { models: [], efforts: {}, byCard: {}, ask: null, only: false, parallelize: false, oneWriter: false, sameProvider: false } });
     assert.deepEqual(p.store.find("lead")?.workers, { models: [], efforts: {}, byCard: {}, ask: null, parallelize: false });
   });
 

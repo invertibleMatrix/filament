@@ -45,6 +45,18 @@ describe("your defaults, through the app", () => {
     assert.ok(!("model.name" in d.flat), "a session's own state is no default");
   });
 
+  test("the line's most tokens go with the percent they were set with: a chat that chose its own percent has no ceiling", async () => {
+    await boot();
+    const chose = await open({ context: { compaction: { thresholdPercent: 90 } } });
+    const plain = await open();
+    const both = await open({ context: { compaction: { thresholdPercent: 90, most: 300_000 } } });
+    const res = await shim.api("/api/defaults/settings", { method: "PATCH", body: { patch: { context: { compaction: { most: 400_000 } } } } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const mostOf = async (/** @type {string} */ id) => (await settingsOf(id)).flat["context.compaction.most"];
+    assert.deepEqual([await mostOf(plain), await mostOf(chose), await mostOf(both)], [400_000, 0, 300_000]);
+    assert.equal((await shim.api("/api/defaults/settings", { method: "PATCH", body: { unset: ["context.compaction.most"] } })).status, 200);
+  });
+
   test("a change is written to the config, applies to a session that has not chosen, and leaves one that has", async () => {
     await boot();
     const chose = await open({ context: { compaction: { thresholdPercent: 60 } } });

@@ -72,6 +72,6 @@ export function lockProblem(pack, { flat = {}, unset = [], models = [] }) {
   if (!pack?.lock || !pack.agent) return null;
   const { "model.meta": meta, "model.name": name } = flat;
   const off = unset.some((p) => p === "model" || p === "model.meta") || (meta !== undefined && bareTag(meta) !== pack.agent);
-  const other = pack.lock !== "agent" && name != null && name !== "" && models.length > 0 && !models.includes(String(name).trim());
+  const other = pack.lock !== "agent" && name != null && name !== "" && models.length > 0 && !models.includes(String(name).trim().replace(/^agent\//, ""));
   return off || other ? { status: 403, message: `The pack ${pack.name} keeps every chat on its agent \`@${pack.agent}\`${other && !off ? " and that agent's models" : ""}: this is not changed here.` } : null;
 }

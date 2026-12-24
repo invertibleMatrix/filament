@@ -99,10 +99,12 @@ Library › **Agents** › **New orchestrator…** (beside **New agent…**; sav
 5. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
 6. **Default worker models**: first choice first, each at an effort, for a worker with no override.
 7. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
-8. **Worker agents it may use**: the chat's default list, specific ones, or only those and nobody else.
-9. **Workers that change files**: each waits for the person's OK, one at a time, or side by side.
-10. **Its tools** and the connectors it is given: as a worker card's, where another agent starts it.
-11. **Save**.
+8. **Stay with the chat's provider**: the models above are taken from the provider, key or plan the chat runs on, and
+   a worker whose model isn't there runs on the chat's own; off, each runs where its row says.
+9. **Worker agents it may use**: the chat's default list, specific ones, or only those and nobody else.
+10. **Workers that change files**: each waits for the person's OK, one at a time, or side by side.
+11. **Its tools** and the connectors it is given: as a worker card's, where another agent starts it.
+12. **Save**.
 
 **Change one**: its **Edit**. A shipped one is changed in place, all but its tag; each part changed shows **Put
 back**, and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of
@@ -113,7 +115,7 @@ person's press while the desktop app runs.
 and its workers run on, whether its workers run side by side); `library agents show orchestrator` gives one whole.
 `filament library agents add lead --orchestrator --name Lead --good-for "<one line>" --thinks "<how it leads>" --may
 edit --models <first>,<then> --workers-models <a>,<b> --ask none --parallel on` makes one (`--ask default` is the
-chat's list, or name tags; `--only on` those and nobody else; `--one-writer on` one at a time); `--skills <a>,<b>=demand` (`none` clears) its skills; `library agents edit <tag>` takes
+chat's list, or name tags; `--only on` those and nobody else; `--one-writer on` one at a time; `--same-provider on` keeps them with the chat's provider); `--skills <a>,<b>=demand` (`none` clears) its skills; `library agents edit <tag>` takes
 the same flags, and a shipped one `--put-back workers` or `--reset`. `--json-stdin` takes what the flags leave out: `efforts`, and under `workers` its `efforts` and its
 `byCard` (`{"workers": {"byCard": {"reviewer": [{"model": "<m>", "effort": "high"}]}}}`). `library agents use` is for worker agents only.
 

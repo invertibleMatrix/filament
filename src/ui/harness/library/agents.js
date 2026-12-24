@@ -118,7 +118,7 @@ const normalizeWorkers = (w) => {
   }
   const ask = Array.isArray(w?.ask) ? [...new Set(w.ask.map(String).filter(Boolean))].sort() : null;
   const oneWriter = w?.oneWriter === true;
-  return { models, efforts, byCard, ask, parallelize: w?.parallelize === true && !oneWriter, ...(ask && w?.only === true ? { only: true } : {}), ...(oneWriter ? { oneWriter } : {}) };
+  return { models, efforts, byCard, ask, parallelize: w?.parallelize === true && !oneWriter, ...(ask && w?.only === true ? { only: true } : {}), ...(oneWriter ? { oneWriter } : {}), ...(w?.sameProvider === true ? { sameProvider: true } : {}) };
 };
 /** The levels, lowest first: a level raised past the one its words were written for asks whether they still hold. */
 const MAY_RANK = Object.freeze({ read: 0, copy: 1, edit: 2 });
@@ -248,6 +248,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     parts.push(norm.ask === null ? "uses chat's worker list"
       : norm.only ? (norm.ask.length ? `launches ${listed(norm.ask.map(nameOf))} and nobody else` : "launches nobody")
         : norm.ask.length ? `may use ${listed(norm.ask.map(nameOf))}` : "Builder and Reviewer only");
+    if (norm.sameProvider) parts.push("on the chat's provider");
     parts.push(norm.oneWriter ? "one edits files at a time" : norm.parallelize ? "parallel edits on" : "asks before parallel edits");
     return parts.join(" · ");
   };
@@ -904,7 +905,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     // efforts, askable worker cards, and parallel file-editing toggle.
     const wInit = normalizeWorkers(mode === "new" ? null : c.workers);
     /** What a save sends of them: a part the card has on, now off, is said so, since a part left out stays as it was. @param {ReturnType<typeof normalizeWorkers>} w */
-    const workersSent = (w) => ({ ...w, ...(wInit.only && !w.only ? { only: false } : {}), ...(wInit.oneWriter && !w.oneWriter ? { oneWriter: false } : {}) });
+    const workersSent = (w) => ({ ...w, ...(wInit.only && !w.only ? { only: false } : {}), ...(wInit.oneWriter && !w.oneWriter ? { oneWriter: false } : {}), ...(wInit.sameProvider && !w.sameProvider ? { sameProvider: false } : {}) });
     /** @type {string[]} */
     const wModels = [...wInit.models];
     /** @type {Record<string, string>} */
@@ -1140,6 +1141,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       ...[["", "Each waits for your OK"], ["one", "One at a time"], ["all", "Side by side"]]
         .map(([value, words]) => m("option", { value, ...(value === writers ? { selected: "" } : {}) }, words)));
     writersIn.value = writers;
+    // Whether the models its workers name are taken from the chat's provider (`workers.sameProvider`).
+    const stayIn = /** @type {HTMLInputElement} */ (m("input", { class: "ios-switch", type: "checkbox", role: "switch", "aria-label": "Stay with the chat's provider", onchange: () => mark() }));
+    stayIn.checked = wInit.sameProvider === true;
 
     // The MCP servers it is given (`servers`): all the chat has, or those chosen alone.
     let serversOwn = mode !== "new" && Array.isArray(c.servers);
@@ -1333,6 +1337,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       only: askWho === "only",
       parallelize: writers === "all",
       oneWriter: writers === "one",
+      sameProvider: !!stayIn.checked,
     });
     const values = () => ({
       tag: String(tagIn.value).trim().replace(/^@/, "").toLowerCase(),
@@ -1475,6 +1480,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         paintAsk();
         writers = s.oneWriter ? "one" : s.parallelize ? "all" : "";
         writersIn.value = writers;
+        stayIn.checked = s.sameProvider === true;
         at = wList?.el.querySelector?.(".model-chip") || writersIn;
       }
       mark();
@@ -1574,6 +1580,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "Workers", [
             formRow(m, { label: "Default worker models", sub: "First choice first when a worker has no override below", wide: true }, wList?.el),
             formRow(m, { label: "Per-worker model overrides", sub: "Pin specific worker agents to their own model and effort, or choose “Same as backing model”", wide: true }, byCardEl, addByCard),
+            formRow(m, { label: "Stay with the chat's provider", sub: "A worker's model is taken from the provider, key or plan the chat runs on; one that isn't there runs on the chat's own model", cls: "aset-choice" }, stayIn),
             formRow(m, { label: "Worker agents it may use", sub: "Saved worker cards this orchestrator may launch by itself", cls: "aset-choice" }, askModeIn),
             askList.rows,
             askList.addRow,

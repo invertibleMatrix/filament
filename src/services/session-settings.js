@@ -300,6 +300,7 @@ export const KNOBS = {
   "context.results": K("enum", "keep", 2, "Tool-result policy on the finished turns sent whole: keep (the default) as they ran · line each its one line, with its recall id (r:…) where the line leaves something out, on a finished turn whose lines save 10K tokens or more (a smaller one goes as it ran, so its cache holds). Kept for chats that chose them before: status the line without an id · dedupe-to-tail the same call's older results point at the newest · pointer every result a pointer (r:…).", { options: RESULT_POLICIES, scope: "mode", reach: "filament" }),
   "context.compaction.model": K("string", null, 2, "The side model: it writes every compaction summary of this session where context.compaction.writer is not session — the harness's compaction at turn start, Compact now, a fork's brief, the agent loop's fold at the compaction line, and /autofit. Null = each path's own default — the session's model for the harness, the loop and /autofit. On agent runs the mid-turn fold waits on this call — name a fast model when the session's model is slow. A coding agent's model can be named too: the agent reads the transcript in a session of its own, opened for the call in a folder of Filament's and closed after it, read-only and with none of Filament's tools, on its plan and with its own prompt on top of each call.", { nullable: true, scope: "mode", reach: "filament" }),
   "context.compaction.thresholdPercent": K("int", 85, 2, "Percent of the model's window at which compaction runs: 85 compacts once the request reaches 85% of the window. The reply's room is guaranteed separately (max_tokens is clamped to what remains), so the percentage you set is the percentage you get, save with a thinking budget (model.thinking.budget): where past your line the window would leave the budget and the answer no room, room is made a little earlier, since thinking that changed would write the provider's cached conversation again. In a harness chat on a coding agent, /autocompact <tokens> sets it for the session, kept as a whole percent of the window (400k of a 1,000,000 window is 40), and a session opened from then on is handed it as its agent's own point.", { min: 10, max: 100, scope: "mode", reach: "filament" }),
+  "context.compaction.most": K("int", 0, 5, "The most tokens the compaction line reaches, whatever share of the window context.compaction.thresholdPercent makes: 400000 with 85 is 400K tokens on a model with a window of 1M and 170K on one of 200K. 0 (the default): no ceiling, the share alone. The two are one line and are read from the same place: a chat, a project or your defaults that choose a percent of their own take no ceiling from the settings beneath them.", { min: 0, max: 10_000_000, scope: "mode", reach: "filament" }),
   "context.compaction.mode": K("enum", "ask", 4, "What a message you send does when it would go past the line (context.compaction.thresholdPercent of the window; in a coding agent's session, of the agent's window against what the agent last said it holds, or against Filament's copy where the message starts a fresh agent session). ask (the default): it stops first and asks — every way to make room with what it leaves and what it costs, and nothing is compacted until you choose one; with Settings › Experimental › Ask before compacting off (experimental.askCompaction, the default), Filament answers that question itself, as the card's Recommended would, and sends. auto: Filament makes room by itself there, by context.compaction.method (a coding agent's session: context.compaction.agent), and sends. A turn that is already running never stops to ask, whichever this says: Filament's own loop folds its oldest rounds at the line — into one summary, or with Instant fold to their words with no model call — so a long turn keeps running inside the window, and a coding agent compacts its own session. A message that answers a waiting question, permission or proposal goes on in its turn the same way.", { options: ["auto", "ask"], scope: "mode", reach: "filament" }),
   "context.compaction.method": K("enum", "summary", 5, "How compaction makes room at the line, each value with its name. summary (One summary, the default): every finished turn since the last summary becomes one summary, written by the same model or a side model (context.compaction.writer). fold (Instant fold): every finished turn folds to your words, one line per tool call and the reply, the newest too — local, no model call. A running turn of Filament's own loop folds its older rounds the same way at its line: every text kept whole, the newest round whole.", { options: [...COMPACTION_METHODS], scope: "mode", reach: "filament" }),
   "context.compaction.instantTokens": K("int", INSTANT_TOKENS, 5, "How small an instant fold must leave the turns it folds, in tokens: the finished turns since the newest summary as it leaves them, never that summary, what came back with it, the system prompt, the tools or the new message. At this size or below the card offers Instant fold. If the side writer cannot read the whole transcript in one call with room for a reply, this fold can replace the call for free. A session whose method is fold folds at its line whatever it leaves. 0: never instant.", { min: 0, max: 1_000_000, scope: "mode", reach: "filament" }),
@@ -909,6 +910,7 @@ export function harnessGlobalLayer(cfg) {
   if (!pack) return { ...globalLayer(cfg), ...own };
   const both = Object.fromEntries(Object.keys(own).filter((k) => Object.hasOwn(pack, k)).map((k) => [k, overPack(k, pack[k], own[k])]));
   const layer = { ...readLayer(globalLayer(cfg), "global"), ...pack, ...own, ...both };
+  if (Object.hasOwn(own, LINE_KNOB) && !Object.hasOwn(own, LINE_MOST_KNOB)) delete layer[LINE_MOST_KNOB];
   LAYERS_READ.add(layer);
   return layer;
 }
@@ -1004,6 +1006,11 @@ const WHOM_KNOBS = Object.freeze(["subagents.ask"]);
  * switched off it asks again.
  */
 export const PARALLEL_KNOB = "subagents.parallelize";
+/** A chat's compaction line: its percent of the window, and the most tokens it reaches. */
+const LINE_KNOB = "context.compaction.thresholdPercent";
+const LINE_MOST_KNOB = "context.compaction.most";
+/** Which layer is nearer the chat. */
+const LAYER_RANK = Object.freeze({ default: 0, global: 1, project: 2, session: 3 });
 /** A list's names as they are compared: trimmed, an agent's `@` off, in lower case. @param {unknown} v @returns {string[]} */
 const namesIn = (v) => (Array.isArray(v) ? v.map((n) => String(n ?? "").trim().replace(/^@/, "").toLowerCase()).filter(Boolean) : []);
 /**
@@ -1483,6 +1490,8 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
     else { flat[path] = k.default; sources[path] = "default"; }
     live[path] = k.phase <= BUILT_PHASE;
   }
+  // The compaction line's ceiling belongs to the percent it was set with: a percent chosen nearer the chat stands alone.
+  if (LAYER_RANK[sources[LINE_KNOB]] > LAYER_RANK[sources[LINE_MOST_KNOB]]) { flat[LINE_MOST_KNOB] = KNOBS[LINE_MOST_KNOB].default; sources[LINE_MOST_KNOB] = "default"; }
   // Your MCP servers add up by name (HarnessV4_Settings_Plan HS-D7): the chat runs the merged list's servers that are
   // on, and the narrowest layer that names any stays its source.
   if (sources[MCP_KNOB] !== "default")

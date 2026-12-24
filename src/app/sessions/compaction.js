@@ -64,15 +64,17 @@ export function compactionModelOf(doc, fallback) {
 /**
  * Where the usable window ends — the one compaction line the harness's composer, the agent loop and the meter all
  * aim at: the percentage you set of the model's real window (`context.compaction.thresholdPercent`, 85 by default —
- * compact before the edge, not at it). What guarantees the request still fits is not this line but the composer's
+ * compact before the edge, not at it), and never past the most tokens set with it (`context.compaction.most`, 0 for
+ * none). What guarantees the request still fits is not this line but the composer's
  * `max_tokens` clamp (`window − request`), so no hidden reserve is subtracted here. Never below 1,000 tokens.
  * @param {number} window  the model's context window, in tokens
- * @param {{ thresholdPercent?: number } | null | undefined} compaction  the document's `context.compaction` section
+ * @param {{ thresholdPercent?: number, most?: number } | null | undefined} compaction  the document's `context.compaction` section
  * @param {number | null} [maxInput]  inclusive ceiling, unlike the line which trips at equality
  */
 export function usableWindow(window, compaction, maxInput = null) {
   const pct = linePercentOf(compaction);
-  const line = Math.max(1000, Math.floor(window * (pct / 100)));
+  const share = Math.floor(window * (pct / 100)), most = Number(compaction?.most) || 0;
+  const line = Math.max(1000, most > 0 ? Math.min(most, share) : share);
   return maxInput ? Math.min(line, maxInput + 1) : line;
 }
 

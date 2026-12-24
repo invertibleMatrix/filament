@@ -25,7 +25,7 @@ import { prettyModel } from "../lib/families.js";
 import { menu } from "../lib/ui.js";
 import { head, ringSvg, legend, link, note, slider, icon, tok, pct, kids, stackBar, barStrip } from "./kit.js";
 import { foldColumns } from "../lib/overview.js";
-import { LINE_MIN, LINE_MAX, WAYS, compactionParts, foldOfferWords, isClientView } from "./compaction.js";
+import { LINE_MIN, LINE_MAX, WAYS, compactionParts, foldOfferWords, isClientView, percentUnder } from "./compaction.js";
 
 /** The line's own stops in its menu (proposal_ux §4.12 step 2): a percent of the window. */
 export const LINE_STOPS = Object.freeze([50, 70, 85, 95]);
@@ -404,7 +404,8 @@ export function lineWindowOf(view, live) {
 export function compactionLine(view, window, usable) {
   if (!window) return null;
   const knob = Number(view?.settings?.flat?.["context.compaction.thresholdPercent"] ?? view?.settings?.effective?.context?.compaction?.thresholdPercent);
-  const percent = knob > 0 && knob <= 100 ? knob : usable ? (usable / window) * 100 : 0;
+  const most = view?.settings?.flat?.["context.compaction.most"] ?? view?.settings?.effective?.context?.compaction?.most;
+  const percent = knob > 0 && knob <= 100 ? percentUnder(knob, most, window) : usable ? (usable / window) * 100 : 0;
   if (!(percent > 0)) return null;
   return { f: Math.min(1, percent / 100), tokens: Math.floor((window * percent) / 100), percent: Math.round(percent) };
 }

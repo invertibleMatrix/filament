@@ -99,12 +99,13 @@ function isMetaModelRef(m, lookup) {
  *   what the agent sees when it is asked: the session's finished turns by a view, the turn running now, a change
  * @typedef {{ name: string, load: typeof CARD_SKILL_LOADS[number] }} CardSkill
  *   a skill of the Library the agent carries wherever it runs, by its name, and how it reaches the agent
- * @typedef {{ models: string[], efforts: Record<string, string>, byCard: Record<string, ReturnType<typeof poolKept>>, ask: string[] | null, parallelize: boolean, only?: true, oneWriter?: true }} CardWorkers
+ * @typedef {{ models: string[], efforts: Record<string, string>, byCard: Record<string, ReturnType<typeof poolKept>>, ask: string[] | null, parallelize: boolean, only?: true, oneWriter?: true, sameProvider?: true }} CardWorkers
  *   how an orchestrator (`meta: true`) configures its delegated workers: default worker priority models and efforts,
  *   per-card overrides, which saved worker cards it may ask (null = chat/global default, [] = none), whether
- *   parallel file-editing workers run without a confirmation card, and two that stand only where they are on: `only`,
+ *   parallel file-editing workers run without a confirmation card, and three that stand only where they are on: `only`,
  *   `ask` is all it may launch, Builder and Reviewer among them only where it names them; `oneWriter`, its workers that
- *   edit files run one at a time with no card, the next once the one before it is done
+ *   edit files run one at a time with no card, the next once the one before it is done; `sameProvider`, the models its
+ *   workers name are taken from the provider the chat runs at, and a worker that finds none there runs on the chat's own
  * @typedef {object} AgentCard
  * @property {string} tag  what is typed after `@`; it never changes once saved, as records name it
  * @property {string} name  as the page shows it
@@ -249,6 +250,7 @@ const cloneWorkers = (w) =>
         parallelize: w.parallelize === true,
         ...(w.only === true ? { only: /** @type {const} */ (true) } : {}),
         ...(w.oneWriter === true ? { oneWriter: /** @type {const} */ (true) } : {}),
+        ...(w.sameProvider === true ? { sameProvider: /** @type {const} */ (true) } : {}),
       }
     : null;
 /**
@@ -621,7 +623,7 @@ function skillsOf(v, { named = null, held = [] } = {}) {
 }
 
 /**
- * An orchestrator's worker delegation settings, checked: `{ models?, efforts?, byCard?, ask?, parallelize?, only?, oneWriter? }`, or null.
+ * An orchestrator's worker delegation settings, checked: `{ models?, efforts?, byCard?, ask?, parallelize?, only?, oneWriter?, sameProvider? }`, or null.
  * When `base` is given, omitted sub-fields inherit from `base` so partial edits preserve untouched fields.
  * Rejects self-references, meta-in-meta recursion and orchestrator model references (in `lenient`
  * load mode, invalid references are pruned via `onPrune` instead of rejecting the whole card).
@@ -631,11 +633,11 @@ function skillsOf(v, { named = null, held = [] } = {}) {
  */
 function workersOf(v, { selfTag = "", lookup = null, lenient = false, base = null, onPrune = null } = {}) {
   if (v === null) return null;
-  if (!v || typeof v !== "object" || Array.isArray(v)) throw refused(400, "workers must be an object: { models?, efforts?, byCard?, ask?, parallelize?, only?, oneWriter? }, or null.");
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw refused(400, "workers must be an object: { models?, efforts?, byCard?, ask?, parallelize?, only?, oneWriter?, sameProvider? }, or null.");
   const w = /** @type {Record<string, unknown>} */ (v);
   for (const k of Object.keys(w))
-    if (!["models", "efforts", "byCard", "ask", "parallelize", "only", "oneWriter"].includes(k))
-      throw refused(400, `unknown field \`workers.${k}\`: worker settings have models, efforts, byCard, ask, parallelize, only and oneWriter`);
+    if (!["models", "efforts", "byCard", "ask", "parallelize", "only", "oneWriter", "sameProvider"].includes(k))
+      throw refused(400, `unknown field \`workers.${k}\`: worker settings have models, efforts, byCard, ask, parallelize, only, oneWriter and sameProvider`);
   let models = base ? [...base.models] : [];
   /** @type {Record<string, string>} */
   let efforts = base ? { ...base.efforts } : {};
@@ -726,7 +728,7 @@ function workersOf(v, { selfTag = "", lookup = null, lenient = false, base = nul
   }
   if (w.parallelize !== undefined && typeof w.parallelize !== "boolean") throw refused(400, "workers.parallelize must be true or false.");
   const parallelize = w.parallelize !== undefined ? w.parallelize : base ? base.parallelize === true : false;
-  /** @param {"only" | "oneWriter"} k */
+  /** @param {"only" | "oneWriter" | "sameProvider"} k */
   const on = (k) => {
     if (w[k] !== undefined && typeof w[k] !== "boolean") throw refused(400, `workers.${k} must be true or false.`);
     return w[k] !== undefined ? w[k] === true : base?.[k] === true;
@@ -736,7 +738,7 @@ function workersOf(v, { selfTag = "", lookup = null, lenient = false, base = nul
     if (!lenient) throw refused(400, "workers.only needs workers.ask: the workers it may launch, and no other; [] for none.");
     ask = [];
   }
-  return { models, efforts, byCard, ask, parallelize, ...(only ? { only: true } : {}), ...(on("oneWriter") ? { oneWriter: true } : {}) };
+  return { models, efforts, byCard, ask, parallelize, ...(only ? { only: true } : {}), ...(on("oneWriter") ? { oneWriter: true } : {}), ...(on("sameProvider") ? { sameProvider: true } : {}) };
 }
 
 /** What a card's fields are, as a save that meets one it does not know says them. */

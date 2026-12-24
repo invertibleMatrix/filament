@@ -158,6 +158,12 @@ export function standing(held, window, percent) {
   return { lineTokens, tone: held >= lineTokens ? "error" : held >= lineTokens * 0.85 ? "warn" : "" };
 }
 
+/**
+ * The percent of the window a chat's line comes to: the one set, or less where the most tokens set with it
+ * (`context.compaction.most`) come first. @param {number} percent @param {unknown} most @param {number | null | undefined} window
+ */
+export const percentUnder = (percent, most, window) => (Number(most) > 0 && Number(window) > 0 ? Math.min(percent, (Number(most) / Number(window)) * 100) : percent);
+
 /** A model's name as the chip shows it. @param {string | null | undefined} m */
 export const shortModel = (m) => String(m || "").replace(/^agent\//, "");
 
@@ -415,7 +421,7 @@ export function compactionParts(ctx, io = {}) {
   const knob = (name, fallback) => flat()[`context.compaction.${name}`] ?? eff().compaction?.[name] ?? fallback;
   const percent = () => {
     const v = Number(knob("thresholdPercent", 85));
-    return v > 0 && v <= 100 ? v : 85;
+    return Math.round(percentUnder(v > 0 && v <= 100 ? v : 85, knob("most", 0), window()));
   };
   /** What a message does at the line (`context.compaction.mode`): it asks first, unless the session chose otherwise. */
   const mode = () => (String(knob("mode", "ask")) === "auto" ? "auto" : "ask");

@@ -2516,6 +2516,7 @@ export function settingChangeWords(path, to, from) {
     case "model.window": return reset ? "Context window: the model's standard" : `Context window: ${Number(to) >= 1e6 ? `${Math.round(Number(to) / 1e5) / 10}M` : `${Math.round(Number(to) / 1000)}K`}`;
     case "loop.permissions": return reset ? "Permissions: the default" : `Permissions: ${permissionWords(String(to))}`;
     case "context.compaction.thresholdPercent": return reset ? "Compaction line: the default" : `Compaction line: ${to}%`;
+    case "context.compaction.most": return reset ? "The compaction line's ceiling: the default" : Number(to) > 0 ? `The compaction line reaches ${Math.round(Number(to) / 1000)}K tokens at most` : "The compaction line has no ceiling";
     case "context.compaction.mode": return reset ? "When the chat is full: the default" : to === "ask" ? "When the chat is full: Ask me" : "When the chat is full: Just do it";
     case "context.compaction.resumeQuestion": return reset ? "When the cache is cold: the default" : to === false ? "When the cache is cold: Just send" : "When the cache is cold: Ask me";
     case "context.compaction.changeQuestion": return reset ? "After an update: the default" : to === false ? "After an update: Just send" : "After an update: Ask me";
