@@ -9,6 +9,7 @@ import { AUTOMATIC_LEARNING, learningNotice, learningPicker } from "../lib/memor
 import { effortChip } from "../lib/effort-chip.js";
 import { row } from "./rows.js";
 import { renderMemoryChats, SEARCH_ROWS as CHATS_ROWS } from "./memory-chats.js";
+import { renderMemoryAboutYou, SEARCH_ROWS as ABOUT_ROWS } from "./memory-about-you.js";
 import { renderMemoryEngine, SEARCH_ROWS as ENGINE_ROWS } from "./memory-engine.js";
 
 /** Settings search's words for the page (search.js, HS-D68): its own rows, then a project's and the engine's, each
@@ -18,6 +19,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Other agents", words: "memory door mcp connect" },
   { label: "What memory holds", words: "claims memories dossier questions library browse" },
   ...CHATS_ROWS,
+  ...ABOUT_ROWS,
   ...ENGINE_ROWS,
 ]);
 
@@ -107,10 +109,11 @@ export function renderMemory(body, cb = {}, io = {}) {
     if (restore) pick.el.focus?.();
   }
 
-  // A project left out of memory, and what memory does with its chats, first; then its model, the way to its door for
-  // other agents — Settings › Connect other apps', where the other apps are (the owner's of 11-09) —, where what it
+  // A project left out of memory, and what memory does with its chats, first; then its model, what it knows of the person
+  // across projects, the way to its door for other agents — Settings › Connect other apps', where the other apps are (the owner's of 11-09) —, where what it
   // holds went, and its engine.
   const chatsEl = m("div", { class: "mset-chats" });
+  const aboutEl = m("div", { class: "mset-about" });
   const engineEl = m("div", { class: "mset-engine" });
   const agents = row(
     "Other agents",
@@ -124,8 +127,9 @@ export function renderMemory(body, cb = {}, io = {}) {
     m("a", { class: "inst-link mset-library", href: routeFor("library", { page: "memory" }) }, "Library › Memory"),
     { h: m },
   );
-  body.replaceChildren(chatsEl, modelsEl, agents, holds, engineEl);
+  body.replaceChildren(chatsEl, modelsEl, aboutEl, agents, holds, engineEl);
   renderMemoryChats(chatsEl, cb, io);
+  renderMemoryAboutYou(aboutEl, cb, io);
   renderMemoryEngine(engineEl, cb, io);
   async function refresh() {
     const n = ++reading;

@@ -837,6 +837,35 @@ export class Archive {
           .all(projectId)
           .map(plain),
       /**
+       * What was learned of the user for every project (`memory.aboutUser.everywhere`): the standing claims filed so (their
+       * `everywhere` event) that are not their own word (`usersWord` gives those), what the most sessions said first, then
+       * the most important and the newest. @param {number} [limit]
+       */
+      learnedOfUser: (limit = 60) =>
+        this.#q(
+          `SELECT *, (SELECT COUNT(*) FROM item_events e WHERE e.item_id = items.id AND e.action = 'evidence' AND e.undone_at IS NULL) AS evidence
+           FROM items WHERE project_id IS NULL AND slot LIKE 'user · %' AND kind IN ('fact', 'preference', 'rule')
+           AND status NOT IN ('dismissed', 'superseded', 'confirmed') AND origin NOT IN ('person', 'owner', 'correction', 'capture')
+           AND EXISTS (SELECT 1 FROM item_events m WHERE m.item_id = items.id AND m.action = 'everywhere' AND m.undone_at IS NULL)
+           ORDER BY evidence DESC, importance DESC, id DESC LIMIT ?`,
+        )
+          .all(limit)
+          .map(plain),
+      /** Whether a claim was filed for every project as learned of the user (`learnedOfUser`). @param {number} id */
+      heldForUser: (id) => !!this.#q("SELECT 1 AS x FROM item_events WHERE item_id = ? AND action = 'everywhere' AND undone_at IS NULL LIMIT 1").get(id),
+      /**
+       * What the person had memory forget of themselves, the newest first: claims of no project in a slot about them, in one
+       * slot where it is named. @param {{ slot?: string | null, limit?: number }} [o]
+       */
+      removedOfUser: ({ slot = null, limit = 40 } = {}) =>
+        this.#q(
+          `SELECT * FROM items WHERE project_id IS NULL AND slot LIKE 'user · %' AND (? IS NULL OR slot = ?) AND status = 'dismissed'
+           AND EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = items.id AND e.action = 'status' AND e.by IN ('person', 'owner') AND e.undone_at IS NULL)
+           ORDER BY updated_at DESC, id DESC LIMIT ?`,
+        )
+          .all(slot, slot, limit)
+          .map(plain),
+      /**
        * Where every standing claim stands now, cheaply: how many there are and the newest change among all claims — what
        * a cache over their words is keyed by. @returns {string}
        */

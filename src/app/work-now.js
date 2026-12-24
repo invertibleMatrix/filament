@@ -104,6 +104,7 @@ export function createWorkNow({ memory, usage, runs, sessionTurns, sessions, sub
         else holds.push({ kind: "workflow", chat: f.chainId, since: at(f.at) });
       for (const x of apps.running()) holds.push({ kind: "app", chat: null, since: at(x.startedAt) });
       for (const j of jobs()) holds.push({ kind: "job", ...j });
+      for (const chat of memory?.learner?.holding || []) holds.push({ kind: "learning", chat, since: null });
       for (let n = signIns(); n > 0; n--) waits.push({ kind: "sign-in", chat: null, since: null });
       for (const chat of archive?.pausedChats?.() || []) {
         // Nobody is asked in a chat the person archived.

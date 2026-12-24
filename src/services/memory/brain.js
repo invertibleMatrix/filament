@@ -1517,6 +1517,9 @@ export const BRIEFING_SHARES = Object.freeze({
 const IDENTITY_LINES = 6;
 const IDENTITY_SHARE = 0.1;
 const EVERYWHERE_KINDS = ["fact", "decision"];
+/** The same of what was learned of the user for every project (`memory.aboutUser.everywhere`). */
+const LEARNED_LINES = 6;
+const LEARNED_SHARE = 0.08;
 /** The project's recent sessions a briefing names at most, and how much of what each ended with its row says. */
 const SESSION_ROWS = 5;
 const SESSION_SUMMARY_CHARS = 160;
@@ -1708,6 +1711,8 @@ const originOf = (by, users, finder = null) => (speaksForUser(by) ? users : find
  * that standing (M2-6, MEMR-7). What a session established that they did not say is a fact.
  */
 const AUTHORITY_KINDS = new Set(["rule", "preference", "decision"]);
+/** What a session shows of the user that holds in every project (`memory.aboutUser.everywhere`). */
+const HINT_KINDS = new Set(["fact", "preference", "rule"]);
 /** One erratum line: the retired memory and, when one replaced it, the replacement. */
 function erratumLine(e) {
   if (e.anchor) {
@@ -1953,6 +1958,7 @@ export class MemoryBrain {
         ...(off ? { learn: false } : {}),
       },
       commands: { enabled: true, prefix: "@mem", ...(m.commands || {}) },
+      ofUser: m.aboutUser?.everywhere === true,
     };
   }
   /** Queue one engine write about an item (M2-2): the outbox sends it off the request path, in order, until it lands. */
@@ -4377,6 +4383,7 @@ export class MemoryBrain {
             retired++;
             continue;
           }
+          if (mode !== "search" && this.#hintOfUser(claim)) continue;
           const kind = claim.kind;
           // A procedure comes when the task names its goal (M5-6), whatever else of its steps the engine matched; an
           // explicit search finds it by any of its words.
@@ -4460,6 +4467,7 @@ export class MemoryBrain {
       for (const it of reached.flatMap((pid) => this.archive.items.list({ projectId: pid, limit: 200 }))) {
         if (isRetired(it.status) || oldAbility(it.kind)) continue;
         if (excludeChainId && it.chain_id === excludeChainId) continue;
+        if (mode !== "search" && this.#hintOfUser(it)) continue;
         considered++;
         // A procedure by its goal (M5-6), outside an explicit search: how much of it the task names.
         const goal = it.kind === "procedure" && mode !== "search" ? goalOfProcedure(it.text) ?? "" : null;
@@ -5258,6 +5266,46 @@ export class MemoryBrain {
   }
 
   /**
+   * What was learned of the user in any session, where it holds in every project (`memory.aboutUser.everywhere`): a
+   * hint, said as one, after what they said themselves. What only their choices showed (a fact) waits for a second
+   * session to show it again. @param {any} sit @param {number} room @param {any[]} rows
+   */
+  #learnedLines(sit, room, rows) {
+    const shown = [];
+    const lines = [];
+    let used = 0;
+    for (const it of rows) {
+      if (shown.length >= LEARNED_LINES) break;
+      if (it.kind === "fact" && !it.evidence) continue;
+      const st = this.#standing(it, sit.fileCheck, sit.env);
+      if (st.hold) continue;
+      const backed = 1 + Number(it.evidence);
+      const r = { kind: it.kind, id: itemRef(it.id), text: it.text, when: dateOf(it.created_at), trust: trustOf(it), flags: [...(backed >= 2 ? [`✓${backed}`] : []), ...st.flags] };
+      const line = memoryLine(r, 200);
+      if (used + line.length > room) break;
+      lines.push(line);
+      shown.push(r);
+      used += line.length;
+    }
+    return { text: lines.length ? ["About the user, learned in earlier sessions (a hint for what they leave open, never a reason to steer or narrow what they ask for; what they say now wins):", ...lines].join("\n") : "", shown, facts: rows.length };
+  }
+  /**
+   * A claim filed as learned of the user for every project, that they never said themselves: a hint, which only the
+   * briefing gives (`#learnedLines`) and a search finds, never a turn's related memory. @param {any} it
+   */
+  #hintOfUser(it) {
+    return it.project_id == null && aboutUser(it.slot) && !userBacked(it) && this.archive.items.heldForUser(it.id);
+  }
+  /** The things about themselves the person had memory forget, by their attribute alone. @returns {string[]} */
+  removedOfUser() {
+    return [...new Set(this.archive.items.removedOfUser().map((c) => String(c.slot).slice(USER_SLOT.length)))];
+  }
+  /** What memory holds of the user for every project: their own word, then what was learned. @returns {{ id: number, slot: string, slot_value: string | null, text: string }[]} */
+  ofUser(most = 40) {
+    const own = [...this.archive.items.usersWord(null, [...STANDING_KINDS, ...EVERYWHERE_KINDS]).rows()].filter((it) => aboutUser(it.slot));
+    return [...own, ...this.archive.items.learnedOfUser(most)].slice(0, most);
+  }
+  /**
    * What holds in every project (the memory plan's f5): the user's own word of no project — the facts and decisions they
    * said, corrected or confirmed: kept everywhere from a project's (memory's question `everywhere`), set on the Memory
    * page, or said outside any — in `room` characters, IDENTITY_LINES at most, one in a slot about them first. What does
@@ -5376,11 +5424,12 @@ export class MemoryBrain {
     const toolsNamed = auto.tools !== false && this.storeReady();
     const user = [...this.archive.items.usersWord(project.id, [...STANDING_KINDS]).rows()];
     const everywhere = [...this.archive.items.usersWord(null, EVERYWHERE_KINDS).rows()];
+    const learned = this.cfg().ofUser ? this.archive.items.learnedOfUser() : [];
     const procedures = project.id === NO_PROJECT_ID ? [] : this.archive.items.procedures(project.id);
     const input = this.#dossierInput(project.id);
     // The candidate set is independent of the opening message, shares, line caps and rendered flags.
     const versions = new Map();
-    for (const it of [...user, ...everywhere, ...procedures, ...input.citedItems, ...input.pool])
+    for (const it of [...user, ...everywhere, ...learned, ...procedures, ...input.citedItems, ...input.pool])
       if (!isRetired(it.status)) versions.set(it.id, sha256(it.text));
     const identity = sit.legacyBriefing ? undefined : sha256(JSON.stringify([project.id, project.name, project.cwd, input.d?.version, toolsNamed, [...versions].sort(([a], [b]) => a - b)]));
 
@@ -5412,6 +5461,15 @@ export class MemoryBrain {
       shown: about.shown.length,
       note: `the user's word that holds in every project: ${IDENTITY_LINES} at most, in a tenth of the briefing`,
     });
+    const guessed = this.#learnedLines(sit, budget * LEARNED_SHARE, learned);
+    if (guessed.text) lines.push(guessed.text);
+    for (const it of guessed.shown) {
+      ids.push(it.id);
+      pairs.push([it.id, it.text]);
+    }
+    count += guessed.shown.length;
+    if (guessed.shown.length) sourcesSet.add("about the user");
+    if (learned.length) tr?.step("learned of the user", { facts: guessed.facts, shown: guessed.shown.length, note: "what sessions showed of them, for every project: memory.aboutUser.everywhere" });
     if (project.cwd) lines.push(`Project: ${project.name} (${project.cwd}).`);
     // Memory's tools are named only where they are offered (the owner's of 10-28): a model told of one it was not given
     // calls it all the same, and the call is answered as a tool it does not have.
@@ -5463,7 +5521,7 @@ export class MemoryBrain {
     // What the briefing shows only in part, recall may still serve whole: a claim a curator's line cites in its own
     // words, which are not the claim's, and a procedure the dossier lists by its goal (M5-6). One a block above shows
     // whole is not, though a dossier line citing it stays: its words are told.
-    const wholeIds = new Set([...rules.shown, ...about.shown, ...wholeShown, ...dossier.shown.filter((c) => c.whole)].map((r) => r.id));
+    const wholeIds = new Set([...rules.shown, ...about.shown, ...guessed.shown, ...wholeShown, ...dossier.shown.filter((c) => c.whole)].map((r) => r.id));
     const listed = new Set(dossier.shown.filter((c) => !c.whole && !wholeIds.has(c.id)).map((c) => c.id));
     tr?.step("the project's dossier", {
       version: dossier.version ?? (dossier.lines ? "rendered from claims" : undefined),
@@ -5600,7 +5658,7 @@ export class MemoryBrain {
     const quoted = [];
     // What the legend explains: every flagged line the briefing shows, the dossier's and the procedures' too — a dossier
     // line's procedure shown whole is no "How to" line to ask the steps of.
-    const shown = [...rules.shown, ...about.shown, ...wholeShown, ...dossier.shown.map((c) => (c.byGoal && wholeIds.has(c.id) ? { ...c, byGoal: undefined } : c))];
+    const shown = [...rules.shown, ...about.shown, ...guessed.shown, ...wholeShown, ...dossier.shown.map((c) => (c.byGoal && wholeIds.has(c.id) ? { ...c, byGoal: undefined } : c))];
     // The legend a line brings is the line's cost too (d2): what the blocks above need is counted first.
     const legendChars = (/** @type {any[]} */ list) => {
       const n = legendOf(list).join("\n").length;
@@ -6602,24 +6660,30 @@ export class MemoryBrain {
    * A rule, a preference or a decision the person's own words of its turn do not say is filed as a fact (M2-6, MEMR-7):
    * text they pasted or quoted, a tool's output and the assistant's words give no authority over how to work, and are
    * no decision of theirs.
+   * `ofUser` (`memory.aboutUser.everywhere`): a fact, a preference or a rule a session shows of the user is of no
+   * project, a hint (`#hintOfUser`); a value the person had memory forget there comes back by their own words alone.
    * `saidAt`: when the session said it (its turn's start), so a session learned late does not overrule a newer one.
    * `origin`: the learner's reading of a session (`learner`) or of a sub-agent's report (`subagent`, with its `finder`,
    * M7-D19). Its words are a model's, read from other agents' and given back to agents: they open no notice of
    * Filament's (core/notices.js `unnoticed`).
    * @param {{ projectId: string | null, chainId: string, turnId?: number | null, saidAt?: number | null, kind: string, text: string, importance: number, slot?: { slot: string, value: string, multi: boolean } | null }} c
-   * @param {{ via?: string, alike?: (claim: any) => boolean, origin?: "learner" | "subagent", finder?: Finder | null, check?: () => void }} [o]
+   * @param {{ via?: string, alike?: (claim: any) => boolean, origin?: "learner" | "subagent", finder?: Finder | null, ofUser?: boolean, check?: () => void }} [o]
    * @returns {Promise<{ id: number, filed: "added" | "evidence" | "known" | "dismissed" | "superseded" }>}
    */
-  async fileLearned({ projectId, chainId, turnId = null, saidAt = null, kind: asLearned, text: given, importance, slot = null }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null, check } = {}) {
+  async fileLearned({ projectId: from, chainId, turnId = null, saidAt = null, kind: asLearned, text: given, importance, slot = null }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null, ofUser = false, check } = {}) {
     check?.();
     const text = unnoticed(given);
     const kind = AUTHORITY_KINDS.has(asLearned) && !this.#saidByPerson(turnId, text) ? "fact" : asLearned;
+    const hint = ofUser && origin === "learner" && !!slot && aboutUser(slot.slot) && HINT_KINDS.has(kind);
+    const projectId = hint ? null : from;
     const said = { chainId, turnId, text };
     const same = this.archive.items.withText(projectId, kind, text);
     if (same) return isRetired(same.status) ? { id: same.id, filed: "known" } : this.#evidence(same, said);
+    const removed = hint && kind === "fact" ? this.archive.items.removedOfUser({ slot: slot.slot, limit: 1000 }).find((c) => holdsValue(c, slot.value)) : null;
+    if (removed) return { id: removed.id, filed: "known" };
     // A slot about the user holds in every project once the user keeps a value of it there (the memory plan's f5): that
     // value is the slot's here too — said again, evidence for it; said otherwise, the user's word holds (M2-6).
-    const everywhere = slot && projectId != null && aboutUser(slot.slot) ? this.archive.items.inSlot(null, slot.slot) : [];
+    const everywhere = slot && projectId != null && aboutUser(slot.slot) ? this.archive.items.inSlot(null, slot.slot).filter((c) => !this.#hintOfUser(c)) : [];
     const held = slot && [...this.archive.items.inSlot(projectId, slot.slot), ...everywhere].find((c) => holdsValue(c, slot.value));
     if (held && held.project_id == null && !slot.multi && !held.slot_multi)
       // The project's own learned values of the slot said before it give way to the user's, as a newer value does.
@@ -6629,15 +6693,21 @@ export class MemoryBrain {
     if (held) return this.#evidence(held, said);
     const close = await this.nearClaim(text, projectId, slot, kind);
     check?.();
-    const near = close && alike(close) ? close : null;
+    const near = close && alike(close) && (hint || !this.#hintOfUser(close)) ? close : null;
     if (near && !isRetired(near.status)) return this.#evidence(near, said);
+    if (hint) {
+      // Another session's reading may have filed it meanwhile.
+      const now = this.archive.items.withText(null, kind, text) || this.archive.items.inSlot(null, slot.slot).find((c) => holdsValue(c, slot.value));
+      if (now) return isRetired(now.status) ? { id: now.id, filed: "known" } : this.#evidence(now, said);
+    }
     const at = saidAt ?? this.now();
     const rivals = slot && !slot.multi ? this.archive.items.inSlot(projectId, slot.slot).filter((c) => !c.slot_multi) : [];
     const later = rivals.filter((c) => this.#saidAt(c) > at).sort((a, b) => this.#saidAt(b) - this.#saidAt(a))[0] || null;
     const users = later ? null : rivals.find(userBacked) || (slot && !slot.multi ? everywhere.find((c) => !c.slot_multi && userBacked(c)) : null) || null;
     const r = this.archive.transaction(() => {
       const r = this.archive.items.add({ projectId, chainId, turnId, kind, text, status: "inferred", importance, origin, slot, finder });
-      this.#arm(r.id, { kind, text });
+      if (hint) this.archive.items.note(r.id, "everywhere", { by: "learner" });
+      else this.#arm(r.id, { kind, text });
       if (kind !== asLearned)
         this.archive.items.note(r.id, "kind", { by: "learner", reason: `learned as a ${asLearned}; the person's own words of its turn do not say it`, detail: { from: asLearned, to: kind } });
       if (near) this.archive.items.setStatus(r.id, "dismissed", { by: "learner", reason: `${itemRef(near.id)} says this and is ${near.status}` });

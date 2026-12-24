@@ -255,6 +255,10 @@ test("the request store books each call on the client that began its turn, and s
   assert.deepEqual(Object.fromEntries(who.projects.map((p) => [p.id, p.requests])), { none: 4, "p-open": 1, "p-harness": 1 }, "a project is the record's own, as By project reads it");
   assert.equal(who.requests, u.dailyStore.aggregate().requests, "model calls alone, as the day counts them");
   assert.deepEqual(u.memDailyStore.who(), { since: null, days: 0, requests: 0, clients: [], projects: [] }, "memory's own store keeps none");
+  const learned = u.start({ format: "anthropic", model: "zeta-5", upstream: "z", ua: "filament-memory/0.1" });
+  learned.memoryFor = { purpose: "learn" };
+  u.finish(learned, { ...ok, tokens: { input: 1_000_000, output: 5 } }, { zeta: { input: 1, output: 0 } });
+  assert.deepEqual(u.memorySpent(), [{ purpose: "learn", provider: "z", model: "zeta-5", usd: 1, listUsd: 1, requests: 1, unpriced: 0, input: 1_000_000, output: 5, cacheRead: 0, cacheWrite: 0 }], "what memory's own calls came to, which no chat holds");
   // The rule, by itself: up through what began a call, to the request nothing began.
   const kept = new Map([["a", { id: "a", ua: "Zed/1.0" }], ["b", { id: "b", agentOf: "a", ua: "node" }], ["s", { id: "s", api: "session", ua: "Mozilla/5.0" }]]);
   const up = (/** @type {string} */ id) => kept.get(id);

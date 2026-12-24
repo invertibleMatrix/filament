@@ -125,6 +125,8 @@
    width: beside the sidebars a 960px window leaves the page some 450px (M6-7). */
 
 .mset-models .settings-row > .shrink-0 { min-width: 0; max-width: 100%; }
+.mset-about { margin: 18px 0; }
+.mset-notes { margin: 6px 0 10px; padding-left: 18px; max-width: 720px; display: grid; gap: 4px; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
 .mset-pick, .mset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .mset-review:not([hidden]) {
   display: grid; gap: 6px; flex-basis: 100%; padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px;

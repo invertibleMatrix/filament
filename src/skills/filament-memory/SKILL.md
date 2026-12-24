@@ -153,6 +153,9 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
   `memory.capture.dailyCap` (200 items a day), `memory.capture.inputCapChars`, and the lists
   `memory.capture.excludeClients` (user-agent prefixes), `memory.capture.excludeModels` (route-style patterns),
   `memory.capture.excludeFolders`.
+- **Remember you across projects** (Settings › Memory › About you; `memory.aboutUser.everywhere`, off): for a Filament one
+  person uses, how they like to work, what they corrected and their taste in style hold in every project, and a new chat gets a few lines of it as a hint; `memory.aboutUser.lookFor`: what to look for first, in
+  their words.
 - **Models**, **Commands** (`memory.commands.prefix`, `@mem` at first), **Import past sessions** (Claude Code's chats
   at a click, or an existing Mnemosyne database), **Backups** (**Back up now** once a folder is saved, the list on disk
   with **Restore**), **Privacy** (`memory.privacy.encryptArchive`, `memory.privacy.searchIndex`), **Rules that act**
@@ -193,7 +196,11 @@ off only on the person's word.
 
 ## Common questions
 
-- **"Forget X"**: `@mem forget <id>` or **Retire**; kept as history, restorable.
+- **"What do you remember about me?"**: `filament memory list`, with `--project <folder>` or `--all`; `filament memory
+  correct <id> <words>` puts a line right, `memory remember <words>` adds one for every project. What memory asks them
+  (a thing learned about them in two projects: does it hold everywhere?) is `filament memory questions`, answered with
+  `memory answer <id> yes|no`, on their word alone.
+- **"Forget X"**: `@mem forget <id>`, `filament memory forget <id>` or **Retire**; kept as history, restorable.
 - **"That's wrong"**: **Correct** (or `filament_memory_correct`); sessions that saw the old one are told once.
 - **"Why didn't it recall?"**: memory is off, the chat or project is left out, the engine is still installing, or the
   file the memory names changed.

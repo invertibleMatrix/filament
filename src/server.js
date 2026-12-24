@@ -5194,6 +5194,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return type && bytes ? { type, bytes } : null;
     },
     work: workNow,
+    memorySpent: () => usage.memorySpent(),
     machine: () => (lease && safeCopies ? { number: lease.number, data: { ...safeCopies.state(), ...(opened && !memory.archive ? { state: "unread" } : {}) } } : null),
     begun: () => opened && !draining,
     port: selfPort,

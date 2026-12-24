@@ -201,6 +201,8 @@ export function eventWords(e) {
       return d.to?.slot ? `Keyed: it gives ${d.to.slot}${of}` : `Unkeyed${of}`;
     case "unkeyed":
       return `Left unkeyed${of}`;
+    case "everywhere":
+      return `Held in every project, as learned about you${of}`;
     case "distinct":
       return `Judged not the same as i${d.other}${of}`;
     case "kind":

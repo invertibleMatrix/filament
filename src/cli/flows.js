@@ -25,6 +25,12 @@ export const accountFlag = (flags) => {
   if ("account" in flags && !v) throw new CliError("--account takes an account's name or id", EXIT.usage);
   return v;
 };
+/** `--project`'s value, refused when typed with none: read as none given, it would mean every project. @param {Record<string, string | true>} flags */
+export const projectFlag = (flags) => {
+  const v = flagValue(flags, "project");
+  if ("project" in flags && !v) throw new CliError("--project takes a project's folder, name or id", EXIT.usage);
+  return v;
+};
 
 /**
  * Whether a page opened here shows on a screen the person sees: not over SSH (the page would open on the far machine's

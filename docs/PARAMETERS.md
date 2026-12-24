@@ -475,6 +475,15 @@ The model memory works with.
 | `memory.models.summarizer` | string | `` | Memory's model (Settings › Memory › Model): what it learns from finished sessions, curates, rewrites searches and names chats with. | Automatic (empty) uses eligible provider routes for the chat's compaction model, chat model or a recent chat's model. It skips routes with coding agents, including enabled backups. An explicit model can send chat text to a coding agent and use quota. If unavailable, learning waits. `off` pauses learning while keeping history and recall. Set a separate model in Settings › Context for side summaries. Calls appear in Usage. |
 | `memory.models.effort` | string | `` | The effort memory's calls are sent at. | Empty = low: memory reads and files, it does not solve. `model` sends none (the model's own). Else a level the model takes; one it does not take is fitted as every request's is (rules.effort.onUnsupported). |
 
+### memory.aboutUser
+
+What memory learns of the user themselves.
+
+| parameter | type | default | what it does | effect |
+|---|---|---|---|---|
+| `memory.aboutUser.everywhere` | boolean | `false` | What is learned about the user holds in every project at once. | For a Filament one person uses. On: the learner also looks for how they like to work and their taste in style, never the kind of thing they make. It is filed for every project, and a new session is given a few lines of it as a hint their own words always beat: what they said at once, what only their choices showed once a second session showed it too. Off: each project keeps what it learned of the user, and the curator asks before it holds everywhere. On, a website that runs this Filament can also have memory read what waits before a stop (`POST /embed/v1/stop` `learn`), and a chat being read holds that stop back. |
+| `memory.aboutUser.lookFor` | string | `` | What to look for about the user first, in your words. | Added to what memory's model is told, where `everywhere` is on: "their humour, the colours they keep choosing, how much they want to be asked". |
+
 ### memory.curator
 
 Memory's sleep: a pass over a project's memory between sessions.

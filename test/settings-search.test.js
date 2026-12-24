@@ -17,6 +17,7 @@ import { renderAgentLoop } from "../src/ui/harness/settings/agent-loop.js";
 import { renderDataPrivacy } from "../src/ui/harness/settings/data-privacy.js";
 import { renderAbout } from "../src/ui/harness/settings/about.js";
 import { renderConnect } from "../src/ui/harness/settings/connect.js";
+import { renderMemoryAboutYou } from "../src/ui/harness/settings/memory-about-you.js";
 import { renderMemoryEngine } from "../src/ui/harness/settings/memory-engine.js";
 import { renderExperimental } from "../src/ui/harness/settings/experimental.js";
 import { mountContext } from "../src/ui/harness/settings/context.js";
@@ -80,8 +81,15 @@ const foundLeaves = (section, srv) =>
   schemaHits(SECTIONS, { [section]: ROWS[section] }, srv.schema, srv.state).map((x) => [/data-path="([^"]+)"/.exec(String(x.go.selector))?.[1], x.label]);
 
 describe("the words: each page's rows (HS-D68)", () => {
+  /** Memory's schema-drawn parts, in the page's order. @param {any} body @param {any} cb @param {any} io */
+  const renderMemoryPage = (body, cb, io) => {
+    const [about, engine] = [io.h("div", {}), io.h("div", {})];
+    body.replaceChildren(about, engine);
+    renderMemoryAboutYou(about, cb, io);
+    renderMemoryEngine(engine, cb, io);
+  };
   // The schema-drawn pages: what the search finds is what the page draws, leaf for leaf, under the same label.
-  const PAGES = /** @type {[string, Function][]} */ ([["agent-loop", renderAgentLoop], ["data", renderDataPrivacy], ["connect", renderConnect], ["memory", renderMemoryEngine], ["experimental", renderExperimental]]);
+  const PAGES = /** @type {[string, Function][]} */ ([["agent-loop", renderAgentLoop], ["data", renderDataPrivacy], ["connect", renderConnect], ["memory", renderMemoryPage], ["experimental", renderExperimental]]);
 
   // (fails before: yes — HC-113: Settings had no search)
   test("a schema-drawn page's rows are found as the page draws them, each by its label, its path and its value", async () => {
@@ -130,7 +138,7 @@ describe("the words: each page's rows (HS-D68)", () => {
       instructions: ["instructions.js"],
       "language-servers": ["language-servers.js"],
       context: ["context.js", "../panes/context-how.js"],
-      memory: ["memory.js", "memory-chats.js", "memory-engine.js"],
+      memory: ["memory.js", "memory-chats.js", "memory-about-you.js", "memory-engine.js"],
       connect: ["connect.js"],
       remote: ["remote.js"],
       "agent-loop": ["agent-loop.js"],

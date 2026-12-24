@@ -94,7 +94,7 @@ export const DESCRIPTIONS = {
   appearance: "Theme, UI font size, and code presentation",
   shortcuts: "",
   archived: "The chats and projects you archived: nothing Filament starts by itself runs in one until you bring it back. Unarchive one and the sidebar lists it again; a chat's title opens it.",
-  memory: "A project left out of memory, the model memory works with, and its engine, backups and folder. What it holds for each workspace is in Library › Memory.",
+  memory: "A project left out of memory, the model memory works with, whether it remembers you across projects, and its engine, backups and folder. What it holds for each workspace is in Library › Memory.",
   permissions: "What the agent may do without asking, in every chat that has not chosen its own. A chat's own switch, beside its message box, changes it for that chat.",
   instructions: "What the agent is told and given in every chat that has not chosen its own: words for every chat, the project's instruction files, hooks and the web tools. Your skills are in Library › Skills.",
   "language-servers": "The programs that tell Filament's agents about code — where a name is defined, what uses it, a file's symbols and its problems — in every chat that has not chosen its own. Nothing is bundled: the ones Filament knows run where they are installed on this computer, beside your plugins' and your own.",

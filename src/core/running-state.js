@@ -5,9 +5,9 @@
 /**
  * What works now: a chat's turn, or one about to begin (`start`); a model request outside one, a compaction, a sub-agent,
  * a coding agent's own background task; a command that runs with no turn on it, a person's shell among them; a workflow,
- * an app's button; and a job of Filament's own: a copy, an import, an install, a merge. `since`: when it began, null
+ * an app's button; a job of Filament's own: a copy, an import, an install, a merge; and a chat memory reads to learn from. `since`: when it began, null
  * where nobody says.
- * @typedef {{ kind: "turn" | "start" | "request" | "compaction" | "sub-agent" | "agent-task" | "command" | "workflow" | "app" | "job", chat: string | null, since: number | null }} Hold
+ * @typedef {{ kind: "turn" | "start" | "request" | "compaction" | "sub-agent" | "agent-task" | "command" | "workflow" | "app" | "job" | "learning", chat: string | null, since: number | null }} Hold
  */
 /** What waits for the person: a question, a permission, a step of a workflow theirs to review, a sign-in's page. @typedef {{ kind: "question" | "permission" | "review" | "sign-in", chat: string | null, since: number | null }} Wait */
 /**
@@ -40,7 +40,7 @@ export function runningState({ holds, waits, timers, lastWork }) {
 
 const WORDS = Object.freeze({
   turn: ["turn", "turns"], start: ["turn about to begin", "turns about to begin"], request: ["request", "requests"], compaction: ["compaction", "compactions"], "sub-agent": ["sub-agent", "sub-agents"],
-  "agent-task": ["coding agent's task", "coding agents' tasks"], command: ["background command", "background commands"], workflow: ["workflow", "workflows"], app: ["app's button", "apps' buttons"], job: ["job of Filament's", "jobs of Filament's"],
+  "agent-task": ["coding agent's task", "coding agents' tasks"], command: ["background command", "background commands"], workflow: ["workflow", "workflows"], app: ["app's button", "apps' buttons"], job: ["job of Filament's", "jobs of Filament's"], learning: ["memory reading", "memory readings"],
   question: ["question", "questions"], permission: ["permission", "permissions"], review: ["workflow's review", "workflows' reviews"], "sign-in": ["sign-in", "sign-ins"],
 });
 /** @param {readonly { kind: keyof typeof WORDS }[]} list */

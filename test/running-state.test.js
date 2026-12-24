@@ -42,7 +42,7 @@ const gathered = (o = {}) => {
   const events = createEventBus();
   let clock = 1000;
   const work = createWorkNow({
-    memory: { archive: { chainIdForKey: (/** @type {string} */ k) => `chat-${k}`, pausedChats: () => Object.keys(o.paused || {}), chainHead: (/** @type {string} */ id) => ({ native: true, key: id }), metaOf: (/** @type {string} */ id) => ({ paused: o.paused[id] }) } },
+    memory: { learner: { holding: o.reading || [] }, archive: { chainIdForKey: (/** @type {string} */ k) => `chat-${k}`, pausedChats: () => Object.keys(o.paused || {}), chainHead: (/** @type {string} */ id) => ({ native: true, key: id }), metaOf: (/** @type {string} */ id) => ({ paused: o.paused[id] }) } },
     usage: { live: () => o.live || [], byId: new Map() },
     runs: /** @type {any} */ ({ runningIn: (/** @type {string} */ c) => (o.runs || []).filter((/** @type {any} */ r) => r.chat === c), waitingAsks: (/** @type {string} */ id) => o.asks?.[id] || [], besideAsks: (/** @type {string} */ id) => (o.asks?.[id] ? (o.beside === undefined ? [] : o.beside) : null) }),
     sessionTurns: { holders: () => o.holders || [], holder: () => null },
@@ -68,6 +68,11 @@ const gathered = (o = {}) => {
 const kinds = (/** @type {readonly { kind: string, chat: string | null }[]} */ list) => list.map((x) => `${x.kind} ${x.chat}`);
 
 describe("what it is read from (app/work-now.js)", () => {
+  test("a chat memory reads, where a stop waits for it", () => {
+    const { work } = gathered({ reading: ["a"] });
+    assert.deepEqual([kinds(work.look().holds), stateWords(work.look())], [["learning a"], "1 memory reading at work"]);
+  });
+
   test("a turn, its calls counted with it; a request of no turn's; a compaction; an app's button", () => {
     const { work } = gathered({
       holders: [{ key: "a", since: 400, requestId: "r1" }],

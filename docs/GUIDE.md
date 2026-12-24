@@ -180,6 +180,8 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament space [settings]` · `space set model\|effort\|asks <value>` · `space routines` · `space routine <id> [model <name>]`, with `--project <folder, name or id>` | Settings › Space from the command line: the model every Space's agents run on where a Space sets none, its effort and what an app's ask does (`ask`, `run` or `chat`); with `--project`, one Space's own, as its ⋯ › **Space settings…** sets them (`--unset` takes one away). `routines` lists a Space's routines and watchers with the model each runs on; `routine <id> model <name> [--effort <level>]` picks a routine's model as its sheet does (`--unset`: its Space's). A model that names a coding agent's mode, and `asks run`, are the person's press while the desktop app runs; a routine is proposed and switched on on its card. |
 | `filament memory` · `memory models` · `memory model <name, auto or off>` | Check the active model, list eligible destinations, choose one or pause learning. Review account quota and backups before confirming with `--yes`. |
 | `filament memory on` · `memory off` | Enable or disable Memory, including recall. Chat history stays available. |
+| `filament memory list [--project <folder, name or id> \| --all]` · `memory forget <id>` · `memory correct <id> <words>` · `memory remember <words> [--project <p>]` | See what memory holds in every project, one project's too or everything; take a line away, put it right or add one of your own, for every project or for one. All accept `--json`. |
+| `filament memory questions` · `memory answer <id> yes\|no` | What memory asks you, such as whether a thing learned about you in two projects holds in every one, and your answer. |
 | `filament memory archive` · `memory archive shrink [--cancel]` | Show the size of your chat history's file and how much of it is empty, or give the empty room back to the disk when Filament next starts. No chat is lost. |
 | `filament chats projects` · `filament chats show <id>` | Find a project by name, id and folder. Check a particular active chat’s project, working folder and whether it has an Undo receipt, even when it’s outside the newest 20. Both accept `--json`. |
 | `filament chats tools <id> [turn] --json` | List saved tool names, statuses, error flags and known exit codes for an active chat. Omit the turn number for the latest turn. A busy chat may have more results coming. |
@@ -3673,6 +3675,16 @@ total time, engine time per call, tokens added, tool rounds and how often replie
 back in under `/memory-engine/`) and **Learning runs** shows what was extracted from which session. Use these to
 decide whether the lookups should move off the critical path: today they run before the upstream call so the model
 sees memory on the very message it answers.
+
+**Remember you across projects** (Settings › Memory › About you, `memory.aboutUser.everywhere`, off at first). Off, each
+project keeps what it learned about you to itself, and memory asks before a thing holds everywhere. On, for a Filament one
+person uses, how you like to work, what you had to correct and your taste in style hold in every project at once; memory is
+told to leave out the kind of thing you make. What you say counts from the next chat on; what only your choices show waits until a second chat
+shows it too. A new chat is given six short lines of it at most, as a hint for what you leave open, and what you say there
+always wins. **Look first for** (`memory.aboutUser.lookFor`) says in your words what matters most. See it in Library › Memory
+under **Everywhere** or with `filament memory list`; what you take away comes back only if you say it yourself. Switched off
+again, what it learned stays there and is given to no chat. A website that runs a Filament for
+each of its users can switch it on for them, and have memory finish reading before a stop (`"learn": true`, below).
 
 **Memory's own model calls are visible in Traffic, and accounted for apart from yours.** Memory's model is never
 called on a client message: the autopilot's lookups are embedding and keyword searches in the engine and the archive,
@@ -8485,7 +8497,7 @@ an agent whose card goes without the shell and without files, or a machine of th
 | `POST /embed/v1/chats/<id>/stop` · `DELETE /embed/v1/chats/<id>` | Stops its turn · deletes it. |
 | `POST /embed/v1/visitors/leave` | `{ visitor }` ends every visit of theirs. |
 | `GET /embed/v1/state` | What Filament is at, for the whole machine: below. |
-| `POST /embed/v1/stop` | `{ waiting?, commands? }` stops Filament where nothing works. |
+| `POST /embed/v1/stop` | `{ waiting?, commands?, learn? }` stops Filament where nothing works. |
 
 `GET /embed/health` answers `{ ok, ready }` to anyone.
 
@@ -8532,15 +8544,20 @@ An agent with a shell can read the token and write what it likes to that address
 - `feed` says what the feed still has to tell (`{ waiting, since, why }`), null for nothing; it counts as work for its first
   minute. What is left at a stop goes at the next start.
 - `state` is `running` while anything works (`holds`: a turn, one about to begin, a sub-agent, a background command, a
-  workflow, a copy or an install of Filament's own and the like), `waiting` where all that is left waits for a person
+  workflow, a chat memory reads where it remembers its person across projects, a copy or an install of Filament's own and the like), `waiting` where all that is left waits for a person
   (`waits`), else `idle`. `since`: how long that has been so. A chat that is no visitor's is counted, never named.
+- `memory` `{ spent }` is what memory's own calls cost, as far back as the daily sums go (with the request log on), once there are any: a row for each thing
+  they were for, on each provider and model, `{ purpose, provider, model, usd, listUsd, requests, unpriced, input, output,
+  cacheRead, cacheWrite }`, totals as a chat's `cost` is told; `unpriced` counts the answered calls without a price. No chat's cost holds them.
 - `next` is what Filament would do by itself first: a time an agent asked to be woken at, a routine's, its answer to a card
   nobody answers. Start the machine again by then.
 - `POST /embed/v1/stop` is decided and done in one step, so no turn that just began is cut: it stops Filament, or answers
   409 with the same state and why. A question that waits, and a background command (a dev server may run for ever), each
   hold it back unless you let them go with `"waiting": true` or `"commands": true`. With
   `experimental.idleCompaction` on, a long chat that rests is compacted first, while its cache makes that cheap: the stop
-  answers 409, and stops Filament when you ask again once that is done.
+  answers 409, and stops Filament when you ask again once that is done. With `"learn": true`, and
+  `memory.aboutUser.everywhere` on, memory first reads the chats it has not learned from yet, answered the same way; else they are
+  read after the next start.
 - **A question outlives the stop.** The next start shows it again, a coding agent's too, and what a visitor is asked waits
   14 days. A permission or a plan a coding agent asks for is asked anew: its turn goes on as Filament starts. A sub-agent
   that waits is ended by the stop, and the agent it works for hears so.

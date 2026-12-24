@@ -99,17 +99,17 @@ const refused = (status, message) => new TicketRefused(message, status);
  *   upgrades: { runs: (req: Req, socket: import("node:stream").Duplex, head: Buffer) => boolean, terminal: (req: Req, socket: import("node:stream").Duplex, head: Buffer) => unknown },
  *   archive: () => any, sessions: () => any,
  *   call: (path: string, body: unknown) => Promise<Response>, modelProblem: (name: string) => string | null, messages: Pick<import("../app/site-messages.js").SiteMessages, "send">,
- *   work: Pick<import("../app/work-now.js").WorkNow, "look">,
+ *   work: Pick<import("../app/work-now.js").WorkNow, "look">, memorySpent?: () => import("../services/records.js").MemorySpent[],
  *   feed?: Pick<ReturnType<typeof import("../app/outside-feed.js").createOutsideFeed>, "tells" | "waits">, copyOf?: (chat: string) => any[],
  *   picture?: (ref: string) => { type: string, bytes: Buffer } | null,
  *   machine?: () => { number: number, data: import("../services/safe-copies.js").DataState } | null, begun?: () => boolean,
  *   port: () => number, ready: () => boolean, maxBytes: () => number,
  *   log?: (level: string, msg: string) => void, sweepMs?: number,
- * }} o  `modelProblem`: why a chat can go on no such model; `feed`, `copyOf`: which chats the website is told of beside its visitors', and one's turns readable
+ * }} o  `modelProblem`: why a chat can go on no such model; `memorySpent`: what memory's own calls cost so far, which no chat's cost holds; `feed`, `copyOf`: which chats the website is told of beside its visitors', and one's turns readable
  *   (core/chat-export.js); `picture`: one kept here, by its name; `machine`: this machine's number and what its start found of the data, where the data folder moves between machines; `begun`: the start is done, whether or not the archive opened; `front`: the front door, which the admin API is asked through; `call`: a POST to Filament's own admin API as this
  *   computer (services/loopback.js), which the website's calls are done by
  */
-export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, modelProblem, messages, work, feed = { tells: () => false, waits: () => null }, copyOf = () => [], picture = () => null, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
+export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, modelProblem, messages, work, memorySpent = () => [], feed = { tells: () => false, waits: () => null }, copyOf = () => [], picture = () => null, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
   /** What each visit holds open: its streams, its sockets, its requests. @type {Map<string, Set<() => void>>} */
   const held = new Map();
   /** @param {string} id @param {() => void} close @returns {() => void} what lets it go */
@@ -292,12 +292,12 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       const visitor = archive() ? visitorOf(archive(), x.chat) : null;
       return visitor === null || visitor === UNREAD_VISITOR ? { ...x, chat: null } : x;
     };
-    const here = machine();
-    return { ...now, holds: now.holds.map(named), waits: now.waits.map(named), next: now.next && named(now.next), words: stateWords(now), feed: feed.waits(), ...(here ? { machine: here } : {}) };
+    const here = machine(), spent = memorySpent();
+    return { ...now, holds: now.holds.map(named), waits: now.waits.map(named), next: now.next && named(now.next), words: stateWords(now), feed: feed.waits(), ...(spent.length ? { memory: { spent } } : {}), ...(here ? { machine: here } : {}) };
   };
   /** Stopped where nothing works that the website does not let go: decided by the stop itself, in one step. @param {any} b @param {Res} res */
   const stopIdle = async (b, res) => {
-    const r = await call("shutdown", { unlessAtWork: true, waiting: b.waiting === true, commands: b.commands === true });
+    const r = await call("shutdown", { unlessAtWork: true, waiting: b.waiting === true, commands: b.commands === true, learn: b.learn === true });
     const j = await r.json().catch(() => null);
     if (r.status === 409) return sendJson(res, 409, { error: String(j?.note || "not stopped"), ...stateFor(j.state) });
     if (!r.ok) throw refused(r.status, String(j?.error?.message || j?.error || `Filament answered ${r.status}`));

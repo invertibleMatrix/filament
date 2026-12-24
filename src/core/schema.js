@@ -1723,6 +1723,20 @@ export const MEMORY = group(
         "Empty = low: memory reads and files, it does not solve. `model` sends none (the model's own). Else a level the model takes; one it does not take is fitted as every request's is (rules.effort.onUnsupported).",
       ),
     }),
+    aboutUser: group("What memory learns of the user themselves.", {
+      everywhere: p(
+        "boolean",
+        false,
+        "What is learned about the user holds in every project at once.",
+        "For a Filament one person uses. On: the learner also looks for how they like to work and their taste in style, never the kind of thing they make. It is filed for every project, and a new session is given a few lines of it as a hint their own words always beat: what they said at once, what only their choices showed once a second session showed it too. Off: each project keeps what it learned of the user, and the curator asks before it holds everywhere. On, a website that runs this Filament can also have memory read what waits before a stop (`POST /embed/v1/stop` `learn`), and a chat being read holds that stop back.",
+      ),
+      lookFor: p(
+        "string",
+        "",
+        "What to look for about the user first, in your words.",
+        "Added to what memory's model is told, where `everywhere` is on: \"their humour, the colours they keep choosing, how much they want to be asked\".",
+      ),
+    }),
     curator: group("Memory's sleep: a pass over a project's memory between sessions.", {
       enabled: p(
         "boolean",
