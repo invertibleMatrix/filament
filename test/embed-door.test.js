@@ -296,6 +296,25 @@ describe("the website's own calls", () => {
     }
   });
 
+  test("the website puts a chat on another model as the pack lets it, and the chat stays on the pack's agent", async () => {
+    const free = await hosted({ lead: { models: ["agent/m-1", "agent/m-2"] } });
+    try {
+      const ask = (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body = undefined) => free.site.call(free.door, method, `/embed/v1/${path}`, body);
+      const made = (await ask("POST", "chats", { visitor: "ana", folder: free.folder, model: "agent/m-2" })).body.id;
+      const settings = async () => (await (await free.t.api(`${S(made)}/settings`)).json()).flat;
+      assert.equal((await ask("GET", `chats/${made}`)).body.model, "agent/m-2", "by the name it was given, as the picker writes one");
+      assert.match(String((await settings())["model.meta"]), /lead$/);
+      assert.deepEqual((await ask("POST", `chats/${made}/model`, { model: "m-1" })).body, { ok: true, model: "m-1" });
+      assert.equal((await settings())["model.name"], "m-1");
+      for (const [model, status] of /** @type {[any, number][]} */ ([["", 400], [5, 400], ["agent/none-1", 400], ["agent/m-3", 403]])) {
+        assert.equal((await ask("POST", `chats/${made}/model`, { model })).status, status, String(model));
+        assert.equal((await ask("POST", "chats", { visitor: "ana", folder: free.folder, model })).status, status, String(model));
+      }
+    } finally {
+      await free.stop();
+    }
+  });
+
   test("a chat of the person's is none of the website's", async () => {
     const own = await h.own();
     for (const [method, path, body] of /** @type {[string, string, any][]} */ ([["GET", `chats/${own}`], ["POST", `chats/${own}/messages`, { id: "message-9", text: "x" }], ["POST", `chats/${own}/stop`], ["DELETE", `chats/${own}`]])) {

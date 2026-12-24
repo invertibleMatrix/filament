@@ -8400,11 +8400,12 @@ an agent whose card goes without the shell and without files, or a machine of th
 
 | Call | What it does |
 |---|---|
-| `POST /embed/v1/chats` | `{ visitor, folder, title?, key? }` makes a chat for a visitor. The same `key` again answers the same chat. |
-| `GET /embed/v1/chats/<id>` | Whose it is, its title, whether it is busy or waits for an answer, the number of its newest `turn`, and its `cost` so far, as the feed says it. |
+| `POST /embed/v1/chats` | `{ visitor, folder, title?, key?, model? }` makes a chat for a visitor, on your pack's agent; `model` puts it on another model than the agent's own, where the pack's lock leaves that free. The same `key` again answers the same chat. |
+| `GET /embed/v1/chats/<id>` | Whose it is, its title, the `model` it goes on, whether it is busy or waits for an answer, the number of its newest `turn`, and its `cost` so far, as the feed says it. |
 | `GET /embed/v1/chats/<id>/turns` | The whole chat, readable: each turn's message, then the agent's words and steps. A turn that failed stays `open`, for the next message to go on from, and says why in `failed`. |
 | `GET /embed/v1/pictures/<ref>` | A picture the feed or a chat's turns name. |
 | `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
+| `POST /embed/v1/chats/<id>/model` | `{ model }` puts the chat on another model, by its name in Filament's model list, as the picker does. |
 | `POST /embed/v1/chats/<id>/stop` · `DELETE /embed/v1/chats/<id>` | Stops its turn · deletes it. |
 | `POST /embed/v1/visitors/leave` | `{ visitor }` ends every visit of theirs. |
 | `GET /embed/v1/state` | What Filament is at, for the whole machine: below. |

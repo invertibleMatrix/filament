@@ -4962,6 +4962,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     archive: () => memory.archive,
     sessions: () => deps.sessions,
     call: embedCall,
+    modelProblem: (name) => launchChecks().problem(parseAgentModel(name)?.model || name),
     messages: siteMessages,
     feed: outsideFeed,
     copyOf: (chat) => copyClean(chatCopy(/** @type {any} */ (deps.sessions).transcript(chat, { work: true }).turns, (p) => runs.keepImages([p]).images[0]?.ref || null), /** @type {any} */ (deps.sessions).redactorFor(chat)),

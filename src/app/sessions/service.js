@@ -4085,13 +4085,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * The settings of a chat the person starts — from a page, the command line, a guest's door — as a pack has them: on
-   * its agent where they name none, and refused where its lock keeps them off what they name.
-   * @param {any} settings @param {unknown} [model]
+   * its agent where they name none, and refused where its lock keeps them off what they name. A website visitor's
+   * (`visitor`) is on its agent whatever model it names.
+   * @param {any} settings @param {unknown} [model] @param {{ visitor?: boolean }} [o]
    */
-  function started(settings, model = null) {
+  function started(settings, model = null, { visitor = false } = {}) {
     if (!pack?.agent) return settings;
     const flat = { ...flatten(settings), ...(model ? { "model.name": String(model) } : {}) };
-    if (opensOnPack(pack, flat)) flat["model.meta"] = pack.agent;
+    if (visitor || opensOnPack(pack, flat)) flat["model.meta"] = pack.agent;
     const why = packLock({ flat });
     if (why) throw refusal(why.status, why.message);
     return unflatten(flat);
