@@ -41,7 +41,9 @@ import { guestHears } from "./embed.js";
 import { artifactsAt } from "../../core/artifacts.js";
 import { holderPass } from "../artifacts.js";
 import { tailnetDoor } from "../../services/tailscale.js";
+import { roomAt } from "../../adapters/git/folder-there.js";
 import { createMachineCaps } from "../../services/machine-caps.js";
+import { createMachineLoad } from "../../services/machine-load.js";
 import { AGENT_TAKES, agentFolderRefusal } from "./remote.js";
 
 /** The folders /clones looks at most: each costs a git run, and a clone two more. */
@@ -118,6 +120,13 @@ export function systemRoutes(a) {
     codingAgents = null,
     accounts = null,
     machineCaps = createMachineCaps(),
+    machineLoad = createMachineLoad({
+      room: roomAt,
+      places: () => [
+        { of: "data", path: dataDir },
+        ...(memory?.projects?.() || []).filter((/** @type {any} */ p) => p.cwd).map((/** @type {any} */ p) => ({ of: /** @type {const} */ ("projects"), path: String(p.cwd) })),
+      ],
+    }),
   } = a;
   /**
    * The coding agents signed in here, by the names Settings › Coding agents gives them: connected, their program here,
@@ -276,6 +285,8 @@ export function systemRoutes(a) {
     // its GPUs (services/machine-caps.js `MachineCaps`), and the coding agents signed in here, by name — what another
     // machine's agents choose where a task runs by. Nothing of whose machine it is: no folder, user, environment or account.
     ["GET", "/machine/caps", guard(async (r) => sendJson(r.res, 200, { platform: process.platform, ...(await machineCaps.read()), codingAgents: signedInAgents() }))],
+    // How loaded it is now (services/machine-load.js `MachineLoad`): asked every few seconds while a window shows it.
+    ["GET", "/machine/load", guard(async (r) => sendJson(r.res, 200, { platform: process.platform, ...(await machineLoad.read()) }))],
     // Everything you can type into a chat, with the words THIS configuration uses (Docs → Commands).
     ["GET", "/commands", (r) => sendJson(r.res, 200, commandCatalog(config.get()))],
     // What the token estimator has learned, per upstream+model (Settings → Observability): the factor each key

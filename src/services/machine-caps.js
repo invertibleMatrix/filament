@@ -74,7 +74,7 @@ export function macAvailable(out) {
  * A program's output, or null where it is not here, failed or took past `timeoutMs`.
  * @param {string} file @param {readonly string[]} args @param {number} timeoutMs @returns {Promise<string | null>}
  */
-const runOut = (file, args, timeoutMs) =>
+export const runOut = (file, args, timeoutMs) =>
   new Promise((resolve) => {
     try {
       execFile(file, [...args], { timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 }, (err, stdout) => resolve(err ? null : String(stdout)));

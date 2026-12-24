@@ -42,7 +42,7 @@ import { CONVERSATION_HEADERS } from "../../core/conversation.js";
  */
 export const VIEW_ROUTES = Object.freeze([
   // What Filament is, and its live stream.
-  "/state", "/commands", "/features", "/alerts", "/jobs", "/live", "/events", "/schema", "/remote/me",
+  "/state", "/commands", "/features", "/alerts", "/jobs", "/live", "/events", "/schema", "/remote/me", "/machine/load",
   // The chats.
   "/sessions/holders", "/sessions/:id", "/sessions/:id/goal", "/sessions/:id/live-state", "/sessions/:id/requests",
   "/sessions/:id/subagents", "/sessions/:id/subagents/views", "/sessions/:id/subagents/:sid", "/sessions/:id/second-looks/:sid",
@@ -86,7 +86,7 @@ export const viewReads = (method, pattern) => !!pattern && ((method === "GET" &&
  * of their own — started, sent its turns, followed with its sub-agents, its asks answered, its turn stopped — a file of
  * its folder, what Filament is, the clones it knows and the models that answer here, which their sub-agent's chat runs
  * on (s-launch), what this machine has to work with — CPUs, memory, GPU, coding agents —, which they choose by
- * (p-caps), a command run in such a folder (exec.js), its own alone, and what this machine's Spaces of a repository
+ * and how loaded it is (p-caps), a command run in such a folder (exec.js), its own alone, and what this machine's Spaces of a repository
  * wrote, which their machine's Space of it pulls (sp-cross: spaces.js, of folders they may use). Never Settings, config,
  * keys, providers, pairing, devices or a stop of Filament: a prompt injected into an agent there reaches none of them. Each is
  * `<method> <the row's own pattern>`, as the admin API's router matched it; a row added later is refused them until it
@@ -95,7 +95,7 @@ export const viewReads = (method, pattern) => !!pattern && ((method === "GET" &&
 export const AGENT_ROUTES = Object.freeze([
   // Who they are, what Filament is, the clones of a project it knows, the models that answer here, and what this machine
   // has to work with now.
-  "GET /remote/me", "GET /state", "GET /clones", "GET /models", "GET /machine/caps",
+  "GET /remote/me", "GET /state", "GET /clones", "GET /models", "GET /machine/caps", "GET /machine/load",
   // A chat: started, its turns sent, followed, stopped.
   "POST /sessions", "GET /sessions/:id", "GET /sessions/:id/live-state", "POST /sessions/:id/turns", "GET /runs/:id/events", "POST /sessions/:id/stop",
   // Its asks, listed and answered.
@@ -640,9 +640,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * (`AGENT_TAKES`) is bound to that copy (http/admin/sessions.js), works there whatever agentLoop.roots lists, and is read
  * back from there — Run on. `tunnel-device`: a device's token through a tunnel, on loopback, is that device's (guards.js
  * `whoIs`), so a machine reached by SSH alone pairs the desk a device there. `move`: a project is copied here
- * from another machine, and from here to it, under a ticket of its own (move.js) — Continue on another machine.
+ * from another machine, and from here to it, under a ticket of its own (move.js) — Continue on another machine. `load`:
+ * it says how loaded it is (GET /machine/load).
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";

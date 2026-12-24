@@ -5,7 +5,7 @@
 // answer holds one of Node's few file threads, never one for each folder; one folder that hangs on a share that answers
 // (a dead link) is that folder's alone.
 import { readFileSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { stat, statfs } from "node:fs/promises";
 
 /**
  * How long a folder's stat is waited for (`folderThere`). A folder on a network mount gone offline — a mapped drive, an
@@ -230,4 +230,25 @@ export async function folderThere(folder, { ms = FOLDER_STAT_MS, statOf = stat }
   const rest = left();
   if (rest <= 0) return null;
   return within(ask(f, rest, statOf), rest);
+}
+
+/**
+ * The disk a folder is on, as far as a program may use it: its number, the room left there and its size. Null where the
+ * folder is not there, or its disk does not answer within `ms` (`folderThere`, asked first: a share that hangs is not
+ * asked for its room). @param {string} folder @param {{ ms?: number }} [o]
+ * @returns {Promise<{ dev: string, freeBytes: number, totalBytes: number } | null>}
+ */
+export async function roomAt(folder, { ms = FOLDER_STAT_MS } = {}) {
+  if (!(await folderThere(folder, { ms }))) return null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const read = Promise.all([stat(folder, { bigint: true }), statfs(folder, { bigint: true })]).then(
+    ([at, on]) => ({ dev: String(at.dev), freeBytes: Number(on.bavail * on.bsize), totalBytes: Number(on.blocks * on.bsize) }),
+    () => null,
+  );
+  try {
+    return await Promise.race([read, new Promise((r) => (timer = setTimeout(() => r(null), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
