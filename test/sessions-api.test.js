@@ -4553,9 +4553,10 @@ describe("a switch Filament answers where Ask before a handoff is off (the owner
       return long("SUMMARY: obsolete.");
     };
     try {
-      await assert.rejects(s.turn(id, { content: "two" }, fakeReq(), new FakeRes()), { status: 409 });
+      await s.turn(id, { content: "two" }, fakeReq(), new FakeRes());
       assert.equal(calls, 1);
-      assert.equal(pipe.calls.length, before);
+      assert.equal(pipe.calls.length, before + 1, "the message goes again, by what the conversation holds now");
+      assert.equal(JSON.stringify(pipe.calls.at(-1)).includes("SUMMARY: obsolete."), false);
       assert.deepEqual(archive.getCompactions(id), []);
     } finally {
       memory.callModel = was;
@@ -4583,10 +4584,10 @@ describe("a switch Filament answers where Ask before a handoff is off (the owner
       result.resolve(long("SUMMARY: the chat so far."));
       const first = await sending;
       assert.equal(duplicate.status, 409);
-      assert.equal(first.status, 409);
-      assert.equal(calls, 1);
-      assert.equal(pipe.calls.length, before);
-      assert.deepEqual(archive.getCompactions(id), []);
+      assert.ok(!(first instanceof Error), String(first));
+      assert.equal(calls, 2, "the summary made for the destination left is dropped, and one is written for the newest");
+      assert.equal(pipe.calls.length, before + 1);
+      assert.equal(archive.getCompactions(id).length, 1);
       assert.equal(s.settingsOf(id).effective.model.name, "agent/m3");
     } finally {
       result.resolve("");

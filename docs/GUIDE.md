@@ -8411,9 +8411,10 @@ Two more words may follow the ticket in the frame's address, each URL-encoded: `
 "colors": { "background", "panel", "input", "text", "accent" }, "font": { "family", "size" } }`), and `&tab=` the name of a tab
 of yours in the right bar (below).
 
-**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. A chat opened
-with `view: "full"` and `opens: "chat"` has the owner's message box; a pack's `composer` says which parts of it show. Where
-`server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
+**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. They are never
+asked about a compaction or a handoff, whatever Settings › Experimental says: Filament takes the way the card would
+recommend. A chat opened with `view: "full"` and `opens: "chat"` has the owner's message box; a pack's
+`composer` says which parts of it show. Where `server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
 
 Until the page says `ready`, lay something of yours over the frame rather than hiding it: a browser stops drawing a hidden
 frame of another site, so the chat would not finish opening. A page that lost one of its files on the way loads again by
