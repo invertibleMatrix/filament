@@ -3022,6 +3022,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // the provider named, with why it cannot run in words; the effort it runs at; and the list a launcher reads.
     chooseModel: async (name, provider, prefer = null, within = null) => chooseModelOf(name, provider, choiceBook(await modelBook.fresh()), { prefer, within }),
     effortOf: (model, wanted, asked) => effortOfModel(model, wanted, { cfg: config.get(), families: modelBook.now()?.families || [] }, { asked }),
+    modelsRead: () => modelBook.fresh(),
     atProviderOf: (model, like) => {
       const cfg = config.get(), at = upstreamOfModel(cfg, like);
       return !at || upstreamOfModel(cfg, model) === at ? model : servedAt(modelBook.now()?.families || [], model, at);

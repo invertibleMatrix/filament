@@ -232,6 +232,23 @@ test("an orchestrator that keeps its workers with the chat's provider: a worker'
   assert.deepEqual(posts.map((p) => p.body.model), ["ours/small", "mine/small", "mine/small", "other/big", "other/big", "ours/small"].map((m) => `agent/${m}`));
 });
 
+// (fails before: yes: the first helper after a key was added ran on the chat's own model)
+test("an agent's launch reads the providers' lists again first, so a provider added just now serves its worker's model", async () => {
+  let listed = false;
+  const lead = /** @type {any} */ ({ ...shippedCard("orchestrator"), workers: { models: [], efforts: {}, byCard: {}, ask: null, parallelize: true, sameProvider: true } });
+  const reviewer = /** @type {any} */ ({ ...shippedCard("reviewer"), models: ["ours/small"] });
+  const { registry, posts } = scripted(async () => ({ report: "ok" }), {
+    session: () => ({ cwd: root, model: "mine/big", projectId: "p1" }),
+    settings: () => ({ model: { name: "mine/big", meta: "lead" }, subagents: { pool: [{ model: "", seats: 4 }] }, loop: { permissions: "edit" } }),
+    card: (/** @type {string} */ tag) => (tag === "lead" ? lead : tag === "reviewer" ? reviewer : null),
+    modelsRead: async () => void (listed = true),
+    atProviderOf: (/** @type {string} */ model) => (listed ? model.replace("ours/", "mine/") : null),
+  });
+  const r = await openDoor(registry).subagents.run({ id: "toolu_1", input: { run_in_background: false, description: "Look", prompt: "look", subagent_type: "reviewer" }, emit: () => {}, signal: null });
+  assert.ok(r.ok, r.text);
+  assert.equal(posts[0].body.model, "agent/mine/small");
+});
+
 test("a follow-up continues the same conversation; refused while it runs and from another session", async () => {
   const gate = deferred();
   const { registry, posts } = scripted(async ({ n }) => {

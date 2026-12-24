@@ -447,6 +447,8 @@ const sinceBlock = (v, r, w) =>
  *   Left out, a launch's model runs as named
  * @property {(model: string, like: string) => string | null} [atProviderOf]  a model as the provider `like` runs at serves
  *   it, null where that one does not. Left out, every provider serves every model
+ * @property {() => Promise<unknown>} [modelsRead]  the providers' lists of models read again where one changed, which
+ *   `atProviderOf` reads as they stand
  * @property {(model: string, wanted: string | null, asked: boolean) => { level: string | null, wire: string, levels: string[] | null, spelled: boolean }} [effortOf]
  *   the effort a model runs at for the level asked, and the name its requests carry for it (E23-D5). Left out, a
  *   sub-agent runs at its model's own
@@ -10285,6 +10287,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (!followed && view === "fork" && naming.length) throw new Error(`a fork runs as the main agent's request does, its model and effort with it — leave ${listed(naming)} out, or choose another context`);
             // A model several accounts serve runs on the one the chat's agent runs on, where it is one of them; where the
             // person set the list its card runs from, on that list alone, at its efforts (the owner's of 11-19).
+            await ctx?.modelsRead?.();
             // What the turn runs on as its agent calls: a launch the card holds starts on it at the Accept, as the card says.
             const parentOn = onNow();
             const chosen = followed || on ? null : await agentChoice(chainId, input, { card: cardOf(own ? String(workerFor(named, kind)) : kind), model: parentOn.model || null });
