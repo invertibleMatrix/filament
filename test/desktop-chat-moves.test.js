@@ -71,7 +71,7 @@ test("a chat that comes back here: the ticket is one for a line, for its sheet, 
   });
   const way = { ways: [{ url: HOME, fingerprint: PRINT }, { url: TAIL }], ticket: "secret" };
   assert.equal((await o.call({ op: "here", machine: "m-mac", chat: "c1", transfer: T, folder: "", take: [], leave: [] })).ok, true);
-  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves/here", body: { chat: "c1", transfer: T, ...way, folder: "", take: [], leave: [] } }]);
+  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves/here", body: { chat: "c1", transfer: T, at: { id: "m-mac", name: "Mac mini" }, ...way, folder: "", take: [], leave: [] } }]);
   for (const op of ["again", "cancel"]) {
     await o.call({ op, machine: "m-mac", transfer: T, comes: true });
     assert.deepEqual(o.at("here").at(-1), { method: "POST", path: `/moves/${T}/${op}`, body: way });

@@ -43,7 +43,7 @@ const ok = async (m, method, path, body) => {
   return said;
 };
 
-/** A chat with a thread, in a repository of its own on the first machine. @param {Two} two @param {string} name */
+/** A chat with a thread, in a repository of its own on the first machine. @param {Pick<Two, "here" | "mine">} two @param {string} name */
 export async function chatIn({ here, mine }, name) {
   const folder = join(mine, name);
   mkdirSync(folder);
@@ -80,15 +80,15 @@ async function goneThere(two, name, chat) {
  * the two that is: `back`, it is on its way back to the project it left.
  * @param {Two} two @param {string} name @param {{ here?: string, there?: string, cut?: number, full?: { here?: string, there?: string } }} fault
  *   where each machine dies or its disk runs full, or after how many bytes the network is cut, twice as many each time after
- * @param {{ back?: boolean, comes?: boolean }} [o]  `comes`: on its way back, asked for by the machine it comes to, over the line that one holds
+ * @param {{ back?: boolean, comes?: boolean }} [o]  `comes`: asked for by the machine it comes to, over the line that one holds: on its way back, or where it never was
  * @returns {Promise<string[]>}  the machines that died, in turn
  */
 export async function broken(two, name, fault, { comes = false, back = comes } = {}) {
-  const chat = await chatIn(two, name);
+  const chat = await chatIn(comes && !back ? { here: two.there, mine: two.theirs } : two, name);
   const from = back ? await goneThere(two, name, chat) : chat.folder;
-  const [here, there] = back ? [two.there, two.here] : [two.here, two.there];
+  const [here, there] = back || comes ? [two.there, two.here] : [two.here, two.there];
   const way = back && !comes ? { here, there, ...two.homeward } : { here: two.here, there: two.there, remote: two.remote, ask: two.ask };
-  const folder = back ? chat.folder : join(two.theirs, name);
+  const folder = back ? chat.folder : join(comes ? two.mine : two.theirs, name);
   /** A word sent in the chat on each machine that runs: who took it. */
   let sent = 0;
   const probe = async () => {
@@ -138,7 +138,7 @@ export async function broken(two, name, fault, { comes = false, back = comes } =
         filled.add(f.machine.name);
       }
       try {
-        if (m ? m.state === "failed" && !m.sheet : (await here.api("/api/moves")).status === 200) await ok(way.here, "POST", comes ? "/api/moves/here" : "/api/moves", { chat: chat.id, transfer: move.transfer, ...(comes ? {} : { to: there.machine }), ways: [{ url: way.there.far, fingerprint: way.remote.fingerprint }], ticket: await move.ticket(), ...(back ? {} : { folder }) });
+        if (m ? m.state === "failed" && !m.sheet : (await here.api("/api/moves")).status === 200) await ok(way.here, "POST", comes ? "/api/moves/here" : "/api/moves", { chat: chat.id, transfer: move.transfer, ...(comes ? { at: here.machine } : { to: there.machine }), ways: [{ url: way.there.far, fingerprint: way.remote.fingerprint }], ticket: await move.ticket(), ...(back ? {} : { folder }) });
         else if (m?.state === "asked") {
           assert.deepEqual([m.sheet.blockers, m.sheet.there.folder, !!m.sheet.back], [[], folder, back], name);
           await move.go(m.print, comes ? { folder } : {});

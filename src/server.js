@@ -5165,11 +5165,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     ...overrides.handover,
   });
-  Object.assign(moveSteps.line, callSteps({ handover: () => chatHandover, lines: moves.lines }));
+  // Another machine's agents' device takes no chat of this machine's own: those that left from there alone.
+  const mayAsk = (/** @type {import("./services/move/tickets.js").Ticket} */ { device, from }, /** @type {string} */ chat) =>
+    devices.get(device)?.scope !== "agent" || chatOwners.all().some((o) => o.standing === "here" && o.other.id === from.id && o.chats.includes(chat));
+  Object.assign(moveSteps.line, callSteps({ handover: () => chatHandover, lines: moves.lines, may: mayAsk }));
   const chatCalling = createChatCalling({
     dataDir,
     moves,
     away: chatOwners.awayOf,
+    isHere: (chat) => !chatOwners.awayOf(chat) && !!memory.archive?.chainHead(chat),
     ticketAt: movePlaces.ticketAt,
     machine: () => machine.get(),
     key: () => loadKey(dataDir),

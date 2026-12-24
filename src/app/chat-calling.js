@@ -1,7 +1,8 @@
 // @ts-check
-// A chat asked for by the machine it is to go on on (Continue here): the copy a chat left behind asks the machine it went
-// to for it. That machine drives the move as it does any (chat-handover.js), and this one holds the line its calls come
-// over (services/move/lines.js), by the access it has there: a way from there to here is never needed. The calls are
+// A chat asked for by the machine it is to go on on (Continue here): by the copy it left behind there, or as the person
+// takes one that never was there. The machine that has it drives the move as it does any (chat-handover.js), and this
+// one holds the line its calls come over (services/move/lines.js), by the access it has there: a way from there to here
+// is never needed. The calls are
 // answered by the steps a ticket opens for a machine that is let in (chat-handover-there.js) — before the person's yes
 // here, those alone that read, and after it in the folder they said yes to.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -39,10 +40,12 @@ const kept = (t) => ({ t, news: null, seen: "", link: null, stop: null, more: fa
 const refusal = (status, error, extra = {}) => Object.assign(new Error(error), { status, extra });
 
 /**
- * What the machine that has the chat answers under a line's ticket. @param {{ handover: () => import("./chat-handover.js").ChatHandover, lines: import("../services/move/lines.js").Lines }} o
+ * What the machine that has the chat answers under a line's ticket.
+ * @param {{ handover: () => import("./chat-handover.js").ChatHandover, lines: import("../services/move/lines.js").Lines, may?: (ticket: import("../services/move/tickets.js").Ticket, chat: string) => boolean }} o
+ *   `may`: whether that ticket's device may ask for the chat
  * @returns {Record<string, import("../services/move/index.js").Step>}
  */
-export function callSteps({ handover, lines }) {
+export function callSteps({ handover, lines, may = () => true }) {
   /** What the person there pressed, its refusal said as it is here. @param {() => any} what */
   const pressed = async (what) => {
     try {
@@ -61,8 +64,12 @@ export function callSteps({ handover, lines }) {
   /** Whether the move asks nothing of that machine any more. @param {string} transfer */
   const over = (transfer) => ENDED.has(now(transfer).state) && handover().resting(transfer);
   return {
-    begin: ({ transfer, from }, { chat, folder, take, leave }) =>
-      pressed(() => handover().look({ chat: String(chat), transfer, to: from, line: true, folder: String(folder || ""), take: Array.isArray(take) ? take.map(String) : [], leave: Array.isArray(leave) ? leave.map(String) : [] })),
+    begin: (ticket, { chat, folder, take, leave }) =>
+      pressed(() => {
+        const { transfer, from } = ticket;
+        if (!may(ticket, String(chat))) throw refusal(403, `${from.name} reaches this machine as its agents' device, which asks for chats that left ${from.name} alone: ask for this one in the app there, paired with this machine`, { code: "ACCESS" });
+        return handover().look({ chat: String(chat), transfer, to: from, line: true, folder: String(folder || ""), take: Array.isArray(take) ? take.map(String) : [], leave: Array.isArray(leave) ? leave.map(String) : [] });
+      }),
     get: ({ transfer }) => pressed(() => handover().get(transfer)),
     go: ({ transfer }, { print, summary }) => pressed(() => handover().go(transfer, { print: String(print || ""), summary: summary !== false })),
     again: ({ transfer }) => pressed(() => handover().again(transfer)),
@@ -83,15 +90,17 @@ export function callSteps({ handover, lines }) {
     },
   };
 }
+/** A machine as a request names it; null where it names none. @param {any} v @returns {{ id: string, name: string } | null} */
+const named = (v) => (typeof v?.id === "string" && v.id ? { id: v.id, name: String(v.name || "").slice(0, 80) || "another machine" } : null);
 /** @param {any} v @returns {any[]} */
 const list = (v) => (Array.isArray(v) ? v : []);
 
 /**
  * @param {{ dataDir: string, moves: Pick<import("../services/move/index.js").Moves, "answer" | "tickets">, machine: () => { id: string, name: string },
- *   away: (chat: string) => { to: { id: string, name: string } } | null, ticketAt: import("./move-places.js").MovePlaces["ticketAt"], key: () => Buffer,
- *   told: (move: any) => void, log?: (level: string, line: string) => void, answerMs?: number, againMs?: readonly number[] }} o  `away`: where a chat's newest move left it; `told`: how one stands, for the page
+ *   away: (chat: string) => { to: { id: string, name: string } } | null, isHere: (chat: string) => boolean, ticketAt: import("./move-places.js").MovePlaces["ticketAt"], key: () => Buffer,
+ *   told: (move: any) => void, log?: (level: string, line: string) => void, answerMs?: number, againMs?: readonly number[] }} o  `away`: where a chat's newest move left it; `isHere`: whether it is written on this machine; `told`: how one stands, for the page
  */
-export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key, told, log = () => {}, answerMs = ANSWER_MS, againMs = AGAIN_MS }) {
+export function createChatCalling({ dataDir, moves, machine, away, isHere, ticketAt, key, told, log = () => {}, answerMs = ANSWER_MS, againMs = AGAIN_MS }) {
   const file = join(dataDir, MOVES_DIR, "lines.json");
   /** @type {Map<string, Held>} */
   const held = new Map();
@@ -138,10 +147,10 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     h.news = said;
     return view(h, r.move);
   };
-  /** The line's ticket and ways given by the person's window, else opened there by this Filament's own access. @param {Held["t"]} t @param {{ ways?: Way[], ticket?: string }} o */
+  /** The line's ticket and ways given by the person's window, else opened there by this Filament's own access, and the machine by its name there. @param {Held["t"]} t @param {{ ways?: Way[], ticket?: string }} o */
   const wayTo = async (t, o) => {
-    const { ways, ticket } = o.ticket ? { ways: o.ways ?? [], ticket: o.ticket } : await ticketAt({ machine: t.of.id, transfer: t.transfer, role: "line" });
-    return { ways: ways.map((w) => ({ url: w.url, fingerprint: w.fingerprint ?? null })), ticket: seal(ticket, key()) };
+    const { ways, ticket, to = t.of } = o.ticket ? { ways: o.ways ?? [], ticket: o.ticket } : await ticketAt({ machine: t.of.id, transfer: t.transfer, role: "line" });
+    return { of: { id: to.id, name: to.name }, ways: ways.map((w) => ({ url: w.url, fingerprint: w.fingerprint ?? null })), ticket: seal(ticket, key()) };
   };
 
   /** What comes by a move is taken here. @param {Pick<Held["t"], "transfer" | "of">} t */
@@ -245,7 +254,7 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     const run = async () => {
       for (let n = 0; ; n++) {
         // It came here by another move since: one that failed before asks for nothing.
-        if (h.news?.state === "failed" && !away(h.t.chat)) {
+        if (h.news?.state === "failed" && isHere(h.t.chat)) {
           h.news = { ...h.news, state: "cancelled" };
           told(view(h));
           return drop(h);
@@ -289,14 +298,16 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     /** @param {string} transfer */
     get: (transfer) => press(heldOf(transfer), { op: "get" }),
     /**
-     * The sheet of a chat's coming here, read by the machine that has it, or read anew. `chat`: one that left this machine.
-     * @param {{ chat: string, transfer: string, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[] }} o
+     * The sheet of a chat's coming here, read by the machine that has it, or read anew. `at`: that machine; left out,
+     * the one the chat went to from here.
+     * @param {{ chat: string, transfer: string, at?: { id: string, name?: string }, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[] }} o
      */
-    async look({ chat, transfer, folder = "", take = [], leave = [], ...by }) {
+    async look({ chat, transfer, at, folder = "", take = [], leave = [], ...by }) {
       if (!isTransfer(transfer)) throw refusal(400, "a move has an id of 32 hexadecimal digits");
       const had = held.get(transfer);
-      const of = away(String(chat))?.to;
-      if (!of) throw refusal(409, "this chat is on this machine");
+      if (isHere(String(chat))) throw refusal(409, "this chat is on this machine");
+      const of = named(at) ?? away(String(chat))?.to;
+      if (!of) throw refusal(400, "which machine has the chat?");
       if (had && had.t.chat !== chat) throw refusal(409, "this transfer is another chat's");
       // A yes said before stands till that machine takes this: one that is under way it refuses to read anew.
       const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: had?.t.folder ?? null };

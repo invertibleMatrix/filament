@@ -130,8 +130,8 @@ export function moveRoutes(a) {
     // A chat that goes on on another machine, from this one (app/chat-handover.js), and one asked for from here
     // (app/chat-calling.js, `here`): every move, each as the page shows it.
     ["GET", "/moves", moving(async () => ({ moves: [...a.chatHandover().all(), ...a.chatCalling().all()] }))],
-    // `{ chat, transfer, ways?, ticket?, folder?, take?, leave? }`: a chat that left this machine asked for again, its
-    // sheet read, or read anew, by the machine that has it. Every row of a move then answers for it, its yes with the
+    // `{ chat, transfer, at?: { id, name? }, ways?, ticket?, folder?, take?, leave? }`: a chat of another machine's asked
+    // for from here, its sheet read, or read anew, by the machine that has it: `at`, else the one it left this one for. Every row of a move then answers for it, its yes with the
     // `folder` the sheet shows.
     ["POST", "/moves/here", moving(async (r) => a.chatCalling().look((await r.json()) || {}))],
     // `{ chat, transfer, to: { id, name? }, ways?, ticket?, folder?, take?, leave? }`: the sheet read, or read anew. With

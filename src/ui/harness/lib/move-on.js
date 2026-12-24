@@ -36,7 +36,7 @@ export function moveCalls({ api, bridge }) {
     /** The sheet read, or read anew. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[] }} o */
     look: ({ machine, ...o }) => by({ op: "look", machine, ...o }, "/moves", post({ ...o, to: { id: machine } })),
     /** …of a chat that comes back here, read by the machine that has it. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[] }} o */
-    here: ({ machine, ...o }) => by({ op: "here", machine, ...o }, "/moves/here", post(o)),
+    here: ({ machine, ...o }) => by({ op: "here", machine, ...o }, "/moves/here", post({ at: { id: machine }, ...o })),
     /** @param {string} transfer */
     get: (transfer) => api(at(transfer)),
     /** The yes to the sheet that has that print. @param {string} transfer @param {{ print: string, summary: boolean, folder?: string }} o  `folder`: where the project of a chat that comes here is to stand, as the sheet said */

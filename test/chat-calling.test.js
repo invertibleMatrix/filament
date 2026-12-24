@@ -213,5 +213,63 @@ describe("a chat asked for by the copy it left behind", () => {
   test("a chat that is here is not asked for", async () => {
     const { body } = await call(two.here, "POST", "/api/sessions", { cwd: dir, model: "m-1", preset: "plain" });
     await assert.rejects(asksFor().look(body.id), /this chat is on this machine/);
+    await assert.rejects(asksFor().look(body.id, { at: two.there.machine }), /this chat is on this machine/);
+  });
+
+  /** A project with a chat there, that never was here. @param {Record<string, string | Buffer>} files */
+  const theirOwn = async (files) => {
+    const there = join(dir, `own${++n}`, `Reef${n}`);
+    put(there, files);
+    const id = String((await call(two.there, "POST", "/api/sessions", { cwd: there, model: "m-1", preset: "plain" })).body.id);
+    assert.equal(await says(two.there, id, "a chat of that machine's"), 200);
+    return { there, id, at: two.there.machine };
+  };
+
+  // (fails before: yes — "this chat is on this machine": only a chat that had left here was asked for)
+  test("one that never was here comes with its project, into a folder of its own; it is this machine's then, and goes back the same way", async () => {
+    const w = await theirOwn({ "reef.txt": "a reef\n", "deep/fish.bin": randomBytes(3_000_000) });
+    const here = join(dir, "pulled");
+    const move = asksFor();
+    await assert.rejects(asksFor().look(w.id), /which machine has the chat/);
+    const asked = await move.look(w.id, { at: w.at, folder: here });
+    assert.deepEqual([asked.state, asked.here, asked.of, asked.to.name, asked.sheet.back ?? null, asked.sheet.there.folder], ["asked", true, w.at, two.here.machine.name, null, here]);
+    await move.go(asked.print, { folder: here });
+    await until(async () => (await call(two.here, "GET", `/api/moves/${move.transfer}`)).status === 404, "the end heard here");
+    assert.ok(readFileSync(join(here, "deep/fish.bin")).equals(readFileSync(join(w.there, "deep/fish.bin"))));
+    assert.deepEqual([await says(two.here, w.id, "now here"), await says(two.there, w.id, "and there?")], [200, 410]);
+    await gone(move.transfer);
+    put(here, { "reef.txt": "a bigger reef\n" });
+    const back = moveOver(two, nextId());
+    const sheet = await back.look(w.id);
+    assert.deepEqual([sheet.sheet.there.folder, sheet.sheet.back.files], [w.there, []], "home is where it left");
+    await back.go(sheet.print);
+    await back.until((m) => m.state === "done", "the way back");
+    assert.equal(textOf(w.there, "reef.txt"), "a bigger reef\n");
+    await gone(back.transfer);
+  });
+
+  // (fails before: yes — with no chat here it was taken as come by another move, and let go of: no Try again)
+  test("one that never was here and failed to come is kept, to be tried again from here", async () => {
+    const w = await theirOwn({ "reef.txt": "a reef\n" });
+    const here = join(dir, "pulled again");
+    const move = asksFor();
+    const asked = await move.look(w.id, { at: w.at, folder: here });
+    const steps = two.here.app.moveSteps.landing;
+    const { ready } = steps;
+    steps.ready = async () => { throw Object.assign(new Error("the drive said no"), { code: "NO" }); };
+    const mine = async () => (await call(two.here, "GET", "/api/moves")).body.moves.find((/** @type {any} */ m) => m.transfer === move.transfer)?.state;
+    try {
+      await move.go(asked.print, { folder: here });
+      await until(async () => (await mine()) === "failed", "that it failed, heard here");
+      // Long enough for the line to be held on again.
+      await new Promise((r) => setTimeout(r, 2500));
+      assert.equal(await mine(), "failed");
+    } finally {
+      steps.ready = ready;
+    }
+    await move.again();
+    await until(async () => (await call(two.here, "GET", `/api/moves/${move.transfer}`)).status === 404, "the end heard here", { timeoutMs: 30_000 });
+    assert.equal(await says(two.here, w.id, "now here"), 200);
+    await gone(move.transfer);
   });
 });

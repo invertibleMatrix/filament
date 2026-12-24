@@ -109,6 +109,32 @@ describe("who may send a chat to another machine", () => {
     assert.equal((await call(here, "POST", `/api/sessions/${id}/turns`, { content: "a word here", stream: false })).status, 410);
   });
 
+  // (fails before: yes — no fence stood there: an agents' device reads its own chats alone, and could have taken any)
+  test("asked for from here by its agents' device: a chat that left here comes back, one of that machine's own does not", async () => {
+    await grant({ full: true });
+    const id = await chat("Seal");
+    const ends = async (/** @type {string} */ transfer) => until(async () => { const r = await call(here, "GET", `/api/moves/${transfer}`); return r.status === 404 || r.body.state === "done"; }, "the move's end", { timeoutMs: 30_000 });
+    const out = nextId();
+    await call(here, "POST", "/api/moves", { chat: id, transfer: out, to: { id: there.machine.id }, folder: join(theirs, "Seal") });
+    await until(async () => (await call(here, "GET", `/api/moves/${out}`)).body.state === "asked", "the sheet");
+    await call(here, "POST", `/api/moves/${out}/go`, { print: (await call(here, "GET", `/api/moves/${out}`)).body.print });
+    await ends(out);
+    const at = { id: there.machine.id };
+    const asks = (/** @type {string} */ c, /** @type {string} */ transfer) => call(here, "POST", "/api/moves/here", { chat: c, transfer, at });
+    await until(() => !existsSync(join(there.dataDir, "moves", out)), "what was kept of it gone");
+    const home = nextId();
+    const asked = await asks(id, home);
+    assert.deepEqual([asked.status, asked.body.of], [200, { id: there.machine.id, name: "Workstation" }], JSON.stringify(asked.body));
+    assert.equal((await call(here, "POST", `/api/moves/${home}/cancel`, {})).status, 200);
+    const folder = join(theirs, "Own");
+    mkdirSync(folder);
+    const own = (await call(there, "POST", "/api/sessions", { cwd: folder, model: "m-1", preset: "plain" })).body.id;
+    assert.equal((await call(there, "POST", `/api/sessions/${own}/turns`, { content: "that machine's own", stream: false })).status, 200);
+    const r = await asks(own, nextId());
+    assert.deepEqual([r.status, r.body.code], [403, "ACCESS"], JSON.stringify(r.body));
+    assert.match(r.body.error, /reaches this machine as its agents' device/);
+  });
+
   test("the ticket of a move goes to no address a cancel names: one goes with a ticket for it, and is a press", async () => {
     await grant({ full: true });
     /** @type {string[]} */

@@ -107,7 +107,7 @@ export function createChatMoves({ machines, here, ...io }) {
     const a = answered(await (p.op === "bring"
       ? here(`/moves/${p.transfer}/bring`, { method: "POST", body: { bring: p.bring, ...by } })
       : p.op === "here"
-        ? here("/moves/here", { method: "POST", body: { chat, transfer: p.transfer, ...by, folder, take, leave } })
+        ? here("/moves/here", { method: "POST", body: { chat, transfer: p.transfer, at: way?.to ?? { id: p.machine }, ...by, folder, take, leave } })
         : here("/moves", { method: "POST", body: { chat, transfer: p.transfer, ...(way ?? { to: { id: p.machine } }), folder, take, leave } })));
     // Neither has access: what stands in this window's way is said, for that is the access the person gives it.
     const code = a.json?.code;
