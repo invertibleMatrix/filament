@@ -15,9 +15,12 @@ import { isAgentUpstream } from "../core/schema.js";
  * @param {((upstreamId: string) => Record<string, { label?: string, note?: string }> | null | undefined) | null} [labelsFor]
  */
 export function withAgentWords(cfg, rows, labelsFor = null) {
+  /** @type {Map<string, Record<string, { label?: string, note?: string }> | null | undefined>} */
+  const words = new Map();
   for (const m of rows) {
     if (isAgentUpstream(findUpstream(cfg, m.upstream))) m.codingAgent = true;
-    const own = labelsFor?.(m.upstream)?.[m.upstreamModel];
+    if (!words.has(m.upstream)) words.set(m.upstream, labelsFor?.(m.upstream));
+    const own = words.get(m.upstream)?.[m.upstreamModel];
     if (own?.label) m.label = String(own.label);
     if (own?.note) m.note = String(own.note);
   }

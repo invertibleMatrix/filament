@@ -6,7 +6,7 @@
 // the global answers. The goal stays on the chain's meta: it is state about the session, not a setting.
 import { isDeepStrictEqual } from "node:util";
 import { placeOfName, readModelName } from "../../core/model-caps.js";
-import { listedWhole } from "../../core/routing.js";
+import { isLeftOut, listedWhole } from "../../core/routing.js";
 import { writePromptSettings } from "./prompt-settings.js";
 import { applyPatch, chainBeneath, flatten, globalLayer, resolveChainSettings, resolveSettings, sessionMetaOf } from "../session-settings.js";
 
@@ -69,7 +69,7 @@ export class SessionPolicies {
       const inner = pick.replace(/^agent\//, "");
       const place = inner ? placeOfName(cfg, inner) : null;
       const offered = place?.up && place.route.listed !== false &&
-        !place.up.hiddenModels?.some((id) => id.toLowerCase() === place.sent.toLowerCase()) &&
+        !isLeftOut(place.up, place.sent) &&
         (place.route.match === inner || listedWhole(cfg, readModelName(cfg, inner).base));
       const name = backed ? null : offered ? pick : layer.model?.name || ch.model;
       const set = flatten(patch);

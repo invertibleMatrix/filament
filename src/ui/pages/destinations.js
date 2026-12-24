@@ -380,22 +380,30 @@ const sdkPanel = (u) => {
       /** @param {() => void} change @param {string} words */
       const keepTyped = async (change, words) => {
         if (state.dirty) { change(); markDirty(); toast(`${words} In your unsaved changes: press Save changes (top right).`); draw(); return; }
-        const before = { models: u.models ? [...u.models] : null, hidden: u.hiddenModels ? [...u.hiddenModels] : null, pricing: u.pricing ? { ...u.pricing } : null };
+        const before = { models: u.models ? [...u.models] : null, hidden: u.hiddenModels ? [...u.hiddenModels] : null, known: u.knownModels ? [...u.knownModels] : null, pricing: u.pricing ? { ...u.pricing } : null };
         change();
         try { const r = await putConfig(state.config); state.config = r.config; state.saved = structuredClone(r.config); markDirty(false); modelsP = null; toast(`${words} Saved.`); render(); }
-        catch (/** @type {any} */ e) { if (before.models) u.models = before.models; else delete u.models; if (before.hidden) u.hiddenModels = before.hidden; else delete u.hiddenModels; if (before.pricing) u.pricing = before.pricing; else delete u.pricing; toast(e.message, "err"); draw(); }
+        catch (/** @type {any} */ e) { if (before.models) u.models = before.models; else delete u.models; if (before.hidden) u.hiddenModels = before.hidden; else delete u.hiddenModels; if (before.known) u.knownModels = before.known; else delete u.knownModels; if (before.pricing) u.pricing = before.pricing; else delete u.pricing; toast(e.message, "err"); draw(); }
       };
       const PRICE_FROM = { upstream: "set on this upstream", builtin: "Filament's built-in API rates" };
       const draw = () => { const seq = ++drawSeq; return Promise.all([models(), usage30(), loadCaps(u)]).then(([m, use, cr]) => {
         if (seq !== drawSeq) return;
-        const hiddenSet = new Set((u.hiddenModels || []).map((x) => String(x).toLowerCase()));
         const info = m.upstreams?.[u.id] || {};
+        // A coding agent's models that came since its list was last changed are out too, until ticked (app/models.js
+        // `newModels`): a change here knows every model it lists by now.
+        const known = new Set((u.knownModels || []).map((x) => String(x).toLowerCase()));
+        const outNow = [...(u.hiddenModels || []), ...(info.newModels || []).filter((x) => !known.has(String(x).toLowerCase()))];
+        const leaveOut = (names) => {
+          u.hiddenModels = names;
+          if (agentUp) u.knownModels = names.length ? [...new Set([...(u.knownModels || []), ...(info.all || []), ...Object.keys(info.sameAs || {}), ...(info.newModels || [])])] : [];
+        };
+        const hiddenSet = new Set(outNow.map((x) => String(x).toLowerCase()));
         // advertised names (the server already drops saved hidden ones) minus names hidden in the unsaved draft
         const mine = m.models.filter((x) => x.upstream === u.id && x.source !== "effort-variant" && !hiddenSet.has(String(x.upstreamModel || "").toLowerCase()));
         // hiddenModels speaks for discovered names: a name an exact route spells is always offered
         const hidable = (x) => x.source !== "route";
         const isHidden = (x) => hidable(x) && hiddenSet.has(String(x.name).toLowerCase());
-        const setHidden = (names, hide) => { const low = new Set(names.map((n) => String(n).toLowerCase())); const list = (u.hiddenModels || []).filter((x) => !low.has(String(x).toLowerCase())); if (hide) list.push(...names); u.hiddenModels = list; markDirty(); draw(); };
+        const setHidden = (names, hide) => { const low = new Set(names.map((n) => String(n).toLowerCase())); const list = outNow.filter((x) => !low.has(String(x).toLowerCase())); if (hide) list.push(...names); leaveOut(list); markDirty(); draw(); };
         const fams = cr.families || [];
         const chat = fams.filter((f) => f.kind !== "other"), other = fams.filter((f) => f.kind === "other");
         const allIds = fams.flatMap((f) => f.members);
@@ -415,13 +423,13 @@ const sdkPanel = (u) => {
           const n = custom.value.trim(); const low = n.toLowerCase(); const out = box.querySelector(".ping-custom-out");
           if (!n) return;
           if (n.includes(",")) { out?.replaceChildren(h("span", { class: "pill err" }, "A model name has no comma: the typed names are kept as a comma list")); return; }
-          const hidden = (u.hiddenModels || []).some((x) => String(x).toLowerCase() === low);
+          const hidden = hiddenSet.has(low);
           const listedHere = !!listedLow?.has(low);
           const own = typedLow.has(low) || listedHere ? null : ownRow(n);
           if (own) { out?.replaceChildren(h("code", {}, n), " ", h("span", { class: "muted small" }, `is ${who}'s own ${own}, offered already`)); return; }
           if ((typedLow.has(low) || listedHere) && !hidden) { out?.replaceChildren(h("code", {}, n), " ", h("span", { class: "muted small" }, typedLow.has(low) ? "is one of the names you typed already" : `is in ${who}'s own list already`)); return; }
           keepTyped(() => {
-            if (hidden) u.hiddenModels = (u.hiddenModels || []).filter((x) => String(x).toLowerCase() !== low);
+            if (hidden) leaveOut(outNow.filter((x) => String(x).toLowerCase() !== low));
             if (!typedLow.has(low) && !listedHere) u.models = [...(u.models || []), n];
           }, `${n} ${hidden && (typedLow.has(low) || listedHere) ? "is shown again" : "is kept"}${!hidden && listedLow && !listedHere ? `. ${notListed}` : "."}`);
         } }, "Add");
@@ -521,7 +529,7 @@ const sdkPanel = (u) => {
           h("div", { class: "toolbar wrap", style: "margin-bottom:8px" }, h("b", { class: "small" }, `Models · ${chat.length}${hiddenCount ? ` (${hiddenCount} id${hiddenCount === 1 ? "" : "s"} hidden)` : ""}`), h("span", { class: "muted small" }, chat.length ? `${allIds.length - other.length} id${allIds.length - other.length === 1 ? "" : "s"} as ${chat.length} model${chat.length === 1 ? "" : "s"}${other.length ? `, and ${other.length} not for chat` : ""}` : ""), h("span", { class: "grow" }), chat.length > 8 ? search : null, h("button", { class: "sm", title: "Ask this upstream (and the others) for a fresh model list. Reads the saved configuration: a route that is still unsaved does not count yet", onclick: () => { modelsP = null; loadCaps.clear(); box.replaceChildren(h("span", { class: "muted small" }, "asking the upstream…")); models(true).then(draw); } }, "Refresh list")),
           discovered,
           why && !discovered ? h("p", { class: "muted small", style: "margin:0 0 8px" }, why) : why ? null : h("p", { class: "muted small", style: "margin:0 0 8px" }, agentUp ? "One row per model, its variants folded in, as the harness's picker shows it; ▸ lists a model's ids. Click an id to ping it. Untick a model to keep it out of pickers (its names still work when asked for). Tune sets its reasoning or context window. Agent turns are paid by the agent's subscription; Tune → Pricing can give a model a list price, for what the same tokens would cost per token. Press Save changes when done." : "One row per model, its variants folded in, as the harness's picker shows it; ▸ lists a model's ids. Click an id to ping it (a tiny real request through your routes and rules). Untick a model to keep it out of pickers — its names still work when asked for. Tune sets what it can do here and, under Pricing, its list price. Press Save changes when done."),
-          allIds.length > 1 ? h("div", { class: "row", style: "margin:0 0 8px;gap:8px" }, h("button", { class: "sm ghost", title: "Hide every model of this upstream from the pickers, then tick the few you want", onclick: () => { u.hiddenModels = [...new Set([...(info.all || []), ...allIds.filter(hidable).map((x) => x.name)].filter(Boolean))]; markDirty(); draw(); } }, "Hide all"), hiddenCount ? h("button", { class: "sm ghost", onclick: () => { u.hiddenModels = []; markDirty(); draw(); } }, `Show all (${hiddenCount} hidden)`) : null) : null,
+          allIds.length > 1 ? h("div", { class: "row", style: "margin:0 0 8px;gap:8px" }, h("button", { class: "sm ghost", title: "Hide every model of this upstream from the pickers, then tick the few you want", onclick: () => { leaveOut([...new Set([...(info.all || []), ...allIds.filter(hidable).map((x) => x.name)].filter(Boolean))]); markDirty(); draw(); } }, "Hide all"), hiddenCount ? h("button", { class: "sm ghost", onclick: () => { leaveOut([]); markDirty(); draw(); } }, `Show all (${hiddenCount} hidden)`) : null) : null,
           list2.length ? capLegend(h) : null,
           capNote,
           list2.length ? h("div", { class: "table-wrap" }, h("table", { class: "small models-table fam-table" }, h("thead", {}, head), h("tbody", {}, ...list2.flatMap(famRows)))) : null,

@@ -5,7 +5,7 @@
 // person acts on: a coding agent not connected, signed out or its plan used up, a provider switched off, no model like
 // it, with the nearest there are (E23-D3). And the list a launcher reads of what can run now (E23-D4). Pure: the
 // catalogue, the launch's own check, the coding agents and their accounts are handed in.
-import { findRoute, findUpstream, listedParse, renderUpstreamModel, withEffort } from "./routing.js";
+import { findRoute, findUpstream, isLeftOut, listedParse, renderUpstreamModel, withEffort } from "./routing.js";
 import { parseModelSuffix } from "./shaping.js";
 import { readModelName } from "./model-caps.js";
 import { buildFamilies, LEVEL_ORDER } from "./model-families.js";
@@ -326,7 +326,7 @@ function hitsOf(raw, entries, whole = false) {
 /**
  * The upstream a name the picker does not offer runs at as named, or null: a route takes it — never a catch-all, which
  * takes any word — and the name is spelled as Filament names models, with its path ("openrouter/vendor/model"), or is
- * one the person hid from the pickers at that upstream. A bare word nothing lists is matched, never sent.
+ * one the pickers leave out at that upstream. A bare word nothing lists is matched, never sent.
  * @param {any} cfg @param {string} raw
  */
 function routedAsNamed(cfg, raw) {
@@ -335,9 +335,8 @@ function routedAsNamed(cfg, raw) {
   const route = findRoute(cfg, base) || findRoute(cfg, raw);
   if (!route || String(route.match) === "*") return null;
   if (raw.includes("/")) return String(route.upstream);
-  const sent = renderUpstreamModel(route.upstreamModel, base, route.captures || []).toLowerCase();
-  const hidden = (upstreamOf(cfg, route.upstream)?.hiddenModels || []).map((/** @type {unknown} */ x) => String(x).toLowerCase());
-  return hidden.includes(sent) ? String(route.upstream) : null;
+  const sent = renderUpstreamModel(route.upstreamModel, base, route.captures || []);
+  return isLeftOut(upstreamOf(cfg, route.upstream), sent) ? String(route.upstream) : null;
 }
 
 /**

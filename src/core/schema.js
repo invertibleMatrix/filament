@@ -1105,6 +1105,13 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
     "Toggle them on the Upstreams page. Hidden names still work when an agent asks for them by name; they stay out of /v1/models and the Playground picker.",
     { itemType: "string" },
   ),
+  knownModels: p(
+    "array",
+    [],
+    "Coding agents: every model its list held when you last chose which ones to show.",
+    "Filament keeps it as you tick models in Settings › Coding agents. While some are left out, a model in neither list came since: it stays out of the pickers, marked New there, until you tick it. Empty: every new model shows.",
+    { itemType: "string" },
+  ),
   rules: p(
     "rules",
     {},

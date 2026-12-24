@@ -220,7 +220,8 @@ function agentRowOf(families, name) {
           rows.set(m.id.slice(at), { family: f, member: m });
           words[m.id.slice(at)] = { label: f.label, note: f.note };
         }
-  return rows.get(ownModelOf(name.slice(at), [...rows.keys()], words) ?? "") || null;
+  const windowOf = (/** @type {string} */ id) => rows.get(id)?.member.context_window ?? rows.get(id)?.family.context_window;
+  return rows.get(ownModelOf(name.slice(at), [...rows.keys()], words, windowOf) ?? "") || null;
 }
 
 /**

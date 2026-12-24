@@ -8,7 +8,8 @@ import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens } from "./tokens.js";
 import { thinksUnasked } from "./model-traits.js";
 import { autoHourCacheAt, autoMaxTokensFieldAt, autoWireApiAt, instructionsInInputAt, replaysReasoningAt } from "./providers.js";
 import { orderWithout } from "./fallback-order.js";
-import { ownModelOf } from "./own-model.js";
+import { aliasOf, ownModelOf } from "./own-model.js";
+import { leftOutOf } from "./shown-models.js";
 
 /**
  * Whether an upstream is off: by its own switch, or as Cursor's SDK while Settings › Experimental's switch for it is
@@ -356,10 +357,28 @@ export function wireAgentNames(fn, words) {
   agentWordsFor = typeof words === "function" ? words : () => null;
 }
 /**
+ * Whether the pickers leave out a model an upstream takes (core/shown-models.js): the person took it out, or its agent
+ * lists it and it came since they last changed the list. A name nothing lists is not left out: it is no model known here.
+ * @param {any} up @param {string} sent  the name as the upstream receives it
+ */
+export function isLeftOut(up, sent) {
+  const why = leftOutOf(up)(sent);
+  if (why !== "new") return !!why;
+  const n = String(sent).toLowerCase();
+  return !!agentNamesFor(String(up.id || ""))?.some((x) => String(x).toLowerCase() === n);
+}
+/**
  * A model of a coding agent's by the name the agent lists it under (core/own-model.js `ownModelOf`), else as given.
  * @param {string | null | undefined} upstreamId @param {string} sent  the name as the agent is sent it
  */
-export const agentRowOf = (upstreamId, sent) => (upstreamId && ownModelOf(sent, agentNamesFor(String(upstreamId)), agentWordsFor(String(upstreamId)))) || sent;
+export function agentRowOf(upstreamId, sent) {
+  const id = String(upstreamId || "");
+  const names = id ? agentNamesFor(id) : null;
+  if (!names) return sent;
+  const words = agentWordsFor(id);
+  const windowOf = (/** @type {string} */ row) => agentWindowFor(id, row);
+  return aliasOf(sent, names, words, windowOf) || ownModelOf(sent, names, words, windowOf) || sent;
+}
 // The output ceilings providers stated as they refused a request that asked for more (pipeline/dispatch/verdict.js),
 // kept by the model cache, which injects the lookup once as it does the listings'.
 /** @type {(upstreamId: string, sent: string) => number | null} */
@@ -750,7 +769,7 @@ export async function aggregateModels(cfg, { force = false, discover = null } = 
     // bare model too; try both forms and keep a candidate only if the route resolves it back to the discovered id (or
     // its bare form) on this upstream.
     const isRouter = u.type === "openai-compatible" || u.type === "anthropic-compatible";
-    const hidden = new Set((u.hiddenModels || []).map((x) => String(x).toLowerCase()));
+    const leftOut = leftOutOf(u);
     // A route that only adds to a name this upstream lists (its backups, HS-D62) is no name of its own: the name is
     // offered as the upstream lists it, in its place in the list, and a hidden one stays hidden.
     (cfg.routes || []).forEach((r, i) => {
@@ -758,7 +777,7 @@ export async function aggregateModels(cfg, { force = false, discover = null } = 
       if (res.names.includes(renderUpstreamModel(r.upstreamModel, r.match, []))) out.delete(r.match);
     });
     for (const name of res.names) {
-      if (hidden.has(String(name).toLowerCase())) continue; // kept out of pickers by the user; still routable by name
+      if (leftOut(name)) continue; // kept out of pickers; still routable by name
       const slash = name.lastIndexOf("/");
       const bare = slash >= 0 ? name.slice(slash + 1) : null;
       const prefix = slash >= 0 ? name.slice(0, slash) : null;

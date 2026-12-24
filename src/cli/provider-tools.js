@@ -87,6 +87,7 @@ function providerLines(u, shown) {
     ...(u.agent || u.machine ? [] : [`  auth: ${u.authStyle}; wire API: ${u.wireApi}; models path: ${u.modelsPath || "the provider's own"}`]),
     `  asks for its models: ${u.discoverModels ? "yes" : "no"}`,
     `  hidden from the pickers: ${names(u.hiddenModels || [])}`,
+    ...(u.newModels?.length ? [`  of those, new since you chose which to show: ${names(u.newModels)}`] : []),
     `  models typed: ${names(u.models || [])}`,
     ...(Object.keys(u.headers || {}).length ? [`  headers: ${Object.keys(u.headers).join(", ")} (values kept, not shown)`] : []),
     ...((u.routes || []).length ? [`  routes that name it: ${u.routes.map((/** @type {any} */ r) => `${r.match} (${r.as}${r.enabled ? "" : ", off"})`).join(", ")}`] : []),

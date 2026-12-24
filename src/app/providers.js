@@ -17,6 +17,7 @@ import { providerById, planOf, placeholdersOf, fillBaseUrl, providerForBaseUrl, 
 import { UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { cleanName } from "../services/machine.js";
 import { withoutUpstreams } from "../core/routing.js";
+import { leaveOut } from "../core/shown-models.js";
 import { redactConfig } from "../services/config/store.js";
 import { changeConfig, changedSince, changeLines, failure } from "./config-change.js";
 
@@ -116,10 +117,15 @@ const prefixOfName = (name) =>
 
 /**
  * @param {{ config: import("../core/ports.js").ConfigStore, usage?: any, now?: () => number,
- *   machines?: import("../services/machines/index.js").Machines | null }} deps
- *   `machines`: the machines this Filament keeps (services/machines), whose models an upstream of type `filament` offers
+ *   machines?: import("../services/machines/index.js").Machines | null,
+ *   listedNames?: (id: string) => string[] | null, newModels?: (id: string) => string[],
+ *   modelCounts?: (id: string) => { shown: number, total: number } | null }} deps
+ *   `machines`: the machines this Filament keeps (services/machines), whose models an upstream of type `filament` offers;
+ *   `listedNames`: every name a coding agent's account lists by now, null before it was asked; `newModels`: those among
+ *   them that came since the person last changed its list; `modelCounts`: how many models it has and how many the
+ *   pickers show (app/models.js)
  */
-export function createProviders({ config, usage = null, now = Date.now, machines = null }) {
+export function createProviders({ config, usage = null, now = Date.now, machines = null, listedNames = () => null, newModels = () => [], modelCounts = () => null }) {
   /** The last test of each upstream since Filament started: its answer and when (the list's dot). @type {Map<string, any>} */
   const tests = new Map();
 
@@ -158,6 +164,8 @@ export function createProviders({ config, usage = null, now = Date.now, machines
       .filter((/** @type {any} */ r) => r !== pr && (r.upstream === u.id || (r.fallbacks || []).some((/** @type {any} */ f) => f?.upstream === u.id)))
       .map((/** @type {any} */ r) => ({ match: String(r.match), as: r.upstream === u.id ? "first" : "backup", enabled: r.enabled !== false }));
     const q = u.qoder || {};
+    const came = newModels(u.id);
+    const counts = isAgentUpstream(u) ? modelCounts(u.id) : null;
     const unreadable = (/** @type {string} */ place) => lost.has(`upstreams.${u.id}.${place}`);
     return {
       id: u.id,
@@ -183,7 +191,10 @@ export function createProviders({ config, usage = null, now = Date.now, machines
         : null,
       prefix: pr ? String(pr.match).slice(0, -2) : null,
       routes,
-      hiddenModels: u.hiddenModels || [],
+      // What the pickers leave out: the ones taken out, and an account's models that came since.
+      hiddenModels: [...(u.hiddenModels || []), ...came],
+      ...(came.length ? { newModels: came } : {}),
+      ...(counts ? { modelCounts: counts } : {}),
       models: u.models || [],
       discoverModels: u.discoverModels !== false,
       authStyle: u.authStyle || "auto",
@@ -422,7 +433,11 @@ export function createProviders({ config, usage = null, now = Date.now, machines
       if ("modelsPath" in p) nu.modelsPath = String(p.modelsPath ?? "").trim();
       if ("discoverModels" in p) nu.discoverModels = p.discoverModels !== false;
       if ("headers" in p) nu.headers = headersOf(p.headers, u.headers || {});
-      if ("hiddenModels" in p) nu.hiddenModels = namesOf(p.hiddenModels, "hiddenModels");
+      if ("hiddenModels" in p) {
+        const names = namesOf(p.hiddenModels, "hiddenModels");
+        if (agent) Object.assign(nu, leaveOut(nu, names, listedNames(id)));
+        else nu.hiddenModels = names;
+      }
       if ("models" in p) nu.models = namesOf(p.models, "models");
       // One model's row, as a Tune sheet saves it: the row whole, or null to take it away.
       if ("pricingRow" in p) {

@@ -10,11 +10,10 @@ import { buildFamilies } from "../core/model-families.js";
 import { backupsOf, backupsProblem, withBackups, routeWords } from "../core/backups.js";
 import { prefixRouteOf } from "../core/providers.js";
 import { isAgentUpstream } from "../core/schema.js";
+import { leftOutOf } from "../core/shown-models.js";
 import { describeDiff } from "../services/config/diff.js";
 import { changeConfig, changeLines, failure } from "./config-change.js";
 
-/** @param {unknown} s */
-const low = (s) => String(s ?? "").toLowerCase();
 /** @param {any} cfg @param {string} id */
 const upOf = (cfg, id) => (cfg?.upstreams || []).find((/** @type {any} */ u) => u.id === id) || null;
 
@@ -44,14 +43,14 @@ export function modelRoutesView(cfg, base, all) {
     .filter((f) => f.kind !== "other")
     .map((f) => {
       const up = upOf(cfg, f.upstream);
-      const hiddenLow = new Set((up?.hiddenModels || []).map(low));
+      const leftOut = leftOutOf(up);
       const lead = f.members.find((x) => !x.effort && !x.speed && !x.thinking && !x.window) || f.members[0];
       const members = f.members.map((x) => {
         const r = rowOf.get(x.id);
         const name = String(r?.upstreamModel ?? x.id);
         // a name an exact route makes is always offered; the provider's list speaks for the rest
         const hidable = r?.source !== "route";
-        return { id: x.id, name, hidable, hidden: hidable && hiddenLow.has(low(name)) };
+        return { id: x.id, name, hidable, hidden: hidable && !!leftOut(name) };
       });
       const b = backupsOf(cfg, lead.id);
       if (b?.exact) drawn.add(b.index);

@@ -1411,7 +1411,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const churnWatch = createCacheChurnWatch({ onAlert: pushAlert });
   usage.setOnFinishRecord(churnWatch.note);
 
-  const { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt: adoptModels, askAgent, listed, ownNames, typedAs, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close: closeModelCache } = createModelCache({
+  const { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt: adoptModels, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close: closeModelCache } = createModelCache({
     dataDir,
     config,
     log,
@@ -2304,7 +2304,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // How each chat's agent was last given its MCP servers, as its turns met them: its MCP servers panel says it (s6 g-ui).
   const mcpReach = createMcpReach({ lines: createConnectorLines({ archive: () => memory.archive, events, hasRun: runs.hasRun, log }) });
   // Settings › Providers (HS-2): one provider added, changed or removed against the configuration as it stands.
-  const providers = createProviders({ config, usage, machines });
+  const providers = createProviders({ config, usage, machines, listedNames, newModels, modelCounts });
   // Where a secret a chat's own agent asks the person for goes, and what keeps it there (t-secret-card): a provider's
   // key, tested before it is kept; a coding agent's sign-in key, as its sign-in keeps one; a Space app's secret.
   const secretAsks = createSecretAsks({
@@ -4698,7 +4698,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     persistModelCache,
     discoveryOf,
     ownNames,
+    sameAs,
     typedAs,
+    newModels,
     keyedFor,
     labelsFor,
     dryRun: (input) => dryRunWith(config.get, wireApiFor, input),

@@ -31,16 +31,24 @@ function partsOf(text) {
   return { words, version, date, hint: /\[(.*?)\]/.exec(low)?.[1] || "" };
 }
 
+/** The window a bracketed hint names, in tokens ("1m": 1,000,000); null for any other hint. @param {string} hint */
+function sizeOf(hint) {
+  const m = /^(\d+(?:\.\d+)?)([km])$/.exec(hint);
+  return m ? Math.round(Number(m[1]) * (m[2] === "m" ? 1_000_000 : 1000)) : null;
+}
+
 /**
  * The agent's own row that a name is: the name itself, case aside; else the row of the same model at the same version,
  * the row's version read off its id or, for an id that names none (`fable`), off the agent's words for it, which must
  * start with the id's own. The same window hint and the same snapshot's date, where the name says one: "[1m]" and a
- * dated id each run something of their own. Null for any other, a name with no version among them.
+ * dated id each run something of their own — but a row that names no window and is known to run in the one the name
+ * says (`windowOf`) is that very model. Null for any other, a name with no version among them.
  * @param {unknown} name @param {readonly unknown[] | null | undefined} rows  the names the agent lists itself
  * @param {Record<string, { label?: string, note?: string }> | null} [labels]  the agent's words for them
+ * @param {((id: string) => number | null | undefined) | null} [windowOf]  the window a row runs in, where it is known
  * @returns {string | null}
  */
-export function ownModelOf(name, rows, labels = null) {
+export function ownModelOf(name, rows, labels = null, windowOf = null) {
   const low = String(name ?? "").trim().toLowerCase();
   const list = (rows || []).map(String);
   if (!low) return null;
@@ -48,16 +56,35 @@ export function ownModelOf(name, rows, labels = null) {
   if (exact) return exact;
   const want = partsOf(low);
   if (!want.version || !want.words.length) return null;
+  const size = sizeOf(want.hint);
   /** @type {string | null} */
   let dated = null;
+  /** @type {string | null} */
+  let sized = null;
   for (const id of list) {
     const row = partsOf(id);
-    if (row.hint !== want.hint || row.words.join(" ") !== want.words.join(" ")) continue;
+    const runsIn = row.hint !== want.hint && !row.hint && !!size && windowOf?.(id) === size;
+    if ((row.hint !== want.hint && !runsIn) || row.words.join(" ") !== want.words.join(" ")) continue;
     if (want.date && row.date !== want.date) continue;
     const said = row.version ? null : [labels?.[id]?.label, labels?.[id]?.note].map(partsOf).find((p) => p.version && row.words.every((w, i) => p.words[i] === w));
     if ((row.version ?? said?.version) !== want.version) continue;
-    if (!row.date) return id;
-    dated ??= id;
+    if (runsIn) sized ??= id;
+    else if (!row.date) return id;
+    else dated ??= id;
   }
-  return dated;
+  return dated ?? sized;
+}
+
+/**
+ * The row an agent lists under a name of its own (`fable`, an id that says no version) that another name it lists is as
+ * well: Claude Code lists a model its settings name (claude-fable-5-2[1m]) beside the `fable` that model is by now, and
+ * they are one model, never two rows (the owner's of 12-25). Null where it is a model of its own.
+ * @param {unknown} name @param {readonly unknown[] | null | undefined} rows
+ * @param {Record<string, { label?: string, note?: string }> | null} [labels]
+ * @param {((id: string) => number | null | undefined) | null} [windowOf]
+ * @returns {string | null}
+ */
+export function aliasOf(name, rows, labels = null, windowOf = null) {
+  if (!partsOf(name).version) return null;
+  return ownModelOf(name, (rows || []).filter((x) => !partsOf(x).version), labels, windowOf);
 }

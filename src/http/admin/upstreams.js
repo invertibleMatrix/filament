@@ -74,7 +74,9 @@ export function upstreamRoutes(a) {
     persistModelCache,
     discoveryOf,
     ownNames = null,
+    sameAs = null,
     typedAs = null,
+    newModels = null,
     keyedFor = null,
     labelsFor,
     destinationFor,
@@ -237,6 +239,12 @@ export function upstreamRoutes(a) {
           // Those of them it lists under a name of its own: offered once, as that row, which the card says (app/models.js).
           const folded = typedAs?.(id) || {};
           if (Object.keys(folded).length) /** @type {any} */ (info).typedAs = folded;
+          // Its names that are one model with a row of its own, shown or not, and those that came since the person last
+          // changed its list: its account's list in Settings draws the first once and marks the others New.
+          const same = sameAs?.(id) || {};
+          if (Object.keys(same).length) /** @type {any} */ (info).sameAs = same;
+          const came = newModels?.(id) || [];
+          if (came.length) /** @type {any} */ (info).newModels = came;
           // A Claude Code account on an API key: the names its key offers beyond that list, which the card marks, and
           // why they could not be asked for, which it says in a line (acp/bridge.js `#keyOffers`).
           const keyed = keyedFor?.(id);

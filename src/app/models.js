@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { aggregateModels, findRoute, findUpstream, renderUpstreamModel, agentWindowOf } from "../core/routing.js";
 import { parseModelSuffix } from "../core/shaping.js";
-import { ownModelOf } from "../core/own-model.js";
+import { aliasOf, ownModelOf, versionOf } from "../core/own-model.js";
+import { leaveOut, leftOutOf } from "../core/shown-models.js";
+import { buildFamilies } from "../core/model-families.js";
 import { UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { agentKey, cursorSdkHeld } from "../core/catalogues.js";
 import { takesCodexSpeed } from "../core/model-caps.js";
@@ -16,6 +18,7 @@ import { normalizeModelForPricing } from "../core/pricing.js";
 import { seedModelCache, dumpModelCache, forgetModelCache, discoveredAt, discoveredWindows, discoveredNames, discoveredCaps } from "../adapters/providers/http.js";
 import { contextWindowFor } from "../services/records.js";
 import { wireDiscoveredWindows, wireDiscoveredNames, wireDiscoveredCaps, wireAgentWindows, wireAgentNames, wireOutputCeilings } from "../core/routing.js";
+import { changeConfig } from "./config-change.js";
 import { sendJson } from "./pipeline/respond.js";
 import { modelsThatAnswer } from "./readiness.js";
 import { MODEL_MARKS } from "./acp-turn.js";
@@ -132,8 +135,15 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
       let names = [];
       // A picker read must not wait for a CLI. First sign-in can fill an empty cache in the background.
       if (u.discoverModels !== false) names = force ? await askAndSay(u) : localModelCache.get(u.id)?.names || [];
-      const listedAs = typedAs(u.id);
-      upstreams.push({ ...u, discoverModels: false, models: [...new Set([...(u.models || []).filter((/** @type {any} */ n) => !listedAs[String(n)]), ...names])] });
+      const folded = foldedInto(u);
+      const out = newOf(u, names);
+      upstreams.push({
+        ...u,
+        discoverModels: false,
+        models: [...new Set([...(u.models || []), ...names].map(String))].filter((n) => !folded[n]),
+        ...(out.length ? { hiddenModels: [...(u.hiddenModels || []), ...out] } : {}),
+        knownModels: [],
+      });
     }
     return { ...config.get(), upstreams };
   }
@@ -219,6 +229,8 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     const v = localModelCache.get(String(id || ""));
     return v ? { count: v.names.length, at: v.at } : null;
   }
+  /** The names in it, those its account's API key offers with them; null before it ever answered. @param {string} id */
+  const listedNames = (id) => /** @type {string[] | null} */ (localModelCache.get(String(id || ""))?.names ?? null);
   /**
    * The names an upstream itself listed when it was last asked — an agent's or Qoder's own list, an API provider's
    * listing — without the ones typed on its card, or that its account's API key offers beyond its list (`keyedFor`);
@@ -232,23 +244,95 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     return kept.keyed?.length ? kept.names.filter((/** @type {string} */ n) => !kept.keyed.includes(n)) : kept.names;
   }
   /**
-   * The names typed on a coding agent's card that its own list holds by now under a name of its own (`ownModelOf`:
-   * claude-opus-5-6, typed before Claude Code listed it as `opus`), each with that row: the same model, so the catalogue
-   * offers it once, as the agent's row (the owner's of 12-22). Never where the person took that row out of the picker:
-   * the typed name is then how they keep it there.
+   * The names that are a model a coding agent lists under another name of its own, each with that row, whatever the
+   * pickers show: one typed on its card (`ownModelOf`: claude-opus-5-6, typed before Claude Code listed it as `opus`;
+   * the owner's of 12-22), and one the agent lists twice itself (`aliasOf`: claude-fable-5-2[1m], a model its settings
+   * name, beside `fable`; the owner's of 12-25).
    * @param {string} id @returns {Record<string, string>}
    */
-  function typedAs(id) {
+  function sameAs(id) {
     const u = savedUpstream(id);
+    const rows = u && isAgentUpstream(u) ? ownNames(id) : null;
     /** @type {Record<string, string>} */
     const out = {};
-    if (!u?.models?.length || !isAgentUpstream(u)) return out;
-    const hidden = new Set((u.hiddenModels || []).map((/** @type {any} */ x) => String(x).toLowerCase()));
-    for (const name of u.models.map(String)) {
-      const row = ownModelOf(name, ownNames(id), labelsFor(id));
-      if (row && row.toLowerCase() !== name.toLowerCase() && !hidden.has(row.toLowerCase())) out[name] = row;
+    if (!rows?.length) return out;
+    const words = localModelCache.get(id)?.labels || null;
+    const windowOf = (/** @type {string} */ row) => agentWindow(id, row);
+    const aliases = rows.filter((/** @type {string} */ x) => !versionOf(x));
+    for (const name of new Set([...(u.models || []).map(String), ...rows])) {
+      const own = ownModelOf(name, rows, words, windowOf);
+      const row = own && (aliasOf(own, aliases, words, windowOf) || own);
+      if (row && row.toLowerCase() !== name.toLowerCase()) out[name] = row;
     }
     return out;
+  }
+  /**
+   * Those of them the catalogue offers once, as the agent's row. Never where the pickers leave that row out: the other
+   * name is then how the person keeps the model there.
+   * @param {any} u @returns {Record<string, string>}
+   */
+  function foldedInto(u) {
+    const leftOut = leftOutOf(u);
+    return Object.fromEntries(Object.entries(sameAs(u.id)).filter(([, row]) => !leftOut(row)));
+  }
+  /** The ones among them typed on its card, which the card says on the row and takes off. @param {string} id */
+  function typedAs(id) {
+    const u = savedUpstream(id);
+    const typed = new Set((u?.models || []).map(String));
+    return typed.size ? Object.fromEntries(Object.entries(foldedInto(u)).filter(([name]) => typed.has(name))) : {};
+  }
+  /** The names a coding agent lists that came since the person last changed its list. @param {any} u @param {readonly string[]} names */
+  function newOf(u, names) {
+    const leftOut = leftOutOf(u);
+    return names.filter((n) => leftOut(n) === "new");
+  }
+  /** Those names now, for its account's list in Settings, which marks them New. @param {string} id */
+  const newModels = (id) => {
+    const u = savedUpstream(id);
+    return u && isAgentUpstream(u) ? newOf(u, localModelCache.get(id)?.names || []) : [];
+  };
+  /** Each account's names as the models they are, kept while its names stay: `modelCounts`. @type {Map<string, { key: string, models: string[][] }>} */
+  const modelsOf = new Map();
+  /**
+   * How many models a coding agent's account has and how many of them the pickers show, as its row in Settings counts
+   * them: one listed under an id per level is one model, and so is one under two names. Null before it was ever asked.
+   * @param {string} id @returns {{ shown: number, total: number } | null}
+   */
+  function modelCounts(id) {
+    const u = savedUpstream(id);
+    const listedNow = localModelCache.get(id)?.names;
+    if (!u || !listedNow) return null;
+    const names = [...new Set([...(u.models || []), ...listedNow].map(String))];
+    const same = sameAs(id);
+    const leftOut = leftOutOf(u);
+    const shown = new Set(names.filter((n) => !leftOut(n)).map((n) => same[n] || n));
+    const own = names.filter((n) => !same[n]);
+    const key = own.join("\n");
+    let kept = modelsOf.get(id);
+    if (kept?.key !== key) {
+      const rows = own.map((n) => ({ id: `${id}/${n}`, upstream: id, upstreamModel: n, codingAgent: true }));
+      const families = buildFamilies(config.get(), rows).filter((f) => f.kind !== "other");
+      kept = { key, models: families.map((f) => f.members.map((x) => x.id.slice(id.length + 1))) };
+      modelsOf.set(id, kept);
+    }
+    return { shown: kept.models.filter((ids) => ids.some((n) => shown.has(n))).length, total: kept.models.length };
+  }
+  /**
+   * An account whose list the person had changed before Filament kept what it held then (`knownModels`): what its agent
+   * listed last is what it held, so what comes next is new. Once, as Filament starts.
+   */
+  function keepKnownModels() {
+    const cfg = config.get();
+    /** @param {any} u */
+    const unsaid = (u) => isAgentUpstream(u) && u.hiddenModels?.length && !u.knownModels?.length && localModelCache.get(u.id)?.names.length;
+    if (!(cfg.upstreams || []).some(unsaid)) return;
+    const next = structuredClone(cfg);
+    for (const u of next.upstreams) if (unsaid(u)) Object.assign(u, leaveOut(u, u.hiddenModels, localModelCache.get(u.id).names));
+    try {
+      changeConfig(config, next);
+    } catch (/** @type {any} */ e) {
+      log("warn", `models: what the coding agents' lists held could not be kept (${e?.message || e}): the next start tries again`);
+    }
   }
   /**
    * What a Claude Code account's API key offers beyond the list Claude Code gave, as its last listing found it
@@ -266,11 +350,18 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
   }
   /**
    * An agent's own words for the models its list kept (HarnessV3-ACP AF2), by the id it lists each under; null where
-   * its listing said none.
+   * its listing said none. Claude Code tells two rows of one model apart by the id behind each ("Fable 5.2 (fable)"):
+   * the pickers offer that model once, by its name alone.
    * @param {string} id @returns {Record<string, import("../core/ports.js").ModelLabel> | null}
    */
   function labelsFor(id) {
-    return localModelCache.get(String(id || ""))?.labels || null;
+    const key = String(id || "");
+    const labels = localModelCache.get(key)?.labels || null;
+    if (!labels) return null;
+    const out = { ...labels };
+    for (const name of Object.entries(sameAs(key)).flat())
+      if (out[name]?.label?.endsWith(` (${name})`)) out[name] = { ...out[name], label: out[name].label.slice(0, -` (${name})`.length) };
+    return out;
   }
 
   // The first discovery happens when the configuration is SAVED (Providers P0): a provider that is new, or whose
@@ -467,7 +558,8 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     cacheSaveTimer = null;
     saveModelCache();
   }
-  return { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, ownNames, typedAs, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
+  keepKnownModels();
+  return { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
 }
 
 /**
