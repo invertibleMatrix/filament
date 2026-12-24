@@ -438,6 +438,8 @@ export function refusal(status, message, extra = {}) {
 /** The ways a coding agent's session can be told to make room for one compaction (HarnessV3-ACP AC5-5). */
 const AGENT_WAYS = Object.freeze(/** @type {const} */ (["own", "self", "ours"]));
 
+/** Why a reply that offers the chat's move offers nothing beside it. */
+const MOVE_OFFERED = "this reply offers the chat's move to another machine already: one card a reply";
 /**
  * The room a switch's handoff makes, as the page's card makes it (app.js `switchRoom`): as the model that answered last
  * (`by: "last"`), the loop's model writing Filament's summary from its warm cache, or a coding agent writing it in its
@@ -618,16 +620,16 @@ export function settingsChangeOfLine(line) {
  * `skip` is there while Filament writes the summary the turn waits on: Send without it (skipWait) lets it go.
  * `ended` settles once the turn has given the session back: a message sent the moment its reply lands waits for it.
  * @typedef {{ startedAt: number, requestId: string | null, res: import("node:http").ServerResponse, cancel: AbortController, skip?: AbortController | null,
- *   ended?: Promise<void>, use?: { tag: string, name: string }[], plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer,
+ *   ended?: Promise<void>, use?: { tag: string, name: string }[], plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer, moveOffer?: import("../move-offer.js").MoveOffer,
  *   accountRoute?: import("./account-route.js").AccountRoute,
- *   planOfferRow?: string, since?: number, receivesFrom?: number, switching?: TurnSwitch | null }} LiveTurn  `use`: the
+ *   offerRow?: string, since?: number, receivesFrom?: number, switching?: TurnSwitch | null }} LiveTurn  `use`: the
  *   agents and teams its message and its notes named with an `@` (HarnessV4_OneAgent_Plan OA2) — at its end, those the
  *   main agent did not use are said on it; `plain`: its message is the person's own, `worded` with words of theirs, not
  *   pictures alone; `flowing` a /flow; `flowOffer`: its main agent offered Run as a flow under its reply (OA6);
  *   `planning` a /plan's or its
  *   answer's, read-only, its graph's changes held for the person's Approve; `planOffer`: its main agent offered to plan
- *   the work first, on a card under its reply (the owner's plan mode of 11-06), written to the row `planOfferRow` as it
- *   was made; `since`: the chat's newest turn number before this turn's rows; `switching`: what it runs on and the
+ *   the work first, on a card under its reply (the owner's plan mode of 11-06), written to the row `offerRow` as it
+ *   was made; `moveOffer`: it offered the chat's move to another machine there, written so too; `since`: the chat's newest turn number before this turn's rows; `switching`: what it runs on and the
  *   change of the chat's model or effort made while it runs (`TurnSwitch`), none where the chat names no model
  * @typedef {{ memory: any, config: { get: () => any, set?: (cfg: any) => void, save?: () => void, version?: () => number }, pipeline: { handle: (req: any, res: any, format: any, pre: any) => Promise<void> },
  *   ops: { record: (kind: string, title: string, o?: any) => any, list?: (q: any) => any[] }, log: (level: string, msg: string) => void,
@@ -6954,12 +6956,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (left && mine.length) a.mergeTurnMeta(mine[mine.length - 1].id, { switchedTo: switchKnobsRead(left) });
       // Run as a flow (OA6): its main agent offered it, and the turn ended with its reply — its last row says so.
       if (flowOfferOf(live, mine)) a.mergeTurnMeta(mine[mine.length - 1].id, { flowOffer: true });
-      // A plan offered on a card (the owner's plan mode of 11-06), written to its row as it was made (`offerPlanInTurn`):
-      // the turn ended with its reply — its last row says so. One that failed or was cut off keeps it where it was written.
-      if (live.planOffer && endedWithReply(live, mine)) {
+      // A plan offered on a card (the owner's plan mode of 11-06), or the chat's move, written to its row as it was made
+      // (`offerWritten`): the turn ended with its reply — its last row says so. One that failed or was cut off keeps it
+      // where it was written.
+      if ((live.planOffer || live.moveOffer) && endedWithReply(live, mine)) {
         const last = mine[mine.length - 1].id;
-        if (live.planOfferRow && live.planOfferRow !== last) a.mergeTurnMeta(live.planOfferRow, { planOffer: undefined });
-        a.mergeTurnMeta(last, { planOffer: live.planOffer });
+        if (live.offerRow && live.offerRow !== last) a.mergeTurnMeta(live.offerRow, live.planOffer ? { planOffer: undefined } : { moveOffer: undefined });
+        a.mergeTurnMeta(last, live.planOffer ? { planOffer: live.planOffer } : { moveOffer: live.moveOffer });
       }
       // A /plan that ended with its reply — its own, or an answer's to a question it asked first —: what its plan made on
       // the graph, for the card that opens the Plan. None where it made none.
@@ -7839,6 +7842,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!live.worded) throw refusal(409, "their message has no words, only pictures: the button sends their words, so there is none to offer");
     if (live.flowOffer) throw refusal(409, "this reply offers it already: one a reply");
     if (live.planOffer) throw refusal(409, "this reply offers a plan first already: one card a reply");
+    if (live.moveOffer) throw refusal(409, MOVE_OFFERED);
     live.flowOffer = true;
     return chain.id;
   }
@@ -7862,14 +7866,35 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (live.planOffer) throw refusal(409, "this reply offers it already: one a reply");
     if (live.flowOffer) throw refusal(409, "this reply offers Run as a workflow already: one card a reply");
     if (live.flowing) throw refusal(409, "their message is /workflow: do what it asks — no card offers a plan on it");
+    if (live.moveOffer) throw refusal(409, MOVE_OFFERED);
     live.planOffer = { depth: offer.depth, side: offer.side === true };
-    // Written to the turn's row as it is made (the owner's of 11-10): a restart, or a failure after it, keeps the card.
-    // The row is the chat's newest open one, past those before the turn; the turn's end writes its last row besides.
-    const row = archive().openTurn(chain.id);
-    if (row && Number(row.n) > (live.since ?? Infinity)) {
-      archive().mergeTurnMeta(row.id, { planOffer: live.planOffer });
-      live.planOfferRow = row.id;
-    }
+    offerWritten(chain.id, live, { planOffer: live.planOffer });
+    return chain.id;
+  }
+  /**
+   * An offer written to the turn's row as it is made (the owner's of 11-10): a restart, or a failure after it, keeps the
+   * card. The row is the chat's newest open one, past those before the turn; the turn's end writes its last row besides.
+   * @param {string} id @param {LiveTurn} live @param {{ planOffer?: any, moveOffer?: any }} offer
+   */
+  function offerWritten(id, live, offer) {
+    const row = archive().openTurn(id);
+    if (!row || Number(row.n) <= (live.since ?? Infinity)) return;
+    archive().mergeTurnMeta(row.id, offer);
+    live.offerRow = row.id;
+  }
+  /**
+   * The chat's move to another machine offered under the reply (app/move-offer.js): a card whose Move is the person's
+   * yes. Another call in the same reply goes in its place — a machine named wrong, then right. → the chat's id.
+   * @param {string} id @param {import("../move-offer.js").MoveOffer} offer @returns {string}
+   */
+  function offerMoveInTurn(id, offer) {
+    const chain = archive().getChain(String(id || ""));
+    if (!chain) throw refusal(404, "no such chat");
+    const live = liveTurns.get(chain.id);
+    if (!live) throw refusal(409, "no turn runs in this chat to offer it under");
+    if (live.planOffer || live.flowOffer) throw refusal(409, `this reply offers ${live.planOffer ? "a plan first" : "Run as a workflow"} already: one card a reply`);
+    live.moveOffer = offer;
+    offerWritten(chain.id, live, { moveOffer: offer });
     return chain.id;
   }
 
@@ -9777,6 +9802,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(t.meta?.planReady ? { planReady: t.meta.planReady } : {}),
         // A plan its agent offered under the reply (11-06): the card.
         ...(t.meta?.planOffer ? { planOffer: t.meta.planOffer } : {}),
+        // …or the chat's move to another machine.
+        ...(t.meta?.moveOffer ? { moveOffer: t.meta.moveOffer } : {}),
         ...(t.meta?.side === true ? { side: true } : {}),
         // Its main agent offered Run as a flow under the reply (OA6): the page draws the button.
         ...(t.meta?.flowOffer === true ? { flowOffer: true } : {}),
@@ -12137,6 +12164,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     useInTurn,
     offerFlowInTurn,
     offerPlanInTurn,
+    offerMoveInTurn,
     /** The chats whose harness turn runs now: a clean stop notes them (HarnessV3-TaskGraph-v2 TG2-D85). */
     running: () => [...liveTurns.keys()],
     /**

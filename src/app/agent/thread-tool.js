@@ -21,6 +21,11 @@ export const THREAD_OFF = "Not run: threads are started by a harness chat's own 
 /** A call made after the person switched the tool off for the chat. */
 export const THREAD_SWITCHED_OFF = "Not run: the person switched the thread tool off for this chat. Do the work here, or say in your answer which thread you would have started and why.";
 
+/** The action that offers the person a move of the chat itself. */
+const MOVE = "move";
+/** @param {any} input */
+const asksMove = (input) => typeof input?.action === "string" && input.action.trim().toLowerCase() === MOVE;
+
 export const THREAD_TOOL = Object.freeze({
   name: THREAD,
   description: "Start a linked chat for an independent workstream. Read the guide once before starting. For one bounded job use agent. Editing threads start at the last commit by default. Exchange letters via envelope.",
@@ -42,7 +47,8 @@ export const THREAD_TOOL = Object.freeze({
 /**
  * The tool where the chat may send work to a machine of this Filament's, as the agent tool takes `machine` there — a
  * fact of the chat, never of what is paired now (a18b): a thread started on another machine (app/remote-threads.js),
- * refused in words where none is paired or that machine takes none.
+ * refused in words where none is paired or that machine takes none. And the chat itself can be offered to go on there
+ * (`move`, app/move-offer.js): the person's press moves it, never the call.
  */
 export const THREAD_TOOL_THERE = Object.freeze({
   ...THREAD_TOOL,
@@ -50,7 +56,9 @@ export const THREAD_TOOL_THERE = Object.freeze({
     ...THREAD_TOOL.input_schema,
     properties: {
       ...THREAD_TOOL.input_schema.properties,
+      action: { ...GUIDE_ACTION, enum: [...GUIDE_ACTION.enum, MOVE], description: `${GUIDE_ACTION.description} move offers the person to continue this whole chat on machine.` },
       machine: { type: "string", description: "Paired machine name or id. folder is there." },
+      branch: { type: "string", description: "With move. New branch for the chat there. Omit to keep its branch." },
     },
   },
 });
@@ -62,7 +70,9 @@ export const THREAD_TOOL_THERE = Object.freeze({
  * which the loop reads before it asks.
  * @typedef {{ chain: string, start: (input: import("../threads.js").ThreadStart, ctx: import("../threads.js").ThreadCtx) => Promise<import("../threads.js").ThreadStarted>,
  *   on?: () => boolean, asks?: (input: import("../threads.js").ThreadStart) => import("../threads.js").ThreadFolder | null,
- *   refusal?: (input: import("../threads.js").ThreadStart) => Promise<string | null> }} ThreadAt
+ *   refusal?: (input: import("../threads.js").ThreadStart) => Promise<string | null>,
+ *   move?: (input: { machine?: unknown, branch?: unknown }) => Promise<import("../move-offer.js").MoveOffer> }} ThreadAt
+ *   `move`: the chat's own move to another machine, offered under the reply of the turn that runs
  */
 /**
  * The threads as the agents' tools reach them, wired once by the server: a start as the main agent's, whether a chat
@@ -74,6 +84,7 @@ export const THREAD_TOOL_THERE = Object.freeze({
  *   child?: (chain: string, input: { title?: unknown }) => Promise<{ id: string, title: string, model: string, effort: string | null, folder: string }>,
  *   starts: (chain: string) => boolean, on: (chain: string) => boolean, asks?: (chain: string, input: import("../threads.js").ThreadStart) => import("../threads.js").ThreadFolder | null,
  *   refusal?: (chain: string, input: import("../threads.js").ThreadStart) => Promise<string | null>,
+ *   move?: (chain: string, input: { machine?: unknown, branch?: unknown }) => Promise<import("../move-offer.js").MoveOffer>,
  *   judge?: (chain: string, calls: { name: string, input: any }[]) => "run" | "ask" | "refuse", mode?: (chain: string) => string | null }} ThreadDeps
  */
 
@@ -179,12 +190,16 @@ const notStarted = (why) => `Not started: ${why}.`;
  */
 export function threadAtOf(deps, chain) {
   if (!deps || !chain || !deps.starts(chain)) return null;
+  const { move } = deps;
   return {
     chain,
     start: (input, ctx) => deps.start(chain, input, ctx),
     on: () => deps.on(chain),
-    asks: (input) => deps.asks?.(chain, input) ?? null,
+    ...(move ? { move: (input) => move(chain, input) } : {}),
+    // An offer starts nothing in any folder.
+    asks: (input) => (asksMove(input) ? null : deps.asks?.(chain, input) ?? null),
     refusal: async (input) => {
+      if (asksMove(input)) return null;
       const why = (await deps.refusal?.(chain, input)) ?? null;
       return why ? notStarted(why) : null;
     },
@@ -291,13 +306,26 @@ const backWords = (t) => (t.notify ? "Its first finished reply comes back to you
 export const startedForLead = (t) =>
   `[Filament: a thread of this chat was started from Filament's command line (\`filament threads start\`), not with your thread tool. ${inNotice(startedWords(t))}: it reads its brief now. Write it with Filament's envelope tool, to: "${t.id}". ${backWords(t)}]`;
 
+/** A move offered, as the tool's answer says it; the page reads its machine and branch back (render.js `threadRow`). @param {import("../move-offer.js").MoveOffer} o */
+const offeredWords = (o) =>
+  `Offered: a card under your reply asks the person whether this chat goes on on ${o.to.name}${o.branch ? `, on the new branch ${o.branch}` : ""}, with a copy of its project. Nothing moves until they press Move there, once your turn has ended: end your reply now, and never say that the chat moved.`;
+
 /**
  * One call of the tool, its answer in words, or its refusal; the runner's refusals in their own words.
  * @param {any} input @param {ThreadAt} at @param {import("../threads.js").ThreadCtx} [ctx]
- * @returns {Promise<{ ok: true, text: string, started: import("../threads.js").ThreadStarted } | { ok: false, error: string }>}
+ * @returns {Promise<{ ok: true, text: string, started?: import("../threads.js").ThreadStarted } | { ok: false, error: string }>}
  */
 export async function threadCall(input, at, ctx = {}) {
   if (at.on && !at.on()) return no(THREAD_SWITCHED_OFF);
+  if (asksMove(input)) {
+    if (!at.move) return no("Not offered: this chat cannot go on on another machine from here.");
+    try {
+      return { ok: true, text: offeredWords(await at.move({ machine: input.machine, branch: input.branch })) };
+    } catch (/** @type {any} */ e) {
+      if (Number.isInteger(e?.status)) return no(`Not offered: ${e.message}.`);
+      throw e;
+    }
+  }
   try {
     const t = await at.start(
       { title: input?.title, as: input?.as, brief: input?.brief, model: input?.model, provider: input?.provider, effort: input?.effort, folder: input?.folder, notify: input?.notify === true, machine: input?.machine },

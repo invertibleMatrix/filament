@@ -5,9 +5,8 @@
 // machines are the app's (its machines file, `<dataDir>/desktop/machines.json`, read alone: the file is the app's to
 // write); the switch is the data folder's `ui.desk.hidden` (src/core/desk-hidden.js), moved against the configuration as
 // it stands, as the left bar, Settings › Remote access and the machines menu move it.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { DESK_HIDDEN, deskHiddenOf, deskMachinesOf, moveDeskHidden } from "../core/desk-hidden.js";
+import { DESK_HIDDEN, deskHiddenOf, moveDeskHidden } from "../core/desk-hidden.js";
+import { appMachinesFile, appMachinesOf } from "../services/machines/app-machines.js";
 import { machineMap } from "../services/machines/map.js";
 import { CliError, EXIT } from "./client.js";
 import { need } from "./library.js";
@@ -22,12 +21,10 @@ export const DESK_USAGE = "desk [list] | desk map | desk show <machine> | desk h
  * @param {string} dataDir @returns {DeskMachine[]}
  */
 export function appMachines(dataDir) {
-  const file = join(dataDir, "desktop", "machines.json");
-  if (!existsSync(file)) return [];
   try {
-    return deskMachinesOf(JSON.parse(readFileSync(file, "utf8")));
+    return appMachinesOf(dataDir);
   } catch (/** @type {any} */ e) {
-    throw new CliError(`This computer's desktop app keeps its machines in ${file}, which does not read: ${e instanceof SyntaxError ? "invalid JSON" : e?.message || e}`, EXIT.failed);
+    throw new CliError(`This computer's desktop app keeps its machines in ${appMachinesFile(dataDir)}, which does not read: ${e instanceof SyntaxError ? "invalid JSON" : e?.message || e}`, EXIT.failed);
   }
 }
 

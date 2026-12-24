@@ -1212,6 +1212,20 @@ export function threadWhere(tail) {
   return there ? { folder: there[2] || there[4] || "", made: false, branch: there[3] || "", machine: there[1] } : null;
 }
 
+/** The chat's move to another machine as its agent offered it by the same tool, where it goes on by the card under the reply; else why it was not. @param {any} t @param {any} base @param {any} a @param {string} facts */
+function moveOfferRow(t, base, a, facts) {
+  const said = String(t.preview || "");
+  const why = said.replace(/^Error: /, "").replace(/^Not offered: /, "");
+  const refused = t.state === "failed" || why !== said;
+  const m = /goes on on (.+?)(?:, on the new branch (\S+))?, with a copy of its project\./.exec(said);
+  return toolRow({
+    ...base, icon: ICONS.laptop, kind: refused ? "Move not offered" : t.state === "running" ? "Offering a move" : "Offered a move",
+    primary: [`to ${m?.[1] || String(a.machine || "").trim() || "another machine"}`],
+    secondary: refused ? line(why) || facts : m?.[2] ? `new branch ${m[2]}` : facts,
+    ...(said ? { body: h("div", { class: "term-card" }, h("div", { class: "sub-label" }, "Filament's answer"), ...previewParts(t)) } : {}),
+  });
+}
+
 /**
  * A thread the agent started (core/threads.js) — Filament's own tool, or a coding agent's call of it over Filament's MCP
  * server: the thread by its title, its link opening it, the model it runs on and where; a refusal says why on its line;
@@ -1220,6 +1234,7 @@ export function threadWhere(tail) {
  */
 export function threadRow(t, base, a, facts) {
   const said = String(t.preview || "");
+  if (String(a.action || "").trim().toLowerCase() === "move") return moveOfferRow(t, base, a, facts);
   // Its head, as thread-tool.js `startedWords` says it: the title, its chat, the orchestrator it runs as where one leads
   // it, by its name and then its tag, which holds no space (its name may say anything), the model and how hard it thinks;
   // then where it works (`threadWhere`).

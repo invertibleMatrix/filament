@@ -53,7 +53,8 @@ export function toolGuide(name, { coder, machines }) {
         "as picks an orchestrator or custom agent. Omit it for a standard agent. A custom agent runs in this chat's mode. model can name an orchestrator when as is absent, or its backing model when set. Defaults follow its card then this chat, preferring this chat's provider. Effort uses the nearest supported level at or below the requested one, or model for the model default.",
         "An editing thread gets a branch thread/<title> from the last commit. Uncommitted edits stay here. A read-only thread or a non-Git project shares the folder. Give this folder explicitly to share uncommitted work. Another folder is judged like a write there. Outside Full access a new folder or non-project needs approval.",
         `Start only threads you can track. Threads go ${THREAD_LIMITS.depth} levels deep.`,
-        ...(machines ? ["Use list_machines on agent to choose a machine. The thread uses this chat's model by default. Its permissions can further restrict this chat's rules. The person approves a project's first copy there. An explicit folder names a path on that machine."] : []),
+        ...(machines ? ["Use list_machines on agent to choose a machine. The thread uses this chat's model by default. Its permissions can further restrict this chat's rules. The person approves a project's first copy there. An explicit folder names a path on that machine.",
+          "move with machine puts a card with a Move button under your reply: this whole chat with its threads and a copy of its project goes on there. Use it only when the person asks to move or continue this chat on another machine, or to bring it back to one. branch makes a new branch there. It leaves with their press alone, after your turn. For separate work there start a thread."] : []),
       ].join("\n");
     case "browser":
       return [

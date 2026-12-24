@@ -865,6 +865,20 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       const m = [...moves.values()].find(({ t }) => ["giving", "given"].includes(t.state) && t.ids.includes(chat));
       return m && now() - m.t.at < UNOPENED_MS ? `this chat was given to ${m.t.to.name}, which has not opened it yet: it stays here until then, or for ${UNOPENED_MS / 86_400_000} days` : null;
     },
+    /**
+     * Why a chat goes on nowhere else, or on no new branch of that name, by what the chats and their repository say here:
+     * no project is read, and no machine asked. "" where nothing is in the way. @param {string} chat @param {string} branch
+     */
+    async mayGo(chat, branch) {
+      const f = chatFamily(archive(), chat, { flowsOf });
+      if (!f) return "there is no such chat";
+      const going = [...moves.values()].find((m) => m.t.ids.includes(chat) && UNDER_WAY.has(m.t.state));
+      if (going) return `it is on its way to ${going.t.to.name} already`;
+      if (f.blockers.length) return f.blockers[0].text.replace(/\.$/, "");
+      if (!branch) return "";
+      const at = await git.branchFor(workOf(chat), branch);
+      return at ? at.bad : "the chat works in no git repository with a commit: there is nothing to make a branch of";
+    },
     /** Whether nothing of it is under way, nor will be by itself. @param {string} transfer */
     resting(transfer) {
       const m = moveOf(transfer);

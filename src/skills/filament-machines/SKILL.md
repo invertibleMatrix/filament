@@ -131,7 +131,11 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - The copy left here has **Open on <machine>**, **Bring back changes** (files alone, uncommitted, with **Undo**) and
   **Continue here…** (the chat comes home with what changed there; where both changed a file, the chat's stands and
   the one here is kept 30 days).
-- Asked to do it: `filament chats search <words>` finds the chat's id, then `filament chats continue <id> --to
+- **Asked in the chat you are in** ("move this to my Mac", "bring it back to my PC"): the thread tool with
+  `action: "move"`, `machine` as the person names it, and `branch` for a new one. A card under your reply says what goes
+  and what stays, with **Move**, **Details…** (the sheet) and **Not now**. Nothing moves before that press: end your
+  reply, and never say the chat moved. A new thread there is another thing: `machine` with a brief.
+- Asked about another chat, or with no thread tool: `filament chats search <words>` finds its id, then `filament chats continue <id> --to
   <machine>` or `--here` (`--from <machine>` for one that never was here); `filament chats bring <id>` for the files alone. Exit 4 with a link: give that link
   unchanged, the person's press opens the sheet. A move of the chat you are in waits for your turn to end: say so and
   end it. Never offer a move as a way to keep a warm cache: the first message there is read whole.

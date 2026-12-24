@@ -29,7 +29,7 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 
 | Field | What it takes |
 | --- | --- |
-| `action` | read `guide` once before starting a thread, or use `filament tool-guide thread` offline. Omit for a start (`run`). |
+| `action` | read `guide` once before starting a thread, or use `filament tool-guide thread` offline. Omit for a start (`run`). `move` starts none: it offers the person to continue this chat on `machine` (skill **filament-machines**). |
 | `brief` (required to start) | its first message with the role, task, lead and what to send back when |
 | `title` | its name in the left bar; left out, the brief's first line |
 | `as` | the agent it runs as, by its tag: an orchestrator (`orchestrator`, `bughunter`, or one of the person's), which leads its own workers in the thread, or one of the person's worker agents, which runs it as a Custom agent (its words and skills, in this chat's mode, whatever its card's level); `model` and `effort` then pick its backing model, else its card's models. Left out, a standard agent (a `model` naming an orchestrator starts it as one too; a plugin's agent runs once copied) |
@@ -37,7 +37,8 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 | `effort` | `model` (its model's own), `low`, `medium`, `high`, `xhigh` or `max`: the highest its model takes at or below it. Left out: this chat's effort, as a sub-agent inherits it |
 | `folder` | the whole path of the folder it works in (below) |
 | `notify` | `true`: its first finished reply comes back to you as a letter |
-| `machine` | another machine paired for Filament's agents, by its name or id: the thread runs there (below). Offered in your own chat whether or not one is paired; with none, a call that names one is refused in words that say how to pair one |
+| `machine` | another machine paired for Filament's agents, by its name or id: the thread runs there (below). With none paired, the refusal says how to pair one |
+| `branch` | with `move` alone: a new branch for the chat there |
 
 Limits: 2 levels deep, a brief of 20,000 characters, a title of 120; no limit on how many threads you start.
 

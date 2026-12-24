@@ -62,6 +62,7 @@ import { bringSteps, createBringBack } from "./app/bring-back.js";
 import { createArrivals } from "./app/project-arrival.js";
 import { createReturns } from "./app/project-return.js";
 import { createMovePlaces } from "./app/move-places.js";
+import { createMoveOffers } from "./app/move-offer.js";
 import { branchFor, branchOff, cloneWith, commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
 import { sweepKept } from "./services/move/kept-list.js";
@@ -72,6 +73,8 @@ import { createMoves } from "./services/move/index.js";
 import { createMoveRecords } from "./services/move/records.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
 import { createMachines } from "./services/machines/index.js";
+import { appMachinesOf } from "./services/machines/app-machines.js";
+import { machineMap } from "./services/machines/map.js";
 import { createLanListener, lanNames } from "./services/lan-tls.js";
 import { createTailnetShare, fileMemo } from "./services/tailscale.js";
 import { createAgentLogins } from "./app/agent-logins.js";
@@ -998,6 +1001,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     asks: (chainId, input) => threads?.asks(chainId, input) ?? null,
     refusal: async (chainId, input) => (threads ? threads.refusal(chainId, input) : null),
+    move: (chainId, input) => moveOffers.offer(chainId, input),
     on: (chainId) => {
       try {
         return !deps.sessions || deps.sessions.effectiveOf(chainId)?.loop?.tools?.thread !== false;
@@ -5181,6 +5185,24 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     told: (move) => events.publish("turns", { type: "chat-move", chainId: move.chat, move }),
     log,
     ...overrides.calling,
+  });
+  const moveOffers = createMoveOffers({
+    own: () => machine.get(),
+    // Those the app's window keeps, those this Filament does, those whose app keeps this one, and those a chat came from or went to.
+    known: () => {
+      /** @type {{ id: string, name: string }[]} */
+      let window = [];
+      try {
+        window = appMachinesOf(dataDir);
+      } catch (/** @type {any} */ e) {
+        log("warn", `[move] the machines the app keeps could not be read (${e?.message || e})`);
+      }
+      const { nodes } = machineMap({ here: machine.get(), machines: [...window, ...movePlaces.places()], devices: devices.list() });
+      return [...nodes, ...movePlaces.places(), ...chatOwners.all().map((o) => o.other)];
+    },
+    mayGo: (chainId, branch) => chatHandover.mayGo(chainId, branch),
+    mark: (chainId, offer) => sessions.offerMoveInTurn(chainId, offer),
+    told: (chainId, offer) => events.publish("turns", { type: "move-offer", chainId, ...offer }),
   });
   const embedDoor = createEmbedDoor({
     settings: () => embedNow.settings,

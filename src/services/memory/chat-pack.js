@@ -15,7 +15,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { bulkFolders, bulkRows, flowFolders, metaFolders, metaRows, promptRows, stripped, turnFolders, turnRows } from "../../core/chat-rows.js";
+import { bulkFolders, bulkRows, flowFolders, metaFolders, metaRows, promptRows, stripped, turnFolders, turnRows, turnStripped } from "../../core/chat-rows.js";
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
 import { NO_PROJECT_ID } from "../../core/project-id.js";
 import { THREAD_LINK } from "../../core/threads.js";
@@ -198,7 +198,7 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = { name: "",
   for (const t of turns) {
     for (const h of [t.r.user_hash, ...(Array.isArray(t.work) ? t.work : []), t.r.final_hash]) if (h) said.add(String(h));
     hashesIn(t.meta, (h) => said.add(h));
-    rows.push(["turn", { ...only(t.r, TURN), requests: read(t.r.request_ids_json), work: t.work, meta: turnRows(t.meta, places) }]);
+    rows.push(["turn", { ...only(t.r, TURN), requests: read(t.r.request_ids_json), work: t.work, meta: turnRows(turnStripped(t.meta), places) }]);
   }
   for (const c of compactions) {
     rows.push(["compaction", { place: compaction(Number(c.r.id)), ...only(c.r, COMPACTION), detail: c.detail }]);

@@ -34,6 +34,13 @@ const PROMPT_ROWS = { compaction: ["head", "scope.head"], turn: ["scope.turn", "
  */
 export const STAYS = Object.freeze(["agentPlugins", "agentPrintSent", "alwaysRun", "arrived", "briefingChanges", "briefingCursor", "copy", "copyLeft", "environment", "hooksSaid", "hooksStarted", "instructionsRead", "instructionsTold",
   "moveOwed", "pendingProjectMove", "prefixSent", "projectMoveOff", "shellsRunning"]);
+/** …and of a turn's: the move its agent offered, which that machine is what came of. */
+const TURN_STAYS = Object.freeze(["moveOffer"]);
+/** A turn's meta without what stays, changed in place. @param {any} meta */
+export function turnStripped(meta) {
+  for (const k of TURN_STAYS) delete meta?.[k];
+  return meta;
+}
 /** A chat's meta without what stays, changed in place. Its kept prompt goes, what it was kept for blank: warm-prefix.js writes one anew for the machine it is on. @param {any} meta */
 export function stripped(meta) {
   for (const k of STAYS) delete meta[k];
@@ -127,7 +134,7 @@ export const flowFolders = (kept, fn) => folders(kept, FLOW_FOLDERS, fn);
 
 /** What this file says of a key of a chat's meta, or of a turn's: each is thought of (test/ratchets.test.js). @param {"chat" | "turn"} whose @param {string} key */
 export function saidOf(whose, key) {
-  const [rows, folds, stays] = whose === "turn" ? [TURN_ROWS, TURN_FOLDERS, []] : [META_ROWS, META_FOLDERS, STAYS];
+  const [rows, folds, stays] = whose === "turn" ? [TURN_ROWS, TURN_FOLDERS, TURN_STAYS] : [META_ROWS, META_FOLDERS, STAYS];
   const names = (/** @type {readonly string[] | undefined} */ places) => !!places?.some((p) => p.split(".")[0] === key);
   const bulk = whose === "chat" && { rows: BULK_ROWS[key], folders: BULK_FOLDERS[key] };
   return [
