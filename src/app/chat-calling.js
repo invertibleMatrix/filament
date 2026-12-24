@@ -64,11 +64,11 @@ export function callSteps({ handover, lines, may = () => true }) {
   /** Whether the move asks nothing of that machine any more. @param {string} transfer */
   const over = (transfer) => ENDED.has(now(transfer).state) && handover().resting(transfer);
   return {
-    begin: (ticket, { chat, folder, take, leave }) =>
+    begin: (ticket, { chat, folder, take, leave, branch }) =>
       pressed(() => {
         const { transfer, from } = ticket;
         if (!may(ticket, String(chat))) throw refusal(403, `${from.name} reaches this machine as its agents' device, which asks for chats that left ${from.name} alone: ask for this one in the app there, paired with this machine`, { code: "ACCESS" });
-        return handover().look({ chat: String(chat), transfer, to: from, line: true, folder: String(folder || ""), take: Array.isArray(take) ? take.map(String) : [], leave: Array.isArray(leave) ? leave.map(String) : [] });
+        return handover().look({ chat: String(chat), transfer, to: from, line: true, folder: String(folder || ""), take: Array.isArray(take) ? take.map(String) : [], leave: Array.isArray(leave) ? leave.map(String) : [], branch: String(branch || "") });
       }),
     get: ({ transfer }) => pressed(() => handover().get(transfer)),
     go: ({ transfer }, { print, summary }) => pressed(() => handover().go(transfer, { print: String(print || ""), summary: summary !== false })),
@@ -300,9 +300,9 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
     /**
      * The sheet of a chat's coming here, read by the machine that has it, or read anew. `at`: that machine; left out,
      * the one the chat went to from here.
-     * @param {{ chat: string, transfer: string, at?: { id: string, name?: string }, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[] }} o
+     * @param {{ chat: string, transfer: string, at?: { id: string, name?: string }, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[], branch?: string }} o
      */
-    async look({ chat, transfer, at, folder = "", take = [], leave = [], ...by }) {
+    async look({ chat, transfer, at, folder = "", take = [], leave = [], branch = "", ...by }) {
       if (!isTransfer(transfer)) throw refusal(400, "a move has an id of 32 hexadecimal digits");
       const had = held.get(transfer);
       if (isHere(String(chat))) throw refusal(409, "this chat is on this machine");
@@ -322,7 +322,7 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
       held.set(transfer, h);
       save();
       try {
-        const said = await press(h, { op: "begin", chat: h.t.chat, folder, take, leave });
+        const said = await press(h, { op: "begin", chat: h.t.chat, folder, take, leave, branch });
         h.t = { ...h.t, folder: null };
         save();
         holding(h);

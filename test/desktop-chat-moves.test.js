@@ -53,11 +53,11 @@ test("the sheet: a ticket opened there as this window's device, handed to this c
     there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: 1 }] : null),
     here: (method, path) => (method === "POST" && path.startsWith("/moves") ? [200, { transfer: T, state: "look" }] : null),
   });
-  const r = await o.call({ op: "look", machine: "m-mac", chat: "c1", transfer: T, folder: "/w", take: ["dist"], leave: [] });
+  const r = await o.call({ op: "look", machine: "m-mac", chat: "c1", transfer: T, folder: "/w", take: ["dist"], leave: [], branch: "work/claw" });
   assert.deepEqual(r, { ok: true, status: 200, json: { transfer: T, state: "look" } });
   assert.deepEqual(o.at("there"), [{ method: "POST", path: "/moves/tickets", body: { transfer: T, role: "landing", from: { id: "m-pc", name: "PC" } } }]);
   const way = { ways: [{ url: HOME, fingerprint: PRINT }, { url: TAIL }], ticket: "secret" };
-  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac", name: "Mac mini" }, ...way, folder: "/w", take: ["dist"], leave: [] } }]);
+  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac", name: "Mac mini" }, ...way, folder: "/w", take: ["dist"], leave: [], branch: "work/claw" } }]);
   for (const op of ["again", "cancel"]) {
     await o.call({ op, machine: "m-mac", transfer: T });
     assert.deepEqual(o.at("here").at(-1), { method: "POST", path: `/moves/${T}/${op}`, body: way });
@@ -70,8 +70,8 @@ test("a chat that comes back here: the ticket is one for a line, for its sheet, 
     here: (method, path) => (method === "POST" && path.startsWith("/moves") ? [200, { transfer: T, state: "look" }] : null),
   });
   const way = { ways: [{ url: HOME, fingerprint: PRINT }, { url: TAIL }], ticket: "secret" };
-  assert.equal((await o.call({ op: "here", machine: "m-mac", chat: "c1", transfer: T, folder: "", take: [], leave: [] })).ok, true);
-  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves/here", body: { chat: "c1", transfer: T, at: { id: "m-mac", name: "Mac mini" }, ...way, folder: "", take: [], leave: [] } }]);
+  assert.equal((await o.call({ op: "here", machine: "m-mac", chat: "c1", transfer: T, folder: "", take: [], leave: [], branch: "" })).ok, true);
+  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves/here", body: { chat: "c1", transfer: T, at: { id: "m-mac", name: "Mac mini" }, ...way, folder: "", take: [], leave: [], branch: "" } }]);
   for (const op of ["again", "cancel"]) {
     await o.call({ op, machine: "m-mac", transfer: T, comes: true });
     assert.deepEqual(o.at("here").at(-1), { method: "POST", path: `/moves/${T}/${op}`, body: way });
@@ -84,7 +84,7 @@ test("where this window has no full access, this computer's Filament tries its o
   const ask = { op: "look", machine: "m-mac", chat: "c1", transfer: T };
   const by = over({ me: view, here: (m, path) => (m === "POST" && path === "/moves" ? [200, { state: "look" }] : null) });
   assert.equal((await by.call(ask)).ok, true);
-  assert.deepEqual(by.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac" }, folder: undefined, take: undefined, leave: undefined } }]);
+  assert.deepEqual(by.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac" }, folder: undefined, take: undefined, leave: undefined, branch: undefined } }]);
   assert.deepEqual(by.at("there"), [], "nothing is asked of it but who this window is there");
   for (const code of ["UNPAIRED", "ACCESS", "AWAY"]) {
     const r = await over({ me: view, here: () => [409, { error: "its own words", code }] }).call(ask);

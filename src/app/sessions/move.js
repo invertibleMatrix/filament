@@ -109,7 +109,7 @@ export const movedBoundary = (m, { newest, turns }) => ({
  * turn it followed; `left`, what the copy of its folders left out, `held`, …that is not made again there.
  * @param {import("../../core/move-note.js").WentTo} w
  */
-export const machineBoundary = (w) => ({ type: "machine", id: w.id, at: w.at, afterTurn: w.turn, from: w.from.name, to: w.to.name, left: w.left, ...(w.held?.length ? { held: w.held } : {}), ...(w.back ? { back: w.back } : {}) });
+export const machineBoundary = (w) => ({ type: "machine", id: w.id, at: w.at, afterTurn: w.turn, from: w.from.name, to: w.to.name, left: w.left, ...(w.held?.length ? { held: w.held } : {}), ...(w.branch ? { branch: w.branch } : {}), ...(w.back ? { back: w.back } : {}) });
 
 /**
  * The folder the chat moved to since its turn `n` ended — the name of the newest move's, where it came after that

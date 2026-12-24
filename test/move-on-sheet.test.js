@@ -8,7 +8,7 @@ import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
-import { bestOf, comingOf, comingWords, commitWords, moveCalls, placeWords, sheetWords, startWords } from "../src/ui/harness/lib/move-on.js";
+import { bestOf, comingOf, comingWords, commitWords, moveCalls, newBranchWords, placeWords, sheetWords, startWords, turnsWords } from "../src/ui/harness/lib/move-on.js";
 import { moveOnSheet } from "../src/ui/harness/move-on-sheet.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -97,6 +97,14 @@ describe("the words", () => {
     assert.deepEqual([none.goes[1].sub, none.both], ["Nothing since the chat came to Studio", null]);
   });
 
+  test("a new branch: what becomes of the one it starts from; and which one the project here stands on once the chat is home", () => {
+    assert.equal(newBranchWords({ on: "main", name: "claw" }), "claw starts where main stands now, your uncommitted work with it: main stays as it is.");
+    assert.equal(newBranchWords({ on: null, name: "claw" }), "claw starts where the project stands now, your uncommitted work with it.");
+    const comes = (/** @type {any} */ back) => ({ here: true, of: { id: "mac", name: "Studio" }, to: { id: "pc", name: "PC" }, sheet: read({ back }) });
+    assert.equal(turnsWords(move(read())), "");
+    assert.equal(turnsWords(comes({ folder: "/w", files: [], turns: { from: "main", to: "claw" } })), "The project here goes from main to claw, the branch the chat works on: main stays as it is.");
+  });
+
   test("what the chat starts from there is said where there is something to say", () => {
     assert.equal(startWords(move(read())), "");
     assert.equal(startWords(move(read({ leaving: { summary: { way: "self", by: "Claude Code" } } }))), "Claude Code writes a summary here first, so its new session on Studio reads less");
@@ -119,11 +127,11 @@ test("the calls: by the app where it hears this page, its refusal thrown with it
   const asked = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init) => void asked.push([init?.method || "GET", path, init?.body]);
   const own = moveCalls({ api });
-  await own.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] });
+  await own.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" });
   await own.again({ machine: "mac", transfer: "t" });
-  await own.here({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] });
-  assert.deepEqual(asked.splice(2), [["POST", "/moves/here", { at: { id: "mac" }, chat: "c1", transfer: "t", folder: "", take: [], leave: [] }]]);
-  assert.deepEqual(asked.splice(0), [["POST", "/moves", { chat: "c1", transfer: "t", folder: "", take: [], leave: [], to: { id: "mac" } }], ["POST", "/moves/t/again", {}]]);
+  await own.here({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" });
+  assert.deepEqual(asked.splice(2), [["POST", "/moves/here", { at: { id: "mac" }, chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" }]]);
+  assert.deepEqual(asked.splice(0), [["POST", "/moves", { chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "", to: { id: "mac" } }], ["POST", "/moves/t/again", {}]]);
   /** @type {any} */
   let answer = { ok: true, status: 200, json: { machines: [{ id: "mac", name: "Studio" }] } };
   /** @type {any[]} */
@@ -131,7 +139,7 @@ test("the calls: by the app where it hears this page, its refusal thrown with it
   const app = moveCalls({ api, bridge: async (p) => (heard.push(p), answer) });
   assert.deepEqual((await app.places()).map((p) => p.name), ["Studio"]);
   answer = { ok: false, status: 409, words: "Studio gives no full access", json: { code: "ACCESS" } };
-  await assert.rejects(app.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] }), (/** @type {any} */ e) => e.message === "Studio gives no full access" && e.body.code === "ACCESS");
+  await assert.rejects(app.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" }), (/** @type {any} */ e) => e.message === "Studio gives no full access" && e.body.code === "ACCESS");
   // Taken back is asked here at once, whether that machine answers or not; by a new way in only where it is left over there.
   await app.cancel({ machine: "mac", transfer: "t" });
   assert.deepEqual([asked.splice(0), heard.map((p) => p.op)], [[["POST", "/moves/t/cancel", {}]], ["places", "look"]]);
@@ -232,7 +240,8 @@ describe("the sheet", () => {
     await s.isRead();
     assert.deepEqual(s.machines().map(([name, , best, on]) => [name, best, on]), [["Studio", true, true], ["Laptop", false, false], ["Old", false, false]]);
     assert.equal(s.machines()[2][1], "Old does not answer");
-    assert.deepEqual(s.asked, [["look", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [] }]]);
+    assert.deepEqual(s.asked, [["look", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [], branch: "" }]]);
+    assert.equal(s.all(".mv-name").length, 1, "no branch where there is nothing to make one of");
     assert.equal(s.goBtn().textContent, "Continue on Studio");
     assert.deepEqual(s.all(".mo-col").map((c) => c.querySelector(".chg-sect").textContent), ["Goes", "Stays here"]);
     s.goBtn().click();
@@ -251,7 +260,7 @@ describe("the sheet", () => {
     const back = { folder: "/w/Game", repositories: 1, files: [{ path: "project/crab.txt", here: { size: 2048 }, there: { size: 1024 } }], more: 2 };
     const s = opened({ Laptop: machine("Laptop") }, { comes: { id: "Studio", name: "Studio" }, sheet: () => read({ back, there: { folder: "/w/Game" } }) });
     await s.isRead();
-    assert.deepEqual(s.asked, [["here", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [] }]]);
+    assert.deepEqual(s.asked, [["here", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [], branch: "" }]]);
     assert.deepEqual([s.machines(), s.goBtn().textContent, s.all(".mo-machines")[0].hidden], [[], "Continue here", true]);
     assert.deepEqual(s.all(".mo-col").map((c) => c.querySelector(".chg-sect").textContent), ["Comes", "Stays on Studio"]);
     assert.deepEqual([s.text(".bb-line"), s.text(".mo-folders p")], ["crab.txt2 KB on Studio · 1 KB here", "and 2 more"]);
@@ -299,6 +308,30 @@ describe("the sheet", () => {
     folder.dispatchEvent(new Event("change"));
     await s.isRead();
     assert.deepEqual([s.asked.at(-1)[1].folder, s.asked.at(-1)[1].take, s.all(".mv-name")[0].value], ["/work/Other", ["project/node_modules"], "/work/Other"]);
+  });
+
+  test("a new branch is offered and off; a name typed is read for before the yes, one that is taken said; where none is offered it is asked for no more", async () => {
+    const taken = { code: "BRANCH", words: "the project has a branch main already" };
+    const s = opened({ Studio: machine("Studio") }, { sheet: (o) => (o.folder ? read({ back: { folder: o.folder, repositories: 1, files: [] }, there: { folder: o.folder } }) : read({ branch: { on: "main", name: o.branch }, blockers: o.branch === "main" ? [taken] : [] })) });
+    await s.isRead();
+    const field = () => s.all(".mv-name")[1];
+    assert.deepEqual([field().value, field().getAttribute("placeholder"), field().getAttribute("aria-label")], ["", "None: it stays on main", "A new branch there"]);
+    const types = (/** @type {any} */ at, /** @type {string} */ value) => ((at.value = value), at.dispatchEvent(new Event("input")));
+    types(field(), " claw ");
+    s.goBtn().click();
+    assert.equal(s.goBtn().disabled, true, "read for that name first");
+    await s.isRead();
+    assert.deepEqual([s.asked.at(-1)[1].branch, field().value, s.all(".mv-where")[1].textContent], ["claw", "claw", newBranchWords({ on: "main", name: "claw" })]);
+    types(field(), "main");
+    field().dispatchEvent(new Event("change"));
+    await until(() => s.text(".mv-said") === taken.words, "why not");
+    assert.deepEqual([s.goBtn().disabled, s.all(".mv-where").length], [true, 1]);
+    types(s.all(".mv-name")[0], "/work/Old");
+    s.all(".mv-name")[0].dispatchEvent(new Event("change"));
+    await s.isRead();
+    assert.deepEqual(s.asked.slice(-2).map(([, o]) => [o.folder, o.branch]), [["/work/Old", "main"], ["/work/Old", ""]]);
+    assert.equal(s.all(".mv-name").length, 1);
+    s.d.close();
   });
 
   test("what is missing there is headed apart from what is made again there, and what holds nothing is no tick", async () => {

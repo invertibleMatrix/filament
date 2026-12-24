@@ -15,7 +15,8 @@ const listed = (names, all = names.length) => names.slice(0, NAMED_MAX).join(", 
  * newest turn as it went and when that one last started (`startOf`), each machine by its name and system with the chat's folder on it, where each folder that was
  * copied stood and stands, and the names of what was left behind: made again there (`left`), or not (`held`). `told`: the turn its agent heard of it with.
  * @typedef {{ id: string, at: number, turn: number, start?: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
- *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], told?: number, back?: Returned }} WentTo
+ *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], branch?: { name: string, from: string | null, not?: string }, told?: number, back?: Returned }} WentTo
+ * `branch`: the new one the person asked for there, the one the chat came on, and why git could not make it (`not`).
  * Where it came back to the project it had left (`back`), whose own changes since were kept beside the chat's: how many
  * files and in which folder, the branches by the names they have now, what could not be put and why.
  * @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
@@ -36,6 +37,10 @@ function keptWords(b) {
   return said.length ? `This folder had changed too while the chat was away. ${said.join(" ")}` : "";
 }
 
+/** The new branch a chat came to go on on, as its agent hears of it; "" where none was asked for. @param {WentTo["branch"]} b */
+const branchWords = (b) =>
+  !b ? "" : b.not ? `The person asked for a new branch ${b.name} here, which git could not make (${b.not}): the work is on ${b.from ?? "no branch"} still. Say so to the person.` : `It is on a new branch, ${b.name}, made from ${b.from ?? "the commit it was on"} as it was copied, uncommitted work with it: ${b.from ? `${b.from} stays as it was` : "commit there"}.`;
+
 /**
  * What the agent hears where the person continued its chat on another machine: which one it runs on now, where the paths
  * of its earlier turns are here, and what the copies left behind. Several it has not heard of are said as one; none
@@ -55,6 +60,7 @@ function machineNote(went) {
     `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, where its files were copied.`,
     ...(last.to?.cwd ? [`Work in ${last.to.cwd}.`] : []),
     moved.length ? `Earlier turns name folders as they stood there: ${listed(moved)}. Read each path in them so.` : "Its folders stand at the same paths here.",
+    ...[branchWords(last.branch)].filter(Boolean),
     ...(kept ? [kept] : []),
     ...(left.length ? [`The copy left out what can be made again: ${listed(left)}. Install or build what your work needs before you run it.`] : []),
     ...(held.length ? [`These stayed there and are not made again: ${listed(held)}. Where your work needs one, say so to the person.`] : []),

@@ -62,7 +62,7 @@ import { bringSteps, createBringBack } from "./app/bring-back.js";
 import { createArrivals } from "./app/project-arrival.js";
 import { createReturns } from "./app/project-return.js";
 import { createMovePlaces } from "./app/move-places.js";
-import { commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
+import { branchFor, branchOff, commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
 import { sweepKept } from "./services/move/kept-list.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
@@ -5119,7 +5119,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
-    git: { gitThere, putRight, stateOf },
+    git: { gitThere, putRight, stateOf, branchOff },
     machine: () => machine.get(),
     version: VERSION,
     system: systemName,
@@ -5139,7 +5139,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
-    git: { goingWith, stateOf, differs, gitOf, packGit },
+    git: { goingWith, stateOf, differs, branchFor, gitOf, packGit },
     sessions,
     settle: (chainId) => bridge.chatGoing(chainId),
     sessionTurns,

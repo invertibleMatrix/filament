@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { differs, stateOf } from "../src/adapters/git/move-repo.js";
+import { branchFor, branchOff, differs, stateOf } from "../src/adapters/git/move-repo.js";
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "../src/adapters/git/repo-back.js";
 import { sha256 } from "../src/core/hash.js";
 import { removeFileSync } from "../src/files/remove-tree.js";
@@ -60,6 +60,29 @@ async function apart(/** @type {{ beside?: (here: string) => void, linked?: bool
   return { here: game, there: join(there, "Game"), dirs: { here, there }, at, place, back, again: join_ };
 }
 const same = async (/** @type {string} */ a, /** @type {string} */ b) => assert.equal(differs(await stateOf(a), await stateOf(b)), "");
+
+// (fails before: yes — nothing made one)
+test("a new branch for what came: made at its commit, once, whatever a stop left of it; one of that name elsewhere is left alone", async () => {
+  const folder = join(root, String(++made));
+  git(root, "init", "-q", "-b", "main", folder);
+  await assert.rejects(branchOff(folder, "work"), /no commit/);
+  const first = commit(folder, "a.txt", "a\n");
+  const on = () => [git(folder, "branch", "--show-current"), git(folder, "rev-parse", "HEAD")];
+  await branchOff(folder, "work/crab");
+  await branchOff(folder, "work/crab");
+  assert.deepEqual(on(), ["work/crab", first]);
+  // Stopped with the branch made and the folder not on it yet.
+  git(folder, "branch", "arena");
+  await branchOff(folder, "arena");
+  assert.deepEqual(on(), ["arena", first]);
+  const second = commit(folder, "a.txt", "b\n");
+  await assert.rejects(branchOff(folder, "work/crab"), /has a branch work\/crab already/);
+  assert.deepEqual([on(), git(folder, "rev-parse", "work/crab")], [["arena", second], first]);
+  git(folder, "checkout", "-q", "--detach");
+  assert.deepEqual([(await branchFor(folder))?.on, await branchFor(join(folder, "gone"))], [null, null]);
+  await branchOff(folder, "off-none");
+  assert.deepEqual(on(), ["off-none", second]);
+});
 
 describe("a repository that comes back", () => {
   test("nothing touched here: it reads as it does there, commit, branches, tags, what is staged and stashes", async () => {

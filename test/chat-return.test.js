@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { branchOff, gitThere, putRight, stateOf } from "../src/adapters/git/move-repo.js";
 import { createReturns } from "../src/app/project-return.js";
 import { moveNote } from "../src/core/move-note.js";
 import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
@@ -83,10 +84,12 @@ describe("a chat goes back to the machine it came from", () => {
   };
   /** What the model was sent. @type {any[]} */
   const asked = [];
+  /** Why git on the other machine makes no new branch. */
+  let noBranch = "";
   before(async () => {
     dir = scratchDir("chat-return");
     up = await fakeUpstream(async (c) => (c.kind === "anthropic" ? (asked.push(c.body), anthropicReply("OK", { model: "m-1" })) : undefined));
-    const overrides = { handover: { restMs: 50, againMs: [200] }, handoverThere: { againMs: [200] } };
+    const overrides = { handover: { restMs: 50, againMs: [200] }, handoverThere: { againMs: [200], git: { gitThere, putRight, stateOf, branchOff: async (/** @type {[string, string]} */ ...a) => { if (noBranch) throw new Error(noBranch); await branchOff(...a); } } } };
     two = await startTwoMachines({ here: { memory: true, configure, overrides }, there: { memory: true, configure, overrides } });
     home = { here: two.there, there: two.here, ...(await pairMachines(two.there, two.here)) };
   });
@@ -101,22 +104,22 @@ describe("a chat goes back to the machine it came from", () => {
     return { status: r.status, body: await r.json() };
   };
   const says = async (/** @type {typeof two.here} */ m, /** @type {string} */ id, /** @type {string} */ content) => (await call(m, "POST", `/api/sessions/${id}/turns`, { content, stream: false })).status;
-  /** A move from its sheet to its end. @param {Parameters<typeof moveOver>[0]} way @param {string} id @param {{ folder?: string, sheet?: (s: any) => void }} [o] */
-  const moved = async (way, id, { folder, sheet } = {}) => {
-    const move = moveOver(way, nextId());
-    const asked = await move.look(id, folder ? { folder } : {});
+  /** A move from its sheet to its end. @param {Parameters<typeof moveOver>[0]} way @param {string} id @param {{ folder?: string, branch?: string, comes?: boolean, sheet?: (s: any) => void }} [o] */
+  const moved = async (way, id, { folder, branch, comes = false, sheet } = {}) => {
+    const move = moveOver(way, nextId(), { comes });
+    const asked = await move.look(id, { ...(comes ? { at: way.there.machine } : {}), ...(folder ? { folder } : {}), ...(branch ? { branch } : {}) });
     assert.equal(asked.state, "asked", JSON.stringify(asked.error));
     assert.deepEqual(asked.sheet.blockers, []);
     sheet?.(asked.sheet);
-    await move.go(asked.print);
+    await move.go(asked.print, comes ? { folder: asked.sheet.there.folder } : {});
     const done = await move.until((m) => m.state === "done" || m.state === "failed", "the move's end");
     assert.equal(done.state, "done", JSON.stringify(done.error));
     await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", move.transfer))), "what was kept of the move gone");
     return move.transfer;
   };
   let n = 0;
-  /** A project here with a chat in it, gone on there. @param {{ repository?: boolean, begin?: (folder: string) => void }} [o] */
-  const went = async ({ repository = true, begin = () => {} } = {}) => {
+  /** A project here with a chat in it, gone on there. @param {{ repository?: boolean, begin?: (folder: string) => void, branch?: string, sheet?: (s: any) => void }} [o] */
+  const went = async ({ repository = true, begin = () => {}, branch, sheet } = {}) => {
     const here = join(dir, `Game${++n}`);
     const there = join(dir, `there${n}`, "Game");
     mkdirSync(join(dir, `there${n}`));
@@ -131,7 +134,7 @@ describe("a chat goes back to the machine it came from", () => {
     begin(here);
     const id = String((await call(two.here, "POST", "/api/sessions", { cwd: here, model: "m-1", preset: "plain" })).body.id);
     assert.equal(await says(two.here, id, "the boss is a crab"), 200);
-    const transfer = await moved(two, id, { folder: there });
+    const transfer = await moved(two, id, { folder: there, branch, sheet });
     /** Nothing is left beside the project on either machine. */
     const beside = () => [dir, join(there, "..")].flatMap((f) => readdirSync(f)).filter((f) => f.startsWith("."));
     return { here, there, id, transfer, beside };
@@ -167,6 +170,90 @@ describe("a chat goes back to the machine it came from", () => {
     await until(() => ![two.here, two.there].some((m) => listOf(m, w.transfer)), "the list of the way out gone");
     assert.deepEqual([two.here, two.there].map((m) => listOf(m, back)), [true, true]);
     assert.equal(existsSync(join(two.here.dataDir, "moves-kept", back)), false, "nothing of this machine's had to be kept");
+  });
+
+  // (fails before: yes — a chat went on on the branch it was on alone)
+  test("on a new branch there: what is staged, changed and untracked stands on it, main stays; home again it comes along, main here untouched", async () => {
+    const begin = (/** @type {string} */ here) => {
+      put(here, { "src/crab.txt": "a staged crab\n", "new.txt": "untracked\n" });
+      git(here, "add", "src/crab.txt");
+      put(here, { "notes.txt": "changed\n", "src/crab.txt": "a changed crab\n" });
+    };
+    const w = await went({ begin, branch: "work/claw", sheet: (s) => assert.deepEqual([s.branch, s.back], [{ on: "main", name: "work/claw" }, null]) });
+    const main = git(w.here, "rev-parse", "main");
+    assert.deepEqual([git(w.there, "branch", "--show-current"), git(w.there, "rev-parse", "HEAD", "main")], ["work/claw", `${main}\n${main}`]);
+    assert.equal(git(w.there, "status", "--porcelain"), git(w.here, "status", "--porcelain"));
+    assert.equal(git(w.there, "diff", "--cached"), git(w.here, "diff", "--cached"));
+    assert.deepEqual([git(w.here, "branch", "--show-current"), git(w.here, "branch", "--list", "work/claw")], ["main", ""], "nothing of it is made here");
+    asked.length = 0;
+    assert.equal(await says(two.there, w.id, "where are you?"), 200);
+    assert.match(JSON.stringify(asked.at(-1).messages), /It is on a new branch, work\/claw, made from main as it was copied, uncommitted work with it: main stays as it was\./);
+
+    const tip = commit(w.there, { "src/claw.txt": "a claw\n" }, "a claw");
+    await moved(home, w.id, { sheet: (s) => assert.deepEqual([s.branch, s.back.turns], [null, { from: "main", to: "work/claw" }]) });
+    assert.deepEqual([git(w.here, "branch", "--show-current"), git(w.here, "rev-parse", "HEAD", "main"), git(w.here, "status", "--porcelain")], ["work/claw", `${tip}\n${main}`, ""]);
+  });
+
+  test("a new branch in a chat asked for from here, and in a folder of its own worktree", async () => {
+    const [there, main, here] = [join(dir, "own", "Bay-reef"), join(dir, "own", "Bay"), join(dir, "taken", "Bay")];
+    for (const f of [main, join(here, "..")]) mkdirSync(f, { recursive: true });
+    git(main, "init", "-q", "-b", "main");
+    commit(main, { "a.txt": "a\n" }, "first");
+    git(main, "worktree", "add", "-q", "-b", "reef", there);
+    const id = String((await call(two.there, "POST", "/api/sessions", { cwd: there, model: "m-1", preset: "plain" })).body.id);
+    assert.equal(await says(two.there, id, "the reef"), 200);
+    await moved(two, id, { folder: here, branch: "reef-2", comes: true, sheet: (s) => assert.deepEqual(s.branch, { on: "reef", name: "reef-2" }) });
+    const work = String(two.here.app.memory.archive?.metaOf(id, ["cwd"])?.cwd);
+    assert.deepEqual([git(work, "branch", "--show-current"), git(here, "branch", "--show-current"), git(here, "rev-parse", "reef-2")], ["reef-2", "main", git(there, "rev-parse", "reef")], "the chat's own folder alone");
+  });
+
+  test("a name that is taken, or none for a branch, is said on the sheet; none is offered where there is nothing to branch, nor on a machine that makes none", async () => {
+    const plain = await went({ repository: false, sheet: (s) => assert.equal(s.branch, null) });
+    assert.equal(existsSync(join(plain.there, ".git")), false);
+    const here = join(dir, `Game${++n}`);
+    git(dir, "init", "-q", "-b", "main", here);
+    const id = String((await call(two.here, "POST", "/api/sessions", { cwd: here, model: "m-1", preset: "plain" })).body.id);
+    assert.equal(await says(two.here, id, "hello"), 200);
+    const move = moveOver(two, nextId());
+    const said = async (/** @type {string} */ branch) => {
+      const { sheet } = await move.look(id, { folder: join(dir, `there${n}`), branch });
+      return [sheet.branch, ...sheet.blockers.filter((/** @type {any} */ b) => b.code === "BRANCH").map((/** @type {any} */ b) => b.words)];
+    };
+    assert.deepEqual(await said(""), [null], "no commit yet");
+    commit(here, { "a.txt": "a\n" }, "first");
+    git(here, "branch", "work/claw");
+    const on = (/** @type {string} */ name) => ({ on: "main", name });
+    assert.deepEqual(await said("fresh"), [on("fresh")]);
+    assert.deepEqual(await said("Work/Claw"), [on("Work/Claw"), "the project has a branch work/claw already"]);
+    assert.deepEqual(await said("work"), [on("work"), "git keeps no branch work beside work/claw, which the project has"]);
+    assert.deepEqual(await said("my branch"), [on("my branch"), "my branch is no name for a branch: only letters, digits and . _ - /"]);
+    const { landing } = two.there.app.moveSteps;
+    const { look } = landing;
+    landing.look = async (/** @type {Parameters<typeof look>} */ ...a) => {
+      const { branches: _, ...older } = await look(...a);
+      return older;
+    };
+    try {
+      assert.deepEqual([await said(""), await said("fresh")], [[null], [null, `${two.there.machine.name} runs an older Filament, which makes no new branch`]]);
+    } finally {
+      landing.look = look;
+    }
+    await move.call("POST", `/api/moves/${move.transfer}/cancel`, {});
+  });
+
+  test("git there makes no branch: the chat opens all the same, on the branch it came on, and its agent and its row say so", async () => {
+    noBranch = "the disk said no";
+    try {
+      const w = await went({ branch: "work/arena" });
+      assert.equal(git(w.there, "branch", "--show-current"), "main");
+      asked.length = 0;
+      assert.equal(await says(two.there, w.id, "where are you?"), 200);
+      assert.match(JSON.stringify(asked.at(-1).messages), /a new branch work\/arena here, which git could not make \(the disk said no\): the work is on main still/);
+      const row = (await call(two.there, "GET", `/api/sessions/${w.id}/transcript`)).body.boundaries?.find((/** @type {any} */ b) => b.type === "machine");
+      assert.deepEqual(row?.branch, { name: "work/arena", from: "main", not: "the disk said no" });
+    } finally {
+      noBranch = "";
+    }
   });
 
   test("both changed the project: the chat's stands, and this machine's own is kept and named", async () => {

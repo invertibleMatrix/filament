@@ -99,6 +99,10 @@ test("the row there stands after the turn it followed and says from where; what 
   assert.equal(machineRowWords({ ...row, left: ["dist"], held: [".env"] }).title, "Left out, as it is made again here: dist\nStayed on Laptop, and is not made again here: .env");
   // Back to a project that changed here too: whose stands, and where the person's own is.
   const back = { was: "D:\\data\\moves-kept\\t", aside: { files: 2, paths: ["project/src/crab.js", "project/boss.js"] }, saved: [{ tree: "project", name: "main", as: "main-on-laptop" }], notes: ["a tag stays"], left: [{ path: "project/held.txt", why: "HELD" }] };
+  const branch = { name: "claw", from: "main" };
+  assert.match(machineRowWords({ ...row, branch }).text, /^Continued on Studio, from Laptop, on the new branch claw · /);
+  const failed = machineRowWords({ ...row, branch: { ...branch, not: "git said no" } });
+  assert.deepEqual([failed.text, failed.notes], [machineRowWords(row).text, ["The new branch claw could not be made: git said no"]]);
   assert.deepEqual([machineRowWords(row).notes, machineRowWords({ ...row, back }).notes], [[], [
     "2 files you had changed here too: Laptop's stands, and yours is kept for 30 days in D:\\data\\moves-kept\\t (src/crab.js and boss.js)",
     "main had commits of its own here: they are on main-on-laptop",

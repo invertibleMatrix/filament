@@ -33,9 +33,9 @@ export function moveCalls({ api, bridge }) {
     places: async () => readPlaces(await by({ op: "places" }, "/moves/places"))?.machines ?? [],
     /** One of them, asked now. @param {string} id @returns {Promise<Place | null>} */
     place: async (id) => readPlaces({ machines: [await by({ op: "place", machine: id }, `/moves/places/${encodeURIComponent(id)}`)] })?.machines[0] ?? null,
-    /** The sheet read, or read anew. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[] }} o */
+    /** The sheet read, or read anew. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[], branch: string }} o  `branch`: a new one's name, "" for none */
     look: ({ machine, ...o }) => by({ op: "look", machine, ...o }, "/moves", post({ ...o, to: { id: machine } })),
-    /** …of a chat that comes back here, read by the machine that has it. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[] }} o */
+    /** …of a chat that comes back here, read by the machine that has it. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[], branch: string }} o */
     here: ({ machine, ...o }) => by({ op: "here", machine, ...o }, "/moves/here", post({ at: { id: machine }, ...o })),
     /** @param {string} transfer */
     get: (transfer) => api(at(transfer)),
@@ -134,6 +134,15 @@ function bothWords({ files, more }, move) {
 
 /** What a sheet of a way back says of git, where a repository goes. @param {any} move */
 export const commitWords = (move) => (move.sheet.back?.repositories ? `Commits you made ${endsOf(move).there} meanwhile are kept: a branch that went two ways gets a second name for them.` : "");
+
+/** …and of the branch the project's folder is on once the chat is back in it, where that is another. @param {any} move */
+export const turnsWords = (move) => {
+  const turns = move.sheet.back?.turns;
+  return turns ? `The project ${endsOf(move).there} goes from ${turns.from} to ${turns.to}, the branch the chat works on: ${turns.from} stays as it is.` : "";
+};
+
+/** What becomes of the branch the chat is on, where it goes on on a new one. @param {{ on: string | null, name: string }} branch */
+export const newBranchWords = ({ on, name }) => `${name} starts where ${on ?? "the project"} stands now, your uncommitted work with it${on ? `: ${on} stays as it is` : ""}.`;
 
 /** How far the read of what goes is. @param {any} move */
 export const readingWords = (move) => {

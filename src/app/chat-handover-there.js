@@ -31,8 +31,8 @@ const STAGED = "staged";
 
 /**
  * @typedef {{ role: "there", state: "landing" | "ready" | "opening", at: number, from: { id: string, name: string }, digest?: string, epoch?: number,
- *   ids?: string[], projects?: { folder: string, name: string | null }[], homes?: import("../core/chat-rows.js").Home[], went?: any, bare?: string[], windows?: boolean, returned?: import("./project-return.js").Returned }} Coming
- *   `bare`: the folders that are git's own alone; `windows`: whether the machine it comes from is one; `returned`: what was
+ *   ids?: string[], projects?: { folder: string, name: string | null }[], homes?: import("../core/chat-rows.js").Home[], went?: any, bare?: string[], windows?: boolean, branch?: { folder: string, name: string, from: string | null }, returned?: import("./project-return.js").Returned }} Coming
+ *   `bare`: the folders that are git's own alone; `branch`: the new one the chat's own folder is put on, and the one it came on; `windows`: whether the machine it comes from is one; `returned`: what was
  *   done to a project the chat came back to
  */
 
@@ -40,7 +40,7 @@ const STAGED = "staged";
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, tickets: import("../services/move/tickets.js").Tickets,
  *   records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Coming>>, arrivals: import("./project-arrival.js").Arrivals, returns: import("./project-return.js").Returns,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
- *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "gitThere" | "putRight" | "stateOf">,
+ *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "gitThere" | "putRight" | "stateOf" | "branchOff">,
  *   machine: () => { id: string, name: string }, version: string, system: () => string, resolves: (model: string) => boolean,
  *   opened?: (chats: string[]) => void, now?: () => number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
  *   `resolves`: whether a chat could answer here on a model of that name; `opened`: told of the chats that are this machine's now
@@ -209,7 +209,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         const had = arrivals.of(ticket.transfer);
         const m = machine();
         return {
-          wire: MOVE_WIRE, version, platform: process.platform, system: system(), machine: { id: m.id, name: m.name },
+          wire: MOVE_WIRE, version, branches: true, platform: process.platform, system: system(), machine: { id: m.id, name: m.name },
           folder: c.folder, instead: c.instead ?? null, free: c.free, need: c.need, places: c.places, lends: c.lends, notes: c.notes,
           // What came of it already takes some of that room itself.
           blockers: [...c.blockers.filter((b) => b.code !== "ROOM" || had?.folder !== c.folder), ...(head.needs ? await git.gitThere(head.needs) : []), ...hereAlready(head.chats || []), ...(head.back ? await returns.blockers(String(head.back), ticket.from.id) : [])],
@@ -231,7 +231,8 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       }),
     /**
      * All that came proven, and in its place. `digest`: the package's as that machine packed it; `roots`: every way each
-     * folder's path was written there; `stays`: what was left behind; `went`: what the chats' agents are told of the move.
+     * folder's path was written there; `stays`: what was left behind; `went`: what the chats' agents are told of the move;
+     * `branch`: a new one for a working folder of those, made as the chats open.
      */
     ready: (ticket, head) =>
       step(ticket.transfer, "ready", head, async (signal) => {
@@ -248,12 +249,12 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         const epoch = Number(head.epoch);
         if (!Number.isSafeInteger(epoch) || ids.some((id) => owners.epochOf(id) >= epoch)) throw copyFailure("a chat that came has gone further here since", "EPOCH");
         const came = /** @type {import("./project-arrival.js").Arrival} */ (arrivals.of(t));
-        /** All of it is proven: what an opening needs of it is kept. @param {import("../core/chat-rows.js").Home[]} homes @param {string} folder @param {string[]} [bare] */
-        const proven = (homes, folder, bare = []) => {
+        /** All of it is proven: what an opening needs of it is kept. @param {import("../core/chat-rows.js").Home[]} homes @param {string} folder @param {string[]} [bare] @param {Coming["branch"]} [branch] */
+        const proven = (homes, folder, bare = [], branch) => {
           const there = pathsThere(homes);
           signal.throwIfAborted();
           records.write(t, {
-            role: "there", state: "ready", at: now(), from: ticket.from, digest: packed.digest, epoch, ids, homes, went: head.went, bare, windows: head.machine?.platform === "win32",
+            role: "there", state: "ready", at: now(), from: ticket.from, digest: packed.digest, epoch, ids, homes, went: head.went, bare, windows: head.machine?.platform === "win32", ...(branch ? { branch } : {}),
             projects: packed.projects.map((p) => ({ folder: String(there(p.cwd || "", folder)), name: p.name })),
           });
         };
@@ -273,12 +274,16 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
           const { trees, notes } = await git.putRight({ roots, repositories, machine: head.machine, signal });
           /** @type {Record<string, any>} */
           const states = {};
-          for (const tree of trees) {
+          const folderAt = (/** @type {string} */ tree) => {
             const [key, ...rest] = tree.split("/");
-            states[tree] = await git.stateOf(join(String(at.get(key)), ...rest), { without: underOf(tree, head.stays || []), signal });
-          }
+            return join(String(at.get(key)), ...rest);
+          };
+          for (const tree of trees) states[tree] = await git.stateOf(folderAt(tree), { without: underOf(tree, head.stays || []), signal });
+          const on = states[head.branch?.tree];
+          if (head.branch && !on) throw copyFailure("the new branch is of no repository that came", "BAD");
+          const branch = head.branch && { folder: folderAt(head.branch.tree), name: String(head.branch.name), from: on.branch.replace(/^refs\/heads\//, "") || null };
           await arrivals.back(t);
-          proven(homesOf(roots), placed.folder, repositories.dirs.filter((/** @type {string} */ d) => !d.includes("/")));
+          proven(homesOf(roots), placed.folder, repositories.dirs.filter((/** @type {string} */ d) => !d.includes("/")), branch);
           return { digest: packed.digest, states, notes, folder: placed.folder };
         } finally {
           // Whatever became of the proof, nothing stands under the project's name for the person to begin to work in.
@@ -308,6 +313,16 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       }),
   };
 
+  /** The new branch the person asked for: the chats are this machine's by now, and what git says against it is told, never waited on. @param {NonNullable<Coming["branch"]>} b @returns {Promise<import("../core/move-note.js").WentTo["branch"]>} */
+  const branched = async ({ folder, name, from }) => {
+    try {
+      await git.branchOff(folder, name);
+      return { name, from };
+    } catch (/** @type {any} */ e) {
+      log("warn", `[move] the new branch ${name} could not be made in ${folder}: the chat goes on on ${from ?? "the commit it was on"} (${e?.message || e})`);
+      return { name, from, not: String(e?.message || e) };
+    }
+  };
   /** What is `opening` done to its end, from wherever it was. @param {string} transfer @param {Coming} r */
   async function open(transfer, r) {
     const a = archive();
@@ -322,7 +337,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       throw e;
     }
     const projects = (r.projects || []).map((p) => String(a.ensureProject(p.folder, { name: p.name }).id));
-    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: { ...r.went, ...(r.returned ? { back: r.returned } : {}) }, back: ids.some(wentFrom) });
+    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: { ...r.went, ...(r.branch ? { branch: await branched(r.branch) } : {}), ...(r.returned ? { back: r.returned } : {}) }, back: ids.some(wentFrom) });
     if (apart.length) log("info", `[move] ${apart.length} artifacts of a chat that came are on this machine in another version: each was left as it is here (${apart.slice(0, 5).join(", ")})`);
     owners.take({ transfer, epoch: Number(r.epoch), chats: ids, from: r.from });
     if (back) await returns.over(back.of);

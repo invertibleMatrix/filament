@@ -206,6 +206,9 @@ test("a chat's moves its agent has not heard of are said as one, each once", () 
   const missed = moveNote({ machines: [{ ...a, held: [".env"] }, { ...b, held: ["old-tree", ".env"] }] })?.text ?? "";
   assert.match(missed, /Install or build what your work needs before you run it\. These stayed there and are not made again: \.env, old-tree\. Where your work needs one, say so to the person\./);
   assert.match(moveNote({ machines: [{ ...a, homes: [{ was: "/x", now: "/x" }], left: [] }] })?.text ?? "", /Its folders stand at the same paths here\. Go by the system/);
+  const branch = { name: "claw", from: "main" };
+  assert.match(moveNote({ machines: [{ ...a, branch }] })?.text ?? "", /It is on a new branch, claw, made from main as it was copied, uncommitted work with it: main stays as it was\./);
+  assert.match(moveNote({ machines: [{ ...a, branch: { ...branch, not: "git said no" } }] })?.text ?? "", /a new branch claw here, which git could not make \(git said no\): the work is on main still\. Say so to the person\./);
   // One it also moved to another project before it went.
   const both = { machines: [a], projectNotice: { id: "p", cwd: "/srv/tools" } };
   assert.deepEqual(moveNote(both)?.ids, ["a", "p"]);

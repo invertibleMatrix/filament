@@ -3,7 +3,7 @@
 // that go with the ones a family of chats works in — a repository's main folder, whose git folder holds its commits,
 // index and stashes, and the linked worktrees they work in, which stay worktrees of it there —, what stays, and what is
 // in the way, each in words. There (`gitThere`, before; `putRight`, once the folders stand): whether that machine's git
-// can hold it, and what git keeps of a machine put right — the paths worktrees and modules name each other by, what the
+// can hold it, a branch of its own for what comes, as it opens (`branchOff`), and what git keeps of a machine put right — the paths worktrees and modules name each other by, what the
 // drive can do, run marks and links Windows has none of, sign-ins in addresses —, each index told of its files. And on
 // both (`stateOf`, `differs`): what git says of a working folder, so the two are known to read the same. Nothing here
 // writes in the repository that is copied.
@@ -19,7 +19,7 @@ import { copyFailure, foldedPath, foldsNames } from "../../core/move-wire.js";
 import { removeFile, removeTree } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { NO_LOCKS, withoutCredentials } from "./inspect.js";
-import { listWorktrees } from "./places.js";
+import { badName, listWorktrees } from "./places.js";
 import { firstLine, git, gitAbove, gitElsewhere, repoPlaceOf } from "./snapshot.js";
 import { TASK_HOME, gitBytes } from "./worktree.js";
 
@@ -607,6 +607,48 @@ export async function stateOf(folder, { without = [], signal } = {}) {
   return { commit: at.out, branch: branch.out, refs, stashes, index, changed, named };
 }
 /** @typedef {{ commit: string, branch: string, refs: string, stashes: string, index: string, changed: string, named: string[] }} State */
+
+const HEADS = "refs/heads/";
+/**
+ * Where a chat's work can go on on a branch of its own: the folder git reads it in, the branch that one is on — null on
+ * none —, and why a name is none to give a new one, "" where it is one or none is asked for. Null where git reads no
+ * commit there. @param {string} folder @param {string} [name] @returns {Promise<{ top: string, on: string | null, bad: string } | null>}
+ */
+export async function branchFor(folder, name = "") {
+  const top = isDir(folder) ? (await repoPlaceOf(real(folder))).repo : null;
+  if (!top) return null;
+  const [commit, on, refs] = await Promise.all([
+    git(["rev-parse", "--verify", "-q", "HEAD"], { cwd: top }), git(["symbolic-ref", "-q", "HEAD"], { cwd: top }),
+    git(["for-each-ref", "--format=%(refname)", HEADS], { cwd: top }),
+  ]);
+  if (commit.code !== 0) return null;
+  if (refs.code !== 0) throw copyFailure(`git cannot read ${top}: ${refs.error || firstLine(refs.err)}`, "GIT");
+  return { top: real(top), on: on.out.startsWith(HEADS) ? on.out.slice(HEADS.length) : null, bad: name ? noBranch(name, refs.out.split(/\r?\n/).map((r) => r.slice(HEADS.length))) : "" };
+}
+/** Why a repository that has those branches takes no new one of a name, in words; "" where it does. Either machine may tell no case apart. @param {string} name @param {readonly string[]} branches */
+function noBranch(name, branches) {
+  const bad = badName(name);
+  if (bad) return `${name} is no name for a branch: ${bad}`;
+  const as = name.toLowerCase();
+  const had = branches.find((b) => b && (b.toLowerCase() === as || as.startsWith(`${b.toLowerCase()}/`) || b.toLowerCase().startsWith(`${as}/`)));
+  return !had ? "" : had.toLowerCase() === as ? `the project has a branch ${had} already` : `git keeps no branch ${name} beside ${had}, which the project has`;
+}
+/**
+ * A working folder put on a new branch at the commit it is on: what is staged, changed or untracked in it stands as it
+ * was. Done again it changes nothing more. @param {string} folder @param {string} name
+ */
+export async function branchOff(folder, name) {
+  const to = `${HEADS}${name}`;
+  const [commit, on, had] = await Promise.all([["rev-parse", "--verify", "-q", "HEAD"], ["symbolic-ref", "-q", "HEAD"], ["rev-parse", "--verify", "-q", to]].map((args) => git(args, { cwd: folder })));
+  if (on.out === to) return;
+  if (commit.code !== 0) throw copyFailure(`git reads no commit in ${folder}`, "GIT");
+  // One a stop left at that commit, the folder not on it yet, is this branch.
+  if (had.code === 0 && had.out !== commit.out) throw copyFailure(`the project has a branch ${name} already`, "TAKEN");
+  for (const args of [...(had.code === 0 ? [] : [["update-ref", to, commit.out, ""]]), ["symbolic-ref", "-m", "filament: a new branch for the chat that came", "HEAD", to]]) {
+    const r = await git(args, { cwd: folder });
+    if (r.code !== 0) throw copyFailure(r.error || firstLine(r.err), "GIT");
+  }
+}
 
 const COMMIT = /^[0-9a-f]{40,64}$/;
 /** A file as a commit has it, written as git writes it in this folder; null where it has none. No large file is fetched for it. @param {string} folder @param {string} commit @param {string} path */

@@ -135,7 +135,9 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   <machine>` or `--here` (`--from <machine>` for one that never was here); `filament chats bring <id>` for the files alone. Exit 4 with a link: give that link
   unchanged, the person's press opens the sheet. A move of the chat you are in waits for your turn to end: say so and
   end it. Never offer a move as a way to keep a warm cache: the first message there is read whole.
-- Its branch goes as it is. For a new branch there, move the chat first and make the branch in it.
+- Its branch goes as it is. For a new one there, write its name in the sheet's **New branch** (`--branch <name>`): it
+  starts at the same commit with the uncommitted work on it, and the old branch stays as it is. Once the chat is home,
+  the project here stands on the chat's branch. Not offered on the way home, nor for a project without git.
 
 ## Continue here: a chat of another machine's comes to this one
 

@@ -8,7 +8,7 @@ import { h } from "../lib/dom.js";
 import { icon } from "./lib/icons.js";
 import { keepingFocus } from "./lib/keep-focus.js";
 import { button, dialog } from "./lib/ui.js";
-import { bestOf, commitWords, isUnderWay, open, placeWords, readingWords, roomWords, sheetWords, startWords } from "./lib/move-on.js";
+import { bestOf, commitWords, isUnderWay, newBranchWords, open, placeWords, readingWords, roomWords, sheetWords, startWords, turnsWords } from "./lib/move-on.js";
 
 /** Whether a move goes on by the person's yes, or went. @param {any} move */
 const isGoing = (move) => isUnderWay(move) || move?.state === "done";
@@ -18,9 +18,9 @@ const PICK_AFTER_MS = 800;
 /**
  * A machine as the sheet reads it: its move, what the person chose for it — `folders`, those made again there it named,
  * in the order they came —, what came of the last read (`words`), and what is said once the next one stands (`then`).
- * `typed`: a folder they are typing; `asking`: a look is on its way there, and `anew`, another goes after it, with what they chose since; `reads`: how
+ * `branch`: a new one's name; `typed`, `named`: a folder, a branch they are typing; `asking`: a look is on its way there, and `anew`, another goes after it, with what they chose since; `reads`: how
  * many reads were begun, so an answer a newer one overtook is not taken for it.
- * @typedef {{ machine: string, transfer: string, folder: string, typed: string | null, take: Set<string>, folders: Map<string, import("./lib/move-on.js").Unsent>, summary: boolean, move: any, words: string, then: string, asking: boolean, anew: boolean, reads: number }} Look
+ * @typedef {{ machine: string, transfer: string, folder: string, branch: string, typed: string | null, named: string | null, take: Set<string>, folders: Map<string, import("./lib/move-on.js").Unsent>, summary: boolean, move: any, words: string, then: string, asking: boolean, anew: boolean, reads: number }} Look
  */
 
 /**
@@ -121,11 +121,13 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     say(no ?? (l.then || (chat.live ? "A turn runs now: the move waits until it ends." : "")), no ? "err" : "");
   }
 
-  /** Its folder is to be this one: whether that is another than the sheet was read for, which is then read anew. @param {Look} l @param {string} to */
-  const moveTo = (l, to) => {
-    l.typed = null;
-    if (to.trim() === l.move.sheet.there.folder) return false;
-    l.folder = to.trim();
+  /** What they typed is taken: whether it is another folder or branch than the sheet was read for, which is then read anew. @param {Look} l */
+  const typedIn = (l) => {
+    const [folder, branch] = [l.typed?.trim() ?? l.move.sheet.there.folder, l.named?.trim() ?? l.branch];
+    l.typed = l.named = null;
+    if (folder === l.move.sheet.there.folder && branch === l.branch) return false;
+    if (folder !== l.move.sheet.there.folder) l.folder = folder;
+    l.branch = branch;
     void look(l);
     return true;
   };
@@ -141,7 +143,16 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     const there = comes ? "here" : "there";
     const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": `Its folder ${there}`, value: l.typed ?? s.there.folder }));
     folder.addEventListener("input", () => void (l.typed = folder.value));
-    folder.addEventListener("change", () => void moveTo(l, folder.value));
+    folder.addEventListener("change", () => {
+      l.typed = folder.value;
+      typedIn(l);
+    });
+    const branch = s.branch && /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": `A new branch ${there}`, placeholder: s.branch.on ? `None: it stays on ${s.branch.on}` : "None", value: l.named ?? l.branch }));
+    branch?.addEventListener("input", () => void (l.named = branch.value));
+    branch?.addEventListener("change", () => {
+      l.named = branch.value;
+      typedIn(l);
+    });
     const rows = (/** @type {string} */ head, /** @type {{ head: string, sub: string }[]} */ all) =>
       h("div", { class: "mo-col" }, h("div", { class: "chg-sect" }, head), h("div", { class: "chg-block" }, ...all.map((r) => h("div", { class: "mo-line" }, h("b", {}, r.head), h("span", {}, r.sub)))));
     /** A tick, its words and what is said beside them. @param {boolean} on @param {string} name @param {string} sub @param {(on: boolean) => void} set */
@@ -167,14 +178,20 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     };
     const starts = startWords(l.move);
     return /** @type {HTMLElement[]} */ ([
-      h("div", { class: "mo-folder" }, h("span", {}, `Folder ${there}`), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => void moveTo(l, s.there.instead) }) : null),
+      h("div", { class: "mo-folder" }, h("span", {}, `Folder ${there}`), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => {
+        l.typed = s.there.instead;
+        typedIn(l);
+      } }) : null),
       h("div", { class: "mv-where" }, roomWords(s.there)),
+      branch && h("div", { class: "mo-folder" }, h("span", {}, "New branch"), branch),
+      s.branch?.name && !s.blockers.some((/** @type {any} */ b) => b.code === "BRANCH") ? h("div", { class: "mv-where" }, newBranchWords(s.branch)) : null,
       h("div", { class: "mo-cols" }, rows(comes ? "Comes" : "Goes", w.goes), rows(comes ? `Stays on ${comes.name}` : "Stays here", w.stays)),
       w.both
         ? h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, w.both.head),
             h("div", { class: "chg-block" }, ...w.both.files.map((f) => h("div", { class: "mo-line bb-line" }, h("b", {}, f.name), h("span", {}, f.sub)))),
             w.both.more ? h("p", { class: "mo-sub" }, `and ${w.both.more.toLocaleString()} more`) : null)
         : null,
+      turnsWords(l.move) ? h("p", { class: "mo-note" }, turnsWords(l.move)) : null,
       commitWords(l.move) ? h("p", { class: "mo-note" }, commitWords(l.move)) : null,
       unsent(false, "Left out, and not made again"),
       unsent(true, "Left out, as they are made again"),
@@ -195,6 +212,11 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
       l.move = move;
       l.words = move.state === "failed" ? String(move.error?.words || move.error || "It could not be read") : "";
       if (move.state === "cancelled") lapsed(l);
+      // Read for a folder, or a machine, that takes no new branch: none is asked for.
+      if (l.branch && move.state === "asked" && move.sheet?.there && !move.sheet.branch) {
+        l.branch = "";
+        return void look(l);
+      }
     } catch (e) {
       if (n !== l.reads) return;
       if (/** @type {any} */ (e)?.status === 404) lapsed(l);
@@ -216,7 +238,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     while (l.anew && !gone) {
       l.anew = false;
       l.words = "";
-      await calls[comes ? "here" : "look"]({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [] }).catch((/** @type {any} */ e) => void (l.words = String(e?.message || e)));
+      await calls[comes ? "here" : "look"]({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [], branch: l.branch }).catch((/** @type {any} */ e) => void (l.words = String(e?.message || e)));
     }
     l.asking = false;
     if (!l.words) return read(l);
@@ -229,7 +251,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     const had = looks.get(id);
     if (had) return draw();
     /** @type {Look} */
-    const l = { machine: id, transfer: newTransfer(), folder: "", typed: null, take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0 };
+    const l = { machine: id, transfer: newTransfer(), folder: "", branch: "", typed: null, named: null, take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0 };
     looks.set(id, l);
     void look(l);
   }
@@ -238,7 +260,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     const l = lookOf();
     if (!l || !isRead(l) || pressing) return;
     // What the field says is what the yes is to: one typed and not read for yet is read first.
-    if (l.typed != null && moveTo(l, l.typed)) return;
+    if ((l.typed ?? l.named) != null && typedIn(l)) return;
     pressing = true;
     draw();
     say(`Asking ${machines.get(l.machine)?.name}…`, "wait");

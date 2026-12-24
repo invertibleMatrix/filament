@@ -23,7 +23,8 @@ const TOLD = 50;
 /**
  * What the machine a chat went from says of its project, for the chat to come back to it: the transfer that took it
  * away (`of`), the folders that stand still, each by its key, and what the reading of them was told as they went.
- * @typedef {{ of: string, folder: string, roots: Record<string, string>, take: string[], marks: boolean }} Standing
+ * @typedef {{ of: string, folder: string, roots: Record<string, string>, take: string[], marks: boolean, heads: Record<string, string> }} Standing
+ *   `heads`: the branch or commit each working folder was on as the chat went
  * What a return did beside putting the chat's version in place. @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { tree: string, name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
  *   `was`: the folder this machine's own files are kept in; `saved`: its own branches and tags, by the name each has now
  */
@@ -55,7 +56,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     if (away?.standing !== "given" || away.to.id !== from || !existsSync(keptFile(dataDir, away.transfer))) return null;
     const facts = listOf(away.transfer, (l) => l.facts());
     const roots = Object.fromEntries(Object.entries(facts.roots).filter(([, folder]) => isDir(folder)));
-    return roots.project ? { of: away.transfer, folder: roots.project, roots, take: facts.take ?? [], marks: facts.marks } : null;
+    return roots.project ? { of: away.transfer, folder: roots.project, roots, take: facts.take ?? [], marks: facts.marks, heads: Object.fromEntries(Object.entries(facts.git?.trees ?? {}).map(([w, tree]) => [w, String(/** @type {any} */ (tree).head)])) } : null;
   };
   /** @param {string} chat @param {string} from @returns {Standing} */
   const stands = (chat, from) => {

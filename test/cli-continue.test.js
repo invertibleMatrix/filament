@@ -146,6 +146,21 @@ describe("a chat continued on another machine from the command line", () => {
     assert.deepEqual([".env", "node_modules/a, b/index.js"].map((p) => readFileSync(join(c.there, p), "utf8")), ["KEY=1\n", "x"]);
   });
 
+  test("on a new branch there: the sheet says it, or why it cannot be; home again, which branch the project here goes to", async () => {
+    const c = await chat();
+    const git = (/** @type {string} */ at, /** @type {string[]} */ ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], { cwd: at, encoding: "utf8" }).trim();
+    for (const args of [["init", "-q", "-b", "main"], ["add", "."], ["commit", "-q", "-m", "first"]]) git(c.folder, ...args);
+    const to = ["continue", c.id, "--to", "Studio", "--folder", c.there];
+    assert.match((await run(...to, "--branch", "main")).text, /the project has a branch main already/);
+    const sheet = await run(...to, "--branch", "work/claw");
+    assert.match(sheet.text, /Branch +work\/claw, new, from main, which stays as it is/, sheet.text);
+    assert.equal((await run("continue", c.id, "--to", "Studio", "--confirm", value(sheet.text), "--branch", "other")).code, EXIT.usage, "the value is the yes to that sheet alone");
+    assert.equal((await run("continue", c.id, "--to", "Studio", "--confirm", value(sheet.text))).code, EXIT.ok);
+    await rests(c.id, /continues on Studio now/);
+    assert.deepEqual([git(c.there, "branch", "--show-current"), git(c.folder, "branch", "--show-current")], ["work/claw", "main"]);
+    assert.match((await run("continue", c.id, "--here")).text, /Branch +the project here goes from main to work\/claw: main stays as it is/);
+  });
+
   test("a sheet that could not be read is no move that stopped", async () => {
     const c = await chat();
     const { landing } = studio.app.moveSteps;

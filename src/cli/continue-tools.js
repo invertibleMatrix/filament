@@ -9,7 +9,7 @@ import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { listOf } from "./library.js";
 
-export const CONTINUE_USAGE = "chats continue <id> [--to <machine> | --here [--from <machine>]] [--folder <path>] [--take <paths>] | chats continue <id> --to <machine>|--here --confirm <value> [--no-summary] | chats continue <id> --again|--cancel";
+export const CONTINUE_USAGE = "chats continue <id> [--to <machine> | --here [--from <machine>]] [--folder <path>] [--branch <name>] [--take <paths>] | chats continue <id> --to <machine>|--here --confirm <value> [--no-summary] | chats continue <id> --again|--cancel";
 export const BRING_USAGE = "chats bring <id> [--take|--keep|--merge <paths or all>] | chats bring <id> --put|--undo|--cancel";
 /** How often a sheet that is read is asked for again. */
 const LOOK_MS = 300;
@@ -94,6 +94,7 @@ function sheetLines(m) {
     row("Project", s.back
       ? `back into the one it left: ${count(s.project.files, "changed file")}, ${size(s.project.bytes)}${s.files.gone ? `, ${count(s.files.gone, "file")} deleted` : ""}`
       : `a copy, ${count(s.project.files, "file")}, ${size(s.project.bytes)}, uncommitted work with them. The one on ${from} stays`),
+    ...(s.branch?.name ? [row("Branch", `${s.branch.name}, new, from ${s.branch.on ?? "the commit it is on"}, which stays as it is`)] : s.back?.turns ? [row("Branch", `the project ${there} goes from ${s.back.turns.from} to ${s.back.turns.to}: ${s.back.turns.from} stays as it is`)] : []),
     ...(both.length ? [row("Both changed", `${some(both.map((/** @type {any} */ f) => nameOf(f.path)), s.back.more)}: the one on ${from} goes into place, the other is kept for 30 days`)] : []),
     row("Permissions", s.mode ? `${MODES[/** @type {keyof typeof MODES} */ (s.mode)] ?? s.mode}, as the chat has now` : `as ${to}'s settings say`),
     ...(missed.length ? [row("Not sent", `${some(missed)}: not made again ${there}. ${take}`)] : []),
@@ -131,10 +132,10 @@ async function machineNamed(client, name) {
 /** `filament chats continue`. @param {Run} r @param {any} client @param {string} id */
 export async function runContinue(r, client, id) {
   const { flags } = r;
-  const [on, from, folder, confirm] = ["to", "from", "folder", "confirm"].map((f) => (typeof flags[f] === "string" ? flagValue(flags, f).trim() : ""));
+  const [on, from, folder, branch, confirm] = ["to", "from", "folder", "branch", "confirm"].map((f) => (typeof flags[f] === "string" ? flagValue(flags, f).trim() : ""));
   const here = flags.here === true;
   const acts = ["again", "cancel"].filter((f) => flags[f] === true);
-  if (r.words.length !== 2 || (on && here) || acts.length + Number(!!on || here) > 1 || ((folder || confirm || flags.take !== undefined) && !on && !here) || flags.to === true || (flags.from !== undefined && (!from || !here)) || (flags.take !== undefined && !namesOf(flags.take).length) || (confirm && (folder || flags.take !== undefined))) throw new CliError(`usage: filament ${CONTINUE_USAGE}`, EXIT.usage);
+  if (r.words.length !== 2 || (on && here) || acts.length + Number(!!on || here) > 1 || ((folder || branch || confirm || flags.take !== undefined) && !on && !here) || flags.to === true || (flags.from !== undefined && (!from || !here)) || (flags.take !== undefined && !namesOf(flags.take).length) || (flags.branch !== undefined && !branch) || (confirm && (folder || branch || flags.take !== undefined))) throw new CliError(`usage: filament ${CONTINUE_USAGE}`, EXIT.usage);
   const move = on || here ? null : await moveOf(client, id);
   // One of another machine's has no row here, nor while it is on its way.
   const row = from || move?.here ? await rowOf(client, id) : await chatRow(client, id);
@@ -175,7 +176,7 @@ export async function runContinue(r, client, id) {
       return;
     }
     const look = async (/** @type {string[]} */ take) => {
-      await client.post(here ? "/moves/here" : "/moves", { chat: id, transfer, folder, take, leave: [], ...(here ? { at: { id: machine.id } } : { to: { id: machine.id } }) });
+      await client.post(here ? "/moves/here" : "/moves", { chat: id, transfer, folder, take, leave: [], branch, ...(here ? { at: { id: machine.id } } : { to: { id: machine.id } }) });
       const read = await until(r, () => client.get(at), (v) => v.state !== "look");
       if (read.state === "failed") throw new CliError(read.error?.words || "What would go could not be read.");
       return read;
@@ -199,7 +200,7 @@ export async function runContinue(r, client, id) {
     r.out(`Repeat with ${flags["no-summary"] === true ? "--no-summary " : ""}--confirm ${value}`);
   } catch (/** @type {any} */ e) {
     if (isPress(client, e)) return review(r, id, here ? "Continue here" : "Continue on another machine", here ? `here${from ? `-${machine.id}` : ""}` : `on-${machine.id}`, [
-      folder ? `the folder ${folder}` : "", flags.take === undefined ? "" : `to ${here ? "bring" : "send"} ${some(namesOf(flags.take))} too`, flags["no-summary"] === true ? "no summary first" : "",
+      folder ? `the folder ${folder}` : "", branch ? `a new branch ${branch}` : "", flags.take === undefined ? "" : `to ${here ? "bring" : "send"} ${some(namesOf(flags.take))} too`, flags["no-summary"] === true ? "no summary first" : "",
     ].filter(Boolean));
     if (e?.body?.changed) throw new CliError("What would go changed since you looked: ask for the sheet again, without --confirm.", EXIT.busy, e.body);
     throw e;
