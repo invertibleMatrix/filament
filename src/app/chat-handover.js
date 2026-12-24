@@ -536,7 +536,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       await proven(m, signal);
       await open();
     });
-    log("info", `[move] ${t.ids.length === 1 ? "a chat" : `a chat and ${t.ids.length - 1} of its threads`} went on on ${t.to.name}`);
+    log("info", `[move] ${t.ids.length === 1 ? "a chat" : `a chat and ${t.ids.length - 1} of its threads`} continues on ${t.to.name}`);
     set(m, "done");
     await finished(m);
   }

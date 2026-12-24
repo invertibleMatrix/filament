@@ -166,7 +166,7 @@ export function moveOnSheet({ chat, comes = null, calls, newTransfer, hear, onGo
   /** Asks for a machine's sheet, with what the person chose for it. @param {Look} l */
   async function look(l) {
     l.words = l.then = "";
-    l.move = { ...l.move, state: "look", progress: null };
+    l.move = { ...l.move, here: !!comes, state: "look", progress: null };
     draw();
     try {
       await calls[comes ? "here" : "look"]({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [] });
@@ -206,7 +206,7 @@ export function moveOnSheet({ chat, comes = null, calls, newTransfer, hear, onGo
       pressing = false;
       // What goes changed since this was read: it is read anew, and shown before it is asked again.
       if (err?.body?.changed) {
-        l.then = "What would go changed since you looked: this is how it stands now.";
+        l.then = `What would ${comes ? "come" : "go"} changed since you looked: this is how it stands now.`;
         return void read(l);
       }
       draw();

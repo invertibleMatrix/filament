@@ -2081,7 +2081,8 @@ export function createTimeline(host, cb) {
     }
     if (b.type === "machine") {
       const w = machineRowWords(b);
-      return h("div", { class: "boundary-row is-moved", ...(w.title ? { title: w.title } : {}) }, h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.laptop }), w.text));
+      const row = h("div", { class: "boundary-row is-moved", ...(w.title ? { title: w.title } : {}) }, h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.laptop }), w.text));
+      return w.notes.length ? h("div", { class: "boundary is-copied" }, row, h("ul", { class: "boundary-text copied-notes" }, ...w.notes.map((n) => h("li", {}, n)))) : row;
     }
     if (b.type === "copied") {
       // The worktree template's copy (HarnessV4_Four_Plan FO-D37): what it copied, then what it did not and why, under

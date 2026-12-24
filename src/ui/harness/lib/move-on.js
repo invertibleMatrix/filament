@@ -134,7 +134,8 @@ export const commitWords = (move) => (move.sheet.back?.repositories ? `Commits y
 /** How far the read of what goes is. @param {any} move */
 export const readingWords = (move) => {
   const p = move?.progress;
-  return p?.files ? `Reading what would go: ${count(p.files, "file")}, ${sizeWords(p.bytes)}…` : "Reading what would go…";
+  const what = `Reading what would ${move?.here ? "come" : "go"}`;
+  return p?.files ? `${what}: ${count(p.files, "file")}, ${sizeWords(p.bytes)}…` : `${what}…`;
 };
 
 /** The states a move is on its way in, till the chat is open there. */

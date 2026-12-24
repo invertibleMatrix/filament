@@ -92,6 +92,15 @@ test("the row there stands after the turn it followed and says from where; what 
   assert.match(machineRowWords(row).text, /^Continued on Studio, from Laptop · /);
   assert.equal(machineRowWords(row).title, "Left out, as it is made again here: node_modules and dist");
   assert.equal(machineRowWords({ ...row, left: [] }).title, "");
+  // Back to a project that changed here too: whose stands, and where the person's own is.
+  const back = { was: "D:\\data\\moves-kept\\t", aside: { files: 2, paths: ["project/src/crab.js", "project/boss.js"] }, saved: [{ tree: "project", name: "main", as: "main-on-laptop" }], notes: ["a tag stays"], left: [{ path: "project/held.txt", why: "HELD" }] };
+  assert.deepEqual([machineRowWords(row).notes, machineRowWords({ ...row, back }).notes], [[], [
+    "2 files you had changed here too: Laptop's stands, and yours is kept for 30 days in D:\\data\\moves-kept\\t (src/crab.js and boss.js)",
+    "main had commits of its own here: they are on main-on-laptop",
+    "a tag stays",
+    "Not put here as Laptop had them: held.txt",
+  ]]);
+  assert.deepEqual(machineRowWords({ ...row, back: { was: "", aside: { files: 0, paths: [] }, saved: [], notes: [], left: [] } }).notes, []);
 });
 
 // Seen in a browser: the moment the move held each chat stood in Now as work, and as finished after it.

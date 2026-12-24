@@ -6420,8 +6420,11 @@ function refreshMoved(chains) {
         if (read !== chat.projectRead) return;
         projectMoved(chat, head?.projectId, head?.cwd);
         chat.threads = head?.threads || null;
+        const home = chat.away?.standing === "given" && !head?.away;
         chat.away = head?.away || null;
         chat.cameFrom = head?.cameFrom || null;
+        // It came back here, with every turn it had over there: read whole, for none of them was written here since.
+        if (home) hydrate(chat, { whole: true }).catch(() => {});
         if (chatOf(state.currentId) === chat) {
           paintThreads(chat);
           commandCenter.refresh();
@@ -8450,9 +8453,10 @@ function paintAway(chat) {
   if (given) readBrings(away.transfer);
   const last = given ? lastBringWords(brings.get(away.transfer), dayClock) : null;
   const words = [awayWords(away, dayClock), last?.words].filter(Boolean).join(" ");
-  // A thread comes with its lead; one on its way here already says so on its card.
-  const comes = given && !sidebar.listActs(String(chainId))?.thread && !moveCardOf(moveWith(chat));
-  const shown = JSON.stringify([chainId, words, !!open, last, comes]);
+  // One on its way here says so on its card, and brings what changed with it. A thread comes with its lead.
+  const rests = given && !moveCardOf(moveWith(chat));
+  const comes = rests && !sidebar.listActs(String(chainId))?.thread;
+  const shown = JSON.stringify([chainId, words, !!open, last, rests, comes]);
   if (shown === standInShown) return;
   standInShown = shown;
   const needs = `Open on ${away.to.name} ${OPEN_ON_NEEDS}`;
@@ -8467,7 +8471,7 @@ function paintAway(chat) {
       ...(last?.again ? [press("Go on", "Put the rest of them in place", () => void bringAct("put", away.transfer, last.again))] : []),
       ...(last?.undo ? [press("Undo", "Take them back: what stood here before stands again", () => void bringAct("undo", away.transfer, last.undo))] : []),
       ...(comes ? [press("Continue here…", `The chat comes back from ${away.to.name}, with what changed in its project there`, () => openMoveOn({ id: String(chainId), title: chatTitle(chat), model: baseModelOf(chat.model || ""), live: false }, away.to))] : []),
-      ...(given ? [press("Bring back changes", `See what changed in the project on ${away.to.name}, and bring it into the one here`, () => openBringBack(away, String(cwd || "")))] : []),
+      ...(rests ? [press("Bring back changes", `See what changed in the project on ${away.to.name}, and bring it into the one here`, () => openBringBack(away, String(cwd || "")))] : []),
       ...(go ? [go] : []),
     ],
   });

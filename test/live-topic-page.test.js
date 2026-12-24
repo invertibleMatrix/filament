@@ -414,6 +414,25 @@ describe("the holders the page is told of: another tab's turn is followed, a cha
     assert.deepEqual(p.said.slice(4), ["project home", "folder /home"]);
   });
 
+  // Seen in a browser: a chat that came home stood without the turns it had on the other machine till a reload.
+  test("a chat that comes back here from another machine is read again, once, and not while it is still there", async () => {
+    const chat = /** @type {any} */ ({ id: "c1", chainId: "s-c1", cwd: "/home", projectId: "home", turns: [], away: { standing: "given", to: { name: "Studio" } }, view: { holder: null } });
+    const p = page([chat]);
+    p.fns.selectChat(chat.id);
+    p.said.length = 0;
+    /** @type {any} */
+    let head = { projectId: "home", cwd: "/home", away: chat.away };
+    Object.assign(p.scope, { api: async () => head, folderIn: { dispatchEvent: () => {} }, headerModule: { setChat: () => {} }, rail: standIn({}), views: standIn({}), commandCenter: standIn({}) });
+    const reads = async () => {
+      feedHandler("sessions-moved", p.scope)({ type: "sessions-moved", chainIds: [chat.chainId] });
+      await settled();
+      return p.said.splice(0).filter((s) => s.startsWith("read")).length;
+    };
+    assert.equal(await reads(), 0, "still there");
+    head = { projectId: "home", cwd: "/home", cameFrom: { name: "Studio" } };
+    assert.deepEqual([await reads(), chat.away, await reads()], [1, null, 0]);
+  });
+
   // (fails before: yes — on c97b98c59 nothing marked a move as this page's own, so its release could not be told from
   // another page's move; on 32afa3f3f the mark was one flag per chat, which a second move cleared as the server refused
   // it at once — a row's Move back's own catch, the sheet's `move.catch` — while the first was still on its way: the

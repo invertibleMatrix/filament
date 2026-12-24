@@ -89,12 +89,23 @@ export function movedWords(b) {
 
 /**
  * The chat gone on on another machine, as its row between turns says it there; what the copy left out, in its hover.
- * @param {{ from: string, to: string, at: number, left?: string[] }} b
+ * @param {{ from: string, to: string, at: number, left?: string[], back?: { was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string }[] } }} b
  */
 export const machineRowWords = (b) => ({
   text: `Continued on ${b.to}, from ${b.from} · ${new Date(b.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`,
   title: b.left?.length ? `Left out, as it is made again here: ${listWords(b.left)}` : "",
+  // What was this machine's own where a chat came back to a project that had changed here too, and where it is now.
+  notes: b.back
+    ? [
+        b.back.aside?.files ? `${b.back.aside.files === 1 ? "One file" : `${b.back.aside.files} files`} you had changed here too: ${b.from}'s stands, and yours is kept for 30 days in ${b.back.was} (${listWords(b.back.aside.paths.map(afterRoot))})` : "",
+        ...(b.back.saved ?? []).map((s) => `${s.name} had commits of its own here: they are on ${s.as}`),
+        ...(b.back.notes ?? []),
+        b.back.left?.length ? `Not put here as ${b.from} had them: ${listWords(b.back.left.map((l) => afterRoot(l.path)))}` : "",
+      ].filter(Boolean)
+    : [],
 });
+/** A file's path as the person knows it, without the name its folder goes by between the machines. @param {string} path */
+const afterRoot = (path) => path.slice(path.indexOf("/") + 1);
 
 /** A size in words: "312 bytes", "24 KB", "1.2 MB", "8.4 GB". @param {number} n */
 export function sizeWords(n) {
