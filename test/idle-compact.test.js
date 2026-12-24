@@ -93,6 +93,23 @@ describe("the timer", () => {
     assert.equal(clock.timers.size, 0);
   });
 
+  // (fails before: yes — a machine put to sleep after half an hour never came to it)
+  test("asked to stop, the chats worth it are compacted at once, each once; the others keep their time", async () => {
+    /** @type {Record<string, { leftMs: number } | null>} */
+    const left = { a: { leftMs: 30 * MIN }, b: null, c: { leftMs: 30_000 } };
+    const r = rig((chat) => left[chat]);
+    for (const c of ["a", "b", "c"]) r.idle.ended(c);
+    assert.deepEqual([r.idle.now(), r.made, r.idle.pending()], [1, ["a"], 2]);
+    assert.equal(r.idle.now(), 0, "and Filament may stop");
+    const said = [];
+    const down = createIdleCompactor({ weigh: () => ({ leftMs: 30 * MIN }), compact: async () => { throw new Error("the provider is down"); }, clock: heldClock(), log: (_, m) => said.push(m) });
+    down.ended("c");
+    assert.equal(down.now(), 1);
+    await new Promise((ok) => setImmediate(ok));
+    assert.match(said.at(-1) || "", /wrote nothing \(the provider is down\)/);
+    assert.equal(down.now(), 0, "one that failed holds no stop back");
+  });
+
   test("its row says when it was made", () => {
     const row = { fromTurn: 1, toTurn: 4, method: "summary", detail: { trigger: "idle" } };
     assert.equal(compactionWords(row), "before the idle chat's cache ended, turns 1–4 compacted into one summary");
@@ -233,6 +250,17 @@ describe("through the app", () => {
     for (let i = 0; i < 6; i++) await clock.move(10 * MIN);
     await new Promise((r) => setTimeout(r, 300));
     assert.deepEqual([made(short), made(worker), up.received.length], [[], [], sent]);
+  });
+
+  // (fails before: yes — it stopped, and the next message paid for the whole chat again)
+  test("a website's stop has the chat that rests compacted first, and stops when asked again", async () => {
+    const id = await ownChat();
+    const first = await shim.api("/api/shutdown", { method: "POST", body: { unlessAtWork: true } });
+    assert.equal(first.status, 409);
+    assert.match((await first.json()).note, /^not stopped: an idle chat is compacted first/);
+    await until(() => made(id).length === 1, "the idle compaction");
+    assert.deepEqual(made(id), [["summary", "idle"]]);
+    assert.equal(shim.app.sessions.compactIdleNow(), 0, "nothing holds the next stop back");
   });
 
   // (fails before: yes — the command's end set the timer again, past the cache's end)

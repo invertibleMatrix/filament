@@ -12114,6 +12114,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
      * The timers of the chats that rest let go: Filament stopping.
      */
     endIdleRoom: () => idleRoom.dispose(),
+    /** The chats that rest compacted now, where idle compaction is on: Filament is asked to stop, and no timer of theirs outlives it. → how many were begun. */
+    compactIdleNow: () => idleRoom.now(),
     /**
      * The person stopped the chat: its idle wake dropped, its back-off from the start, and a check-in that waits untold
      * goes too (hands.js `dropIdleNotes`). @param {string} chainId

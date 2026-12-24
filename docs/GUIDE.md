@@ -8457,7 +8457,9 @@ An agent with a shell can read the token and write what it likes to that address
   nobody answers. Start the machine again by then.
 - `POST /embed/v1/stop` is decided and done in one step, so no turn that just began is cut: it stops Filament, or answers
   409 with the same state and why. A question that waits, and a background command (a dev server may run for ever), each
-  hold it back unless you let them go with `"waiting": true` or `"commands": true`.
+  hold it back unless you let them go with `"waiting": true` or `"commands": true`. With
+  `experimental.idleCompaction` on, a long chat that rests is compacted first, while its cache makes that cheap: the stop
+  answers 409, and stops Filament when you ask again once that is done.
 - **A question outlives the stop.** The next start shows it again, a coding agent's too, and what a visitor is asked waits
   14 days. A permission or a plan a coding agent asks for is asked anew: its turn goes on as Filament starts. A sub-agent
   that waits is ended by the stop, and the agent it works for hears so.
@@ -9907,7 +9909,8 @@ Through the API a turn's `carry`, `sendAsIs` or Compact and send is followed as 
   - no question waits for you, no turn runs, and no come-back is due before the cache ends;
   - the chat is still on the model that answered last, and is not archived.
 
-  It happens once for each time you leave the chat, and not after a restart of Filament. Its row reads *before the idle
+  It happens once for each time you leave the chat, and not after a restart of Filament. A website that runs Filament
+  and asks an idle one to stop gets it done before the stop. Its row reads *before the idle
   chat's cache ended, turns 1–24 compacted…* and has **Undo**. It pays for a summary even in a chat you never come back
   to, which is why it is off until you turn it on. Claude Code's own idle compaction stays off, so the two never meet.
 - **Reset a coding agent's session.** `/reset`, the Context popover's **Reset** beside Compact now…, or

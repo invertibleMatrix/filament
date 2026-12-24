@@ -492,6 +492,8 @@ export function systemRoutes(a) {
         if (state) {
           const left = leftAtStop(state, { waiting: b.waiting === true, commands: b.commands === true });
           if (left.holds.length || left.waits.length) return sendJson(r.res, 409, { ok: false, state, note: `not stopped: ${stateWords(left)}` });
+          const chats = sessions?.compactIdleNow?.() || 0;
+          if (chats) return sendJson(r.res, 409, { ok: false, state: a.workNow(), note: `not stopped: ${chats === 1 ? "an idle chat is" : `${chats} idle chats are`} compacted first, while the cache still holds ${chats === 1 ? "it" : "them"}; ask again` });
         }
         const inflight = usage.live().length;
         const holders = sessionTurns?.holders() || [];

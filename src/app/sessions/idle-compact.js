@@ -3,7 +3,8 @@
 // before its hour-long cache ends, so the summary reads that cache at its low price and the next message writes a short
 // conversation in place of all the chat held. One timer per chat, set anew as each turn ends, so an idle spell has one
 // compaction at most. Whether there is anything to save, a turn running among it, is judged as the time comes (`weigh`,
-// sessions/service.js). No timer outlives Filament: a restart lets go of the request a summary would fork.
+// sessions/service.js). No timer outlives Filament: a restart lets go of the request a summary would fork, so a stop that
+// can wait for them has the chats compacted ahead of their time (`now`).
 import { SYSTEM_WAKE_CLOCK } from "../../adapters/tools/wake-clock.js";
 import { AGENT_CACHE_MS } from "./cache-clock.js";
 
@@ -42,15 +43,33 @@ export function createIdleCompactor({ weigh, compact, clock = SYSTEM_WAKE_CLOCK,
       if (!at || at.leftMs < LEFT_MIN_MS) return;
       // Something read the cache since, or it lives longer than an hour.
       if (at.leftMs > IDLE_COMPACT_LEAD_MS + LEFT_MIN_MS) return arm(chat, at.leftMs);
-      log("info", `sessions: ${chat} is idle and its cache ends in ${Math.round(at.leftMs / 60_000)} min: compacted now, from that cache`);
-      await compact(chat, at);
+      await make(chat, at);
     } catch (/** @type {any} */ e) {
-      log("warn", `sessions: ${chat}: idle compaction wrote nothing (${e?.message || e})`);
+      wroteNothing(chat, e);
     }
+  };
+  /** @param {string} chat @param {any} e */
+  const wroteNothing = (chat, e) => log("warn", `sessions: ${chat}: idle compaction wrote nothing (${e?.message || e})`);
+  /** @param {string} chat @param {T} at */
+  const make = async (chat, at) => {
+    log("info", `sessions: ${chat} is idle and its cache ends in ${Math.round(at.leftMs / 60_000)} min: compacted now, from that cache`);
+    await compact(chat, at);
   };
   return {
     /** A turn of the chat's ended. @param {string} chat @param {number} [leftMs]  what is left of a cache it is known to have */
     ended: (chat, leftMs = 0) => arm(chat, leftMs > IDLE_COMPACT_LEAD_MS ? leftMs : AGENT_CACHE_MS),
+    /** Filament is asked to stop: every resting chat worth it is compacted now. @returns {number} how many were begun */
+    now() {
+      let begun = 0;
+      for (const chat of [...timers.keys()]) {
+        const at = weigh(chat);
+        if (!at || at.leftMs < LEFT_MIN_MS) continue;
+        drop(chat);
+        begun++;
+        make(chat, at).catch((e) => wroteNothing(chat, e));
+      }
+      return begun;
+    },
     pending: () => timers.size,
     dispose() {
       for (const chat of [...timers.keys()]) drop(chat);
