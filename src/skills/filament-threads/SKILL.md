@@ -77,7 +77,7 @@ Refused in words before the person is asked, where no answer of theirs would let
 ## A thread on another machine
 
 `machine` starts it on a machine paired for Filament's agents (the `agent` tool's `list_machines: true` lists them)
-that lets this machine's **Agents** in (skill **filament-machines**):
+that lets this machine's **Agents** in (skill **filament-remote-agents**):
 
 - **Its model**: the one named, else this chat's, where it answers there; never another picked quietly. A `provider`
   is refused with `machine`: `list_models` with `machine` lists the models that answer there.

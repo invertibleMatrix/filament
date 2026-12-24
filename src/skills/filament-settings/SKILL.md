@@ -133,7 +133,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Calls without the owner key** | How many calls came without it (a count, nothing to set) |
 | **Reach this machine on my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Certificate**, **Certificate key**, **Windows Firewall** |
 | **Share on my tailnet**, **Trust my own tailnet login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
-| **Machines** | A card for each machine with what each lets the other do: skill **filament-machines** |
+| **Machines** | A card for each machine with what each lets the other do: skill **filament-remote-agents** |
 | Machines › **Machine map** | A map or a list of every machine; select one to change what it may do here or unlink it. See **filament-machines**. |
 | **Map and list** | Opens **Settings › Machines**: every machine, and what each may do |
 | **Thread views** | Approve, deny or end a device’s read-only view of a remote thread running here. See **filament-remote-access**. |

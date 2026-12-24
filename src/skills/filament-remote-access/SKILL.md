@@ -5,8 +5,9 @@ description: Load it when the person asks to reach Filament from elsewhere, to p
 
 # Reaching Filament from elsewhere
 
-Once paired, what one machine does on another (the desk, Run on, agents, commands and models there, and the grants on
-each machine's card): the skill **filament-machines**. A server, a cloud VM, a Windows host or a Mac with no one at
+Once paired, the person's chats across machines (the desk, moving a chat, Run on, how loaded each machine is): the
+skill **filament-machines**. Agents, commands and models there, and the grants on each machine's card: the skill
+**filament-remote-agents**. A server, a cloud VM, a Windows host or a Mac with no one at
 it, set up, kept running and updated: the skill **filament-servers**.
 
 ## In five lines
@@ -87,7 +88,7 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 ## Devices
 
 - Scopes: **Full** (drives as the person), **View-only** (reads alone), an **agents' device** (another machine's
-  agents, never paired by a code; skill **filament-machines**), and a browser on this computer paired by
+  agents, never paired by a code; skill **filament-remote-agents**), and a browser on this computer paired by
   `filament open`.
 - A View-only device's page offers no button that writes, the Library's included. What is set still shows (a row's
   words, a tick, a field), and the page refuses a change to it in its own words. A device made view-only while its page
@@ -127,7 +128,7 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 
 | Command | Reads only? |
 | --- | --- |
-| `filament machines [--json]`, `filament devices [list] [--json]`, `filament status --machine <name>` | yes |
+| `filament machines [--load] [--json]`, `filament devices [list] [--json]`, `filament status --machine <name>` | yes |
 | `filament pair [--view]` (on the machine reached; refused while its app runs) | no |
 | `filament connect <link>` · `filament connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` | no |
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |

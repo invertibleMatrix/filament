@@ -30,6 +30,8 @@ import { AGENT_CATALOGUE } from "../src/core/catalogues.js";
 import { FAILURE_KINDS } from "../src/adapters/agents/acp/failures.js";
 import { PLUGIN_TABS } from "../src/ui/harness/library/plugins.js";
 import { ADD_TABS } from "../src/ui/harness/library/add-skill.js";
+import { chatMenuItems } from "../src/ui/harness/lib/chat-menu.js";
+import { CPU_BUSY, DISK_SHORT_BYTES, MEMORY_SHORT } from "../src/services/machines/gauges.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -268,8 +270,38 @@ test("worker and memory skills explain Codex history, consent and remote support
   assert.match(coding, /Blocked\*\* is the default/);
   assert.match(coding, /chat's \*\*Agents\*\* tab, pick a model from the new account under \*\*Agents run on/i);
   assert.match(skillOf("filament-agents").body, /Codex Recents/);
-  assert.match(skillOf("filament-machines").body, /Codex Recents/);
+  assert.match(skillOf("filament-remote-agents").body, /Codex Recents/);
   assert.match(skillOf("filament-memory").body, /temporary session/);
+});
+
+// (fails before: yes — filament-machines stood at its cap and said nothing of a moved chat's one row or of a machine's load)
+test("filament-machines tells the work across machines by the words on the page: the moved chat's menu, the machines menu's buttons, the gauges' limits, the commands", () => {
+  const { meta, body } = skillOf("filament-machines");
+  const flat = body.replace(/\s+/g, " ");
+  const chat = { has: true, pinned: false, archived: false, thread: false, live: false, viewOnly: false };
+  const act = () => {};
+  const labels = (/** @type {any} */ c, /** @type {any} */ a) => chatMenuItems({ ...chat, ...c }, { pin: act, rename: act, archive: act, unarchive: act, fork: act, ...a }).map((i) => String(i.label || ""));
+  const usual = new Set(labels({}, { moveOn: act }));
+  const moved = labels({ away: "Studio" }, { elsewhere: { here: act, bring: act, copy: act } }).filter((l) => !usual.has(l));
+  assert.equal(moved.length, 3, moved.join());
+  for (const l of ["Continue on another machine…", ...moved]) assert.ok(flat.includes(`**${l}**`), `the skill names ${l}`);
+  const rail = readFileSync(join(SHIPPED, "..", "..", "desktop", "lib", "rail.js"), "utf8");
+  const buttons = [...rail.matchAll(/act: "[a-z]+", label: "([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(buttons.length >= 6, buttons.join());
+  for (const b of buttons) assert.ok(flat.includes(`**${b}**`), `the skill names the menu's ${b}`);
+  assert.ok(flat.includes(`from ${CPU_BUSY}% CPU, under ${MEMORY_SHORT * 100}% memory`));
+  assert.ok(flat.includes(`under ${DISK_SHORT_BYTES / 1024 ** 3} GB`));
+  for (const c of ["filament machines --load", "filament chats continue <id> --to <machine>", "filament chats bring <id>", "filament desk map"]) assert.ok(flat.includes(`\`${c}`), c);
+  assert.match(String(meta.description), /move or continue a chat/);
+  assert.match(skillOf("filament-skill").body, /Working across machines: [^|]*moved to another machine[^|]*\| \*\*filament-machines\*\*/);
+});
+
+test("filament-remote-agents has the agent tool's fields for another machine and every grant, and the skills around it point to it", () => {
+  const body = skillOf("filament-remote-agents").body;
+  for (const f of ["machine", "cwd", "list_machines", "changes"]) assert.ok(body.includes(`\`${f}`), f);
+  for (const g of ["Agents", "Run on", "Models", "Without asking", "Coding agents", "Full control", "Browser"]) assert.ok(body.includes(`**${g}**`), g);
+  for (const name of ["filament-machines", "filament-remote-access", "filament-servers", "filament-settings", "filament-threads", "filament-agents", "filament-coding-agents"])
+    assert.match(skillOf(name).body, /\*\*filament-remote-agents\*\*/, `${name} points to it`);
 });
 
 // (fails before: yes — filament-agents said a card's parts in a line, and no step of making one by its labels)

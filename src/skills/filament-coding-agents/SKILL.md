@@ -243,4 +243,4 @@ app uses a coding agent as its model:
   title requests answered by Filament; `acp.thoughts`, `acp.toolActivity`: how its thinking and tool calls show.
 
 Installing Filament, keys, models and the rest of the command line: skill **filament-setup**. Agents on another
-machine, lent to this one: skill **filament-machines**.
+machine, lent to this one: skill **filament-remote-agents**.

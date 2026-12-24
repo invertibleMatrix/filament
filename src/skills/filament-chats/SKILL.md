@@ -190,9 +190,10 @@ display. Use more backticks on both outer fences than any run inside the draft.
 - Hover *folder* for its path. **Open in** offers editors, file manager and Copy path.
 - The branch chip offers **Open Changes**, **Move to a worktree…** and, where agents work in another project,
   **Move this chat here…**: checks, worktrees and memory follow the chat's folder.
-- **Changes** groups edits by repo and writer, including other chats' worktrees and builders' copies.
+- **Changes** groups edits by repo and writer, other chats' worktrees and builders' copies too.
+  Orange dot by its count: some is uncommitted.
   **Outputs** lists files agents wrote outside Git.
-- With coordinated repositories, **Apply** covers the builder's changes across them. **Files** › **Show changed
+- **Apply** covers a builder's changes in every repository. **Files** › **Show changed
   files only** lists relative paths and missing checkouts. Without complete snapshots, or for inherited turns,
   rewind the conversation alone. **Undo** checks for later edits.
 - **Move to a worktree…** takes this chat's uncommitted agent edits along. **Move back** works until a turn runs
@@ -202,8 +203,8 @@ display. Use more backticks on both outer fences than any run inside the draft.
 - Each chat keeps its panes: **Changes** and **Terminal** in the header. **⋯** has Outputs, Files, Run
   (*Rounds*, *Calls*, *For developers*), Next request, **Hide panes** and **Layout** (**Grid as they open**,
   **One column**, **Tabs in one pane**, **Beside**, **Over the chat**, **Auto**). **Open beside** opens an agent's
-  thread. A tile's **⋯** moves, closes, **Pop out** or, on desktop, opens **In a window of its own**.
-- **Threads** appears in the header when present, orange for attention. Cards group by Needs you, Working and Done,
+  thread. A tile's **⋯** moves, closes, **Pop out** or, on desktop, **In a window of its own**.
+- **Threads** appears in the header, orange for attention. Cards group by Needs you, Working and Done,
   with model, runner, branch, merge state, agents, **Allow once** / **Deny** or last letter, and **Open**.
   **Archive** needs finished work with nothing to merge, and asks first for nested threads. The chip after the
   tabs opens parent or child chats (*Archived* too) and **Show in the Threads pane**.

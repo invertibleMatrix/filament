@@ -1,14 +1,27 @@
 ---
 name: filament-machines
-description: Load it when the person asks to run or continue a chat or agent on another machine, to answer its chats, what a machine may do here, or why one does not answer. It covers Filament across the person's paired machines: the desk (one chat list, chats in place, Needs you, Ctrl+K), Continue on another machine, Run on and Bring back, agents, commands and models on another machine, what each machine lets the others do, and versions.
+description: Load it when the person works across machines, to move or continue a chat there or here, bring work back, see which machine is free, or why one is silent. It covers Filament on the person's paired machines: one chat list with one row per chat, how loaded each machine is, the machines menu and page, Continue on another machine, Continue here, Bring back changes, Run on, and versions.
 ---
 
 # Filament across your machines
 
-Pairing a machine, phone or browser, the ways in (network, Tailscale, an SSH tunnel), devices and the owner key: the
-skill **filament-remote-access**. A server, a cloud VM, a Windows host or a Mac with no one at it: set up, kept
-running and updated in the skill **filament-servers**. One check run on every machine at once: the skill
-**run-everywhere**.
+The person sits at one computer and works on any. Every machine's chats are in the one left bar, and a press opens a
+chat where it runs. Around this skill: agents, commands, threads and models on another machine, and what each
+machine lets the others do: **filament-remote-agents**. Pairing, the ways in (network, Tailscale, an SSH tunnel),
+devices and the owner key: **filament-remote-access**. A server, a cloud VM, a Windows host or a Mac with no one at
+it: **filament-servers**. One check run on every machine at once: **run-everywhere**.
+
+## What the person says, and what it is
+
+| They say | It is |
+| --- | --- |
+| "Continue this on my MacBook", "move this chat to the server" | *Continue on another machine*, below: this chat goes there |
+| "Bring it back", "move this to my PC" | **Continue here…** on its copy here: the chat comes home with its files |
+| "I only want the files it changed there" | **Bring back changes**: the chat stays there |
+| "Start something new on the Mac" | **Run on**, for a new chat of theirs. For work this chat leads there, a thread or a sub-agent (skill **filament-remote-agents**) |
+| "Which machine is free?", "Is my PC overloaded?" | *How loaded each machine is*, below: `filament machines --load`, or `list_machines` |
+| "Where is this chat now?" | Its row says "on <machine>"; `filament chats continue <id>` |
+| "It says offline", "I see old words" | *One row*, below: the copy here, with **Try again** |
 
 ## In seven lines
 
@@ -36,16 +49,32 @@ running and updated in the skill **filament-servers**. One check run on every ma
   `filament open`.
 - **Grant pills**: the switches on a machine's card that say what one machine may do on the other.
 
-## Machine map
+## How loaded each machine is
 
-Open **Settings › Machines**. Map and List show both directions of each link. Select a machine to open its
-inspector beside the map or at the bottom on a phone. Switches change what this machine allows. **Change on**
-opens the other machine's settings. **Add a machine** or **L** opens a sheet with a one-time code. On the other
-machine, choose **Add a machine**, then **Enter a code instead…**. On a new full desktop pairing, review the chats and
-coding agents checkbox before **Pair**. Model access, browser access and acting without asking stay off.
-**Show** reveals the tailnet name and link. **Refresh** checks every machine again.
+- **The machines menu** (press the machine's name in the top bar) shows each machine whole: its system, what its chats
+  do, and three gauges that move while it is open: **CPU** in use, **Memory** a program can still take, and the
+  **Disk** with the least room. A gauge turns orange from 85% CPU, under 15% memory (on a Mac, when macOS itself says
+  memory is short), or under 20 GB that is also under a tenth of the disk.
+- **Settings › Machines** has the same gauges on each machine's card. They are read only while they show.
+- Where a machine is chosen, its line says how idle it is, its free memory and the free disk its projects are on: the
+  sheet of *Continue on another machine*, **Run on**'s menu, `filament chats continue <id>`, and the agent tool's
+  `list_machines`.
+- From a shell: `filament machines --load` (`--json` for figures), this machine and each this command line is
+  connected to. One on an older Filament says to update it there.
+- Asked where to work, read the loads, name the machine and why in a line, and let the person choose.
 
-`filament desk map` reads saved links and incoming grants locally. Unknown access needs a desktop check.
+## The machines menu and page
+
+- The menu's first line opens the **Machines page**. Each machine has buttons under its gauges: **New chat** (on that
+  machine), **Update…** or **Cancel update**, **In the left bar** (its chats listed here or left out), and
+  **Disconnect** or **Connect**. A press on its name shows that machine whole.
+- The page, **Settings › Machines**: Map and List show both directions of each link. Select a machine to open its
+  inspector beside the map or at the bottom on a phone. Switches change what this machine allows. **Change on**
+  opens the other machine's settings. **Add a machine** or **L** opens a sheet with a one-time code. On the other
+  machine, choose **Add a machine**, then **Enter a code instead…**. On a new full desktop pairing, review the chats and
+  coding agents checkbox before **Pair**. Model access, browser access and acting without asking stay off.
+  **Show** reveals the tailnet name and link. **Refresh** checks every machine again.
+- `filament desk map` reads saved links and incoming grants locally. Unknown access needs a desktop check.
 
 ## The desk
 
@@ -72,22 +101,35 @@ coding agents checkbox before **Pair**. Model access, browser access and acting 
 - **Ctrl+K** searches chats on each machine that answers, six results each under **On <name>**.
 - The tray has a row per machine with its waiting count; a notification opens that machine at the chat.
 
+## One row for a chat that moved
+
+- A chat that moved keeps **one row**, in its project here, with "on <machine>" under its name. The row wears the
+  live chat's name, age and marks: at work, waiting for the person, unread, failed. Child threads that went with it
+  stand under it.
+- A press opens the live chat on its machine, in place, ready to type.
+- While that machine does not answer, the same press opens **the copy here**. It reads only, and its bar says it is the
+  chat as it stood then. **Try again** asks that machine now and opens the live chat once it answers.
+- The row's menu: **Continue here…**, **Bring back changes…** and **Open the copy here**.
+
 ## Continue on another machine: this chat goes there
 
 - The chat moves whole (child threads, memories, task graph, goal, mode) with a **copy** of its project: uncommitted
   work too, no git needed. The project here stays. Only one machine can write in the chat. **Run on**, below, starts a
   new chat instead.
-- **⋯** › **Continue on another machine…**: a sheet with each machine, what goes, stays and is left out (folders made
-  again there, secrets' files; a tick sends one). It needs that machine paired as **Full**, or **Full control** on. A
-  thread goes with its lead.
+- **⋯** › **Continue on another machine…**, or a right-click on its row: a sheet with each machine and how loaded it
+  is, the folder there, what goes, stays and is left out (folders made again there, secrets' files; a tick sends one).
+  It needs that machine paired as **Full**, or **Full control** on; nobody presses anything there. A thread goes with
+  its lead: detach it first to move it alone.
 - The chat works on while files copy; the move waits for its turn to end, survives restarts, and is cancelled or tried
   again on the card over the box. A coding agent starts a new session there from the conversation.
-- The copy left here reads only. On it: **Open on <machine>**, **Bring back changes** (files alone, uncommitted, with
-  **Undo**), **Continue here…** (the chat comes home; where both changed a file, the chat's stands and the one here is
-  kept 30 days).
-- Asked to do it: `filament chats continue <id> --to <machine>` or `--here`; `filament chats bring <id>` for the files.
-  Exit 4 with a link: give that link unchanged, the person's press opens the sheet. Never offer a move as a way to
-  keep a warm cache: the first message there is read whole.
+- The copy left here has **Open on <machine>**, **Bring back changes** (files alone, uncommitted, with **Undo**) and
+  **Continue here…** (the chat comes home with what changed there; where both changed a file, the chat's stands and
+  the one here is kept 30 days).
+- Asked to do it: `filament chats search <words>` finds the chat's id, then `filament chats continue <id> --to
+  <machine>` or `--here`; `filament chats bring <id>` for the files alone. Exit 4 with a link: give that link
+  unchanged, the person's press opens the sheet. A move of the chat you are in waits for your turn to end: say so and
+  end it. Never offer a move as a way to keep a warm cache: the first message there is read whole.
+- Its branch goes as it is. For a new branch there, move the chat first and make the branch in it.
 
 ## Run on: a new chat on another machine
 
@@ -129,90 +171,6 @@ coding agents checkbox before **Pair**. Model access, browser access and acting 
 - It refuses while the chat still works there, says when it changed again since you looked, and says what the folder
   would not take. A sub-agent's copy on another machine comes back by its own apply, not Bring back.
 
-## Agents, commands and models on another machine
-
-A chat of yours is offered `machine` on these tools whether or not one is paired, so a pairing changes no tool mid-chat:
-Filament's list of who the agent tool launches names the machines paired now, and with none paired a call that names
-one is refused in words that say how to pair one.
-
-A Codex worker uses the receiving machine's account and history settings. Check `list_machines` before starting.
-If it warns that workers run as chats, they can appear in Codex Recents. For separate history, update Filament
-on both machines and select a model from a separate Codex profile on the receiving machine.
-Worker speed is sent per turn. Without a preference the receiving machine uses its own defaults. If the
-machine list warns that speed cannot be passed, update Filament there before using explicit Standard or Fast.
-
-- **The agent tool**: `list_machines: true` lists the machines with their system, load, memory, GPU and clones;
-  `machine` runs a sub-agent there, `cwd` picks a folder there (with none: its own copy of this folder), `changes`
-  hands it a patch (`running`, `turn`, `uncommitted`, `since:<ref>`); in its own copy, of what the copy holds: an
-  edit made after the copy was taken is in neither. A saved agent, a graph task, a provider and a
-  context other than none are refused with `machine`. A follow-up goes by `agent_id` alone, where its launch ran: one
-  that names `machine` again is refused, and so are words sent while it works.
-- Leave out `cwd` to send a workspace. Check the selected folders, new untracked files and exclusions on the copy
-  card. A follow-up uses the same remote copy. If the latest changes fail to come back, **Changes** still shows
-  the last complete result. Check which result you are applying. With `overlap: "mine"`, run each reported
-  `git diff` in the repository it names to see the builder's version. Remote copies take neither `sync` nor
-  `send_back`.
-- A single-repository copy stays its chat's for half an hour after a turn. Then a new launch may take it, and a
-  follow-up whose copy went is refused. In a folder of the person's there (`cwd`), its changes stay there: have it
-  commit its own change alone on a branch of its own and push that branch, then fetch it here.
-- **A thread there**: the `thread` tool's `machine` starts a chat of its own on that machine, linked to this one, on
-  the model named or this chat's where it answers there, in a copy of this folder (the person is asked before a
-  project's first copy to a machine) or a folder there. It runs no turn here; the two write letters, held here while
-  that machine does not answer; its work in a copy comes back as a branch here. `filament threads start <chat>
-  --on-machine <name>` from a terminal. Skill **filament-threads**.
-- **Background commands**: `bash_background` (Filament's loop) and `background_command` (Claude Code, Codex, Cursor)
-  take `machine` and `cwd`. Up to an hour each, at most 8 at once on a machine. A coding agent's call that asks returns
-  as soon as its permission card shows; **Deny**, or a card let go at the turn's end, ends the command. A dropped
-  connection stops nothing; where that machine does not answer for 6 minutes, the command is ended here and a stop
-  sent there.
-- Each runs in this chat's permission mode there, as far as that machine allows: Full access runs unasked only where
-  **Without asking** or **Full control** is on; otherwise it acts as Edit automatically. Its asks come to the
-  person's chat as "On Studio, it asks to run …" with **Allow** / **Deny**: only the person's press answers.
-- A sub-agent silent for 5 minutes is said unreachable; it may still be running there.
-- **Models**: with **Models** on, that machine's models appear in the picker under a tab named for it
-  (`studio/llama3.3`). Not lent: coding agents' models and models lent from a third machine.
-- **Copy keys…** on a machine's card copies chosen provider keys there (nothing ticked at first); **Sign in there…**
-  opens that machine's Settings › Coding agents in place.
-
-## What a machine lets the others do
-
-On each machine, Settings › Remote access › Machines › the other machine's card:
-
-- Line *What <machine> may do on this machine* (the person's grants to it): **Agents** (holds **Run on**), **Run on**,
-  **Models**, **Without asking**, **Coding agents**, **Full control** (asks first; holds Without asking and Coding
-  agents), then **Clear copies** and **Revoke**.
-- Line *What this machine may do on <machine>*: **Agents**, **Models**, **Full control**, **Browser** (the chat's
-  browser there), **Sign in there…**, **Copy keys…**.
-- Everything starts off. Another machine's agents never reach Settings, keys, providers, pairing, devices, the
-  terminal or the person's chats, and a chat they started sends no sub-agent or command on to a third machine and
-  uses no third machine's models, Full control included.
-- Without Full control, their folders are `agentLoop.roots`, else the person's project folders, never a home folder,
-  a drive root, a share or credential folders, and memory is off for them. Any call naming Filament's data folder is
-  refused in every mode; their agent may read, by its path, only the one file Filament kept for that conversation (a
-  part of a Filament tool's answer its program cannot take, such as an image or a sound). Their read, search and `lsp`
-  calls, where Filament judges them, never reach a credential folder or a repository's `.git`, and an `lsp` answer
-  leaves out places there. Credential folders hold keys, a cloud's or a forge's tokens, a keyring, a browser's profile,
-  and each coding agent's sign-in, as Filament's catalogue of agents names its folder (`~/.claude`, `~/.codex`,
-  `~/.cursor`, `~/.grok`, `~/.gemini`, `~/.copilot`, `~/.qoder`, `~/.config/glm-acp-agent`…).
-- **Without asking**: `auto` runs their work unasked, and such a command can do whatever the person's account there
-  can. **Coding agents**: their chats run on that machine's coding agents and sign-ins; Codex's sandbox and Cursor's
-  own tools read without asking, as far as the person's account can, and so does Claude Code inside its folder. Codex
-  still reads the person's `~/.codex/AGENTS.md` and `~/.codex/skills` there; Cursor's command line loads
-  `~/.cursor/mcp.json`. Either only for a machine of yours.
-- **Full control**: their chats start in any folder but Filament's data folder and get the person's MCP servers,
-  skills and memory there. A command they run can read and change Filament's keys and `owner.key`, and, on a server
-  with no app, pair a device of its own that outlasts Full control. Only for a machine of yours.
-- Switching **Agents** off stops their running turns and commands, and refuses their next call; **Full control** off
-  stops them too, and their next turn is fenced again.
-
-## Watching a delegated thread
-
-A laptop paired with a desktop can **Watch** a thread the desktop started on a build server. The server’s owner
-approves one device and one thread in **Settings › Remote access › Thread views**. A view lasts up to 15 minutes.
-After a disconnect the viewer tries to read again. If either machine lacks thread views, connect to the host
-directly. **Open directly** uses a separate pairing with the host. Use **Add a machine** first if needed.
-See **filament-threads** for the CLI commands and history controls.
-
 ## Versions
 
 A machine on an older Filament is offered **Update Filament on <name> to <version>…**, and the menu **Update all
@@ -230,22 +188,21 @@ there (skill **filament-servers**). An older machine opens its whole page instea
   here; it keeps its place and settings.
 - **A machine does not answer, a certificate warning, signed out, locked out of pairing**: the ways in, the certificate
   and devices are in the skill **filament-remote-access**.
+- **The sheet lists no machine, or says one lets no chat in**: pair it as **Full**, or switch **Full control** on.
 - **"lets no chat of yours run there"**: Run on (or Agents) is off on that machine's card for this computer.
-- **A sub-agent or command finds no clone there**: give `cwd`, or let it work in its own copy; never clone unasked.
-- **An unpushed commit there**: push it, or hand `changes: "uncommitted"`.
-- **Copy keys does nothing**: the app attached to a Filament it did not start.
+- **"not under any folder listed in agentLoop.roots"**: that machine lists the folders chats may work in. Pick a folder
+  under one on the sheet, or add it there in Settings › Agent loop.
 
 ## Commands
 
 | Command | Reads only? |
 | --- | --- |
-| `filament machines [--json]`, `filament desk [list]`, `filament desk map`, `filament status --machine <name>` | yes |
+| `filament machines [--load] [--json]`, `filament desk [list]`, `filament desk map`, `filament status --machine <name>` | yes |
 | `filament desk hide\|show <machine>` (its chats in this computer's left bar) | no |
 | `filament pair`, `connect`, `disconnect`, `devices` and `open` (pairing and devices; skill **filament-remote-access**) | as there |
 | `filament chats continue <id>` (where it is, which machines can take it) | yes |
 | `filament chats continue <id> --to <machine>\|--here`, then `--confirm <value>`; `--again`, `--cancel` | no |
 | `filament chats bring <id>`, then `--put`; `--undo` | no |
-| `filament threads start <chat> --brief <words> --on-machine <name> [--copy]` (a thread there; skill **filament-threads**) | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
 
 Reads only is not runs unasked: of these, your shell runs only `filament status` unasked, and only with `--json` or

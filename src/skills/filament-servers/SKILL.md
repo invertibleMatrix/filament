@@ -5,8 +5,8 @@ description: Load it when the person wants Filament on a server or another compu
 
 # Filament on a server, a Windows host or a Mac
 
-Pairing, the ways in and devices: the skill **filament-remote-access**. The desk and what one machine lets another
-do: the skill **filament-machines**.
+Pairing, the ways in and devices: the skill **filament-remote-access**. The desk: the
+skill **filament-machines**. What one machine lets another do: the skill **filament-remote-agents**.
 
 ## In six lines
 

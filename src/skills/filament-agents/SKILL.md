@@ -40,7 +40,7 @@ See **filament-coding-agents** for a separate profile or another model. Share on
 | `context` | `none` (the default), `folded`, `window`, `fork` (a live copy; the loop only) |
 | `changes` | hand it a patch: `running`, `turn`, `uncommitted`, `since:<ref>` |
 | `attach` | up to 8 files or pictures |
-| `machine`, `cwd`, `list_machines` | another machine (skill **filament-machines**) |
+| `machine`, `cwd`, `list_machines` | another machine (skill **filament-remote-agents**) |
 
 - A `changes` patch holds back what holds a secret: a secret's file by its name or folder
   (`.env`, a key, credentials), or one whose first lines hold a private key, named with why, none of its lines.
@@ -53,7 +53,7 @@ See **filament-coding-agents** for a separate profile or another model. Share on
   Commands get `FILAMENT_WORKTREE` and `FILAMENT_PROJECT`.
 - Builders copy selected repositories with local edits. Prefix paths like `game/version.txt`. **Changes** opens
   individual files beyond the diff limit. **Apply** checks the set together. Review recovery paths before retrying.
-  Commit separately in each repository. For remote copies and follow-ups see **filament-machines**.
+  Commit separately in each repository. For remote copies and follow-ups see **filament-remote-agents**.
 - **May do** limits a card to reading, running in a disposable copy or editing in a copy for **Apply**.
   The chat's permission mode and the call can restrict it further.
 - A sub-agent the main agent launched by itself never asks the person: a call that needs a yes is refused, and its
