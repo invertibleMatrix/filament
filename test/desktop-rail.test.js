@@ -2820,7 +2820,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   // Showing a chat alone beside This computer's list (s1j): its way to its whole page, and the list's keys by their id;
   // and the app's update page's act (s4c).
   // (rt3b) And a chat it names on a machine by that machine's id: a thread's lead.
-  assert.deepEqual(Object.keys(m.bridge.filamentMachines).sort(), ["deskKey", "full", "onOtherDesktop", "onState", "open", "openOn", "titleBar", "update"]);
+  assert.deepEqual(Object.keys(m.bridge.filamentMachines).sort(), ["continueHere", "deskKey", "full", "onOtherDesktop", "onState", "open", "openOn", "titleBar", "update"]);
   for (const preload of [m, loadPreload("harness-preload.cjs")]) {
     const report = preload.heard.get("filament:other-desktop");
     assert.ok(report);
@@ -2843,6 +2843,8 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.equal(m.heard.has("filament:machines"), false, "stopped");
   m.bridge.filamentMachines.full({ toString: () => "#/settings" });
   m.bridge.filamentMachines.deskKey("x".repeat(60));
+  // A chat of its own asked to go on on This computer: its id alone.
+  m.bridge.filamentMachines.continueHere("c".repeat(80));
   m.bridge.filamentMachines.update("words dropped");
   // (s3d) Update Filament on it: its one word alone.
   m.bridge.filamentMachines.update("install");
@@ -2852,6 +2854,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     ["filament:machines-ready", null],
     ["filament:machines-full", "#/settings"],
     ["filament:machines-key", "x".repeat(40)],
+    ["filament:machines-continue", "c".repeat(64)],
     ["filament:machines-update", null],
     ["filament:machines-update", "install"],
   ]);
@@ -2861,7 +2864,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.equal(await named.bridge.filamentMachines.openOn("I".repeat(80), { toString: () => "#/task/lead0001" }), true);
   assert.deepEqual(JSON.parse(JSON.stringify(named.invoked)), [["filament:machines-open-on", { id: "I".repeat(64), route: "#/task/lead0001" }]]);
   const h = loadPreload("harness-preload.cjs");
-  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "move", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
+  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "move", "onContinue", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
   h.bridge.filamentMachines.open({ x: 1, y: 2, width: 3, height: 4 });
   h.bridge.filamentApp.frameArea({ left: "78", right: 0, top: 9 });
   assert.deepEqual(JSON.parse(JSON.stringify(h.sent)), [
@@ -2920,7 +2923,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.match(main, /machinePreload: join\(ROOT, "desktop", "machine-preload\.cjs"\),/);
   // (fails before: yes — s1j) Another machine's chat shown in place: This computer's page asks it with plain fields alone,
   // and hears where it went and the keys it hands over; another machine's page has none of it.
-  for (const k of ["showChat", "placeChat", "hideChat", "onGuest", "onKey"]) assert.ok(!(k in m.bridge.filamentMachines), k);
+  for (const k of ["showChat", "placeChat", "hideChat", "onGuest", "onKey", "onContinue"]) assert.ok(!(k in m.bridge.filamentMachines), k);
   await d.bridge.filamentMachines.showChat({ machine: "m-box", route: "#/task/c1", rect: { x: "280", y: 0, width: 900, height: 700, more: 1 }, theme: "sepia", url: "https://elsewhere" });
   assert.deepEqual(JSON.parse(JSON.stringify(d.invoked.find((x) => x[0] === "filament:desk-show")?.[1])), { machine: "m-box", route: "#/task/c1", rect: { x: 280, y: 0, width: 900, height: 700 }, theme: "dark", focus: false });
   await d.bridge.filamentMachines.showChat({ machine: "m-box", route: "#/task/c1", focus: "yes" });
@@ -2949,6 +2952,14 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   d.heard.get("filament:desk-key")?.({}, "command-center");
   stopKeys();
   assert.deepEqual(keys, ["command-center"]);
+  // (fails before: yes — a chat shown in place could go on on its own machine's others alone) The machine is main's word.
+  /** @type {any[]} */
+  const taken = [];
+  const stopTaking = d.bridge.filamentMachines.onContinue((/** @type {any} */ c) => taken.push(c));
+  d.heard.get("filament:desk-continue")?.({}, { machine: "m-box", chain: "c9", more: 1 });
+  stopTaking();
+  assert.equal(d.heard.has("filament:desk-continue"), false, "stopped");
+  assert.deepEqual(JSON.parse(JSON.stringify(taken)), [{ machine: "m-box", chain: "c9" }]);
   // Heard by main from the harness window's own page alone — This computer's, not a popped pane's —, a machine's view's
   // asks as that machine, and its keys only while its chat shows in place, one of DESK_KEYS.
   for (const said of [
@@ -2959,7 +2970,9 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     `ipcMain.on("filament:desk-hide", (e) => void (deskPage(e) && rail?.hideChat()));`,
     // (fails before: yes — any machine's view, one out of sight or kept from before, pulled the window to its whole page)
     `ipcMain.on("filament:machines-full", (e, route) => {\n    const id = rail?.hearsPage(e.sender, e.senderFrame);\n    if (id && id !== LOCAL_ID && rail?.guest() === id) rail?.openOn(id, String(route ?? ""));`,
-    `if (!id || id === LOCAL_ID || rail?.guest() !== id || !DESK_KEYS.includes(String(key)) || !w || w.isDestroyed()) return;\n    w.webContents.focus();\n    w.webContents.send("filament:desk-key", String(key));`,
+    `const toDesk = (e, channel, said) => {\n    const id = rail?.hearsPage(e.sender, e.senderFrame);\n    const w = windows.get("harness");\n    if (!id || id === LOCAL_ID || rail?.guest() !== id || !w || w.isDestroyed()) return;\n    w.webContents.focus();\n    w.webContents.send(channel, said(id));`,
+    `if (DESK_KEYS.includes(String(key))) toDesk(e, "filament:desk-key", () => String(key));`,
+    `if (/^[\\w-]{1,64}$/.test(String(chain))) toDesk(e, "filament:desk-continue", (machine) => ({ machine, chain: String(chain) }));`,
     // (fails before: yes — rt3b) A chat a machine's page names on a machine: as the rail reads it (`openNamed`), This
     // computer's opened in its own page, at its own Filament's id.
     `const went = rail?.openNamed(rail.hearsPage(e.sender, e.senderFrame), String(p?.id ?? ""), route, hereId()) ?? null;\n    return went === "here" ? !!openWindow("harness", route) : went === "there";`,

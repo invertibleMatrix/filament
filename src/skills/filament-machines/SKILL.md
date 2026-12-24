@@ -17,6 +17,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 | --- | --- |
 | "Continue this on my MacBook", "move this chat to the server" | *Continue on another machine*, below: this chat goes there |
 | "Bring it back", "move this to my PC" | **Continue here…** on its copy here: the chat comes home with its files |
+| "Get that chat from my Mac", "carry on here with what I did there" | *Continue here*, below: any chat of that machine's comes to this one |
 | "I only want the files it changed there" | **Bring back changes**: the chat stays there |
 | "Start something new on the Mac" | **Run on**, for a new chat of theirs. For work this chat leads there, a thread or a sub-agent (skill **filament-remote-agents**) |
 | "Which machine is free?", "Is my PC overloaded?" | *How loaded each machine is*, below: `filament machines --load`, or `list_machines` |
@@ -131,10 +132,23 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   **Continue here…** (the chat comes home with what changed there; where both changed a file, the chat's stands and
   the one here is kept 30 days).
 - Asked to do it: `filament chats search <words>` finds the chat's id, then `filament chats continue <id> --to
-  <machine>` or `--here`; `filament chats bring <id>` for the files alone. Exit 4 with a link: give that link
+  <machine>` or `--here` (`--from <machine>` for one that never was here); `filament chats bring <id>` for the files alone. Exit 4 with a link: give that link
   unchanged, the person's press opens the sheet. A move of the chat you are in waits for your turn to end: say so and
   end it. Never offer a move as a way to keep a warm cache: the first message there is read whole.
 - Its branch goes as it is. For a new branch there, move the chat first and make the branch in it.
+
+## Continue here: a chat of another machine's comes to this one
+
+- Any chat the bar lists on another machine can come here, one that never was here too: **Continue here…** in its row's
+  right-click menu, in its own **⋯** while it is open here in place, or in Ctrl+K. The person is at the machine it
+  comes to; nobody presses anything on the other.
+- The sheet is the same, read from that machine: the folder here, what comes and what stays. The project there stays,
+  and the chat there is then read only.
+- Its row says *coming here* while it is on its way, with **Cancel coming here** in the menu; *did not come here* with
+  **Try again** and **Dismiss** where it stopped, the reason said there. The chat stays where it was until it is all here.
+- Off with its reason: a thread (it comes with its lead), a machine that does not answer, a copy of a chat that went on
+  from there. A chat another machine's agents started there stays: that machine looks for it there.
+- An agent of yours paired by its own device asks only for chats that left this machine. For another, the person presses.
 
 ## Run on: a new chat on another machine
 
@@ -211,7 +225,7 @@ there (skill **filament-servers**). An older machine opens its whole page instea
 | `filament desk hide\|show <machine>` (its chats in this computer's left bar) | no |
 | `filament pair`, `connect`, `disconnect`, `devices` and `open` (pairing and devices; skill **filament-remote-access**) | as there |
 | `filament chats continue <id>` (where it is, which machines can take it) | yes |
-| `filament chats continue <id> --to <machine>\|--here`, then `--confirm <value>`; `--again`, `--cancel` | no |
+| `filament chats continue <id> --to <machine>\|--here [--from <machine>]`, then `--confirm <value>`; `--again`, `--cancel` | no |
 | `filament chats bring <id>`, then `--put`; `--undo` | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
 

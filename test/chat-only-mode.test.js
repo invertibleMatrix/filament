@@ -195,7 +195,7 @@ test("harness.html wears the desk's look before the first paint, on the chat alo
 });
 
 test("app.js: the chat alone is read once, wears the desk's look, and the shell draws it", () => {
-  assert.match(APP, /import \{ DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf \} from "\.\/lib\/chat-only\.js";/);
+  assert.match(APP, /import \{ DESK_KEYS, chatOnlyOf, comeHereOf, deskKeyOf, fullPageOf, themeHintOf \} from "\.\/lib\/chat-only\.js";/);
   assert.match(APP, /const CHAT_ONLY = !POPPED && chatOnlyOf\(\);\nconst fullPage = CHAT_ONLY \? fullPageOf\(\) : null;\n/);
   assert.match(APP, /\nif \(CHAT_ONLY\) hintTheme\(themeHintOf\(\)\);\n/);
   // A website's visitor's page is a chat alone too, whose list and screens are elsewhere (lib/visit.js).

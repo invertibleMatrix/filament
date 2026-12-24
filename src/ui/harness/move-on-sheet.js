@@ -44,6 +44,8 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   /** @type {ReturnType<typeof setTimeout> | null} */
   let soon = null;
 
+  // One a link or a menu names that no list here holds goes by no name.
+  const name = chat.title ? `“${chat.title}”` : "The chat";
   const list = h("div", { class: "mo-machines", role: "radiogroup", "aria-label": "Machine" });
   const what = h("div", { class: "mo-what" });
   const said = h("div", { class: "mv-said", role: "status" });
@@ -52,8 +54,8 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     title: comes ? "Continue here" : "Continue on another machine",
     glyph: h("span", { class: "chg-sheet-glyph", html: icon("laptop") }),
     description: comes
-      ? `“${chat.title}” comes from ${comes.name} with all it holds. The project there stays as it is; the chat there is then read only.`
-      : `“${chat.title}” goes on there with all it holds. Its project is copied and stays here too; the chat here is then read only.`,
+      ? `${name} comes from ${comes.name} with all it holds. The project there stays as it is; the chat there is then read only.`
+      : `${name} goes on there with all it holds. Its project is copied and stays here too; the chat here is then read only.`,
     body: h("div", { class: "chg-sheet mv-sheet" }, list, what, said),
     wide: true,
     actions: [

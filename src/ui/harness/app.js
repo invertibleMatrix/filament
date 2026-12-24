@@ -22,7 +22,7 @@ import { settingsFollower } from "./live-topic.js";
 import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, flushDraft, saveDraftFiles, holdStartDraft, startFolder, startKept, atWork, configMoved } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
-import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
+import { DESK_KEYS, chatOnlyOf, comeHereOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
 import { chooseView, openingView, settledView } from "./lib/page-view.js";
 import { createSiteTalk, whoWorks, picturesSent } from "./lib/site-talk.js";
 import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT, withSent } from "./lib/visit.js";
@@ -114,7 +114,7 @@ import { moveOnSheet } from "./move-on-sheet.js";
 import { bringBackSheet } from "./bring-back-sheet.js";
 import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { clockWords } from "./lib/space-dashboards.js";
-import { awayHint, awayWords, cameFromWords, endsOf, isUnderWay, moveCalls, moveCardOf, onwardWords, refusedWords, silentWords } from "./lib/move-on.js";
+import { awayHint, awayWords, cameFromWords, comingOf, comingWords, endsOf, isUnderWay, moveCalls, moveCardOf, onwardWords, refusedWords, silentWords } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -313,6 +313,8 @@ if (HOST.host) {
 const CHAT_ONLY_OFF = new Set(["view-of-chat", "view-of-all", "new", "new-task", "next-needs", "task-prev", "task-next", "sidebar", "open-workspace", "welcome", "tips"]);
 /** Where the desk shows the chat alone, its way to hand the desk a key of its list's (chat-only.js `DESK_KEYS`). */
 const toDesk = CHAT_ONLY ? deskKeyOf() : null;
+/** …and to ask the computer the person sits at to take the chat. */
+const comeHere = CHAT_ONLY ? comeHereOf() : null;
 /** What `/welcome` says on the chat alone: the tour starts chats, which the desk's list picks, so it runs on the whole page. */
 const TOUR_CHAT_ONLY_WORDS = "The welcome tour runs on this machine's whole page, not on a chat shown alone.";
 
@@ -393,6 +395,11 @@ const shell = createShell(must("app"), {
       const c = chatOf(state.currentId);
       if (c?.chainId) openMoveOn({ id: String(c.chainId), title: chatTitle(c), model: baseModelOf(c.model || ""), live: state.runningChains.has(String(c.chainId)) });
     },
+    ...(comeHere ? { onComeHere: () => {
+      const c = chatOf(state.currentId);
+      if (c?.chainId) comeHere(String(c.chainId));
+    } } : {}),
+    at: () => viewerHost,
     // A thread's header pills open the box's own controls (`paintThreadHead`): the model picker, the Account instrument.
     // The linked chats' chip's Show in the Threads pane: offered while the pane lists a thread of the chat, its header
     // button showing (`paintThreadsButton`), and opening it.
@@ -5116,6 +5123,7 @@ const commandCenter = createCommandCenter({
         flowPane.choose(key);
       },
     }),
+    { id: "continue-here", label: "Continue this chat here…", icon: "laptop", tone: "var(--color-sys-indigo)", when: () => !!takeable(), run: () => { const on = takeable(); if (on) void takeHere(on.machine, on.chain); } },
     { id: "find", label: WORDS.findInChat, icon: "search", tone: "var(--color-sys-orange)", shortcut: "find", run: () => findInTask() },
     { id: "view-chat", label: "Show Chat", icon: "messageSquare", tone: "var(--color-sys-indigo)", shortcut: "view-chat", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("chat") },
     { id: "view-overview", label: "Show Overview", icon: "layoutDashboard", tone: "var(--color-sys-indigo)", shortcut: "view-overview", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("overview") },
@@ -5501,6 +5509,15 @@ function openWholeOn(machine, route, name = "That machine") {
 // The app's Add sheet's Set it up over SSH: this page's setup sheet, the host typed there in its field (ssh-setup.js).
 /** @type {any} */ (globalThis).filamentApp?.onSshSetup?.((/** @type {{ alias: string }} */ p) => void openSshSetup({ alias: p.alias }));
 const sidebar = createSidebar(shell.sidebarHost, {
+  coming: {
+    of: (machine, chain) => {
+      const move = comingOf(movesNow.values(), machine, chain);
+      return move && { words: comingWords(move), card: moveCardOf(move), pressed: movesPressed.has(move.transfer) };
+    },
+    key: () => comingKey(),
+    take: (machine, chain) => void takeHere(machine, chain),
+    act: (machine, chain, act) => void moveAct(act, comingOf(movesNow.values(), machine, chain)),
+  },
   // Another machine's chat opened from the bar: shown in place beside it where the app and that machine can, else on
   // that machine's whole page.
   openThere: (m, route) => void leaving(() => {
@@ -5667,6 +5684,10 @@ if (!ALONE && !POPPED) {
     if (!DESK_KEYS.includes(id)) return;
     onShortcutKey(null, id);
     deskGuest?.handed();
+  });
+  // Continue here… in the chat's own menu there: asked about on this page, one thing at a time.
+  machines?.onContinue?.((/** @type {{ machine: string, chain: string }} */ c) => {
+    if (!document.querySelector(".zc-dialog-overlay")) void takeHere(c.machine, c.chain);
   });
 }
 // The chat's crumb stands in the sidebar's top row while the sidebar shows (the owner's of 11-01).
@@ -7980,24 +8001,46 @@ function paintMove(chat) {
   moveCard.paint(moveCardOf(move), !!move && movesPressed.has(move.transfer));
   if (chat?.away) paintStandIn(chat);
 }
+/** What the bar's rows say of the chats on their way here, in a word. */
+const comingKey = () => JSON.stringify([...movesNow.values()].filter((m) => m.here).map((m) => [m.transfer, comingWords(m)]));
+let comingDrawn = "[]";
+function paintComing() {
+  const key = comingKey();
+  if (key === comingDrawn) return;
+  comingDrawn = key;
+  sidebar.comingMoved();
+}
+/** How the coming here of a chat ended, for a person who looks at another. @param {any} move */
+function saidComing(move) {
+  const machine = String(move.of.id).toLowerCase();
+  const there = deskGuest?.showing();
+  if (chatOf(state.currentId)?.chainId === move.chat || (there?.machine === machine && there.chain === move.chat)) return;
+  const name = sidebar.deskChat(machine, move.chat)?.title || sidebar.chatNow(move.chat).title;
+  const chat = name ? `“${name}”` : "The chat";
+  if (move.state === "done") toast(`${chat} is on this computer now`);
+  if (move.state === "failed") toast(`${chat} did not come from ${move.of.name}: ${move.error?.words || "it could not go on"}`, "err");
+}
 /** A move as Filament says it now: kept while its card says something. @param {any} move */
 function moveHeard(move) {
+  if (move.here && isUnderWay(movesNow.get(move.transfer)) && !isUnderWay(move)) saidComing(move);
   if (moveCardOf(move)) movesNow.set(move.transfer, move);
   else movesNow.delete(move.transfer);
   paintMove(chatOf(state.currentId));
+  paintComing();
   moveFollow.heard(move);
 }
 onBus((msg) => {
   if (msg?.type === "chat-move") moveHeard(msg.move);
   // What the feed said of them while it was down, or before this page heard it.
   if (msg?.type === "hello") void api("/moves").then((/** @type {any} */ r) => {
-    movesNow.clear();
+    const said = new Set(r.moves.map((/** @type {any} */ m) => m.transfer));
+    for (const transfer of [...movesNow.keys()]) if (!said.has(transfer)) movesNow.delete(transfer);
     for (const move of r.moves) moveHeard(move);
+    paintComing();
   }).catch(() => {});
 });
-/** A press on the shown chat's card. @param {"cancel" | "again" | "dismiss"} act */
-async function moveAct(act) {
-  const move = moveWith(chatOf(state.currentId));
+/** A press on a move's card, or its row's menu. @param {"cancel" | "again" | "dismiss"} act @param {any} [move]  the shown chat's, where none is named */
+async function moveAct(act, move = moveWith(chatOf(state.currentId))) {
   if (!move || movesPressed.has(move.transfer)) return;
   const left = move.state === "cancelled";
   // One already taken back has nothing to end: its card goes, and what is left over there stays.
@@ -8028,11 +8071,38 @@ function openMoveOn(chat, comes = null, first = "") {
     hear: onBus,
     onGoing: (move) => {
       moveHeard(move);
-      if (chatOf(state.currentId)?.chainId !== chat.id) toast(comes ? `“${chat.title}” is on its way here` : `“${chat.title}” is on its way to ${move.to.name}`);
+      if (chatOf(state.currentId)?.chainId !== chat.id) toast(`${chat.title ? `“${chat.title}”` : "The chat"} is on its way ${comes ? "here" : `to ${move.to.name}`}`);
     },
     onPair: () => void (location.hash = routeFor("settings", { section: "remote" })),
   });
 }
+
+/** The sheet of another machine's chat that is to go on here, as its row, its own menu in place and Ctrl+K ask for it. @param {string} machine  as the app keeps it @param {string} chain */
+async function takeHere(machine, chain) {
+  // One the window's list does not tell is asked for among those this Filament reaches itself.
+  const of = sidebar.deskEvery().find((m) => m.id === machine) ?? (await moveOn.places().catch(() => [])).find((m) => m.id.toLowerCase() === machine);
+  if (!of) return void toast("No machine that is paired here has that chat", "err");
+  const c = sidebar.deskChat(machine, chain);
+  openMoveOn({ id: chain, title: c?.title || "", model: "", live: !!c?.live }, { id: of.id, name: of.name });
+}
+/** The chat shown in place, where it can be taken here: that machine's own, no thread of another, not on its way already. */
+function takeable() {
+  const on = onScreen(location.hash) ? null : deskGuest?.showing();
+  if (!on?.chain) return null;
+  const c = sidebar.deskChat(on.machine, on.chain);
+  return c?.thread || c?.away || comingOf(movesNow.values(), on.machine, on.chain) ? null : { machine: on.machine, chain: on.chain };
+}
+
+/**
+ * The machine to ask for a chat this computer's list says is another's: the one that has it now, where it moved on from
+ * the first and this window keeps that one too. @param {string} id @param {{ id: string, name: string }} to
+ */
+function machineToAsk(id, to) {
+  const live = sidebar.liveOf(id);
+  return live && !live.away ? { id: live.machine.id, name: live.machine.name } : to;
+}
+/** Whether two machines are one, by their ids. @param {{ id: string }} a @param {{ id: string }} b */
+const sameMachine = (a, b) => String(a.id).toLowerCase() === String(b.id).toLowerCase();
 
 /**
  * What a chat another machine has takes from its menu here (lib/chat-menu.js); nothing for one this computer has, or
@@ -8042,9 +8112,11 @@ function elsewhereActs(id, copy) {
   const row = (state.sessions || []).find((/** @type {any} */ s) => s.id === id);
   if (row?.away?.standing !== "given") return {};
   const rests = !isUnderWay(moveWith({ chainId: id })) && !sidebar.liveOf(id)?.away;
+  const on = machineToAsk(id, row.away.to);
   return { elsewhere: {
-    here: rests ? () => openMoveOn({ id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: false }, row.away.to) : null,
-    bring: rests ? () => openBringBack(row.away, String(row.cwd || "")) : null,
+    here: rests ? () => openMoveOn({ id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: false }, on) : null,
+    // What changed is read by the move that took the chat from here: of the machine that one went to.
+    bring: rests && sameMachine(on, row.away.to) ? () => openBringBack(row.away, String(row.cwd || "")) : null,
     ...(copy ? { copy } : {}),
   } };
 }
@@ -8055,6 +8127,8 @@ function elsewhereActs(id, copy) {
  */
 async function continueChat(ref) {
   const [id, act] = ref.split("/");
+  // One of another machine's, which may never have been here.
+  if (act.startsWith("here-")) return void takeHere(act.slice(5).toLowerCase(), id);
   /** @type {any} */
   let row;
   try {
@@ -8066,7 +8140,7 @@ async function continueChat(ref) {
   const chat = { id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: state.runningChains.has(id) };
   if (act.startsWith("on-")) return row.away ? void toast(`It is ${row.away.to.name}'s: move it on from there`) : openMoveOn(chat, null, act.slice(3));
   if (row.away?.standing !== "given") return void toast("That chat is on this machine");
-  if (act === "here") openMoveOn(chat, row.away.to);
+  if (act === "here") openMoveOn(chat, machineToAsk(id, row.away.to));
   else openBringBack(row.away, String(row.cwd || ""));
 }
 
@@ -8530,7 +8604,8 @@ function paintAway(chat) {
   // One on its way here says so on its card, and brings what changed with it. A thread comes with its lead.
   const rests = given && !onward && !isUnderWay(moveWith(chat));
   const comes = rests && !sidebar.listActs(String(chainId))?.thread;
-  const shown = JSON.stringify([chainId, words, !!open, last, rests, comes, silent]);
+  const on = machineToAsk(String(chainId), away.to);
+  const shown = JSON.stringify([chainId, words, !!open, last, rests, comes, silent, on.name]);
   if (shown === standInShown) return;
   standInShown = shown;
   const needs = `Open on ${away.to.name} ${OPEN_ON_NEEDS}`;
@@ -8544,8 +8619,8 @@ function paintAway(chat) {
     acts: [
       ...(last?.again ? [press("Go on", "Put the rest of them in place", () => void bringAct("put", away.transfer, last.again))] : []),
       ...(last?.undo ? [press("Undo", "Take them back: what stood here before stands again", () => void bringAct("undo", away.transfer, last.undo))] : []),
-      ...(comes ? [press("Continue here…", `The chat comes back from ${away.to.name}, with what changed in its project there`, () => openMoveOn({ id: String(chainId), title: chatTitle(chat), model: baseModelOf(chat.model || ""), live: false }, away.to))] : []),
-      ...(rests ? [press("Bring back changes", `See what changed in the project on ${away.to.name}, and bring it into the one here`, () => openBringBack(away, String(cwd || "")))] : []),
+      ...(comes ? [press(viewerHost ? `Continue on ${viewerHost}…` : "Continue here…", `The chat comes back from ${on.name}, with what changed in its project there`, () => openMoveOn({ id: String(chainId), title: chatTitle(chat), model: baseModelOf(chat.model || ""), live: false }, on))] : []),
+      ...(rests && sameMachine(on, away.to) ? [press("Bring back changes", `See what changed in the project on ${away.to.name}, and bring it into the one here`, () => openBringBack(away, String(cwd || "")))] : []),
       ...(go ? [go] : []),
     ],
   });

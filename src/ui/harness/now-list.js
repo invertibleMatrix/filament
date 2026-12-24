@@ -69,7 +69,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   drawIn?: (host: any, nodes: any[]) => void,
  *   place?: boolean, held?: () => number, onMoved?: () => void, paint?: (draw: () => void) => void,
  *   moveRow?: (chain: string) => { attrs: Record<string, any>, button: HTMLElement } | null,
- *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, menuThere?: (row: DeskRow) => boolean, onDelete?: (row: NowRow) => void,
+ *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, menuThere?: (row: DeskRow) => boolean, comes?: (row: DeskRow) => string, onDelete?: (row: NowRow) => void,
  *   named?: (chain: string, title: string) => number | null, card?: (el: HTMLElement, row: NowRow) => void,
  *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
  *   backCards?: (row: DeskRow, mk: any) => any[], backKey?: () => string,
@@ -85,7 +85,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   `more`: the other machines' Now (the remote desk of 11-22, lib/desk.js `deskLed`), drawn among its own rows, each
  *   with its machine's chip and greyed while that machine does not answer — never placed, never this Now's count to the
  *   rail —; `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `backCards`: the Bring back card
- *   of one of theirs whose changes wait there, under its row (desk-work.js), and `backKey` what they would draw, in a word;
+ *   of one of theirs whose changes wait there, under its row (desk-work.js), and `backKey` what they would draw, in a word, with what `comes` says of those on their way here;
  *   `named`: how far a name the side model just gave a chat has written itself in, in ms — null once it is written
  *   (Settings › Experimental): its row's title writes it in, a draw meanwhile patching it in place; `card`: a chat's
  *   row given its hover card (the left bar's, lib/chat-card.js), which says what its parts' tooltips said — without
@@ -116,7 +116,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   row's right-click and its Delete key, the bar's own.
  */
 export function createNow(o) {
-  /** Whether a row opens its chat's menu: this computer's own, or another machine's that a chat here stands behind (`menuThere`). @param {NowRow} r @param {DeskRow | null} there */
+  /** Whether a row opens its chat's menu: this computer's own, or one of another machine's that has one (`menuThere`). @param {NowRow} r @param {DeskRow | null} there */
   const menued = (r, there) => !!o.onMenu && !r.thread && !r.space && (!there || !!o.menuThere?.(there));
   /** The chain whose row is marked: the page's, else the chat open. */
   const marked = () => (o.marked ? o.marked() : o.current?.() || null);
@@ -477,8 +477,11 @@ export function createNow(o) {
     // as a row under Projects has in a narrow bar — beside the chip they squeezed what the chat does out of the line.
     // Their hovers say the place whole. A chat another machine's agents started here says whose, first, as its row under
     // Projects does — at work, it stands here alone.
-    const place = r.from || r.where || r.apart
+    // One on its way here says so before all.
+    const comes = there ? o.comes?.(there) || "" : "";
+    const place = comes || r.from || r.where || r.apart
       ? mk("span", { class: "now-line now-place" },
+        comes ? mk("span", { class: "now-where now-from" }, mk("span", { class: "now-where-ic", html: ICONS.laptop }), mk("span", { class: "now-where-text" }, comes)) : null,
         r.from
           ? mk("span", { class: "now-where now-from", title: carded ? null : "Another machine's agents started this chat here" }, mk("span", { class: "now-where-ic", html: ICONS.bot }), mk("span", { class: "now-where-text" }, r.from))
           : null,
@@ -504,7 +507,7 @@ export function createNow(o) {
       ...(there || r.thread || r.space ? {} : { "data-chain": r.chain }),
       ...(there ? { "data-machine": there.machine.id } : {}),
       ...(current ? { "aria-current": "page" } : {}),
-      title: carded ? null : [r.title, there ? `on ${there.machine.name}` : "", r.project, r.from, r.where?.text, r.apart?.title, r.fact, away].filter(Boolean).join(" · "),
+      title: carded ? null : [r.title, there ? `on ${there.machine.name}` : "", comes, r.project, r.from, r.where?.text, r.apart?.title, r.fact, away].filter(Boolean).join(" · "),
       onclick: go,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }

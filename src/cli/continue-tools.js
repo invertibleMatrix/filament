@@ -9,7 +9,7 @@ import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { listOf } from "./library.js";
 
-export const CONTINUE_USAGE = "chats continue <id> [--to <machine> | --here] [--folder <path>] [--take <paths>] | chats continue <id> --to <machine>|--here --confirm <value> [--no-summary] | chats continue <id> --again|--cancel";
+export const CONTINUE_USAGE = "chats continue <id> [--to <machine> | --here [--from <machine>]] [--folder <path>] [--take <paths>] | chats continue <id> --to <machine>|--here --confirm <value> [--no-summary] | chats continue <id> --again|--cancel";
 export const BRING_USAGE = "chats bring <id> [--take|--keep|--merge <paths or all>] | chats bring <id> --put|--undo|--cancel";
 /** How often a sheet that is read is asked for again. */
 const LOOK_MS = 300;
@@ -104,11 +104,15 @@ function sheetLines(m) {
   ];
 }
 
+/** The chat as this machine lists it; null for one it does not. @param {any} client @param {string} id */
+async function rowOf(client, id) {
+  if (!/^[\w-]{1,64}$/.test(id)) throw new CliError("Give one chat id from filament chats.", EXIT.usage);
+  return (await client.get(`/memory/sessions?client=harness&outside=1&ids=${encodeURIComponent(id)}`)).sessions?.find((/** @type {any} */ s) => s.id === id) ?? null;
+}
 /** @param {any} client @param {string} id */
 async function chatRow(client, id) {
-  if (!/^[\w-]{1,64}$/.test(id)) throw new CliError("Give one chat id from filament chats.", EXIT.usage);
-  const row = (await client.get(`/memory/sessions?client=harness&outside=1&ids=${encodeURIComponent(id)}`)).sessions?.find((/** @type {any} */ s) => s.id === id);
-  if (!row) throw new CliError(`No active chat with id ${id}. Check filament chats archived.`);
+  const row = await rowOf(client, id);
+  if (!row) throw new CliError(`No active chat with id ${id}. Check filament chats archived; one of another machine's comes with chats continue ${id} --here --from <machine>.`);
   return row;
 }
 /** The newest move the chat goes with that says something still: a sheet that could not be read is none. @param {any} client @param {string} id */
@@ -127,14 +131,15 @@ async function machineNamed(client, name) {
 /** `filament chats continue`. @param {Run} r @param {any} client @param {string} id */
 export async function runContinue(r, client, id) {
   const { flags } = r;
-  const [on, folder, confirm] = ["to", "folder", "confirm"].map((f) => (typeof flags[f] === "string" ? flagValue(flags, f).trim() : ""));
+  const [on, from, folder, confirm] = ["to", "from", "folder", "confirm"].map((f) => (typeof flags[f] === "string" ? flagValue(flags, f).trim() : ""));
   const here = flags.here === true;
   const acts = ["again", "cancel"].filter((f) => flags[f] === true);
-  if (r.words.length !== 2 || (on && here) || acts.length + Number(!!on || here) > 1 || ((folder || confirm || flags.take !== undefined) && !on && !here) || flags.to === true || (flags.take !== undefined && !namesOf(flags.take).length) || (confirm && (folder || flags.take !== undefined))) throw new CliError(`usage: filament ${CONTINUE_USAGE}`, EXIT.usage);
-  const row = await chatRow(client, id);
-  const title = String(row.title || row.preview || id);
+  if (r.words.length !== 2 || (on && here) || acts.length + Number(!!on || here) > 1 || ((folder || confirm || flags.take !== undefined) && !on && !here) || flags.to === true || (flags.from !== undefined && (!from || !here)) || (flags.take !== undefined && !namesOf(flags.take).length) || (confirm && (folder || flags.take !== undefined))) throw new CliError(`usage: filament ${CONTINUE_USAGE}`, EXIT.usage);
+  const move = on || here ? null : await moveOf(client, id);
+  // One of another machine's has no row here, nor while it is on its way.
+  const row = from || move?.here ? await rowOf(client, id) : await chatRow(client, id);
+  const title = String(row?.title || row?.preview || id);
   if (acts.length) {
-    const move = await moveOf(client, id);
     if (!move) throw new CliError(`No move of chat ${id} is under way.`);
     try {
       const now = await client.post(`/moves/${move.transfer}/${acts[0]}`, {});
@@ -142,14 +147,13 @@ export async function runContinue(r, client, id) {
       return;
     } catch (e) {
       if (!isPress(client, e)) throw e;
-      return review(r, id, move.here ? "Continue here" : "Continue on another machine", move.here ? "here" : `on-${move.to.id}`);
+      return review(r, id, move.here ? "Continue here" : "Continue on another machine", move.here ? `here-${move.of.id}` : `on-${move.to.id}`);
     }
   }
   if (!on && !here) {
-    const move = await moveOf(client, id);
     const { machines } = await client.get("/moves/places");
-    const places = row.away || move ? [] : await Promise.all(machines.map((/** @type {any} */ m) => client.get(`/moves/places/${encodeURIComponent(m.id)}`).catch((/** @type {any} */ e) => ({ ...m, answers: false, words: String(e?.message || e) }))));
-    if (json(r, { id, away: row.away ?? null, move, machines: places })) return;
+    const places = move || row.away ? [] : await Promise.all(machines.map((/** @type {any} */ m) => client.get(`/moves/places/${encodeURIComponent(m.id)}`).catch((/** @type {any} */ e) => ({ ...m, answers: false, words: String(e?.message || e) }))));
+    if (json(r, { id, away: row?.away ?? null, move, machines: places })) return;
     r.out(title);
     if (move) return void r.out(moveWords(move));
     if (row.away) return void r.out(`It continues on ${row.away.to.name} now, and is read only here. chats continue ${id} --here brings it back; chats bring ${id} brings back what changed in its project alone.`);
@@ -157,8 +161,8 @@ export async function runContinue(r, client, id) {
     if (places.some((/** @type {any} */ p) => p.answers && !p.words)) r.out(`See what would go with filament chats continue ${id} --to <machine>`);
     return;
   }
-  if (here && row.away?.standing !== "given") throw new CliError(`Chat ${id} is on this machine.`, EXIT.usage);
-  const machine = here ? row.away.to : await machineNamed(client, on);
+  if (here && row && row.away?.standing !== "given") throw new CliError(`Chat ${id} is on this machine.`, EXIT.usage);
+  const machine = here && !from ? row.away.to : await machineNamed(client, from || on);
   const [transfer, print] = confirm ? confirm.split(".") : [newId(), ""];
   if (confirm && !(/^[0-9a-f]{32}$/.test(transfer) && print)) throw new CliError("--confirm takes the value the sheet ended with.", EXIT.usage);
   try {
@@ -171,7 +175,7 @@ export async function runContinue(r, client, id) {
       return;
     }
     const look = async (/** @type {string[]} */ take) => {
-      await client.post(here ? "/moves/here" : "/moves", { chat: id, transfer, folder, take, leave: [], ...(here ? {} : { to: { id: machine.id } }) });
+      await client.post(here ? "/moves/here" : "/moves", { chat: id, transfer, folder, take, leave: [], ...(here ? { at: { id: machine.id } } : { to: { id: machine.id } }) });
       const read = await until(r, () => client.get(at), (v) => v.state !== "look");
       if (read.state === "failed") throw new CliError(read.error?.words || "What would go could not be read.");
       return read;
@@ -194,7 +198,7 @@ export async function runContinue(r, client, id) {
     if (no) return no;
     r.out(`Repeat with ${flags["no-summary"] === true ? "--no-summary " : ""}--confirm ${value}`);
   } catch (/** @type {any} */ e) {
-    if (isPress(client, e)) return review(r, id, here ? "Continue here" : "Continue on another machine", here ? "here" : `on-${machine.id}`, [
+    if (isPress(client, e)) return review(r, id, here ? "Continue here" : "Continue on another machine", here ? `here${from ? `-${machine.id}` : ""}` : `on-${machine.id}`, [
       folder ? `the folder ${folder}` : "", flags.take === undefined ? "" : `to ${here ? "bring" : "send"} ${some(namesOf(flags.take))} too`, flags["no-summary"] === true ? "no summary first" : "",
     ].filter(Boolean));
     if (e?.body?.changed) throw new CliError("What would go changed since you looked: ask for the sheet again, without --confirm.", EXIT.busy, e.body);

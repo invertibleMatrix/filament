@@ -2053,12 +2053,20 @@ async function run() {
     const went = rail?.openNamed(rail.hearsPage(e.sender, e.senderFrame), String(p?.id ?? ""), route, hereId()) ?? null;
     return went === "here" ? !!openWindow("harness", route) : went === "there";
   });
-  ipcMain.on("filament:machines-key", (e, key) => {
+  /** This computer's page told what the person asked in the chat shown in place, by the machine whose view that is. @param {Electron.IpcMainEvent} e @param {string} channel @param {(machine: string) => any} said */
+  const toDesk = (e, channel, said) => {
     const id = rail?.hearsPage(e.sender, e.senderFrame);
     const w = windows.get("harness");
-    if (!id || id === LOCAL_ID || rail?.guest() !== id || !DESK_KEYS.includes(String(key)) || !w || w.isDestroyed()) return;
+    if (!id || id === LOCAL_ID || rail?.guest() !== id || !w || w.isDestroyed()) return;
     w.webContents.focus();
-    w.webContents.send("filament:desk-key", String(key));
+    w.webContents.send(channel, said(id));
+  };
+  ipcMain.on("filament:machines-key", (e, key) => {
+    if (DESK_KEYS.includes(String(key))) toDesk(e, "filament:desk-key", () => String(key));
+  });
+  // …or a chat of that machine's to go on on this computer: the page asks about it first (move-on-sheet.js).
+  ipcMain.on("filament:machines-continue", (e, chain) => {
+    if (/^[\w-]{1,64}$/.test(String(chain))) toDesk(e, "filament:desk-continue", (machine) => ({ machine, chain: String(chain) }));
   });
   // A machine's view showing the app's update page (lib/rail.js `updatePage`): its act, as the view it is, which the
   // rail takes up only while that view shows such a page — `install`, Update Filament on it.

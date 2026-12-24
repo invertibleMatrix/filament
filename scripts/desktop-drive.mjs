@@ -583,7 +583,7 @@ async function driveDesk() {
 async function driveMoves() {
   const desk = await pairedDesk("38. a chat that moves: Studio paired");
   if (!desk) return;
-  const { idS, kept, atS, portD, debugD, harnessD, railD, inD, inRail, studio } = desk;
+  const { portS, idS, kept, atS, portD, debugD, harnessD, railD, inD, inRail, studio } = desk;
   const repo = join(root, "harbor");
   mkdirSync(repo, { recursive: true });
   writeFileSync(join(repo, "README.md"), "# harbor\n");
@@ -704,6 +704,56 @@ async function driveMoves() {
   check("38. continued here from its row's menu: the chat here takes the place of Studio's view, its box open, one row with no machine's name",
     asked === true && came === true && rowsHome?.length === 1 && !/Studio/.test(rowsHome[0]),
     `${asked ? "asked" : "no Continue here in its menu"}; ${came ? `home on screen after ${((Date.now() - homeAt) / 1000).toFixed(1)} s` : "not on screen"}; rows: ${rowsHome?.join(", ") || "none"}`);
+
+  // Two chats of Studio's that never were here, taken: one from its row's menu, one from its own menu while it shows in
+  // place, each to a folder here of the drive's own.
+  /** @param {string} name @param {(id: string, row: string) => Promise<boolean>} ask  how its sheet is asked for */
+  const take = async (name, ask) => {
+    const from = join(root, "studio-own", name);
+    mkdirSync(from, { recursive: true });
+    writeFileSync(join(from, "README.md"), `# ${name}\n`);
+    const s = String((await (await call(portS, "/api/sessions", { cwd: from, model: "claude-sonnet-5-5", preset: "plain" })).json()).id);
+    await (await call(portS, `/api/sessions/${encodeURIComponent(s)}/turns`, { content: `TAKE-${name}`, stream: false })).text();
+    const theirs = `[...document.querySelectorAll(".now-row, .sess-row")].find((r) => r.getAttribute("data-key") === ${JSON.stringify(`m:${kept}/chat:${s}`)})`;
+    await until(() => inD(`!!${theirs} || null`), 30000, "its row on Studio").catch(() => null);
+    const asked = await ask(s, theirs);
+    const sheet = `document.querySelector('.zc-dialog[aria-label="Continue here"]')`;
+    const folder = `${sheet}?.querySelector('input[aria-label="Its folder here"]')`;
+    const go = `[...(${sheet}?.querySelectorAll(".zc-dialog-foot button") ?? [])].at(-1)`;
+    await until(() => inD(`!!${folder} || null`), 30000, "the sheet").catch(() => null);
+    const titled = await inD(`${sheet}?.textContent.includes("“TAKE-${name}” comes from Studio")`);
+    const to = join(root, "taken", name);
+    await inD(`(() => { const i = ${folder}; i.value = ${JSON.stringify(to)}; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); return true })()`);
+    await until(() => inD(`(${folder}?.value === ${JSON.stringify(to)} && ${go}?.disabled === false) || null`), 30000, "Continue here").catch(() => null);
+    await picture(harnessD, `38-take-${name}`);
+    const said = await inD(`${sheet}?.querySelector(".mv-said")?.textContent || ""`);
+    await inD(`(${go}?.click(), true)`);
+    const own = await until(() => inD(`(() => { const all = [...document.querySelectorAll(".now-row, .sess-row")].filter((r) => (r.getAttribute("data-key") || "").includes(${JSON.stringify(s)})); return all.length === 1 && all[0].getAttribute("data-key") === ${JSON.stringify(`chat:${s}`)} && !/Studio/.test(all[0].innerText) || null })()`), 60000, "its row here").catch(() => null);
+    await picture(harnessD, `38-taken-${name}`);
+    const here = existsSync(join(to, "README.md"));
+    const left = existsSync(join(from, "README.md"));
+    return { id: s, ok: asked && titled === true && own === true && here && left, said: `${asked ? "asked" : "no Continue here offered"}, ${titled ? "its sheet names it" : "no sheet of it"}${said ? ` ("${said}")` : ""}, ${own ? "one row, this computer's" : "no row of its own here"}, ${here ? "its project here" : "no project here"}, ${left ? "and on Studio still" : "and gone from Studio"}` };
+  };
+  const item = (/** @type {string} */ words) => `[...document.querySelectorAll(".zc-menu .zc-menu-item")].find((b) => b.textContent.startsWith(${JSON.stringify(words)}))`;
+  await start();
+  const byRow = await take("reef", async (_, theirs) => {
+    await inD(`(${theirs}?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 90, clientY: 200 })), true)`);
+    await until(() => inD(`!!${item("Continue here…")} || null`), 5000, "its menu").catch(() => null);
+    return (await inD(`(() => { const b = ${item("Continue here…")}; b?.click(); return !!b && !b.disabled })()`)) === true;
+  });
+  check("38. a chat of Studio's that never was here, taken from its row's menu: its sheet, then one row of this computer's, its project in the folder named", byRow.ok, byRow.said);
+  const inside = await take("bay", async (s, theirs) => {
+    await inD(`(${theirs}?.click(), true)`);
+    const page = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html?only=chat`) && p.url.endsWith(encodeURIComponent(s))) ?? null, 20000, "it in place").catch(() => null);
+    if (!page) return false;
+    await until(() => evalIn(page, `document.querySelector(".app-shell.chat-only")?.textContent.includes("TAKE-bay") || null`), 20000, "its words").catch(() => null);
+    await evalIn(page, `(document.querySelector(".c-title-btn").click(), true)`).catch(() => null);
+    await until(() => evalIn(page, `!!${item("Continue here…")} || null`), 5000, "its own menu").catch(() => null);
+    return (await evalIn(page, `(() => { const b = ${item("Continue here…")}; b?.click(); return !!b && !b.disabled })()`).catch(() => false)) === true;
+  });
+  const shows = await until(() => inD(`!document.querySelector(".app-shell.guest-up") && document.querySelector(".content-col")?.textContent.includes("TAKE-bay") || null`), 20000, "the chat here on screen").catch(() => null);
+  await picture(harnessD, "38-taken-on-screen");
+  check("38. one taken from its own menu, shown in place: the sheet on this computer's page, then the chat here in its place on screen", inside.ok && shows === true, `${inside.said}; ${shows ? "on screen here" : "not on screen here"}`);
 
   // How loaded each is: the Machines page's cards, and the menu's rows.
   const gaugesIn = (/** @type {string} */ g, /** @type {string} */ value) => `[...document.querySelectorAll("[data-load]")].map((p) => ({ of: p.getAttribute("data-load"), g: [...p.querySelectorAll("${g}")].map((x) => x.getAttribute("data-gauge") + " " + (x.querySelector("${value}")?.textContent || "")) }))`;

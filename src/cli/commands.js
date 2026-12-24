@@ -1044,7 +1044,7 @@ export const COMMANDS = [
       "  Preview the move or undo, then repeat with the confirmation shown. Files stay in place. --json gives version for a move and undo for Undo.",
       `filament ${CONTINUE_USAGE}`,
       "  Continue a chat on another of your machines, with its threads, memories, task graph and a copy of its project. Alone, it says how a move stands, or the machines it can go on on.",
-      "  --to shows what goes and what stays, and changes nothing; repeat with the confirmation shown. --here brings back a chat that continues on another machine. --folder is the project's folder where it goes.",
+      "  --to shows what goes and what stays, and changes nothing; repeat with the confirmation shown. --here brings back a chat that continues on another machine; with --from <machine>, any chat of that machine's comes here. --folder is the project's folder where it goes.",
       "  One machine alone can write in a chat. The project left behind stays, and the chat there is kept to read.",
       `filament ${BRING_USAGE}`,
       "  Bring what changed in the project of a chat that continues on another machine into the one here; the chat stays there. It lists the files first: --take takes that machine's, --keep the one here, --merge both changes.",

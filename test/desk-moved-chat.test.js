@@ -102,9 +102,9 @@ afterEach(() => restore?.());
 
 /**
  * The real bar of a machine over its Filament, told of the others: what it lists.
- * @param {Filament} f @param {any} desk @param {{ by?: "workspace" | "machine" | "grouped" }} [o]
+ * @param {Filament} f @param {any} desk @param {{ by?: "workspace" | "machine" | "grouped", more?: Record<string, any> }} [o]  `more`: what else its page gives it
  */
-async function bar(f, desk, { by = "workspace" } = {}) {
+async function bar(f, desk, { by = "workspace", more = {} } = {}) {
   const doc = stubDocument();
   const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage, filamentMachines: g.filamentMachines };
   restore = () => {
@@ -135,6 +135,7 @@ async function bar(f, desk, { by = "workspace" } = {}) {
     onSilent: (/** @type {string} */ id) => void silent.push(id),
     onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onChanged() {}, onAtWork() {},
     onOpen: (/** @type {any} */ s) => void opened.push(s.id), openThere: (/** @type {any} */ m, /** @type {string} */ route) => void opened.push(`${m.id} ${route}`),
+    ...more,
   });
   await sb.load();
   await sb.loadRuns();
@@ -250,6 +251,55 @@ test("that machine left out of the bar: the row here still lives, and asks in No
   m.mac.runs = [turn("r9", "ball", "running", 0)];
   tell(await deskOf(PC, [[MAC, m.mac]]));
   assert.deepEqual(list().map((r) => r[0]), ["Now", "#", "Release notes"]);
+});
+
+// (fails before: yes — another machine's row opened no menu: its chat could be taken there alone)
+test("another machine's own chat is taken here from its row, under its project and in Now, which says so while it comes; a thread comes with its lead", async () => {
+  const m = machines(true);
+  /** What comes here, by its chat, as its page says it. @type {Map<string, any>} */
+  const on = new Map();
+  /** @type {any[]} */
+  const pressed = [];
+  const coming = {
+    of: (/** @type {string} */ machine, /** @type {string} */ chain) => (machine === "m-mac" ? on.get(chain) ?? null : null),
+    key: () => JSON.stringify([...on].map(([id, c]) => [id, c.words])),
+    take: (/** @type {string[]} */ ...a) => void pressed.push(["take", ...a]),
+    act: (/** @type {string[]} */ ...a) => void pressed.push(["act", ...a]),
+  };
+  const { host, sb, tell, shown: list } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]), { more: { coming } });
+  /** A row's menu, by the mouse or the keys: its items, the menu closed again by the same. @param {RegExp} name @param {string} [cls] @param {string} [by] */
+  const menuOf = (name, cls = "sess-row", by = "contextmenu") => {
+    const row = all(host, cls).find((r) => name.test(wordsOf(r, cls === "now-row" ? "now-title" : "sess-title")));
+    row.dispatch(by, { key: "F10", shiftKey: true });
+    const items = all(all(document.body, "zc-menu").at(-1), "zc-menu-item");
+    row.dispatch(by, { key: "F10", shiftKey: true });
+    return items;
+  };
+  const labels = (/** @type {any[]} */ items) => items.map((i) => (all(i, "zc-menu-label-line")[0] || all(i, "zc-menu-text")[0])?.textContent);
+  for (const by of ["contextmenu", "keydown"]) assert.deepEqual(labels(menuOf(/^Bake/, "sess-row", by)), ["Continue here…"]);
+  menuOf(/^Bake/)[0].dispatch("click");
+  assert.deepEqual(pressed.splice(0), [["take", "m-mac", "bake"]]);
+  assert.equal(menuOf(/^Light probes/)[0].hasAttribute("disabled"), true, "a thread there");
+  assert.ok(labels(menuOf(/^Shader Ball/)).includes("Rename…"), "one that went there from here has its own menu");
+
+  on.set("bake", { words: "coming here", card: { words: "2 MB of 9 MB.", acts: ["cancel"] }, pressed: false });
+  sb.comingMoved();
+  const row = () => list().find((r) => /^Bake/.test(r[0]) || /^Bake/.test(String(r[1])));
+  assert.equal(row()?.[1], "Mac · coming here");
+  const items = menuOf(/^Bake/);
+  assert.deepEqual(labels(items), ["Cancel coming here"]);
+  items[0].dispatch("click");
+  assert.deepEqual(pressed.splice(0), [["act", "m-mac", "bake", "cancel"]]);
+
+  // It works there meanwhile: its row in Now says so too, and has the same menu.
+  m.mac.runs = [turn("r9", "bake", "running", 0)];
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  const inNow = () => all(host, "now-row").find((r) => /^Bake/.test(wordsOf(r, "now-title")));
+  assert.equal(wordsOf(inNow(), "now-from"), "coming here");
+  assert.deepEqual(labels(menuOf(/^Bake/, "now-row")), ["Cancel coming here"]);
+  on.clear();
+  sb.comingMoved();
+  assert.equal(wordsOf(inNow(), "now-from"), "");
 });
 
 test("moved on from machine to machine: the copy that knows best says where it is", () => {

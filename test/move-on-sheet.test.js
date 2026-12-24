@@ -8,7 +8,7 @@ import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
-import { bestOf, commitWords, moveCalls, placeWords, sheetWords, startWords } from "../src/ui/harness/lib/move-on.js";
+import { bestOf, comingOf, comingWords, commitWords, moveCalls, placeWords, sheetWords, startWords } from "../src/ui/harness/lib/move-on.js";
 import { moveOnSheet } from "../src/ui/harness/move-on-sheet.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -104,6 +104,16 @@ describe("the words", () => {
   });
 });
 
+// (fails before: yes — nothing said of a chat that never was here that it comes)
+test("a chat on its way here, by its own move or its lead's, the newest; what its row says of it", () => {
+  const m = (/** @type {any} */ o) => ({ here: true, of: { id: "M-Studio", name: "Studio" }, chat: "c1", chats: ["c1", "t1"], state: "copying", at: 1, ...o });
+  const [old, now, gone, other] = [m({ state: "failed" }), m({ at: 2 }), m({ here: false, at: 3 }), m({ of: { id: "m-box" }, at: 4 })];
+  for (const chain of ["c1", "t1"]) assert.equal(comingOf([old, now, gone, other], "m-studio", chain), now);
+  assert.equal(comingOf([old, now, gone, other], "m-studio", "c2"), null);
+  assert.equal(comingOf([m({ chats: undefined })], "m-studio", "c1")?.chat, "c1", "before that machine said which chats go");
+  assert.deepEqual([null, now, m({ state: "given" }), old].map(comingWords), ["", "coming here", "coming here", "did not come here"]);
+});
+
 test("the calls: by the app where it hears this page, its refusal thrown with its answer; else the server's own", async () => {
   /** @type {any[]} */
   const asked = [];
@@ -112,7 +122,7 @@ test("the calls: by the app where it hears this page, its refusal thrown with it
   await own.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] });
   await own.again({ machine: "mac", transfer: "t" });
   await own.here({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] });
-  assert.deepEqual(asked.splice(2), [["POST", "/moves/here", { chat: "c1", transfer: "t", folder: "", take: [], leave: [] }]]);
+  assert.deepEqual(asked.splice(2), [["POST", "/moves/here", { at: { id: "mac" }, chat: "c1", transfer: "t", folder: "", take: [], leave: [] }]]);
   assert.deepEqual(asked.splice(0), [["POST", "/moves", { chat: "c1", transfer: "t", folder: "", take: [], leave: [], to: { id: "mac" } }], ["POST", "/moves/t/again", {}]]);
   /** @type {any} */
   let answer = { ok: true, status: 200, json: { machines: [{ id: "mac", name: "Studio" }] } };

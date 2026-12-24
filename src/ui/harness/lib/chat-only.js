@@ -19,6 +19,12 @@ export function deskKeyOf(w = globalThis) {
   return typeof key === "function" ? (id) => void key(String(id)) : null;
 }
 
+/** The app's way to ask the desk showing this page to take a chat of it (Continue here…), else null. @param {any} [w] @returns {((chain: string) => void) | null} */
+export function comeHereOf(w = globalThis) {
+  const take = w?.filamentMachines?.continueHere;
+  return typeof take === "function" ? (chain) => void take(String(chain)) : null;
+}
+
 /** Whether the page shows one chat alone, as another machine's desk asks. @param {string} [search]  the page's `location.search` */
 export function chatOnlyOf(search = String(/** @type {any} */ (globalThis).location?.search || "")) {
   try {

@@ -291,6 +291,15 @@ contextBridge.exposeInMainWorld("filamentMachines", {
     ipcRenderer.on("filament:desk-key", heard);
     return () => ipcRenderer.removeListener("filament:desk-key", heard);
   },
+  /**
+   * A chat the person asks, in the one shown in place, to go on on this computer — `{ machine, chain }`, the machine by
+   * the app's own word. @param {(c: { machine: string, chain: string }) => void} fn @returns {() => void}  stops hearing it
+   */
+  onContinue: (fn) => {
+    const heard = (/** @type {any} */ _e, /** @type {any} */ c) => fn({ machine: String(c?.machine ?? ""), chain: String(c?.chain ?? "") });
+    ipcRenderer.on("filament:desk-continue", heard);
+    return () => ipcRenderer.removeListener("filament:desk-continue", heard);
+  },
 });
 
 // Pop out (HarnessV4_BrowserSize_Plan BS4): a tile's pane in a window of its own — the harness page showing that one

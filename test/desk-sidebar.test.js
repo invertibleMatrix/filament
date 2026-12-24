@@ -504,7 +504,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /const kept = only \? \(id, chain\) => id === only && keptThere\(id, chain\) : keptThere;/);
     assert.match(bar, /if \(!deskShows\(m, hidden, keptThere\)\) continue;/);
     assert.match(bar, /"\/memory\/projects\?remotes=1" : "\/memory\/projects"/, "the projects asked with their remotes in the app");
-    // Their rows: no menu, no pin, no Delete — nothing of this computer's acts on them.
+    // Their rows: a menu that takes the chat here, no pin, no Delete — nothing else of this computer's acts on them.
     const row = bar.slice(bar.indexOf("function deskChatRow(c)"), bar.indexOf("\n  }\n", bar.indexOf("function deskChatRow(c)")));
     assert.doesNotMatch(row, /chatMenu|deleteChat|markSeen|pinned/);
     assert.match(row, /h\("span", \{ class: "sess-title" \}, c\.title\)/, "its words as text");

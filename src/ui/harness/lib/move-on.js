@@ -215,6 +215,16 @@ export const awayRowWords = (away) => (!away ? "" : away.standing === "held" ? `
 /** The words of the mark by a chat's name where it came here from another machine. @param {{ name: string, at: number } | null | undefined} came */
 export const cameFromWords = (came) => (came ? `Continued here from ${came.name}, ${new Date(came.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "");
 
+/**
+ * The newest move by which a chat of another machine's comes here, its own or its lead's. @param {Iterable<any>} moves  those that say something still (`moveCardOf`)
+ * @param {string} machine  its id as the app keeps it @param {string} chain
+ */
+export const comingOf = (moves, machine, chain) =>
+  [...moves].filter((m) => m.here && String(m.of?.id).toLowerCase() === machine && (m.chat === chain || m.chats?.includes(chain))).sort((a, b) => b.at - a.at)[0] ?? null;
+
+/** …and what the chat's row says of it, under its name. @param {any} move */
+export const comingWords = (move) => (!move ? "" : isUnderWay(move) ? "coming here" : "did not come here");
+
 /** What the chat starts from there, where there is more to say than that it goes on. @param {any} move */
 export const startWords = (move) => {
   const l = move.sheet.leaving;

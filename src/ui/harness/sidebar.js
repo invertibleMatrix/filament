@@ -31,7 +31,7 @@ import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, t
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
-import { chatMenuItems } from "./lib/chat-menu.js";
+import { chatMenuItems, thereMenuItems } from "./lib/chat-menu.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
 import { awayWords, deskGroups, deskLed, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, movedChats, NONE_MOVED, ownKeysOf, readDesk, wornKey } from "./lib/desk.js";
@@ -156,6 +156,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void, onCount?: (needs: number, works: number) => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onStretch?: (chain: string | null) => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
+ *   coming?: { of: (machine: string, chain: string) => { words: string, card: any, pressed: boolean } | null, key: () => string, take: (machine: string, chain: string) => void, act: (machine: string, chain: string, act: "cancel" | "again" | "dismiss") => void },
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
  *   moved?: { kind: import("./lib/moved-notice.js").MovedKind, lines: () => string[], open: () => void, letGo: () => unknown }[] }} cb
@@ -172,7 +173,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   turn, read or heard; `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `onDesk`: the app told what the other machines
- *   do now; `onSilent`: a chat pressed whose machine does not answer, whose copy here opens; `openThere`: another machine's chat opened —
+ *   do now; `onSilent`: a chat pressed whose machine does not answer, whose copy here opens; `coming`: another machine's
+ *   chat taken here (move-on-sheet.js): the move it comes by, what its row says of it and its card's acts; `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
  *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
@@ -621,11 +623,12 @@ export function createSidebar(host, cb, rail = null) {
     // A chat's row in Now is its row: the same menu and Delete as under its project.
     onMenu: (r, anchor) => {
       const there = /** @type {any} */ (r).machine ? /** @type {import("./lib/desk.js").DeskRow} */ (r) : null;
-      const s = sessionOf(there ? hereOf(there.machine.id, there.there.chain) : r.chain);
+      if (there) return menuThere(there.machine, there.there.chain, anchor);
+      const s = sessionOf(r.chain);
       if (s) chatMenu(s, anchor);
     },
-    // One that moved there from here has its menu there too: Continue here, Bring back changes.
-    menuThere: (r) => !!hereOf(r.machine.id, r.there.chain),
+    menuThere: (r) => !!r.there.chain && (!!cb.coming || !!hereOf(r.machine.id, r.there.chain)),
+    comes: (r) => cb.coming?.of(r.machine.id, r.there.chain)?.words || "",
     onDelete: (r) => { const s = sessionOf(r.chain); if (s) void deleteChat(s); },
     // The other machines' rows among its own, while the bar lists every machine's (the remote desk of 11-22).
     more: () => { const g = deskNow(); return g && deskLed(g, desk, hiddenMachines(), keptThere, oneRow(), (key) => clearedThere.has(key)); },
@@ -633,7 +636,7 @@ export function createSidebar(host, cb, rail = null) {
     onSeenMore: (rows) => { seenThere(rows); now.refresh(); },
     // Under another machine's row: what its Run on chat changed there that waits to come back.
     backCards: (r, mk) => work?.cardsOf(r, mk) || [],
-    backKey: () => work?.key() || "",
+    backKey: () => `${work?.key() || ""}${cb.coming?.key() || ""}`,
     named: namedSince,
     // A chat's row in Now has the card its row under Projects has (`cardOf`).
     card: (el, r) => hoverCard(el, { build: () => cardOf(sessionOf(r.chain)), beside: cardBeside }),
@@ -2756,6 +2759,24 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   /**
+   * The menu of a chat on another machine: that of this computer's own of it, where it went there from here or is a
+   * thread there of one here; else Continue here…, or what the move it comes by asks.
+   * @param {import("./lib/desk.js").DeskMachine} machine @param {string} chain @param {HTMLElement} anchor
+   */
+  function menuThere(machine, chain, anchor) {
+    const s = sessionOf(hereOf(machine.id, chain));
+    if (s) return chatMenu(s, anchor);
+    const { coming } = cb;
+    if (!coming) return;
+    const c = deskChatsNamed().get(`m:${machine.id}/chat:${chain}`);
+    const move = coming.of(machine.id, chain);
+    menu(thereMenuItems(
+      { machine: machine.name, away: c?.away?.to.name || "", thread: !!c?.threadOf, silent: awayWords(machine), card: move?.card ?? null, pressed: !!move?.pressed },
+      { take: () => coming.take(machine.id, chain), act: (act) => coming.act(machine.id, chain, act) },
+    ), { anchor, side: "bottom", align: "start", width: 248 });
+  }
+
+  /**
    * What only the list does for a chat (lib/chat-menu.js): its row's menu's, and the header's for the chat shown
    * (`listActs`). @param {any} s
    */
@@ -3511,8 +3532,8 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * Another machine's chat under Pinned or a project: its machine's icon in its colour and its name on its line — greyed
    * while that machine does not answer —, its unread dot, its age; pressed, it opens on its machine. A lead folds its
-   * threads and a thread stands a step in, as this computer's do, its machine its lead's to say. Nothing of this
-   * computer's acts on it: no menu, no Pin, no Delete. @param {import("./lib/desk.js").DeskChat} c
+   * threads and a thread stands a step in, as this computer's do, its machine its lead's to say. Its menu takes the chat
+   * here (`menuThere`): nothing else of this computer's acts on it, no Pin, no Delete. @param {import("./lib/desk.js").DeskChat} c
    */
   function deskChatRow(c) {
     const away = awayWords(c.machine);
@@ -3525,6 +3546,7 @@ export function createSidebar(host, cb, rail = null) {
     const fold = foldOf(c);
     const folds = fold ? foldParts(c.id, fold) : null;
     const as = deskState(c);
+    const comes = cb.coming?.of(c.machine.id, c.there.chain)?.words || "";
     return h("div", {
       class: `sess-row${!at || c.from || threadOf ? " from" : ""} desk-row${away ? " is-away" : ""}${current ? " current" : ""}${at ? " is-thread" : ""}${fold ? " is-lead" : ""}`,
       role: "button",
@@ -3533,11 +3555,16 @@ export function createSidebar(host, cb, rail = null) {
       "data-flip": c.key,
       "data-machine": c.machine.id,
       ...(current ? { "aria-current": "page" } : {}),
-      title: [c.title, `on ${c.machine.name}`, c.from ? `from ${c.from}` : "", threadOf, away].filter(Boolean).join(" · "),
+      title: [c.title, `on ${c.machine.name}`, comes, c.from ? `from ${c.from}` : "", threadOf, away].filter(Boolean).join(" · "),
       onclick: open,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+        else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); menuThere(c.machine, c.there.chain, /** @type {HTMLElement} */ (e.currentTarget)); }
         else folds?.key(e);
+      },
+      oncontextmenu: (/** @type {MouseEvent} */ e) => {
+        e.preventDefault();
+        menuThere(c.machine, c.there.chain, /** @type {HTMLElement} */ (e.currentTarget));
       },
     },
       // Its maker's mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), its
@@ -3552,7 +3579,7 @@ export function createSidebar(host, cb, rail = null) {
           : null,
         !at || c.from
           ? h("span", { class: `row-from desk-on c-${c.machine.color}` },
-            h("span", { class: "row-where-ic", html: glyphOf(c.machine.icon) }), h("span", { class: "row-where-text" }, [c.machine.name, c.from ? `from ${c.from}` : "", c.away ? `now ${awayRowWords(c.away)}` : ""].filter(Boolean).join(" · ")))
+            h("span", { class: "row-where-ic", html: glyphOf(c.machine.icon) }), h("span", { class: "row-where-text" }, [c.machine.name, c.from ? `from ${c.from}` : "", comes || (c.away ? `now ${awayRowWords(c.away)}` : "")].filter(Boolean).join(" · ")))
           : null),
       // A Run on chat's changes that wait to come back here: pressed, Bring back (desk-work.js).
       work?.pill(c.machine.id, c.there.chain) ?? null,
@@ -3815,6 +3842,18 @@ export function createSidebar(host, cb, rail = null) {
     openLive,
     /** Where a chat of this computer's list is now, by its id: its chat on the machine that has it (lib/desk.js `movedChats`), or null. @param {string} id */
     liveOf: (id) => moved.live.get(id) || null,
+    /**
+     * Another machine's chat as the bar lists it, and whether it works; null for one it lists not. @param {string} machine @param {string} chain
+     */
+    deskChat: (machine, chain) => {
+      const c = deskChatsNamed().get(`m:${machine}/chat:${chain}`);
+      return c ? { title: c.title, thread: !!c.threadOf, away: !!c.away, live: deskMarked.get(c.key) === "works" } : null;
+    },
+    /** What is on its way here from another machine moved (`cb.coming`): its rows say it. */
+    comingMoved: () => {
+      now.refresh();
+      draw();
+    },
     /** Where such a chat opens on its machine now, for the page to show it by itself (lib/move-follow.js); null where it is not there, or that machine does not answer. @param {string} id */
     liveRoute: (id) => {
       const at = runsAt(id);

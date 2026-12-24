@@ -66,7 +66,7 @@ test("the left bar: made where the app tells the page the desk, told each time, 
   const bar = readFileSync("src/ui/harness/sidebar.js", "utf8");
   assert.match(bar, /const work = typeof \(\/\*\* @type \{any\} \*\/ \(globalThis\)\.filamentMachines\?\.onDesk\) === "function"\s+\? createDeskWork\(\{/);
   assert.match(bar, /bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\s+desk = readDesk\(d\);\s+readMoved\(\);\s+now\.refresh\(\);\s+cb\.onDesk\?\.\(\);\s+work\?\.sync\(desk\);/);
-  assert.match(bar, /backCards: \(r, mk\) => work\?\.cardsOf\(r, mk\) \|\| \[\],\s+backKey: \(\) => work\?\.key\(\) \|\| "",/);
+  assert.match(bar, /backCards: \(r, mk\) => work\?\.cardsOf\(r, mk\) \|\| \[\],\s+backKey: \(\) => `\$\{work\?\.key\(\) \|\| ""\}\$\{cb\.coming\?\.key\(\) \|\| ""\}`,/);
   const row = bar.slice(bar.indexOf("function deskChatRow("), bar.indexOf("function spaceRows("));
   assert.ok(row.includes("work?.pill(c.machine.id, c.there.chain) ?? null,"), "its pill on its row under its project");
 });

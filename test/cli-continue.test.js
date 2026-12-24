@@ -88,6 +88,25 @@ describe("a chat continued on another machine from the command line", () => {
     assert.deepEqual([await says(here, c.id, "home"), readFileSync(join(c.folder, "crab.txt"), "utf8")], [200, "a bigger crab\n"]);
   });
 
+  // (fails before: yes — a chat that never was here had no way here from the command line)
+  test("one that never was here comes from the machine named, by the value of its sheet", async () => {
+    const [there, comes] = [join(dir, "studio-own", "Bay"), join(dir, "own", "Bay")];
+    for (const f of [there, join(comes, "..")]) mkdirSync(f, { recursive: true });
+    writeFileSync(join(there, "reef.txt"), "a reef\n");
+    const { id } = await (await studio.api("/api/sessions", { method: "POST", body: { cwd: there, model: "m-1", preset: "plain" } })).json();
+    assert.equal(await says(studio, id, "the reef is red"), 200);
+    const none = await run("continue", id, "--here");
+    assert.deepEqual([none.code === EXIT.ok, none.text.includes(`chats continue ${id} --here --from <machine>`)], [false, true], none.text);
+    const sheet = await run("continue", id, "--here", "--from", "studio", "--folder", comes);
+    assert.equal(sheet.code, EXIT.ok, sheet.text);
+    assert.match(sheet.text, /Studio → this machine[\s\S]*a copy, 1 file, [^\n]*The one on Studio stays/, sheet.text);
+    const went = await run("continue", id, "--here", "--from", "Studio", "--confirm", value(sheet.text));
+    assert.equal(went.code, EXIT.ok, went.text);
+    await rests(id, /it can continue there/);
+    assert.deepEqual([await says(here, id, "and here?"), await says(studio, id, "and there?"), readFileSync(join(comes, "reef.txt"), "utf8")], [200, 410, "a reef\n"]);
+    assert.equal((await run("continue", id, "--here", "--from", "Studio")).code, EXIT.usage, "it is here");
+  });
+
   test("what changed there brought back, one file both changed said of, and taken back again", async () => {
     const c = await chat();
     await run("continue", c.id, "--to", "Studio", "--confirm", value((await run("continue", c.id, "--to", "Studio", "--folder", c.there)).text));
@@ -200,6 +219,8 @@ describe("a chat continued on another machine from the command line", () => {
       assert.doesNotMatch(on.text, /choose them in it/);
       const more = await run("continue", c.id, "--to", "Studio", "--folder", c.there, "--take", ".env");
       assert.ok(more.text.includes(`choose them in it: the folder ${c.there}; to send .env too.`), more.text);
+      const theirs = await run("continue", "never-here", "--here", "--from", "Studio");
+      assert.ok(theirs.text.includes(`[Continue here](continue:never-here/here-${studio.machine.id})`), theirs.text);
     } finally {
       setPressKey("");
     }
@@ -207,7 +228,7 @@ describe("a chat continued on another machine from the command line", () => {
 
   test("typed wrong, or of a chat it is not true of, it is said and nothing is asked", async () => {
     const c = await chat();
-    for (const words of [["--to", "Studio", "--here"], ["--folder", "x"], ["--to"], ["--again", "--cancel"], ["--to", "Studio", "--take"], ["--to", "Nowhere"], ["--here"]]) {
+    for (const words of [["--to", "Studio", "--here"], ["--folder", "x"], ["--to"], ["--again", "--cancel"], ["--to", "Studio", "--take"], ["--to", "Nowhere"], ["--here"], ["--from", "Studio"], ["--to", "Studio", "--from", "Studio"], ["--here", "--from"]]) {
       const r = await run("continue", c.id, ...words);
       assert.equal(r.code, EXIT.usage, `${words}: ${r.text}`);
     }

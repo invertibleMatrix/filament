@@ -100,7 +100,7 @@ test("the sidebar's top row: Hide, the room for the crumb, Settings; the page ha
   assert.equal(sb.crumbSlot, top.children[1]);
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   // (The desk's guest is made between, once the bar is: lib/desk-guest.js.)
-  assert.match(app, /\}, shell\.collapsedRail\);[\s\S]{0,1600}?shell\.setCrumbSlot\(sidebar\.crumbSlot\);/);
+  assert.match(app, /\}, shell\.collapsedRail\);[\s\S]{0,2000}?shell\.setCrumbSlot\(sidebar\.crumbSlot\);/);
   const css = readFileSync("src/ui/harness.css", "utf8");
   assert.match(css, /\.sess-top-crumb \{ position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; \}/, "it takes the row's room, cut as it needs");
   // Unseen under a screen, and while another machine's chat stands over the column (shell.js `setGuest`).

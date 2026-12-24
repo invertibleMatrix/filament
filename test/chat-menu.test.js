@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { chatMenuItems } from "../src/ui/harness/lib/chat-menu.js";
+import { chatMenuItems, thereMenuItems } from "../src/ui/harness/lib/chat-menu.js";
 
 const noop = () => {};
 /** Every element under `el` that wears the class, in order. @param {any} el @param {string} cls @returns {any[]} */
@@ -43,6 +43,40 @@ test("a chat another machine has: Continue here, Bring back changes and its copy
   assert.deepEqual(chatMenuItems(gone, { ...side, elsewhere: { here: null, bring: null } }).filter((i) => i.disabled).map((i) => i.label).slice(-2), ["Continue here…", "Bring back changes…"]);
   // On its way there: nothing to bring back yet.
   assert.equal(chatMenuItems(gone, side).find((i) => i.label === "Continue on another machine…").desc, "it is Studio's: move it on from there");
+});
+
+// (fails before: yes — a chat shown in place offered every machine but the one the person sat at)
+test("another machine's page beside this computer's list: the chat goes on here, or on another; back on its own machine is said by that one's name", () => {
+  /** @type {string[]} */
+  const pressed = [];
+  const a = { ...acts, comeHere: () => void pressed.push("here") };
+  const alone = { ...chat, thread: false, at: "Studio" };
+  const items = chatMenuItems(alone, a);
+  assert.deepEqual(labels(items).slice(13, 16), ["Move to a worktree…", "Continue here…", "Continue on another machine…"]);
+  items.find((i) => i.label === "Continue here…").onClick();
+  assert.deepEqual(pressed, ["here"]);
+  assert.deepEqual(chatMenuItems({ ...alone, thread: true }, a).filter((i) => i.label === "Continue here…").map((i) => [i.disabled, i.desc]), [[true, "it comes with its lead"]]);
+  const copy = labels(chatMenuItems({ ...alone, away: "Box" }, { ...a, elsewhere: { here: noop, bring: noop } }));
+  assert.deepEqual([copy.includes("Continue on Studio…"), copy.includes("Continue here…")], [true, false], "a copy left there comes back to that machine, not to this one");
+});
+
+// (fails before: yes — another machine's row had no menu)
+test("a chat of another machine's in the bar: Continue here, off with why where it cannot come; on its way, what the move asks", () => {
+  /** @type {any[]} */
+  const pressed = [];
+  const a = { take: () => void pressed.push("take"), act: (/** @type {string} */ w) => void pressed.push(w) };
+  const c = { machine: "Studio", away: "", thread: false, silent: "", card: null, pressed: false };
+  const said = (/** @type {any} */ o) => thereMenuItems({ ...c, ...o }, a).map((i) => [i.label, i.disabled, i.desc]);
+  assert.deepEqual(said({}), [["Continue here…", false, ""]]);
+  assert.deepEqual(said({ thread: true }), [["Continue here…", true, "it comes with its lead"]]);
+  assert.deepEqual(said({ away: "Box" }), [["Continue here…", true, "it went on from Studio to Box"]]);
+  assert.deepEqual(said({ silent: "Studio is offline" }), [["Continue here…", true, "Studio is offline"]]);
+  assert.deepEqual(said({ card: { words: "2 MB of 9 MB.", acts: ["cancel"] } }), [["Cancel coming here", false, "2 MB of 9 MB."]]);
+  assert.deepEqual(said({ card: { words: "It opens the chat.", acts: [] } }), [["Continue here…", true, "It opens the chat."]], "given, and only to be opened: nothing to press");
+  const failed = { ...c, card: { words: "The drive is full.", acts: /** @type {("again" | "dismiss")[]} */ (["again", "dismiss"]) } };
+  assert.deepEqual(thereMenuItems({ ...failed, pressed: true }, a).map((i) => i.disabled), [true, true]);
+  for (const i of [...thereMenuItems(c, a), ...thereMenuItems(failed, a)]) i.onClick();
+  assert.deepEqual(pressed, ["take", "again", "dismiss"]);
 });
 
 test("the sidebar omits the header's copy, load and reload actions and explains only exceptions", () => {

@@ -11,6 +11,7 @@ import { WORDS } from "./words.js";
  * @property {boolean} thread  a thread of another chat (core/threads.js): it can be detached from its lead
  * @property {boolean} live  a turn of it runs
  * @property {string} [away]  the machine it continues on, or is on its way to; none where it is this one's
+ * @property {string} [at]  the machine whose page draws the menu, where the person sits at another
  * @property {boolean} viewOnly  a view-only device's page, which writes nothing: its paths and ids to copy, and Reload
  */
 
@@ -32,6 +33,7 @@ import { WORDS } from "./words.js";
  * @property {((folder: string) => void) | null} [moveTo]  its preview for one folder, the place card's; null where no move takes the chat
  * @property {() => void} [worktree]
  * @property {() => void} [moveOn]  Continue on another machine… (move-on-sheet.js)
+ * @property {() => void} [comeHere]  Continue here…, on another machine's page shown beside this computer's list
  * @property {{ here: (() => void) | null, bring: (() => void) | null, copy?: () => void }} [elsewhere]  for a chat another machine has: Continue here…, Bring back changes…, and its copy here opened; null while a move is under way
  * @property {{ can: true | "project" | "make" | "deleted", run: () => void }} [watch]
  * @property {{ n: number, show: () => void }} [hidden]  the agents' cards hidden in the chat (E37)
@@ -95,11 +97,14 @@ export function chatMenuItems(c, a) {
   // A thread goes where its lead goes: alone, it is detached first.
   const moveOn = c.away && elsewhere
     ? [
-        { label: "Continue here…", icon: "laptop", disabled: c.thread || !elsewhere.here, desc: c.thread ? "it comes with its lead" : `the chat comes back from ${c.away}, with what changed in its project there`, onClick: () => elsewhere.here?.() },
+        { label: c.at ? `Continue on ${c.at}…` : "Continue here…", icon: "laptop", disabled: c.thread || !elsewhere.here, desc: c.thread ? "it comes with its lead" : `the chat comes back from ${c.away}, with what changed in its project there`, onClick: () => elsewhere.here?.() },
         { label: "Bring back changes…", icon: "download", disabled: !elsewhere.bring, desc: `see what changed in the project on ${c.away}, and bring it into the one here`, onClick: () => elsewhere.bring?.() },
         ...(elsewhere.copy ? [{ label: "Open the copy here", icon: "eye", desc: `read only, as it was when it went to ${c.away}`, onClick: elsewhere.copy }] : []),
       ]
-    : [{ label: "Continue on another machine…", icon: "laptop", disabled: !c.has || !!c.away || c.thread || !a.moveOn, desc: c.away ? `it is ${c.away}'s: move it on from there` : c.thread ? "it goes with its lead: detach it to move it alone" : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() }];
+    : [
+        ...(a.comeHere && !c.away ? [{ label: "Continue here…", icon: "laptop", disabled: !c.has || c.thread, desc: c.thread ? "it comes with its lead" : "the chat goes on on the computer you sit at, with a copy of its project", onClick: a.comeHere }] : []),
+        { label: "Continue on another machine…", icon: "laptop", disabled: !c.has || !!c.away || c.thread || !a.moveOn, desc: c.away ? `it is ${c.away}'s: move it on from there` : c.thread ? "it goes with its lead: detach it to move it alone" : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() },
+      ];
   const items = [
     { label: c.pinned ? "Unpin" : "Pin", icon: "pin", disabled: !c.has, onClick: () => a.pin(!c.pinned) },
     there({ label: "Rename…", icon: "pencil", disabled: !c.has, onClick: () => a.rename() }, "rename"),
@@ -133,4 +138,20 @@ export function chatMenuItems(c, a) {
   if (header) return items;
   // Keep reasons for disabled actions and the warning that Watch will create a Space.
   return items.map((item) => !item.desc || item.disabled || (item === watch && a.watch?.can === "make") ? item : { ...item, desc: "" });
+}
+
+/** What a move's card offers, as a menu says it. */
+const COMING = Object.freeze({ cancel: { label: "Cancel coming here", icon: "x" }, again: { label: "Try again", icon: "refreshCw" }, dismiss: { label: "Dismiss", icon: "x" } });
+
+/**
+ * The menu of another machine's chat this computer has nothing of: Continue here…, or what the move it comes by asks.
+ * @param {{ machine: string, away: string, thread: boolean, silent: string, card: { words: string, acts: ("cancel" | "again" | "dismiss")[] } | null, pressed: boolean }} c
+ *   `machine`: its name; `away`: the one it moved on to from there; `silent`: why that machine is not asked now, "" where it can be;
+ *   `card`: the move's (lib/move-on.js `moveCardOf`); `pressed`: one of its acts is on its way
+ * @param {{ take: () => void, act: (act: "cancel" | "again" | "dismiss") => void }} a @returns {any[]}
+ */
+export function thereMenuItems({ machine, away, thread, silent, card, pressed }, a) {
+  if (card?.acts.length) return card.acts.map((act, i) => ({ ...COMING[act], disabled: pressed, desc: i ? "" : card.words, onClick: () => a.act(act) }));
+  const why = card?.words || (thread ? "it comes with its lead" : away ? `it went on from ${machine} to ${away}` : silent);
+  return [{ label: "Continue here…", icon: "laptop", disabled: !!why, desc: why, onClick: a.take }];
 }

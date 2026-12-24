@@ -3,7 +3,8 @@
 // popover is open, and the room the window's controls take over its top row — and its press, which opens the app's own
 // popover under it; the colours it asks the window's controls to wear while it shows; and, showing a chat alone beside
 // This computer's list (the remote desk of 11-22), its way to its whole page and the keys it hands that list, by their
-// shortcut's id — never the list's words, nor any of This computer's state; and a chat it names on a machine by that
+// shortcut's id — never the list's words, nor any of This computer's state —, and a chat of its own the person asks to
+// go on on This computer, which its page there asks about before anything goes; and a chat it names on a machine by that
 // machine's id, opened there where the window has it (a thread's lead). The same `filamentMachines`
 // This computer's page has (harness-preload.cjs), so one chip serves both. And its Browser pane's `filamentBrowser`
 // (b-remote), the shape This computer's page has: a chat's page this app holds for that machine — its browser switched
@@ -63,6 +64,11 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   full: (route) => ipcRenderer.send("filament:machines-full", String(route ?? "").slice(0, 2000)),
   /** A key of This computer's list pressed in the chat shown alone, by its shortcut's id (chat-only.js `DESK_KEYS`): its page runs it. @param {string} id */
   deskKey: (id) => ipcRenderer.send("filament:machines-key", String(id ?? "").slice(0, 40)),
+  /**
+   * A chat of this machine's the person asks, in the chat shown alone, to go on on This computer: its page there opens
+   * the sheet for it, and their yes is a press in that. @param {string} chain
+   */
+  continueHere: (chain) => ipcRenderer.send("filament:machines-continue", String(chain ?? "").slice(0, 64)),
   /**
    * A chat on another machine this page names — a thread's lead, on the machine whose agents started it here (the
    * remote threads plan's rt3b) —, by that machine's Filament's id: shown in the window where it is This computer or a

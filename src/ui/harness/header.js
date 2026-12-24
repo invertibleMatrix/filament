@@ -34,7 +34,7 @@ const DOUBLE_PRESS_MS = 240;
 /**
  * @param {{ onFork: () => void, onReload: () => void, onRenamed: (title: string, chat: any) => void, onArchived: () => void,
  *   onToast: (msg: string, kind?: string) => void, getChat: () => any, onOpenChanges?: () => void, onPlace?: () => void,
- *   onMove?: () => void, onMoveOn?: () => void, closedCards?: () => number, onShowClosedCards?: () => void, platform?: () => string,
+ *   onMove?: () => void, onMoveOn?: () => void, onComeHere?: () => void, at?: () => string, closedCards?: () => number, onShowClosedCards?: () => void, platform?: () => string,
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
  *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void,
  *   threadsListed?: () => boolean, onShowThreads?: () => void,
@@ -45,7 +45,7 @@ const DOUBLE_PRESS_MS = 240;
  *   `threadsListed`: whether the Threads pane lists a thread of the chat shown, which the linked
  *   chats' chip's Show in the Threads pane opens (`onShowThreads`);
  *   `onOpenChanges`: the `+N −N`'s press and the place card's Open Changes; `onPlace`: where the chat shown works was
- *   read (`placeOf`); `onMove`: Move to a worktree…, the chat menu's and the place card's; `onMoveOn`: Continue on another machine…; `closedCards`: how many of
+ *   read (`placeOf`); `onMove`: Move to a worktree…, the chat menu's and the place card's; `onMoveOn`: Continue on another machine…; `onComeHere`: Continue here…, asked of the desk showing the page; `at`: this page's machine, where the person sits at another; `closedCards`: how many of
  *   the chat's agent cards the person hid, which `onShowClosedCards` brings back (E37); `platform`: the system Filament
  *   runs on, as `/api/state` says it, which names the file manager; `onOpenFolder`: the Open in menu's file manager item;
  *   `viewOnly`: the page is a view-only device's, whose chat menu copies and reloads alone; `watchable`: true where
@@ -154,7 +154,7 @@ export function createHeader(cb) {
     const has = !!c?.chainId;
     const list = has ? cb.listActs?.() ?? null : null;
     titleMenu = menu(chatMenuItems(
-      { has, pinned: !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, away: list?.away || "", live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
+      { has, pinned: !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, away: list?.away || "", at: cb.at?.() || "", live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
       {
         ...list,
         pin: (wanted) => { if (c === chat) void togglePinned(wanted); },
@@ -170,6 +170,7 @@ export function createHeader(cb) {
         fork: () => cb.onFork(),
         ...(cb.onMove ? { worktree: () => cb.onMove?.() } : {}),
         ...(cb.onMoveOn ? { moveOn: () => cb.onMoveOn?.() } : {}),
+        ...(cb.onComeHere ? { comeHere: () => cb.onComeHere?.() } : {}),
         ...(cb.onWatch ? { watch: { can: cb.watchable?.() || "project", run: () => cb.onWatch?.() } } : {}),
         ...(cb.onShowClosedCards ? { hidden: { n: cb.closedCards?.() ?? 0, show: () => cb.onShowClosedCards?.() } } : {}),
       },
