@@ -1437,7 +1437,7 @@ const runCommand = (shell, input, root, opts = {}) =>
     let proc, stop;
     const startedAt = Date.now();
     try {
-      ({ proc, stop } = startCommand(shell, String(input.command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(opts.pasted)), opts.env) }));
+      ({ proc, stop } = startCommand(shell, String(input.command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(opts.pasted)), opts.env), chat: opts.owner?.session }));
     } catch (e) {
       rejectP(new HandError(`could not start the shell: ${/** @type {Error} */ (e).message}`));
       return;
@@ -2153,7 +2153,7 @@ export const stopChatShells = async (session) => {
  * @param {boolean} [pasted]  `runCommand`'s
  */
 const startShell = (command, root, owner, shell, env = null, pasted = true) => {
-  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(pasted)), env) });
+  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(pasted)), env), chat: owner.session });
   return keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8") });
 };
 /**
@@ -2332,7 +2332,7 @@ const nowOf = (id, s) => ({ id, running: isRunning(s), code: s.proc.exitCode ?? 
 export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL, env = null, pasted = true, purpose = "" }) => {
   const logPath = spillPath();
   keepSpill(logPath, BG_LOG_TTL_MS);
-  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(pasted)), env) });
+  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(pasted)), env), chat: owner.session });
   const { id, s } = keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8"), onEnd, logPath, purpose });
   return nowOf(id, s);
 };
@@ -3584,13 +3584,13 @@ async function handOf(name, input, root, powershell, opts) {
  * A command Filament runs itself — a worker's check (HarnessV3-TaskGraph-v2 TG2-D45) — in bash, as the bash hand runs
  * one, with no clock of its own (direction 4): only `signal` ends it before it exits. Never rejects: its exit (null
  * where it had none — a stop, a shell that could not start), the end of what it printed, and whether a stop ended it.
- * `pasted`: as `runHand`'s.
- * @param {string} command @param {{ root: string, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, pasted?: boolean }} o
+ * `pasted`: as `runHand`'s; `chat`: whose it is.
+ * @param {string} command @param {{ root: string, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, pasted?: boolean, chat?: string }} o
  * @returns {Promise<{ exit: number | null, output: string, stopped: boolean }>}
  */
-export async function runOwnCommand(command, { root, signal = null, redact = null, pasted = true }) {
+export async function runOwnCommand(command, { root, signal = null, redact = null, pasted = true, chat = "" }) {
   try {
-    return await runCommand(SHELL, { command }, root, { signal, redact: sealedRedaction(redact, null).redact, untimed: true, bare: true, pasted });
+    return await runCommand(SHELL, { command }, root, { signal, redact: sealedRedaction(redact, null).redact, untimed: true, bare: true, pasted, owner: { session: chat, agent: null } });
   } catch (/** @type {any} */ e) {
     return { exit: null, output: String(e?.message || e), stopped: false };
   }

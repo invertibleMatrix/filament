@@ -161,6 +161,7 @@ export const PRESS_TABLE = [
   ["GET /clones", READS],
   ["GET /machine/caps", READS],
   ["GET /machine/load", READS],
+  ["GET /machine/chats", READS],
   ["GET /commands", READS],
   ["GET /token-calib", READS],
   ["DELETE /token-calib", SETTING],

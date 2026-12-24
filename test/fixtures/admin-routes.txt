@@ -90,6 +90,7 @@ GET /api/live
 GET /api/lsp/servers
 GET /api/lsp/symbols
 GET /api/machine/caps
+GET /api/machine/chats
 GET /api/machine/load
 GET /api/mcp-events
 GET /api/mcp-servers

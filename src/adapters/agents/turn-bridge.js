@@ -1324,6 +1324,17 @@ export class TurnBridge {
       await new Promise((r) => turn.waiters.push(r));
     }
   }
+  /**
+   * The agents' processes that run here, each with the turns that ended on it and those it runs now (no `to`): what a
+   * chat takes of the machine is told by them (services/chat-load.js).
+   * @returns {{ pid: number, at: number, turns: { chat: string, from: number, to?: number }[] }[]}
+   */
+  programs() {
+    const live = [...this.live].filter((t) => !t.done);
+    return [...(/** @type {any} */ (this).procs?.values() ?? [])]
+      .filter((p) => p.child?.pid && !p.exited)
+      .map((p) => ({ pid: p.child.pid, at: p.madeAt, turns: [...p.worked, ...live.filter((t) => t.proc === p).map(({ startedAt, toolsAt }) => ({ chat: toolsAt?.chain ?? "", from: startedAt }))] }));
+  }
   // Run `body(turn)` as the turn's work: settle the turn when it ends, hand back the first result the client needs.
   /** @param {LiveTurn} turn @param {Promise<any>} promise @param {(() => void) | null} [onEnd] */
   trackTurn(turn, promise, onEnd = null) {
@@ -1342,6 +1353,7 @@ export class TurnBridge {
     turn.promise
       .finally(() => {
         this.live.delete(turn);
+        turn.proc?.turnEnded?.({ chat: turn.toolsAt?.chain ?? "", from: turn.startedAt, to: turn.endedAt ?? Date.now() });
         onEnd?.();
         this.turnEnded(turn);
       })

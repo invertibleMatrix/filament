@@ -497,6 +497,8 @@ export class RpcProcess extends EventEmitter {
     /** @type {import("node:child_process").ChildProcessWithoutNullStreams | null} */
     this.child = null;
     this.startedAt = Date.now();
+    /** When its program ran, at the latest. */
+    this.madeAt = 0;
     this.lastUsed = Date.now();
     /** Let go of by its bridge (another login took its place, HarnessV3-ACP AC3-7): it ends once its turns do. */
     this.retire = false;
@@ -509,6 +511,16 @@ export class RpcProcess extends EventEmitter {
      * @type {{ at: number, turn: string, id: string }[]}
      */
     this.calls = [];
+    /**
+     * The turns that ended on the process and the chat of each ("" for no chat's), the newest last (1,000 kept): whose
+     * work a program it started is (services/chat-load.js). @type {{ chat: string, from: number, to: number }[]}
+     */
+    this.worked = [];
+  }
+  /** A turn on the process ended. @param {{ chat: string, from: number, to: number }} span */
+  turnEnded(span) {
+    this.worked.push(span);
+    if (this.worked.length > 1000) this.worked.shift();
   }
   /** A tool call a turn on the process announced begins now. @param {{ id: string }} turn @param {string} id */
   callBegan(turn, id) {
@@ -524,6 +536,7 @@ export class RpcProcess extends EventEmitter {
     const child = spawn(run.file, run.args, { cwd: this.cwd || undefined, env: run.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     endGroupOnExit(child);
     this.child = child;
+    this.madeAt = Date.now();
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d) => this.#onData(d));
     child.stderr.setEncoding("utf8");

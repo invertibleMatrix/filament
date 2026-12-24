@@ -18,8 +18,9 @@ import { windowsTable } from "../tools/proc-tree.js";
 
 /**
  * A process of the system's table. `startedAt`: when it was created, by the machine's clock — to the millisecond on
- * Windows, late by under a second elsewhere (ps says a whole second's age).
- * @typedef {{ pid: number, ppid: number, startedAt: number, name: string }} Proc
+ * Windows, late by under a second elsewhere (ps says a whole second's age). `cpuMs`, `memoryBytes`: the time it had of
+ * the CPUs and the memory it holds, where the table says them.
+ * @typedef {{ pid: number, ppid: number, startedAt: number, name: string, cpuMs?: number, memoryBytes?: number }} Proc
  */
 /**
  * A process the stopped command started that still runs, its parent of then gone or older than the command: the top
@@ -39,20 +40,20 @@ export function readWindowsRows(text) {
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), startedAt: Number(m[3]), name: m[4] }));
 }
 
-/** ps's age of a process, `[[dd-]hh:]mm:ss`, in ms; null where it is none. @param {string} etime */
-function ageMs(etime) {
-  const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(etime);
+/** ps's age of a process or its time of the CPUs, `[[dd-]hh:]mm:ss[.ss]`, in ms; null where it is none. @param {string} time */
+function timeMs(time) {
+  const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(time);
   return m ? (((Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 60 + Number(m[3])) * 60 + Number(m[4])) * 1000 : null;
 }
 
-/** ps's rows, `pid ppid etime comm`, as processes: each began its age before `now`. @param {string} text @param {number} now @returns {Proc[]} */
+/** ps's rows, `pid ppid etime time rss comm`, as processes: each began its age before `now`. @param {string} text @param {number} now @returns {Proc[]} */
 export function readPsRows(text, now) {
   /** @type {Proc[]} */
   const procs = [];
   for (const l of String(text).split("\n")) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(l);
-    const age = m ? ageMs(m[3]) : null;
-    if (m && age != null) procs.push({ pid: Number(m[1]), ppid: Number(m[2]), startedAt: now - age, name: m[4].trim() });
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(.+)$/.exec(l);
+    const age = m ? timeMs(m[3]) : null;
+    if (m && age != null) procs.push({ pid: Number(m[1]), ppid: Number(m[2]), startedAt: now - age, name: m[6].trim(), cpuMs: timeMs(m[4]) ?? 0, memoryBytes: Number(m[5]) * 1024 });
   }
   return procs;
 }
@@ -98,7 +99,7 @@ export async function listProcesses({ platform = process.platform, log = () => {
  */
 function listBy({ win, log, now, waitMs, exec }) {
   const file = win ? win32.join(process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "ps";
-  const args = win ? ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_ROWS] : ["-A", "-o", "pid=,ppid=,etime=,comm="];
+  const args = win ? ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_ROWS] : ["-A", "-o", "pid=,ppid=,etime=,time=,rss=,comm="];
   return new Promise((done) => {
     try {
       exec(file, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: waitMs }, (/** @type {any} */ e, stdout) => {

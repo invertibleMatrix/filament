@@ -2,7 +2,7 @@
 // The admin API's system area: what Filament is (/state, /commands), its alerts, what's running right now (/jobs,
 // /live), this machine's clones of a repository (/clones), the live event stream, and the graceful stop. Every handler
 // gets the request facts (`r`) and the admin context (`a`, built once by the composition root — see index.js).
-import { arch, availableParallelism, release, totalmem } from "node:os";
+import { arch, availableParallelism, cpus, release, totalmem } from "node:os";
 import { sep } from "node:path";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard } from "./guard.js";
@@ -27,6 +27,7 @@ import { OWN_WORKERS, SHIPPED_CARDS, shippedCard } from "../../services/agent-ca
 import { CUSTOM_GONE_TEXT, META_GONE_TEXT, metaContextText, personaOf } from "../../core/meta-words.js";
 import { leftAtStop, stateWords } from "../../core/running-state.js";
 import { clip } from "../../core/text.js";
+import { threadLead } from "../../core/threads.js";
 import { startFacts } from "../../app/readiness.js";
 import { CODER_GRAPH_TEXT } from "../../app/agent-context.js";
 import { workerWords } from "../../app/agent-worker.js";
@@ -44,8 +45,12 @@ import { tailnetDoor } from "../../services/tailscale.js";
 import { roomAt } from "../../adapters/git/folder-there.js";
 import { createMachineCaps } from "../../services/machine-caps.js";
 import { createMachineLoad } from "../../services/machine-load.js";
+import { createChatLoad } from "../../services/chat-load.js";
+import { listProcesses } from "../../adapters/agents/left-running.js";
 import { AGENT_TAKES, agentFolderRefusal } from "./remote.js";
 
+/** How long this machine's processes are waited for: one that is overloaded answers late, and the page asks again. */
+const TABLE_WAIT_MS = 5000;
 /** The folders /clones looks at most: each costs a git run, and a clone two more. */
 const CLONE_FOLDERS = 200;
 
@@ -119,6 +124,11 @@ export function systemRoutes(a) {
     discoveryOf = null,
     codingAgents = null,
     accounts = null,
+    programs = () => [],
+    chatLoad = createChatLoad({
+      table: () => listProcesses({ waitMs: TABLE_WAIT_MS }), programs, cpus: () => cpus().length, total: totalmem,
+      leadOf: (chat) => threadLead((id) => memory?.archive?.threadsOf(id).from ?? null, chat),
+    }),
     machineCaps = createMachineCaps(),
     machineLoad = createMachineLoad({
       room: roomAt,
@@ -288,6 +298,9 @@ export function systemRoutes(a) {
     ["GET", "/machine/caps", guard(async (r) => sendJson(r.res, 200, { platform: process.platform, ...(await machineCaps.read()), codingAgents: signedInAgents() }))],
     // How loaded it is now (services/machine-load.js `MachineLoad`): asked every few seconds while a window shows it.
     ["GET", "/machine/load", guard(async (r) => sendJson(r.res, 200, { platform: process.platform, ...(await machineLoad.read()) }))],
+    // What each chat takes of it (services/chat-load.js `ChatLoad`), by the chats' ids; `load` null where its processes
+    // cannot be read. The person's own devices alone: whose chats run here is nothing of another machine's agents.
+    ["GET", "/machine/chats", guard(async (r) => sendJson(r.res, 200, { load: await chatLoad.read() }))],
     // Everything you can type into a chat, with the words THIS configuration uses (Docs → Commands).
     ["GET", "/commands", (r) => sendJson(r.res, 200, commandCatalog(config.get()))],
     // What the token estimator has learned, per upstream+model (Settings → Observability): the factor each key

@@ -61,10 +61,10 @@ const brokenPowerShell = () => {
 };
 
 test("the type's rows are read as processes: malformed lines left out, a command line whole", () => {
-  const text = ["4\t0\t1764300000000\tSystem", "not a row", '77\t4\t1764300000123\tnode.exe\tnode -e "a b"', "88\tx\t1\tbad.exe", ""].join("\n");
+  const text = ["4\t0\t1764300000000\t90\t4096\tSystem", "not a row", '77\t4\t1764300000123\t1500\t52428800\tnode.exe\tnode -e "a b"', "88\tx\t1\t0\t0\tbad.exe", "89\t4\t1\tshort.exe", ""].join("\n");
   assert.deepEqual(readRows(text), [
-    { pid: 4, ppid: 0, startedAt: 1764300000000, name: "System" },
-    { pid: 77, ppid: 4, startedAt: 1764300000123, name: "node.exe" },
+    { pid: 4, ppid: 0, startedAt: 1764300000000, cpuMs: 90, memoryBytes: 4096, name: "System" },
+    { pid: 77, ppid: 4, startedAt: 1764300000123, cpuMs: 1500, memoryBytes: 52428800, name: "node.exe" },
   ]);
   assert.deepEqual(
     readRows(text, true).map((p) => p.commandLine),

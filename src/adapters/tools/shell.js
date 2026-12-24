@@ -549,15 +549,23 @@ export function listWithWatcher(add) {
 }
 
 /**
+ * The commands run for a chat whose shell runs now: the shell's id, when it was made at the latest, and the chat. What a
+ * chat takes of the machine is told by them (services/chat-load.js).
+ * @type {Map<import("node:child_process").ChildProcess, { pid: number, at: number, chat: string }>}
+ */
+const atWork = new Map();
+export const commandsAtWork = () => [...atWork.values()];
+
+/**
  * Start `command` in `shell`, in `cwd`, stdin closed and both output streams piped. Answers the process and `stop`,
  * which stops it with everything it started, kept among the ends under way until it is carried out (kill-tree.js
  * `endsCarriedOut`): a command whose stop a chat's delete, a kill, its turn's stop or its ceiling began has often left
  * Filament's lists already, and Filament's stop waits for it all the same (t-idle-eperm). A PowerShell script goes
  * through a temporary file, removed when the process exits. Throws when the shell cannot be spawned at all.
  * @param {Shell | PowerShell} shell @param {string} command
- * @param {{ cwd: string, env: Record<string, string | undefined>, platform?: string }} o
+ * @param {{ cwd: string, env: Record<string, string | undefined>, platform?: string, chat?: string }} o  `chat`: whose it is
  */
-export function startCommand(shell, command, { cwd, env, platform = process.platform }) {
+export function startCommand(shell, command, { cwd, env, platform = process.platform, chat = "" }) {
   const tag = platform === "win32" ? `FILAMENT_SHELL_${randomBytes(8).toString("hex")}` : null;
   const ps = shell.kind === "pwsh" || shell.kind === "powershell";
   const scriptFile = ps ? join(tmpdir(), `filament-ps-${Date.now().toString(36)}-${randomBytes(3).toString("hex").slice(0, 4)}.ps1`) : null;
@@ -577,6 +585,10 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
   } catch (e) {
     removeScript();
     throw e;
+  }
+  if (chat && proc.pid) {
+    atWork.set(proc, { pid: proc.pid, at: Date.now(), chat });
+    proc.once("exit", () => atWork.delete(proc));
   }
   // Listed with the watcher while a stop of Filament's would end it: until its shell ends with no stop under way (what
   // it left running then is no stop's but one Filament may begin later, which lists it again), or a stop ended it all.

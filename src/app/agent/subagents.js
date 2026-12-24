@@ -2603,7 +2603,7 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   liveWords?: import("../../services/live-words.js").LiveWords | null,
  *   context?: SubagentContext | null, call?: ReturnType<typeof createInternalCall> | null, now?: () => number,
  *   later?: (fn: () => void, ms: number) => void,
- *   runCheck?: (command: string, o: { root: string, signal: AbortSignal, pasted?: boolean }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
+ *   runCheck?: (command: string, o: { root: string, signal: AbortSignal, pasted?: boolean, chat?: string }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
  *   selfBase?: () => string, machines?: import("../../services/machines/index.js").Machines | null, cli?: string, sendsFile?: string | null,
  *   remoteWait?: (ms: number, signal: AbortSignal) => Promise<void>, keptChars?: number, dataDir?: string | null,
  *   wakeClock?: import("../../core/ports.js").WakeClock }} deps
@@ -2621,7 +2621,7 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   (services/live-words.js), a turn on another machine's among them (`mirrorRun`). `wakeClock`: the timers of the
  *   compactions at rest (tests hold them).
  */
-export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted }) => runOwnCommand(command, { root, pasted, signal, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null, wakeClock = undefined }) {
+export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted, chat }) => runOwnCommand(command, { root, pasted, signal, chat, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null, wakeClock = undefined }) {
   const post = call || createInternalCall({ config, log, ...(selfBase ? { selfBase } : {}) });
   // The other machines' side of a sub-agent launched there (the remote-agents plan's s-launch).
   const remote = createRemoteAgents({ machines, ...(remoteWait ? { wait: remoteWait } : {}),
@@ -5165,7 +5165,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const runOne = async (command, root, signal, chainId) => {
     const began = now();
-    const r = await runCheck(command, { root, signal, pasted: !ctx?.agentsChat?.(chainId) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
+    const r = await runCheck(command, { root, signal, chat: chainId, pasted: !ctx?.agentsChat?.(chainId) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
     const stopped = !!r.stopped;
     return { command, exit: stopped ? null : r.exit, ms: now() - began, output: String(r.output ?? ""), stopped };
   };
@@ -9379,7 +9379,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @param {string} command @param {string} root @returns {Promise<import("./check.js").CheckRun>} */
     const one = async (command, root) => {
       const began = now();
-      const r = await runCheck(command, { root, signal, pasted: !ctx?.agentsChat?.(chain) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
+      const r = await runCheck(command, { root, signal, chat: chain, pasted: !ctx?.agentsChat?.(chain) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
       const stopped = !!r.stopped || signal.aborted;
       return { command, exit: stopped ? null : r.exit, ms: now() - began, output: String(r.output ?? ""), stopped };
     };

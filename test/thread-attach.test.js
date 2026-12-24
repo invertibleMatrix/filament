@@ -4,7 +4,7 @@
 // told with: one notice each, whatever a title holds.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { THREAD_LIMITS, attachProblem, leadNotice, madeNotice, threadDepth, threadHeight } from "../src/core/threads.js";
+import { THREAD_LIMITS, attachProblem, leadNotice, madeNotice, threadDepth, threadHeight, threadLead } from "../src/core/threads.js";
 import { THREAD_DEPTH, childProblem, dropProblem, tiedOf } from "../src/ui/harness/lib/thread-drop.js";
 
 /**
@@ -62,6 +62,8 @@ test("depth walks up, height down; a loop only a broken archive holds counts as 
   assert.deepEqual(["a", "b", "c"].map((id) => threadHeight(started, id)), [2, 1, 0]);
   const loop = /** @type {Record<string, string>} */ ({ x: "y", y: "x" });
   assert.equal(threadDepth((id) => loop[id] ?? null, "x"), Infinity);
+  assert.deepEqual(["a", "b", "c"].map((id) => threadLead(from, id)), ["a", "a", "a"], "the one all its starters are threads of");
+  assert.equal(threadLead((id) => loop[id] ?? null, "x"), "y", "a loop ends the walk");
   assert.equal(threadHeight((id) => Object.keys(loop).filter((t) => loop[t] === id), "x"), Infinity);
   const a = archiveOf({ x: plain, y: plain, me: plain }, loop);
   assert.equal(attachProblem(a, "me", "x"), "the links above its new lead or under it loop back");

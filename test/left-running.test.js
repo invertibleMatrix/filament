@@ -32,11 +32,11 @@ describe("the system's process table, read", () => {
       { pid: 812, ppid: 4, startedAt: 1760000001500, name: "node.exe" },
       { pid: 9, ppid: 812, startedAt: 1760000002000, name: "Code Helper.exe" },
     ]);
-    // ps's age: mm:ss, hh:mm:ss, dd-hh:mm:ss.
-    assert.deepEqual(readPsRows("    1     0 2-03:04:05 systemd\n  700     1    01:02:03 node\n  701   700       00:07 sh\n junk\n", 10_000_000_000), [
-      { pid: 1, ppid: 0, startedAt: 10_000_000_000 - (((2 * 24 + 3) * 60 + 4) * 60 + 5) * 1000, name: "systemd" },
-      { pid: 700, ppid: 1, startedAt: 10_000_000_000 - ((1 * 60 + 2) * 60 + 3) * 1000, name: "node" },
-      { pid: 701, ppid: 700, startedAt: 10_000_000_000 - 7000, name: "sh" },
+    // ps's age: mm:ss, hh:mm:ss, dd-hh:mm:ss; its time of the CPUs so too, a Mac's with hundredths; its memory in KiB.
+    assert.deepEqual(readPsRows("    1     0 2-03:04:05 00:01:02  8192 systemd\n  700     1    01:02:03  3:04.50 51200 node\n  701   700       00:07 00:00:00 900 sh\n junk\n", 10_000_000_000), [
+      { pid: 1, ppid: 0, startedAt: 10_000_000_000 - (((2 * 24 + 3) * 60 + 4) * 60 + 5) * 1000, name: "systemd", cpuMs: 62_000, memoryBytes: 8192 * 1024 },
+      { pid: 700, ppid: 1, startedAt: 10_000_000_000 - ((1 * 60 + 2) * 60 + 3) * 1000, name: "node", cpuMs: 184_500, memoryBytes: 51200 * 1024 },
+      { pid: 701, ppid: 700, startedAt: 10_000_000_000 - 7000, name: "sh", cpuMs: 0, memoryBytes: 900 * 1024 },
     ]);
   });
 
@@ -91,7 +91,7 @@ describe("the system's process table, read", () => {
       done(null, "60 1 1760000000000 agent.exe\r\n");
     });
     const o = { platform: "win32", log: (/** @type {string} */ _l, /** @type {string} */ t) => void said.push(t), exec };
-    const own = [{ pid: 9, ppid: 1, startedAt: 5, name: "own.exe" }];
+    const own = [{ pid: 9, ppid: 1, startedAt: 5, name: "own.exe", cpuMs: 0, memoryBytes: 0 }];
     assert.deepEqual(await listProcesses({ ...o, table: async () => ({ procs: own }) }), own);
     assert.deepEqual([ran, said], [[], []], "Windows' own table answered: nothing else was run");
     assert.deepEqual(await listProcesses({ ...o, table: async () => ({ procs: null, started: true, why: "no answer within 15 s" }) }), []);

@@ -38,6 +38,17 @@ export function threadDepth(fromOf, id) {
 }
 
 /**
+ * The chat a thread goes with wherever it goes: the one all of its starters are threads of, itself for one that is none.
+ * @param {(id: string) => string | null} fromOf  the chat each is a thread of @param {string} id
+ */
+export function threadLead(fromOf, id) {
+  const passed = new Set([id]);
+  let lead = id;
+  for (let up = fromOf(id); up && !passed.has(up); up = fromOf(up)) passed.add((lead = up));
+  return lead;
+}
+
+/**
  * How many levels of threads stand under a chat, walked down its links (`startedOf`, the threads of each): 0 for one
  * with none, 1 where its threads have none of their own. A loop counts as deeper than threads go.
  * @param {(id: string) => readonly string[]} startedOf @param {string} id

@@ -204,7 +204,7 @@ import { afterStop } from "./app/sessions/turn-stop.js";
 import { createModelCache } from "./app/models.js";
 import { memoryTarget, modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
-import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
+import { commandsAtWork, flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
 import { cancelComeBack, comeBackKept, comeBackOf, comeBacksNow, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, forgetUntold, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
@@ -4682,6 +4682,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     moves,
     chatHandover: () => chatHandover,
     moveOffers: () => moveOffers,
+    // The programs run for a chat here, its commands and the coding agents' (services/chat-load.js).
+    programs: () => [...commandsAtWork(), ...agentBridges.flatMap((/** @type {any} */ b) => b.programs())],
     chatCalling: () => chatCalling,
     bringBack: () => bringBack,
     movePlaces,

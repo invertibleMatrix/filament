@@ -19,8 +19,9 @@ import { JOB, jobLine } from "./agent-job.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
 /**
- * The type: `Rows` prints the table, a process a line (`id`, its parent's, when it was made in ms since 1970, its
- * name, and with `commandLines` its command line, tab-separated); `End` ends trees (`endTrees`).
+ * The type: `Rows` prints the table, a process a line (`id`, its parent's, when it was made in ms since 1970, the time
+ * it had of the CPUs in ms, the bytes of memory that are its alone, its name, and with `commandLines` its command line,
+ * tab-separated); `End` ends trees (`endTrees`).
  */
 const TYPE = String.raw`
 using System;
@@ -36,7 +37,7 @@ public static class FilamentProcTree {
     public ushort NameLength; public ushort NameMaxLength; public IntPtr NameBuffer; public int BasePriority;
     public IntPtr UniqueProcessId; public IntPtr InheritedFromUniqueProcessId;
   }
-  sealed class Row { public long Pid; public long Ppid; public long Made; public string Name; }
+  sealed class Row { public long Pid; public long Ppid; public long Made; public long Cpu; public long Memory; public string Name; }
   sealed class Member { public long Made; public long Until = long.MaxValue; public bool Settled; public string Name; }
 
   [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int needed);
@@ -67,7 +68,7 @@ public static class FilamentProcTree {
           var p = (Spi)Marshal.PtrToStructure(new IntPtr(buf.ToInt64() + off), typeof(Spi));
           long pid = p.UniqueProcessId.ToInt64();
           if (pid != 0 && p.CreateTime > 0)
-            rows.Add(new Row { Pid = pid, Ppid = p.InheritedFromUniqueProcessId.ToInt64(), Made = p.CreateTime, Name = p.NameBuffer == IntPtr.Zero ? "" : Marshal.PtrToStringUni(p.NameBuffer, p.NameLength / 2) });
+            rows.Add(new Row { Pid = pid, Ppid = p.InheritedFromUniqueProcessId.ToInt64(), Made = p.CreateTime, Cpu = (p.UserTime + p.KernelTime) / 10000, Memory = p.WorkingSetPrivateSize, Name = p.NameBuffer == IntPtr.Zero ? "" : Marshal.PtrToStringUni(p.NameBuffer, p.NameLength / 2) });
           if (p.NextEntryOffset == 0) return rows;
           off += p.NextEntryOffset;
         }
@@ -96,7 +97,7 @@ public static class FilamentProcTree {
   public static string Rows(bool commandLines) {
     var sb = new StringBuilder();
     foreach (var r in Snapshot()) {
-      sb.Append(r.Pid).Append(TAB).Append(r.Ppid).Append(TAB).Append(EpochMs(r.Made)).Append(TAB).Append(Flat(r.Name));
+      sb.Append(r.Pid).Append(TAB).Append(r.Ppid).Append(TAB).Append(EpochMs(r.Made)).Append(TAB).Append(r.Cpu).Append(TAB).Append(r.Memory).Append(TAB).Append(Flat(r.Name));
       if (commandLines) sb.Append(TAB).Append(CommandLine(r.Pid));
       sb.Append(LF);
     }
@@ -642,8 +643,9 @@ function firstError(text) {
 /**
  * A process of Windows' table: its id, its parent's (the id of the process that made it, which may be another's by
  * now: one made before its parent was is no child of it), when it was made, to the millisecond, by the machine's
- * clock, and its name; its command line where it was asked for (the tests' looks).
- * @typedef {{ pid: number, ppid: number, startedAt: number, name: string, commandLine?: string }} Proc
+ * clock, the time it had of the CPUs, the memory that is its alone, and its name; its command line where it was asked
+ * for (the tests' looks).
+ * @typedef {{ pid: number, ppid: number, startedAt: number, cpuMs: number, memoryBytes: number, name: string, commandLine?: string }} Proc
  */
 
 /** The type's rows as processes. @param {string} text @param {boolean} commandLines @returns {Proc[]} */
@@ -652,8 +654,8 @@ export function readRows(text, commandLines = false) {
   const procs = [];
   for (const line of String(text).split("\n")) {
     const f = line.split("\t");
-    if (f.length < 4 || !/^\d+$/.test(f[0]) || !/^\d+$/.test(f[1]) || !/^-?\d+$/.test(f[2])) continue;
-    procs.push({ pid: Number(f[0]), ppid: Number(f[1]), startedAt: Number(f[2]), name: f[3], ...(commandLines ? { commandLine: f.slice(4).join("\t") } : {}) });
+    if (f.length < 6 || !/^\d+$/.test(f[0]) || !/^\d+$/.test(f[1]) || !f.slice(2, 5).every((x) => /^-?\d+$/.test(x))) continue;
+    procs.push({ pid: Number(f[0]), ppid: Number(f[1]), startedAt: Number(f[2]), cpuMs: Number(f[3]), memoryBytes: Number(f[4]), name: f[5], ...(commandLines ? { commandLine: f.slice(6).join("\t") } : {}) });
   }
   return procs;
 }

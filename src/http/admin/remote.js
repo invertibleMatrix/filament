@@ -42,7 +42,7 @@ import { CONVERSATION_HEADERS } from "../../core/conversation.js";
  */
 export const VIEW_ROUTES = Object.freeze([
   // What Filament is, and its live stream.
-  "/state", "/commands", "/features", "/alerts", "/jobs", "/live", "/events", "/schema", "/remote/me", "/machine/load",
+  "/state", "/commands", "/features", "/alerts", "/jobs", "/live", "/events", "/schema", "/remote/me", "/machine/load", "/machine/chats",
   // The chats.
   "/sessions/holders", "/sessions/:id", "/sessions/:id/goal", "/sessions/:id/live-state", "/sessions/:id/requests",
   "/sessions/:id/subagents", "/sessions/:id/subagents/views", "/sessions/:id/subagents/:sid", "/sessions/:id/second-looks/:sid",
