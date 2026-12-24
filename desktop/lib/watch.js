@@ -749,6 +749,21 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
       return k?.last?.look && k.activityVersion != null && k.activityVersion === revision(m.id) && k.machine.partition === m.partition && k.machine.addedAt === m.addedAt ? k.watch.activity() : null;
     },
     /**
+     * How loaded a machine is now (GET /machine/load), asked at the way its looks take, once it answers there as itself:
+     * its answer; `old` where its Filament has none to give — it knows no such route, or refuses one it does not say it
+     * has —; null where it did not answer.
+     * @param {string} id @returns {Promise<{ load: any } | { old: true } | null>}
+     */
+    async load(id) {
+      const k = kept.get(id);
+      if (!k || !stillWatched(k)) return null;
+      if (!(await verify(k)) || !stillWatched(k)) return null;
+      return send(k, "/machine/load").then(
+        (load) => ({ load }),
+        (/** @type {any} */ e) => (e?.status === 404 || (e?.status === 403 && !k.last?.look?.flags.includes("load")) ? { old: true } : null),
+      );
+    },
+    /**
      * Every machine kept beside this computer looked at once, the tick waiting on none longer than `FLEET_WAIT_MS`: a
      * look landed since the last tick is said, one under way is said as the machine last stood. One removed is forgotten.
      * `only`: those machines alone looked at — their events stream said something moved there (lib/desk.js) —, every

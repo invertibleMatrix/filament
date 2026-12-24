@@ -1,7 +1,8 @@
 // @ts-check
 // The app's page's script (rail.html): draws the state the app sends — the popover's rows built and escaped by the app
-// (lib/rail.js railState) — and asks the app to show the machine picked, a machine's menu (its ⋯ or a right-click), the
-// popover closed (Escape, a press outside it), and the Add sheet: the address or the link Settings › Remote access
+// (lib/rail.js railState), each machine's gauges set in them as they come — and asks the app to show the machine picked, a
+// machine's menu (its ⋯ or a right-click), what its buttons do, Settings › Machines, the popover closed (Escape, a press
+// outside it), and the Add sheet: the address or the link Settings › Remote access
 // shows on the other machine, and its code; who answers there, and its certificate's fingerprint to compare where
 // nothing vouches for it; then the pairing, which the app makes — or, for ssh://<alias>, the tunnel the app holds, and
 // no code: ssh's own sign-in let this computer in. Above the fields, the machines of this computer's tailnet that run
@@ -20,11 +21,23 @@ const POP_EDGE = 8;
  * @param {{ x: number, y: number, width: number, height: number }} at @param {{ width: number, height: number }} view
  * @param {number} [width]  the popover's
  */
-function popPlace(at, view, width = 300) {
+function popPlace(at, view, width = 340) {
   const left = Math.max(POP_EDGE, Math.min(Math.round(at.x), Math.round(view.width - width - POP_EDGE)));
   const top = Math.round(at.y + at.height + POP_GAP);
   return { left, top, maxHeight: Math.max(120, Math.round(view.height - top - POP_EDGE)) };
 }
+
+/** The buttons the popover's rows hold, each known by what it is and the machine it is for. */
+const KEYS = ["data-machine", "data-more", "data-act", "data-page", "data-add", "data-update-all"];
+/** What a button of the rows is, for its like in the rows drawn anew; "" for anything else. @param {any} el */
+const keyOf = (el) => {
+  const k = KEYS.find((x) => el?.getAttribute?.(x) != null);
+  return k ? `${k} ${el.getAttribute(k)} ${el.getAttribute("data-on") ?? ""}` : "";
+};
+/** The buttons in a part of the popover, in their order. @param {any} part */
+const itemsIn = (part) => [...(part?.querySelectorAll?.("button") ?? [])];
+/** The rows each list was last drawn with. @type {WeakMap<object, string>} */
+const drawn = new WeakMap();
 
 /**
  * @param {any} doc @param {{ list?: string, at?: { x: number, y: number, width: number, height: number } | null, dark?: boolean, bg?: string, fg?: string, bar?: number, adding?: boolean }} s
@@ -36,38 +49,90 @@ function drawRail(doc, s) {
   root.style.setProperty("--bar", `${Math.max(0, Number(s.bar) || 0)}px`);
   root.classList.toggle("dark", s.dark !== false);
   const list = doc.getElementById("pop-list");
-  // The focused row kept across a draw: the arrows and Enter go on where they were.
-  const had = doc.activeElement?.getAttribute?.("data-machine");
+  // The focused row or button kept across a draw: the arrows and Enter go on where they were.
+  const had = keyOf(doc.activeElement);
   const was = doc.body.classList.contains("pop");
-  if (list) list.innerHTML = String(s.list || "");
+  // Rows that say what they said stay as they are, their gauges in them.
+  const html = String(s.list || "");
+  if (list && drawn.get(list) !== html) {
+    list.innerHTML = html;
+    drawn.set(list, html);
+  }
   const open = !!s.at && !s.adding;
   doc.body.classList.toggle("pop", open);
   doc.body.classList.toggle("adding", !!s.adding);
   const pop = doc.getElementById("pop");
   if (open && pop && s.at) {
     const view = doc.defaultView;
-    const at = popPlace(s.at, { width: Number(view?.innerWidth) || 0, height: Number(view?.innerHeight) || 0 }, Number(pop.offsetWidth) || 300);
+    const at = popPlace(s.at, { width: Number(view?.innerWidth) || 0, height: Number(view?.innerHeight) || 0 }, Number(pop.offsetWidth) || 340);
     pop.style.left = `${at.left}px`;
     pop.style.top = `${at.top}px`;
     pop.style.maxHeight = `${at.maxHeight}px`;
   }
   if (!open || !list) return;
   const picks = [...list.querySelectorAll("[data-machine]")];
-  const back = had ? picks.find((b) => b.getAttribute("data-machine") === had) : null;
+  const back = had ? itemsIn(list).find((b) => keyOf(b) === had) : null;
   // Opened: the keys on the machine showing, as a menu opens on its checked item.
   if (back) back.focus();
   else if (!was) (picks.find((b) => b.getAttribute("aria-checked") === "true") || picks[0])?.focus();
 }
 
-/** The popover's items in their order, for the arrows: each machine, then Add a machine. @param {any} doc */
+/** The popover's items in their order, for the arrows: the Machines page, each machine, then Add a machine. @param {any} doc */
 const itemsOf = (doc) => [...(doc.getElementById("pop")?.querySelectorAll?.(".pick") ?? [])];
 
-/** @param {any} doc @param {{ select: (id: string) => void, openAdd?: () => void, menu?: (id: string) => void, close?: () => void, updateAll?: () => void }} bridge */
+/**
+ * How loaded each connected machine is, set in its row as it stands: a press or the keys on the row lose nothing to it.
+ * @param {any} doc @param {Record<string, { system: string, words: string, gauges: { id: string, name: string, value: string, used: number | null, short: boolean, title: string }[] | null }>} loads
+ */
+function drawLoads(doc, loads) {
+  /** @param {string} tag @param {string} cls */
+  const el = (tag, cls) => Object.assign(doc.createElement(tag), { className: cls });
+  for (const place of doc.querySelectorAll("[data-system]")) place.textContent = loads?.[place.getAttribute("data-system")]?.system || "";
+  for (const place of doc.querySelectorAll("[data-load]")) {
+    const l = loads?.[place.getAttribute("data-load")];
+    const gauges = l?.gauges ?? [];
+    if (!gauges.length) {
+      place.replaceChildren(...(l?.words ? [Object.assign(el("span", "g-words"), { textContent: l.words })] : []));
+      continue;
+    }
+    const had = [...place.children];
+    // The same gauges are moved in place, so their bars glide; others are made.
+    const same = had.length === gauges.length && had.every((/** @type {any} */ g, /** @type {number} */ i) => g.getAttribute("data-gauge") === gauges[i].id);
+    if (!same) {
+      place.replaceChildren(...gauges.map((g) => {
+        const box = el("div", "g");
+        box.setAttribute("data-gauge", g.id);
+        box.setAttribute("role", "meter");
+        const bar = el("i", "g-bar");
+        bar.append(el("i", ""));
+        box.append(el("span", "g-name"), el("span", "g-value"), bar);
+        return box;
+      }));
+    }
+    [...place.children].forEach((/** @type {any} */ box, /** @type {number} */ i) => {
+      const g = gauges[i];
+      const used = Math.round(Math.max(0, Math.min(100, Number(g.used) || 0)));
+      box.classList.toggle("is-short", !!g.short);
+      box.title = g.title;
+      box.setAttribute("aria-label", g.title);
+      box.setAttribute("aria-valuenow", String(used));
+      const [name, value, bar] = box.children;
+      name.textContent = g.name;
+      value.textContent = g.value;
+      bar.children[0].style.width = `${used}%`;
+    });
+  }
+}
+
+/** @param {any} doc @param {{ select: (id: string) => void, act?: (id: string, act: string) => void, openPage?: () => void, openAdd?: () => void, menu?: (id: string) => void, close?: () => void, updateAll?: () => void }} bridge */
 function hearRail(doc, bridge) {
   doc.addEventListener("click", (/** @type {any} */ e) => {
     const t = e.target;
     if (t?.closest?.("[data-add]")) return bridge.openAdd?.();
     if (t?.closest?.("[data-update-all]")) return bridge.updateAll?.();
+    if (t?.closest?.("[data-page]")) return bridge.openPage?.();
+    const act = t?.closest?.("[data-act]");
+    if (act) return bridge.act?.(String(act.getAttribute("data-on")), String(act.getAttribute("data-act")));
     const more = t?.closest?.("[data-more]");
     if (more) return bridge.menu?.(String(more.getAttribute("data-more")));
     const b = t?.closest?.("[data-machine]");
@@ -81,20 +146,62 @@ function hearRail(doc, bridge) {
     e.preventDefault?.();
     if (id) bridge.menu?.(id);
   });
-  // The popover's keys, as a menu's: the arrows, Home and End move between its items, Escape closes it.
+  // The popover's keys, as a menu's: the arrows, Home and End move between its items, Left and Right between a machine
+  // and its buttons, Escape closes it.
   doc.addEventListener("keydown", (/** @type {any} */ e) => {
     if (!doc.body.classList.contains("pop") || doc.body.classList.contains("adding")) return;
     if (e.key === "Escape") {
       e.preventDefault?.();
       return bridge.close?.();
     }
+    const on = doc.activeElement;
+    const machine = on?.closest?.(".machine");
+    if (machine && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault?.();
+      const all = itemsIn(machine);
+      return all[(all.indexOf(on) + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]?.focus();
+    }
     const items = itemsOf(doc);
     if (!items.length || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     e.preventDefault?.();
-    const at = items.indexOf(doc.activeElement);
+    // From a machine's button, Up is its own row and Down the next machine's.
+    const row = machine?.querySelector?.(".pick");
+    if (row && row !== on && e.key === "ArrowUp") return row.focus();
+    const at = items.indexOf(row ?? on);
     const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (at + 1) % items.length : (at <= 0 ? items.length : at) - 1;
     items[next]?.focus();
   });
+}
+
+/**
+ * `draw`, but never under a press: rows drawn anew between a button going down and up would take the press with them.
+ * What came meanwhile is drawn, its newest, once the press is heard. @param {any} doc @param {(s: any) => void} draw
+ */
+function heldWhilePressed(doc, draw) {
+  let pressed = false;
+  /** @type {{ s: any } | null} */
+  let held = null;
+  doc.addEventListener("pointerdown", () => void (pressed = true), true);
+  const up = () => {
+    if (!pressed) return;
+    // The click comes after the pointer's up.
+    setTimeout(() => {
+      pressed = false;
+      const next = held;
+      held = null;
+      if (next) draw(next.s);
+    }, 0);
+  };
+  doc.addEventListener("pointerup", up, true);
+  doc.addEventListener("pointercancel", up, true);
+  return (/** @type {any} */ s) => {
+    // Shut or gone to the Add sheet: drawn at once, there is no row left to press.
+    if (pressed && s?.at && !s.adding) held = { s };
+    else {
+      held = null;
+      draw(s);
+    }
+  };
 }
 
 /**
@@ -353,9 +460,16 @@ if (typeof window !== "undefined" && /** @type {any} */ (window).filamentRail) {
   const peers = peerLook(document, bridge, peerPick(document, flow));
   hearRail(document, bridge);
   hearSheet(document, flow);
+  const draw = heldWhilePressed(document, (/** @type {any} */ s) => {
+    drawRail(document, s);
+    drawLoads(document, loads);
+  });
+  /** @type {any} */
+  let loads = {};
+  bridge.onLoads((/** @type {any} */ l) => drawLoads(document, (loads = l)));
   let open = false;
   bridge.onState((/** @type {any} */ s) => {
-    drawRail(document, s);
+    draw(s);
     if (!!s.adding === open) return;
     open = !!s.adding;
     if (!open) return peers.close();
@@ -366,4 +480,4 @@ if (typeof window !== "undefined" && /** @type {any} */ (window).filamentRail) {
     /** @type {any} */ (document.getElementById("add-link"))?.focus();
   });
 }
-if (typeof module !== "undefined") module.exports = { popPlace, drawRail, hearRail, addFlow, paintSheet, hearSheet, drawPeers, peerLook, peerPick };
+if (typeof module !== "undefined") module.exports = { popPlace, drawRail, drawLoads, heldWhilePressed, hearRail, addFlow, paintSheet, hearSheet, drawPeers, peerLook, peerPick };

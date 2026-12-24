@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
+import { stubDocument } from "./helpers/dom-stub.js";
 import { LOCAL_ID, colorOf, localMachine, partitionOf } from "../desktop/lib/machines.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { CARRY_MAX, GUEST_MOVES, IDLE_VIEW_MS, LOOK_EVERY_MS, MAC_LEFT, PRESSED_MS, TYPED_MS, UNDRAG_COLUMN_CSS, UNDRAG_CSS, UPDATE_LOOK_MS, WIN_RIGHT, certVerdict, createRail, harnessAt, lentFrame, pageKept, pageState, READ_PAGE, railRows, railState, remotePrefs, showAsk, switchLayout, unreachablePage, updatePage, zoomRows } from "../desktop/lib/rail.js";
@@ -78,7 +79,7 @@ describe("what the switcher draws", () => {
     assert.match(s.list, /<i class="dot"><\/i><span class="mi c-pink"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>&lt;img src=x onerror=alert\(1\)&gt;<\/b><small>offline — &quot;evil&quot; &lt;b&gt;<\/small><\/span><span class="ct">99\+<\/span><span class="tick"><svg/);
     assert.ok(s.list.includes(`<span class="mi c-pink">${ICONS.server}</span>`), "its icon, in its colour");
     assert.match(s.list, /<kbd>Ctrl\+2<\/kbd><\/button><button type="button" class="more" data-more="m-x" title="&lt;img src=x onerror=alert\(1\)&gt;: Colour, Icon, Disconnect, Remove…" aria-label="More for &lt;img/);
-    assert.match(s.list, /<div class="row s-online" role="none"><button [^>]*aria-checked="false" data-machine="local"[^>]*><i class="dot"><\/i><span class="mi c-purple"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>This computer<\/b><\/span><span class="tick"><\/span><kbd>Ctrl\+1<\/kbd><\/button><button type="button" class="more" data-more="local" title="This computer: Colour, Icon"/, "connected: no line under its name; no count, no tick; its ⋯ its Colour and Icon");
+    assert.match(s.list, /<div class="row s-online" role="none"><button [^>]*aria-checked="false" data-machine="local"[^>]*><i class="dot"><\/i><span class="mi c-purple"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>This computer<\/b><small><span data-system="local"><\/span><span>connected<\/span><\/small><\/span><span class="tick"><\/span><kbd>Ctrl\+1<\/kbd><\/button><button type="button" class="more" data-more="local" title="This computer: Colour, Icon"/, "connected: no line under its name; no count, no tick; its ⋯ its Colour and Icon");
     assert.match(s.list, /<div class="sep" role="separator"><\/div><button type="button" class="pick add" role="menuitem" data-add=""><svg[^]*<b>Add a machine…<\/b><\/span><\/button>$/);
     const here = railState(railRows([localMachine(ORIGIN), MAC], () => ({ status: "online", silentSince: null, why: null }), LOCAL_ID), { dark: false, mod: "⌘" });
     assert.match(here.list, /title="Mac mini — connected · ⌘2"/);
@@ -299,11 +300,11 @@ function fakeContents() {
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void, updateFailed?: (detail: string) => void,
  *   appVersion?: string, updateThere?: any, linkAgents?: (id: string) => void, letAgentsGo?: (id: string) => Promise<unknown>, sshPair?: (alias: string, machine: any) => Promise<any>,
- *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, menuWaitMs?: number }} [o]
+ *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, loads?: any, working?: (id: string) => number | null, openHere?: (hash: string) => void, menuWaitMs?: number }} [o]
  *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
  *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, letAgentsGo, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
+function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, letAgentsGo, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs, loads, working, openHere } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -435,6 +436,9 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     ...(updateThere ? { updateThere } : {}),
     ...(leftBar ? { leftBar } : {}),
     ...(menuWaitMs ? { menuWaitMs } : {}),
+    ...(loads ? { loads } : {}),
+    ...(working ? { working } : {}),
+    ...(openHere ? { openHere } : {}),
     linkAgents, letAgentsGo, sshPair,
   });
   const settle = async () => {
@@ -881,7 +885,7 @@ describe("the rail, run", () => {
     };
     starts["m-box"] = { ok: false, installed: true, words: "Filament 1.0.0 is installed on Workstation, and its Filament runs on while a turn runs there: Update again once it ends restarts it on 1.0.0." };
     await again();
-    assert.match(list(), /<small>Filament 1\.0\.0 is installed on Workstation, and its Filament runs on while a turn runs there: Update again once it ends restarts it on 1\.0\.0\.<\/small>/);
+    assert.match(list(), /<span>Filament 1\.0\.0 is installed on Workstation, and its Filament runs on while a turn runs there: Update again once it ends restarts it on 1\.0\.0\.<\/span><\/small>/);
     starts["m-box"] = { ok: true, version: "1.0.0", ssh: true };
     await again();
     assert.doesNotMatch(list(), /updating|failed|not started|installed on|data-update-all/);
@@ -2347,7 +2351,7 @@ describe("adding a machine", () => {
     assert.equal(stateOf(t.win.webContents).shown, true, "still kept: the chip stays");
     t.r.openPop(LOCAL_ID, { x: 10, y: 10, width: 100, height: 28 });
     const list1 = String(t.railView().webContents.sent.at(-1)[1].list);
-    assert.match(list1, /<div class="row s-disconnected" role="none"><button [^>]*data-machine="m-box" title="Workstation — disconnected · Ctrl\+2\nPick it to connect again\." aria-label="Workstation, disconnected"><i class="dot"><\/i><span class="mi c-[a-z]+"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>Workstation<\/b><small>disconnected — pick it to connect again<\/small>/);
+    assert.match(list1, /<div class="row s-disconnected" role="none"><button [^>]*data-machine="m-box" title="Workstation — disconnected · Ctrl\+2\nPick it to connect again\." aria-label="Workstation, disconnected"><i class="dot"><\/i><span class="mi c-[a-z]+"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>Workstation<\/b><small>disconnected<\/small>/);
     assert.match(list1, /data-more="m-box" title="Workstation: Colour, Icon, Connect, Remove…"/);
     // Picked: connected again, its page opened anew.
     assert.equal(t.r.pick("m-box"), true);
@@ -2451,6 +2455,105 @@ describe("adding a machine", () => {
     assert.match(main, /await moveDeskHidden\(\n\s+\{\n\s+read: async \(\) => \{/);
     assert.match(main, /const x = await ask\("\/api\/config\/fields", \{ method: "PATCH", body: JSON\.stringify\(\{ set: \{ \[DESK_HIDDEN\]: list \}, base \}\), headers: \{ "x-filament-press": pressKey \} \}\);/);
     assert.match(main, /if \(j\?\.stale\) return \{ stale: true \};/);
+  });
+
+  // (fails before: yes — the owner's of 12-24: each machine was one line, and what it is and does was in Settings)
+  test("the popover, each machine with what it does and its buttons: the Machines page first; loads and the left bar read while it is open and no longer; each button does it from here", async () => {
+    /** @type {any[]} */
+    let list = [localMachine(ORIGIN), BOX, MAC];
+    /** @type {any} */
+    let t = null;
+    /** @type {string[]} */
+    const said = [];
+    let looks = 0;
+    /** @type {() => void} */
+    let landed = () => {};
+    let busy = "10%";
+    let hidden = new Set(["m-mac"]);
+    let reads = 0;
+    t = rig({
+      answers: { "m-box": { ...answered(BOX.routes[1]), version: "0.9.0" }, "m-mac": { ...answered(MAC.routes[0]), version: "1.0.0" } },
+      appVersion: "1.0.0",
+      updateThere: { look: async () => ({ words: "no answer" }), start: async () => ({ ok: false, words: "" }) },
+      confirm: async (/** @type {any} */ q) => (said.push(q.title), false),
+      working: (/** @type {string} */ id) => (id === "m-box" ? 2 : id === "m-mac" ? 0 : null),
+      openHere: (/** @type {string} */ h) => said.push(`here ${h}`),
+      loads: { of: (/** @type {string} */ id) => ({ system: "", gauges: null, words: `${id} ${busy}` }), watch: (/** @type {() => string[]} */ ids, /** @type {() => void} */ f) => ((looks++, landed = f, said.push(`look ${ids().join(" ")}`)), () => void looks--) },
+      leftBar: { hidden: async () => (reads++, hidden), move: async (/** @type {string} */ id, /** @type {boolean} */ hide) => (said.push(`${hide ? "hide" : "show"} ${id}`), id === "m-box" && !hide ? "refused" : null) },
+      keep: { add: (/** @type {any} */ m) => m, remove: () => false, off: (/** @type {string} */ id, /** @type {boolean} */ off) => {
+        list = list.map((m) => (m.id === id ? { ...m, off } : m));
+        t.setList(list);
+        return list.find((m) => m.id === id);
+      } },
+    });
+    await t.settle();
+    const at = { x: 10, y: 10, width: 100, height: 28 };
+    assert.deepEqual([looks, reads], [0, 0], "nothing asked while it is shut");
+    t.r.act("m-box", "off");
+    assert.equal(list[1].off, undefined, "no button is there to press");
+    const open = async () => {
+      t.r.openPop(LOCAL_ID, at);
+      await t.settle();
+    };
+    await open();
+    const sent = (/** @type {string} */ to) => t.railView().webContents.sent.filter((/** @type {any} */ s) => s[0] === to).at(-1)[1];
+    const html = () => String(sent("filament:rail-state").list);
+    /** A machine's buttons, as the rows say them. @param {string} id */
+    const acts = (id) => [...html().matchAll(new RegExp(`data-act="([a-z]+)" data-on="${id}"`, "g"))].map((m) => m[1]);
+    assert.match(html(), /^<button [^>]*data-page=""><svg[^]*?<b>Machines page<\/b>/, "Settings › Machines first");
+    assert.deepEqual([acts("local"), acts("m-box"), acts("m-mac")], [["new"], ["new", "update", "bar", "off"], ["new", "bar", "off"]]);
+    assert.match(html(), /role="menuitemcheckbox" aria-checked="true" data-act="bar" data-on="m-box"/);
+    assert.match(html(), /role="menuitemcheckbox" aria-checked="false" data-act="bar" data-on="m-mac"/);
+    assert.match(html(), /<span data-system="m-box"><\/span><span>2 running<\/span>/);
+    assert.match(html(), /<span data-system="m-mac"><\/span><span>idle<\/span>/);
+    assert.match(html(), /<div class="gauges" data-load="m-mac"><\/div>/);
+    // Its loads: figures alone, said as they move, the rows left as they are.
+    assert.deepEqual([looks, said.splice(0)], [1, ["look local m-box m-mac"]]);
+    const drawn = t.railView().webContents.sent.length;
+    busy = "20%";
+    landed();
+    landed();
+    assert.deepEqual(t.railView().webContents.sent.slice(drawn).map((/** @type {any} */ s) => [s[0], s[1]["m-mac"].words]), [["filament:rail-loads", "m-mac 20%"]], "once for what moved");
+    // Its chats in the left bar: moved, and said moved; one that was refused stays as it was.
+    t.r.act("m-mac", "bar");
+    await t.settle();
+    assert.match(html(), /aria-checked="true" data-act="bar" data-on="m-mac"/);
+    t.r.act("m-box", "bar");
+    await t.settle();
+    t.r.act("m-box", "bar");
+    await t.settle();
+    assert.match(html(), /aria-checked="false" data-act="bar" data-on="m-box"/, "not shown again: Filament refused it");
+    assert.deepEqual(said.splice(0), ["show m-mac", "hide m-box", "show m-box"]);
+    // Disconnected and connected again with the popover open, which says it at once.
+    t.r.act("m-mac", "off");
+    assert.deepEqual([list[2].off, acts("m-mac")], [true, ["on"]]);
+    assert.doesNotMatch(html(), /data-load="m-mac"/);
+    t.r.act("m-mac", "on");
+    await t.settle();
+    assert.deepEqual([list[2].off, acts("m-mac"), looks], [false, ["new", "bar", "off"], 1], "asked at once, not at the next look");
+    // This computer is never disconnected, nor a machine the window does not keep.
+    t.r.act("local", "off");
+    t.r.act("m-none", "off");
+    assert.equal(list.some((m) => m.off), false);
+    // An update is asked first; a new chat opens there; the page opens here — the popover gone with each.
+    t.r.act("m-box", "update");
+    await t.settle();
+    assert.deepEqual([looks, said.length], [0, 1], "nothing asked once it is shut");
+    assert.match(said.splice(0)[0], /Workstation/);
+    await open();
+    t.r.act("m-box", "new");
+    await t.settle();
+    assert.equal(t.r.active(), "m-box");
+    assert.match(String(t.viewOf("persist:machine-m-box").webContents.loads.at(-1)), /\/ui\/harness\.html#\/$/);
+    t.r.select(LOCAL_ID);
+    said.length = 0;
+    await open();
+    t.r.act("local", "new");
+    await open();
+    t.r.openPage();
+    t.r.openPage();
+    assert.deepEqual(said.filter((s) => s.startsWith("here")), ["here #/", "here #/settings/machines"]);
+    assert.equal(looks, 0);
   });
 
   // (fails before: yes — the remote desk of 11-22: every machine looked the same but for its name)
@@ -2866,10 +2969,10 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
 
 describe("the app's page", () => {
   const src = readFileSync(new URL("../desktop/rail-page.js", import.meta.url), "utf8");
-  /** @returns {{ popPlace: Function, drawRail: Function, hearRail: Function, addFlow: Function, paintSheet: Function, hearSheet: Function, drawPeers: Function, peerLook: Function, peerPick: Function }} */
+  /** @returns {{ popPlace: Function, drawRail: Function, drawLoads: Function, heldWhilePressed: Function, hearRail: Function, addFlow: Function, paintSheet: Function, hearSheet: Function, drawPeers: Function, peerLook: Function, peerPick: Function }} */
   const load = () => {
     const box = { module: { exports: {} } };
-    vm.runInNewContext(src, box);
+    vm.runInNewContext(src, { ...box, setTimeout });
     return /** @type {any} */ (box.module.exports);
   };
   const el = (/** @type {Record<string, any>} */ o = {}) => ({ innerHTML: "", ...o });
@@ -2916,6 +3019,59 @@ describe("the app's page", () => {
     assert.deepEqual({ ...popPlace({ x: 20, y: 10, width: 100, height: 28 }, { width: 1440, height: 300 }) }, { left: 20, top: 44, maxHeight: 248 });
     assert.deepEqual({ ...popPlace({ x: -50, y: 10, width: 100, height: 28 }, { width: 200, height: 100 }) }, { left: 8, top: 44, maxHeight: 120 }, "a narrow window: at its edge, its least height");
   });
+  test("how loaded each machine is, set in its row as it stands: the same bars moved, none where nothing new is known, why where there is none to have", () => {
+    const { drawLoads } = load();
+    const dom = stubDocument();
+    try {
+      const doc = /** @type {any} */ (globalThis.document);
+      /** @param {string} name @param {string} id */
+      const place = (name, id) => {
+        const e = doc.createElement("div");
+        e.setAttribute(name, id);
+        doc.body.append(e);
+        return e;
+      };
+      const [sys, box, old] = [place("data-system", "m-box"), place("data-load", "m-box"), place("data-load", "m-old")];
+      const g = (/** @type {number} */ used, short = false) => [{ id: "cpu", name: "CPU", value: `${used}%`, used, short, title: `24 CPUs, ${used}% busy` }, { id: "memory", name: "Memory", value: "<b>", used: null, short: false, title: "" }];
+      const words = { system: "", gauges: null, words: "Update Filament there to see its load" };
+      drawLoads(doc, { "m-box": { system: "Linux", words: "", gauges: g(12) }, "m-old": words });
+      assert.equal(sys.textContent, "Linux");
+      assert.deepEqual(box.children.map((/** @type {any} */ c) => c.textContent), ["CPU12%", "Memory<b>"], "text, never markup");
+      assert.equal(old.textContent, words.words);
+      const cpu = box.children[0];
+      const bar = cpu.children[2].children[0];
+      assert.equal(bar.style.width, "12%");
+      drawLoads(doc, { "m-box": { system: "Linux", words: "", gauges: g(96.4, true) }, "m-old": words });
+      assert.deepEqual([box.children[0] === cpu, bar.style.width, cpu.classList.contains("is-short"), cpu.getAttribute("aria-valuenow"), cpu.getAttribute("aria-label")], [true, "96%", true, "96", "24 CPUs, 96.4% busy"]);
+      drawLoads(doc, { "m-box": { system: "Linux", words: "", gauges: null } });
+      assert.deepEqual([box.children.length, old.textContent, sys.textContent], [0, "", "Linux"], "no figure that is not new");
+    } finally {
+      dom.restore();
+    }
+  });
+  test("rows drawn anew never go under a press: what came meanwhile is drawn, its newest, once the press is heard; shut, at once", async () => {
+    const { heldWhilePressed } = load();
+    /** @type {Record<string, Function>} */
+    const on = {};
+    /** @type {any[]} */
+    const drawn = [];
+    const draw = heldWhilePressed({ addEventListener: (/** @type {string} */ ev, /** @type {Function} */ fn) => void (on[ev] = fn) }, (/** @type {any} */ s) => void drawn.push(s.n));
+    draw({ n: 1, at: {} });
+    on.pointerdown();
+    draw({ n: 2, at: {} });
+    draw({ n: 3, at: {} });
+    assert.deepEqual(drawn, [1]);
+    on.pointerup();
+    assert.deepEqual(drawn, [1], "its click comes after");
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(drawn, [1, 3]);
+    on.pointerdown();
+    draw({ n: 4, at: {} });
+    draw({ n: 5, at: null });
+    on.pointercancel();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(drawn, [1, 3, 5], "the popover shut under the press: nothing older after it");
+  });
   test("an item pressed asks the app for its machine, its ⋯ for its menu, Add a machine for the sheet, Update all machines for theirs; a press outside the popover closes it; elsewhere nothing", () => {
     const { hearRail } = load();
     /** @type {Record<string, Function>} */
@@ -2925,18 +3081,20 @@ describe("the app's page", () => {
     const said = [];
     hearRail(
       { addEventListener: (/** @type {string} */ ev, /** @type {Function} */ fn) => void (on[ev] = fn), body: { classList: { contains: (/** @type {string} */ c) => classes.has(c) } } },
-      { select: (/** @type {string} */ id) => said.push(`select ${id}`), menu: (/** @type {string} */ id) => said.push(`menu ${id}`), openAdd: () => said.push("add"), close: () => said.push("close"), updateAll: () => said.push("update all") },
+      { select: (/** @type {string} */ id) => said.push(`select ${id}`), menu: (/** @type {string} */ id) => said.push(`menu ${id}`), openAdd: () => said.push("add"), close: () => said.push("close"), updateAll: () => said.push("update all"), openPage: () => said.push("page"), act: (/** @type {string} */ id, /** @type {string} */ act) => said.push(`${act} ${id}`) },
     );
     const target = (/** @type {Record<string, any>} */ hits, id = "") => ({ id, closest: (/** @type {string} */ q) => hits[q] ?? null });
     on.click({ target: target({ "[data-machine]": { getAttribute: () => "m-box" } }) });
     on.click({ target: target({ "[data-more]": { getAttribute: () => "m-mac" } }) });
     on.click({ target: target({ "[data-add]": {} }) });
     on.click({ target: target({ "[data-update-all]": {} }) });
+    on.click({ target: target({ "[data-page]": {} }) });
+    on.click({ target: target({ "[data-act]": { getAttribute: (/** @type {string} */ k) => (k === "data-act" ? "bar" : "m-box") } }) });
     on.click({ target: target({}, "scrim") });
     on.click({ target: target({}, "pop") });
     classes.delete("pop");
     on.click({ target: target({}, "scrim") });
-    assert.deepEqual(said, ["select m-box", "menu m-mac", "add", "update all", "close"]);
+    assert.deepEqual(said, ["select m-box", "menu m-mac", "add", "update all", "page", "bar m-box", "close"]);
   });
   test("the popover's keys, as a menu's: the arrows, Home and End move between its items, Escape closes it — not while the sheet is open", () => {
     const { hearRail } = load();

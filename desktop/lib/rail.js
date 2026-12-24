@@ -136,7 +136,9 @@ export const zoomRows = ({ page, zoomed }) => {
 };
 
 /**
- * @typedef {{ id: string, name: string, status: import("./machines.js").MachineStatus, why: string | null, active: boolean, slot: number | null, local: boolean, waiting: number, color: string, icon: string, note?: string }} RailRow
+ * @typedef {{ id: string, name: string, status: import("./machines.js").MachineStatus, why: string | null, active: boolean, slot: number | null, local: boolean, waiting: number, color: string, icon: string, note?: string, working?: number }} RailRow
+ *   `working`: how many of its turns are at work, where that is known
+ * @typedef {"new" | "bar" | "update" | "cancel" | "off" | "on"} RailAct  what a machine's buttons in the popover do
  * @typedef {{ label: string, click?: () => void, type?: "radio" | "checkbox", checked?: boolean, enabled?: boolean, swatch?: string, submenu?: MenuRow[] } | { type: "separator" }} MenuRow
  *   a row of a machine's own menu, as Electron's menu takes it; `swatch`: a colour's dot beside it (#rrggbb), which the app draws
  */
@@ -149,14 +151,16 @@ export const zoomRows = ({ page, zoomed }) => {
  * @param {string} active
  * @param {(id: string) => number} [waiting]  its chats that wait on you, as the app's watch last saw them
  * @param {(id: string) => string | null} [noteOf]  what its row says of an update of its Filament under way, or failed
+ * @param {(id: string) => number | null} [working]  how many of its turns are at work; null where that is not known
  * @returns {RailRow[]}
  */
-export function railRows(machines, watched, active, waiting = () => 0, noteOf = () => null) {
+export function railRows(machines, watched, active, waiting = () => 0, noteOf = () => null, working = () => null) {
   return machines.map((m, i) => {
     const w = watched(m.id);
     const n = Math.max(0, Math.floor(Number(waiting(m.id)) || 0));
     const note = noteOf(m.id);
-    return { id: m.id, name: m.name, status: w?.status ?? "reconnecting", why: w?.why ?? null, active: m.id === active, slot: i < 9 ? i + 1 : null, local: !!m.local, waiting: n, color: colorOf(m), icon: iconOf(m), ...(note ? { note } : {}) };
+    const at = working(m.id);
+    return { id: m.id, name: m.name, status: w?.status ?? "reconnecting", why: w?.why ?? null, active: m.id === active, slot: i < 9 ? i + 1 : null, local: !!m.local, waiting: n, color: colorOf(m), icon: iconOf(m), ...(note ? { note } : {}), ...(at == null ? {} : { working: at }) };
   });
 }
 
@@ -168,42 +172,73 @@ const OFF_WATCHED = Object.freeze({ status: /** @type {const} */ ("disconnected"
 const UP_SVG = `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const PLUS_SVG = `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const TICK_SVG = `<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const PAGE_SVG = `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M6.8 9l6-3.1M6.8 11l6 3.1" fill="none" stroke="currentColor" stroke-width="1.5"/><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5" cy="10" r="2.2"/><circle cx="14.8" cy="5" r="2.2"/><circle cx="14.8" cy="15" r="2.2"/></g></svg>`;
 const MORE_SVG = `<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="5" cy="10" r="1.4" fill="currentColor"/><circle cx="10" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/></svg>`;
 /** A count as a badge says it. @param {number} n */
 export const countWords = (n) => (n > 99 ? "99+" : String(n));
 
 /**
- * The app's page's state: the popover's rows — each machine a menu item with its state's dot, its icon in its colour,
- * its name, why where it is not connected — a disconnected one, that a pick connects it —, its count of chats that wait
+ * A machine's buttons in the popover, by what may be done with it as it stands: a new chat on it, its chats in or out of
+ * This computer's left bar (`bar`: null where the app cannot say), its Filament's update taken up or called off, and it
+ * disconnected or connected again. The rest is in its ⋯.
+ * @param {RailRow} r @param {{ bar?: boolean | null, update?: "update" | "cancel" | null }} o
+ */
+function actsOf(r, { bar = null, update = null }) {
+  /** @type {{ act: RailAct, label: string, title: string, on?: boolean }[]} */
+  const acts = [];
+  const off = r.status === "disconnected";
+  if (r.status === "online") acts.push({ act: "new", label: "New chat", title: `Start a chat on ${r.name}` });
+  if (update === "update") acts.push({ act: "update", label: "Update…", title: `Update Filament on ${r.name} to this app's version` });
+  if (update === "cancel") acts.push({ act: "cancel", label: "Cancel update", title: `Call off the update of Filament on ${r.name}` });
+  if (bar !== null && !off) acts.push({ act: "bar", label: "In the left bar", title: bar ? `${r.name}'s chats are in this computer's left bar: press to leave them out` : `${r.name}'s chats are left out of this computer's left bar: press to show them`, on: bar });
+  if (!r.local) acts.push(off ? { act: "on", label: "Connect", title: `Connect ${r.name} again` } : { act: "off", label: "Disconnect", title: `Leave ${r.name} alone until you connect it again: nothing there stops` });
+  return acts
+    .map((a) => `<button type="button" class="act${a.on ? " is-on" : ""}" role="${a.on === undefined ? "menuitem" : "menuitemcheckbox"}"${a.on === undefined ? "" : ` aria-checked="${a.on}"`} data-act="${a.act}" data-on="${esc(r.id)}" title="${esc(a.title)}" aria-label="${esc(`${a.label}: ${r.name}`)}">${esc(a.label)}</button>`)
+    .join("");
+}
+
+/** What a connected machine is doing, in a few words; how many of its chats wait on you is its badge's to say. @param {RailRow} r */
+const doingWords = (r) => (r.working ? `${r.working} running` : r.waiting ? "needs you" : r.working === 0 ? "idle" : STATUS_WORDS[r.status]);
+
+/**
+ * The app's page's state: the popover's rows — the way to Settings › Machines first; then each machine, a menu item with its state's dot, its icon in its colour,
+ * its name, what it does now — why, where it is not connected —, its count of chats that wait
  * on you, a tick on the one showing and its key; its own More beside it (its Colour and Icon; another machine's
- * Disconnect or Connect, and Remove too) — and Add a machine; where the chip pressed stands (`at`, in the page's pixels); and whether
+ * Disconnect or Connect, and Remove too); under it, connected, the place of its gauges, which the page fills as they come
+ * (rail-page.js `drawLoads`), and its buttons (`actsOf`) — and Add a machine; where the chip pressed stands (`at`, in the page's pixels); and whether
  * the Add sheet is open. A row's note — an update of its Filament under way, or failed — is its line, after its state where it is not connected. Everything a machine names is escaped: a name is the person's, a why may hold what a network
  * answered.
  * @param {readonly RailRow[]} rows
- * @param {{ dark: boolean, colors?: { color: string, symbolColor: string } | null, mod?: string, bar?: number, adding?: boolean, at?: Rect | null, update?: { count: number, to: string } | null, leftBar?: boolean }} o
+ * @param {{ dark: boolean, colors?: { color: string, symbolColor: string } | null, mod?: string, bar?: number, adding?: boolean, at?: Rect | null, update?: { count: number, to: string } | null, leftBar?: boolean,
+ *   out?: ReadonlySet<string> | null, updateOf?: (id: string) => "update" | "cancel" | null }} o
  *   `colors`: the title bar's, as This computer's page said them; `update`: how many machines run an older Filament than
  *   this app's `to`, whose Update all machines the popover holds above Add a machine; `leftBar`: another machine's More
- *   holds Show chats in the left bar (createRail's `leftBar`)
+ *   holds Show chats in the left bar (createRail's `leftBar`); `out`: the machines whose chats that bar leaves out, null
+ *   where it is not read; `updateOf`: whether a machine's Filament may be updated from here, or its update called off
  * @returns {{ list: string, at: Rect | null, dark: boolean, bg: string, fg: string, bar: number, adding: boolean }}
  */
-export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, adding = false, at = null, update = null, leftBar = false }) {
+export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, adding = false, at = null, update = null, leftBar = false, out = null, updateOf = () => null }) {
   const list =
+    `<button type="button" class="pick add" role="menuitem" data-page="">${PAGE_SVG}<span class="nm"><b>Machines page</b><small>What each may do here, links and pairing</small></span></button>` +
+    `<div class="sep" role="separator"></div>` +
     rows
       .map((r) => {
         const words = STATUS_WORDS[r.status];
         const off = r.status === "disconnected";
         // An update's note follows what is not connected — its restart, a machine gone —, and its hover says why still.
-        const why = r.status === "online" ? (r.note ?? "") : off ? `${words} — ${PICK_TO_CONNECT}` : r.note ? `${words} — ${r.note}` : r.why ? `${words} — ${r.why}` : words;
+        const online = r.status === "online";
+        const why = online ? (r.note ?? doingWords(r)) : off ? words : r.note ? `${words} — ${r.note}` : r.why ? `${words} — ${r.why}` : words;
         const tip = `${r.name} — ${words}${r.slot ? ` · ${mod}${r.slot}` : ""}${off ? `\n${PICK_TO_CONNECT[0].toUpperCase()}${PICK_TO_CONNECT.slice(1)}.` : r.why && r.status !== "online" ? `\n${r.why}` : ""}`;
         const label = `${r.name}, ${words}${r.waiting ? `, ${r.waiting} waiting on you` : ""}`;
+        const acts = actsOf(r, { bar: r.local || !out ? null : !out.has(r.id), update: updateOf(r.id) });
         return (
-          `<div class="row s-${r.status}${r.active ? " on" : ""}" role="none">` +
+          `<div class="machine" role="none"><div class="row s-${r.status}${r.active ? " on" : ""}" role="none">` +
           `<button type="button" class="pick" role="menuitemradio" aria-checked="${r.active}" data-machine="${esc(r.id)}" title="${esc(tip)}" aria-label="${esc(label)}">` +
-          `<i class="dot"></i><span class="mi c-${esc(r.color)}">${glyphOf(r.icon)}</span><span class="nm"><b>${esc(r.name)}</b>${why ? `<small>${esc(why)}</small>` : ""}</span>` +
+          `<i class="dot"></i><span class="mi c-${esc(r.color)}">${glyphOf(r.icon)}</span><span class="nm"><b>${esc(r.name)}</b><small>${online ? `<span data-system="${esc(r.id)}"></span><span>${esc(why)}</span>` : esc(why)}</small></span>` +
           (r.waiting ? `<span class="ct">${countWords(r.waiting)}</span>` : "") +
           `<span class="tick">${r.active ? TICK_SVG : ""}</span>${r.slot ? `<kbd>${esc(`${mod}${r.slot}`)}</kbd>` : "<kbd></kbd>"}</button>` +
           `<button type="button" class="more" data-more="${esc(r.id)}" title="${esc(`${r.name}: Colour, Icon${r.local ? "" : `${leftBar ? ", Show chats in the left bar" : ""}, ${off ? "Connect" : "Disconnect"}, Remove…`}`)}" aria-label="${esc(`More for ${r.name}`)}">${MORE_SVG}</button>` +
-          `</div>`
+          `</div>${online ? `<div class="gauges" data-load="${esc(r.id)}"></div>` : ""}${acts ? `<div class="acts-row" role="none">${acts}</div>` : ""}</div>`
         );
       })
       .join("") +
@@ -499,14 +534,17 @@ export function pageKept(said) {
  *     look?: (id: string, look: { color?: string | null, icon?: string | null }) => unknown },
  *   check?: typeof checkMachine, linkAgents?: (id: string) => void, onPaired?: (id: string) => void, letAgentsGo?: (id: string) => Promise<unknown>, deviceName?: () => string, claimMs?: number, menu?: (rows: MenuRow[]) => void, confirm?: (q: { title: string, detail: string, yes: string }) => Promise<boolean>,
  *   ownId?: () => string | null | Promise<string | null>, peers?: () => Promise<import("./tailnet-peers.js").TailnetLook>,
- *   waiting?: (id: string) => number, busy?: (id: string) => boolean, tint?: (colors: { color: string, symbolColor: string } | null) => void,
+ *   waiting?: (id: string) => number, working?: (id: string) => number | null, busy?: (id: string) => boolean,
+ *   loads?: Pick<ReturnType<typeof import("./loads.js").createLoads>, "of" | "watch"> | null, openHere?: (hash: string) => void, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
  *   updateHere?: () => void, updateFailed?: (detail: string) => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
  *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number }} o
  *   `keep`: the machines kept, added, removed, disconnected and connected again, and their colour and icon chosen
  *   (lib/machines.js over the app's file); `menu`: a machine's own menu, at the pointer; `confirm`: the app's question before a machine goes; `ownId`: this computer's own Filament's id, which
  *   is never added as another machine; `peers`: the tailnet's machines that answer as a Filament; `waiting`: each
- *   machine's chats that wait on you, as the app's watch last saw them; `busy`: a machine where a turn is at work, or
+ *   machine's chats that wait on you, as the app's watch last saw them; `working`: its turns at work, null where that is
+ *   not known; `loads`: how loaded each machine is (lib/loads.js), asked while the popover is open; `openHere`: This
+ *   computer's page shown at an address of its own; `busy`: a machine where a turn is at work, or
  *   not known — its page not moved to a better way meanwhile; `tint`: the window's controls dressed in the
  *   colours of the machine's page that shows — null, This computer's; `browserOf`: a machine's chats' pages this app
  *   holds (lib/machine-browser.js), drawn over its view's Browser pane — put back on top as its view comes to the front,
@@ -519,7 +557,7 @@ export function pageKept(said) {
  *   (the data folder's `ui.desk.hidden`, src/core/desk-hidden.js), read as a machine's menu opens — null where they could
  *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -541,6 +579,10 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   let adding = false;
   /** The popover open: under the chip pressed (`at`, in the window's units), on the page of `from`. @type {{ at: Rect, from: string } | null} */
   let popping = null;
+  /** The machines whose chats This computer's left bar leaves out, as read since the popover opened; null: not read. @type {ReadonlySet<string> | null} */
+  let out = null;
+  /** The machines' loads looked at no more: the popover closed. @type {(() => void) | null} */
+  let unlook = null;
   /** The room the window's controls take over the top row, as This computer's page last said it (window units). @type {{ left: number, right: number } | null} */
   let area = null;
   /** The colours each other machine's page asked its title bar to wear (`hearsPage`'s titleBar). @type {Map<string, { color: string, symbolColor: string }>} */
@@ -585,7 +627,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   const machineOf = (/** @type {string} */ id) => pairing.get(id) || list.find((m) => m.id === id) || null;
   const statusOf = (/** @type {string} */ id) => (id === LOCAL_ID ? localWatched() : machineOf(id)?.off ? OFF_WATCHED : (watched.get(id) ?? null));
   const alive = (/** @type {any} */ v) => !!v && !v.webContents.isDestroyed();
-  const rowsNow = () => railRows(list, statusOf, active, waiting, (id) => updates.get(id)?.note ?? null);
+  const rowsNow = () => railRows(list, statusOf, active, waiting, (id) => updates.get(id)?.note ?? null, working);
   /** Whether a machine's Filament is older than this app's, as it last answered: one this app may update. @param {Machine} m */
   const older = (m) => !m.local && !m.off && !!appVersion && !!versions.get(m.id) && isNewer(appVersion, String(versions.get(m.id)));
   /** Whether this app updates a machine now: one asked and not failed. @param {string} id */
@@ -638,16 +680,54 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       } catch {}
     }
   };
+  /** Whether a machine's Filament may be updated from the popover, or its update under way called off. @param {string} id @returns {"update" | "cancel" | null} */
+  const updateOf = (id) => {
+    if (updatingNow(id)) return updates.get(id)?.cancels ? "cancel" : null;
+    const m = machineOf(id);
+    return updateThere && m && older(m) ? "update" : null;
+  };
+  /** The machines' gauges, as the popover's page last heard them. */
+  let loadsSaid = "";
+  /** The popover's page told how loaded each connected machine is: figures alone, set in the rows as they stand. */
+  const tellLoads = () => {
+    if (!loads || !popping || !alive(rail)) return;
+    const now = Object.fromEntries(list.filter((m) => !m.off).map((m) => [m.id, loads.of(m.id)]));
+    const said = JSON.stringify(now);
+    if (said === loadsSaid) return;
+    loadsSaid = said;
+    rail.webContents.send("filament:rail-loads", now);
+  };
+  /** What the popover shows beside the machines' states, asked while it is open and no longer: their loads, and the left bar's machines. */
+  const lookPop = () => {
+    if (!popping) {
+      unlook?.();
+      unlook = null;
+      return;
+    }
+    if (unlook) return;
+    // What stands of an earlier look is said before the rows are: none of it is shown past its time.
+    loadsSaid = "";
+    tellLoads();
+    const over = loads?.watch(() => list.filter((m) => !m.off).map((m) => m.id), tellLoads);
+    const look = (unlook = () => over?.());
+    out = null;
+    void leftBar?.hidden().then((hidden) => {
+      if (look !== unlook || gone) return;
+      out = hidden;
+      paint();
+    }, () => {});
+  };
   /** Last serialized `filament:rail-state` payload sent to `rail`, so unchanged repaints skip IPC and innerHTML. */
   let lastRailSent = "";
   const paint = () => {
     tell();
+    lookPop();
     if (!alive(rail)) return;
     const { dark, colors } = look();
     const z = zoomOf(rail.webContents);
     const at = popping ? { x: popping.at.x / z, y: popping.at.y / z, width: popping.at.width / z, height: popping.at.height / z } : null;
     const n = behind().length;
-    const next = railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, at, update: n ? { count: n, to: appVersion } : null, leftBar: !!leftBar });
+    const next = railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, at, update: n ? { count: n, to: appVersion } : null, leftBar: !!leftBar, out, updateOf });
     const sig = JSON.stringify(next);
     if (sig === lastRailSent) return;
     lastRailSent = sig;
@@ -674,8 +754,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     rail.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     rail.webContents.on("before-input-event", keys);
     rail.webContents.on("did-finish-load", () => {
-      lastRailSent = "";
+      lastRailSent = loadsSaid = "";
       paint();
+      tellLoads();
     });
     void Promise.resolve(rail.webContents.loadURL(railPage)).catch((/** @type {any} */ e) => log(`rail: its page did not load (${String(e?.message || e)})`));
     win.contentView.addChildView(rail);
@@ -1789,8 +1870,50 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     if (was) focus();
   };
 
+  /**
+   * A machine's button in the popover pressed (`actsOf`). What is done to the machine as it stands leaves the popover
+   * open, where the person sees it come; a new chat and an update, which is asked first, are somewhere else.
+   * @param {string} id @param {string} what
+   */
+  const act = (id, what) => {
+    const m = list.find((x) => x.id === id);
+    if (!m || gone || !popping) return;
+    if (what === "new") {
+      closePop();
+      return void (m.local ? openHere("#/") : openOn(id, "#/"));
+    }
+    if (m.local) return;
+    if (what === "off") return disconnect(id);
+    if (what === "on") {
+      if (!m.off || !keep.off?.(id, false)) return;
+      log(`rail: machine ${id} connected again`);
+      refresh();
+      // Asked now, not at the next look: its row says it as it answers.
+      return void lookAll();
+    }
+    if (what === "cancel") return void cancelUpdate(m);
+    if (what === "update") {
+      if (updateOf(id) !== "update") return;
+      closePop();
+      return void updateSome([m]);
+    }
+    if (what !== "bar" || !out || !leftBar) return;
+    void moveBar(m, !out.has(id));
+  };
+
   /** The machines' menus asked for: a read of the left bar draws its menu only where it is still the newest asked. */
   let menusAsked = 0;
+  /** A machine's chats left out of This computer's left bar, or shown in it, and the popover's button with them. @param {Machine} m @param {boolean} hide */
+  const moveBar = (m, hide) =>
+    Promise.resolve(leftBar?.move(m.id, hide)).then(
+      (why) => {
+        log(why ? `rail: machine ${m.id}'s chats not moved ${hide ? "out of" : "into"} the left bar: ${why}` : `rail: machine ${m.id}'s chats ${hide ? "out of" : "in"} the left bar`);
+        if (why || !out) return;
+        out = new Set(hide ? [...out, m.id] : [...out].filter((x) => x !== m.id));
+        paint();
+      },
+      (e) => log(`rail: machine ${m.id}'s chats not moved: ${e?.message || e}`),
+    );
   /**
    * Another machine's row of its menu for This computer's left bar (the owner's of 12-02): Show chats in the left bar,
    * ticked unless the bar leaves its chats out (`hidden`), moved through This computer's Filament; one that could not
@@ -1804,11 +1927,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       label: "Show chats in the left bar",
       type: "checkbox",
       checked: shown,
-      click: () =>
-        void leftBar.move(m.id, shown).then(
-          (why) => log(why ? `rail: machine ${m.id}'s chats not moved ${shown ? "out of" : "into"} the left bar: ${why}` : `rail: machine ${m.id}'s chats ${shown ? "out of" : "in"} the left bar`),
-          (e) => log(`rail: machine ${m.id}'s chats not moved: ${e?.message || e}`),
-        ),
+      click: () => void moveBar(m, shown),
     };
   };
 
@@ -1914,6 +2033,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     gone = true;
     if (timer) stopEvery(timer);
     timer = null;
+    unlook?.();
+    unlook = null;
     for (const id of [...views.keys()]) drop(id);
     try {
       if (alive(rail)) rail.webContents.close();
@@ -1957,6 +2078,13 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     add,
     addWay,
     machineMenu,
+    /** A machine's button in the popover, and its first: Settings › Machines, on This computer's page. */
+    act,
+    openPage: () => {
+      if (gone || !popping) return;
+      closePop();
+      openHere("#/settings/machines");
+    },
     /** The Add sheet opened over the window, or closed. */
     openAdd: () => sheet(true),
     closeAdd: () => sheet(false),

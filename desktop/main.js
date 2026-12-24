@@ -55,6 +55,7 @@ import { checkMachine } from "./lib/add-machine.js";
 import { createTunnels, sshHostOf } from "./lib/ssh-route.js";
 import { createMachineAgents } from "./lib/machine-agents.js";
 import { createChatMoves } from "./lib/chat-moves.js";
+import { createLoads } from "./lib/loads.js";
 import { createMachineMap } from "./lib/machine-map.js";
 import { createDesk } from "./lib/desk.js";
 import { createRouteLearner } from "./lib/learn-routes.js";
@@ -582,6 +583,9 @@ async function run() {
     });
   // A machine's menu (Remove), and the Add sheet: opened, closed, and each step's ask — from the app's page alone.
   ipcMain.on("filament:rail-menu", (e, id) => void (rail?.hears(e.sender, e.senderFrame?.url) && rail.machineMenu(String(id))));
+  // A machine's button in the popover, and its first: Settings › Machines.
+  ipcMain.on("filament:rail-act", (e, p) => void (rail?.hears(e.sender, e.senderFrame?.url) && rail.act(String(p?.id ?? ""), String(p?.act ?? ""))));
+  ipcMain.on("filament:rail-page", (e) => void (rail?.hears(e.sender, e.senderFrame?.url) && rail.openPage()));
   ipcMain.on("filament:rail-add-open", (e) => void (rail?.hears(e.sender, e.senderFrame?.url) && rail.openAdd()));
   ipcMain.on("filament:rail-add-close", (e) => void (rail?.hears(e.sender, e.senderFrame?.url) && rail.closeAdd()));
   ipcMain.on("filament:rail-update-all", (e) => void (rail?.hears(e.sender, e.senderFrame?.url) && rail.updateAll()));
@@ -832,7 +836,10 @@ async function run() {
         machines: () => readMachines(machinesFile, origin).map((m) => (m.local ? { ...m, ...hereLook() } : m)),
         localWatched,
         waiting: waitingOn,
+        working: (id) => (id === LOCAL_ID ? (watch.activity()?.works ?? null) : (workingOn.get(id) ?? null)),
         busy: busyOn,
+        loads: { of: (id) => loads.of(id), watch: (ids, landed) => loads.watch(ids, landed) },
+        openHere: (hash) => void openWindow("harness", hash),
         // The window's controls dressed as the page showing's top row: another machine's as it asked, else This computer's.
         tint: (c) => {
           if (process.platform === "darwin" || w.isDestroyed()) return;
@@ -1814,6 +1821,14 @@ async function run() {
   /** @param {string} id */
   const pairingVersion = (id) => rail ? rail.pairingVersion(id) : 0;
   const fleet = createFleet({ machines: () => readKept(machinesFile), pick: pickHeld, cookieOf, keepSignIn, revision: pairingVersion });
+  // How loaded each machine is, asked while the machines menu or Settings › Machines shows it (lib/loads.js).
+  const loads = createLoads({
+    ask: async (id) => {
+      if (id !== LOCAL_ID) return fleet.load(id);
+      const r = await ask("/api/machine/load", { signal: AbortSignal.timeout(5000) });
+      return r.ok ? { load: await r.json() } : r.status === 404 ? { old: true } : null;
+    },
+  });
   // This Filament's agents on each of them (the remote-agents plan's f-ui): Settings › Remote access's switch, its calls
   // made here with that sign-in, the agents' device's token kept in this Filament's machine store — never the page's.
   // Its own name goes with them (the Filament here keeps it in machine.json, services/machine.js): that machine says its

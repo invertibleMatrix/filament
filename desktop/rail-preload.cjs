@@ -1,6 +1,7 @@
 // The app's page's bridge (the owner's remote Filament of 11-06, Part 3; the popover in the rail's place since the
 // owner's of 11-08): what that page may ask of the app — a machine picked in the popover, the popover closed, a
-// machine's menu, the Add sheet's steps and its tailnet's machines — and its state as it moves. Given to the app's page's
+// machine's menu and its buttons, Settings › Machines, the Add sheet's steps and its tailnet's machines — and its state
+// and the machines' loads as they move. Given to the app's page's
 // own view alone (rail.html); the app hears it only from there (lib/rail.js `hears`). No machine's page has it.
 // CommonJS: a sandboxed preload is no module.
 const { contextBridge, ipcRenderer } = require("electron");
@@ -12,6 +13,10 @@ contextBridge.exposeInMainWorld("filamentRail", {
   close: () => ipcRenderer.send("filament:rail-close"),
   /** A machine's own menu, at the pointer. @param {string} id */
   menu: (id) => ipcRenderer.send("filament:rail-menu", String(id)),
+  /** A machine's button in the popover: a new chat there, its chats in the left bar, its update, disconnected or connected. @param {string} id @param {string} act */
+  act: (id, act) => ipcRenderer.send("filament:rail-act", { id: String(id), act: String(act) }),
+  /** Settings › Machines, the popover closed. */
+  openPage: () => ipcRenderer.send("filament:rail-page"),
   /** The Add sheet opened over the window. */
   openAdd: () => ipcRenderer.send("filament:rail-add-open"),
   /** The Add sheet closed. */
@@ -39,6 +44,8 @@ contextBridge.exposeInMainWorld("filamentRail", {
   setupOverSsh: (link) => ipcRenderer.send("filament:rail-ssh-setup", String(link ?? "")),
   /** The machines of this computer's tailnet that answer as a Filament, for the Add sheet (lib/rail.js `tailnet`). @returns {Promise<any>} */
   tailnet: () => ipcRenderer.invoke("filament:rail-tailnet"),
+  /** How loaded each connected machine is, as it moves while the popover is open. @param {(loads: unknown) => void} fn */
+  onLoads: (fn) => void ipcRenderer.on("filament:rail-loads", (_e, loads) => fn(loads)),
   /** @param {(state: unknown) => void} fn */
   onState: (fn) => {
     ipcRenderer.on("filament:rail-state", (_e, state) => fn(state));

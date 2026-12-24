@@ -1096,6 +1096,38 @@ describe("every machine, watched", () => {
     assert.equal(ways().at(-1), "lan", "a better one: taken");
   });
 
+  test("how loaded a machine is: asked where it answers as itself just now, with its sign-in; a Filament that has no such answer is said to be older; one that is away, disconnected or unknown says nothing", async () => {
+    let t = 1_500_000;
+    const x = fleetOf();
+    let list = MACHINES;
+    const fleet = createFleet({ machines: () => list, cookieOf, pick: x.pick, fetchOf: x.fetchOf, now: () => t });
+    assert.equal(await fleet.load("m-mac"), null, "never looked at: no way to it is known yet");
+    await fleet.look();
+    await settle();
+    t += WATCH_MS;
+    await fleet.look();
+    const [sent, picks] = [x.asked.length, x.picked.length];
+    assert.ok("load" in /** @type {any} */ (await fleet.load("m-mac")));
+    assert.deepEqual(x.asked.slice(sent), [{ kind: "url", url: "/api/machine/load", cookie: "__Host-filament_device=persist:machine-m-mac.1@mac.tail1234.ts.net", method: "GET", body: "" }]);
+    assert.deepEqual(x.picked.slice(picks), ["m-mac 1"], "its way asked again first");
+    const mac = x.at["https://mac.tail1234.ts.net"];
+    mac.status = 404;
+    assert.deepEqual(await fleet.load("m-mac"), { old: true });
+    mac.status = 403;
+    assert.deepEqual(await fleet.load("m-mac"), { old: true }, "a Filament that refuses a route it does not say it has");
+    mac.status = 500;
+    assert.equal(await fleet.load("m-mac"), null);
+    mac.status = 200;
+    x.answers["m-mac"] = false;
+    const before = x.asked.length;
+    assert.equal(await fleet.load("m-mac"), null);
+    assert.equal(x.asked.length, before, "nothing sent to an address that did not answer as the machine");
+    list = [MACHINES[0], { ...MACHINES[1], off: true }];
+    x.answers["m-mac"] = true;
+    assert.equal(await fleet.load("m-mac"), null, "disconnected: not asked");
+    assert.equal(await fleet.load("m-none"), null);
+  });
+
   test("a machine that stops answering as itself: nothing more goes there, its way is picked anew, and it is back without a flood; one that refuses the sign-in says so; one removed is forgotten", async () => {
     let t = 2_000_000;
     const x = fleetOf();
