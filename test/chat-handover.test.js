@@ -560,15 +560,22 @@ describe("a chat that goes on on another machine", () => {
     const { moves, moveSteps } = two.there.app;
     const third = nextId();
     moves.tickets.mint({ transfer: third, role: "landing", device: "", from: { id: "another", name: "Another" } });
-    const { head } = await moves.answer(/** @type {any} */ (moves.tickets.get(third)), { op: "look", n: 1, folder: join(theirs, "first try"), roots: [{ key: "project", name: "Game", kind: "project" }], replaces: [first.transfer] }, new Uint8Array());
+    // Asked again while it says it is still at it, as a machine that moves a chat asks.
+    const says = async (/** @type {any} */ head) => {
+      for (;;) {
+        const r = await moves.answer(/** @type {any} */ (moves.tickets.get(third)), head, new Uint8Array());
+        if (!r.head.more) return r.head;
+      }
+    };
+    const head = await says({ op: "look", n: 1, folder: join(theirs, "first try"), roots: [{ key: "project", name: "Game", kind: "project" }], replaces: [first.transfer] });
     assert.deepEqual(head.blockers.map((/** @type {any} */ b) => b.code), ["TAKEN"]);
     // Nor is a move of that machine's own let go of, whoever names it.
     const own = join(two.there.dataDir, "moves", nextId());
     mkdirSync(own);
     writeFileSync(join(own, "handover.json"), JSON.stringify({ role: "back", state: "done" }));
-    const said = await moves.answer(/** @type {any} */ (moves.tickets.get(third)), { op: "land", n: 2, folder: join(theirs, "third"), roots: [{ key: "project", name: "Game", kind: "project" }], replaces: [basename(own)] }, new Uint8Array());
-    assert.deepEqual([said.head.replaced, existsSync(own)], [[], true], JSON.stringify(said.head));
-    assert.equal((await moves.answer(/** @type {any} */ (moves.tickets.get(third)), { op: "cancel", n: 3 }, new Uint8Array())).head.gone, true);
+    const said = await says({ op: "land", n: 2, folder: join(theirs, "third"), roots: [{ key: "project", name: "Game", kind: "project" }], replaces: [basename(own)] });
+    assert.deepEqual([said.replaced, existsSync(own)], [[], true], JSON.stringify(said));
+    assert.equal((await says({ op: "cancel", n: 3 })).gone, true);
     removeTreeSync(own);
     // What came of the first is gone there before room is made for the second.
     const { land } = moveSteps.landing;

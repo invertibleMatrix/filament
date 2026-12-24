@@ -587,10 +587,10 @@ describe("Codex's bridge against a fake app-server", () => {
     type: "codex",
     acp: { command: NODE, args: [FAKE], env: { FAKE_CODEX_CALLS: join(dir, `${id}.jsonl`), ...env }, cwdDefault: dir, permissions: "allow-all", ...acp },
   });
-  /** What Filament sent the upstream's fake: its requests and notifications, oldest first. @param {string} id @returns {any[]} */
+  /** What Filament sent the upstream's fake: its requests and notifications, oldest first, each once its line is whole. @param {string} id @returns {any[]} */
   const heard = (id) =>
     existsSync(join(dir, `${id}.jsonl`))
-      ? readFileSync(join(dir, `${id}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((m) => m.method)
+      ? readFileSync(join(dir, `${id}.jsonl`), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)).filter((m) => m.method)
       : [];
   /** @param {string} id @param {string} method */
   const sent = (id, method) => heard(id).filter((m) => m.method === method);
