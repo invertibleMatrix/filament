@@ -1194,6 +1194,7 @@ export function createAgentLoopTurn(deps) {
     /** @type {Map<string, { server: (typeof mcpServers)[number], tool: string }>} */
     const mcpByName = new Map();
     const mcpReadOnly = new Set();
+    const mcpWaits = new Set();
     /** @type {import("../../core/mcp-door.js").DoorTool[]} */
     const mcpTools = [];
     const mcpLive = mcpServers.filter((s) => s.conn);
@@ -1203,6 +1204,7 @@ export function createAgentLoopTurn(deps) {
         if (mcpByName.has(name)) continue;
         mcpByName.set(name, { server: s, tool: t.tool });
         if (t.readOnly) mcpReadOnly.add(name);
+        if (t.waits) mcpWaits.add(name);
         mcpTools.push({ name, description: t.description, input_schema: t.input_schema, server: s.name, tool: t.tool, ...(t.readOnly ? { readOnly: true } : {}) });
       }
     // The name a Space calls each tool by (a routine's acts, a watcher's), which rules and hooks written before tools went
@@ -3425,6 +3427,7 @@ export function createAgentLoopTurn(deps) {
         reminders,
         observe,
         mcpReadOnly,
+        mcpWaits,
         mcpDoor: mcpIndex,
         mcpCalled,
         // A routine's run calls the connections' tools the person switched it on with, without asking

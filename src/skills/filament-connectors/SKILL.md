@@ -65,6 +65,9 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
 - **Steady** (`"steady": true`): an app's own server, often closed (an IDE's). Once it has answered, a chat that begins
   while it is down still names its tools as it last listed them (kept in `mcp-listings.json`); calls say it does not
   answer, and the chat's prompt never moves when it comes back. Any other server down as a chat begins is left out.
+- **A tool that only waits** (a server of your own: a build's result, a job's end): it says so in its listing,
+  `"_meta": {"filament/waits": true}`. A message you send Filament's own agent ends such a wait at once (the server hears
+  `notifications/cancelled`); the agent answers you and asks for the result again. Any other call runs to its end first.
 - **An IDE's own tools** (the JetBrains plugin): the IDE asks once, *Let Filament's agents use <IDE>'s tools?*; **Allow**
   opens its MCP Server settings where it is off and makes it a steady connector of the project (named for the IDE,
   `rider`), its file, search, terminal and git tools off since every agent has its own. What you change of it in

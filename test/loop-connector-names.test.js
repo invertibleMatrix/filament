@@ -161,3 +161,30 @@ test("a global connector replacement cannot announce a tool list the request did
     check(chat);
   });
 });
+
+test("a call its server says only waits ends as the person writes, their words in the next request; any other runs on", async () => {
+  /** @type {() => Promise<void>} */
+  let steer = async () => {};
+  await wireChat({
+    configure: connectors(() => { const jobs = server("jobs"); return [{ ...jobs, args: [...jobs.args, "--waits"] }, server("sample")]; }),
+    answer: (b, n) => {
+      if (n === 1) setTimeout(() => void steer(), 700);
+      return signed(b, n === 1 ? use("wait", "mcp__jobs__slow", { ms: 20_000 }) : n === 2 ? use("work", "mcp__sample__slow", { ms: 50 }) : text());
+    },
+  }, async chat => {
+    steer = async () => {
+      const { runs } = await (await chat.app.api("/api/runs?kind=agent-turn")).json(), run = runs.find(r => r.status === "running");
+      const r = await chat.app.api(`/api/runs/${encodeURIComponent(run.id)}/steer`, { method: "POST", body: { kind: "note", text: "make it blue", from: "harness" } });
+      assert.equal(r.status, 200);
+    };
+    const t0 = Date.now();
+    await chat.send("go");
+    assert.ok(Date.now() - t0 < 10_000, "the wait gave way");
+    const told = chat.rounds[1].messages.at(-1).content;
+    assert.match(told.find(b => b.type === "tool_result").content, /^Waited \d+ s: the developer sent a message\. It follows\./);
+    assert.ok(!told.find(b => b.type === "tool_result").is_error);
+    assert.ok(told.some(b => b.type === "text" && b.text.includes("make it blue")));
+    assert.deepEqual(results(chat.rounds[2]), [["work", "slow done"]]);
+    check(chat);
+  });
+});
