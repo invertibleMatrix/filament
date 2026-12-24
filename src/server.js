@@ -63,7 +63,7 @@ import { createArrivals } from "./app/project-arrival.js";
 import { createReturns } from "./app/project-return.js";
 import { createMovePlaces } from "./app/move-places.js";
 import { commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
-import { dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
+import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
 import { sweepKept } from "./services/move/kept-list.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
 import { loadKey } from "./services/config/secrets.js";
@@ -5102,7 +5102,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     tickets: moves.tickets,
     records: createMoveRecords({ dataDir, role: "there", log }),
     arrivals,
-    returns: createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() }),
+    returns: createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() }),
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),

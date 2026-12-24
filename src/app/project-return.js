@@ -29,7 +29,7 @@ const TOLD = 50;
 
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, arrivals: import("./project-arrival.js").Arrivals, owners: import("../services/chat-owner.js").ChatOwners,
- *   brings: { busy: (of: string) => boolean, over: (of: string) => Promise<void> }, git: Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "tipsOf" | "takeGit" | "dropGit" | "joinGit"> & Pick<typeof import("../adapters/git/move-repo.js"), "runMarks">,
+ *   brings: { busy: (of: string) => boolean, over: (of: string) => Promise<void> }, git: Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "tipsOf" | "busyIn" | "takeGit" | "dropGit" | "joinGit"> & Pick<typeof import("../adapters/git/move-repo.js"), "runMarks">,
  *   machine: () => { id: string, name: string } }} o  `brings`: Bring back changes, of the same folders
  */
 export function createReturns({ dataDir, copiers, arrivals, owners, brings, git, machine }) {
@@ -82,11 +82,16 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
 
   return {
     standing,
-    /** Why it cannot come back now. @param {string} chat @param {string} from @returns {{ code: string, words: string }[]} */
-    blockers(chat, from) {
+    /** Why it cannot come back now. @param {string} chat @param {string} from @returns {Promise<{ code: string, words: string }[]>} */
+    async blockers(chat, from) {
       const s = standing(chat, from);
       if (!s) return [{ code: "CHANGED", words: `the project does not stand on ${machine().name} as the chat left it any more` }];
-      return brings.busy(s.of) ? [{ code: "BRINGING", words: `changes are being brought back into the project on ${machine().name} now` }] : [];
+      if (brings.busy(s.of)) return [{ code: "BRINGING", words: `changes are being brought back into the project on ${machine().name} now` }];
+      const trees = Object.keys(listOf(s.of, (l) => l.facts()).git?.trees ?? {}).flatMap((w) => {
+        const [key, ...rest] = w.split("/");
+        return s.roots[key] ? [join(s.roots[key], ...rest)] : [];
+      });
+      return (await git.busyIn(trees)).map((b) => ({ ...b, words: `on ${machine().name}, ${b.words}` }));
     },
     /** A page of what this machine took of the project since, or did not want, for that alone to come that changed after. @param {string} chat @param {string} from @param {string} after */
     brought(chat, from, after) {
@@ -126,15 +131,15 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     },
     /** All that came taken in and weighed, before the chat is given: nothing that stands here is changed. @param {string} transfer @param {AbortSignal} signal */
     async prove(transfer, signal) {
-      await git.takeGit({ at: gitAt(transfer), place: placeOf(transfer), transfer, signal });
-      await weigh(transfer, true, signal);
       try {
+        await git.takeGit({ at: gitAt(transfer), place: placeOf(transfer), transfer, signal });
+        await weigh(transfer, true, signal);
         for (let after = ""; after != null; ) {
           signal.throwIfAborted();
           after = (await call(transfer, "able", { after })).after;
         }
       } catch (/** @type {any} */ e) {
-        throw e?.code === "HELD" ? copyFailure(`on ${machine().name}, ${e.message}`, "HELD", e.files, e.more) : e;
+        throw ["HELD", "UNDER_WAY"].includes(e?.code) ? copyFailure(`on ${machine().name}, ${e.message}`, e.code, e.files, e.more) : e;
       }
     },
     /**

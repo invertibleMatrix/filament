@@ -11,14 +11,15 @@
 // from what it finds: cut short, it is done again.
 import { createHash } from "node:crypto";
 import { constants, createReadStream, existsSync, mkdirSync } from "node:fs";
-import { copyFile, link, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, link, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { copyFailure } from "../../core/move-wire.js";
 import { removeFile, removeTree } from "../../files/remove-tree.js";
 import { NO_LOCKS, withoutCredentials } from "./inspect.js";
-import { nulParts, real, same, settingsIn, writeWhole } from "./move-repo.js";
+import { halfDone, nulParts, real, same, settingsIn, writeWhole } from "./move-repo.js";
 import { firstLine, git, repoPlaceOf } from "./snapshot.js";
+import { namesCopy } from "./worktree-records.js";
 import { gitBytes } from "./worktree.js";
 
 /** What `packGit` says it wrote, in its folder; and what `joinGit` is about to do there, so that one cut short still tells it. */
@@ -45,7 +46,9 @@ const NONE = "0".repeat(40);
  * @typedef {{ trees: Record<string, Tree>, refs: Record<string, Record<string, string>>, stashes: Record<string, string[]>, settings: Record<string, [string, string][]> }} Git
  * @typedef {{ trees: Record<string, Tree & { file: string }>, refs: Record<string, string>, stashes: { sha: string, words: string }[], staged: string[], pack: string, lfs: string[],
  *   settings: [string, string][], exclude: string, module: boolean }} Gone  one repository as `packGit` writes it down; `staged`: what is staged, as trees
- * @typedef {{ saved: { tree: string, name: string, as: string }[], notes: string[] }} Joined  `saved`: this machine's own branches and tags the chat's took the place of
+ * @typedef {{ saved: { tree: string, name: string, as: string }[], notes: string[], staged: Record<string, string> }} Joined
+ *   `saved`: this machine's own branches and tags the chat's took the place of; `staged`: what was staged in each folder
+ *   here since the project went, as a stash's commit, "" where nothing was
  */
 
 /** What git answers, or its words thrown. @param {string[]} args @param {string} cwd @param {{ input?: any, signal?: AbortSignal, env?: Record<string, string>, long?: boolean }} [o] */
@@ -203,6 +206,25 @@ async function pointers(folder, revs, signal) {
 
 // Here ----------------------------------------------------------------------------------------------------------------
 
+/** What is half done in a working folder here, in words; "" where nothing is, or no repository. @param {string} folder */
+async function halfIn(folder) {
+  const at = await repoAt(folder);
+  if (!at) return "";
+  return halfDone(at.gitDir) || ((await must([...NO_LOCKS, "ls-files", "-u", "-z"], folder)) ? "a merge" : "");
+}
+/**
+ * Why nothing can be joined to these folders now, each in words: work in them is half done. @param {string[]} folders
+ * @returns {Promise<{ code: string, words: string }[]>}
+ */
+export async function busyIn(folders) {
+  const out = [];
+  for (const folder of folders) {
+    const what = await halfIn(folder);
+    if (what) out.push({ code: "UNDER_WAY", words: `${folder} is in the middle of ${what}: finish it or give it up first` });
+  }
+  return out;
+}
+
 /** @param {string} at @returns {Promise<Gone[]>} */
 const goneIn = async (at) => JSON.parse(await readFile(join(at, SAID), "utf8"));
 /** The one of a repository's folders that is one here; "" where it is new. @param {Gone} g @param {(wire: string) => string} place */
@@ -225,7 +247,10 @@ async function indexed(at, g, where, cwd, signal) {
  * @param {{ at: string, place: (wire: string) => string, transfer: string, signal?: AbortSignal }} o  `at`: the folder that came
  */
 export async function takeGit({ at, place, transfer, signal }) {
-  for (const [n, g] of (await goneIn(at)).entries()) {
+  const repos = await goneIn(at);
+  const [busy] = await busyIn(repos.flatMap((g) => Object.keys(g.trees).map(place)));
+  if (busy) throw copyFailure(busy.words, busy.code);
+  for (const [n, g] of repos.entries()) {
     const home = await homeOf(g, place);
     if (home) {
       await indexed(at, g, [], home, signal);
@@ -268,7 +293,8 @@ const isIn = async (folder, a, b) => (await git(["merge-base", "--is-ancestor", 
 export async function joinGit({ at, place, transfer, base, here, there, signal }) {
   const told = join(at, JOINED);
   /** @type {Joined} */
-  const out = existsSync(told) ? JSON.parse(await readFile(told, "utf8")) : { saved: [], notes: [] };
+  const out = existsSync(told) ? JSON.parse(await readFile(told, "utf8")) : { saved: [], notes: [], staged: {} };
+  const note = (/** @type {string} */ words) => void (out.notes.includes(words) || out.notes.push(words));
   const tell = () => writeWhole(told, JSON.stringify(out));
   /** @type {string[]} */
   const modules = [];
@@ -288,12 +314,22 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
       if (g.module) modules.push(home);
     }
     const { common } = /** @type {{ common: string }} */ (await repoAt(home));
-    for (const w of wires) if (!(await repoAt(place(w)))) await attached(home, place(w), g.trees[w].commit, transfer);
+    /** Those work was begun in since the chat was given: git's part of them stays as it is. @type {Set<string>} */
+    const busy = new Set();
+    for (const w of wires) {
+      const what = await halfIn(place(w));
+      if (!what) continue;
+      busy.add(w);
+      note(`${place(w)} is in the middle of ${what}: its branch and what is staged there stay as they are`);
+    }
+    const free = wires.filter((w) => !busy.has(w));
+    for (const w of free) if (!fresh && !(w in out.staged)) out.staged[w] = await stagedOf(place(w), base?.trees[w] ?? null, here);
+    for (const w of wires) if (!(await repoAt(place(w)))) await attached(home, common, place(w), g.trees[w].commit, transfer);
     await git(["worktree", "repair", ...wires.map(place)], { cwd: home });
     const was = repoIn(base, wires);
     const had = { refs: base?.refs[was] ?? {}, stashes: base?.stashes[was] ?? [], settings: base?.settings[was] ?? [] };
-    const named = await refsJoined({ home, wires: wires.map(place), base: had.refs, came: g.refs, here, there, tree: wires[0], out, tell });
-    for (const w of wires) await headJoined({ folder: place(w), base: base?.trees[w] ?? null, came: g.trees[w], file: g.trees[w].file && join(at, g.trees[w].file), named, signal });
+    const named = await refsJoined({ home, wires: free.map(place), base: had.refs, came: g.refs, here, there, tree: wires[0], out, note, tell });
+    for (const w of free) await headJoined({ folder: place(w), base: base?.trees[w] ?? null, came: g.trees[w], file: g.trees[w].file && join(at, g.trees[w].file), named, staged: out.staged[w] ?? "", here, note, tell, signal });
     const stands = new Set((await stashesOf(home)).map((s) => s.sha));
     for (const s of [...g.stashes].reverse()) if (!stands.has(s.sha) && !had.stashes.includes(s.sha)) await must(["stash", "store", "-q", "-m", s.words || "a stash", s.sha], home);
     await settingsJoined(common, g, had.settings);
@@ -314,13 +350,42 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
   return { ...out, trees };
 }
 
-/** A folder whose files stand made a worktree of a repository here. @param {string} home @param {string} folder @param {string} commit @param {string} transfer */
-async function attached(home, folder, commit, transfer) {
+/** What this machine kept of its own is named so in git's lists. @param {string} what @param {string} here */
+const ownWords = (what, here) => `${what} on ${here}, before the chat came back`;
+/**
+ * What is staged in a folder here and in none of its commits, as a stash of it that nothing names yet; "" where nothing
+ * is, or it was so as the project went. @param {string} folder @param {Tree | null} base @param {string} here
+ */
+async function stagedOf(folder, base, here) {
+  if (!(await repoAt(folder))) return "";
+  const now = await standing(folder);
+  if (now.index === base?.index) return "";
+  const tree = await must(["write-tree"], folder);
+  const none = now.commit ? "" : await must(["mktree"], folder, { input: "" });
+  if (tree === (none || (await must(["rev-parse", "HEAD^{tree}"], folder)))) return "";
+  const made = (/** @type {string} */ of, /** @type {string[]} */ ...on) => must(["commit-tree", of, ...on.flatMap((p) => ["-p", p]), "-m", ownWords("staged", here)], folder);
+  const on = now.commit || (await made(none));
+  return made(tree, on, await made(tree, on)); // as git's own stash is: what is staged a commit of its own beside it
+}
+/**
+ * git's records of worktrees at these folders, where there are none, gone: those alone. Another whose folder is missing
+ * may be on a drive that is not in. @param {string} common @param {string[]} folders
+ */
+async function unrecorded(common, folders) {
+  const records = join(common, "worktrees");
+  for (const name of await readdir(records).catch(() => [])) {
+    const record = join(records, name);
+    if (!existsSync(join(record, "locked")) && folders.some((f) => !existsSync(join(f, ".git")) && namesCopy(record, f))) await removeTree(record);
+  }
+}
+/** A folder whose files stand made a worktree of a repository here. @param {string} home @param {string} common @param {string} folder @param {string} commit @param {string} transfer */
+async function attached(home, common, folder, commit, transfer) {
   if (!commit) return;
   const beside = join(dirname(folder), `.filament-tree-${transfer.slice(0, 8)}`);
   const made = join(beside, basename(folder));
   await removeTree(beside);
-  await git(["worktree", "prune"], { cwd: home });
+  mkdirSync(beside, { recursive: true });
+  await unrecorded(common, [folder, made]);
   await must(["worktree", "add", "-q", "--no-checkout", "--detach", made, commit], home);
   mkdirSync(folder, { recursive: true });
   await rename(join(made, ".git"), join(folder, ".git"));
@@ -330,9 +395,9 @@ async function attached(home, folder, commit, transfer) {
 /**
  * The branches, tags and Filament's own names decided and set. → each of the other machine's by the name it has here,
  * where that is another.
- * @param {{ home: string, wires: string[], base: Record<string, string>, came: Record<string, string>, here: string, there: string, tree: string, out: Joined, tell: () => Promise<void> }} o  `wires`: the folders that come
+ * @param {{ home: string, wires: string[], base: Record<string, string>, came: Record<string, string>, here: string, there: string, tree: string, out: Joined, note: (words: string) => void, tell: () => Promise<void> }} o  `wires`: the folders that come
  */
-async function refsJoined({ home, wires, base, came, here, there, tree, out, tell }) {
+async function refsJoined({ home, wires, base, came, here, there, tree, out, note, tell }) {
   const now = await refsOf(home);
   /** Branches another working folder of this machine stands on. @type {Set<string>} */
   const elsewhere = new Set();
@@ -346,7 +411,6 @@ async function refsJoined({ home, wires, base, came, here, there, tree, out, tel
   const named = new Map();
   /** @type {{ name: string, to: string, from: string }[]} */
   const moves = [];
-  const note = (/** @type {string} */ words) => void (out.notes.includes(words) || out.notes.push(words));
   const free = (/** @type {string} */ name, /** @type {string} */ sha) => {
     for (let n = 1; ; n++) {
       const as = n > 1 ? `${name}-${n}` : name;
@@ -392,17 +456,38 @@ async function refsJoined({ home, wires, base, came, here, there, tree, out, tel
   return named;
 }
 
-/** A working folder's branch, and what is staged in it. @param {{ folder: string, base: Tree | null, came: Tree, file: string, named: Map<string, string>, signal?: AbortSignal }} o */
-async function headJoined({ folder, base, came, file, named, signal }) {
+/** The commit a working folder stands on by itself, on no branch, given one where nothing else has it. @param {string} folder @param {string} commit @param {string} to  where the folder goes @param {string} here */
+async function branched(folder, commit, to, here) {
+  if (!commit || (await must(["for-each-ref", "--count=1", "--contains", commit, "refs/heads", "refs/tags", "refs/remotes"], folder)) || (await isIn(folder, commit, to))) return "";
+  for (let n = 1; ; n++) {
+    const as = `detached-on-${inRef(here)}${n > 1 ? `-${n}` : ""}`;
+    if ((await git(["rev-parse", "--verify", "-q", `refs/heads/${as}`], { cwd: folder })).code === 0) continue;
+    await must(["update-ref", `refs/heads/${as}`, commit, ""], folder);
+    return as;
+  }
+}
+/**
+ * A working folder's branch, and what is staged in it. `staged`: what was staged here (`stagedOf`)
+ * @param {{ folder: string, base: Tree | null, came: Tree, file: string, named: Map<string, string>, staged: string, here: string, note: (words: string) => void, tell: () => Promise<void>, signal?: AbortSignal }} o
+ */
+async function headJoined({ folder, base, came, file, named, staged, here, note, tell, signal }) {
   const now = await standing(folder, signal);
   const to = named.get(came.head) ?? came.head;
   if (came.head !== base?.head && now.head !== to) {
+    const as = now.head.startsWith("refs/") ? "" : await branched(folder, now.commit, came.commit, here);
+    if (as) note(`the commits made in ${folder} on no branch are kept as ${as}`);
+    await tell();
     if (to.startsWith("refs/")) await must(["symbolic-ref", "-m", "filament: the chat came back", "HEAD", to], folder);
     else await must(["update-ref", "--no-deref", "-m", "filament: the chat came back", "HEAD", to], folder);
   }
   const at = await standing(folder, signal);
   // What is staged goes with the commit it was staged on: the other machine's where this folder is on that one now.
   if (!file || at.commit !== came.commit || at.head !== to || at.index === came.index || (came.index === base?.index && came.commit === base?.commit)) return;
+  if (staged) {
+    if (!(await stashesOf(folder)).some((s) => s.sha === staged)) await must(["stash", "store", "-q", "-m", ownWords("staged", here), staged], folder);
+    note(`what was staged in ${folder} is kept as a stash, "${ownWords("staged", here)}"`);
+    await tell();
+  }
   const index = await must(["rev-parse", "--path-format=absolute", "--git-path", "index"], folder);
   for (const until = Date.now() + LOCK_MS; ; await sleep(200)) {
     try {

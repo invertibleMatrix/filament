@@ -6,10 +6,10 @@
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { differs, stateOf } from "../src/adapters/git/move-repo.js";
-import { dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "../src/adapters/git/repo-back.js";
+import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "../src/adapters/git/repo-back.js";
 import { sha256 } from "../src/core/hash.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -48,11 +48,11 @@ async function apart(/** @type {{ beside?: (here: string) => void }} */ { beside
   const place = (/** @type {string} */ w) => join(here, w === "project" ? "Game" : w);
   const base = await gitOf(folders(here));
   const join_ = () => joinGit({ at, place, transfer: TRANSFER, base, here: "This PC", there: "Studio" });
-  const back = async ({ files = true } = {}) => {
+  const back = async ({ files = true, join: joins = true } = {}) => {
     await packGit({ trees: folders(there), there: tipsOf(await gitOf(folders(here))), at });
     await takeGit({ at, place, transfer: TRANSFER });
     if (files) cpSync(there, here, { recursive: true, filter: (f) => !/[\\/]\.git(?:[\\/]|$)/.test(f) });
-    return join_();
+    return joins ? join_() : { saved: [], notes: [], trees: [] };
   };
   return { here: game, there: join(there, "Game"), dirs: { here, there }, at, place, back, again: join_ };
 }
@@ -124,6 +124,76 @@ describe("a repository that comes back", () => {
     assert.equal(git(p.here, "symbolic-ref", "HEAD"), "refs/heads/side");
     assert.equal(git(p.here, "status", "--porcelain"), "A  new.txt");
     assert.equal(refs(p.here)["refs/heads/main"], theirs);
+  });
+
+  test("what was staged here is kept as a stash where the chat's index takes its place", async () => {
+    const p = await apart();
+    put(p.here, "new.txt", "staged here\n");
+    git(p.here, "add", "new.txt");
+    put(p.here, "new.txt", "and changed again\n");
+    commit(p.there, "b.txt", "two\n");
+    const { notes } = await p.back();
+    assert.equal(git(p.here, "status", "--porcelain"), "?? new.txt", "the chat's index, and the file as it stood here");
+    assert.match(notes.join(), /^what was staged in .*Game is kept as a stash, "staged on This PC, before the chat came back"$/);
+    assert.match(git(p.here, "stash", "list"), /^stash@\{0\}: staged on This PC, before the chat came back$/m);
+    assert.deepEqual([git(p.here, "show", "stash@{0}:new.txt"), git(p.here, "stash", "show", "--name-only", "stash@{0}")], ["staged here", "new.txt"]);
+    assert.deepEqual((await p.again()).notes, notes);
+    assert.equal(git(p.here, "stash", "list").split("\n").length, 2, "done again it is kept once");
+    // Committed here since, nothing is staged: a branch keeps it.
+    const p2 = await apart();
+    commit(p2.here, "mine.txt", "made here\n");
+    commit(p2.there, "b.txt", "two\n");
+    assert.deepEqual((await p2.back()).notes, []);
+    assert.equal(git(p2.here, "stash", "list").split("\n").length, 1);
+  });
+
+  test("a merge half done here is said before anything goes; one begun later stays as it is", async () => {
+    const p = await apart();
+    const theirs = commit(p.there, "b.txt", "two\n");
+    git(p.here, "checkout", "-q", "side");
+    commit(p.here, "a.txt", "on the side\n");
+    git(p.here, "checkout", "-q", "main");
+    commit(p.here, "a.txt", "on main\n");
+    const merge = () => assert.throws(() => git(p.here, "merge", "-q", "side"));
+    merge();
+    const words = `${p.here} is in the middle of a merge: finish it or give it up first`;
+    assert.deepEqual(await busyIn([p.here, p.at]), [{ code: "UNDER_WAY", words }]);
+    await assert.rejects(p.back(), { code: "UNDER_WAY", message: words });
+    git(p.here, "merge", "--abort");
+    await p.back({ files: false, join: false });
+    merge();
+    const { notes } = await p.again();
+    assert.match(notes.join("\n"), /Game is in the middle of a merge: its branch and what is staged there stay as they are\nmain is checked out in another folder here and stays as it is: what Studio has of it is main-from-studio/);
+    assert.equal(git(p.here, "ls-files", "-u").split("\n").length, 3);
+    assert.equal(refs(p.here)["refs/heads/main-from-studio"], theirs);
+  });
+
+  test("commits made here on no branch are given one before the folder leaves them", async () => {
+    const p = await apart();
+    git(p.here, "checkout", "-q", "--detach");
+    const mine = commit(p.here, "mine.txt", "made here\n");
+    git(p.there, "checkout", "-qb", "work");
+    commit(p.there, "b.txt", "two\n");
+    const { notes } = await p.back();
+    assert.deepEqual([git(p.here, "symbolic-ref", "HEAD"), refs(p.here)["refs/heads/detached-on-this-pc"]], ["refs/heads/work", mine]);
+    assert.match(notes.join(), /the commits made in .*Game on no branch are kept as detached-on-this-pc/);
+    // On a commit a branch has, there is nothing to keep.
+    const p2 = await apart();
+    git(p2.here, "checkout", "-q", "--detach");
+    git(p2.there, "checkout", "-qb", "work");
+    assert.deepEqual((await p2.back()).notes, []);
+    assert.ok(!("refs/heads/detached-on-this-pc" in refs(p2.here)));
+  });
+
+  test("a worktree on a drive that is not in is still one once a new one came", async () => {
+    const p = await apart({ beside: (here) => git(join(here, "Game"), "worktree", "add", "-q", "-b", "far", join(here, "..", "far")) });
+    const [far, out] = [join(p.dirs.here, "..", "far"), join(p.dirs.here, "..", "drive")];
+    renameSync(far, out);
+    git(p.there, "worktree", "add", "-q", "-b", "thread/two", join(p.dirs.there, "Game-two"));
+    await p.back();
+    renameSync(out, far);
+    assert.equal(git(far, "branch", "--show-current"), "far");
+    assert.equal(git(p.here, "worktree", "list", "--porcelain").match(/^worktree /gm)?.length, 3);
   });
 
   test("a branch another folder here stands on is not moved under it", async () => {

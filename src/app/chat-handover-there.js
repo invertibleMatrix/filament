@@ -187,7 +187,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
           wire: MOVE_WIRE, version, platform: process.platform, system: system(), machine: { id: m.id, name: m.name },
           folder: c.folder, instead: c.instead ?? null, free: c.free, need: c.need, places: c.places, lends: c.lends, notes: c.notes,
           // What came of it already takes some of that room itself.
-          blockers: [...c.blockers.filter((b) => b.code !== "ROOM" || had?.folder !== c.folder), ...(head.needs ? await git.gitThere(head.needs) : []), ...hereAlready(head.chats || []), ...(head.back ? returns.blockers(String(head.back), ticket.from.id) : [])],
+          blockers: [...c.blockers.filter((b) => b.code !== "ROOM" || had?.folder !== c.folder), ...(head.needs ? await git.gitThere(head.needs) : []), ...hereAlready(head.chats || []), ...(head.back ? await returns.blockers(String(head.back), ticket.from.id) : [])],
           models: Object.fromEntries((head.models || []).map((/** @type {string} */ n) => [n, resolves(String(n))])),
         };
       }),
@@ -196,7 +196,8 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       step(ticket.transfer, "land", head, async () => {
         const t = ticket.transfer;
         await arrivals.back(t);
-        if (head.back && returns.blockers(String(head.back), ticket.from.id).length) throw copyFailure(returns.blockers(String(head.back), ticket.from.id)[0].words, "CHANGED");
+        const [no] = head.back ? await returns.blockers(String(head.back), ticket.from.id) : [];
+        if (no) throw copyFailure(no.words, "CHANGED");
         await returns.drop(t);
         const { folder } = await arrivals.land(t, asking(ticket, head));
         records.write(t, { role: "there", state: "landing", at: now(), from: ticket.from });

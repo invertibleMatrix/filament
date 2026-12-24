@@ -33,6 +33,8 @@ const UNDER_WAY = Object.freeze({
   REVERT_HEAD: "a revert",
   BISECT_LOG: "a bisect",
 });
+/** What is half done in a working folder, by its own git folder, in words; "" where nothing is. @param {string} gitDir */
+export const halfDone = (gitDir) => Object.entries(UNDER_WAY).find(([file]) => existsSync(join(gitDir, file)))?.[1] ?? "";
 /** How long a lock of git's is waited for: a `git status` of an editor holds one for a moment. */
 const LOCK_MS = 5000;
 /** How long an index may take to be told of its files: each is read once, through its filter. */
@@ -210,7 +212,10 @@ export async function goingWith(folders, { home = homedir() } = {}) {
       if (rootOf(o.path)) leave.push({ path: wire(o.path), kind: "worktree", why: `a worktree of this repository${o.branch ? `, on ${o.branch},` : ""} which none of these chats works in` });
       else stays.push({ folder: o.path, branch: o.branch });
     }
-    for (const u of r.used) for (const [file, what] of Object.entries(UNDER_WAY)) if (existsSync(join(u.gitDir, file))) no("UNDER_WAY", `${u.top} is in the middle of ${what}: finish it or give it up first`);
+    for (const u of r.used) {
+      const what = halfDone(u.gitDir);
+      if (what) no("UNDER_WAY", `${u.top} is in the middle of ${what}: finish it or give it up first`);
+    }
     const lock = await lockIn(r.common, r.used.map((u) => u.gitDir));
     if (lock) no("LOCKED", `git is at work in ${r.main}, by its file ${lock}: wait for it, or remove that file if no git runs`);
     for (const line of (await read(join(r.common, "objects/info/alternates"))).split(/\r?\n/)) {
