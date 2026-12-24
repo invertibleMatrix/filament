@@ -11,7 +11,7 @@ import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { ROWS_PAGE, UNIT_BYTES, copyFailure, isWirePath } from "../core/move-wire.js";
 import { removeTree } from "../files/remove-tree.js";
-import { KEPT_DIR, asItWas, keptFile, openKept } from "../services/move/kept-list.js";
+import { KEPT_DIR, asItWas, keptFile, openKept, untouched } from "../services/move/kept-list.js";
 import { FILE, GONE, longPath } from "../services/move/scan.js";
 
 /** The folder on the wire what git keeps comes in, and where it lands in the transfer's own. */
@@ -103,13 +103,14 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
       const files = [];
       const list = openKept(keptFile(dataDir, of));
       try {
+        const { read } = list.facts();
         for (const [path, kind, size, mtime] of rows.slice(0, ROWS_PAGE)) {
           if (![FILE, GONE].includes(kind) || !isWirePath(path) || !roots[path.slice(0, path.indexOf("/"))]) continue;
           const at = longPath(join(roots[path.slice(0, path.indexOf("/"))], path.slice(path.indexOf("/") + 1)));
           const st = await lstat(at).catch(() => null);
           const base = list.get(path);
           const was = base?.kind === FILE ? base : null;
-          if (st ? !st.isFile() || (was && (asItWas(was, { size: st.size, mtime: st.mtimeMs }) || (was.size === st.size && was.sha && (await shaOf(at, st.size))?.equals(was.sha)))) : !was) continue;
+          if (st ? !st.isFile() || (was && (untouched(was, { size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs }, read) || (was.size === st.size && was.sha && (await shaOf(at, st.size))?.equals(was.sha)))) : !was) continue;
           if (kind === GONE ? !st : st && asItWas({ size, mtime }, { size: st.size, mtime: st.mtimeMs })) continue; // the same there
           files.push({ path, here: st ? { size: st.size, mtime: st.mtimeMs } : null });
         }

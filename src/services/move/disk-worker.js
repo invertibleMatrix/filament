@@ -295,6 +295,7 @@ function write(m) {
         fs.ftruncateSync(fd, f.size);
         fs.futimesSync(fd, f.mtime / 1000, f.mtime / 1000);
         fs.fchmodSync(fd, f.mode);
+        if (m.flush) fs.fsyncSync(fd);
       } finally {
         fs.closeSync(fd);
       }
@@ -317,6 +318,7 @@ function write(m) {
         put(fd, parts.get(f.path), 0);
         fs.futimesSync(fd, f.mtime / 1000, f.mtime / 1000);
         fs.fchmodSync(fd, f.mode);
+        if (m.flush) fs.fsyncSync(fd);
       } finally {
         fs.closeSync(fd);
       }

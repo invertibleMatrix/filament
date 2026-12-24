@@ -56,6 +56,7 @@ const LEFT = Object.freeze({
   FOLDER: "a folder with files of its own stands there here",
   HELD: "another program holds it: close that program",
   CHANGED: "it changed here since",
+  LOST: "the file that stood here is not kept any more",
 });
 /** @param {{ path: string, why: string }} f */
 export const leftWords = (f) => `${nameOf(f.path)}: ${LEFT[f.why] ?? `it could not be written (${f.why})`}`;

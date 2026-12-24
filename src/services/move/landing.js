@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ROWS_PAGE, UNIT_BYTES, copyFailure, isWirePath, linkStays, nameTrouble } from "../../core/move-wire.js";
 import { createHands } from "./disk-hands.js";
-import { keepList } from "./kept-list.js";
+import { LEFT_MOST, keepList, readNow, readOf } from "./kept-list.js";
 import { createPutting } from "./put-in-place.js";
 import { FILE, FOLDER, GONE, LINK, longPath } from "./scan.js";
 import { digestOf } from "./source.js";
@@ -59,6 +59,8 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   let borrowing = null;
   /** @type {import("./put-in-place.js").Putting | null} */
   let putting = null;
+  /** What goes in a project that stands here is on the drive before the journal says it came: all that follows is renames. */
+  let flush = false;
   /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
   const asWriting = async (work) => {
     writing++;
@@ -342,8 +344,8 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           for (const f of came) unsaid.run(f.path);
         });
         const failed = [
-          ...(came.length ? (await hands.do({ op: "pack", files: came, z: u.z === true, raw, body, roots: at() })).failed : []),
-          ...(here.length ? (await hands.do({ op: "whole", files: here, roots: at() })).failed : []),
+          ...(came.length ? (await hands.do({ op: "pack", flush, files: came, z: u.z === true, raw, body, roots: at() })).failed : []),
+          ...(here.length ? (await hands.do({ op: "whole", flush, files: here, roots: at() })).failed : []),
         ];
         const not = new Set(failed.map((/** @type {any} */ f) => f.path));
         together(() => {
@@ -371,7 +373,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           else if (n !== Math.ceil(e.size / UNIT_BYTES) || h.digest("hex") !== f.sha) failed.push({ path: f.path, code: "BLOCKS" });
           else right.push({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: f.sha });
         }
-        if (right.length) failed.push(...(await hands.do({ op: "whole", files: right, roots: at() })).failed);
+        if (right.length) failed.push(...(await hands.do({ op: "whole", flush, files: right, roots: at() })).failed);
         const not = new Set(failed.map((f) => f.path));
         together(() => {
           for (const f of right) if (!not.has(f.path)) have.run(Buffer.from(f.sha, "hex"), f.path, f.size, f.mtime);
@@ -445,10 +447,22 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       }
       return out;
     },
-    /** What came kept as a list of its own, for what changes after to be told by. @param {Parameters<typeof keepList>[1]} o */
-    keep: (o) => keepList(db, o),
+    /**
+     * What came kept as a list of its own, for what changes after to be told by; what could not be put here is on it as
+     * it was before, and named in it for the other machine's list to say the same.
+     * @param {{ to: string, facts: Omit<import("./kept-list.js").KeptFacts, "read">, over?: string }} o
+     */
+    keep(o) {
+      const without = putting ? putting.left() : [];
+      // A list over another is true since that one was: what changed here meanwhile and was not asked about is not in it.
+      const read = o.over ? readOf(o.over) : readNow();
+      keepList(db, { ...o, without, facts: { ...o.facts, read, left: without.length > LEFT_MOST ? null : without } });
+    },
     /** What came put in folders that stand here (put-in-place.js). @param {import("./put-in-place.js").Into} into */
-    putting: (into) => (putting = createPutting({ db, hands, staged: at, sliceMs, into })),
+    putting(into) {
+      flush = true;
+      return (putting = createPutting({ db, fact, hands, staged: at, bootedAt, sliceMs, into }));
+    },
     fact,
     async close() {
       await hands.close();

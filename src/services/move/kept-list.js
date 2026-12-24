@@ -18,6 +18,10 @@ export const KEPT_DIR = "moves-kept";
 const ASIDE_MS = 30 * 86_400_000;
 /** Two times that are one: a drive rounds what it is given. */
 const TIME_MS = 2;
+/** How coarse a drive's own clock may be. */
+const CLOCK_MS = 2000;
+/** How many of what could not be put a list names: with more, only the machine it could not be put on has one. */
+export const LEFT_MOST = 2000;
 
 /** A transfer's list. @param {string} dataDir @param {string} transfer */
 export const keptFile = (dataDir, transfer) => {
@@ -32,8 +36,10 @@ export const isGits = (path) => /\/\.git(?:\/|$)/i.test(path);
  * @typedef {{ kind: number, size: number, mtime: number, mode: number, target: string | null, sha: Uint8Array | null }} Look  how one stands
  * @typedef {Look & { path: string, brought: number }} Kept
  *   `brought`: how it stands is known from the other machine, since the project went; of kind GONE, it is gone there
- * @typedef {{ roots: Record<string, string>, other: { id: string, name: string }, at: number, marks: boolean, take?: string[], works?: string[], heads?: Record<string, string>, git?: any }} KeptFacts
+ * @typedef {{ roots: Record<string, string>, other: { id: string, name: string }, at: number, read: number, marks: boolean, left?: string[] | null, take?: string[], works?: string[], heads?: Record<string, string>, git?: any }} KeptFacts
  *   `roots`: each folder that went, by its key, where it stands on this machine; `other`: the machine at the other end;
+ *   `read`: a file not touched since is as the list has it, by this machine's clock; `left`: what could not be put here,
+ *   which is on the list as it was before; null where it is more than a list names;
  *   `marks`: a file's run and write marks say the same on both; `take` and `works`: what the reading of the folders was
  *   told as they went; `heads`: the commit each repository's folder was on; `git`: how the repositories stood, on the
  *   machine they went from (adapters/git/repo-back.js `gitOf`)
@@ -41,20 +47,25 @@ export const isGits = (path) => /\/\.git(?:\/|$)/i.test(path);
 
 /** Whether what stands on the disk has the size and time of a file of the list. @param {{ size: number, mtime: number }} b @param {{ size: number, mtime: number }} st */
 export const asItWas = (b, st) => b.size === st.size && Math.abs(b.mtime - st.mtime) <= TIME_MS;
+/** …and nothing touched it since the list was true: a time can be set back, not when that was done. @param {{ size: number, mtime: number }} b @param {{ size: number, mtime: number, ctime: number }} st @param {number} read */
+export const untouched = (b, st, read) => asItWas(b, st) && st.ctime <= read;
+/** From when on what is touched is not known, for a reading that begins now. */
+export const readNow = () => Date.now() - CLOCK_MS;
 /** Whether its marks are the ones the list has, as this system reads them. @param {number} was @param {number} now */
 export const marksAsWere = (was, now) => modeOf(was) === now;
 
 /**
  * A journal's rows kept as such a list: whole under its name, or not there. @param {DatabaseSync} db  the journal, either
- * side's @param {{ to: string, facts: KeptFacts, over?: string }} o  `over`: the list the journal says the changes since
- *   of: what is kept is that one with them in it, the same on both sides
+ * side's @param {{ to: string, facts: KeptFacts, over?: string, without?: string[] }} o  `over`: the list the journal says
+ *   the changes since of: what is kept is that one with them in it, the same on both sides; `without`: the paths it stays
+ *   as it was for
  */
-export function keepList(db, { to, facts, over = "" }) {
+export function keepList(db, { to, facts, over = "", without = [] }) {
   const fresh = `${to}.new`;
   mkdirSync(dirname(to), { recursive: true });
   if (existsSync(fresh)) removeFileSync(fresh);
   db.prepare("ATTACH ? AS list").run(fresh);
-  if (over) db.prepare("ATTACH ? AS before").run(over);
+  if (over) db.prepare("ATTACH ? AS prior").run(over);
   try {
     db.exec(`CREATE TABLE list.entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB, brought INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
       CREATE TABLE list.facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;`);
@@ -64,10 +75,13 @@ export function keepList(db, { to, facts, over = "" }) {
     const rows = (/** @type {string} */ from) => db.prepare(`INSERT OR REPLACE INTO list.entries SELECT path, kind, size, mtime, mode, target, sha, 0 FROM ${from}
       WHERE substr(path, 1, instr(path, '/') - 1) IN (SELECT value FROM json_each(?)) AND NOT gits(path)`).run(keys);
     if (over) {
-      rows("before.entries");
+      rows("prior.entries");
       if (db.prepare("SELECT 1 FROM main.sqlite_master WHERE name='known'").get()) rows("main.known");
     }
     rows("main.entries");
+    const not = db.prepare("DELETE FROM list.entries WHERE path=?");
+    const as = over ? db.prepare("INSERT INTO list.entries SELECT path, kind, size, mtime, mode, target, sha, 0 FROM prior.entries WHERE path=?") : null;
+    for (const path of without) (not.run(path), as?.run(path));
     db.exec(`DELETE FROM list.entries WHERE kind=${GONE}`);
     db.prepare("INSERT INTO list.facts VALUES('facts', ?)").run(JSON.stringify(facts));
     db.exec("COMMIT");
@@ -76,7 +90,7 @@ export function keepList(db, { to, facts, over = "" }) {
     throw e;
   } finally {
     db.exec("DETACH list");
-    if (over) db.exec("DETACH before");
+    if (over) db.exec("DETACH prior");
   }
   replaceFileSync(fresh, to);
 }
@@ -93,6 +107,16 @@ export async function sweepKept(dataDir, { needed, stands, now }) {
     const transfer = n.slice(0, 32);
     if (needed(transfer)) continue;
     if (n === transfer ? now - (statSync(join(lists, n), { throwIfNoEntry: false })?.mtimeMs ?? now) > ASIDE_MS : !stands(transfer)) await removeTree(join(lists, n)).catch(() => {}); // held, it goes at the next start
+  }
+}
+
+/** Since when a file touched may be another than a list says. @param {string} file */
+export function readOf(file) {
+  const list = openKept(file);
+  try {
+    return list.facts().read;
+  } finally {
+    list.close();
   }
 }
 

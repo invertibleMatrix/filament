@@ -14,7 +14,7 @@
 // says so first, `brought` and `clash` what this machine did to it since, `tips` what its repositories have.
 import { MOVE_WIRE, copyFailure, underOf } from "../core/move-wire.js";
 import { pathsThere } from "../core/chat-rows.js";
-import { KEPT_DIR, keptFile } from "../services/move/kept-list.js";
+import { KEPT_DIR, keptFile, openKept } from "../services/move/kept-list.js";
 import { tryRemoveFileSync } from "../files/remove-tree.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -118,6 +118,17 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       await copiers.call(transfer, { op: "keep", to, facts: { roots: Object.fromEntries(roots.map((r) => [r.key, r.final])), other, at: now(), marks: false }, ...(a?.back ? { over: a.back.kept } : {}) });
     } catch (/** @type {any} */ e) {
       log("error", `[move] what the project was as it came could not be kept: what changes here cannot be brought back by it (${e?.message || e})`);
+    }
+  };
+  /** What could not be put in the project here, for the other machine's list to say it as this one's does. @param {string} transfer */
+  const leftOf = (transfer) => {
+    const file = keptFile(dataDir, transfer);
+    if (!existsSync(file)) return [];
+    const list = openKept(file);
+    try {
+      return list.facts().left ?? null;
+    } finally {
+      list.close();
     }
   };
   /** What was kept of a transfer that is over goes: where a program holds it, as Filament starts again. @param {string} transfer */
@@ -253,7 +264,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       return step(t, "open", head, async () => {
         if (owners.get(t)?.standing === "here") {
           await settled(t);
-          return { open: true };
+          return { open: true, left: leftOf(t) };
         }
         const r = records.read(t);
         if (!r || r.state === "landing") throw copyFailure("what came of this chat is not on this machine any more", "GONE");
@@ -290,7 +301,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     await settled(transfer);
     log("info", `[move] ${ids.length === 1 ? "a chat" : `a chat and ${ids.length - 1} of its threads`} came ${back ? "back " : ""}from ${r.from.name}, with ${back ? `what changed in ${back.roots.project}` : r.projects?.length === 1 ? "its project" : "their projects"}`);
     opened(ids);
-    return { open: true };
+    return { open: true, left: leftOf(transfer) };
   }
 
   /** The openings that wait to be tried again. @type {Map<string, { timer: NodeJS.Timeout, tries: number }>} */

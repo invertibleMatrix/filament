@@ -3,7 +3,7 @@
 // hashed). Three looks decide each file: as it went (kept-list.js), as it is there, as it is here. One this machine did
 // not touch since takes the other's; one both changed waits for the person; one that is the same already is left. The
 // file that stood here is kept in a folder of the transfer's own first, so all of it can be taken back; each step is in
-// the journal before it is made, so one cut short is gone on with.
+// the journal before it is made, so one cut short is gone on with, or taken back.
 //
 // A chat that comes back brings its project with it (`wins`): nobody is asked then. Where both changed a file the chat's
 // is taken, and the one that stood here is kept; a file another program holds is waited for, never left out.
@@ -11,8 +11,8 @@ import * as fs from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { UNIT_BYTES, copyFailure, foldedPath, foldsNames } from "../../core/move-wire.js";
-import { removeEmptyDirSync } from "../../files/remove-tree.js";
-import { asItWas, marksAsWere, openKept } from "./kept-list.js";
+import { marksAsWere, openKept, untouched } from "./kept-list.js";
+import { emptied, flushed, moved, nameHere, removeOne } from "./one-file.js";
 import { FILE, FOLDER, GONE, LINK, leadsTo, longPath, modeOf } from "./scan.js";
 
 /** How many files are weighed, or put, as one step of the journal. */
@@ -25,6 +25,8 @@ const ROUNDS = 3;
 const ROUND_MS = 400;
 /** How many rows a page of the plan has. */
 const PAGE = 500;
+/** How far apart two readings of when a machine started may be, its clock set right between them. */
+const BOOT_MS = 60_000;
 /** What says another program holds a file, or this account may not touch it. */
 const HELD = new Set(["EBUSY", "EPERM", "EACCES", "ETXTBSY"]);
 /** What ends the work whatever file it was on. */
@@ -32,7 +34,10 @@ const STOPS = new Set(["ENOSPC", "EDQUOT", "EROFS", "EIO"]);
 /** Where a file that is nobody's any more waits to go with what came: beside it, for one a program runs can be renamed alone. */
 const OLD = ".filament-old";
 
-/** Where one stands: not begun, begun, put, left as it is here; being taken back, taken back, left as it was put. */
+/**
+ * Where one stands: not begun, begun, put, left as it is here; being taken back, taken back, left as it was put. One
+ * begun and named in `left` has nothing where it stood: a program holds it, and it is gone on with.
+ */
 const OPEN = 0;
 const BEGUN = 1;
 const DONE = 2;
@@ -54,15 +59,18 @@ const BACK_LEFT = 6;
  */
 
 /**
- * @param {{ db: import("node:sqlite").DatabaseSync, hands: ReturnType<typeof import("./disk-hands.js").createHands>, staged: () => Record<string, string>, sliceMs: number, into: Into }} o
- *   `db`: the landing's journal; `staged`: each root's folder with what came
+ * @param {{ db: import("node:sqlite").DatabaseSync, fact: { get: (k: string) => any, set: (k: string, v: any) => void }, hands: ReturnType<typeof import("./disk-hands.js").createHands>, staged: () => Record<string, string>, bootedAt: number, sliceMs: number, into: Into }} o
+ *   `db`: the landing's journal, `fact`: what it says of itself; `staged`: each root's folder with what came;
+ *   `bootedAt`: when this machine started
  */
-export function createPutting({ db, hands, staged, sliceMs, into }) {
+export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into }) {
   db.exec(`CREATE TABLE IF NOT EXISTS plan(path TEXT PRIMARY KEY, kind INTEGER, why TEXT, act TEXT, open INTEGER NOT NULL DEFAULT 0, pair TEXT, twin TEXT, now TEXT, base TEXT, merged TEXT, phase INTEGER,
       state INTEGER NOT NULL DEFAULT 0, round INTEGER NOT NULL DEFAULT 0, put TEXT, left TEXT, aside TEXT) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS folds(f TEXT, path TEXT, gone INTEGER, PRIMARY KEY(f, path)) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS steps ON plan(state, phase, path);`);
   const kept = openKept(into.kept, { write: true });
+  /** One touched after this is read, whatever its size and time say. */
+  const since = kept.facts().read;
   const folds = foldsNames(process.platform);
   const splits = (/** @type {string} */ path) => ({ key: path.slice(0, path.indexOf("/")), rel: path.slice(path.indexOf("/") + 1) });
   const under = (/** @type {Record<string, string>} */ roots, /** @type {string} */ path) => longPath(join(roots[splits(path).key], splits(path).rel));
@@ -125,12 +133,12 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
     return r ? { ...r, sha: r.sha ? Buffer.from(r.sha, "hex") : null } : null;
   };
   /** Whether what stands is what was looked at. @param {Here | null} a @param {Here | null} b */
-  const alike = (a, b) => (!a || !b ? !a && !b : a.kind === b.kind && (a.kind === FOLDER || (a.size === b.size && Math.abs(a.mtime - b.mtime) <= 2 && a.target === b.target)));
+  const alike = (a, b) => (!a || !b ? !a && !b : a.kind === b.kind && (a.kind === FOLDER || (a.kind === LINK ? a.target === b.target : a.size === b.size && Math.abs(a.mtime - b.mtime) <= 2)));
   /** Whether it was not touched either. @param {Here | null} a @param {Here | null} b */
   const still = (a, b) => alike(a, b) && (!a || !b || a.kind === FOLDER || (a.mtime === b.mtime && a.ctime === b.ctime));
 
-  /** Whether the putting was begun: the plan stands then. */
-  const begun = () => Boolean(db.prepare("SELECT 1 FROM plan WHERE state>0 LIMIT 1").get());
+  /** Whether the putting was begun: the plan stands then. One left as it was weighed says nothing of that. */
+  const begun = () => Boolean(db.prepare(`SELECT 1 FROM plan WHERE state NOT IN (${OPEN}, ${LEFT}) LIMIT 1`).get());
 
   /** One page of what came, weighed. @param {any[]} rows */
   const weighed = async (rows) => {
@@ -149,8 +157,8 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       const x = { path: r.path, t: there(r), base, here, twin, passable, moved: false };
       out.push(x);
       if (here?.kind !== FILE) continue;
-      // By its size and time it is as it went: its bytes need no reading.
-      if (base?.kind === FILE && asItWas(base, here) && (!into.marks || marksAsWere(base.mode, here.mode))) here.sha = base.sha;
+      // Not touched since the list was made: its bytes need no reading.
+      if (base?.kind === FILE && untouched(base, here, since) && (!into.marks || marksAsWere(base.mode, here.mode))) here.sha = base.sha;
       else if ([base, x.t].some((b) => b?.kind === FILE && b.size === here.size)) read.push({ path: r.path, at: join(into.roots[splits(r.path).key], splits(r.path).rel), size: here.size, mtime: here.mtime });
     }
     const lots = read.filter((f) => f.size > UNIT_BYTES).map((f) => [f]);
@@ -175,6 +183,8 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
     });
   };
 
+  /** Where what is put of one waits: the text both changes were made one in, or what came. @param {any} p */
+  const fromOf = (p) => (p.act === "merge" ? longPath(p.merged) : under(staged(), p.path));
   /** One put where the plan has it, what stood there kept. @param {any} p  its row, begun @returns {string}  why it is left, "" where it is put */
   const putOne = (p) => {
     const at = place(p.path);
@@ -201,7 +211,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       if (stands?.kind === FOLDER) emptied(at);
       return "";
     }
-    const from = p.act === "merge" ? longPath(p.merged) : under(staged(), p.path);
+    const from = fromOf(p);
     const comes = gone ? null : look(from);
     // Put already, before the journal could say so; else what came is not there any more.
     if (!gone && !comes) {
@@ -219,10 +229,19 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       if (!into.marks && process.platform !== "win32" && now?.kind === FILE && comes?.kind === FILE) fs.chmodSync(from, now.mode);
       moved(from, at);
     } catch (e) {
-      if (aside) moved(aside, at);
+      if (aside) {
+        moved(aside, at);
+        if (seen) standsAgain(p);
+      }
       throw e;
     }
     return "";
+  };
+  /** Moved there and back, what stands is still the one that was weighed, whatever the drive says of when it was touched. @param {any} p */
+  const standsAgain = (p) => {
+    const stands = look(place(p.path));
+    const now = readBack(p.now);
+    if (stands && now) db.prepare("UPDATE plan SET now=? WHERE path=?").run(written({ ...now, mtime: stands.mtime, ctime: stands.ctime }), p.path);
   };
   /** What stands here put out of the way, and kept. @param {any} p @param {string} at @param {boolean} seen  it is what was weighed @returns {string}  where */
   const setAside = (p, at, seen) => {
@@ -252,68 +271,117 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       if (p.twin && stands) fs.renameSync(at, place(p.twin));
       return "";
     }
-    const back = !now || now.kind === FOLDER ? null : look(wasAt(p.path));
-    if (stands && !alike(stands, put)) return p.state === BACK_BEGUN && !back && alike(stands, now) ? "" : "CHANGED";
+    const own = asideOf(p);
+    // Never put out of the way, or back already; else what is put stays, for there is nothing to stand in its place.
+    if (now && now.kind !== FOLDER && !own) return alike(stands, now) ? "" : "LOST";
+    if (stands && !alike(stands, put)) return alike(stands, now) ? "" : "CHANGED";
     if (!stands && put && p.state === DONE) return "CHANGED";
     if (stands?.kind === FOLDER) {
-      if (now?.kind === FOLDER) return "";
       // What the person put in it since stays, and the folder with it.
       if (!emptied(at)) return now ? "FOLDER" : "";
-    } else if (stands) removeOne(at);
+    } else if (stands && !(own?.kind === FILE && stands.kind === FILE && !p.twin)) removeOne(at); // a file takes another's place in one step
     if (now?.kind === FOLDER) fs.mkdirSync(at, { recursive: true });
-    else if (back) {
+    else if (own) {
       const to = p.twin ? place(p.twin) : at;
       fs.mkdirSync(dirname(to), { recursive: true });
       moved(wasAt(p.path), to);
     }
     return "";
   };
+  /** What stood where one was put, as it is kept: none of a folder, which is made again. @param {any} p */
+  const asideOf = (p) => {
+    const now = readBack(p.now);
+    return now && now.kind !== FOLDER ? look(wasAt(p.path)) : null;
+  };
+
+  /**
+   * After the machine went off: the last renames the journal says were made may never have reached the drive, though
+   * every byte that came did before it was named here (landing.js). Such a one is begun again.
+   * @param {number} until @returns {boolean}  whether some are not looked at yet
+   */
+  const lookedAgain = (until) => {
+    const had = fact.get("putting") ?? { booted: bootedAt, after: "" };
+    if (Math.abs(had.booted - bootedAt) > BOOT_MS) {
+      const lot = db.prepare(`SELECT * FROM plan WHERE state IN (${DONE}, ${BACK}) AND act NOT IN ('keep', 'note') AND path>? ORDER BY path LIMIT ${WEIGHED}`);
+      const mark = db.prepare("UPDATE plan SET state=? WHERE path=?");
+      for (let rows; (rows = /** @type {any[]} */ (lot.all(had.after))).length; ) {
+        sure.clear();
+        const again = rows.filter((p) => {
+          if (way(p.path) === "other") return false;
+          const [stands, now, put] = [look(place(p.path)), readBack(p.now), readBack(p.put)];
+          const [is, was] = p.state === DONE ? [put, now] : [now, put];
+          if (!is) return !!stands && alike(stands, was);
+          return !alike(stands, is) && (is.kind === FOLDER ? !stands : !!(p.state === DONE ? look(fromOf(p)) : asideOf(p)));
+        });
+        had.after = rows[rows.length - 1].path;
+        together(() => {
+          for (const p of again) {
+            mark.run(p.state === DONE ? BEGUN : BACK_BEGUN, p.path);
+            if (p.state === DONE && alike(look(place(p.path)), readBack(p.now))) standsAgain(p);
+          }
+          fact.set("putting", had);
+        });
+        if (Date.now() > until) return true;
+      }
+    }
+    fact.set("putting", { booted: bootedAt, after: "" });
+    return false;
+  };
 
   /**
    * Rows worked a lot at a time, each lot in the journal before and after, until none is left or the slice ends.
-   * @param {{ from: number, begun: number, done: number, left: number, order: string, where?: string, work: (p: any) => string, after: (rows: any[]) => void }} o
+   * `from`: the states of those to work; `again`: where one stands that a program holds, till it is tried again.
+   * @param {{ from: number[], again: number, begun: number, done: number, left: number, order: string, where: string, until: number, work: (p: any) => string, after: (rows: any[]) => void }} o
    */
-  const worked = async ({ from, begun: under, done, left, order, where = "1", work, after }) => {
-    const until = Date.now() + sliceMs;
-    const lot = db.prepare(`SELECT * FROM plan WHERE state IN (${from}, ${under}) AND round=? AND ${where} ORDER BY ${order} LIMIT ${PUT}`);
-    const mark = db.prepare("UPDATE plan SET state=? WHERE path=?");
-    const said = db.prepare("UPDATE plan SET state=?, left=?, put=?, round=? WHERE path=?");
-    for (let round = 0; round < ROUNDS; round++) {
-      for (let rows; (rows = /** @type {any[]} */ (lot.all(round))).length; ) {
-        if (Date.now() > until) return true;
+  const worked = async ({ from, again: waits, begun: under, done, left, order, where, until, work, after }) => {
+    const open = `state IN (${from.join(", ")}) AND round=? AND ${where}`;
+    const lot = db.prepare(`SELECT * FROM plan WHERE ${open} ORDER BY ${order} LIMIT ${PUT}`);
+    const mark = db.prepare("UPDATE plan SET state=?, put=? WHERE path=?");
+    const said = db.prepare("UPDATE plan SET state=?, left=?, round=? WHERE path=?");
+    for (let round = 0, any = false; round < ROUNDS; round++) {
+      for (let rows; (rows = /** @type {any[]} */ (lot.all(round))).length; any = true) {
+        if (any && Date.now() > until) return true;
         sure.clear();
-        together(() => rows.forEach((p) => mark.run(under, p.path)));
-        /** @type {{ p: any, why: string, put: string | null, again: boolean }[]} */
+        together(() => {
+          for (const p of rows) {
+            // How what is put stands is known before it is: one cut short can be told from the person's own.
+            if (done === DONE && p.act !== "keep" && p.act !== "note") p.put = written(came.get(p.path)?.kind === GONE ? null : look(fromOf(p))) ?? p.put;
+            mark.run(under, p.put, p.path);
+          }
+        });
+        /** @type {{ p: any, why: string, state: number, round: number }[]} */
         const ended = [];
         try {
           for (const p of rows) {
             let why = "";
-            let again = false;
+            let [state, next] = [done, 0];
             try {
               why = work(p);
             } catch (/** @type {any} */ e) {
               if (e?.code === "GONE") throw e;
               if (STOPS.has(e?.code)) throw copyFailure("the drive is full, or takes nothing: what is not put yet waits", e.code === "ENOSPC" || e.code === "EDQUOT" ? "FULL" : "WRITE");
               why = HELD.has(e?.code) ? "HELD" : String(e?.code || e?.message || e);
-              again = why === "HELD" && (into.wins === true || round + 1 < ROUNDS);
+              if (why === "HELD" && (into.wins === true || round + 1 < ROUNDS)) [state, next] = [waits, round + 1];
+              else if (!look(place(p.path)) && asideOf(p)) [state, next] = [under, ROUNDS]; // what stood here is not back in its place
             }
-            ended.push({ p, why, put: !why && done === DONE ? written(look(place(p.path))) : p.put, again });
+            ended.push({ p, why, state: why && state === done ? left : state, round: next });
           }
         } finally {
           after(ended.filter((x) => !x.why).map((x) => x.p));
-          together(() => ended.forEach((x) => said.run(x.again ? from : x.why ? left : done, x.why || null, x.put, x.again ? round + 1 : 0, x.p.path)));
+          together(() => ended.forEach((x) => said.run(x.state, x.why || null, x.round, x.p.path)));
         }
       }
-      if (db.prepare(`SELECT 1 FROM plan WHERE state=${from} AND round=? LIMIT 1`).get(round + 1)) await sleep(ROUND_MS);
+      if (db.prepare(`SELECT 1 FROM plan WHERE ${open} LIMIT 1`).get(round + 1)) await sleep(ROUND_MS);
     }
     return false;
   };
 
-  /** Those a program holds still named, to be tried again when the person closed it. */
+  /** Those a program holds still named, to be tried again when the person closed it: where the chat's must be, or nothing stands. */
   const waited = () => {
-    const rows = /** @type {any[]} */ (db.prepare(`SELECT path FROM plan WHERE state=${OPEN} AND round>=${ROUNDS} ORDER BY path`).all());
+    const held = `(state=${OPEN} AND round>=${ROUNDS}) OR (state IN (${BEGUN}, ${BACK_BEGUN}) AND left IS NOT NULL)`;
+    const rows = /** @type {any[]} */ (db.prepare(`SELECT path FROM plan WHERE ${held} ORDER BY path`).all());
     if (!rows.length) return;
-    db.exec(`UPDATE plan SET round=0 WHERE state=${OPEN}`);
+    db.exec(`UPDATE plan SET round=0, left=NULL WHERE ${held}`);
     throw heldBy(rows.map((r) => String(r.path)), "it goes on");
   };
 
@@ -354,6 +422,8 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       });
       return { after: null };
     },
+    /** What was not put, by its path. */
+    left: () => /** @type {any[]} */ (db.prepare(`SELECT path FROM plan WHERE state=${LEFT} ORDER BY path`).all()).map((r) => String(r.path)),
     /** What the plan comes to: files by what is done with them, and why some are left. */
     summary() {
       const files = "kind<>1 AND act<>'note'";
@@ -405,6 +475,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
     },
     /** The text both changes were made one in (`file`), which is what is taken unless the person says otherwise. @param {{ path: string, file: string }} o */
     merged({ path, file }) {
+      flushed(longPath(file));
       db.prepare("UPDATE plan SET merged=? WHERE path=? AND open=1 AND state=0").run(file, path);
       joined(/** @type {any} */ (db.prepare("SELECT coalesce(pair, path) g FROM plan WHERE path=?").get(path))?.g ?? path);
       return {};
@@ -449,13 +520,15 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
      * then the rest from the top down. What waits for the person's word stays as it is here. @returns {Promise<{ more: boolean }>}
      */
     async put() {
-      roomFor(db, into);
+      const until = Date.now() + sliceMs;
       db.exec("PRAGMA synchronous=FULL");
       try {
+        if (lookedAgain(until)) return { more: true };
+        roomFor(db, into);
         const steps = [["phase=1", "path"], ["phase=2", "path DESC"], ["phase=3", "path"]];
         for (const [phase, order] of steps) {
           const more = await worked({
-            from: OPEN, begun: BEGUN, done: DONE, left: LEFT, order, where: `act<>'wait' AND ${phase}`, work: putOne,
+            from: [OPEN, BEGUN], again: OPEN, begun: BEGUN, done: DONE, left: LEFT, order, where: `act<>'wait' AND ${phase}`, until, work: putOne,
             // How it stands there is what both changed from now on, whether it was taken, or not wanted.
             after: (rows) => kept.set(rows.flatMap((p) => {
               const t = /** @type {any} */ (came.get(p.path));
@@ -464,27 +537,30 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
             })),
           });
           if (more) return { more };
-          if (into.wins) waited();
+          waited();
         }
       } finally {
         db.exec("PRAGMA synchronous=NORMAL");
       }
       return { more: false };
     },
-    /** All that was put taken back, but what changed here since. @returns {Promise<{ more: boolean }>} */
+    /** All that was put taken back, one cut short too, but what changed here since. @returns {Promise<{ more: boolean }>} */
     async undo() {
+      const until = Date.now() + sliceMs;
       db.exec("PRAGMA synchronous=FULL");
       try {
+        if (lookedAgain(until)) return { more: true };
         const steps = [["phase=3", "path DESC"], ["phase=2", "path"], ["phase=1", "path"]];
         for (const [phase, order] of steps) {
           const more = await worked({
-            from: DONE, begun: BACK_BEGUN, done: BACK, left: BACK_LEFT, order, where: phase, work: backOne,
+            from: [DONE, BEGUN, BACK_BEGUN], again: BACK_BEGUN, begun: BACK_BEGUN, done: BACK, left: BACK_LEFT, order, where: phase, until, work: backOne,
             after: (rows) => kept.set(rows.flatMap((p) => {
               const base = readBack(p.base);
               return p.twin ? [{ path: p.path, now: null }, { path: p.twin, now: base }] : [{ path: p.path, now: base }];
             })),
           });
           if (more) return { more };
+          waited();
         }
       } finally {
         db.exec("PRAGMA synchronous=NORMAL");
@@ -499,57 +575,6 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
 
 /** @param {string[]} paths @param {string} then */
 const heldBy = (paths, then) => copyFailure(`a program holds ${paths.length === 1 ? paths[0] : `${paths.length} files, ${paths[0]} the first`}: close it, and ${then}`, "HELD", paths.map((path) => ({ path, why: "a program holds it" })));
-
-/** A folder taken away where nothing is in it: whether it was. @param {string} at */
-function emptied(at) {
-  try {
-    removeEmptyDirSync(at);
-    return true;
-  } catch (/** @type {any} */ e) {
-    if (e?.code === "ENOTEMPTY" || e?.code === "EEXIST") return false;
-    throw e;
-  }
-}
-
-/** A name as the folder has it, whatever its case was asked in. @param {string} at */
-function nameHere(at) {
-  const asked = basename(at);
-  try {
-    const names = fs.readdirSync(dirname(at));
-    return names.includes(asked) ? asked : (names.find((n) => foldedPath(n) === foldedPath(asked)) ?? asked);
-  } catch {
-    return asked;
-  }
-}
-
-/** A file or link taken away, read-only or not. @param {string} at */
-function removeOne(at) {
-  try {
-    fs.unlinkSync(at);
-  } catch (/** @type {any} */ e) {
-    if (e?.code !== "EPERM" && e?.code !== "EACCES") throw e;
-    fs.chmodSync(at, 0o600);
-    fs.unlinkSync(at);
-  }
-}
-
-/** One moved, whole or not at all, to another drive too. @param {string} from @param {string} to */
-function moved(from, to) {
-  try {
-    return fs.renameSync(from, to);
-  } catch (/** @type {any} */ e) {
-    if (e?.code !== "EXDEV") throw e;
-  }
-  const st = fs.lstatSync(from);
-  if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from), to);
-  else {
-    const part = `${to}.filament-part`;
-    fs.copyFileSync(from, part);
-    fs.utimesSync(part, st.atimeMs / 1000, st.mtimeMs / 1000);
-    fs.renameSync(part, to);
-  }
-  removeOne(from);
-}
 
 /** Refused where what stands here has no room to be kept in. @param {import("node:sqlite").DatabaseSync} db @param {Into} into */
 function roomFor(db, into) {

@@ -78,14 +78,15 @@ async function gone(t, files) {
     close,
     /**
      * What changed there fetched beside the project here and weighed: its plan, and the calls to go on with.
-     * @param {{ again?: boolean, wins?: boolean }} [o]  `again`: the one before, opened anew; `wins`: its chat comes back with it
+     * @param {{ again?: boolean, wins?: boolean, bootedAt?: number, sliceMs?: number }} [o]  `again`: the one before,
+     *   opened anew; `wins`: its chat comes back with it
      */
-    async bring({ again = false, wins = false } = {}) {
+    async bring({ again = false, wins = false, bootedAt, sliceMs } = {}) {
       await close();
       if (!again) n++;
       const id = join(dir, `bring-${n}`);
       mkdirSync(id, { recursive: true });
-      const landing = createLanding({ file: join(id, "journal.sqlite") });
+      const landing = createLanding({ file: join(id, "journal.sqlite"), bootedAt, sliceMs });
       open = [landing];
       landing.open({ project: { at: join(id, "came"), final: here, lend: [here] } }, !again);
       const calls = landingCalls(landing, { roots: { project: here }, kept: lists.here, was: join(id, "was"), marks: false, wins }).calls;
@@ -120,10 +121,14 @@ async function gone(t, files) {
       /** The chat is here again: both machines' lists are of how the project stands now. */
       const listed = async () => {
         const facts = { other: { id: "d1", name: "Studio" }, at: 2, marks: false };
+        let without = /** @type {string[]} */ ([]);
         for (const [side, calls_, root] of /** @type {const} */ ([["here", calls, here], ["there", s, there]])) {
           const to = join(dir, "kept", `${side}-${n}.sqlite`);
-          await calls_.keep({ to, over: lists[side], facts: { ...facts, roots: { project: root } } }, null);
+          await calls_.keep({ to, without, over: lists[side], facts: { ...facts, roots: { project: root } } }, null);
           lists[side] = to;
+          const list = openKept(to);
+          without = list.facts().left ?? [];
+          list.close();
         }
       };
       return { sent, look, ask, page, plan: await ask("plan"), settle: () => all("settle"), undo: () => all("undo"), listed, repositories: () => s.repositories(), was: join(id, "was") };
@@ -269,9 +274,8 @@ test("a putting cut short goes on where it was, at any file", async (t) => {
   const first = await w.bring();
   await w.close();
   // As the process ended between a step's journal and its end: what stood here set aside, the other's not there yet.
-  const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(join(first.was, "..", "journal.sqlite"));
-  db.exec("UPDATE plan SET state=1");
+  db.exec("UPDATE plan SET state=1, put=(SELECT json_object('kind', e.kind, 'size', e.size, 'mtime', e.mtime, 'target', e.target) FROM entries e WHERE e.path=plan.path AND e.kind<>3)");
   db.close();
   mkdirSync(join(first.was, "project/src"), { recursive: true });
   renameSync(join(w.here, "src/main.c"), join(first.was, "project/src/main.c"));
@@ -284,6 +288,136 @@ test("a putting cut short goes on where it was, at any file", async (t) => {
   assert.deepEqual(treeOf(w.here), treeOf(w.there));
   assert.deepEqual((await b.undo()).left, []);
   assert.deepEqual(treeOf(w.here), before);
+});
+
+test("a putting whose end could not be written down is taken back whole", async (t) => {
+  const w = await gone(t, project());
+  const before = treeOf(w.here);
+  put(w.there, { "src/main.c": "theirs", "src/new/one.c": "one" });
+  removeTreeSync(join(w.there, "src/deep"));
+  const b = await w.bring();
+  const lock = new DatabaseSync(w.lists.here);
+  lock.exec("BEGIN EXCLUSIVE");
+  await assert.rejects(b.settle(), /locked/);
+  lock.exec("ROLLBACK");
+  lock.close();
+  assert.notDeepEqual(treeOf(w.here), before, "some of it was put");
+  assert.deepEqual((await b.undo()).left, []);
+  assert.deepEqual(treeOf(w.here), before);
+});
+
+test("the machine goes off as it is put, and the drive lost the last of it: that is made again, forth and back", async (t) => {
+  const w = await gone(t, project());
+  const before = treeOf(w.here);
+  put(w.there, { "src/main.c": "theirs", "README.md": "there", "src/new/one.c": "one" });
+  removeFileSync(join(w.there, "src/other.c"));
+  const b = await w.bring({ bootedAt: 1 });
+  const came = join(b.was, "../came");
+  // The journal has it that all is put; of these the drive never heard.
+  const lost = (/** @type {string} */ p) => {
+    if (existsSync(join(w.here, p))) renameSync(join(w.here, p), join(came, p));
+    if (existsSync(join(b.was, "project", p))) renameSync(join(b.was, "project", p), join(w.here, p));
+  };
+  await b.settle();
+  for (const p of ["src/main.c", "src/new/one.c", "src/other.c"]) lost(p);
+  const on = await w.bring({ again: true, bootedAt: Date.now() });
+  assert.deepEqual((await on.settle()).left, []);
+  assert.deepEqual(treeOf(w.here), treeOf(w.there));
+  await on.undo();
+  renameSync(join(w.here, "src/main.c"), join(b.was, "project/src/main.c"));
+  writeFileSync(join(w.here, "src/main.c"), "theirs");
+  const { mtimeMs } = statSync(join(w.there, "src/main.c"));
+  utimesSync(join(w.here, "src/main.c"), mtimeMs / 1000, mtimeMs / 1000);
+  assert.deepEqual((await (await w.bring({ again: true, bootedAt: Date.now() + 3600_000 })).undo()).left, []);
+  assert.deepEqual(treeOf(w.here), before);
+});
+
+test("what comes is weighed to its end, whatever its first part has that cannot be put", async (t) => {
+  const w = await gone(t, project());
+  removeTreeSync(join(w.here, "Empty"));
+  put(w.here, { Empty: "a file of the person's own" });
+  put(w.there, { "Empty/x.txt": "x", ...Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`new/${i}.txt`, String(i)])) });
+  const b = await w.bring({ sliceMs: 0 });
+  assert.deepEqual([b.plan.plain, b.plan.left], [{ new: 600 }, [{ path: "project/Empty/x.txt", why: "WAY" }]]);
+  assert.equal((await b.settle()).states.put, 600);
+});
+
+test("what could not be put is brought again once it can: neither machine takes it for come", async (t) => {
+  const w = await gone(t, { ...project(), "Empty/old.txt": "as it went" });
+  removeTreeSync(join(w.here, "Empty"));
+  put(w.here, { Empty: "a file of the person's own" });
+  put(w.there, { "Empty/x.txt": "x", "src/main.c": "theirs" });
+  const b = await w.bring({ wins: true });
+  assert.deepEqual((await b.settle()).left, [{ path: "project/Empty/x.txt", why: "WAY" }]);
+  await b.listed();
+  assert.deepEqual(rowsOf(w.lists.here), rowsOf(w.lists.there));
+  removeFileSync(join(w.here, "Empty"));
+  const next = await w.bring({ wins: true });
+  assert.deepEqual(next.plan.plain, { new: 1 });
+  await next.settle();
+  assert.equal(textOf(w.here, "Empty/x.txt"), "x");
+});
+
+test("a file written again with its size and its time as they were is not taken for untouched, on either machine", async (t) => {
+  const w = await gone(t, project());
+  const again = (/** @type {string} */ root, /** @type {string} */ p, /** @type {string} */ text) => {
+    const { mtimeMs } = statSync(join(root, p));
+    writeFileSync(join(root, p), text);
+    utimesSync(join(root, p), mtimeMs / 1000, mtimeMs / 1000);
+  };
+  again(w.there, "src/other.c", "int OTHER;\n");
+  put(w.there, { "src/main.c": "theirs" });
+  again(w.here, "src/main.c", project()["src/main.c"].replace("0", "1"));
+  const b = await w.bring();
+  assert.deepEqual([b.plan.plain, await b.page("open")], [{ changed: 1 }, ["src/main.c"]]);
+  await b.settle();
+  assert.deepEqual([textOf(w.here, "src/other.c"), textOf(w.here, "src/main.c")], ["int OTHER;\n", "int main(void) { return 1; }\n"]);
+});
+
+test("a file away for the moment the folder is read is not taken for gone", async (t) => {
+  const w = await gone(t, project());
+  const [at, away] = [join(w.there, "src/main.c"), join(w.dir, "away")];
+  const source = createSource({ file: join(w.dir, "looked.sqlite") });
+  t.after(() => source.close());
+  const { signal } = new AbortController();
+  // Back in its place by the time what was read is weighed.
+  signal.throwIfAborted = () => void (existsSync(away) && renameSync(away, at));
+  renameSync(at, away);
+  put(w.there, { "src/new.c": "new" });
+  await source.scan({ roots: [{ key: "project", path: w.there }], since: { file: w.lists.there, marks: false }, signal });
+  const { files, gone: went, troubles } = source.summary();
+  assert.deepEqual([files, went, troubles], [1, 0, []]);
+});
+
+test("a file a program holds for a moment only is put, and taken back, all the same", { skip: process.platform !== "win32" ? "nothing holds a file here" : false }, async (t) => {
+  const w = await gone(t, project());
+  const before = treeOf(w.here);
+  put(w.there, { "src/main.c": "theirs" });
+  const b = await w.bring();
+  const held = async (/** @type {string} */ file, /** @type {() => Promise<any>} */ work) => {
+    const release = await holdFiles([file]);
+    const working = work();
+    await release();
+    return working;
+  };
+  assert.deepEqual((await held(join(b.was, "../came/src/main.c"), b.settle)).left, []);
+  assert.equal(textOf(w.here, "src/main.c"), "theirs");
+  assert.deepEqual((await held(join(b.was, "project/src/main.c"), b.undo)).left, []);
+  assert.deepEqual(treeOf(w.here), before);
+});
+
+test("one that cannot be taken back while a program holds what stood there stays as it was put", { skip: process.platform !== "win32" ? "nothing holds a file here" : false }, async (t) => {
+  const w = await gone(t, project());
+  put(w.there, { "src/main.c": "theirs" });
+  const b = await w.bring();
+  await b.settle();
+  const release = await holdFiles([join(b.was, "project/src/main.c")]);
+  try {
+    assert.deepEqual((await b.undo()).left, [{ path: "project/src/main.c", why: "HELD" }]);
+    assert.equal(textOf(w.here, "src/main.c"), "theirs");
+  } finally {
+    await release();
+  }
 });
 
 test("a file another program holds is left and named, the rest is put", { skip: process.platform !== "win32" ? "nothing holds a file here" : false }, async (t) => {

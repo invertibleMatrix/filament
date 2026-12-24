@@ -59,9 +59,10 @@ const LOCK = Object.freeze({ window: "handover", client: "the move to another ma
  * @typedef {{ code: string, words: string, chat?: string }} Said
  * @typedef {{ role: "here", transfer: string, state: MoveState, at: number, chat: string, to: { id: string, name: string }, ways: Way[], ticket: string, seal: string,
  *   folder: string, take: string[], leave: string[], summary: boolean, n: number, ids: string[], going: Pick<Awaited<ReturnType<typeof import("../adapters/git/move-repo.js").goingWith>>, "roots" | "leave" | "works" | "needs" | "machine"> | null,
- *   line?: boolean, back?: Back | null, sheet: any, print: string, landed?: boolean, digest?: string, error?: { code: string, words: string, files?: any[], more?: number } | null }} Going
+ *   line?: boolean, back?: Back | null, sheet: any, print: string, landed?: boolean, digest?: string, left?: string[] | null, error?: { code: string, words: string, files?: any[], more?: number } | null }} Going
  *   `ticket`, `seal`: sealed with this machine's key; `n`: the number of the last step the other machine was asked, each above the
  *   one before it, from the time the first was: so it knows one come late, whatever became of this record since; `print`: what the person says yes to, in one word;
+ *   `left`: what could not be put in the project there, null where that is more than was named;
  *   `back`: the project it goes back to; `line`: that machine asked for the chat, and is spoken with over the line it holds
  * What stands there of a project whose chat came from there: the transfer it came by, its folder there, by which of its
  * folders each here goes on (`keys`: this machine's path to the key), and what the reading of them is told.
@@ -524,9 +525,15 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     given(t);
     if (t.state !== "given") set(m, "given");
     const open = async () => {
-      if ((await ask(m, { op: "open", digest: t.digest }, signal)).open !== true) throw copyFailure(`${t.to.name} did not say that it opened the chat`, "BAD");
+      const out = await ask(m, { op: "open", digest: t.digest }, signal);
+      if (out.open !== true) throw copyFailure(`${t.to.name} did not say that it opened the chat`, "BAD");
+      return out;
     };
-    await open().catch(async (/** @type {any} */ e) => {
+    /** @type {any} */
+    let there;
+    try {
+      there = await open();
+    } catch (/** @type {any} */ e) {
       if (e?.code !== "GONE") throw e;
       // What came there went before it was opened. The chats stand here as they were given: all of it goes once more.
       log("warn", `[move] what ${t.to.name} was given is not there any more: it is sent again`);
@@ -536,23 +543,24 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
         await knowing(m, signal);
       }
       await proven(m, signal);
-      await open();
-    });
+      there = await open();
+    }
     log("info", `[move] ${t.ids.length === 1 ? "a chat" : `a chat and ${t.ids.length - 1} of its threads`} continues on ${t.to.name}`);
-    set(m, "done");
+    set(m, "done", { left: there.left === null ? null : Array.isArray(there.left) ? there.left.map(String) : [] });
     await finished(m);
   }
   /** What the project was as it went kept, for what changes there to be brought back by. @param {Going} t */
   const listed = async (t) => {
     const to = keptFile(dataDir, t.transfer);
     if (existsSync(to) || !t.going?.roots.length) return;
+    if (t.left === null) return log("warn", `[move] more of the project than a list names could not be put on ${t.to.name}: the next move there copies all of it`);
     const over = t.back ? keptFile(dataDir, t.back.of) : "";
     try {
       const file = join(copiers.folderOf(t.transfer), STOOD);
       /** @type {import("../adapters/git/repo-back.js").Git | null} */
       const g = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
       await copiers.call(t.transfer, {
-        op: "keep", to, ...(over ? { over } : {}),
+        op: "keep", to, without: t.left ?? [], ...(over ? { over } : {}),
         facts: {
           roots: Object.fromEntries(t.going.roots.filter((r) => !r.whole).map((r) => [r.key, r.path])), other: t.to, at: now(), take: [...new Set([...(t.back?.take ?? []), ...t.take])], works: t.going.works,
           heads: Object.fromEntries(Object.entries(g?.trees ?? {}).map(([w, s]) => [w, s.commit])), git: g,
