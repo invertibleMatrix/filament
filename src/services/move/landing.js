@@ -36,7 +36,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
     CREATE TABLE IF NOT EXISTS entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB, have INTEGER, want INTEGER) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, PRIMARY KEY(path, i)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, file TEXT, PRIMARY KEY(path, i)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS gone(path TEXT PRIMARY KEY, kind INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS lacking ON entries(path) WHERE have=0;`);
@@ -119,6 +119,8 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   const rowOf = db.prepare("SELECT kind, size, mtime, mode, have, sha FROM entries WHERE path=?");
   const blockOf = db.prepare("SELECT sha FROM blocks WHERE path=? AND i=?");
   const noBlocks = db.prepare("DELETE FROM blocks WHERE path=?");
+  // Each with the file it was written in: another may stand under that name since, as where a guard took the first away.
+  const wrote = db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?,?)");
 
   return {
     /**
@@ -284,7 +286,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
               together(() => {
                 for (const l of lent) {
                   if (l.shas.length === 1) db.prepare("UPDATE entries SET sha=? WHERE path=? AND kind=0").run(l.shas[0], l.path);
-                  else l.shas.forEach((/** @type {Uint8Array} */ s, /** @type {number} */ i) => db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(l.path, i, s));
+                  else l.shas.forEach((/** @type {Uint8Array} */ s, /** @type {number} */ i) => wrote.run(l.path, i, s, l.file));
                 }
               });
             }));
@@ -340,10 +342,8 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           // What the journal says of a place goes before its bytes do: a write cut short is then known for none.
           unsaid.run(u.path);
           db.prepare("DELETE FROM blocks WHERE path=? AND i=?").run(u.path, u.i);
-          const had = db.prepare("SELECT 1 FROM blocks WHERE path=?").get(u.path);
-          const { failed, made } = await hands.do({ op: "block", path: u.path, from: u.i * UNIT_BYTES, sha: u.sha, z: u.z === true, raw, body, roots: at() });
-          if (had && made) noBlocks.run(u.path); // the file they were written in is gone
-          if (!failed.length) db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(u.path, u.i, Buffer.from(u.sha, "hex"));
+          const { failed, file } = await hands.do({ op: "block", path: u.path, from: u.i * UNIT_BYTES, sha: u.sha, z: u.z === true, raw, body, roots: at() });
+          if (!failed.length) wrote.run(u.path, u.i, Buffer.from(u.sha, "hex"), file);
           return { failed };
         }
         let raw = 0;
@@ -393,7 +393,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           if (!e || e.kind !== FILE || e.size !== f.size || e.mtime !== f.mtime) failed.push({ path: f.path, code: "STALE" });
           else if (e.have && e.sha && Buffer.from(e.sha).toString("hex") === f.sha) continue;
           else if (n !== Math.ceil(e.size / UNIT_BYTES) || h.digest("hex") !== f.sha) failed.push({ path: f.path, code: "BLOCKS" });
-          else right.push({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: f.sha });
+          else right.push({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: f.sha, in: db.prepare("SELECT DISTINCT file FROM blocks WHERE path=?").all(f.path).map((/** @type {any} */ b) => b.file) });
         }
         if (right.length) failed.push(...(await hands.do({ op: "whole", flush, files: right, roots: at() })).failed);
         const not = new Set(failed.map((f) => f.path));

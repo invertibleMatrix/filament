@@ -258,19 +258,19 @@ test("a part sent again while the drive still writes it, or once it is there, is
 });
 
 test("a large file taken away in the middle of its copy arrives whole all the same, never with a hole in it", async (t) => {
-  for (const at of ["block", "whole"]) {
+  for (const [at, n] of /** @type {const} */ ([["whole", 1], ["block", 1], ["block", 2], ["block", 3], ["block", 4], ["block", 5]])) {
     const b = await bench(t);
-    put(b.from, { "big.bin": randomBytes(UNIT_BYTES * 3 + 77) });
-    let left = 2;
+    put(b.from, { "big.bin": randomBytes(UNIT_BYTES * 5 + 77) });
+    let left = n;
     const { settled } = await b.copy({
       wrapLanding: (end) => async (/** @type {any} */ head, /** @type {any} */ body) => {
-        if (at === "whole" && head.op === "whole" && left-- === 2) removeFileSync(join(b.to, "big.bin"));
+        if (at === "whole" && head.op === "whole" && left-- === n) removeFileSync(join(b.to, "big.bin"));
         const said = await end(head, body);
         if (at === "block" && head.kind === "block" && --left === 0) removeFileSync(join(b.to, "big.bin"));
         return said;
       },
     });
-    assert.deepEqual([settled, treeOf(b.to)], [true, treeOf(b.from)], at);
+    assert.deepEqual([settled, treeOf(b.to)], [true, treeOf(b.from)], `${at} ${n}`);
   }
 });
 

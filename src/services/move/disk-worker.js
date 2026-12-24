@@ -164,6 +164,11 @@ function opened(to, flags) {
   }
 }
 
+/** Which file an open one is, whatever stands under its name since. @param {number} fd */
+function fileOf(fd) {
+  const s = fs.fstatSync(fd, { bigint: true });
+  return `${s.ino}:${s.birthtimeNs}`;
+}
 /** @param {number} fd @param {Uint8Array} b @param {number} pos */
 function put(fd, b, pos) {
   for (let at = 0; at < b.length; ) at += fs.writeSync(fd, b, at, b.length - at, pos + at);
@@ -260,7 +265,7 @@ function write(m) {
   if (m.op === "lend") {
     // A folder of this machine's gives its copy of a file: taken in as it is there, and hashed as it is here. One that
     // is not there, or of another size, lends nothing.
-    /** @type {{ path: string, shas: Uint8Array[] }[]} */
+    /** @type {{ path: string, shas: Uint8Array[], file: string }[]} */
     const lent = [];
     for (const f of m.files) {
       for (const from of f.from) {
@@ -276,7 +281,7 @@ function write(m) {
             /** @type {Uint8Array[]} */
             const shas = [];
             for (let pos = 0; pos < f.size; pos += m.unit) shas.push(hashOf(bytesOf(fd, Math.min(m.unit, f.size - pos), pos)));
-            lent.push({ path: f.path, shas });
+            lent.push({ path: f.path, shas, file: fileOf(fd) });
           } finally {
             fs.closeSync(fd);
           }
@@ -292,6 +297,7 @@ function write(m) {
     return each(m.files, (f) => {
       const fd = opened(placeOf(f.path), O.O_RDWR); // one taken away meanwhile is not made anew, with nothing in it
       try {
+        if (f.in?.some((/** @type {string} */ file) => file !== fileOf(fd))) throw Object.assign(new Error("some of it was written in another file"), { code: "BLOCKS" });
         fs.ftruncateSync(fd, f.size);
         fs.futimesSync(fd, f.mtime / 1000, f.mtime / 1000);
         fs.fchmodSync(fd, f.mode);
@@ -325,18 +331,17 @@ function write(m) {
     });
   }
   if (hashOf(b).toString("hex") !== m.sha) throw Object.assign(new Error(`the bytes of ${m.path} at ${m.from} are not what their hash says`), { code: "HASH" });
-  let made = false;
+  let file = "";
   const said = each([m], () => {
-    const at = placeOf(m.path);
-    made = !fs.existsSync(longPath(at));
-    const fd = opened(at, O.O_RDWR | O.O_CREAT);
+    const fd = opened(placeOf(m.path), O.O_RDWR | O.O_CREAT);
     try {
       put(fd, b, m.from);
+      file = fileOf(fd);
     } finally {
       fs.closeSync(fd);
     }
   });
-  return { ...said, made };
+  return { ...said, file };
 }
 
 parentPort?.on("message", (m) => {
