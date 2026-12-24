@@ -398,12 +398,14 @@ test("sidebar.js: its rows of another machine's open through the page's guest; t
     "    openOnMachine(r.machine, deskRoute(r.there));",
     "    const open = () => openOnMachine(c.machine, deskRoute(c.there));",
     "    if (cb.openThere) return cb.openThere({ id, name: m.name, flags }, route);",
-    "marked: () => (spaceAt ? null : guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : ",
+    "const guestKey = () => (guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : \"\");",
+    "marked: () => (spaceAt ? null : guestAt ? (state.sessions || []).find((s) => s.there?.chat && isGuest(s))?.id || guestKey() : ",
     "const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;",
-    "const current = !spaceAt && !!guestAt && c.key === `m:${guestAt.machine}/chat:${guestAt.chain}`;",
+    "const current = !spaceAt && (guestAt ? isGuest(s) : !!chat && chat.id === state.currentId);",
+    "const current = !spaceAt && c.key === guestKey();",
   ])
     assert.ok(bar.includes(said), said.slice(0, 70));
-  assert.equal(bar.split("const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;").length - 1, 2, "its chats' rows and its side rows");
+  assert.equal(bar.split("const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;").length - 1, 1, "its side rows");
   assert.ok(!bar.includes("filamentApp?.openOn?.(c.machine.id"), "no row opens past the guest");
   // Ctrl+Shift+[ and ] step through another machine's rows too, in Now and under Projects, from the one shown in place.
   assert.ok(bar.includes(`const inNow = [...now.el.querySelectorAll('.now-row[data-chain], .now-thread[data-chain], :is(.now-row, .now-thread).is-there[data-key*="/chat:"]:not(.is-away)')];`));

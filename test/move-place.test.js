@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { createArrivals } from "../src/app/project-arrival.js";
 import { endOf, sourceCalls } from "../src/services/move/sides.js";
 import { copy } from "../src/services/move/pump.js";
@@ -87,6 +87,27 @@ test("let go of while the copy still comes, nothing of it is made again after it
   await arrivals.land(transfer, { folder: join(m.work, "Game"), roots: GAME });
   await arrivals.drop(transfer);
   assert.deepEqual([readdirSync(m.work), late, m.copiers.transfers()], [[], ["this copy is not open"], []]);
+});
+
+// (fails before: yes — the home's Projects was offered, where no chat may work)
+test("the folder offered is one a chat may work in: beside its projects, else in one the person lists", (t) => {
+  /** @type {string[]} */
+  const listed = [];
+  const m = machine(t, { listed: () => listed, may: (/** @type {string} */ p) => (listed.some((r) => p === r || p.startsWith(r + sep)) ? "" : "outside") });
+  const first = () => m.arrivals.check({ roots: GAME });
+  assert.equal(first().folder, join(m.dir, "Projects", "Game"), "none is: the usual one, and why it is not");
+  assert.deepEqual(first().blockers.map((b) => b.code), ["FOLDER"]);
+  // A project's own folder is no place for another, listed or not.
+  mkdirSync(join(m.work, "Repo", ".git"), { recursive: true });
+  mkdirSync(join(m.dir, "Code"));
+  listed.push(join(m.work, "Repo"), join(m.dir, "Code"));
+  assert.deepEqual([first().folder, first().blockers], [join(m.dir, "Code", "Game"), []]);
+  // Beside its projects, where a chat may work there.
+  mkdirSync(join(m.work, "Other"));
+  m.projects.push(join(m.work, "Other"));
+  assert.equal(first().folder, join(m.dir, "Code", "Game"));
+  listed.push(m.work);
+  assert.equal(first().folder, join(m.work, "Game"));
 });
 
 test("each thing in the way is said before anything is sent", (t) => {

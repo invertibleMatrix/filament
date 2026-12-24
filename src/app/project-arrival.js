@@ -40,11 +40,11 @@ const KEPT = "arrival.json";
  */
 
 /**
- * @param {{ copiers: import("../services/move/copiers.js").Copiers, projects: () => string[], may?: (folder: string) => string, closed: () => string[], home?: string }} o
+ * @param {{ copiers: import("../services/move/copiers.js").Copiers, projects: () => string[], may?: (folder: string) => string, listed?: () => string[], closed: () => string[], home?: string }} o
  *   `projects`: the folders of this machine's projects; `may`: why a chat may not work in a folder that is there, ""
- *   where it may; `closed`: Filament's own folders, which hold no project
+ *   where it may; `listed`: the folders the person lists for chats to work in; `closed`: Filament's own folders, which hold no project
  */
-export function createArrivals({ copiers, projects, may = () => "", closed, home = homedir() }) {
+export function createArrivals({ copiers, projects, may = () => "", listed = () => [], closed, home = homedir() }) {
   const same = process.platform === "linux" ? (/** @type {string} */ p) => p : (/** @type {string} */ p) => p.toLowerCase();
   const within = (/** @type {string} */ p, /** @type {string} */ dir) => same(p) === same(dir) || same(p).startsWith(same(dir.endsWith(sep) ? dir : dir + sep));
   const isDir = (/** @type {string} */ p) => !!statSync(p, { throwIfNoEntry: false })?.isDirectory();
@@ -74,7 +74,10 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
   };
   /** A folder's name as this machine can hold it. @param {string} name @param {string} [other] */
   const clean = (name, other = "project") => name.replace(/[<>:"|?*\\/\u0000-\u001f]/g, "-").replace(/[. ]+$/, "") || other;
-  /** The folders most of this machine's projects stand in, the one with the most first; the home's `Projects` where none is. */
+  /**
+   * The folders offered for a project: those most of this machine's projects stand in, the one with the most first; the
+   * home's `Projects` where none is. Where a chat may work in none of them, a listed folder that is no project itself.
+   */
   const parents = () => {
     /** @type {Map<string, { path: string, n: number }>} */
     const seen = new Map();
@@ -86,7 +89,12 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
       else seen.set(same(parent), { path: parent, n: 1 });
     }
     const out = [...seen.values()].sort((a, b) => b.n - a.n).map((s) => s.path);
-    return (out.length ? out : [join(home, "Projects")]).slice(0, PLACES);
+    const usual = out.length ? out : [join(home, "Projects")];
+    const open = (/** @type {string} */ p) => !may(standing(p).at);
+    const given = () => listed().filter((p) => isDir(p) && !projects().some((x) => same(resolve(x)) === same(resolve(p))) && !lstatSync(join(p, ".git"), { throwIfNoEntry: false }) && open(p)).map((p) => resolve(p));
+    const offered = usual.filter(open);
+    const places = offered.length ? offered : given();
+    return (places.length ? places : usual).slice(0, PLACES);
   };
 
   /**

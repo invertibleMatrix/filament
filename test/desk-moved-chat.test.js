@@ -145,7 +145,9 @@ async function bar(f, desk, { by = "workspace" } = {}) {
     all(host, "sess-row").find((r) => name.test(wordsOf(r, "sess-title"))).click();
     return opened.join();
   };
-  return { host, sb, tell, press, opened, shown: () => shown(host).filter((r) => !/finished$/.test(String(r[0]))) };
+  /** The rows marked as the chat shown, by their names. */
+  const marks = () => all(host, "sess-row").filter((r) => r.classList.contains("current")).map((r) => wordsOf(r, "sess-title"));
+  return { host, sb, tell, press, opened, marks, shown: () => shown(host).filter((r) => !/finished$/.test(String(r[0]))) };
 }
 
 /** What a bar lists, in words: Now's rows, then under each head its rows, a thread with "> " before it. @param {any} host */
@@ -282,6 +284,20 @@ test("a press opens the chat on the machine that has it; its copy here while tha
   opened.length = 0;
   assert.equal(sb.openLive("notes"), false);
   assert.deepEqual(opened, []);
+});
+
+// (fails before: yes — no row was marked while the chat stood in place from there)
+test("shown in place from the machine that has it, its row here is the one marked; a thread's stand-in the same", async () => {
+  const m = machines(true);
+  m.pc.sessions = [...m.pc.sessions, { ...m.pc.sessions.find((s) => s.id === "notes"), id: "far", title: "Far thread", threadOf: "notes", there: { machine: { id: "M-Mac", name: "Mac" }, chat: "bake", state: "rests", branch: null } }];
+  const { sb, marks } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  sb.showingThere({ machine: "m-mac", chain: "ball" });
+  assert.deepEqual(marks(), ["Shader Ball"]);
+  sb.showingThere({ machine: "m-mac", chain: "bake" });
+  assert.ok(marks().includes("Far thread"), marks().join());
+  assert.ok(!marks().includes("Shader Ball"));
+  sb.showingThere(null);
+  assert.deepEqual(marks(), []);
 });
 
 test("a thread that runs on another machine opens there the same way: its stand-in here only while that machine is silent", async () => {

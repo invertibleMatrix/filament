@@ -5105,6 +5105,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     copiers: moves.copiers,
     projects: () => projectFolders(),
     may: mayWorkIn,
+    listed: () => (config.get().agentLoop?.roots || []).map(String),
     closed: () => [dataDir, remoteCopies.root],
   });
   const returns = createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() });

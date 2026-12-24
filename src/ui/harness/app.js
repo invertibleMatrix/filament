@@ -5534,7 +5534,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
     });
     return {
       worktree: () => shown(() => { const c = chatOf(state.currentId); if (c) openMoveSheet(c); }),
-      ...(row ? { moveOn: () => openMoveOn({ id, title: String(row.title || ""), model: baseModelOf(row.model || ""), live: state.runningChains.has(id) }) } : {}),
+      ...(row ? { moveOn: () => openMoveOn({ id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: state.runningChains.has(id) }) } : {}),
       ...elsewhereActs(id, () => shown(() => {})),
       watch: { can: watchableOf(chatByChain(id) || { chainId: id, cwd: row?.cwd }), run: () => shown(() => watchAsk()) },
       hidden: { n: closedCards.count(id), show: () => shown(() => { if (closedCards.reopen(id)) subagentStore.touch(); }) },

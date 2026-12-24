@@ -608,7 +608,7 @@ export function createSidebar(host, cb, rail = null) {
     current: () => (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null),
     // No chat's row marked while a Space is on screen: its row in the bar is the mark (`atSpace`); another machine's
     // chat shown in place is marked by its row (`showingThere`).
-    marked: () => (spaceAt ? null : guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null)),
+    marked: () => (spaceAt ? null : guestAt ? (state.sessions || []).find((s) => s.there?.chat && isGuest(s))?.id || guestKey() : (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null)),
     // This Now decides where the bar's chats stand: here or under their project, never both.
     place: true,
     // The feed's threads' progress reaches it (`progressHeard`, the bus below): what a thread asks moves its row.
@@ -668,6 +668,10 @@ export function createSidebar(host, cb, rail = null) {
   }
   /** Whether a chat of this computer's list went to another machine: what this computer marks of its copy says nothing. @param {any} s */
   const elsewhere = (s) => !!s.live || s.away?.standing === "given";
+  /** The key of the other machine's chat shown in place (`showingThere`), as the desk's rows have it; "" with none. */
+  const guestKey = () => (guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : "");
+  /** Whether a chat of this computer's list runs as the one shown in place: it moved there, or is the stand-in of a thread there. @param {any} s */
+  const isGuest = (s) => !!guestAt && (s.live ? s.live.key === guestKey() : !!s.there?.chat && `m:${String(s.there.machine?.id || "").toLowerCase()}/chat:${s.there.chat}` === guestKey());
   /** Whether a chat of this computer's list stands in Now: by its own row, or its row on the machine that has it. @param {string} id */
   const inNow = (id) => {
     const live = moved.live.get(id);
@@ -2387,7 +2391,8 @@ export function createSidebar(host, cb, rail = null) {
   function rowFacts(s, o) {
     const chat = s.local || chatByChain(s.id);
     // Not while a Space is on screen, nor another machine's chat shown in place: their row is the mark (`atSpace`, `showingThere`).
-    const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;
+    // One that runs there is shown in place from there: its row here is its mark.
+    const current = !spaceAt && (guestAt ? isGuest(s) : !!chat && chat.id === state.currentId);
     // The spinner serves any holder (Facade D11): a run of this page's own, or another tab's turn, a coding agent's
     // own, a chat's move — whose words ("Claude Code is working on its own") are the server's, from the `turns` topic
     // or the holders tick.
@@ -3455,7 +3460,7 @@ export function createSidebar(host, cb, rail = null) {
     const away = awayWords(c.machine);
     const open = () => openOnMachine(c.machine, deskRoute(c.there));
     // Shown in place beside the bar: its row the mark.
-    const current = !spaceAt && !!guestAt && c.key === `m:${guestAt.machine}/chat:${guestAt.chain}`;
+    const current = !spaceAt && c.key === guestKey();
     const at = threadAt.get(c.id) || null;
     // By its machine's own word: under a chat here that moved there, its lead is that row (`deskProjects`).
     const threadOf = at && !at.deep ? "" : threadOfWords({ threadOf: deskChatsNamed().get(c.key)?.threadOf || null, threadOfName: c.threadOfName }, deskChatsNamed());

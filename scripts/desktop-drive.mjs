@@ -15,6 +15,7 @@
 //                                            Electron over the checkout: checks 1, 2, 9, 10, 11, 26–30 and 34
 //   npm run test:desktop -- --pictures <dir>  what the browser's checks looked like, kept there as PNGs
 //   npm run test:desktop -- --desk           the desk's checks (35) alone, over two Filaments of their own
+//   npm run test:desktop -- --moves          a chat that goes on on another machine (38) alone, over two Filaments of its own
 //   npm run test:desktop -- --provider-models   typing in a provider's model list alone
 //   npm run test:desktop -- --owner          the windows' owner session's check (36) alone
 //   npm run test:desktop -- --artifacts      an artifact's own pass's check (37) alone
@@ -50,6 +51,7 @@ if (BUILT && !existsSync(BUILT)) {
 }
 if (BUILT) console.log(`the packaged app: ${BUILT}`);
 const DESK_ONLY = process.argv.includes("--desk");
+const MOVES_ONLY = process.argv.includes("--moves");
 const OWNER_ONLY = process.argv.includes("--owner");
 const ARTIFACTS_ONLY = process.argv.includes("--artifacts");
 const BROWSER_ONLY = process.argv.includes("--browser");
@@ -299,18 +301,14 @@ function finish() {
   process.exit(failed.length ? 1 : 0);
 }
 
-// ---- 35: the desk (the remote desk of 11-22) ----------------------------------------------------------------------------
+// ---- another machine beside the app, paired -----------------------------------------------------------------------------
 /**
- * Another Filament, Studio, on the network, paired as a Full device from the Add sheet as check 33 pairs one. Its chats
- * in this computer's Now, each with its machine's name; one pressed shows in place — Studio's own page of the chat beside
- * this computer's left bar, its row marked —, and this computer's Ctrl+K opens over it, the view out of sight meanwhile
- * and in sight after (a key pressed in the view itself goes through Electron's own input, which no DevTools key reaches:
- * test/desktop-rail.test.js tries those); its ask answered from Needs you, the window staying where it was; and Run on:
- * a new chat of a project here started on Studio in a copy of it, what it wrote there brought back as an uncommitted
- * edit, HEAD and the index as they were.
+ * Another Filament, Studio, on the network, and the app paired with it as a Full device from the Add sheet, as check 33
+ * pairs one, this computer shown again; null where this machine is on no network, said as `what`'s check.
+ * @param {string} what
  */
-async function driveDesk() {
-  const dataS = join(base, "s");
+async function pairedDesk(what) {
+  const dataS = mkdtempSync(join(base, "s-"));
   const portS = await freePort();
   const lanS = await freePort();
   writeConfig(dataS, portS, up.url, root);
@@ -320,10 +318,15 @@ async function driveDesk() {
   // Named before its first start, as its Settings would name it: else it takes this computer's name.
   const idS = randomUUID();
   writeFileSync(join(dataS, "machine.json"), JSON.stringify({ version: 1, id: idS, name: "Studio", named: true }));
-  // Its copies under the drive's folder, never the person's own Filament copies.
-  const S = spawn(process.execPath, [join(ROOT, "bin", "filament.js"), "--data-dir", dataS, "--port", String(portS)], { env: { ...plainEnv(), FILAMENT_COPIES_DIR: join(base, "copies") }, stdio: "ignore", windowsHide: true });
-  if (S.pid) mine.push({ pid: S.pid, label: "Studio's Filament" });
-  await until(() => stateAt(portS), 60000, "answer from Studio's Filament");
+  /** Studio's Filament started, its PID once it answers. */
+  const startStudio = async () => {
+    // Its copies under the drive's folder, never the person's own Filament copies.
+    const S = spawn(process.execPath, [join(ROOT, "bin", "filament.js"), "--data-dir", dataS, "--port", String(portS)], { env: { ...plainEnv(), FILAMENT_COPIES_DIR: join(base, "copies") }, stdio: "ignore", windowsHide: true });
+    if (S.pid) mine.push({ pid: S.pid, label: "Studio's Filament" });
+    await until(() => stateAt(portS), 60000, "answer from Studio's Filament");
+    return /** @type {number} */ (S.pid);
+  };
+  let pidS = await startStudio();
   const pairS = /** @type {any} */ (await until(async () => {
     const r = await fetch(`http://127.0.0.1:${portS}/api/remote/pair`, { method: "POST", headers: { "content-type": "application/json", ...ownerOfPort(portS) }, body: JSON.stringify({ scope: "full" }) }).catch(() => null);
     const j = r?.ok ? await r.json() : null;
@@ -331,15 +334,15 @@ async function driveDesk() {
   }, 20000, "Studio's pairing link").catch(() => null));
   const linkS = String(pairS?.links?.[0] || "");
   if (!linkS) {
-    check("35. the desk: Studio paired", false, "no pairing link: this machine is on no network");
-    endTree(/** @type {number} */ (S.pid));
-    return;
+    check(what, false, "no pairing link: this machine is on no network");
+    endTree(pidS);
+    return null;
   }
   const atS = new URL(linkS).origin;
   const kept = idS.toLowerCase();
 
   // The app, paired with Studio from its Add sheet.
-  const dataD = join(base, "d");
+  const dataD = mkdtempSync(join(base, "d-"));
   const portD = await freePort();
   const debugD = await freePort();
   writeConfig(dataD, portD, up.url, root);
@@ -379,6 +382,29 @@ async function driveDesk() {
   await until(() => inRail(`document.body.classList.contains("pop") || null`), 10000, "the popover").catch(() => null);
   await inRail(`(document.querySelector('[data-machine="local"]').click(), true)`);
   const home = await until(() => inRail(`!document.body.classList.contains("pop") || null`), 10000, "this computer again").catch(() => false);
+  const quit = async () => {
+    const QD = launch(dataD, { args: ["--quit"], label: "quit the app at the desk" });
+    await until(() => QD.exited(), 20000, "end of its quitting launch");
+    await until(() => D.exited(), 30000, "the app at the desk's end");
+    endTree(pidS);
+  };
+  const studio = { stop: () => endTree(pidS), start: async () => void (pidS = await startStudio()) };
+  return { portS, idS, kept, atS, portD, debugD, harnessD, railD, inD, inRail, paired, home, studio, quit };
+}
+
+// ---- 35: the desk (the remote desk of 11-22) ----------------------------------------------------------------------------
+/**
+ * Studio's chats (`pairedDesk`) in this computer's Now, each with its machine's name; one pressed shows in place —
+ * Studio's own page of the chat beside this computer's left bar, its row marked —, and this computer's Ctrl+K opens over
+ * it, the view out of sight meanwhile and in sight after (a key pressed in the view itself goes through Electron's own input, which no DevTools key reaches:
+ * test/desktop-rail.test.js tries those); its ask answered from Needs you, the window staying where it was; and Run on:
+ * a new chat of a project here started on Studio in a copy of it, what it wrote there brought back as an uncommitted
+ * edit, HEAD and the index as they were.
+ */
+async function driveDesk() {
+  const desk = await pairedDesk("35. the desk: Studio paired");
+  if (!desk) return;
+  const { portS, idS, kept, atS, portD, debugD, harnessD, inD, paired, home } = desk;
   check("35. the desk: Studio paired as a Full device from the Add sheet, this computer shown again", !!paired?.rows?.includes(`${kept}:s-online+on`) && home === true, `${(paired?.rows || []).join(", ") || "no machines"}`);
 
   // Studio's chats: one that answered, one whose command waits for a yes (Ask mode, as check 25's), and Run on's, whose
@@ -545,11 +571,134 @@ async function driveDesk() {
   if (!offer34) console.log(`     Run on's records here: ${JSON.stringify(await worksOf())}`);
 
   brain = null;
-  const QD = launch(dataD, { args: ["--quit"], label: "quit the app at the desk" });
-  await until(() => QD.exited(), 20000, "end of its quitting launch");
-  await until(() => D.exited(), 30000, "the app at the desk's end");
-  endTree(/** @type {number} */ (S.pid));
+  await desk.quit();
 }
+
+// ---- 38: a chat that goes on on another machine ------------------------------------------------------------------------
+/**
+ * A chat of a project here continued on Studio from its row's menu: one row afterwards, with Studio's name, whose press
+ * opens the live chat there; with Studio stopped, the copy here, which says so and offers Try again; with Studio back,
+ * the live chat by that press. And how loaded both machines are, on the Machines page and in the machines menu.
+ */
+async function driveMoves() {
+  const desk = await pairedDesk("38. a chat that moves: Studio paired");
+  if (!desk) return;
+  const { idS, kept, atS, portD, debugD, harnessD, railD, inD, inRail, studio } = desk;
+  const repo = join(root, "harbor");
+  mkdirSync(repo, { recursive: true });
+  writeFileSync(join(repo, "README.md"), "# harbor\n");
+  const git = (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true }).trim();
+  git("init", "-q");
+  git("add", "-A");
+  git("-c", "user.name=Drive", "-c", "user.email=drive@example.invalid", "commit", "-q", "-m", "harbor");
+  const made = await call(portD, "/api/sessions", { cwd: repo, model: "claude-sonnet-5-5", preset: "plain" });
+  const id = String((await made.json()).id);
+  await (await call(portD, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "MOVE-HELLO", stream: false })).text();
+  const hash = `#/task/${encodeURIComponent(id)}`;
+
+  // Its row's menu — under Now's Done, as it just finished —, Continue on another machine…, Studio's sheet read for a
+  // folder of the drive's own, Continue.
+  const row = `[data-key="chat:${id}"]`;
+  await until(() => inD(`!!document.querySelector(${JSON.stringify(row)}) || null`), 20000, "its row");
+  await inD(`(document.querySelector(${JSON.stringify(row)}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 90, clientY: 200 })), true)`);
+  const item = `[...document.querySelectorAll(".zc-menu .zc-menu-item")].find((b) => b.textContent.startsWith("Continue on another machine"))`;
+  await until(() => inD(`!!${item} || null`), 5000, "its menu").catch(() => null);
+  await inD(`(${item}?.click(), true)`);
+  const sheet = `document.querySelector('.zc-dialog[aria-label="Continue on another machine"]')`;
+  const folder = `${sheet}?.querySelector('input[aria-label="Its folder there"]')`;
+  const go = `[...(${sheet}?.querySelectorAll(".zc-dialog-foot button") ?? [])].at(-1)`;
+  await until(() => inD(`!!${folder} || null`), 30000, "Studio's sheet").catch(() => null);
+  const named = await inD(`${sheet}?.textContent.includes("“MOVE-HELLO” goes on there")`);
+  const offered = String((await inD(`${folder}?.value`)) ?? "");
+  const there = join(root, "studio", "harbor");
+  await inD(`(() => { const i = ${folder}; i.value = ${JSON.stringify(there)}; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); return true })()`);
+  const ready = await until(() => inD(`(${folder}?.value === ${JSON.stringify(there)} && ${go}?.disabled === false && ${go}.textContent.trim()) || null`), 30000, "Continue on Studio").catch(() => null);
+  await picture(harnessD, "38-sheet");
+  const said = await inD(`${sheet}?.querySelector(".mv-said")?.textContent || ""`);
+  await inD(`(${go}?.click(), true)`);
+  const inPlace = async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html?only=chat`) && p.url.endsWith(hash)) ?? null;
+  const rowsSaid = () => inD(`[...document.querySelectorAll(".now-row, .sess-row")].filter((r) => (r.getAttribute("data-key") || "").includes(${JSON.stringify(id)})).map((r) => r.innerText.split("\\n").slice(1).join(" "))`);
+  const one = /** @type {any} */ (await until(async () => {
+    const r = /** @type {any} */ (await rowsSaid());
+    return r?.length === 1 && /Studio/.test(r[0]) ? r : null;
+  }, 90000, "one row, Studio's").catch(() => rowsSaid()));
+  await picture(harnessD, "38-one-row");
+  check("38. a chat continued on Studio from its row's menu: the sheet names it and offers a folder Studio takes; one row afterwards, with Studio's name, its project in the folder named",
+    named === true && offered.startsWith(root) && ready === "Continue on Studio" && one?.length === 1 && /Studio/.test(one[0]) && existsSync(join(there, "README.md")),
+    `${named ? "named" : "not named"}; offered ${offered.replace(base, "") || "no folder"}; ${ready ? `"${ready}"` : `never ready${said ? `: ${said}` : ""}`}; ${one?.length ?? 0} row${one?.length === 1 ? "" : "s"}${one?.length ? ` (${one.join(", ")})` : ""}; ${existsSync(join(there, "README.md")) ? "its project there" : "no project there"}`);
+
+  // From a new chat's Start: one press on the row is the live chat.
+  const press = () => inD(`(document.querySelector(${JSON.stringify(row)})?.click(), true)`);
+  const start = async () => {
+    await inD(`(document.querySelector(".sess-new").click(), true)`);
+    await until(async () => (await inD(`!!document.querySelector(".empty-chat") && !document.querySelector(".app-shell.guest-up")`)) || null, 10000, "a new chat's Start").catch(() => null);
+  };
+  const live = async () => {
+    const page = await until(inPlace, 20000, "the live chat in place").catch(() => null);
+    const words = page ? await until(() => evalIn(page, `document.querySelector(".app-shell.chat-only")?.textContent.includes("MOVE-HELLO") || null`), 20000, "its words").catch(() => null) : null;
+    const up = await until(() => inD(`!!document.querySelector(".app-shell.guest-up") || null`), 10000, "it in sight").catch(() => null);
+    const box = page ? await evalIn(page, `!!document.querySelector(".composer-input") && !document.querySelector(".composer-input").disabled`).catch(() => null) : null;
+    const marked = await until(() => inD(`document.querySelector(${JSON.stringify(row)})?.classList.contains("current") || null`), 5000, "its row marked").catch(() => null);
+    return { page, ok: !!page && words === true && up === true && box === true && marked === true, said: `${page ? "in place" : "no view of it"}, ${words ? "its words" : "no words"}, ${box ? "its box open" : "no box"}, ${up ? "in sight" : "not in sight"}, its row ${marked ? "marked" : "not marked"}` };
+  };
+  await start();
+  await press();
+  const first = await live();
+  await picture(harnessD, "38-live");
+  check("38. one press on its row: the live chat on Studio in place, its words and its box, its row marked", first.ok, first.said);
+
+  // Studio stopped: the copy here, in its words, with Try again, which says it still does not answer.
+  await start();
+  studio.stop();
+  const bar = `(() => { const b = [...document.querySelectorAll(".composer-col, .composer, .content-col")].map((e) => e.textContent).find((t) => /does not answer now/.test(t)); const again = [...document.querySelectorAll(".content-col button")].find((x) => x.textContent.trim() === "Try again"); return b && again ? { words: b.match(/Studio does not answer now[^.]*\./)?.[0] || "", here: location.hash === ${JSON.stringify(hash)}, copy: document.querySelector(".content-col").textContent.includes("MOVE-HELLO"), up: !!document.querySelector(".app-shell.guest-up") } : null })()`;
+  const stoppedAt = Date.now();
+  const copy = /** @type {any} */ (await until(async () => {
+    await press();
+    return await until(() => inD(bar), 3000, "the copy's bar").catch(() => null);
+  }, 60000, "the copy here").catch(() => null));
+  const took = Math.round((Date.now() - stoppedAt) / 1000);
+  await picture(harnessD, "38-silent");
+  const again = `[...document.querySelectorAll(".content-col button")].find((x) => x.textContent.trim() === "Try again")`;
+  await inD(`(${again}?.click(), true)`);
+  const still = await until(() => inD(`[...document.querySelectorAll(".toast.show")].map((t) => t.textContent).find((t) => /does not answer/.test(t)) || null`), 20000, "still silent").catch(() => null);
+  await picture(harnessD, "38-try-again");
+  check("38. Studio stopped: the same press opens the copy here, which says so, with Try again, and that says it still does not answer",
+    !!copy?.words && copy.here === true && copy.copy === true && copy.up === false && !!still,
+    `${copy ? `"${copy.words}" after ${took} s, ${copy.copy ? "its words here" : "no words here"}` : `no copy's bar; its row: ${/** @type {any} */ (await rowsSaid())?.join(", ")}`}; Try again: ${still ? `"${String(still).trim()}"` : "said nothing"}`);
+
+  // Studio back: Try again opens the live chat, and so does the row from then on.
+  await studio.start();
+  await until(async () => {
+    await inD(`(${again}?.click(), true)`);
+    return await until(() => inD(`!!document.querySelector(".app-shell.guest-up") || null`), 3000, "the live chat").catch(() => null);
+  }, 60000, "the live chat by Try again").catch(() => null);
+  const back = await live();
+  await picture(harnessD, "38-back");
+  await start();
+  await until(async () => ((await inRail(`!!document.querySelector('.row.s-online [data-machine="${kept}"]')`)) ? true : null), 30000, "Studio online").catch(() => null);
+  await press();
+  const after = await live();
+  check("38. Studio back: Try again opens the live chat there, and so does its row", back.ok && after.ok, `Try again: ${back.said}; its row: ${after.said}`);
+
+  // How loaded each is: the Machines page's cards, and the menu's rows.
+  const gaugesIn = (/** @type {string} */ g, /** @type {string} */ value) => `[...document.querySelectorAll("[data-load]")].map((p) => ({ of: p.getAttribute("data-load"), g: [...p.querySelectorAll("${g}")].map((x) => x.getAttribute("data-gauge") + " " + (x.querySelector("${value}")?.textContent || "")) }))`;
+  const read = async (/** @type {(js: string) => Promise<any>} */ at, /** @type {string} */ js) => /** @type {any[]} */ (await until(async () => {
+    const all = /** @type {any} */ (await at(js));
+    return all?.length >= 2 && all.every((/** @type {any} */ x) => x.g.length === 3) ? all : null;
+  }, 20000, "the gauges").catch(() => at(js)));
+  await inD(`(location.hash = "#/settings/machines", true)`);
+  const page = await read(inD, gaugesIn(".mnet-g", ".mnet-g-value"));
+  await picture(harnessD, "38-machines-page");
+  await inD(`(document.querySelector(".hdr-machine:not(.hidden)")?.click(), true)`);
+  const menu = await read(inRail, gaugesIn(".g", ".g-value"));
+  await sleep(1000);
+  await picture(railD, "38-machines-menu");
+  const words = (/** @type {any[]} */ all) => (all?.length ? all.map((x) => `${x.of === kept || x.of === idS ? "Studio" : "this computer"}: ${x.g.join(", ") || "none"}`).join("; ") : "none");
+  const whole = (/** @type {any[]} */ all) => all?.length === 2 && all.every((x) => ["cpu", "memory", "disk"].every((g, i) => x.g[i]?.startsWith(`${g} `) && /\d/.test(x.g[i])));
+  check("38. how loaded both machines are: CPU, memory and disk on the Machines page and in the machines menu", whole(page) && whole(menu), `page: ${words(page)}; menu: ${words(menu)}`);
+  await desk.quit();
+}
+
 
 // ---- 36: the windows' owner session (the plan's s0e) ------------------------------------------------------------------
 /**
@@ -1067,9 +1216,9 @@ async function driveBrowserAlone() {
   await until(() => B.exited(), 30000, "the app's end");
 }
 
-// `--desk`: the desk's checks alone; `--owner`, the windows' owner session's; `--artifacts`, an artifact's own pass;
+// `--desk`: the desk's checks alone; `--moves`, a chat's that goes on on another machine; `--owner`, the windows' owner session's; `--artifacts`, an artifact's own pass;
 // `--browser`, the agent's browser's.
-const ONLY = PROVIDER_MODELS_ONLY ? driveProviderModels : DESK_ONLY ? driveDesk : OWNER_ONLY ? driveOwner : ARTIFACTS_ONLY ? driveArtifacts : BROWSER_ONLY ? driveBrowserAlone : null;
+const ONLY = PROVIDER_MODELS_ONLY ? driveProviderModels : DESK_ONLY ? driveDesk : MOVES_ONLY ? driveMoves : OWNER_ONLY ? driveOwner : ARTIFACTS_ONLY ? driveArtifacts : BROWSER_ONLY ? driveBrowserAlone : null;
 if (ONLY) {
   try {
     await ONLY();
@@ -1789,6 +1938,7 @@ try {
     endTree(/** @type {number} */ (W2.pid));
 
     await driveDesk();
+    await driveMoves();
     await driveArtifacts();
 
     // ---- 17: the folder deletions that meet read-only files, under Electron's own Node (the suite runs on plain Node,
