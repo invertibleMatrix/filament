@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { createReturns } from "../src/app/project-return.js";
 import { moveNote } from "../src/core/move-note.js";
 import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
@@ -28,6 +29,27 @@ const put = (/** @type {string} */ folder, /** @type {Record<string, string>} */
 };
 const textOf = (/** @type {string[]} */ ...p) => readFileSync(join(...p), "utf8");
 const commit = (/** @type {string} */ folder, /** @type {Record<string, string>} */ files, /** @type {string} */ words) => (put(folder, files), git(folder, "add", "."), git(folder, "commit", "-qm", words), git(folder, "rev-parse", "HEAD"));
+
+test("changes brought back by hand meanwhile: the chat's own are not proven, nor put, beside them", async () => {
+  let busy = false;
+  let begins = false;
+  const returns = createReturns(/** @type {any} */ ({
+    dataDir: "",
+    copiers: { folderOf: () => "", call: async () => ((busy ||= begins), { head: { after: null } }) },
+    arrivals: { of: () => ({ back: { of: "a" }, roots: [] }) },
+    owners: {},
+    brings: { busy: (/** @type {string} */ of) => of === "a" && busy },
+    git: { takeGit: async () => {} },
+    machine: () => ({ id: "s", name: "Studio" }),
+  }));
+  const { signal } = new AbortController();
+  const no = { code: "BRINGING", message: /changes are being brought back into the project now/ };
+  await returns.prove("t", signal);
+  begins = true;
+  await assert.rejects(returns.prove("t", signal), no, "begun as it was proven");
+  await assert.rejects(returns.prove("t", signal), no);
+  await assert.rejects(returns.put("t", { of: "a", from: "Studio", windows: false }), no);
+});
 
 describe("a chat goes back to the machine it came from", () => {
   /** @type {Awaited<ReturnType<typeof startTwoMachines>>} */
@@ -257,7 +279,8 @@ describe("a chat goes back to the machine it came from", () => {
     await move.cancel().catch(() => {});
     const end = await move.until((m) => ["cancelled", "done"].includes(m.state) || !m.state, "its end");
     if (end.state !== "done") {
-      await until(() => !existsSync(join(two.here.dataDir, "moves", move.transfer)), "what came gone");
+      // Here nothing may have come yet as it was cancelled: the machine it left keeps its word of it till this one let go.
+      await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", move.transfer))), "what came gone");
       assert.deepEqual([git(w.here, "for-each-ref"), existsSync(join(w.here, "one.txt")), await says(two.there, w.id, "still there"), w.beside()], [before, false, 200, []]);
       const other = join(dir, `${basename(w.here)} beside`);
       await moved(home, w.id, { folder: other, sheet: (s) => assert.equal(s.back, null) });

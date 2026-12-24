@@ -102,12 +102,22 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       if (Date.now() > until) return after;
     }
   };
+  /** Those being written, by what they are of: a slow drive outlives the request, and the same one sent again waits for it. @type {Map<string, Promise<{ failed: { path: string, code: string }[] }>>} */
+  const under = new Map();
+  /** @param {any} head @param {() => Promise<{ failed: { path: string, code: string }[] }>} work */
+  const once = (head, work) => {
+    const key = JSON.stringify(head);
+    const running = under.get(key) ?? asWriting(work).finally(() => under.delete(key));
+    under.set(key, running);
+    return running;
+  };
   const at1 = (/** @type {string} */ path) => ({ key: path.slice(0, path.indexOf("/")), rel: path.slice(path.indexOf("/") + 1) });
   // A file's hash is kept for as long as its bytes here are those it says, wanted as they are or not (`lacks` offers it).
   const noFile = db.prepare("UPDATE entries SET have=0, sha=NULL WHERE path=?");
   const unsaid = db.prepare("UPDATE entries SET sha=NULL WHERE path=?");
   const have = db.prepare("UPDATE entries SET have=1, sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
   const rowOf = db.prepare("SELECT kind, size, mtime, mode, have, sha FROM entries WHERE path=?");
+  const blockOf = db.prepare("SELECT sha FROM blocks WHERE path=? AND i=?");
 
   return {
     /**
@@ -315,14 +325,16 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       return { held: all.toString("base64") };
     },
     /**
-     * One unit written, and only then in the journal. What the list no longer holds as it came is let go: a later
-     * pass has it. @param {any} u  its head, as the source's `unit` made it @param {Uint8Array} body
+     * One unit written, and only then in the journal: sent again after that, it is here. What the list no longer holds
+     * as it came is let go: a later pass has it. @param {any} u  its head, as the source's `unit` made it @param {Uint8Array} body
      */
     async put(u, body) {
-      return asWriting(async () => {
+      return once(u, async () => {
+        const has = (/** @type {any} */ row, /** @type {string} */ sha) => !!row?.sha && Buffer.from(row.sha).toString("hex") === sha;
         if (u.kind === "block") {
           const e = /** @type {any} */ (rowOf.get(String(u.path)));
           if (!e || e.kind !== FILE || e.size !== u.size || e.mtime !== u.mtime || !Number.isSafeInteger(u.i) || u.i < 0 || u.i * UNIT_BYTES >= e.size) return { failed: [{ path: u.path, code: "STALE" }] };
+          if (has(blockOf.get(u.path, u.i), String(u.sha))) return { failed: [] };
           const raw = Math.min(UNIT_BYTES, e.size - u.i * UNIT_BYTES);
           // What the journal says of a place goes before its bytes do: a write cut short is then known for none.
           unsaid.run(u.path);
@@ -332,13 +344,16 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           return { failed };
         }
         let raw = 0;
+        let lacks = 0;
         for (const f of u.files) {
           const e = /** @type {any} */ (rowOf.get(String(f.path)));
           if (!e || e.kind !== FILE || e.size !== f.size || e.mtime !== f.mtime || e.size > UNIT_BYTES) return { failed: u.files.map((/** @type {any} */ x) => ({ path: x.path, code: "STALE" })) };
+          if (!e.have || !has(e, String(f.sha))) lacks++;
           if (!f.same) raw += e.size;
-          else if (Buffer.from(e.sha ?? "").toString("hex") !== f.sha) throw copyFailure("a file said to be here is not", "BAD");
+          else if (!has(e, String(f.sha))) throw copyFailure("a file said to be here is not", "BAD");
         }
         if (raw > UNIT_BYTES) throw copyFailure("a pack is too large", "BAD");
+        if (!lacks) return { failed: [] };
         const files = u.files.map((/** @type {any} */ f) => ({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: String(f.sha), same: f.same === true }));
         const came = files.filter((/** @type {any} */ f) => !f.same);
         const here = files.filter((/** @type {any} */ f) => f.same);
@@ -361,7 +376,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
      * @param {{ files: { path: string, size: number, mtime: number, mode: number, sha: string }[] }} o
      */
     async whole({ files }) {
-      return asWriting(async () => {
+      return once({ whole: files }, async () => {
         /** @type {{ path: string, code: string }[]} */
         const failed = [];
         /** @type {any[]} */
@@ -372,6 +387,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           let n = 0;
           for (const b of /** @type {Iterable<any>} */ (db.prepare("SELECT i, sha FROM blocks WHERE path=? ORDER BY i").iterate(f.path))) if (b.i === n) (h.update(b.sha), n++);
           if (!e || e.kind !== FILE || e.size !== f.size || e.mtime !== f.mtime) failed.push({ path: f.path, code: "STALE" });
+          else if (e.have && e.sha && Buffer.from(e.sha).toString("hex") === f.sha) continue;
           else if (n !== Math.ceil(e.size / UNIT_BYTES) || h.digest("hex") !== f.sha) failed.push({ path: f.path, code: "BLOCKS" });
           else right.push({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: f.sha });
         }

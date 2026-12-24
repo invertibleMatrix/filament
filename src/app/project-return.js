@@ -11,6 +11,7 @@ import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { ROWS_PAGE, UNIT_BYTES, copyFailure, isWirePath } from "../core/move-wire.js";
 import { removeTree } from "../files/remove-tree.js";
+import { renamesKept } from "../services/move/one-file.js";
 import { KEPT_DIR, asItWas, keptFile, openKept, untouched } from "../services/move/kept-list.js";
 import { FILE, GONE, longPath } from "../services/move/scan.js";
 
@@ -26,6 +27,8 @@ const TOLD = 50;
  * What a return did beside putting the chat's version in place. @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { tree: string, name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
  *   `was`: the folder this machine's own files are kept in; `saved`: its own branches and tags, by the name each has now
  */
+
+const BRINGING = "changes are being brought back into the project now";
 
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, arrivals: import("./project-arrival.js").Arrivals, owners: import("../services/chat-owner.js").ChatOwners,
@@ -70,6 +73,10 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
       return join(root, ...rest);
     };
   };
+  /** One of the two puts files in the project at a time. @param {string} of */
+  const alone = (of) => {
+    if (brings.busy(of)) throw copyFailure(BRINGING, "BRINGING");
+  };
   const gitAt = (/** @type {string} */ transfer) => join(copiers.folderOf(transfer), GIT_ROOT);
   const call = async (/** @type {string} */ transfer, /** @type {string} */ op, /** @type {any} */ o = {}) => (await copiers.call(transfer, { op, ...o })).head;
   /** @param {string} transfer @param {boolean} anew  what was weighed before is let go of @param {AbortSignal} [signal] */
@@ -86,7 +93,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     async blockers(chat, from) {
       const s = standing(chat, from);
       if (!s) return [{ code: "CHANGED", words: `the project does not stand on ${machine().name} as the chat left it any more` }];
-      if (brings.busy(s.of)) return [{ code: "BRINGING", words: `changes are being brought back into the project on ${machine().name} now` }];
+      if (brings.busy(s.of)) return [{ code: "BRINGING", words: `on ${machine().name}, ${BRINGING}` }];
       const trees = Object.keys(listOf(s.of, (l) => l.facts()).git?.trees ?? {}).flatMap((w) => {
         const [key, ...rest] = w.split("/");
         return s.roots[key] ? [join(s.roots[key], ...rest)] : [];
@@ -131,15 +138,18 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     },
     /** All that came taken in and weighed, before the chat is given: nothing that stands here is changed. @param {string} transfer @param {AbortSignal} signal */
     async prove(transfer, signal) {
+      const of = String(arrivals.of(transfer)?.back?.of);
       try {
+        alone(of);
         await git.takeGit({ at: gitAt(transfer), place: placeOf(transfer), transfer, signal });
         await weigh(transfer, true, signal);
         for (let after = ""; after != null; ) {
           signal.throwIfAborted();
           after = (await call(transfer, "able", { after })).after;
         }
+        alone(of);
       } catch (/** @type {any} */ e) {
-        throw ["HELD", "UNDER_WAY"].includes(e?.code) ? copyFailure(`on ${machine().name}, ${e.message}`, e.code, e.files, e.more) : e;
+        throw ["HELD", "UNDER_WAY", "BRINGING"].includes(e?.code) ? copyFailure(`on ${machine().name}, ${e.message}`, e.code, e.files, e.more) : e;
       }
     },
     /**
@@ -148,6 +158,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
      * @returns {Promise<Returned>}
      */
     async put(transfer, { of, from, windows }) {
+      alone(of);
       if (!(await call(transfer, "plan")).begun) await weigh(transfer, false);
       try {
         while ((await call(transfer, "settle")).more);
@@ -160,6 +171,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
       const base = listOf(of, (l) => l.facts()).git ?? null;
       const { saved, notes, trees } = await git.joinGit({ at: gitAt(transfer), place, transfer, base, here: machine().name, there: from });
       if (windows && process.platform !== "win32") for (const w of trees) await git.runMarks(place(w));
+      for (const r of arrivals.of(transfer)?.roots ?? []) if (r.kind !== "chat") renamesKept(r.final);
       const { aside, left } = await call(transfer, "plan");
       return { was: join(dataDir, KEPT_DIR, transfer), aside: { files: aside.files, paths: aside.paths.slice(0, TOLD) }, saved, notes, left: left.slice(0, TOLD) };
     },

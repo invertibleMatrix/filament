@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import fs, { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ROWS_PAGE, UNIT_BYTES } from "../src/core/move-wire.js";
@@ -15,6 +16,7 @@ import { endOf, landingCalls, sourceCalls } from "../src/services/move/sides.js"
 import { createSource } from "../src/services/move/source.js";
 import { holdFiles } from "./helpers/held-files.js";
 import { scratchDir } from "./helpers/scratch.js";
+import { until } from "./helpers/wait.js";
 
 /** Every file and folder under a folder, a file by its hash. @param {string} root */
 function treeOf(root) {
@@ -304,6 +306,79 @@ test("a putting whose end could not be written down is taken back whole", async 
   assert.notDeepEqual(treeOf(w.here), before, "some of it was put");
   assert.deepEqual((await b.undo()).left, []);
   assert.deepEqual(treeOf(w.here), before);
+});
+
+/**
+ * What the drive refuses, for as long as `no` names it. @param {import("node:test").TestContext} t
+ * @param {(call: "rename" | "remove", path: string, to: string) => string | false | undefined} no  the code of the refusal
+ */
+function refusing(t, no) {
+  const { renameSync: rename, unlinkSync: unlink } = fs;
+  const refused = (/** @type {string | false | undefined} */ code) => {
+    if (code) throw Object.assign(new Error(code), { code });
+  };
+  fs.renameSync = (from, to) => (refused(no("rename", String(from), String(to))), rename(from, to));
+  fs.unlinkSync = (path) => (refused(no("remove", String(path), "")), unlink(path));
+  syncBuiltinESMExports();
+  t.after(() => {
+    Object.assign(fs, { renameSync: rename, unlinkSync: unlink });
+    syncBuiltinESMExports();
+  });
+}
+
+test("a file that stands nowhere for a moment, held both ways, is known for that before it is tried again", async (t) => {
+  const w = await gone(t, project());
+  const before = treeOf(w.here);
+  put(w.there, { "src/main.c": "theirs" });
+  const b = await w.bring();
+  let tried = 0;
+  let held = true;
+  refusing(t, (call, _, to) => call === "rename" && held && to.endsWith(join("here", "src", "main.c")) && (tried++, "EBUSY"));
+  const settled = b.settle();
+  await until(() => tried === 2, "it to be neither put nor back in its place");
+  const db = new DatabaseSync(join(b.was, "..", "journal.sqlite"));
+  assert.deepEqual({ .../** @type {any} */ (db.prepare("SELECT state, round FROM plan WHERE path='project/src/main.c'").get()) }, { state: 1, round: 1 }, "begun: were it cut here, it is taken back");
+  db.close();
+  held = false;
+  assert.deepEqual((await settled).left, []);
+  assert.equal(textOf(w.here, "src/main.c"), "theirs");
+  assert.deepEqual((await b.undo()).left, []);
+  assert.deepEqual(treeOf(w.here), before);
+});
+
+test("cut between a copy from another drive and what it was copied from: it is put, and nobody's own", async (t) => {
+  const w = await gone(t, project());
+  const before = treeOf(w.here);
+  put(w.there, { "src/main.c": "theirs" });
+  const first = await w.bring();
+  await w.close();
+  const came = join(first.was, "..", "came", "src", "main.c");
+  const db = new DatabaseSync(join(first.was, "..", "journal.sqlite"));
+  db.exec("UPDATE plan SET state=1");
+  db.close();
+  mkdirSync(join(first.was, "project/src"), { recursive: true });
+  renameSync(join(w.here, "src/main.c"), join(first.was, "project/src/main.c"));
+  fs.cpSync(came, join(w.here, "src/main.c"), { preserveTimestamps: true });
+  const b = await w.bring({ again: true });
+  assert.deepEqual((await b.settle()).left, []);
+  assert.deepEqual([textOf(w.here, "src/main.c"), existsSync(came)], ["theirs", false]);
+  assert.deepEqual((await b.undo()).left, []);
+  assert.deepEqual(treeOf(w.here), before);
+});
+
+test("a program that runs from here cannot go to another drive: no copy of it is left there, however often it is tried", async (t) => {
+  const w = await gone(t, project());
+  put(w.there, { "src/main.c": "theirs" });
+  put(w.here, { "src/main.c": "mine" });
+  const b = await w.bring({ wins: true });
+  const own = join("here", "src", "main.c");
+  let runs = true;
+  refusing(t, (call, path, to) => path.endsWith(own) && (call === "rename" ? to.includes(`${join("bring-1", "was")}`) && "EXDEV" : runs && "EPERM"));
+  await assert.rejects(b.settle(), { code: "HELD" });
+  assert.deepEqual([textOf(w.here, "src/main.c"), readdirSync(join(b.was, "project", "src"))], ["mine", []]);
+  runs = false;
+  assert.deepEqual((await b.settle()).aside, { files: 1, paths: ["project/src/main.c"] });
+  assert.deepEqual([textOf(w.here, "src/main.c"), textOf(b.was, "project/src/main.c")], ["theirs", "mine"]);
 });
 
 test("the machine goes off as it is put, and the drive lost the last of it: that is made again, forth and back", async (t) => {

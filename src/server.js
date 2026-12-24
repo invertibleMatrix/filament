@@ -5095,6 +5095,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     git: { fileAt, mergeFile },
     ticketAt: movePlaces.ticketAt,
     key: () => loadKey(dataDir),
+    returning: (of) => handoverThere.returning(of),
     told: ({ chat, ...bring }) => events.publish("turns", { type: "chat-bring", chainId: chat, bring }),
     log,
   });

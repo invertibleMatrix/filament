@@ -46,9 +46,10 @@ const NONE = "0".repeat(40);
  * @typedef {{ trees: Record<string, Tree>, refs: Record<string, Record<string, string>>, stashes: Record<string, string[]>, settings: Record<string, [string, string][]> }} Git
  * @typedef {{ trees: Record<string, Tree & { file: string }>, refs: Record<string, string>, stashes: { sha: string, words: string }[], staged: string[], pack: string, lfs: string[],
  *   settings: [string, string][], exclude: string, module: boolean }} Gone  one repository as `packGit` writes it down; `staged`: what is staged, as trees
- * @typedef {{ saved: { tree: string, name: string, as: string }[], notes: string[], staged: Record<string, string> }} Joined
+ * @typedef {{ tree: string, on: string, sha: string }} Staged  what was staged in a folder here, as a tree, the commit it was staged on, and the stash made of it ("" where there is nothing to keep)
+ * @typedef {{ saved: { tree: string, name: string, as: string }[], notes: string[], staged: Record<string, Staged> }} Joined
  *   `saved`: this machine's own branches and tags the chat's took the place of; `staged`: what was staged in each folder
- *   here since the project went, as a stash's commit, "" where nothing was
+ *   here since the project went
  */
 
 /** What git answers, or its words thrown. @param {string[]} args @param {string} cwd @param {{ input?: any, signal?: AbortSignal, env?: Record<string, string>, long?: boolean }} [o] */
@@ -323,13 +324,23 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
       note(`${place(w)} is in the middle of ${what}: its branch and what is staged there stay as they are`);
     }
     const free = wires.filter((w) => !busy.has(w));
-    for (const w of free) if (!fresh && !(w in out.staged)) out.staged[w] = await stagedOf(place(w), base?.trees[w] ?? null, here);
+    // Written down before a folder is made here: gone on with after a stop, its empty index is nobody's work.
+    for (const w of free) out.staged[w] ??= fresh ? { ...NOTHING } : await stagedOf(place(w), base?.trees[w] ?? null, here);
+    await tell();
     for (const w of wires) if (!(await repoAt(place(w)))) await attached(home, common, place(w), g.trees[w].commit, transfer);
     await git(["worktree", "repair", ...wires.map(place)], { cwd: home });
     const was = repoIn(base, wires);
     const had = { refs: base?.refs[was] ?? {}, stashes: base?.stashes[was] ?? [], settings: base?.settings[was] ?? [] };
     const named = await refsJoined({ home, wires: free.map(place), base: had.refs, came: g.refs, here, there, tree: wires[0], out, note, tell });
-    for (const w of free) await headJoined({ folder: place(w), base: base?.trees[w] ?? null, came: g.trees[w], file: g.trees[w].file && join(at, g.trees[w].file), named, staged: out.staged[w] ?? "", here, note, tell, signal });
+    for (const w of free) await headJoined({ folder: place(w), base: base?.trees[w] ?? null, came: g.trees[w], file: g.trees[w].file && join(at, g.trees[w].file), named, staged: out.staged[w], here, note, tell, signal });
+    for (const w of busy) {
+      // What was committed there on no branch has no other name here, where its folder stays on its own.
+      const { head, commit } = g.trees[w];
+      const as = head.startsWith("refs/") ? "" : await branched(place(w), commit, "HEAD", there);
+      if (!as) continue;
+      note(`the commits ${there} made in ${place(w)} on no branch are kept as ${as}`);
+      await tell();
+    }
     const stands = new Set((await stashesOf(home)).map((s) => s.sha));
     for (const s of [...g.stashes].reverse()) if (!stands.has(s.sha) && !had.stashes.includes(s.sha)) await must(["stash", "store", "-q", "-m", s.words || "a stash", s.sha], home);
     await settingsJoined(common, g, had.settings);
@@ -352,20 +363,35 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
 
 /** What this machine kept of its own is named so in git's lists. @param {string} what @param {string} here */
 const ownWords = (what, here) => `${what} on ${here}, before the chat came back`;
-/**
- * What is staged in a folder here and in none of its commits, as a stash of it that nothing names yet; "" where nothing
- * is, or it was so as the project went. @param {string} folder @param {Tree | null} base @param {string} here
- */
+/** Of a folder that was no repository here. @type {Readonly<Staged>} */
+const NOTHING = Object.freeze({ tree: "", on: "", sha: "" });
+const indexOf = (/** @type {string} */ folder) => must(["rev-parse", "--path-format=absolute", "--git-path", "index"], folder);
+/** What is staged in a folder, as a tree, read from a copy: whoever has its index alone may ask. @param {string} folder */
+async function stagedTree(folder) {
+  const index = await indexOf(folder);
+  if (!existsSync(index)) return must(["mktree"], folder, { input: "" });
+  const beside = `${index}.filament-read`;
+  try {
+    await copyFile(index, beside);
+    return await must(["write-tree"], folder, { env: { GIT_INDEX_FILE: beside } });
+  } finally {
+    await removeFile(beside);
+  }
+}
+/** What is staged as a stash that nothing names yet; "" where the commit it is staged on, or the folder's own, has it. @param {string} folder @param {string} tree @param {string} on @param {string} here */
+async function stashOf(folder, tree, on, here) {
+  const none = on ? "" : await must(["mktree"], folder, { input: "" });
+  if (tree === (none || (await must(["rev-parse", `${on}^{tree}`], folder))) || tree === (await git(["rev-parse", "--verify", "-q", "HEAD^{tree}"], { cwd: folder })).out) return "";
+  const made = (/** @type {string} */ of, /** @type {string[]} */ ...by) => must(["commit-tree", of, ...by.flatMap((p) => ["-p", p]), "-m", ownWords("staged", here)], folder);
+  const first = on || (await made(none));
+  return made(tree, first, await made(tree, first)); // as git's own stash is: what is staged a commit of its own beside it
+}
+/** What is staged in a folder here before anything of it moves; no stash of it where it was so as the project went. @param {string} folder @param {Tree | null} base @param {string} here @returns {Promise<Staged>} */
 async function stagedOf(folder, base, here) {
-  if (!(await repoAt(folder))) return "";
+  if (!(await repoAt(folder))) return { ...NOTHING };
   const now = await standing(folder);
-  if (now.index === base?.index) return "";
-  const tree = await must(["write-tree"], folder);
-  const none = now.commit ? "" : await must(["mktree"], folder, { input: "" });
-  if (tree === (none || (await must(["rev-parse", "HEAD^{tree}"], folder)))) return "";
-  const made = (/** @type {string} */ of, /** @type {string[]} */ ...on) => must(["commit-tree", of, ...on.flatMap((p) => ["-p", p]), "-m", ownWords("staged", here)], folder);
-  const on = now.commit || (await made(none));
-  return made(tree, on, await made(tree, on)); // as git's own stash is: what is staged a commit of its own beside it
+  const tree = await stagedTree(folder);
+  return { tree, on: now.commit, sha: now.index === base?.index ? "" : await stashOf(folder, tree, now.commit, here) };
 }
 /**
  * git's records of worktrees at these folders, where there are none, gone: those alone. Another whose folder is missing
@@ -468,7 +494,7 @@ async function branched(folder, commit, to, here) {
 }
 /**
  * A working folder's branch, and what is staged in it. `staged`: what was staged here (`stagedOf`)
- * @param {{ folder: string, base: Tree | null, came: Tree, file: string, named: Map<string, string>, staged: string, here: string, note: (words: string) => void, tell: () => Promise<void>, signal?: AbortSignal }} o
+ * @param {{ folder: string, base: Tree | null, came: Tree, file: string, named: Map<string, string>, staged: Staged, here: string, note: (words: string) => void, tell: () => Promise<void>, signal?: AbortSignal }} o
  */
 async function headJoined({ folder, base, came, file, named, staged, here, note, tell, signal }) {
   const now = await standing(folder, signal);
@@ -483,24 +509,43 @@ async function headJoined({ folder, base, came, file, named, staged, here, note,
   const at = await standing(folder, signal);
   // What is staged goes with the commit it was staged on: the other machine's where this folder is on that one now.
   if (!file || at.commit !== came.commit || at.head !== to || at.index === came.index || (came.index === base?.index && came.commit === base?.commit)) return;
-  if (staged) {
-    if (!(await stashesOf(folder)).some((s) => s.sha === staged)) await must(["stash", "store", "-q", "-m", ownWords("staged", here), staged], folder);
-    note(`what was staged in ${folder} is kept as a stash, "${ownWords("staged", here)}"`);
-    await tell();
-  }
-  const index = await must(["rev-parse", "--path-format=absolute", "--git-path", "index"], folder);
+  const index = await indexOf(folder);
+  const lock = `${index}.lock`;
   for (const until = Date.now() + LOCK_MS; ; await sleep(200)) {
     try {
-      await copyFile(file, `${index}.lock`, constants.COPYFILE_EXCL); // git's own way of having it alone
+      await copyFile(file, lock, constants.COPYFILE_EXCL); // git's own way of having it alone
       break;
     } catch (/** @type {any} */ e) {
       if (e?.code !== "EEXIST") throw e;
-      if (Date.now() > until) throw copyFailure(`git is at work in ${folder}, by its file ${index}.lock: wait for it, or remove that file if no git runs`, "HELD");
+      if (await alike(file, lock)) break; // this one's own, where it was cut short
+      if (Date.now() > until) throw copyFailure(`git is at work in ${folder}, by its file ${lock}: wait for it, or remove that file if no git runs`, "HELD");
     }
   }
-  await rename(`${index}.lock`, index);
+  try {
+    // From here no git stages anything: what was since it was read is the person's as well.
+    const tree = staged.tree && (await stagedTree(folder));
+    if (tree !== staged.tree) {
+      Object.assign(staged, { tree, sha: await stashOf(folder, tree, staged.on, here) });
+      await tell();
+    }
+    if (staged.sha) {
+      if (!(await stashesOf(folder)).some((s) => s.sha === staged.sha)) await must(["stash", "store", "-q", "-m", ownWords("staged", here), staged.sha], folder);
+      note(`what was staged in ${folder} is kept as a stash, "${ownWords("staged", here)}"`);
+      await tell();
+    }
+    await rename(lock, index);
+  } catch (e) {
+    await removeFile(lock);
+    throw e;
+  }
   const r = await git(["update-index", "-q", "--refresh", "--ignore-submodules"], { cwd: folder, timeoutMs: LONG_MS, signal });
   if (r.error || r.code > 1) throw copyFailure(`git cannot read ${folder}: ${r.error || firstLine(r.err)}`, "GIT");
+}
+
+/** Whether two files have the same bytes. @param {string} a @param {string} b */
+async function alike(a, b) {
+  const [x, y] = await Promise.all([a, b].map((f) => readFile(f).catch(() => null)));
+  return !!x && !!y && x.equals(y);
 }
 
 /** The settings and the files left out that work there added. @param {string} common @param {Gone} g @param {[string, string][]} had */

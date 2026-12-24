@@ -11,8 +11,9 @@ import { join } from "node:path";
 import { differs, stateOf } from "../src/adapters/git/move-repo.js";
 import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "../src/adapters/git/repo-back.js";
 import { sha256 } from "../src/core/hash.js";
+import { removeFileSync } from "../src/files/remove-tree.js";
 import { scratchDir } from "./helpers/scratch.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const root = scratchDir("repo-back");
 after(() => removeDirs(root));
@@ -147,6 +148,50 @@ describe("a repository that comes back", () => {
     assert.equal(git(p2.here, "stash", "list").split("\n").length, 1);
   });
 
+  test("what is staged here at the last moment is kept too: as git was still at work, and as it is joined again", async () => {
+    const p = await apart();
+    commit(p.there, "b.txt", "two\n");
+    const index = join(p.here, ".git/index");
+    await p.back({ join: false });
+    writeFileSync(`${index}.lock`, ""); // another git has it
+    const joined = p.again();
+    const own = join(p.dirs.here, "..", "index");
+    const kept = JSON.parse(await until(() => (existsSync(join(p.at, "joined.json")) ? readFileSync(join(p.at, "joined.json"), "utf8") : ""), "what stood here written down"));
+    assert.equal(kept.staged.project.sha, "", "nothing was staged as it was read");
+    cpSync(index, own);
+    put(p.here, "late.txt", "staged late\n");
+    execFileSync("git", ["add", "late.txt"], { cwd: p.here, env: { ...process.env, GIT_INDEX_FILE: own } });
+    renameSync(own, index);
+    removeFileSync(`${index}.lock`);
+    assert.match((await joined).notes.join(), /^what was staged in .*Game is kept as a stash/);
+    assert.equal(git(p.here, "show", "stash@{0}:late.txt"), "staged late");
+    assert.equal(git(p.here, "status", "--porcelain"), "?? late.txt");
+    // Cut short after that, and staged in again before it goes on.
+    put(p.here, "later.txt", "and later\n");
+    git(p.here, "add", "later.txt");
+    writeFileSync(`${index}.lock`, readFileSync(join(p.at, readdirSync(p.at).find((f) => f.endsWith(".index")) ?? "")));
+    await p.again();
+    assert.equal(git(p.here, "show", "stash@{0}:later.txt"), "and later");
+    assert.deepEqual([git(p.here, "stash", "list").split("\n").length, git(p.here, "diff", "--cached", "--name-only"), existsSync(`${index}.lock`)], [3, "", false]);
+    await p.again();
+    assert.equal(git(p.here, "stash", "list").split("\n").length, 3, "nothing more to keep");
+  });
+
+  test("cut short with a worktree just made here: nothing was staged in it, and it goes on", async () => {
+    const p = await apart();
+    git(p.there, "worktree", "add", "-q", "-b", "thread/two", join(p.dirs.there, "Game-two"));
+    await p.back({ join: false });
+    const all = readdirSync(p.at).filter((f) => f.endsWith(".index")).map((f) => join(p.at, f));
+    assert.equal(all.length, 2);
+    for (const f of all) renameSync(f, `${f}.away`);
+    await assert.rejects(p.again());
+    assert.ok(existsSync(join(p.dirs.here, "Game-two", ".git")), "made, its index not come");
+    for (const f of all) renameSync(`${f}.away`, f);
+    assert.deepEqual((await p.again()).notes, []);
+    assert.equal(git(p.here, "stash", "list").split("\n").length, 1);
+    assert.equal(git(join(p.dirs.here, "Game-two"), "status", "--porcelain"), "");
+  });
+
   test("a merge half done here is said before anything goes; one begun later stays as it is", async () => {
     const p = await apart();
     const theirs = commit(p.there, "b.txt", "two\n");
@@ -183,6 +228,22 @@ describe("a repository that comes back", () => {
     git(p2.there, "checkout", "-qb", "work");
     assert.deepEqual((await p2.back()).notes, []);
     assert.ok(!("refs/heads/detached-on-this-pc" in refs(p2.here)));
+  });
+
+  test("commits made there on no branch are given one where the folder here is in the middle of a merge", async () => {
+    const p = await apart();
+    git(p.there, "checkout", "-q", "--detach");
+    const theirs = commit(p.there, "b.txt", "made there\n");
+    git(p.here, "checkout", "-q", "side");
+    commit(p.here, "a.txt", "on the side\n");
+    git(p.here, "checkout", "-q", "main");
+    commit(p.here, "a.txt", "on main\n");
+    await p.back({ files: false, join: false });
+    assert.throws(() => git(p.here, "merge", "-q", "side"));
+    const { notes } = await p.again();
+    assert.deepEqual([refs(p.here)["refs/heads/detached-on-studio"], git(p.here, "symbolic-ref", "HEAD")], [theirs, "refs/heads/main"]);
+    assert.match(notes.join("\n"), /the commits Studio made in .*Game on no branch are kept as detached-on-studio/);
+    assert.deepEqual((await p.again()).notes, notes);
   });
 
   test("a worktree on a drive that is not in is still one once a new one came", async () => {

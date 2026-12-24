@@ -2,7 +2,7 @@
 // One file or link moved, taken away or made sure of on this machine's disk, as what changed on another machine is put
 // in a project here (put-in-place.js). Whatever cuts a step short, one whole version of a file stands.
 import * as fs from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { foldedPath } from "../../core/move-wire.js";
 import { removeEmptyDirSync } from "../../files/remove-tree.js";
 
@@ -89,6 +89,22 @@ export function moved(from, to, rename = fs.renameSync) {
   }
   named(dirname(to));
   removeOne(from);
+}
+
+/**
+ * What was renamed in a folder until now is on its drive, whatever becomes of the machine: a file made after it is
+ * written through, and the drive's own journal keeps their order. The file is made beside the folder, not in it.
+ * @param {string} folder
+ */
+export function renamesKept(folder) {
+  const at = join(dirname(folder), `.${basename(folder)}.filament-kept`);
+  fs.writeFileSync(at, "");
+  try {
+    flushed(at);
+    named(dirname(at));
+  } finally {
+    removeOne(at);
+  }
 }
 
 /** Whether a file stands there that is only to be read. @param {string} at */

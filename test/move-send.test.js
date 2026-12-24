@@ -235,6 +235,28 @@ test("bytes that came wrong are sent again, that unit alone, and never kept", as
   assert.deepEqual(treeOf(b.to), treeOf(b.from));
 });
 
+test("a part sent again while the drive still writes it, or once it is there, is written once", async (t) => {
+  const b = await bench(t);
+  put(b.from, { "a.txt": "a", "b.txt": "b", "big.bin": randomBytes(UNIT_BYTES * 2 + 77) });
+  const kinds = new Set();
+  await b.copy({
+    wrapLanding: (end) => async (/** @type {any} */ head, /** @type {any} */ body) => {
+      if (!["put", "whole"].includes(head.op)) return end(head, body);
+      kinds.add(head.kind ?? head.op);
+      // The same request, by a machine whose answer did not come in time; were its bytes read, they would be refused.
+      const other = body && Buffer.alloc(body.length, 7);
+      const [first, second] = await Promise.all([end(head, body), end(head, other)]);
+      assert.deepEqual([second.head, first.head.failed], [first.head, []]);
+      const inode = () => ["a.txt", "b.txt", "big.bin"].map((n) => lstatSync(join(b.to, n), { bigint: true, throwIfNoEntry: false })?.ino);
+      const had = inode();
+      assert.deepEqual([(await end(head, other)).head, inode()], [first.head, had]);
+      return first;
+    },
+  });
+  assert.deepEqual([...kinds].sort(), ["block", "pack", "whole"]);
+  assert.deepEqual(treeOf(b.to), treeOf(b.from));
+});
+
 test("after the machine went off, what the journal says is there is read again", async (t) => {
   const b = await bench(t, { bootedAt: 1_000_000_000 });
   put(b.from, project());

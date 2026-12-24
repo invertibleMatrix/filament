@@ -39,10 +39,10 @@ const refusal = (status, error, extra = {}) => Object.assign(new Error(error), {
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Bringing>>,
  *   owners: import("../services/chat-owner.js").ChatOwners, git: { fileAt: (folder: string, commit: string, path: string) => Promise<Buffer | null>, mergeFile: typeof import("../adapters/git/worktree.js").mergeFile },
  *   ticketAt: (o: { machine: string, transfer: string, role: "source" }) => Promise<{ to: { id: string, name: string }, ways: Way[], ticket: string }>,
- *   key: () => Buffer, told?: (bring: any) => void, now?: () => number, log?: (level: string, line: string) => void }} o
- *   `ticketAt`: a ticket opened there by the access this Filament keeps (move-places.js); `told`: a bring that went on, as the page shows it
+ *   key: () => Buffer, returning?: (of: string) => boolean, told?: (bring: any) => void, now?: () => number, log?: (level: string, line: string) => void }} o
+ *   `ticketAt`: a ticket opened there by the access this Filament keeps (move-places.js); `returning`: whether the chat is on its way back with its project (chat-handover-there.js); `told`: a bring that went on, as the page shows it
  */
-export function createBringBack({ dataDir, copiers, records, owners, git, ticketAt, key, told = () => {}, now = Date.now, log = () => {} }) {
+export function createBringBack({ dataDir, copiers, records, owners, git, ticketAt, key, returning = () => false, told = () => {}, now = Date.now, log = () => {} }) {
   /** The one under way for each move, or shown to the person. @type {Map<string, Bring>} */
   const under = new Map();
   /** The last one put for each, which can be taken back. @type {Map<string, Bring>} */
@@ -232,6 +232,10 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
     if (o?.standing !== "given") throw refusal(404, "no chat went on on another machine by that move");
     return o;
   };
+  /** One whose files stand here half way goes on to its end, or back: what the chat brings home waits for that. @param {string} of @param {Bring} m */
+  const alone = (of, m) => {
+    if (!["putting", "undoing"].includes(m.b.state) && returning(of)) throw refusal(409, "the chat is on its way back here, with what changed there: nothing is brought or taken back beside it");
+  };
   /** The one the person looks at, by its id: what they press is said of that one alone. @param {string} of @param {any} bring */
   const shown = (of, bring) => {
     const m = under.get(of);
@@ -284,6 +288,7 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
     /** The person's yes: what is listed put in place, or gone on with where it stopped. @param {string} of @param {{ bring: string }} o */
     put(of, { bring }) {
       const m = shown(of, bring);
+      alone(of, m);
       if (m.b.state === "asked" || (m.b.state === "putting" && m.b.error && !m.stop)) {
         set(m, "putting");
         work(m, (signal) => putting(m, signal));
@@ -295,6 +300,7 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
       const m = [last.get(of), under.get(of)].find((x) => x?.b.transfer === bring);
       if (!m || m.stop || !(m.b.state === "done" || (m.b.error && ["putting", "undoing"].includes(m.b.state)))) throw refusal(409, "there is nothing of it to take back any more");
       if (under.has(of) && under.get(of) !== m) throw refusal(409, "close what is listed now first");
+      alone(of, m);
       under.delete(of);
       last.set(of, m);
       set(m, "undoing");

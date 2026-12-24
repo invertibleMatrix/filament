@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeFileSync } from "../src/files/remove-tree.js";
+import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { moveOver, startTwoMachines } from "./helpers/two-machines.js";
@@ -158,6 +158,32 @@ describe("what changed on the machine a chat went on on, brought back", () => {
     assert.deepEqual([(await w.get()).now, textOf(w.here, "notes.txt")], [null, lines()]);
     await until(() => !existsSync(join(two.here.dataDir, "moves", b.bring)) && !existsSync(join(two.there.dataDir, "moves", b.bring)), "what was fetched gone");
     assert.equal(w.beside(), false);
+  });
+
+  test("a chat on its way back with its project: nothing is brought or taken back beside it, until it stays there", async () => {
+    const w = await went();
+    writeFileSync(join(w.there, "notes.txt"), "theirs\n");
+    const first = await w.look();
+    await w.press("put", { bring: first.bring });
+    await w.when((x) => x.last?.state === "done", "the files put");
+    /** All that came of the chat's return is proven, and it waits for the word that the chat is given. @param {string} what @param {string} bring */
+    const refused = async (what, bring) => {
+      const folder = join(two.here.dataDir, "moves", nextId());
+      mkdirSync(folder);
+      writeFileSync(join(folder, "handover.json"), JSON.stringify({ role: "there", state: "ready" }));
+      writeFileSync(join(folder, "arrival.json"), JSON.stringify({ roots: [], back: { of: w.transfer } }));
+      const r = await w.press(what, { bring });
+      assert.deepEqual([r.status, /on its way back here/.test(r.body.error)], [409, true], what);
+      removeTreeSync(folder);
+    };
+    await refused("undo", first.bring);
+    writeFileSync(join(w.there, "old.txt"), "theirs too\n");
+    const b = await w.look();
+    await refused("put", b.bring);
+    assert.deepEqual([textOf(w.here, "notes.txt"), textOf(w.here, "old.txt")], ["theirs\n", "old\n"]);
+    assert.equal((await w.press("put", { bring: b.bring })).status, 200);
+    await w.when((x) => x.last?.bring === b.bring && x.last.state === "done", "the files put");
+    assert.equal(textOf(w.here, "old.txt"), "theirs too\n");
   });
 
   test("a move that never was, or a chat that is here, has nothing to bring", async () => {

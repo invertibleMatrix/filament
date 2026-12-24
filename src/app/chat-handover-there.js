@@ -365,6 +365,8 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
 
   return {
     steps,
+    /** Whether the chat of a move is on its way back here, its changes proven and not all put yet. @param {string} of  that move */
+    returning: (of) => records.transfers().some((t) => ["ready", "opening"].includes(String(records.read(t)?.state)) && arrivals.of(t)?.back?.of === of),
     /**
      * As Filament starts, its archive open: a chat that was being opened is, whether or not the machine it came from is
      * there — it gave the chat up —; what a stop left standing is set aside again; and what came of a move that nobody may

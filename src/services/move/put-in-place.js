@@ -12,7 +12,7 @@ import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { UNIT_BYTES, copyFailure, foldedPath, foldsNames } from "../../core/move-wire.js";
 import { marksAsWere, openKept, untouched } from "./kept-list.js";
-import { emptied, flushed, moved, nameHere, removeOne } from "./one-file.js";
+import { emptied, flushed, moved, nameHere, removeOne, renamesKept } from "./one-file.js";
 import { FILE, FOLDER, GONE, LINK, leadsTo, longPath, modeOf } from "./scan.js";
 
 /** How many files are weighed, or put, as one step of the journal. */
@@ -219,6 +219,11 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
       if (into.wins) throw copyFailure("what came of the project is not here any more", "GONE");
       return "MOVED";
     }
+    // Copied from another drive, and cut before what it was copied from went.
+    if (comes && stands && !seen && p.state === BEGUN && alike(stands, comes)) {
+      removeOne(from);
+      return "";
+    }
     if (!into.wins && (stands ? !seen : !gone && now && now.kind !== FOLDER && !look(wasAt(p.path)))) return "MOVED";
     const aside = stands && stands.kind !== FOLDER ? setAside(p, at, seen) : "";
     if (stands?.kind === FOLDER && !emptied(at)) return "FOLDER";
@@ -254,7 +259,14 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
       db.prepare("UPDATE plan SET aside=? WHERE path=?").run(as, p.path);
     }
     fs.mkdirSync(dirname(to), { recursive: true });
-    moved(at, to);
+    const had = look(to);
+    try {
+      moved(at, to);
+    } catch (e) {
+      // Kept on another drive, and what runs from here cannot go: tried again, it is copied again.
+      if (!had && look(at) && look(to)) removeOne(to);
+      throw e;
+    }
     return to;
   };
 
@@ -361,8 +373,10 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
               if (e?.code === "GONE") throw e;
               if (STOPS.has(e?.code)) throw copyFailure("the drive is full, or takes nothing: what is not put yet waits", e.code === "ENOSPC" || e.code === "EDQUOT" ? "FULL" : "WRITE");
               why = HELD.has(e?.code) ? "HELD" : String(e?.code || e?.message || e);
-              if (why === "HELD" && (into.wins === true || round + 1 < ROUNDS)) [state, next] = [waits, round + 1];
-              else if (!look(place(p.path)) && asideOf(p)) [state, next] = [under, ROUNDS]; // what stood here is not back in its place
+              const again = why === "HELD" && (into.wins === true || round + 1 < ROUNDS);
+              // What stood here is not back in its place: begun it stays, for it to be put, or taken back.
+              const bare = !look(place(p.path)) && !!asideOf(p);
+              if (again || bare) [state, next] = [bare ? under : waits, again ? round + 1 : ROUNDS];
             }
             ended.push({ p, why, state: why && state === done ? left : state, round: next });
           }
@@ -539,6 +553,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
           if (more) return { more };
           waited();
         }
+        Object.values(into.roots).forEach(renamesKept);
       } finally {
         db.exec("PRAGMA synchronous=NORMAL");
       }
@@ -562,6 +577,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
           if (more) return { more };
           waited();
         }
+        Object.values(into.roots).forEach(renamesKept);
       } finally {
         db.exec("PRAGMA synchronous=NORMAL");
       }
