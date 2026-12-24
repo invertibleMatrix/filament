@@ -14,13 +14,13 @@ const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
 /**
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, results: import("../result-store.js").ResultStore | null,
  *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null,
- *   flows?: import("../../services/flow-store.js").FlowStore | null,
+ *   flows?: import("../../services/flow-store.js").FlowStore | null, 
  *   machine?: () => string, apart?: (id: string) => boolean, modelAway?: (name: string) => string,
- *   arrived?: (id: string) => void }} o  `machine`: this one's name, where the chats' other correspondents stay; `apart`:
+ *   reread?: (id: string) => void, arrived?: (id: string) => void }} o  `machine`: this one's name, where the chats' other correspondents stay; `apart`:
  *   whether one's words, its name among them, are its own alone; `modelAway`: a chat's model by its name there
- *   (engine.js `modelAway`); `arrived`: told of each chat that is here, asked again too (chat-arrival.js)
+ *   (engine.js `modelAway`); `reread`: a chat's rows may be others now, for what else knew the ones before; `arrived`: told of each chat that is here, asked again too (chat-arrival.js)
  */
-export function createChatPackages({ archive, results, notes, artifacts, flows = null, machine = () => "", apart = () => false, modelAway = (name) => name, arrived = () => {} }) {
+export function createChatPackages({ archive, results, notes, artifacts, flows = null, machine = () => "", apart = () => false, modelAway = (name) => name, reread = () => {}, arrived = () => {} }) {
   /** The folders the chats' files are in, on this machine. @param {readonly string[]} ids @param {string[]} [made]  their artifacts, by name; the whole store without @returns {Store[]} */
   const storesOf = (ids, made) => [
     ...ids.flatMap((id) => {
@@ -109,6 +109,7 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
           results?.reread(`chain:${id}`);
           notes?.reread(id);
           flows?.reread(id);
+          reread(id);
         }
         for (const name of came) artifacts?.reread(name);
       }

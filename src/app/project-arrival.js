@@ -177,6 +177,7 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
   };
   /** Everything of an arrival taken away again: what came, and what stood already, but never what was there before. @param {string} transfer */
   const drop = async (transfer) => {
+    await copiers.shut(transfer); // what was on its way still would make a folder anew
     // Set aside first, so a folder half removed never stands under the project's name.
     await back(transfer);
     for (const r of read(transfer)?.roots || []) if (r.kind !== "chat" && lstatSync(r.at, { throwIfNoEntry: false })) await removeTree(r.at, { tries: 10, delayMs: 200 });
@@ -206,6 +207,7 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
         if (gone.length || roots.length !== had.roots.length) {
           // Still named while it goes, so a stop meanwhile leaves none that nobody knows.
           keep(transfer, { folder: had.folder, roots: [...roots, ...gone], back });
+          if (gone.length) await copiers.shut(transfer);
           for (const r of gone) await removeTree(r.at, { tries: 10, delayMs: 200 });
           keep(transfer, { folder: had.folder, roots, back });
         }

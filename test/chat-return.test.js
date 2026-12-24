@@ -44,9 +44,11 @@ describe("a chat goes back to the machine it came from", () => {
     cfg.memory.autopilot = { enabled: false };
     cfg.memory.capture = { ...cfg.memory.capture, learn: false };
   };
+  /** What the model was sent. @type {any[]} */
+  const asked = [];
   before(async () => {
     dir = scratchDir("chat-return");
-    up = await fakeUpstream(async (c) => (c.kind === "anthropic" ? anthropicReply("OK", { model: "m-1" }) : undefined));
+    up = await fakeUpstream(async (c) => (c.kind === "anthropic" ? (asked.push(c.body), anthropicReply("OK", { model: "m-1" })) : undefined));
     const overrides = { handover: { restMs: 50, againMs: [200] }, handoverThere: { againMs: [200] } };
     two = await startTwoMachines({ here: { memory: true, configure, overrides }, there: { memory: true, configure, overrides } });
     home = { here: two.there, there: two.here, ...(await pairMachines(two.there, two.here)) };
@@ -221,6 +223,28 @@ describe("a chat goes back to the machine it came from", () => {
     const done = await move.until((m) => m.state === "done" || m.state === "failed", "the move's end");
     assert.equal(done.state, "done", JSON.stringify(done.error));
     assert.equal(textOf(w.here, "src/crab.txt"), "theirs\n");
+  });
+
+  test("a machine that ran on meanwhile knows the chat's sub-agents and reports as they come, not as it left", async () => {
+    const w = await went({ repository: false });
+    const agent = (/** @type {typeof two.here} */ m, /** @type {string} */ name, /** @type {string[]} */ reports) => /** @type {any} */ (m.app).sessions.saveSubagentThread(w.id, {
+      id: name, status: "done", startedAt: 1, card: { tag: "builder", name: "Builder", thinks: "think" }, team: null, model: "m-1", description: name, cwd: w.there,
+      exchanges: reports.map((report, i) => ({ prompt: "draw", description: name, startedAt: i + 1, endedAt: i + 2, status: "done", delivery: "read", outcome: { status: "done", report } })),
+    }, 30);
+    const known = async (/** @type {typeof two.here} */ m) => (await call(m, "GET", `/api/sessions/${w.id}/subagents`)).body.subagents.map((/** @type {any} */ s) => [s.id, s.exchanges.length]).sort();
+    assert.deepEqual(await known(two.here), []);
+    agent(two.there, "sa_crab", ["a crab"]);
+    assert.deepEqual(await known(two.there), [["sa_crab", 1]]);
+    /** @type {any} */ (two.there.app).sessions.saveSubagentQueue(w.id, [{ text: "SUB REPORT: a crab is drawn", from: "sa_crab", description: "sa_crab", kind: "report" }]);
+    await moved(home, w.id);
+    assert.deepEqual(await known(two.here), [["sa_crab", 1]]);
+    asked.length = 0;
+    assert.equal(await says(two.here, w.id, "home again"), 200);
+    assert.match(JSON.stringify(asked.at(-1).messages.at(-1)), /a crab is drawn/, "what waited there is told here");
+    agent(two.here, "sa_crab", ["a crab", "a bigger crab"]);
+    agent(two.here, "sa_claw", ["a claw"]);
+    await moved(two, w.id);
+    assert.deepEqual(await known(two.there), [["sa_claw", 1], ["sa_crab", 2]]);
   });
 
   test("cancelled, all of it is as it was; its folder gone here, or another asked for, the project goes whole", async () => {

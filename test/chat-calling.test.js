@@ -123,6 +123,50 @@ describe("a chat asked for by the copy it left behind", () => {
     assert.equal(await says(two.here, w.id, "home again"), 200);
   });
 
+  test("one that failed is tried again from the machine that has the chat, for the line is held on", async () => {
+    const w = await went();
+    const move = asksFor();
+    const asked = await move.look(w.id);
+    const steps = two.here.app.moveSteps.landing;
+    const { ready } = steps;
+    steps.ready = async () => { throw Object.assign(new Error("the drive said no"), { code: "NO" }); };
+    try {
+      await move.go(asked.print, { folder: asked.sheet.there.folder });
+      await until(async () => (await call(two.there, "GET", `/api/moves/${move.transfer}`)).body.state === "failed", "that it failed");
+      await until(async () => (await call(two.here, "GET", "/api/moves")).body.moves.find((/** @type {any} */ m) => m.transfer === move.transfer)?.state === "failed", "that it failed, heard here");
+    } finally {
+      steps.ready = ready;
+    }
+    assert.equal(await says(two.there, w.id, "still there"), 200);
+    assert.equal((await call(two.there, "POST", `/api/moves/${move.transfer}/again`, {})).status, 200);
+    await until(async () => (await call(two.here, "GET", `/api/moves/${move.transfer}`)).status === 404, "the end heard here", { timeoutMs: 30_000 });
+    assert.equal(await says(two.here, w.id, "home again"), 200);
+    await gone(move.transfer);
+    await until(() => held().length === 0, "the line let go of");
+  });
+
+  test("the yes said here stands while that machine refuses to read a move anew", async () => {
+    const w = await went();
+    const move = asksFor();
+    const asked = await move.look(w.id);
+    const steps = two.here.app.moveSteps.landing;
+    const { land } = steps;
+    /** @type {any} */
+    let refused = null;
+    steps.land = async (...a) => {
+      refused ??= await move.look(w.id).then(() => "read anew", (e) => String(e.message));
+      return land(...a);
+    };
+    try {
+      await move.go(asked.print, { folder: asked.sheet.there.folder });
+      await until(async () => (await call(two.here, "GET", `/api/moves/${move.transfer}`)).status === 404, "the end heard here", { timeoutMs: 30_000 });
+    } finally {
+      steps.land = land;
+    }
+    assert.match(refused, /this move is under way/);
+    assert.equal(await says(two.here, w.id, "home again"), 200);
+  });
+
   test("a chat that is here is not asked for", async () => {
     const { body } = await call(two.here, "POST", "/api/sessions", { cwd: dir, model: "m-1", preset: "plain" });
     await assert.rejects(asksFor().look(body.id), /this chat is on this machine/);

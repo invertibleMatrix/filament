@@ -70,6 +70,24 @@ test("a project comes whole into a folder of its own, by one rename, and is noth
   assert.ok(existsSync(join(c.folder, "b.txt")));
 });
 
+test("let go of while the copy still comes, nothing of it is made again after it went", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-from");
+  put(from, { "Assets/a.txt": "a" });
+  /** @type {string[]} */
+  const late = [];
+  // What was on its way arrives as the folders are gone, and only what is kept of the copy is left to go.
+  const copiers = { ...m.copiers, drop: async (/** @type {string} */ transfer) => {
+    late.push(await send(t, m.copiers, transfer, { project: from }).then(() => "taken", (e) => String(e.message)));
+    await m.copiers.drop(transfer);
+  } };
+  const arrivals = createArrivals({ copiers, projects: () => [], closed: () => [m.dataDir], home: m.dir });
+  const transfer = id();
+  await arrivals.land(transfer, { folder: join(m.work, "Game"), roots: GAME });
+  await arrivals.drop(transfer);
+  assert.deepEqual([readdirSync(m.work), late, m.copiers.transfers()], [[], ["this copy is not open"], []]);
+});
+
 test("each thing in the way is said before anything is sent", (t) => {
   const m = machine(t, { may: (/** @type {string} */ p) => (basename(p) === "Closed" ? "no chat may work there" : "") });
   put(m.work, { "Full/x.txt": "x", "file.txt": "x" });

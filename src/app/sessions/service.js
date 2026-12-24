@@ -4041,6 +4041,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const a = archive();
     if (kind !== "interactive" && kind !== "fork") throw refusal(400, `kind must be interactive or fork, not "${kind}"`);
     if (thread != null && (kind !== "interactive" || !a.hasChain(String(thread)))) throw refusal(400, "a thread is an interactive chat started from one that is there");
+    // Asked as it is made: a chat that moves takes the threads it has then.
+    if (thread != null) writtenHere(String(thread));
     // A chat made from another machine's agents' chat — one it names its parent, a thread its agent started — is theirs as that chat is (the remote-agents plan's f-fence2): their device kept on it, so the person's
     // folders never count its own (archive `chatFolders`), and memory's recall and tools off while it runs fenced, as
     // their chat's (archive.js `fenced`). What their chat's lead on their machine keeps it to holds on it too

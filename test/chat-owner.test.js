@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
-import { cancelComeBack, comeBackOf, keepComeBack } from "../src/adapters/tools/hands.js";
+import { cancelComeBack, comeBackOf, keepComeBack, tellLater, untoldOf } from "../src/adapters/tools/hands.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { AWAY_TAKES } from "../src/http/admin/away.js";
 import { createChatOwners } from "../src/services/chat-owner.js";
@@ -285,6 +285,19 @@ describe("a chat that is another machine's", () => {
     assert.ok(comeBackOf(at), "on its way it waits still");
     owners().give(transfer);
     assert.equal(comeBackOf(at), null);
+  });
+
+  test("what waits for a chat goes with it as it is given: nothing of it waits here, and its copy says it still", async () => {
+    const at = await chat();
+    tellLater({ session: at, agent: null }, { id: "bg_away", command: "npm test", code: 0, text: "[Filament: your command ended]" }, { wake: false });
+    const owed = JSON.stringify(archive().metaOf(at, ["owedWakes"])?.owedWakes);
+    assert.match(owed, /bg_away/);
+    const transfer = id(++transfers);
+    owners().hold({ transfer, chats: [at], to: STUDIO });
+    assert.equal(untoldOf(at).length, 1, "on its way it waits still");
+    owners().give(transfer);
+    assert.deepEqual(untoldOf(at), []);
+    assert.equal(JSON.stringify(archive().metaOf(at, ["owedWakes"])?.owedWakes), owed, "what was sent is what the copy says, should it be sent once more");
   });
 
   test("a start gives nothing back to a chat that is another machine's, till it is written here again", async () => {

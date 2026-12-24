@@ -450,6 +450,8 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       if (!same) return false;
       await Promise.all(t.ids.map(settle));
       if (atWork(t.ids, { held: true }).length) return false;
+      // From this look on nothing is waited for till they are held: one more thread is of them, or is refused.
+      if (chatFamily(archive(), t.chat, { flowsOf })?.ids.join() !== t.ids.join()) return false;
       set(m, "handing");
       owners.hold({ transfer: t.transfer, chats: t.ids, to: t.to });
       return true;
@@ -767,6 +769,15 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     },
     /** @param {string} transfer */
     get: (transfer) => view(moveOf(transfer)),
+    /**
+     * Why a chat that was given away is not to be deleted here, or null: that machine has not opened it yet, and where
+     * what it was sent is gone there, all of it goes from here once more. @param {string} chat
+     */
+    unopened(chat) {
+      if (!started) return owners.awayOf(chat)?.standing === "given" ? notYet() : null;
+      const m = [...moves.values()].find(({ t }) => ["giving", "given"].includes(t.state) && t.ids.includes(chat));
+      return m ? `this chat was given to ${m.t.to.name}, which has not opened it yet: it stays here until then` : null;
+    },
     /** Whether nothing of it is under way, nor will be by itself. @param {string} transfer */
     resting(transfer) {
       const m = moveOf(transfer);

@@ -11536,6 +11536,25 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return letGoChatWork(id);
     },
     /**
+     * A chat whose rows came from another machine (sessions/chat-package.js `settle`), in the place of the ones it had
+     * here before: what the registry knew of it is of those. Its messages, its reports and its sub-agents are read from
+     * the rows that came, as after a restart.
+     * @param {string} chainId
+     */
+    chatArrived(chainId) {
+      const id = String(chainId || "");
+      dropChat(id);
+      for (const sa of [...subs.values()])
+        if (sa.chainId === id) {
+          subs.delete(sa.id);
+          lastParentRun.delete(sa.id);
+          unplaced.delete(sa.id);
+        }
+      recalled.delete(id);
+      unread.delete(id);
+      deletedChats.delete(id);
+    },
+    /**
      * The sub-agents whose work could not be captured, nor kept on a second try (the owner's of 11-09): each one's copy
      * stays in use with its work in it alone — its chat, its folder, why and since when — for Filament's footprint and
      * Still open to say.

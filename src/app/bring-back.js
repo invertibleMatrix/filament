@@ -80,6 +80,7 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
   };
   /** What was fetched and all that is kept of a bring gone. @param {Bring} m */
   const dropped = async ({ b }) => {
+    await copiers.shut(b.transfer);
     for (const at of b.staged) await removeTree(at, { tries: 5, delayMs: 200 });
     await copiers.drop(b.transfer);
   };

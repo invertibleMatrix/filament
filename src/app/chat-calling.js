@@ -29,12 +29,12 @@ const ENDED = new Set(["done", "cancelled", "failed"]);
  * @typedef {import("../services/move/far-side.js").Way} Way
  * @typedef {{ transfer: string, chat: string, of: { id: string, name: string }, ways: Way[], ticket: string, at: number, folder: string | null }} Called
  *   `of`: the machine that has the chat; `ticket`: the line's there, sealed; `folder`: the one the person said yes to, null until they did
- * @typedef {{ t: Called, news: any, link: { up: false, why: string } | null, stop: AbortController | null, more: boolean, ended: Promise<void> }} Held
- *   `more`: asked to be held on since it last began
+ * @typedef {{ t: Called, news: any, seen: string, link: { up: false, why: string } | null, stop: AbortController | null, more: boolean, ended: Promise<void> }} Held
+ *   `seen`: the newest word heard over the line, by its number there; `more`: asked to be held on since it last began
  */
 
 /** @param {Called} t @returns {Held} */
-const kept = (t) => ({ t, news: null, link: null, stop: null, more: false, ended: Promise.resolve() });
+const kept = (t) => ({ t, news: null, seen: "", link: null, stop: null, more: false, ended: Promise.resolve() });
 /** @param {number} status @param {string} error @param {Record<string, any>} [extra] */
 const refusal = (status, error, extra = {}) => Object.assign(new Error(error), { status, extra });
 
@@ -79,7 +79,7 @@ export function callSteps({ handover, lines }) {
       if (out.call) return out;
       const end = await pressed(() => (over(transfer) ? now(transfer) : null));
       if ("move" in end && !end.move) return out;
-      return { over: true, ...(end.move ? { news: { v: "", what: end.move } } : {}) };
+      return { over: true, ...(end.move ? { news: { v: out.news?.v ?? "", what: end.move } } : {}) };
     },
   };
 }
@@ -181,7 +181,6 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     /** The requests that wait there, and the calls being answered. */
     const polls = new Set();
     const busy = new Set();
-    let seen = "";
     /** @type {Set<Promise<void>>} */
     const all = new Set();
     let over = false;
@@ -192,18 +191,20 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
       while (!over) {
         const n = ++count;
         polls.add(n);
-        const r = await far({ op: "line", n, polls: [...polls], busy: [...busy], seen, ...(out ? { answer: out.id, head: out.head } : {}) }, out?.body ?? null).finally(() => polls.delete(n));
+        const r = await far({ op: "line", n, polls: [...polls], busy: [...busy], seen: h.seen, ...(out ? { answer: out.id, head: out.head } : {}) }, out?.body ?? null).finally(() => polls.delete(n));
         if (out) busy.delete(out.id);
         out = null;
         const { call, news } = r.head;
         if (news) {
-          seen = String(news.v);
+          h.seen = String(news.v) || h.seen;
+          const same = JSON.stringify(news.what) === JSON.stringify(h.news);
           h.news = news.what;
-          told(view(h));
+          if (!same) told(view(h));
         }
         if (r.head.over) {
           over = true;
-          if (!ENDED.has(h.news?.state)) {
+          // With no word of it, nothing is kept of it there: one that failed was let go of.
+          if (!ENDED.has(h.news?.state) || (!news && h.news.state === "failed")) {
             h.news = { ...h.news, state: "cancelled" };
             told(view(h));
           }
@@ -239,14 +240,20 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
           await line(h, stop.signal);
           h.link = null;
           if (h.more) continue;
-          // One that failed can be tried again by the person, here or there: what is known of it stays.
-          if (h.news?.state !== "failed") drop(h);
-          return;
+          if (h.news?.state !== "failed") return drop(h);
+          // One that failed can be tried again by the person, here or there: it is listened for.
+          n = -1;
+          await rest(againMs[0], stop.signal);
+          if (stop.signal.aborted) return;
+          continue;
         } catch (/** @type {any} */ e) {
           if (stop.signal.aborted) return;
-          h.link = { up: false, why: String(e?.message || e) };
-          log("warn", `[move] the line to ${h.t.of.name} for a chat that comes here broke: ${h.link.why}`);
-          told(view(h));
+          const why = String(e?.message || e);
+          if (h.link?.why !== why) {
+            h.link = { up: false, why };
+            log("warn", `[move] the line to ${h.t.of.name} for a chat that comes here broke: ${why}`);
+            told(view(h));
+          }
         }
         await rest(againMs[Math.min(n, againMs.length - 1)], stop.signal);
         if (stop.signal.aborted) return;
@@ -276,7 +283,8 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
       const of = away(String(chat))?.to;
       if (!of) throw refusal(409, "this chat is on this machine");
       if (had && had.t.chat !== chat) throw refusal(409, "this transfer is another chat's");
-      const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: null };
+      // A yes said before stands till that machine takes this: one that is under way it refuses to read anew.
+      const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: had?.t.folder ?? null };
       const next = { ...t, ...(had && !by.ticket ? { ways: had.t.ways, ticket: had.t.ticket } : await wayTo(t, by)) };
       try {
         moves.tickets.mint({ transfer, role: "landing", device: "", from: next.of });
@@ -289,6 +297,8 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
       save();
       try {
         const said = await press(h, { op: "begin", chat: h.t.chat, folder, take, leave });
+        h.t = { ...h.t, folder: null };
+        save();
         holding(h);
         return said;
       } catch (e) {
@@ -326,7 +336,6 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
         h.t = { ...h.t, ...way };
         save();
       }
-      // Held from then on: one that failed asks nothing over a line before.
       return press(h, { op: "again" }).finally(() => holding(h));
     },
     /** Taken back: the chat stays where it is. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [by] */

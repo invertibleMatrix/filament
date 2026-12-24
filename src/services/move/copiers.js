@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyFailure, failureHead, frameOf, frameReader, isTransfer } from "../../core/move-wire.js";
 import { RUNTIME } from "../../core/runtime.js";
-import { removeTree } from "../../files/remove-tree.js";
+import { removeFileSync, removeTree } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { BESIDE_STREAMS, STREAMS } from "./pump.js";
 
@@ -232,11 +232,18 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
         signal?.removeEventListener("abort", halt);
       }
     },
-    /** A transfer's process ended and its files here gone: its journal, never what was copied. @param {string} transfer */
-    async drop(transfer) {
-      const dir = folderOf(transfer);
+    /**
+     * A transfer's process ended, and none begun for what is asked of it still, till it is opened again: from here on
+     * nothing of it writes in the folders it was copied into. @param {string} transfer
+     */
+    async shut(transfer) {
+      removeFileSync(join(folderOf(transfer), OPENED));
       await end(lanes.get(transfer));
-      await removeTree(dir, { tries: 5, delayMs: 200 });
+    },
+    /** …and its files here gone: its journal, never what was copied. @param {string} transfer */
+    async drop(transfer) {
+      await this.shut(transfer);
+      await removeTree(folderOf(transfer), { tries: 5, delayMs: 200 });
     },
     /** The process ids under way, for a look at what they cost. */
     pids: () => [...lanes.values()].map((l) => l.child.pid),

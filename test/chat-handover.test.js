@@ -52,7 +52,9 @@ describe("a chat that goes on on another machine", () => {
     cfg.memory.autopilot = { enabled: false };
     cfg.memory.capture = { ...cfg.memory.capture, learn: false };
   };
-  const overrides = { handover: { restMs: 50, againMs: [200] }, handoverThere: { againMs: [200] } };
+  /** What else is done as the chats are being held. @type {() => Promise<void>} */
+  let settles = async () => {};
+  const overrides = { handover: { restMs: 50, againMs: [200], settle: () => settles() }, handoverThere: { againMs: [200] } };
   const archive = (/** @type {any} */ m) => /** @type {import("../src/services/memory/archive.js").Archive} */ (m.app.memory.archive);
   /** @param {any} m @param {string} method @param {string} path @param {any} [body] */
   const call = async (m, method, path, body) => {
@@ -104,7 +106,10 @@ describe("a chat that goes on on another machine", () => {
     await two?.stop();
     await up?.close();
   });
-  beforeEach(() => void (slow = null));
+  beforeEach(() => {
+    slow = null;
+    settles = async () => {};
+  });
 
   test("goes with nine threads two levels deep and its project, and is written there alone", async () => {
     const { folder, id } = await game();
@@ -148,7 +153,7 @@ describe("a chat that goes on on another machine", () => {
     assert.equal((await say(two.there, id, "go on")).status, 200);
     assert.match(JSON.stringify(asked.at(-1).messages.at(-1)), /Laptop.*Workstation|Workstation.*Laptop/);
     // Nothing is kept of it but whose it is.
-    for (const m of [two.here, two.there]) assert.equal(existsSync(join(m.dataDir, "moves", move.transfer)), false);
+    await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", move.transfer))), "what was kept of it gone");
     // What a page is told of it: here that it is that machine's, on the chat and on its row in the list; there where it
     // came from, and the row after the turn it followed.
     const [mine, other] = await Promise.all([two.here, two.there].map(async (m) => (await m.api(`/api/sessions/${id}/transcript`)).json()));
@@ -508,6 +513,8 @@ describe("a chat that goes on on another machine", () => {
       const move = moveOver(two, nextId());
       await move.go((await move.look(id, { folder: join(theirs, "lost") })).print);
       const asks = await move.until((m) => m.error, "the first answer lost");
+      // Where what it sent is lost there, all of it goes from here once more: till that machine says it opened it, this copy stays.
+      await assert.rejects(two.here.app.memory.deleteSession(id), { status: 409, message: /has not opened it yet/ });
       assert.deepEqual([asks.state, asks.given, asks.error.words], ["given", true, "the answer was lost"]);
       assert.equal((await say(two.here, id, "go on")).status, 410);
       const cancel = await move.call("POST", `/api/moves/${move.transfer}/cancel`);
@@ -517,5 +524,36 @@ describe("a chat that goes on on another machine", () => {
     } finally {
       steps.open = open;
     }
+    assert.ok(await two.here.app.memory.deleteSession(id));
+  });
+
+  test("a thread started as the chat is being held goes with it, and none is started once it is", async () => {
+    const { folder, id } = await game();
+    await quiet();
+    const { sessions, chatOwners } = two.here.app;
+    const start = (/** @type {string} */ title) => String(sessions.create({ cwd: folder, model: "m-1", title, thread: id }).id);
+    let late = "";
+    settles = async () => void (late ||= start("Late"));
+    const { ready } = two.there.app.moveSteps.landing;
+    /** @type {any} */
+    let refused = null;
+    two.there.app.moveSteps.landing.ready = (...a) => {
+      try {
+        start("Too late");
+      } catch (e) {
+        refused = e;
+      }
+      return ready(...a);
+    };
+    try {
+      const move = moveOver(two, nextId());
+      await move.go((await move.look(id, { folder: join(theirs, "one more") })).print);
+      const end = await move.until((m) => ["done", "failed"].includes(m.state), "its end");
+      assert.deepEqual([end.state, end.error, end.chats], ["done", null, [id, late]]);
+    } finally {
+      two.there.app.moveSteps.landing.ready = ready;
+    }
+    assert.deepEqual([chatOwners.awayOf(late)?.standing, archive(two.there).hasChain(late), archive(two.here).threadsOf(id).started.length], ["given", true, 1]);
+    assert.deepEqual([refused?.status, /on its way/.test(refused?.message)], [409, true]);
   });
 });

@@ -203,7 +203,7 @@ import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
-import { cancelComeBack, comeBackKept, comeBackOf, comeBacksNow, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { cancelComeBack, comeBackKept, comeBackOf, comeBacksNow, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, forgetUntold, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createChatArrival } from "./app/sessions/chat-arrival.js";
@@ -741,7 +741,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let embedNow = doorNow(config.get().server);
   const visits = createVisits({ dataDir, stands: (v) => visitStands(v, embedNow.settings), log });
   memory.visitorsMemory = () => embedNow.settings.memory;
-  memory.awayWhy = (chainId, o) => awayWhy(chatOwners, chainId, o);
+  memory.awayWhy = (chainId, o) => awayWhy(chatOwners, chainId, o) ?? (o?.held ? chatHandover.unopened(chainId) : null);
   /** @param {string} chainId */
   const chainRow = (chainId) => {
     try {
@@ -2603,8 +2603,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const owedKeeper = createOwedKeeper({ archive: () => memory?.archive ?? null, log });
   // `failed`: the start's own keep of a chat (`restoreOwed`), with the parts it could not give back, which the keeper
   // leaves as they were kept; a change's keep names none.
+  // One given to another machine is owed nothing more here: what went with it stays on the copy as it went.
   const keepOwed = (/** @type {string} */ chainId, /** @type {import("./app/sessions/owed-wakes.js").OwedPart[] | undefined} */ failed = undefined) =>
-    owedKeeper.keep(chainId, { untold: untoldOf(chainId), comeBack: comeBackKept(chainId), idle: idleWake.kept(chainId) }, failed);
+    chatOwners.awayOf(chainId)?.standing !== "given" && owedKeeper.keep(chainId, { untold: untoldOf(chainId), comeBack: comeBackKept(chainId), idle: idleWake.kept(chainId) }, failed);
   // The clock a chat's come-back and its idle check-in wait on, and that the start reads to tell a kept one still to
   // come from one whose time came while Filament was not running (core/ports.js `WakeClock`): the system's, or a test's
   // held still across a restart (`overrides.wakeClock`, test/owed-wakes-restart.test.js), so a kept timer is still to
@@ -3651,6 +3652,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       if (chatOwners.awayOf(chainId)?.standing === "given") {
         idleWake.cancel(chainId);
         cancelComeBack(chainId);
+        forgetUntold(chainId);
       }
     const here = chains.filter((chainId) => !chatOwners.awayOf(chainId));
     if (!here.length) return;
@@ -4344,6 +4346,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     notes: taskNotes,
     artifacts: artifactStore,
     flows: flowStore,
+    reread(chainId) {
+      subagents.chatArrived(chainId);
+      sessions.forgetKeptTexts(chainId);
+    },
     machine: () => machine.get().name,
     apart: (chainId) => memory.keptToItself(chainId) || !!chainKeys(chainId, ["namedApart"])?.meta.namedApart,
     modelAway: (name) => modelAway(config.get(), name),

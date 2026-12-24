@@ -2084,6 +2084,14 @@ export const disposeBackgroundShells = async () => {
   const there = Promise.all(all.filter((s) => s.machine).map((s) => s.stop().catch(() => {})));
   await Promise.all([...all.filter((s) => !s.machine).map((s) => s.stop()), endsCarriedOut(STOP_MS), Promise.race([there, new Promise((r) => setTimeout(r, REMOTE_STOPS_MS).unref?.())])]);
 };
+/** What waits untold for a session's agents let go, and the count of what the cap let go before. @param {string} session */
+export const forgetUntold = (session) => {
+  for (const k of [...untold.keys(), ...untoldLost.keys()])
+    if (k.startsWith(`${session}\n`)) {
+      untold.delete(k);
+      untoldLost.delete(k);
+    }
+};
 /**
  * A chat deleted (memory's `onSessionsDeleted`): its background shells stop, with everything each started, and its
  * come-back goes. Nothing of them is told, and nothing wakes it: there is no chat to tell. Answers how many ran.
@@ -2100,11 +2108,7 @@ export const endChatShells = async (session) => {
     s.watchers.clear();
     shells.delete(id);
   }
-  for (const k of [...untold.keys(), ...untoldLost.keys()])
-    if (k.startsWith(`${session}\n`)) {
-      untold.delete(k);
-      untoldLost.delete(k);
-    }
+  forgetUntold(session);
   const c = comeBacks.get(session);
   if (c) {
     c.timer.clear();
@@ -2132,11 +2136,7 @@ export const stopChatShells = async (session) => {
     shells.delete(id);
     sawExit(s, id);
   }
-  for (const k of [...untold.keys(), ...untoldLost.keys()])
-    if (k.startsWith(`${session}\n`)) {
-      untold.delete(k);
-      untoldLost.delete(k);
-    }
+  forgetUntold(session);
   const c = comeBacks.get(session);
   if (c) {
     c.timer.clear();
