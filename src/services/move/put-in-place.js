@@ -438,6 +438,11 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
     },
     /** What was not put, by its path. */
     left: () => /** @type {any[]} */ (db.prepare(`SELECT path FROM plan WHERE state=${LEFT} ORDER BY path`).all()).map((r) => String(r.path)),
+    /** Those of some files that came where none stood. @param {string[]} paths */
+    made(paths) {
+      const q = db.prepare(`SELECT 1 FROM plan WHERE path=? AND kind=${FILE} AND act='take' AND now IS NULL AND state=${DONE}`);
+      return paths.filter((p) => q.get(p));
+    },
     /** What the plan comes to: files by what is done with them, and why some are left. */
     summary() {
       const files = "kind<>1 AND act<>'note'";

@@ -359,7 +359,7 @@ export async function putRight({ roots, repositories, machine, signal }) {
     const tree = now(path);
     if ((await git(["rev-parse", "--is-inside-work-tree"], { cwd: tree })).out !== "true") continue;
     standing.push(path);
-    if (machine.platform === "win32" && process.platform !== "win32") await runMarks(tree, signal);
+    if (machine.platform === "win32" && process.platform !== "win32") await runMarks(tree, { signal });
     // Each file is as the index knows it, and only its times and numbers are this drive's: read once, so no status after is slow.
     const r = await git(["update-index", "-q", "--refresh", "--ignore-submodules"], { cwd: tree, timeoutMs: REFRESH_MS, signal });
     if (r.error || r.code > 1) throw copyFailure(`git cannot read ${tree}: ${r.error || firstLine(r.err)}`, "GIT");
@@ -534,11 +534,13 @@ async function head(file, most) {
 }
 
 /**
- * What Windows keeps in the index alone, on the files: a program's run mark, and a link git wrote as a small file with
- * its target in it. A file the person changed is left as it is.
- * @param {string} tree @param {AbortSignal} [signal]
+ * What Windows keeps in the index alone, on the files: which of them run and which do not — a copy from there marks by
+ * its first bytes what git has as no program —, and a link git wrote as a small file with its target in it. A file the
+ * person changed is left as it is.
+ * @param {string} tree @param {{ came?: (paths: string[]) => Promise<string[]>, signal?: AbortSignal }} [o]  `came`:
+ *   those of some files the copy made here, in a folder that stood before it: another's run mark is the person's; none, all
  */
-export async function runMarks(tree, signal) {
+export async function runMarks(tree, { came = async (paths) => paths, signal } = {}) {
   /** @type {{ mode: string, id: string, path: string }[]} */
   const todo = [];
   const r = await parts([...NO_LOCKS, "ls-files", "-s", "-z"], tree, (e) => {
@@ -561,6 +563,24 @@ export async function runMarks(tree, signal) {
       await rename(beside, file);
     }));
     await yieldTurn();
+  }
+  /** @type {string[]} */
+  const marked = [];
+  let mode = "";
+  // Two parts for each: its modes, by the index and on the drive, then its path.
+  const d = await parts([...NO_LOCKS, "diff-files", "--raw", "-z", "--ignore-submodules"], tree, (e) => {
+    if (!mode) return void (mode = e);
+    if (mode.startsWith(":100644 100755 ")) marked.push(e);
+    mode = "";
+  }, signal);
+  if (d.code !== 0) throw copyFailure(`git cannot read ${tree}: ${firstLine(d.err)}`, "GIT");
+  for (let i = 0; i < marked.length; i += AT_ONCE) {
+    signal?.throwIfAborted();
+    await Promise.all((await came(marked.slice(i, i + AT_ONCE))).map(async (path) => {
+      const file = join(tree, path);
+      const st = await lstat(file).catch(() => null);
+      if (st?.isFile()) await chmod(file, st.mode & 0o666);
+    }));
   }
 }
 

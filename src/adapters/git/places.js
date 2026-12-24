@@ -28,6 +28,8 @@ const GOES_MAX = 6;
 const CHECKOUT_MS = 5 * 60_000;
 /** The errors a folder held by a program gives when moved (Windows: a file open in it, or a process working there). */
 const HELD = new Set(["EPERM", "EBUSY", "EACCES"]);
+/** git's own code for a call it does not know: an option newer than it is. */
+const USAGE = 129;
 /** The longest name a new worktree takes. */
 const NAME_MAX = 60;
 /** How far a taken name counts up for a free one: `name-2` … */
@@ -59,6 +61,18 @@ export function inRepo(folder, exists = existsSync) {
     if (exists(join(at, ".git"))) return true;
     if (up === at) return false;
   }
+}
+
+/**
+ * git's list of the worktrees of the repository a folder is in, each field ended by a NUL — by a git older than 2.36
+ * too (Ubuntu 22.04's is 2.34), which ends them with a line alone. @param {string} cwd
+ */
+export async function worktreeList(cwd) {
+  const list = ["worktree", "list", "--porcelain"];
+  const r = await git([...list, "-z"], { cwd });
+  if (r.code !== USAGE) return r;
+  const lines = await git(list, { cwd });
+  return { ...lines, out: lines.out.replace(/\r?\n/g, "\0") };
 }
 
 /**
@@ -109,7 +123,7 @@ export async function listWorktrees(folder) {
   if (dir.error) return none(dir.error);
   if (dir.code !== 0 || !dir.out) return none(gitAbove(folder) ? refusedWords(dir) : "not in a git repository");
   const common = dir.out.split(/\r?\n/)[0];
-  const list = await worktreeRecords(common, { alone: false }, () => git(["worktree", "list", "--porcelain", "-z"], { cwd: folder }));
+  const list = await worktreeRecords(common, { alone: false }, () => worktreeList(folder));
   if (list.code !== 0) return none(firstLine(list.err || list.error || `git worktree list exited ${list.code}`));
   return { ok: true, common, all: parseWorktrees(list.out), error: null };
 }

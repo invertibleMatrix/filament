@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { differs, gitThere, goingWith, putRight, stateOf } from "../src/adapters/git/move-repo.js";
+import { differs, gitThere, goingWith, putRight, runMarks, stateOf } from "../src/adapters/git/move-repo.js";
 import { gitElsewhere, snapshotTree } from "../src/adapters/git/snapshot.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 import { createLanding } from "../src/services/move/landing.js";
@@ -209,6 +209,46 @@ test("a repository in the project, a module of it and its settings come along; s
   assert.match(JSON.stringify(m.notes), /remote\.backup\.url/);
   // The worktree far away stayed, and its branch is free there.
   run(join(m.at.project, "tools/nested"), "checkout", "-q", "far");
+});
+
+/** The files of a folder marked as a copy from Windows leaves them: no mark of its own, and a run mark by its first bytes. @param {string} dir */
+function asFromWindows(dir) {
+  for (const n of readdirSync(dir)) {
+    const p = join(dir, n);
+    const st = lstatSync(p);
+    if (st.isDirectory()) n === ".git" || asFromWindows(p);
+    else if (st.isFile()) chmodSync(p, readFileSync(p, "latin1").startsWith("#!") ? 0o755 : 0o644);
+  }
+}
+
+test("a repository from Windows: each file runs that git says runs, and no other", { skip: process.platform === "win32" && "Windows keeps no run marks" }, async (t) => {
+  const dir = realpathSync.native(scratchDir("move-git"));
+  const repo = repository(join(dir, "Game"));
+  // As in a project written on Windows: scripts git has as plain files, a program with no first line to know it by.
+  run(repo, "config", "core.filemode", "false");
+  put(repo, { "scripts/build.mjs": "#!/usr/bin/env node\n", "scripts/a b\u00e9.mjs": "#!/usr/bin/env node\n", "scripts/open.mjs": "#!/usr/bin/env node\n", "tool": "no first line\n" });
+  run(repo, "add", ".");
+  run(repo, "update-index", "--chmod=+x", "src/run.sh", "tool");
+  run(repo, "commit", "-qm", "scripts");
+  put(repo, { "scripts/open.mjs": "#!/usr/bin/env node\nedited\n", "loose.sh": "#!/bin/sh\n" });
+  asFromWindows(repo);
+  const m = await move(t, [repo]);
+  const right = () => putRight({ roots: [{ key: "project", was: ["H:/Game"], now: m.at.project }], repositories: { dirs: ["project/.git"], files: [] }, machine: { platform: "win32" } });
+  await right();
+  await alike(m, "project");
+  assert.equal(run(m.at.project, "config", "core.filemode"), "true");
+  assert.equal(run(m.at.project, "status", "--porcelain"), " M scripts/open.mjs\n?? loose.sh");
+  const runs = (/** @type {string} */ p) => (lstatSync(join(m.at.project, p)).mode & 0o111) !== 0;
+  assert.deepEqual(["src/run.sh", "tool", "loose.sh", "scripts/build.mjs", "scripts/a b\u00e9.mjs", "scripts/open.mjs"].map(runs), [true, true, true, false, false, false]);
+  // A move that failed on them left a copy: the next try sets it right, nothing sent again.
+  asFromWindows(m.at.project);
+  await right();
+  await alike(m, "project");
+  // In a folder that stood before what came, another's mark is the person's own.
+  chmodSync(join(m.at.project, "scripts/build.mjs"), 0o755);
+  chmodSync(join(m.at.project, "scripts/open.mjs"), 0o755);
+  await runMarks(m.at.project, { came: async (paths) => paths.filter((p) => p === "scripts/open.mjs") });
+  assert.deepEqual(["scripts/build.mjs", "scripts/open.mjs"].map(runs), [true, false]);
 });
 
 test("line ends and what the person left behind are no difference", async (t) => {

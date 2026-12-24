@@ -94,6 +94,7 @@ const puttingCalls = (p) => ({
   weigh: async (o) => p.weigh(o),
   able: async (o) => p.able(o),
   plan: async () => p.summary(),
+  made: async (o) => ({ paths: p.made(o.paths) }),
   page: async (o) => p.page(o),
   texts: async (o) => p.texts(o),
   merged: async (o) => p.merged(o),

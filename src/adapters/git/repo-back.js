@@ -18,6 +18,7 @@ import { copyFailure } from "../../core/move-wire.js";
 import { removeFile, removeTree } from "../../files/remove-tree.js";
 import { NO_LOCKS, withoutCredentials } from "./inspect.js";
 import { halfDone, nulParts, real, same, settingsIn, writeWhole } from "./move-repo.js";
+import { worktreeList } from "./places.js";
 import { firstLine, git, repoPlaceOf } from "./snapshot.js";
 import { namesCopy } from "./worktree-records.js";
 import { gitBytes } from "./worktree.js";
@@ -54,7 +55,10 @@ const NONE = "0".repeat(40);
 
 /** What git answers, or its words thrown. @param {string[]} args @param {string} cwd @param {{ input?: any, signal?: AbortSignal, env?: Record<string, string>, long?: boolean }} [o] */
 async function must(args, cwd, { input = null, signal, env, long = false } = {}) {
-  const r = await git(args, { cwd, input, signal, ...(env ? { env } : {}), ...(long ? { timeoutMs: LONG_MS } : {}) });
+  return outOf(await git(args, { cwd, input, signal, ...(env ? { env } : {}), ...(long ? { timeoutMs: LONG_MS } : {}) }), cwd);
+}
+/** What git answered, where it did. @param {Awaited<ReturnType<typeof git>>} r @param {string} cwd */
+function outOf(r, cwd) {
   if (r.code !== 0) throw copyFailure(`git failed in ${cwd}: ${r.error || firstLine(r.err)}`, "GIT");
   return r.out;
 }
@@ -433,7 +437,7 @@ async function refsJoined({ home, wires, base, came, here, there, tree, out, not
   const elsewhere = new Set();
   const own = new Set(wires.map((w) => same(real(w))));
   let path = "";
-  for (const l of (await must(["worktree", "list", "--porcelain", "-z"], home)).split("\0")) {
+  for (const l of outOf(await worktreeList(home), home).split("\0")) {
     if (l.startsWith("worktree ")) path = l.slice("worktree ".length);
     if (l.startsWith("branch ") && existsSync(path) && !own.has(same(real(path)))) elsewhere.add(l.slice("branch ".length));
   }

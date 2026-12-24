@@ -186,7 +186,10 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
       const place = placeOf(transfer);
       const base = listOf(of, (l) => l.facts()).git ?? null;
       const { saved, notes, trees } = await git.joinGit({ at: gitAt(transfer), place, transfer, base, here: machine().name, there: from });
-      if (windows && process.platform !== "win32") for (const w of trees) await git.runMarks(place(w));
+      if (windows && process.platform !== "win32") {
+        const made = async (/** @type {string[]} */ paths) => /** @type {string[]} */ ((await call(transfer, "made", { paths })).paths);
+        for (const w of trees) await git.runMarks(place(w), { came: async (paths) => (await made(paths.map((p) => `${w}/${p}`))).map((p) => p.slice(w.length + 1)) });
+      }
       for (const r of arrivals.of(transfer)?.roots ?? []) if (r.kind !== "chat") renamesKept(r.final);
       const { aside, left } = await call(transfer, "plan");
       return { was: join(dataDir, KEPT_DIR, transfer), aside: { files: aside.files, paths: aside.paths.slice(0, TOLD) }, saved, notes, left: left.slice(0, TOLD) };

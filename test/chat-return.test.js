@@ -6,10 +6,12 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { branchOff, gitThere, putRight, stateOf } from "../src/adapters/git/move-repo.js";
+import { branchFor, branchOff, differs, gitThere, goingWith, putRight, stateOf } from "../src/adapters/git/move-repo.js";
+import { gitOf, packGit } from "../src/adapters/git/repo-back.js";
+import { repoKeyOf } from "../src/app/agent/remote-agents.js";
 import { createReturns } from "../src/app/project-return.js";
 import { moveNote } from "../src/core/move-note.js";
 import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
@@ -87,10 +89,17 @@ describe("a chat goes back to the machine it came from", () => {
   const asked = [];
   /** Why git on the other machine makes no new branch. */
   let noBranch = "";
+  /** What a machine says a chat's project comes from is Windows. */
+  let windows = false;
   before(async () => {
     dir = scratchDir("chat-return");
     up = await fakeUpstream(async (c) => (c.kind === "anthropic" ? (asked.push(c.body), anthropicReply("OK", { model: "m-1" })) : undefined));
-    const overrides = { handover: { restMs: 50, againMs: [200] }, handoverThere: { againMs: [200], git: { gitThere, putRight, stateOf, branchOff: async (/** @type {[string, string]} */ ...a) => { if (noBranch) throw new Error(noBranch); await branchOff(...a); } } } };
+    /** @type {typeof goingWith} */
+    const going = async (...a) => {
+      const g = await goingWith(...a);
+      return windows ? { ...g, machine: { ...g.machine, platform: "win32" } } : g;
+    };
+    const overrides = { handover: { restMs: 50, againMs: [200], git: { goingWith: going, stateOf, differs, branchFor, gitOf, packGit, repoKeyOf } }, handoverThere: { againMs: [200], git: { gitThere, putRight, stateOf, branchOff: async (/** @type {[string, string]} */ ...a) => { if (noBranch) throw new Error(noBranch); await branchOff(...a); } } } };
     two = await startTwoMachines({ here: { memory: true, configure, overrides }, there: { memory: true, configure, overrides } });
     home = { here: two.there, there: two.here, ...(await pairMachines(two.there, two.here)) };
   });
@@ -350,6 +359,26 @@ describe("a chat goes back to the machine it came from", () => {
     await moved(home, w.id);
     assert.deepEqual([git(w.here, "rev-parse", "HEAD"), textOf(w.here, "three.txt"), git(w.here, "status", "--porcelain")], [three, "3\n", ""]);
     assert.deepEqual([await says(two.here, w.id, "home for good"), two.here.app.chatOwners.epochOf(w.id)], [200, 4]);
+  });
+
+  test("home from Windows: a script that is new here runs only where git says so, and another's run mark is the person's", { skip: process.platform === "win32" && "Windows keeps no run marks" }, async () => {
+    const w = await went();
+    // As Windows has them: git says which run, and a copy from there marks each by its first bytes.
+    git(w.there, "config", "core.filemode", "false");
+    commit(w.there, { "tool.mjs": "#!/usr/bin/env node\n", "run.sh": "#!/bin/sh\n" }, "scripts");
+    git(w.there, "update-index", "--chmod=+x", "run.sh");
+    git(w.there, "commit", "-qm", "it runs");
+    for (const p of ["tool.mjs", "run.sh"]) chmodSync(join(w.there, p), 0o755);
+    chmodSync(join(w.here, "notes.txt"), 0o755);
+    windows = true;
+    try {
+      await moved(home, w.id);
+    } finally {
+      windows = false;
+    }
+    const runs = (/** @type {string} */ p) => (statSync(join(w.here, p)).mode & 0o111) !== 0;
+    assert.deepEqual(["tool.mjs", "run.sh", "notes.txt"].map(runs), [false, true, true]);
+    assert.equal(git(w.here, "status", "--porcelain"), " M notes.txt");
   });
 
   test("a project without git, and a thread's worktree made there", async () => {

@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fewAtOnce } from "../../core/at-once.js";
 import { folderKey, smallFile } from "./discover.js";
 import { cleanupWarning, removeTree } from "../../files/remove-tree.js";
-import { badName, checkDetachedFiles, leftBehind, parseWorktrees, rememberBranch, removeWorktreeRecord, worktreeFolder } from "./places.js";
+import { badName, checkDetachedFiles, leftBehind, parseWorktrees, rememberBranch, removeWorktreeRecord, worktreeFolder, worktreeList } from "./places.js";
 import { firstLine, git, gitWithoutHooks, repoPlaceOf, snapshotTree } from "./snapshot.js";
 import { worktreeRecords, worktreeRecordsUnless } from "./worktree-records.js";
 import { SKIP_LFS, batchSnapshot, gitBytes, guardCheckout } from "./worktree.js";
@@ -393,7 +393,7 @@ export async function reconcileMember(run, m, { permit }) {
     m.held = await checkHold(run, m);
     if (!m.held) return;
     const cwd = m.folder;
-    const trees = checked(await git(["worktree", "list", "--porcelain", "-z"], { cwd }), "Could not list worktrees");
+    const trees = checked(await worktreeList(cwd), "Could not list worktrees");
     const paths = new Set(parseWorktrees(trees).map((w) => folderKey(w.path)));
     const moved = m.removing && paths.has(folderKey(aside(run, m)));
     const pending = detached(run, m);
@@ -611,7 +611,7 @@ export async function releaseMember(run, m, { save, permit }) {
     const cwd = m.folder;
     const refs = ["delete " + hold(run, m) + " " + m.base];
     if (run.branch) {
-      const trees = checked(await git(["worktree", "list", "--porcelain", "-z"], { cwd }), "Could not list worktrees");
+      const trees = checked(await worktreeList(cwd), "Could not list worktrees");
       if (parseWorktrees(trees).some((w) => w.branch === run.branch)) throw new Error("The branch is still checked out: " + run.branch);
       refs.push("delete refs/heads/" + run.branch + " " + m.base);
     }
