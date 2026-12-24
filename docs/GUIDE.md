@@ -3855,7 +3855,10 @@ ceiling**, 85% of its model's window alone —, kept as you leave the field or p
 starts and keeps it, so a change holds for the ones started after it. **Sub-agents keep their cache** is how long
 each one's prompt cache is kept, 5 minutes by default or 1 hour, on Claude and in Claude Code; other providers set
 their own time. A card's Model part has its own, **Keep its prompt cache**: it holds wherever that agent runs, and a
-chat it leads takes it unless the chat chose its own. A row says whether the value is yours, with **Reset**, as
+chat it leads takes it unless the chat chose its own. Under it, **Compact it while it rests** is for a sub-agent you
+or your agent keep going back to, off unless its card turns it on: its conversation is compacted once, before its
+hour-long cache ends or as a website asks Filament to stop, and its next task starts from the summary. It holds
+where Filament runs the sub-agent itself, from 100,000 tokens on; a coding agent keeps its own session. A row says whether the value is yours, with **Reset**, as
 Settings' rows do. **How to use them** opens, over the lists, how each is used in a chat: Pick an
 orchestrator (the model picker's Orchestrators tab), Run a chat as one (its Custom tab), Ask (@ and its name: at a message's start for you alone, later in
 a message to your agent for its answer to go there too), Start one beside you (a chat's Agents tab › New agent, or
@@ -8409,9 +8412,10 @@ Two more words may follow the ticket in the frame's address, each URL-encoded: `
 "colors": { "background", "panel", "input", "text", "accent" }, "font": { "family", "size" } }`), and `&tab=` the name of a tab
 of yours in the right bar (below).
 
-**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. A chat opened
-with `view: "full"` and `opens: "chat"` has the owner's message box; a pack's `composer` says which parts of it show. Where
-`server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
+**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. They are never
+asked about a compaction or a handoff, whatever Settings › Experimental says: Filament takes the way the card would
+recommend. A chat opened with `view: "full"` and `opens: "chat"` has the owner's message box; a pack's
+`composer` says which parts of it show. Where `server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
 
 Until the page says `ready`, lay something of yours over the frame rather than hiding it: a browser stops drawing a hidden
 frame of another site, so the chat would not finish opening. A page that lost one of its files on the way loads again by
@@ -8425,7 +8429,7 @@ and Filament's origin, and send yours to that origin; the page hears your websit
 | `ready` `{ visit, view, chat }` | It stands: after each load, so what it told you before is void. |
 | `chat` `{ chat, title }` · `turn` `{ chat, running, asks }` | The chat shown; whether its turn runs, and whether it waits for an answer. |
 | `work` `{ chat, agents }` | Who works in the chat now, its own agent first (`main`): each `{ agent, name, tool, on, since }`, the tag of its card, the tool it uses and what on (`tool` is null while its model thinks and writes). Nobody works: an empty list. |
-| `sent` `{ chat }` | The person pressed Send on a message. |
+| `sent` `{ chat, pictures }` | The person pressed Send on a message, with `pictures` attached to it: each `{ name, type, bytes }`, an `ArrayBuffer` (none: an empty list). |
 | `draft` `{ chat, text }` | What is typed and not sent. Safari forgets it at a reload: send it back after `ready`. |
 | `view` `{ view }` | `chat` or `full`, as the person switched. |
 | `ticket-wanted` `{ view, why }` | Answer with a `ticket`: `full` was typed, the visit is `ending`, or `over`. |
@@ -9982,7 +9986,8 @@ Through the API a turn's `carry`, `sendAsIs` or Compact and send is followed as 
   (off by default), a chat you leave is compacted once, five minutes before its one-hour cache ends. The summary then
   reads the cache at its low price, and your next message writes the short conversation instead of all the chat held. A
   coding agent compacts its own session, or writes the summary in it, whichever way the chat takes; Filament's own
-  agent writes it from its cache. It is for chats and threads, never sub-agents, and only where:
+  agent writes it from its cache. It is for chats and threads; a sub-agent has it only by its own card (Library › Agents,
+  **Compact it while it rests**). It happens only where:
   - the chat holds 100,000 tokens or more, and its model's last request said its cache lives an hour or longer;
   - no question waits for you, no turn runs, and no come-back is due before the cache ends;
   - the chat is still on the model that answered last, and is not archived.

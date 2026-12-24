@@ -17,7 +17,7 @@ import { listOf } from "../../lib/lists.js";
  * @typedef {{ tag: string, name: string, goodFor: string, thinks: string, may: "read" | "copy" | "edit",
  *   model: string | null, models?: string[], efforts?: Record<string, string>,
  *   sees: { view: string, running: boolean, changes: "turn" | "uncommitted" | null }, shipped: boolean,
- *   meta?: boolean, workers?: CardWorkers | null, cache?: "5m" | "1h" | null,
+ *   meta?: boolean, workers?: CardWorkers | null, cache?: "5m" | "1h" | null, idleCompact?: boolean,
  *   from?: string | null, always?: boolean }} AgentCard
  *   `always`: the main agent has it in every session — Builder and Reviewer — so no list ticks it; `meta`: an
  *   orchestrator selectable under the model picker's Orchestrators tab rather than asked as a worker

@@ -648,6 +648,7 @@ export function settingsChangeOfLine(line) {
  *     usedSince?: (chainId: string, since: number) => Set<string>,
  *     carried: (chainId: string, turn: number, carried: readonly { agentId: string, exchange: number, kind: string }[]) => void,
  *     forkCall: (chainId: string, instruction: string, o?: any) => Promise<any>, cacheOf: (chainId: string) => any,
+ *     compactIdleNow?: () => number, endIdleRoom?: () => void,
  *     atWork?: () => string[], writingIn?: (chainId: string) => { id: string, description: string, folder: string }[] } | null,
  *   records?: { detail: (id: string) => any, byId?: Map<string, any>, on?: (ev: "event", fn: (e: any) => void) => any,
  *     speedOf?: (model: string) => { ttftMs: number, tps: number, calls: number } | null,
@@ -4463,7 +4464,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
      * The questions answered so far, each kind once a send (asked again, it is the card's), and whether the person
      * stopped room Filament was making for it (`stopped`: from there on, room is the card's to make).
      */
-    const sent = { asked: /** @type {Set<string>} */ (new Set()), stopped: false, struck: /** @type {Struck[]} */ ([]) };
+    const sent = { asked: /** @type {Set<string>} */ (new Set()), stopped: false, struck: /** @type {Struck[]} */ ([]), moved: 0 };
+    const startOver = () => {
+      delete send.transfer;
+      delete send.account;
+      delete send.carried;
+      sent.asked.clear();
+    };
     /** @type {Send} */
     const send = { id: "", since: now() };
     send.ahead = new Promise((r) => (send.arrived = () => r()));
@@ -4490,12 +4497,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           if (!("error" in begun) && e?.extra?.startOver && (!sending.has(send.id) || sending.get(send.id) === send)) {
             // The chat's settings moved while the send waited: it goes again, on what they say now.
             if (TURN_BY[begun.by].person) sending.set(send.id, send);
-            if (!e.extra.startOver.same) {
-              delete send.transfer;
-              delete send.account;
-              delete send.carried;
-              sent.asked.clear();
-            }
+            if (!e.extra.startOver.same) startOver();
             message = { ...message, settingsPatch: undefined };
             continue;
           }
@@ -4510,15 +4512,30 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           let next = null;
           /** Why the answer could not be read, where it could not. @type {string | null} */
           let unread = null;
+          // A website's visitor is asked nothing of this, whatever the switches say.
+          const visited = who.person && typeof chainOf(id).meta?.visitor === "string";
           try {
-            next = await answerAsked(id, message, e, { ...sent, transfer: send.transfer, chose, res, unattended: who.person ? null : who.what, stop: () => void (sent.stopped = true), roomed: () => void (send.roomMade = true), took: (way) => void (send.carriedBy = { way, struck: [...sent.struck] }) });
+            next = await answerAsked(id, message, e, { ...sent, transfer: send.transfer, chose, res, unattended: who.person ? null : who.what, visited, stop: () => void (sent.stopped = true), roomed: () => void (send.roomMade = true), took: (way) => void (send.carriedBy = { way, struck: [...sent.struck] }) });
           } catch (/** @type {any} */ err) {
             // What the answer reads could not be read (a preview that failed): the card asks, as it would have — but nobody
             // is there for a turn of Filament's own, which goes on as the chat stands, the order's last way.
             unread = String(err?.message || err);
             log("warn", `sessions: chat ${id}: the card its send asked was not answered by Filament (${unread}): ${who.person ? "it asks the person" : `${who.what} goes on as the chat stands`}`);
           }
-          if (!next && send.transfer?.failure) throw refusal(409, send.transfer.failure, { ...e.extra, transferError: send.transfer.failure });
+          if (!next && send.transfer?.failure) {
+            // The chat moved on while its handover was made: the message goes again, by what holds now.
+            if (!visited && config.get().experimental?.askHandoff === true) throw refusal(409, send.transfer.failure, { ...e.extra, transferError: send.transfer.failure });
+            chose.push(`asked: ${send.transfer.failure}, so the message went again by what holds now`);
+            const last = ++sent.moved >= HANDOVERS_MOVED_MOST;
+            startOver();
+            message = { ...input, settingsPatch: undefined, ...(last ? { sendAsIs: true } : {}) };
+            continue;
+          }
+          if (!next && visited) {
+            if (sent.stopped) throw stoppedSend();
+            chose.push("asked: no way to make room was left that could run, so the message went as the chat stands");
+            next = { ...message, sendAsIs: true };
+          }
           if (!next && !who.person && sent.stopped) throw roomStopped(chainOf(id).id, begun.by);
           if (!next && !who.person && unread) {
             chose.push(`asked: the ways to make room could not be weighed (${unread}), so the session went on with the new model as it stands: nobody attends ${who.what}`);
@@ -4579,6 +4596,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     };
   }
 
+  /** How often a send starts over because its chat moved on while its handover was made; then it goes as the chat stands. */
+  const HANDOVERS_MOVED_MOST = 3;
   /** A send answering its own 409 still owns its place between attempts. @type {Map<string, object>} */
   const sending = new Map();
 
@@ -4598,13 +4617,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * why and what was struck (`struck`) — where its switch is on, the question came again, no way is left, the person
    * stopped the room being made, a summary was attempted already, or the asker hung up. What it chose goes to `chose`.
    * Once the person stopped room it was making for this send (`stopped`), it makes none again: a question that needs room
-   * is the card's. A turn of Filament's own nobody attends (`unattended`, what it is) is answered whatever the switch says.
+   * is the card's. A turn of Filament's own nobody attends (`unattended`, what it is) and a message of a website's
+   * visitor (`visited`) are answered whatever the switch says.
    * @param {string} id @param {any} input  the message as last sent @param {any} e  what the send threw
    * `took` hears the way a switch's carry took, for the turn's record; `roomed`, that room was made for the message.
-   * @param {{ asked: Set<string>, transfer?: Transfer, stopped: boolean, stop: () => void, struck: Struck[], chose: string[], res: import("node:http").ServerResponse | null, unattended?: string | null, roomed?: () => void, took?: (way: string) => void }} o
+   * @param {{ asked: Set<string>, transfer?: Transfer, stopped: boolean, stop: () => void, struck: Struck[], chose: string[], res: import("node:http").ServerResponse | null, unattended?: string | null, visited?: boolean, roomed?: () => void, took?: (way: string) => void }} o
    * @returns {Promise<any | null>}  the message to send again, or null
    */
-  async function answerAsked(id, input, e, { asked, transfer, stopped, stop, struck, chose, res, unattended = null, roomed, took }) {
+  async function answerAsked(id, input, e, { asked, transfer, stopped, stop, struck, chose, res, unattended = null, visited = false, roomed, took }) {
     const x = e?.status === 409 && e.extra ? e.extra : null;
     const q = x?.switchQuestion || x?.resumeQuestion || null;
     const kind = x?.switchQuestion ? "switch" : x?.resumeQuestion ? String(x.resumeQuestion.why) : x?.needsCompaction ? "size" : null;
@@ -4612,9 +4632,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const cfg = config.get();
     // A model change on a coding agent's session is a handoff to the new model (the owner's of 12-19).
     const handoff = kind === "switch" || kind === "model";
-    if (!unattended && (handoff ? cfg.experimental?.askHandoff === true : cfg.experimental?.askCompaction === true)) return null;
+    if (!unattended && !visited && (handoff ? cfg.experimental?.askHandoff === true : cfg.experimental?.askCompaction === true)) return null;
     asked.add(kind);
-    const why = unattended ? `nobody attends ${unattended}` : `Settings › Experimental › ${handoff ? "Ask before a handoff" : "Ask before compacting"} is off`;
+    const why = unattended ? `nobody attends ${unattended}` : visited ? "a website's visitor is not asked" : `Settings › Experimental › ${handoff ? "Ask before a handoff" : "Ask before compacting"} is off`;
     const said = (/** @type {string} */ words, how = "as its card recommends") => chose.push(`asked: ${words}, ${how}: ${why}`);
     const formName = (/** @type {string} */ form) => CARRY_WORDS.find((w) => w.id === form)?.name || form;
     if (kind === "switch") {
@@ -12285,9 +12305,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /**
      * The timers of the chats that rest let go: Filament stopping.
      */
-    endIdleRoom: () => idleRoom.dispose(),
-    /** The chats that rest compacted now, where idle compaction is on: Filament is asked to stop, and no timer of theirs outlives it. → how many are being compacted. */
-    compactIdleNow: () => idleRoom.now(),
+    endIdleRoom() {
+      idleRoom.dispose();
+      subagents?.endIdleRoom?.();
+    },
+    /** The chats that rest compacted now, where idle compaction is on, and the sub-agents whose cards ask for it: Filament is asked to stop, and no timer of theirs outlives it. → how many are being compacted. */
+    compactIdleNow: () => idleRoom.now() + (subagents?.compactIdleNow?.() || 0),
     /**
      * The person stopped the chat: its idle wake dropped, its back-off from the start, and a check-in that waits untold
      * goes too (hands.js `dropIdleNotes`). @param {string} chainId

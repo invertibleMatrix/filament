@@ -91,15 +91,15 @@ const NEW_SEES = Object.freeze({ view: "none", running: false, changes: null });
 /** What a card sees, in a chip, by its view past "none". */
 const SEES_CHIP = Object.freeze({ folded: "Sees the chat folded", window: "Sees your agent's context" });
 /** A worker card's fields, in the order an edit sends them — every one a shipped card sets in place too (SA1). */
-const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "sees", "mayRun", "toolsOff", "servers"]);
+const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "idleCompact", "sees", "mayRun", "toolsOff", "servers"]);
 /** An orchestrator card's fields, in the order an edit sends them. */
-const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "toolsOff", "servers", "workers"]);
+const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "idleCompact", "toolsOff", "servers", "workers"]);
 /** Each field as the editor names it, for its Put back. @type {Readonly<Record<string, string>>} */
-const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", servers: "Connectors", cache: "Prompt cache", workers: "Workers" });
+const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", servers: "Connectors", cache: "Prompt cache", idleCompact: "At rest", workers: "Workers" });
 /** Orchestrator field names where the editor uses orchestrator-specific section titles. @type {Readonly<Record<string, string>>} */
 const ORCH_FIELD_LABELS = Object.freeze({ ...FIELD_LABELS, may: "Permissions", models: "Backing model" });
 /** Each field in a sentence: what of a shipped card you changed. @type {Readonly<Record<string, string>>} */
-const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", servers: "its connectors", cache: "how long it keeps its prompt cache", workers: "its workers" });
+const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", servers: "its connectors", cache: "how long it keeps its prompt cache", idleCompact: "whether it is compacted at rest", workers: "its workers" });
 /** Canonical orchestrator worker settings shape for comparisons and saves. @param {any} w */
 const normalizeWorkers = (w) => {
   const models = Array.isArray(w?.models) ? w.models.map(String).filter(Boolean) : [];
@@ -136,6 +136,7 @@ const fieldOf = (card, k) =>
       : k === "mayRun" || k === "toolsOff" ? [...(card[k] || [])]
         : k === "servers" ? (Array.isArray(card.servers) ? [...card.servers].sort() : null)
         : k === "cache" ? card.cache || null
+        : k === "idleCompact" ? card.idleCompact === true
         : k === "skills" ? (card.skills || []).map((/** @type {any} */ s) => ({ name: String(s.name), load: String(s.load) }))
           : k === "workers" ? normalizeWorkers(card.workers)
             : String(card[k] ?? "");
@@ -453,6 +454,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const cacheFact = c.cache
       ? fact("Prompt cache", `Kept ${CACHE_WORDS[c.cache]}`, m("span", { class: "aset-hint" }, " — on Claude and in Claude Code; other providers set their own time"), yours("cache"))
       : null;
+    const restFact = c.idleCompact
+      ? fact("At rest", "Compacted once", m("span", { class: "aset-hint" }, " — as a sub-agent of 100K tokens or more, before its hour-long cache ends"), yours("idleCompact"))
+      : null;
     // The face opens the card to its whole, across its row.
     const face = m("button", {
       class: "lib-card-face",
@@ -492,6 +496,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             modelsOf(c).length > 1 ? m("span", { class: "aset-hint" }, " — the next takes over where one cannot run, has no room or fails") : null,
             yours("models")),
           cacheFact,
+          restFact,
           fact("Workers", workerSummaryWords(c.workers), yours("workers")),
           fact("Used in", "Model picker › Orchestrators — leads a chat or a thread, and delegates to workers"),
           c.from ? m("div", { class: "tset-d-foot" }, m("span", { class: "tset-from" }, `A copy of ${nameOf(c.from)}`)) : null,
@@ -509,6 +514,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             yours("models"),
             c.may === "read" && !modelsOf(c).length ? m("span", { class: "aset-hint" }, " — a different model family from your agent's gives a more independent view") : null),
           cacheFact,
+          restFact,
           fact("Sees", seesWords(c.sees), yours("sees")),
           fact("Asked", `${ASKED_DOES[c.may] || ASKED_DOES.read}; its answer comes to you, and stays with you until you send it on; one your agent asks reports to your agent`),
           plug ? fact("Comes with", `The plugin ${plug}, read from its files: it is asked only in the chats where its plugin is on, on the chat's model. Make a copy to change it.`) : null,
@@ -900,6 +906,10 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
                 : "5 minutes or 1 hour, on Claude and in Claude Code; other providers set their own time"}`);
     }
     paintCache();
+    let idleCompact = mode !== "new" && c.idleCompact === true;
+    const restIn = m("input", { class: "ios-switch", type: "checkbox", role: "switch", "aria-label": "Compact it while it rests", onchange: () => { idleCompact = !!restIn.checked; mark(); } });
+    restIn.checked = idleCompact;
+    const restRow = formRow(m, { label: labelled("Compact it while it rests", "idleCompact"), sub: "For a sub-agent you keep going back to: from 100K tokens, once, before its hour-long cache ends. Its next task starts from the summary" }, restIn);
 
     // Orchestrator worker delegation settings (`workers`): default worker models + efforts, per-worker overrides +
     // efforts, askable worker cards, and parallel file-editing toggle.
@@ -1354,6 +1364,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       toolsOff: toolIds.filter((id) => off.has(id)),
       servers: serversOwn ? [...serverSet].sort() : null,
       cache,
+      idleCompact,
       ...(isMeta ? { workers: currentWorkers() } : {}),
     });
     /**
@@ -1374,8 +1385,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
      * MCP servers where it carries some, or is a copy of a card that does: a copy given none takes its card's.
      * @param {ReturnType<typeof values>} v
      */
-    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, servers: sv, cache: ca, ...v }) => {
-      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}), ...(sv || c?.servers ? { servers: sv } : {}), ...(ca || c?.cache ? { cache: ca } : {}) };
+    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, servers: sv, cache: ca, idleCompact: ic, ...v }) => {
+      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}), ...(sv || c?.servers ? { servers: sv } : {}), ...(ca || c?.cache ? { cache: ca } : {}), ...(ic || c?.idleCompact ? { idleCompact: ic } : {}) };
       return isMeta ? { ...v, meta: true, ...own, workers: w && workersSent(w) } : { ...v, sees: s, mayRun: mr, ...own };
     };
     const why = () => {
@@ -1428,6 +1439,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             : k === "mayRun" ? (s.length ? s.join(" · ") : "none")
               : k === "skills" ? (s.length ? skillsListWords({ skills: s }) : "None")
                 : k === "cache" ? (s ? CACHE_WORDS[s] : isMeta ? "As any chat" : "As every sub-agent")
+                : k === "idleCompact" ? (s ? "On" : "Off")
                 : k === "servers" ? (!s ? "All the chat has" : s.length ? `Only ${listed(s)}` : "None")
                 : k === "toolsOff" ? (s.length ? `Without ${listed(toolNames(s))}` : "Every tool its level gives")
                   : k === "workers" ? workerSummaryWords(s)
@@ -1461,6 +1473,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       }
       else if (k === "toolsOff") { off.clear(); for (const id of s) off.add(id); paintTools(); paintServers(); at = tools[0]?.sw; }
       else if (k === "cache") { cache = s; paintCache(); at = cacheIn; }
+      else if (k === "idleCompact") { idleCompact = !!s; restIn.checked = idleCompact; at = restIn; }
       else if (k === "servers") { serversOwn = !!s; serverSet.clear(); for (const n of s || []) serverSet.add(n); paintServers(); at = serversIn; }
       else if (k === "workers" && isMeta) {
         wModels.splice(0, wModels.length, ...s.models);
@@ -1576,7 +1589,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
           part(m, "Skills", [skillsEl, skillsAdd, movedAt("skills")], ORCH_SKILLS_HINT, mineAt("skills")),
           part(m, "Permissions", [m("div", { class: "ed-row is-wide" }, levelList, raised), movedAt("may")], `For when another agent starts it as a thread, or a workflow runs it. ${LEVEL_WHERE}`, mineAt("may")),
-          part(m, "Backing model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models"), cacheRow, movedAt("cache")], BACKING_HINT, mineAt("models")),
+          part(m, "Backing model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models"), cacheRow, movedAt("cache"), restRow, movedAt("idleCompact")], BACKING_HINT, mineAt("models")),
           part(m, "Workers", [
             formRow(m, { label: "Default worker models", sub: "First choice first when a worker has no override below", wide: true }, wList?.el),
             formRow(m, { label: "Per-worker model overrides", sub: "Pin specific worker agents to their own model and effort, or choose “Same as backing model”", wide: true }, byCardEl, addByCard),
@@ -1608,7 +1621,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "Its tools", [...tools.flatMap((t) => (t.id === "mcp" ? [t.row, serversRow, serverList.rows, serverList.addRow] : [t.row])), movedAt("toolsOff"), movedAt("servers")],
             `For when another agent uses it, as a sub-agent or to lead a thread. ${TOOLS_WHERE} A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.`,
             mineAt("toolsOff")),
-          part(m, "Model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models"), cacheRow, movedAt("cache")], m("span", {}, modelHint, MODELS_HINT), mineAt("models")),
+          part(m, "Model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models"), cacheRow, movedAt("cache"), restRow, movedAt("idleCompact")], m("span", {}, modelHint, MODELS_HINT), mineAt("models")),
           part(m, "Sees", [
             formRow(m, { label: "Of the chat", sub: "One ask or launch can choose otherwise" }, viewIn),
             formRow(m, { label: "And the turn running now" }, runningIn),

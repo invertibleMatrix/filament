@@ -24,7 +24,7 @@ import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
 import { chooseView, openingView, settledView } from "./lib/page-view.js";
-import { createSiteTalk, whoWorks } from "./lib/site-talk.js";
+import { createSiteTalk, whoWorks, picturesSent } from "./lib/site-talk.js";
 import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT, withSent } from "./lib/visit.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
@@ -9151,7 +9151,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // second's look never brings it back to send twice (`keepQueues`).
   if (queued) keepQueues();
   const typed = text;
-  if (boxed) siteTalk?.tell("sent", { chat: chatOf(state.currentId)?.chainId || null });
+  if (boxed) siteTalk?.tell("sent", { chat: chatOf(state.currentId)?.chainId || null, pictures: siteTalk.framed ? picturesSent(attachments || []) : [] });
   // A visitor's words go as they are typed: none of them is a command, nor names an agent.
   const plain = GUEST;
   // `/flow <words>` (HarnessV4_OneAgent_Plan OA3, OA-D6, L22): the words go to the main agent as its message, with

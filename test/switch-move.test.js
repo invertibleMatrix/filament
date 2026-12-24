@@ -667,6 +667,56 @@ describe("a move to another engine, provider or account while the turn runs", ()
     }
   };
 
+  /** A chat of brain-model with a long first turn, and Ask before a handoff as `asks` says while `then` runs. @param {boolean} asks @param {(c: { at: string, id: string }) => Promise<void>} then */
+  const longChat = async (asks, then) => {
+    const chat = await newChat("agent/brain-model");
+    brain = (b) => anthropicReply("read", { model: b.model });
+    assert.equal((await shim.api(`${chat.at}/turns`, { method: "POST", body: { content: `one ${"words ".repeat(60_000)}`, stream: false } })).status, 200);
+    const ask = async (/** @type {boolean} */ on) => assert.equal((await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.askHandoff": on } } })).status, 200);
+    await ask(asks);
+    try {
+      await then(chat);
+    } finally {
+      await ask(true);
+    }
+  };
+  // (fails before: yes — the send was refused 409 with the switch's card, "the destination or conversation changed during the transfer")
+  test("with Ask before a handoff off, a model changed again while the handover is written: the message goes on the newest, and no card asks", () =>
+    longChat(false, async ({ at, id }) => {
+      /** @type {() => void} */
+      let release = () => {};
+      let writing = false;
+      const held = new Promise((r) => (release = () => r(undefined)));
+      brain = async (b) => {
+        if (!writing) {
+          writing = true;
+          await held;
+        }
+        return anthropicReply(`on ${b.model}`, { model: b.model });
+      };
+      await setModel(at, "agent/other-account");
+      const going = shim.api(`${at}/turns`, { method: "POST", body: { content: "two", stream: false } });
+      try {
+        await until(() => writing, "the handover's summary asked for", { timeoutMs: 15_000 });
+        await setModel(at, "agent/brain-model");
+      } finally {
+        release();
+      }
+      const r = await going;
+      assert.equal(r.status, 200, await r.clone().text());
+      assert.deepEqual([turns(id).length, turns(id).at(-1)?.model], [2, "agent/brain-model"]);
+    }));
+
+  // (fails before: yes — the visitor's page drew the card, with its windows and tokens)
+  test("a website's visitor is asked nothing of a handover, whatever the switch says: the way the card would recommend is taken", () =>
+    longChat(true, async ({ at, id }) => {
+      /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { visitor: "ana" });
+      await setModel(at, "agent/other-account");
+      const r = await shim.api(`${at}/turns`, { method: "POST", body: { content: "two", stream: false } });
+      assert.equal(r.status, 200, await r.clone().text());
+      assert.deepEqual([turns(id).length, turns(id).at(-1)?.model], [2, "agent/other-account"]);
+    }));
+
   test("a text question cannot move to a different provider while the summary is written", async () => {
     const before = toBrain.length;
     const { id } = await movedWhileWritten((at) => setModel(at, "agent/other-account"));

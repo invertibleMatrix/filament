@@ -14,7 +14,7 @@ function choice(path, knob, root) {
     "model.name": "brain-model", "model.thinking.keepInHistory": false, "model.meta": "reviewer", "model.window": 150000, "model.maxTokens": 8000, "model.thinking.budget": 4000,
     "loop.tools": { bash: false }, "loop.rules": [{ tool: "write", pattern: "*", verdict: "deny" }], "loop.addedFolders": [root], "loop.readerModel": "brain-reader",
     "subagents.pool": [{ model: "brain-reader" }], "subagents.byCard": { reviewer: [{ model: "brain-reader" }] }, "subagents.ask": ["product"],
-    "context.compaction.thresholdPercent": 80, "context.compaction.model": "brain-model", "memory.loads": ["README.md"], "instructions.files": ["GUIDE.md"],
+    "context.compaction.thresholdPercent": 80, "context.compaction.most": 150_000, "context.compaction.model": "brain-model", "memory.loads": ["README.md"], "instructions.files": ["GUIDE.md"],
     "instructions.userFiles": [join(root, "AGENTS.md")], "skills.on": [{ name: "filament-skill", enabled: false }],
     "hooks": [{ on: "pre-tool", command: "unavailable", enabled: false }], "plugins.mcp": [{ name: "sample", enabled: false }],
     "plugins.on": [{ id: "docs@local", enabled: false }], "lsp.servers": [{ name: "sample", command: "unavailable", extensionToLanguage: { ".example": "example" } }],
