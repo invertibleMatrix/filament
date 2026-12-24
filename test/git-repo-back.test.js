@@ -132,6 +132,7 @@ describe("a repository that comes back", () => {
     put(p.here, "new.txt", "staged here\n");
     git(p.here, "add", "new.txt");
     put(p.here, "new.txt", "and changed again\n");
+    put(p.here, ".git/index.filament-read.lock", ""); // of a reading of it that was killed
     commit(p.there, "b.txt", "two\n");
     const { notes } = await p.back();
     assert.equal(git(p.here, "status", "--porcelain"), "?? new.txt", "the chat's index, and the file as it stood here");
@@ -140,6 +141,7 @@ describe("a repository that comes back", () => {
     assert.deepEqual([git(p.here, "show", "stash@{0}:new.txt"), git(p.here, "stash", "show", "--name-only", "stash@{0}")], ["staged here", "new.txt"]);
     assert.deepEqual((await p.again()).notes, notes);
     assert.equal(git(p.here, "stash", "list").split("\n").length, 2, "done again it is kept once");
+    assert.deepEqual(readdirSync(join(p.here, ".git")).filter((f) => f.startsWith("index")), ["index"]);
     // Committed here since, nothing is staged: a branch keeps it.
     const p2 = await apart();
     commit(p2.here, "mine.txt", "made here\n");
@@ -190,6 +192,26 @@ describe("a repository that comes back", () => {
     assert.deepEqual((await p.again()).notes, []);
     assert.equal(git(p.here, "stash", "list").split("\n").length, 1);
     assert.equal(git(join(p.dirs.here, "Game-two"), "status", "--porcelain"), "");
+    // Staged in it meanwhile, that is the person's as anywhere.
+    const two = join(p.dirs.here, "Game-two");
+    removeFileSync(git(two, "rev-parse", "--path-format=absolute", "--git-path", "index"));
+    put(two, "mine.txt", "staged in the new one\n");
+    git(two, "add", "mine.txt");
+    assert.match((await p.again()).notes.join(), /^what was staged in .*Game-two is kept as a stash/);
+    assert.deepEqual([git(two, "show", "stash@{0}:mine.txt"), git(two, "status", "--porcelain")], ["staged in the new one", "?? mine.txt"]);
+  });
+
+  test("a repository made there: its commits are taken in though a stop left it here empty", async () => {
+    const p = await apart();
+    const lib = join(p.there, "lib");
+    mkdirSync(lib);
+    git(lib, "init", "-q", "-b", "trunk");
+    git(lib, "config", "core.autocrlf", "false");
+    const tip = commit(lib, "lib.txt", "a library\n");
+    await p.back({ join: false });
+    git(join(p.here, "lib"), "init", "-q", "-b", "main");
+    assert.deepEqual((await p.again()).notes, []);
+    assert.deepEqual([git(join(p.here, "lib"), "rev-parse", "HEAD"), git(join(p.here, "lib"), "branch", "--show-current"), git(join(p.here, "lib"), "status", "--porcelain")], [tip, "trunk", ""]);
   });
 
   test("a merge half done here is said before anything goes; one begun later stays as it is", async () => {

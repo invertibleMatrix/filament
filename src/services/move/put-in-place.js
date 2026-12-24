@@ -392,7 +392,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
 
   /** Those a program holds still named, to be tried again when the person closed it: where the chat's must be, or nothing stands. */
   const waited = () => {
-    const held = `(state=${OPEN} AND round>=${ROUNDS}) OR (state IN (${BEGUN}, ${BACK_BEGUN}) AND left IS NOT NULL)`;
+    const held = `round>=${ROUNDS} AND (state=${OPEN} OR (state IN (${BEGUN}, ${BACK_BEGUN}) AND left IS NOT NULL))`;
     const rows = /** @type {any[]} */ (db.prepare(`SELECT path FROM plan WHERE ${held} ORDER BY path`).all());
     if (!rows.length) return;
     db.exec(`UPDATE plan SET round=0, left=NULL WHERE ${held}`);

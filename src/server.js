@@ -5095,7 +5095,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     git: { fileAt, mergeFile },
     ticketAt: movePlaces.ticketAt,
     key: () => loadKey(dataDir),
-    returning: (of) => handoverThere.returning(of),
+    returning: (of) => returns.returning(of),
     told: ({ chat, ...bring }) => events.publish("turns", { type: "chat-bring", chainId: chat, bring }),
     log,
   });
@@ -5105,13 +5105,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     may: mayWorkIn,
     closed: () => [dataDir, remoteCopies.root],
   });
+  const returns = createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() });
   const handoverThere = createHandoverThere({
     dataDir,
     copiers: moves.copiers,
     tickets: moves.tickets,
     records: createMoveRecords({ dataDir, role: "there", log }),
     arrivals,
-    returns: createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() }),
+    returns,
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),

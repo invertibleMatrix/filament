@@ -11,7 +11,7 @@
 // from what it finds: cut short, it is done again.
 import { createHash } from "node:crypto";
 import { constants, createReadStream, existsSync, mkdirSync } from "node:fs";
-import { copyFile, link, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { copyFile, link, open, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { copyFailure } from "../../core/move-wire.js";
@@ -311,9 +311,10 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
       home = place(wires.find((w) => g.trees[w].repo === w) ?? wires[0]);
       mkdirSync(home, { recursive: true });
       await must(["init", "-q", home], home);
-      await indexed(at, g, [], home, signal);
-      if (g.module) modules.push(home);
     }
+    // Made here before a stop, it may lack what came still; one that was here has it since it was proven.
+    if ((await known(home, cameOf(g), signal)).size < cameOf(g).length) await indexed(at, g, [], home, signal);
+    if (g.module && !repoIn(base, wires)) modules.push(home);
     const { common } = /** @type {{ common: string }} */ (await repoAt(home));
     /** Those work was begun in since the chat was given: git's part of them stays as it is. @type {Set<string>} */
     const busy = new Set();
@@ -371,11 +372,13 @@ async function stagedTree(folder) {
   const index = await indexOf(folder);
   if (!existsSync(index)) return must(["mktree"], folder, { input: "" });
   const beside = `${index}.filament-read`;
+  const lock = `${beside}.lock`; // git's own of the copy, which one that was killed leaves
   try {
+    await removeFile(lock);
     await copyFile(index, beside);
     return await must(["write-tree"], folder, { env: { GIT_INDEX_FILE: beside } });
   } finally {
-    await removeFile(beside);
+    for (const f of [beside, lock]) await removeFile(f);
   }
 }
 /** What is staged as a stash that nothing names yet; "" where the commit it is staged on, or the folder's own, has it. @param {string} folder @param {string} tree @param {string} on @param {string} here */
@@ -511,19 +514,27 @@ async function headJoined({ folder, base, came, file, named, staged, here, note,
   if (!file || at.commit !== came.commit || at.head !== to || at.index === came.index || (came.index === base?.index && came.commit === base?.commit)) return;
   const index = await indexOf(folder);
   const lock = `${index}.lock`;
+  // On the drive whole before it has git's name for one that has the index alone, so none half written ever has that.
+  const beside = `${index}.filament-came`;
+  await removeFile(beside);
+  await copyFile(file, beside);
+  await onDrive(beside);
   for (const until = Date.now() + LOCK_MS; ; await sleep(200)) {
     try {
-      await copyFile(file, lock, constants.COPYFILE_EXCL); // git's own way of having it alone
+      await link(beside, lock).catch((e) => {
+        if (e?.code === "EEXIST") throw e;
+        return copyFile(beside, lock, constants.COPYFILE_EXCL); // a drive that gives a file one name alone
+      });
       break;
     } catch (/** @type {any} */ e) {
       if (e?.code !== "EEXIST") throw e;
-      if (await alike(file, lock)) break; // this one's own, where it was cut short
+      if (await alike(beside, lock)) break; // this one's own, where it was cut short
       if (Date.now() > until) throw copyFailure(`git is at work in ${folder}, by its file ${lock}: wait for it, or remove that file if no git runs`, "HELD");
     }
   }
   try {
     // From here no git stages anything: what was since it was read is the person's as well.
-    const tree = staged.tree && (await stagedTree(folder));
+    const tree = await stagedTree(folder);
     if (tree !== staged.tree) {
       Object.assign(staged, { tree, sha: await stashOf(folder, tree, staged.on, here) });
       await tell();
@@ -537,11 +548,18 @@ async function headJoined({ folder, base, came, file, named, staged, here, note,
   } catch (e) {
     await removeFile(lock);
     throw e;
+  } finally {
+    await removeFile(beside);
   }
-  const r = await git(["update-index", "-q", "--refresh", "--ignore-submodules"], { cwd: folder, timeoutMs: LONG_MS, signal });
+  const r = await git(["-c", "core.fsync=index", "update-index", "-q", "--refresh", "--ignore-submodules"], { cwd: folder, timeoutMs: LONG_MS, signal });
   if (r.error || r.code > 1) throw copyFailure(`git cannot read ${folder}: ${r.error || firstLine(r.err)}`, "GIT");
 }
 
+/** @param {string} file */
+async function onDrive(file) {
+  const f = await open(file, "r+");
+  await f.sync().finally(() => f.close());
+}
 /** Whether two files have the same bytes. @param {string} a @param {string} b */
 async function alike(a, b) {
   const [x, y] = await Promise.all([a, b].map((f) => readFile(f).catch(() => null)));

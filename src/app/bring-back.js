@@ -40,7 +40,7 @@ const refusal = (status, error, extra = {}) => Object.assign(new Error(error), {
  *   owners: import("../services/chat-owner.js").ChatOwners, git: { fileAt: (folder: string, commit: string, path: string) => Promise<Buffer | null>, mergeFile: typeof import("../adapters/git/worktree.js").mergeFile },
  *   ticketAt: (o: { machine: string, transfer: string, role: "source" }) => Promise<{ to: { id: string, name: string }, ways: Way[], ticket: string }>,
  *   key: () => Buffer, returning?: (of: string) => boolean, told?: (bring: any) => void, now?: () => number, log?: (level: string, line: string) => void }} o
- *   `ticketAt`: a ticket opened there by the access this Filament keeps (move-places.js); `returning`: whether the chat is on its way back with its project (chat-handover-there.js); `told`: a bring that went on, as the page shows it
+ *   `ticketAt`: a ticket opened there by the access this Filament keeps (move-places.js); `returning`: whether the chat is on its way back with its project (project-return.js); `told`: a bring that went on, as the page shows it
  */
 export function createBringBack({ dataDir, copiers, records, owners, git, ticketAt, key, returning = () => false, told = () => {}, now = Date.now, log = () => {} }) {
   /** The one under way for each move, or shown to the person. @type {Map<string, Bring>} */
@@ -234,7 +234,7 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
   };
   /** One whose files stand here half way goes on to its end, or back: what the chat brings home waits for that. @param {string} of @param {Bring} m */
   const alone = (of, m) => {
-    if (!["putting", "undoing"].includes(m.b.state) && returning(of)) throw refusal(409, "the chat is on its way back here, with what changed there: nothing is brought or taken back beside it");
+    if (!["putting", "undoing"].includes(m.b.state) && returning(of)) throw refusal(409, "the chat is on its way back here, with what changed there: nothing is brought or taken back until it is here, or its move is cancelled");
   };
   /** The one the person looks at, by its id: what they press is said of that one alone. @param {string} of @param {any} bring */
   const shown = (of, bring) => {

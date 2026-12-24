@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import fs, { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ROWS_PAGE, UNIT_BYTES } from "../src/core/move-wire.js";
 import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
@@ -310,18 +310,19 @@ test("a putting whose end could not be written down is taken back whole", async 
 
 /**
  * What the drive refuses, for as long as `no` names it. @param {import("node:test").TestContext} t
- * @param {(call: "rename" | "remove", path: string, to: string) => string | false | undefined} no  the code of the refusal
+ * @param {(call: "rename" | "remove" | "write", path: string, to: string) => string | false | undefined} no  the code of the refusal
  */
 function refusing(t, no) {
-  const { renameSync: rename, unlinkSync: unlink } = fs;
+  const { renameSync: rename, unlinkSync: unlink, writeFileSync: write } = fs;
   const refused = (/** @type {string | false | undefined} */ code) => {
     if (code) throw Object.assign(new Error(code), { code });
   };
   fs.renameSync = (from, to) => (refused(no("rename", String(from), String(to))), rename(from, to));
   fs.unlinkSync = (path) => (refused(no("remove", String(path), "")), unlink(path));
+  fs.writeFileSync = (path, ...how) => (refused(no("write", String(path), "")), write(path, ...how));
   syncBuiltinESMExports();
   t.after(() => {
-    Object.assign(fs, { renameSync: rename, unlinkSync: unlink });
+    Object.assign(fs, { renameSync: rename, unlinkSync: unlink, writeFileSync: write });
     syncBuiltinESMExports();
   });
 }
@@ -344,6 +345,25 @@ test("a file that stands nowhere for a moment, held both ways, is known for that
   assert.equal(textOf(w.here, "src/main.c"), "theirs");
   assert.deepEqual((await b.undo()).left, []);
   assert.deepEqual(treeOf(w.here), before);
+});
+
+test("held for a moment in the first of two slices, it is tried again in the next, and nobody is told to close anything", async (t) => {
+  const w = await gone(t, project());
+  put(w.there, { "src/main.c": "theirs", ...Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`zz/${i}.txt`, String(i)])) });
+  const b = await w.bring({ sliceMs: 1 });
+  let tried = 0;
+  refusing(t, (call, _, to) => call === "rename" && to.endsWith(join("here", "src", "main.c")) && tried++ < 2 && "EBUSY");
+  assert.deepEqual([(await b.settle()).left, tried, textOf(w.here, "src/main.c")], [[], 3, "theirs"]);
+});
+
+test("a project at the top of a drive, where folders may be made and no file: it is put, and taken back", async (t) => {
+  const w = await gone(t, project());
+  const before = treeOf(w.here);
+  put(w.there, { "src/main.c": "theirs" });
+  const b = await w.bring();
+  refusing(t, (call, path) => call === "write" && dirname(path) === w.dir && "EPERM");
+  assert.deepEqual([(await b.settle()).left, textOf(w.here, "src/main.c")], [[], "theirs"]);
+  assert.deepEqual([(await b.undo()).left, treeOf(w.here), readdirSync(w.dir).filter((f) => f.startsWith("."))], [[], before, []]);
 });
 
 test("cut between a copy from another drive and what it was copied from: it is put, and nobody's own", async (t) => {

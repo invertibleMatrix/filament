@@ -913,7 +913,8 @@ sends only what is still missing. The copy it began there is taken away again wh
 
 **One owner.** Only one machine can write in the chat. Here it becomes a copy to read, marked *on Studio* in the left
 bar, with **Open on Studio** over its message box. There it is an ordinary chat, marked as come from this computer. A
-thread goes with its lead; to move one by itself, detach it first. From there the chat can move again, to a third machine
+thread goes with its lead; to move one by itself, detach it first. Until Studio has opened the chat, the copy here
+cannot be deleted: Filament may have to send it again. From there the chat can move again, to a third machine
 too, and the older copies say where it is now.
 
 **A coding agent's chat.** Claude Code, Codex and the others keep their own session on the computer they ran on. There

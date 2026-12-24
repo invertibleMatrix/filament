@@ -104,7 +104,7 @@ describe("who may send a chat to another machine", () => {
     // Its ticket says once more that it opened, however late, and begins nothing.
     await until(() => there.app.moves.tickets.get(transfer)?.over === "open", "its ticket ends with it");
     const says = async (/** @type {string} */ op) => (await there.app.moves.answer(/** @type {any} */ (there.app.moves.tickets.get(transfer)), { op, n: Date.now() * 2 }, new Uint8Array())).head;
-    assert.deepEqual([(await says("open")).open, (await says("land")).code, (await says("lacks")).code], [true, "TICKET", "TICKET"]);
+    assert.deepEqual([(await says("open")).open, (await says("land")).code, (await says("lacks")).code], [true, "OPEN", "OPEN"]);
     assert.equal((await call(there, "POST", `/api/sessions/${id}/turns`, { content: "a word there", stream: false })).status, 200);
     assert.equal((await call(here, "POST", `/api/sessions/${id}/turns`, { content: "a word here", stream: false })).status, 410);
   });

@@ -93,17 +93,22 @@ export function moved(from, to, rename = fs.renameSync) {
 
 /**
  * What was renamed in a folder until now is on its drive, whatever becomes of the machine: a file made after it is
- * written through, and the drive's own journal keeps their order. The file is made beside the folder, not in it.
+ * written through, and the drive's own journal keeps their order. It is made beside the folder, not in it, and in one of
+ * its own: Windows lets its people make folders at a drive's top, and no file.
  * @param {string} folder
  */
 export function renamesKept(folder) {
-  const at = join(dirname(folder), `.${basename(folder)}.filament-kept`);
-  fs.writeFileSync(at, "");
+  const own = join(dirname(folder), `.${basename(folder)}.filament-kept`);
+  const at = join(own, "kept");
+  fs.mkdirSync(own, { recursive: true });
   try {
+    fs.writeFileSync(at, "");
     flushed(at);
-    named(dirname(at));
+    named(own);
+    named(dirname(own));
   } finally {
-    removeOne(at);
+    if (fs.existsSync(at)) removeOne(at);
+    emptied(own);
   }
 }
 

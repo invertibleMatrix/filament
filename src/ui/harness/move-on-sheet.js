@@ -110,15 +110,23 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     shown = l ?? null;
     if (!l) return;
     if (l.words) {
-      say(l.words, "err");
-      if (!s) what.replaceChildren(button({ label: "Try again", size: "sm", variant: "outline", onClick: () => void look(l) }));
-      return;
+      keepingFocus(what, () => what.replaceChildren(...(s ? sheet(l) : [button({ label: "Try again", size: "sm", variant: "outline", onClick: () => void look(l) })])));
+      return say(l.words, "err");
     }
     if (!s) return say(readingWords(l.move), "wait");
     keepingFocus(what, () => what.replaceChildren(...sheet(l)));
     const no = s.blockers[0]?.words;
     say(no ?? (l.then || (chat.live ? "A turn runs now: the move waits until it ends." : "")), no ? "err" : "");
   }
+
+  /** Its folder is to be this one: whether that is another than the sheet was read for, which is then read anew. @param {Look} l @param {string} to */
+  const moveTo = (l, to) => {
+    l.typed = null;
+    if (to.trim() === l.move.sheet.there.folder) return false;
+    l.folder = to.trim();
+    void look(l);
+    return true;
+  };
 
   /** The sheet of a machine, as it was read. @param {Look} l @returns {HTMLElement[]} */
   function sheet(l) {
@@ -130,15 +138,8 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     const w = sheetWords(l.move);
     const there = comes ? "here" : "there";
     const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": `Its folder ${there}`, value: l.typed ?? s.there.folder }));
-    /** @param {string} to */
-    const moveTo = (to) => {
-      l.typed = null;
-      if (to.trim() === s.there.folder) return;
-      l.folder = to.trim();
-      void look(l);
-    };
     folder.addEventListener("input", () => void (l.typed = folder.value));
-    folder.addEventListener("change", () => moveTo(folder.value));
+    folder.addEventListener("change", () => void moveTo(l, folder.value));
     const rows = (/** @type {string} */ head, /** @type {{ head: string, sub: string }[]} */ all) =>
       h("div", { class: "mo-col" }, h("div", { class: "chg-sect" }, head), h("div", { class: "chg-block" }, ...all.map((r) => h("div", { class: "mo-line" }, h("b", {}, r.head), h("span", {}, r.sub)))));
     /** A tick, its words and what is said beside them. @param {boolean} on @param {string} name @param {string} sub @param {(on: boolean) => void} set */
@@ -164,7 +165,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     };
     const starts = startWords(l.move);
     return /** @type {HTMLElement[]} */ ([
-      h("div", { class: "mo-folder" }, h("span", {}, `Folder ${there}`), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => moveTo(s.there.instead) }) : null),
+      h("div", { class: "mo-folder" }, h("span", {}, `Folder ${there}`), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => void moveTo(l, s.there.instead) }) : null),
       h("div", { class: "mv-where" }, roomWords(s.there)),
       h("div", { class: "mo-cols" }, rows(comes ? "Comes" : "Goes", w.goes), rows(comes ? `Stays on ${comes.name}` : "Stays here", w.stays)),
       w.both
@@ -234,6 +235,8 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   async function go() {
     const l = lookOf();
     if (!l || !isRead(l) || pressing) return;
+    // What the field says is what the yes is to: one typed and not read for yet is read first.
+    if (l.typed != null && moveTo(l, l.typed)) return;
     pressing = true;
     draw();
     say(`Asking ${machines.get(l.machine)?.name}…`, "wait");

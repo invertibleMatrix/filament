@@ -75,7 +75,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
   };
   /** One of the two puts files in the project at a time. @param {string} of */
   const alone = (of) => {
-    if (brings.busy(of)) throw copyFailure(BRINGING, "BRINGING");
+    if (brings.busy(of)) throw copyFailure(`on ${machine().name}, ${BRINGING}`, "BRINGING");
   };
   const gitAt = (/** @type {string} */ transfer) => join(copiers.folderOf(transfer), GIT_ROOT);
   const call = async (/** @type {string} */ transfer, /** @type {string} */ op, /** @type {any} */ o = {}) => (await copiers.call(transfer, { op, ...o })).head;
@@ -87,8 +87,12 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     }
   };
 
+  /** Whether the chat of a move is on its way back here, from the first of it that comes until it is here or was let go of. @param {string} of  that move */
+  const returning = (of) => copiers.transfers().some((t) => arrivals.of(t)?.back?.of === of);
+
   return {
     standing,
+    returning,
     /** Why it cannot come back now. @param {string} chat @param {string} from @returns {Promise<{ code: string, words: string }[]>} */
     async blockers(chat, from) {
       const s = standing(chat, from);
@@ -102,7 +106,9 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     },
     /** A page of what this machine took of the project since, or did not want, for that alone to come that changed after. @param {string} chat @param {string} from @param {string} after */
     brought(chat, from, after) {
-      const rows = listOf(stands(chat, from).of, (l) => l.brought(after, ROWS_PAGE));
+      const { of } = stands(chat, from);
+      if (returning(of)) alone(of); // what is said here holds until the chat is here: none is brought, or taken back, from now on
+      const rows = listOf(of, (l) => l.brought(after, ROWS_PAGE));
       return { rows: rows.map((r) => [r.path, r.kind, r.size, r.mtime, r.mode, r.target, r.sha ? Buffer.from(r.sha).toString("hex") : null]), next: rows.length < ROWS_PAGE ? "" : rows[rows.length - 1].path };
     },
     /**
@@ -149,7 +155,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
         }
         alone(of);
       } catch (/** @type {any} */ e) {
-        throw ["HELD", "UNDER_WAY", "BRINGING"].includes(e?.code) ? copyFailure(`on ${machine().name}, ${e.message}`, e.code, e.files, e.more) : e;
+        throw ["HELD", "UNDER_WAY"].includes(e?.code) ? copyFailure(`on ${machine().name}, ${e.message}`, e.code, e.files, e.more) : e;
       }
     },
     /**

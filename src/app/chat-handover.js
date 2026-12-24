@@ -572,7 +572,10 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       there = await open();
     }
     log("info", `[move] ${t.ids.length === 1 ? "a chat" : `a chat and ${t.ids.length - 1} of its threads`} continues on ${t.to.name}`);
-    set(m, "done", { left: there.left === null ? null : Array.isArray(there.left) ? there.left.map(String) : [] });
+    const left = there.left === null ? null : Array.isArray(there.left) ? there.left.map(String) : [];
+    // Kept before it is said to be over: from then on the person may have it back, or what changed there.
+    await listed({ ...t, left });
+    set(m, "done", { left });
     await finished(m);
   }
   /** What the project was as it went kept, for what changes there to be brought back by. @param {Going} t */

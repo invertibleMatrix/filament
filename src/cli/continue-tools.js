@@ -186,9 +186,10 @@ export async function runContinue(r, client, id) {
       }));
     }
     const value = `${transfer}.${m.print}`;
-    if (json(r, { id, title, ...m, confirm: m.sheet.blockers.length ? null : value })) return;
+    const no = m.sheet.blockers.length ? EXIT.failed : undefined;
+    if (json(r, { id, title, ...m, confirm: no ? null : value })) return no;
     r.out(`${title}\n${sheetLines(m).join("\n")}`);
-    if (m.sheet.blockers.length) return EXIT.failed;
+    if (no) return no;
     r.out(`Repeat with ${flags["no-summary"] === true ? "--no-summary " : ""}--confirm ${value}`);
   } catch (/** @type {any} */ e) {
     if (isPress(client, e)) return review(r, id, here ? "Continue here" : "Continue on another machine", here ? "here" : `on-${machine.id}`, [

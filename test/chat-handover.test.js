@@ -546,7 +546,10 @@ describe("a chat that goes on on another machine", () => {
     } finally {
       two.there.app.moveSteps.landing.ready = ready;
     }
-    // Into the same folder, which no other project is on its way to.
+    // Into the same folder, which no other project is on its way to. Its list is kept, slow as that may be, as it is said to be done.
+    const { copiers } = two.here.app.moves;
+    const { call: asked } = copiers;
+    copiers.call = async (/** @type {any[]} */ ...a) => (a[1].op === "keep" && (await new Promise((r) => setTimeout(r, 400))), asked(.../** @type {Parameters<typeof asked>} */ (a)));
     const second = moveOver(two, randomBytes(16).toString("hex"));
     const { sheet, print } = await second.look(id, { folder: join(theirs, "first try") });
     assert.deepEqual([sheet.blockers, sheet.files.stays.map((/** @type {any} */ s) => [s.path, s.kind, s.made]), sheet.mode], [[], [["project/.env", "secret", false]], null]);
@@ -559,6 +562,14 @@ describe("a chat that goes on on another machine", () => {
     moves.tickets.mint({ transfer: third, role: "landing", device: "", from: { id: "another", name: "Another" } });
     const { head } = await moves.answer(/** @type {any} */ (moves.tickets.get(third)), { op: "look", n: 1, folder: join(theirs, "first try"), roots: [{ key: "project", name: "Game", kind: "project" }], replaces: [first.transfer] }, new Uint8Array());
     assert.deepEqual(head.blockers.map((/** @type {any} */ b) => b.code), ["TAKEN"]);
+    // Nor is a move of that machine's own let go of, whoever names it.
+    const own = join(two.there.dataDir, "moves", nextId());
+    mkdirSync(own);
+    writeFileSync(join(own, "handover.json"), JSON.stringify({ role: "back", state: "done" }));
+    const said = await moves.answer(/** @type {any} */ (moves.tickets.get(third)), { op: "land", n: 2, folder: join(theirs, "third"), roots: [{ key: "project", name: "Game", kind: "project" }], replaces: [basename(own)] }, new Uint8Array());
+    assert.deepEqual([said.head.replaced, existsSync(own)], [[], true], JSON.stringify(said.head));
+    assert.equal((await moves.answer(/** @type {any} */ (moves.tickets.get(third)), { op: "cancel", n: 3 }, new Uint8Array())).head.gone, true);
+    removeTreeSync(own);
     // What came of the first is gone there before room is made for the second.
     const { land } = moveSteps.landing;
     /** @type {any} */
@@ -569,6 +580,8 @@ describe("a chat that goes on on another machine", () => {
     moveSteps.landing.land = land;
     assert.deepEqual([landed.replaced, landed.left], [[first.transfer], false]);
     assert.equal((await second.until((m) => ["done", "failed"].includes(m.state), "its end")).state, "done");
+    assert.ok(existsSync(join(two.here.dataDir, "moves-kept", `${second.transfer}.sqlite`)));
+    copiers.call = asked;
     await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", first.transfer))), "what was kept of the first gone");
     assert.deepEqual([(await first.call("GET", `/api/moves/${first.transfer}`)).status, readdirSync(theirs).filter((f) => f.includes("first try"))], [404, ["first try"]]);
     const row = (await (await two.there.api(`/api/sessions/${id}/transcript`)).json()).boundaries.find((/** @type {any} */ b) => b.type === "machine");

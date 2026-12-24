@@ -166,11 +166,10 @@ describe("what changed on the machine a chat went on on, brought back", () => {
     const first = await w.look();
     await w.press("put", { bring: first.bring });
     await w.when((x) => x.last?.state === "done", "the files put");
-    /** All that came of the chat's return is proven, and it waits for the word that the chat is given. @param {string} what @param {string} bring */
+    /** Something of the chat's return came already. @param {string} what @param {string} bring */
     const refused = async (what, bring) => {
       const folder = join(two.here.dataDir, "moves", nextId());
       mkdirSync(folder);
-      writeFileSync(join(folder, "handover.json"), JSON.stringify({ role: "there", state: "ready" }));
       writeFileSync(join(folder, "arrival.json"), JSON.stringify({ roots: [], back: { of: w.transfer } }));
       const r = await w.press(what, { bring });
       assert.deepEqual([r.status, /on its way back here/.test(r.body.error)], [409, true], what);

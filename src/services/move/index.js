@@ -40,7 +40,8 @@ export function createMoves({ dataDir, devices, git = null, steps = {}, busy = (
       try {
         const op = String(head.op);
         // Its copy over, nothing is begun under it any more: what ended it is said again, and what there may be left of it taken away.
-        if (ticket.over && op !== ticket.over && op !== "cancel") throw copyFailure("this move ended here", "TICKET");
+        // One that opened says so, to a machine that lost its word of having given the chat as well.
+        if (ticket.over && op !== ticket.over && op !== "cancel") throw ticket.over === "open" ? copyFailure("the chat is on this machine already", "OPEN") : copyFailure("this move ended here", "TICKET");
         if (COPY_CALLS[ticket.role].has(op)) {
           const out = await copiers.call(ticket.transfer, head, body);
           // Told in passing: the machine that drives the copy stands back for a chat at work here too.

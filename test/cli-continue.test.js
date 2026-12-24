@@ -160,6 +160,8 @@ describe("a chat continued on another machine from the command line", () => {
     assert.equal(r.code, EXIT.failed, r.text);
     assert.match(r.text, /In the way +/);
     assert.doesNotMatch(r.text, /--confirm/);
+    const j = await run("continue", c.id, "--to", "Studio", "--json");
+    assert.deepEqual([j.code, JSON.parse(j.text).confirm], [EXIT.failed, null], "a program reads the same");
   });
 
   test("both changes, for those where they fit together; what is not there to put or take back is said", async () => {

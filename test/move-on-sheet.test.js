@@ -198,6 +198,15 @@ describe("the sheet", () => {
       d, asked, going, tell, all, paired: () => paired,
       /** How one stands, with no word of it from the feed. */
       stands: (/** @type {string} */ transfer, /** @type {any} */ more) => void moves.set(transfer, { ...moves.get(transfer), ...more }),
+      /** It is asked for as the page hears the server again, and does not answer. @param {string} transfer */
+      fails: (transfer) => {
+        const { get } = calls;
+        calls.get = async (/** @type {string} */ t) => {
+          if (t === transfer) throw new Error("no answer");
+          return get(t);
+        };
+        hears({ type: "hello" });
+      },
       forget: (/** @type {string} */ transfer) => (moves.delete(transfer), hears({ type: "hello" })),
       text: (/** @type {string} */ sel) => all(sel)[0]?.textContent ?? null,
       goBtn: () => all(".zc-dialog-foot .zc-btn").at(-1),
@@ -407,6 +416,28 @@ describe("the sheet", () => {
     s.tell("t1", { state: "asked" });
     await until(() => s.all(".mo-folder input")[0] !== input, "drawn anew");
     assert.equal(s.all(".mo-folder input")[0].value, "/work/Cra");
+    // The yes is to what the field says: it is read first, and asked again.
+    await s.isRead();
+    s.goBtn().click();
+    await s.isRead();
+    assert.deepEqual(s.asked.map((a) => a[0]), ["look", "look"]);
+    assert.equal(s.asked[1][1].folder, "/work/Cra");
+    s.goBtn().click();
+    await until(() => s.asked.length === 3, "the yes");
+    assert.equal(s.asked[2][0], "go");
+    s.d.close();
+  });
+
+  test("what is said of a sheet that could not be heard again stands over the sheet, never alone with Continue", async () => {
+    const s = opened({ Studio: machine("Studio"), Laptop: machine("Laptop", { load1: 8 }) }, { first: "Laptop" });
+    await s.isRead();
+    s.pick("Studio");
+    await s.isRead();
+    s.fails("t1");
+    await new Promise((r) => setTimeout(r, 20)); // heard while the other machine's stands there
+    s.pick("Laptop");
+    await until(() => s.text(".mv-said") === "no answer", "what is said");
+    assert.deepEqual([s.all(".mo-folder input").length, s.goBtn().disabled], [1, false]);
     s.d.close();
   });
 

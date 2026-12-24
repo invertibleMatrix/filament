@@ -144,6 +144,9 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     return { ways: ways.map((w) => ({ url: w.url, fingerprint: w.fingerprint ?? null })), ticket: seal(ticket, key()) };
   };
 
+  /** What comes by a move is taken here. @param {Pick<Held["t"], "transfer" | "of">} t */
+  const opens = ({ transfer, of }) => void moves.tickets.mint({ transfer, role: "landing", device: "", from: of });
+
   // The line ---------------------------------------------------------------------------------------------------------
 
   /** Why a call is not answered here; null where it is. @param {Held} h @param {any} head */
@@ -157,7 +160,7 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
   /** The ticket its calls go by made anew, where that machine was off for so long that it lapsed: the person's yes stands. @param {Held} h */
   const renewed = ({ t }) => {
     if (t.folder === null) return null;
-    moves.tickets.mint({ transfer: t.transfer, role: "landing", device: "", from: t.of });
+    opens(t);
     return moves.tickets.get(t.transfer);
   };
   /** One call answered as if that machine had come in with it. @param {Held} h @param {any} head @param {Uint8Array} body @param {AbortSignal} signal */
@@ -299,7 +302,7 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
       const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: had?.t.folder ?? null };
       const next = { ...t, ...(had && !by.ticket ? { ways: had.t.ways, ticket: had.t.ticket } : await wayTo(t, by)) };
       try {
-        moves.tickets.mint({ transfer, role: "landing", device: "", from: next.of });
+        opens(next);
       } catch (/** @type {any} */ e) {
         throw refusal(409, String(e?.message || e));
       }
@@ -340,6 +343,7 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     /** Tried again from where it stands. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [by] */
     async again(transfer, by = {}) {
       const h = heldOf(transfer);
+      opens(h.t); // a newer move that was then refused may have ended its ticket here
       // A line that holds is left as it is, and what goes over it.
       const way = h.stop && !h.link ? null : await wayTo(h.t, by).catch(() => null);
       if (way) {

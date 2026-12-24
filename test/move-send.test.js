@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { UNIT_BYTES } from "../src/core/move-wire.js";
-import { removeTreeSync } from "../src/files/remove-tree.js";
+import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
 import { createLanding } from "../src/services/move/landing.js";
 import { copy } from "../src/services/move/pump.js";
 import { endOf, landingCalls, sourceCalls } from "../src/services/move/sides.js";
@@ -255,6 +255,23 @@ test("a part sent again while the drive still writes it, or once it is there, is
   });
   assert.deepEqual([...kinds].sort(), ["block", "pack", "whole"]);
   assert.deepEqual(treeOf(b.to), treeOf(b.from));
+});
+
+test("a large file taken away in the middle of its copy arrives whole all the same, never with a hole in it", async (t) => {
+  for (const at of ["block", "whole"]) {
+    const b = await bench(t);
+    put(b.from, { "big.bin": randomBytes(UNIT_BYTES * 3 + 77) });
+    let left = 2;
+    const { settled } = await b.copy({
+      wrapLanding: (end) => async (/** @type {any} */ head, /** @type {any} */ body) => {
+        if (at === "whole" && head.op === "whole" && left-- === 2) removeFileSync(join(b.to, "big.bin"));
+        const said = await end(head, body);
+        if (at === "block" && head.kind === "block" && --left === 0) removeFileSync(join(b.to, "big.bin"));
+        return said;
+      },
+    });
+    assert.deepEqual([settled, treeOf(b.to)], [true, treeOf(b.from)], at);
+  }
 });
 
 test("after the machine went off, what the journal says is there is read again", async (t) => {

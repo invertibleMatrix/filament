@@ -290,7 +290,7 @@ function write(m) {
   }
   if (m.op === "whole") {
     return each(m.files, (f) => {
-      const fd = opened(placeOf(f.path), O.O_RDWR | O.O_CREAT);
+      const fd = opened(placeOf(f.path), O.O_RDWR); // one taken away meanwhile is not made anew, with nothing in it
       try {
         fs.ftruncateSync(fd, f.size);
         fs.futimesSync(fd, f.mtime / 1000, f.mtime / 1000);
@@ -325,14 +325,18 @@ function write(m) {
     });
   }
   if (hashOf(b).toString("hex") !== m.sha) throw Object.assign(new Error(`the bytes of ${m.path} at ${m.from} are not what their hash says`), { code: "HASH" });
-  return each([m], () => {
-    const fd = opened(placeOf(m.path), O.O_RDWR | O.O_CREAT);
+  let made = false;
+  const said = each([m], () => {
+    const at = placeOf(m.path);
+    made = !fs.existsSync(longPath(at));
+    const fd = opened(at, O.O_RDWR | O.O_CREAT);
     try {
       put(fd, b, m.from);
     } finally {
       fs.closeSync(fd);
     }
   });
+  return { ...said, made };
 }
 
 parentPort?.on("message", (m) => {

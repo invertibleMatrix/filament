@@ -7,9 +7,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createReturns } from "../src/app/project-return.js";
 import { moveNote } from "../src/core/move-note.js";
 import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
+import { keepList, keptFile } from "../src/services/move/kept-list.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { holdFiles } from "./helpers/held-files.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -31,14 +33,22 @@ const textOf = (/** @type {string[]} */ ...p) => readFileSync(join(...p), "utf8"
 const commit = (/** @type {string} */ folder, /** @type {Record<string, string>} */ files, /** @type {string} */ words) => (put(folder, files), git(folder, "add", "."), git(folder, "commit", "-qm", words), git(folder, "rev-parse", "HEAD"));
 
 test("changes brought back by hand meanwhile: the chat's own are not proven, nor put, beside them", async () => {
+  const dataDir = scratchDir("returns");
+  const a = "a".repeat(32);
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB, brought INTEGER) WITHOUT ROWID");
+  keepList(db, { to: keptFile(dataDir, a), facts: /** @type {any} */ ({ roots: { project: dataDir } }) });
+  db.close();
   let busy = false;
   let begins = false;
+  /** The transfers that something came of. @type {string[]} */
+  let came = [];
   const returns = createReturns(/** @type {any} */ ({
-    dataDir: "",
-    copiers: { folderOf: () => "", call: async () => ((busy ||= begins), { head: { after: null } }) },
-    arrivals: { of: () => ({ back: { of: "a" }, roots: [] }) },
-    owners: {},
-    brings: { busy: (/** @type {string} */ of) => of === "a" && busy },
+    dataDir,
+    copiers: { transfers: () => came, folderOf: () => "", call: async () => ((busy ||= begins), { head: { after: null } }) },
+    arrivals: { of: (/** @type {string} */ t) => (t === "t" ? { back: { of: a }, roots: [] } : null) },
+    owners: { awayOf: () => ({ standing: "given", to: { id: "far" }, transfer: a }) },
+    brings: { busy: (/** @type {string} */ of) => of === a && busy },
     git: { takeGit: async () => {} },
     machine: () => ({ id: "s", name: "Studio" }),
   }));
@@ -48,7 +58,12 @@ test("changes brought back by hand meanwhile: the chat's own are not proven, nor
   begins = true;
   await assert.rejects(returns.prove("t", signal), no, "begun as it was proven");
   await assert.rejects(returns.prove("t", signal), no);
-  await assert.rejects(returns.put("t", { of: "a", from: "Studio", windows: false }), no);
+  await assert.rejects(returns.put("t", { of: a, from: "Studio", windows: false }), no);
+  // What this machine is known to have is said once something came, and none of it is taken back from then on.
+  assert.deepEqual([returns.brought("c", "far", "").rows, returns.returning(a)], [[], false]);
+  came = ["x", "t"];
+  assert.deepEqual([returns.returning(a), returns.returning("b".repeat(32))], [true, false]);
+  assert.throws(() => returns.brought("c", "far", ""), no);
 });
 
 describe("a chat goes back to the machine it came from", () => {

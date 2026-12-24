@@ -263,16 +263,16 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
 
 /** @typedef {ReturnType<typeof createArrivals>} Arrivals */
 
-/** What a folder is known by under any name: by either of the two, for a drive may keep only one of them over a rename. @param {string} p */
+/** What a folder is known by under any name. @param {string} p */
 const markOf = (p) => {
   const s = lstatSync(p, { bigint: true });
   return { id: `${s.dev}:${s.ino}`, born: String(s.birthtimeNs) };
 };
-/** Whether what stands at a path is the folder that was put there. @param {string} p @param {Standing["mark"]} mark */
+/** Whether what stands at a path is the folder that was put there: a drive gives the number of one that is gone to another, and one kind says nothing of when it was made. @param {string} p @param {Standing["mark"]} mark */
 const isThat = (p, mark) => {
   if (!mark) return true;
   const m = markOf(p);
-  return m.id === mark.id || m.born === mark.born;
+  return m.id === mark.id && m.born === mark.born;
 };
 
 /** What the copy is opened with. @param {Arrival} a @param {string[]} lends @returns {{ roots: Record<string, import("../services/move/landing.js").LandingRoot>, into?: import("../services/move/put-in-place.js").Into }} */

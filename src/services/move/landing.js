@@ -118,6 +118,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   const have = db.prepare("UPDATE entries SET have=1, sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
   const rowOf = db.prepare("SELECT kind, size, mtime, mode, have, sha FROM entries WHERE path=?");
   const blockOf = db.prepare("SELECT sha FROM blocks WHERE path=? AND i=?");
+  const noBlocks = db.prepare("DELETE FROM blocks WHERE path=?");
 
   return {
     /**
@@ -339,7 +340,9 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           // What the journal says of a place goes before its bytes do: a write cut short is then known for none.
           unsaid.run(u.path);
           db.prepare("DELETE FROM blocks WHERE path=? AND i=?").run(u.path, u.i);
-          const { failed } = await hands.do({ op: "block", path: u.path, from: u.i * UNIT_BYTES, sha: u.sha, z: u.z === true, raw, body, roots: at() });
+          const had = db.prepare("SELECT 1 FROM blocks WHERE path=?").get(u.path);
+          const { failed, made } = await hands.do({ op: "block", path: u.path, from: u.i * UNIT_BYTES, sha: u.sha, z: u.z === true, raw, body, roots: at() });
+          if (had && made) noBlocks.run(u.path); // the file they were written in is gone
           if (!failed.length) db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(u.path, u.i, Buffer.from(u.sha, "hex"));
           return { failed };
         }
@@ -367,6 +370,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
         const not = new Set(failed.map((/** @type {any} */ f) => f.path));
         together(() => {
           for (const f of files) if (!not.has(f.path)) have.run(Buffer.from(f.sha, "hex"), f.path, f.size, f.mtime);
+          for (const f of here) if (not.has(f.path)) unsaid.run(f.path);
         });
         return { failed };
       });
@@ -394,7 +398,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
         if (right.length) failed.push(...(await hands.do({ op: "whole", flush, files: right, roots: at() })).failed);
         const not = new Set(failed.map((f) => f.path));
         together(() => {
-          for (const f of right) if (!not.has(f.path)) have.run(Buffer.from(f.sha, "hex"), f.path, f.size, f.mtime);
+          for (const f of right) not.has(f.path) ? noBlocks.run(f.path) : have.run(Buffer.from(f.sha, "hex"), f.path, f.size, f.mtime);
         });
         return { failed };
       });
@@ -436,7 +440,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
         const out = (await hands.do({ op: "check", files: rows, roots: at() })).failed;
         for (const f of out) {
           noFile.run(f.path);
-          db.prepare("DELETE FROM blocks WHERE path=?").run(f.path);
+          noBlocks.run(f.path);
           failed.push({ path: f.path, code: "LOST" });
         }
       }, step.after);

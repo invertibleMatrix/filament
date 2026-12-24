@@ -212,6 +212,27 @@ test("a folder of the person's own under that name since is theirs, however the 
   assert.deepEqual([readdirSync(m.work), readdirSync(folder)], [["Game"], ["theirs.txt"]]);
 });
 
+test("nor is one of theirs taken for it by the number it has on the drive, or by a drive that says nothing of when it was made", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-from");
+  put(from, { "a.txt": "a" });
+  const transfer = id();
+  const folder = join(m.work, "Game");
+  await m.arrivals.land(transfer, { folder, roots: GAME });
+  await send(t, m.copiers, transfer, { project: from });
+  await m.arrivals.place(transfer);
+  const file = join(m.copiers.folderOf(transfer), "arrival.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  const { mark } = kept.roots[0];
+  for (const other of [{ id: mark.id, born: "1" }, { id: "1:1", born: mark.born }]) {
+    kept.roots[0].mark = other;
+    kept.roots[0].placed = true;
+    writeFileSync(file, JSON.stringify(kept));
+    await m.arrivals.back(transfer);
+    assert.deepEqual(readdirSync(m.work), ["Game"], JSON.stringify(other));
+  }
+});
+
 test("a folder made there meanwhile is never written over", async (t) => {
   const m = machine(t);
   const from = scratchDir("place-from");

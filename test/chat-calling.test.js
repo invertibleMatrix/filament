@@ -138,7 +138,9 @@ describe("a chat asked for by the copy it left behind", () => {
       steps.ready = ready;
     }
     assert.equal(await says(two.there, w.id, "still there"), 200);
-    assert.equal((await call(two.there, "POST", `/api/moves/${move.transfer}/again`, {})).status, 200);
+    // A newer one that went in its place here, and was then refused room, ended the ticket its calls go by.
+    two.here.app.moves.tickets.end(move.transfer, "cancel");
+    assert.equal((await call(two.here, "POST", `/api/moves/${move.transfer}/again`, {})).status, 200);
     await until(async () => (await call(two.here, "GET", `/api/moves/${move.transfer}`)).status === 404, "the end heard here", { timeoutMs: 30_000 });
     assert.equal(await says(two.here, w.id, "home again"), 200);
     await gone(move.transfer);

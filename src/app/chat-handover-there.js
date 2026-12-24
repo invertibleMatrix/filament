@@ -179,7 +179,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     for (const id of Array.isArray(head.replaces) ? head.replaces.map(String) : []) {
       if (!isTransfer(id) || id === ticket.transfer || isOpen(id)) continue;
       const its = records.read(id) ?? tickets.get(id);
-      if (its ? its.from.id !== ticket.from.id : arrivals.of(id)) continue;
+      if (its ? its.from.id !== ticket.from.id : records.has(id) || arrivals.of(id)) continue;
       const job = jobs.get(id);
       job?.stop.abort(copyFailure("another move goes in its place", "STOPPED"));
       await job?.ended;
@@ -365,8 +365,6 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
 
   return {
     steps,
-    /** Whether the chat of a move is on its way back here, its changes proven and not all put yet. @param {string} of  that move */
-    returning: (of) => records.transfers().some((t) => ["ready", "opening"].includes(String(records.read(t)?.state)) && arrivals.of(t)?.back?.of === of),
     /**
      * As Filament starts, its archive open: a chat that was being opened is, whether or not the machine it came from is
      * there — it gave the chat up —; what a stop left standing is set aside again; and what came of a move that nobody may
