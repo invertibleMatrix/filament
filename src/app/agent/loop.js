@@ -436,7 +436,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {((pictures: { mediaType: string, data: string }[]) => void) | null} [steerPictures]  the pictures the
  *   developer's messages into the turn carry, told as they are heard, whether or not this turn's provider takes them: a
  *   sub-agent's `attach` hands them on as `picture N` (attach.js)
- * @property {{ read: (pick?: (m: any) => boolean) => any[], claim?: import("../../services/runs.js").Mailbox["claim"], took?: import("../../services/runs.js").Mailbox["took"], unheard?: (msgs: any[]) => void, stopSignal?: AbortSignal | null, forceSignal?: AbortSignal | null, next?: () => Promise<void>, peek?: (pick: (m: any) => boolean) => any, movable?: (callId: string, move: () => { id: string } | null) => () => void, weighed?: () => Promise<void> | null, unweigh?: (why: string) => number } | null} mailbox  the run's steering mailbox (messages typed while the loop works);
+ * @property {{ read: (pick?: (m: any) => boolean) => any[], claim?: import("../../services/runs.js").Mailbox["claim"], took?: import("../../services/runs.js").Mailbox["took"], unheard?: (msgs: any[]) => void, stopSignal?: AbortSignal | null, forceSignal?: AbortSignal | null, next?: (pick?: (m: any) => boolean) => Promise<void>, peek?: (pick: (m: any) => boolean) => any, movable?: (callId: string, move: () => { id: string } | null) => () => void, weighed?: () => Promise<void> | null, unweigh?: (why: string) => number } | null} mailbox  the run's steering mailbox (messages typed while the loop works);
  *   its `stopSignal` aborts the moment a stop lands, and cuts the round's in-flight work; `forceSignal` aborts on a
  *   Force stop, and the turn ends at once, whatever the loop is waiting on; `next` wakes a wait on sub-agents when a
  *   message is queued, without reading it; `movable` holds a running command's way to the background under its
@@ -475,6 +475,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   touches, each a line that rides on its result
  * @property {((event: any) => void) | null} [observe]  memory's observation bus (M5-4): told what each call that ran did
  * @property {ReadonlySet<string>} [mcpReadOnly]  the offered MCP tools whose servers vouch for them as read-only (§5.7): they run free; the others are judged like commands
+ * @property {ReadonlySet<string>} [mcpWaits]  the offered MCP tools whose calls may only wait (mcp-client.js `MCP_WAITS`): a message from the person ends such a wait
  * @property {ReadonlySet<string>} [acts]  a routine's run's connections' tools it calls without asking, in any mode
  *   (HarnessV4_SpacesPlugins_Plan A2c): the gate lets them run, and the rules judge them after
  * @property {import("../../core/mcp-door.js").DoorIndex | null} [mcpDoor]  the session's MCP tools the mcp tool reaches (E49): a
@@ -555,6 +556,8 @@ const CAME_WORDS = Object.freeze({
   card: "the person answered the card that suggested tasks to run side by side. Their answer follows as a message.",
   mixed: "more than one thing came for you. They follow as messages.",
 });
+/** What another server's waiting call answers once a message ended it. @param {number} ms */
+const GAVE_WAY = (ms) => `Waited ${Math.round(ms / 1000)} s: the developer sent a message. It follows. What this call waited for goes on without it: call it again when you need the result.`;
 /**
  * What the `wait` tool answers when word of the agent's own background work came while it waited, by what came: a
  * command's end, lines a watch caught, the time it set to come back (the Hunters' find of 10-27: a watch's lines were
@@ -657,7 +660,7 @@ export function runAgentTurn(a) {
  * @returns {Promise<LoopResult>}
  */
 async function loopTurn(a, ctl) {
-  const { modeNow, root, added = [], readerModel, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, checkedVet = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpDoor = null, mcpCalled = new Map(), acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
+  const { modeNow, root, added = [], readerModel, call, costOf, writingOf = null, cacheSaidOf = null, runHand, delegateRead, subagents = null, inbox = null, letter = null, dismiss = null, shellNews = null, fileNews = null, openNews = null, openWaited = null, folderNews = null, problemsOf = null, movedNews = null, widen = null, shellDue = null, shellsWaited = null, shellsRunning = null, unattended = false, asker = null, machines = null, answerCard = null, checkedVet = null, notCallable = null, steerPictures = null, mailbox, permissions, rules = [], rateMovesOn = false, grants = null, fence = null, hooks = null, reminders = null, observe = null, mcpReadOnly = new Set(), mcpWaits = new Set(), mcpDoor = null, mcpCalled = new Map(), acts = new Set(), tree, saysPlace = false, onEvent, signal } = a;
   // After a Force stop the reply is closed: the loop's later writes land nowhere.
   /** @type {LoopArgs["sink"]} */
   const sink = {
@@ -3152,9 +3155,13 @@ async function loopTurn(a, ctl) {
           if (stopCut()) return stoppedFirst();
           if (command) ranCommands.add(String(u.id));
         }
+        const yields = mcpWaits.has(u.name) && mailbox?.next ? new AbortController() : null;
+        const since = Date.now();
         try {
-          const got = await runHand(u.name, input, {
-            root, signal: cut,
+          if (heard.length) yields?.abort();
+          else if (yields) void mailbox?.next?.((m) => m.kind === "note").then(() => yields.abort());
+          const got = yields?.signal.aborted ? GAVE_WAY(0) : await runHand(u.name, input, {
+            root, signal: yields ? AbortSignal.any([yields.signal, ...(cut ? [cut] : [])]) : cut,
             onOutput: FOREGROUND_SHELLS.has(u.name) || u.name === "bash_output" ? (/** @type {string} */ d) => {
               live = (live + d).slice(-4000);
               if (!liveTimer) liveTimer = setTimeout(flushLive, 250);
@@ -3178,6 +3185,9 @@ async function loopTurn(a, ctl) {
             if (imagesRefused) out += `\n${imagesRefused}`;
             else media = got.media;
           } else out = String(got);
+        } catch (e) {
+          if (!yields?.signal.aborted || cut?.aborted) throw e;
+          out = GAVE_WAY(Date.now() - since);
         } finally {
           if (liveTimer) clearTimeout(liveTimer);
           flushLive();

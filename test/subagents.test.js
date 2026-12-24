@@ -188,6 +188,25 @@ test("a launch exists while its first message is still composed: a pause holds t
   door.close();
 });
 
+test("a sub-agent on the main agent's model goes where the chat goes: its next message runs on the model picked since, one whose launch named a model stays", async () => {
+  let picked = "m";
+  const { registry, posts } = scripted(async () => ({ report: "ok" }), { session: () => ({ cwd: root, model: "m", projectId: "p1" }), settings: () => ({ model: { name: picked }, subagents: { pool: [{ model: "", seats: 4 }] }, loop: { permissions: "edit" } }) });
+  /** @param {any} r */
+  const ended = async (r) => { assert.ok(r.ok, JSON.stringify(r)); await r.done; return String(r.id); };
+  const follows = await ended(await registry.launch({ origin: "owner", chainId: "c1", prompt: "build it" }));
+  const named = await ended(await registry.launch({ origin: "owner", chainId: "c1", prompt: "paint it", model: "painter" }));
+  picked = "other";
+  await ended(registry.followUp(follows, { prompt: "a second round", chainId: "c1" }));
+  await ended(registry.followUp(named, { prompt: "once more", chainId: "c1" }));
+  picked = "bad";
+  await ended(registry.followUp(follows, { prompt: "a third", chainId: "c1" }));
+  assert.deepEqual(posts.map((p) => p.body.model), ["agent/m", "agent/painter", "agent/other", "agent/painter", "agent/other"], "where the chat's model cannot run it, it stays where it was");
+  assert.deepEqual(posts[2].body.messages.map((/** @type {any} */ m) => m.role), ["user", "assistant", "user"], "its conversation goes with it");
+  // The turn that asks says its model, which the chat's settings may not hold yet.
+  await ended(registry.followUp(follows, { prompt: "a fourth", chainId: "c1", main: { model: "live" } }));
+  assert.equal(posts.at(-1).body.model, "agent/live");
+});
+
 test("a follow-up continues the same conversation; refused while it runs and from another session", async () => {
   const gate = deferred();
   const { registry, posts } = scripted(async ({ n }) => {

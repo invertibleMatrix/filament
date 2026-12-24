@@ -67,8 +67,11 @@ const CLIENT_INFO = { name: "Filament", version: "0.1" };
  * @property {any} input_schema
  * @property {string} server @property {string} tool  the server's own name for it
  * @property {boolean} readOnly  the server vouched for it (annotations.readOnlyHint)
+ * @property {boolean} waits  the server says a call of it may wait for work that goes on without it (`MCP_WAITS`)
  * @property {any} raw  the tool as the server listed it: title, outputSchema, annotations, _meta and all
  */
+/** A server's word in a tool's `_meta` that a call of it may wait for work that goes on without it: a message from the person ends the wait. */
+export const MCP_WAITS = "filament/waits";
 /**
  * What the owner of a connection serves of what the server sends of its own (g-asks): its requests by method
  * (`roots/list`, `elicitation/create`, `sampling/createMessage` — each said in initialize's capabilities only where
@@ -619,6 +622,7 @@ function toolsFrom(server, list) {
       server,
       tool: t.name,
       readOnly: t.annotations?.readOnlyHint === true,
+      waits: t._meta?.[MCP_WAITS] === true,
       raw: t,
     });
   }

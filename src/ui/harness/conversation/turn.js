@@ -1044,7 +1044,8 @@ export function treeCard(turn, { onOutputs } = {}) {
   const outside = counts ? Number(counts.outside) || 0 : new Set((t?.outside || []).map((/** @type {any} */ o) => String(o.path))).size;
   const count = Number(totals.files) || 0;
   const during = counts ? Number(counts.during) || 0 : new Set((t?.during || []).map((/** @type {any} */ d) => `${d.place}\n${d.path}`)).size;
-  if (!count && !outside && !during) return null;
+  // A website's visitor knows neither git nor Outputs.
+  if (!count && (VISIT || (!outside && !during))) return null;
   const files = [...(t.files || [])].sort((a, b) => String(a.place || "").localeCompare(String(b.place || "")) || String(a.path).localeCompare(String(b.path)));
   const rows = files.slice(0, TREE_ROWS).map((f) => {
     const where = f.place && t.folder && f.place !== t.folder ? `in ${placeName(f.place)}` : "";

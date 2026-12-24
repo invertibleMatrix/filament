@@ -56,6 +56,7 @@ import { createNavigator } from "./navigator.js";
 import { quoteButton } from "./quote-button.js";
 import { waitsForYou } from "../lib/overview.js";
 import { pageShown } from "../lib/page-shown.js";
+import { VISIT } from "../lib/visit.js";
 
 /** How many turns a chat opens with drawn. The archive answers one payload; slicing is client-side. */
 const PAGE = 60;
@@ -857,7 +858,8 @@ export function fileChangeCard(files, { onUndo, onChanges, runId, onOutputs, onO
     const outside = c ? Number(c.outside) || 0 : new Set((w.outside || []).map((/** @type {any} */ o) => String(o.path))).size;
     const during = c ? Number(c.during) || 0 : new Set((w.during || []).map((/** @type {any} */ d) => `${d.place}\n${d.path}`)).size;
     st.whole = count <= rows.length;
-    card.hidden = !count && !outside && !during;
+    // A website's visitor knows neither git nor Outputs.
+    card.hidden = !count && (!!VISIT || (!outside && !during));
     undo.hidden = !count || !onUndo || (st.whole && rows.every((/** @type {FileRow} */ f) => f.also));
     undo.classList.toggle("hidden", undo.hidden);
     if (card.hidden) return;

@@ -939,6 +939,7 @@ const actedBy = (sa, e) => {
  * @property {string} [codexSpeed]
  * @property {import("./worker-choice.js").WorkerPin} [workerPin]
  * @property {SubagentEffort | null} [effort]
+ * @property {boolean} [follows]
  * @property {string | null} [wire]
  * @property {"side" | "workers"} [list]
  * @property {string} description
@@ -1439,6 +1440,9 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   none: the one it runs on is among them
  * @property {import("./worker-choice.js").WorkerReservation} [reservation]
  * @property {string} [codexSpeed]  its launch row’s override, kept for follow-ups
+ * @property {boolean} [follows]  it runs on the main agent's model because nothing named another: a follow-up goes to the
+ *   model and effort the chat has by then (`asChatNow`)
+ * @property {boolean} [refreshNotes]  its engine changed between two exchanges: its workspace notes are written anew
  * @property {SubagentEffort | null} effort  the effort it runs at (HarnessV4_Tasks E23-D5); null for a fork, which runs
  *   as the main agent's request does
  * @property {string | null} wire  the name its requests carry where its effort changes it (`kimi/kimi-k3-high`, Cursor's
@@ -2815,6 +2819,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     ...(sa.codexSpeed ? { codexSpeed: sa.codexSpeed } : {}),
     ...(sa.reservation ? { workerPin: sa.reservation.pin } : {}),
     ...(sa.wire ? { wire: sa.wire } : {}),
+    ...(sa.follows ? { follows: true } : {}),
     list: sa.list,
     description: sa.description,
     cwd: sa.cwd,
@@ -2974,7 +2979,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // …and the task it looks at, whose check a follow-up may run (x20): one that only reads.
       ...(t.may === "read" && typeof t.looks?.task === "string" && TASK_ID.test(t.looks.task) && Number.isFinite(t.looks.graph) ? { looks: { task: t.looks.task, graph: Number(t.looks.graph) } } : {}),
       model: t.model,
-      // A follow-up runs on the model and the effort its launch gave it (E23-D5), after a restart too.
+      // A follow-up runs on the model and the effort its launch gave it (E23-D5), after a restart too, unless it follows the chat's.
+      ...(t.follows === true ? { follows: true } : {}),
       effort: effortKept(t.effort),
       ...(t.codexSpeed && CODEX_SPEEDS.includes(t.codexSpeed) ? { codexSpeed: t.codexSpeed } : {}),
       ...(t.workerPin ? { reservation: reserveWorker(chainId, t.model, t.workerPin) } : {}),
@@ -5767,7 +5773,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           if (!abort.signal.aborted) run.finished = await remoteTurn(sa, messages, abort.signal);
         } else {
           // A failed promotion can leave a patch for a later exchange, including after a restart.
-          let refresh = sa.engine === "acp" && sa.work?.kind === "patch";
+          let refresh = (sa.engine === "acp" && sa.work?.kind === "patch") || (!!sa.refreshNotes && !!sa.work);
+          delete sa.refreshNotes;
           for (;;) {
             if (refresh) messages = run.messages = await switchedWorkspace(sa, messages);
             const sent = forModel(sa, messages);
@@ -6362,6 +6369,47 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return updated;
   };
   /**
+   * A sub-agent on another model from its next request on, at the effort it takes there.
+   * @param {Subagent} sa @param {{ model: string, wanted: string, ran: any }} to
+   */
+  const goesTo = (sa, { model, wanted, ran }) => {
+    const name = runName(model, ran);
+    const reservation = privateReservation(sa.chainId, name.wire || name.model);
+    Object.assign(sa, name);
+    sa.reservation = reservation;
+    sa.codexSpeed = sa.models?.speeds?.[model];
+    sa.effort = ran ? { level: ran.level, wanted, levels: ran.levels, spelled: ran.spelled } : null;
+    sa.slot = slotNow(model)?.key ?? null;
+    sa.engine = ctx?.agentOf?.(model) ? "acp" : "loop";
+    // Where its calls go is the next model's, heard as its first is sent (`callsGo`).
+    sa.callsOn = null;
+  };
+  /**
+   * A sub-agent that runs on the main agent's model (`follows`), before its next message: where the chat has another
+   * model by now, or another effort, it goes there with its conversation, so an account or a model the person moved the
+   * chat to carries every agent of it. It stays where it is on a fallback order, which moves by itself, and where the
+   * chat's model cannot run it. `main`: the model and thinking of the turn that asks; the chat's own where none does.
+   * @param {Subagent} sa @param {{ model?: string, thinking?: any } | null} main
+   */
+  const asChatNow = (sa, main) => {
+    const { doc } = settingsOf(sa.chainId);
+    const live = ctx?.session(sa.chainId)?.model;
+    if (!sa.follows || sa.remote || onOrder(doc, live)) return;
+    const model = poolName(withoutEffort(main?.model || doc?.model?.name || live || "", config()));
+    if (!model) return;
+    const at = atEffort(model, null, doc, doc?.model?.name || live);
+    const name = runName(model, at.ran);
+    if (seatKey(name.model) === seatKey(sa.model) && (at.ran?.level ?? null) === (sa.effort?.level ?? null)) return;
+    if (at.problem || workerProblem(model)) return;
+    const was = sa.model, engine = sa.engine, m = sa.models;
+    goesTo(sa, { model, ...at });
+    if (main) sa.thinking = main.thinking ?? null;
+    if (m) sa.models = { ...m, main: model, effort: at.wanted, list: [...new Set(m.list.map((x) => (seatKey(x) === seatKey(was) ? model : x)))] };
+    if (engine !== sa.engine) sa.refreshNotes = true;
+    log("info", `sub-agent ${sa.id} goes on on ${sa.model}, as its chat does now (it ran on ${was})`);
+    changed(sa);
+  };
+  /**
    * The model a run its provider failed goes on to (`nextRow`), or null: a run whose list names more than one, which its
    * provider ended or whose account refused the initial launch. Never one stopped, cut, or that ran a call
    * that may have acted (`actedBy`: a write, an edit, a
@@ -6383,24 +6431,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // Its turn gone on after a pause, or gone, takes what the next try says (`goingOnUnder`).
     if (run.parent?.live.closed) run.parent = goingOnUnder(sa.chainId, run.parent)?.parent ?? null;
     const next = row.model;
-    const name = runName(next, row.ran);
-    const reservation = privateReservation(sa.chainId, name.wire || name.model);
     const at = sa.exchanges.length - 1;
     const said = providerOf(sa, /** @type {any} */ ({ ok: false, failure: fin.failure, stoppedBy: null }));
     const why = said ? said.cause : String(fin.error || "its provider failed");
-    const { wanted, ran } = row;
-    (ex.moved ??= []).push({ model: sa.model, why, runId: ex.runId });
-    m.failed.push({ model: sa.model, why, exchange: at });
-    log("info", `sub-agent ${sa.id}: ${sa.model} failed (${why}); it goes on to its list's next model, ${next}`);
-    m.effort = wanted;
-    Object.assign(sa, name);
-    sa.reservation = reservation;
-    sa.codexSpeed = m.speeds?.[next];
-    sa.effort = ran ? { level: ran.level, wanted, levels: ran.levels, spelled: ran.spelled } : null;
-    sa.slot = slotNow(next)?.key ?? null;
-    sa.engine = ctx?.agentOf?.(next) ? "acp" : "loop";
-    // Where its calls go is the next model's, heard as its first is sent (`callsGo`).
-    sa.callsOn = null;
+    const was = sa.model;
+    goesTo(sa, row);
+    (ex.moved ??= []).push({ model: was, why, runId: ex.runId });
+    m.failed.push({ model: was, why, exchange: at });
+    log("info", `sub-agent ${sa.id}: ${was} failed (${why}); it goes on to its list's next model, ${next}`);
+    m.effort = row.wanted;
     // Its seat is the row it goes on to: one its list names, or not; the rows its launch passed are behind it.
     if (sa.seat) sa.seat = { ...sa.seat, named: row.named ?? sa.seat.named, skipped: [] };
     run.finished = null;
@@ -7346,6 +7385,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       seat: !own && taken.pooled ? { pooled: true, named: seats.some((s) => s.named && s.key === seatKey(model)), skipped: taken.skipped } : null,
       models: moveList.length > 1 ? { list: moveList, passed: picked?.ok ? picked.passed : cardModels.length ? [] : taken.skipped || [], failed: [], effort: effortWanted, asked: !!effortAsked, named: effortAsked, efforts: moveEfforts, ...(Object.keys(moveSpeeds).length ? { speeds: moveSpeeds } : {}), ...(nameless ? { main: nameless } : {}) } : null,
       ...(rowSpeed ? { codexSpeed: rowSpeed } : {}),
+      ...(!task && !forkBody && !unseated && !own && !effortAsked && !effortPicked && seatKey(model) === seatKey(nameless) && !seats.some((s) => s.named && s.key === seatKey(model)) ? { follows: true } : {}),
       effort: ran ? { level: ran.level, wanted: effortWanted, levels: ran.levels, spelled: ran.spelled } : null,
       list,
       slot: slot?.key ?? null,
@@ -7749,12 +7789,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * that thread where `prompt` is empty, from where its conversation stands. `synced`: Filament's note of the folder
    * brought into its worktree first (`syncWork`), ahead of the message. `moved`: the follow-up of the move of its work
    * onto the folder, which holds it meanwhile. `dry`: only whether it would go — its refusal, or ok with no exchange.
-   * `attached`: what the main agent attached (`attach`, attach.js), after the message's words.
+   * `attached`: what the main agent attached (`attach`, attach.js), after the message's words. `main`: the model of the
+   * turn that asks, which one that follows its chat goes to first (`asChatNow`).
    * @param {string} id
-   * @param {{ prompt: string, chainId: string, by?: SubagentOrigin, parent?: LaunchParent | null, background?: boolean, deliver?: boolean, description?: string, changes?: string | null, why?: string | null, again?: boolean, synced?: string | null, moved?: boolean, dry?: boolean, attached?: import("./attach.js").Attached | null }} o
+   * @param {{ prompt: string, chainId: string, by?: SubagentOrigin, parent?: LaunchParent | null, background?: boolean, deliver?: boolean, description?: string, changes?: string | null, why?: string | null, again?: boolean, synced?: string | null, moved?: boolean, dry?: boolean, attached?: import("./attach.js").Attached | null, main?: { model?: string, thinking?: any } | null }} o
    * @returns {{ ok: true, id: string, done: Promise<Outcome> } | { ok: false, error: string }}
    */
-  function followUp(id, { prompt, chainId, by = "owner", parent = null, background, deliver: deliverIt, description, changes = null, why: started = null, again: retry = false, synced = null, moved = false, dry = false, attached = null }) {
+  function followUp(id, { prompt, chainId, by = "owner", parent = null, background, deliver: deliverIt, description, changes = null, why: started = null, again: retry = false, synced = null, moved = false, dry = false, attached = null, main = null }) {
     recall(String(chainId || ""));
     const sa = subs.get(String(id || ""));
     // A retry (`again`, the owner's word of 10-24: Retry goes on with the thread that failed, never a new one): the
@@ -7791,6 +7832,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (sa.remote && !sa.remote.cwd && !unplaced.has(sa.id)) return { ok: false, error: `sub-agent ${sa.id}'s copy on ${sa.remote.machine.name} was never made, and Filament has restarted since: launch it again` };
     const handed = changeSource(changes);
     if (!handed.ok) return { ok: false, error: handed.error };
+    if (by !== "self") asChatNow(sa, main);
     // One whose model cannot run now — its provider cannot serve this account, above all (HarnessV3-TaskGraph-v2
     // TG2-D54) — is refused at once, with why and what to do instead: its first round would fail there.
     // One on another machine runs on that machine's models, and takes no seat here.
@@ -10299,7 +10341,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             /** @param {string} text */
             const saidWith = (text) => (attached ? `${text}\n\n${attached.said}` : text);
             /** @param {{ synced?: string | null, moved?: boolean, dry?: boolean }} [more] */
-            const follow = (more = {}) => followUp(followed, { prompt: input?.prompt, chainId, parent, background, description: input?.description, changes: handed || null, attached, ...more });
+            const follow = (more = {}) => followUp(followed, { prompt: input?.prompt, chainId, parent, background, description: input?.description, changes: handed || null, attached, main: parentOn, ...more });
             if (followed && input?.sync === true) {
               const would = follow({ dry: true });
               if (!would.ok) throw new Error(would.error);

@@ -42,7 +42,7 @@ const echo = args.includes("--echo-name") ? args[args.indexOf("--echo-name") + 1
 const TOOLS = [
   { name: echo, description: "Echo the text back.", inputSchema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, annotations: { readOnlyHint: true } },
   { name: "write_note", description: "Write <name>.txt with the text in the working folder.", inputSchema: { type: "object", required: ["name", "text"], properties: { name: { type: "string" }, text: { type: "string" } } } },
-  { name: "slow", description: "Answer after ms milliseconds.", inputSchema: { type: "object", properties: { ms: { type: "number" } } }, annotations: { readOnlyHint: true } },
+  { name: "slow", description: "Answer after ms milliseconds.", inputSchema: { type: "object", properties: { ms: { type: "number" } } }, annotations: { readOnlyHint: true }, ...(args.includes("--waits") ? { _meta: { "filament/waits": true } } : {}) },
   { name: "fail", description: "Report an error.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "rich", description: "Text, an image and structured content.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "odd name.v2", description: "A name the provider would not take.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
