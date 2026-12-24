@@ -129,7 +129,7 @@ export const PAGE_ROWS = Object.freeze({
   context: CONTEXT_ROWS,
   memory: MEMORY_ROWS,
   connect: CONNECT_ROWS,
-  machines: [{ label: "Machine map", words: "list linked paired connections permissions grants" }, { label: "Add a machine", words: "link pair code" }],
+  machines: [{ label: "Machine map", words: "list linked paired connections permissions grants" }, { label: "Add a machine", words: "link pair code" }, { path: "ui.desk.overload", label: "Say when a machine is overloaded", words: "cpu memory disk full busy load slow card move chat" }],
   remote: REMOTE_ROWS,
   "agent-loop": AGENT_LOOP_ROWS,
   space: SPACE_ROWS,

@@ -479,6 +479,14 @@ Under them are its buttons: **New chat** on that machine, **Update…**, **In th
 here), and **Disconnect** or **Connect**. The first line, **Machines page**, opens Settings › Machines, whose cards have
 the same gauges. Nothing is read while neither shows. A machine on an older Filament says to update it to see its load.
 
+You need not watch them. When a machine is overloaded while chats work on it, a card at the left bar's foot says so
+once: its memory is all but gone (under 7% for 30 seconds, or macOS says it is critical), its CPUs have been full for 5
+minutes, or a disk is almost full (under 5 GB and 5%). It names the chats that take the most, each with **Move…**, which
+opens the sheet that chat goes on elsewhere by. One card stands for this machine and every other one in the left bar. It
+goes by itself after 2 calm minutes; **Not now** hides it until it happens again, and for an hour at least. A load that
+is not your chats' — a game — raises none, nor does one with no other machine to go to. **Settings › Machines › Say when a
+machine is overloaded** (`ui.desk.overload`) turns it off.
+
 This window is listed on the other machine as
 *Filament app on* this computer's name, and Revoke there signs it out. A machine whose certificate is renewed keeps
 its key, which this window learned at its connections, so it goes on with no pairing; one given a **New key** there is

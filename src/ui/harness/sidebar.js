@@ -57,6 +57,7 @@ import { communityNotice } from "./lib/community-notice.js";
 import { ideNotice } from "./lib/ide-notice.js";
 import { tourNotice } from "./lib/tour-notice.js";
 import { movedNotice } from "./lib/moved-notice.js";
+import { overloadCard } from "./lib/overload-card.js";
 import { VISIT } from "./lib/visit.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
@@ -156,6 +157,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void, onCount?: (needs: number, works: number) => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onStretch?: (chain: string | null) => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
+ *   overload?: { name: () => string, elsewhere: () => Promise<boolean>, move: (machine: string, chain: string) => void },
  *   coming?: { of: (machine: string, chain: string) => { words: string, card: any, pressed: boolean } | null, key: () => string, take: (machine: string, chain: string) => void, act: (machine: string, chain: string, act: "cancel" | "again" | "dismiss") => void },
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
@@ -177,7 +179,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   chat taken here (move-on-sheet.js): the move it comes by, what its row says of it and its card's acts; `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
- *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
+ *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `overload`: the card that says a
+ *   machine is overloaded (lib/overload-card.js): this one's name, whether its chats have another to go to, and a chat's Move…; `moved`: the cards that each say
  *   what an update's move moved (lib/moved-notice.js: Teams to orchestrators), drawn
  *   again the same way
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
@@ -737,6 +740,20 @@ export function createSidebar(host, cb, rail = null) {
   if (tourCard) onConfigMoved(tourCard.paint);
   /** A page that asks for no star and no Discord: a view-only device's, and a website's visitor's. */
   const noAsks = () => !!VISIT || !!cb.viewOnly?.();
+  /** A machine overloaded while chats work on it: this one, and those whose chats the bar lists. */
+  const overload = cb.overload && overloadCard({
+    ...cb.overload,
+    hear: onBus,
+    others: () => { const hidden = hiddenMachines(); return (desk?.machines || []).filter((m) => m.status === "online" && !hidden.has(m.id)); },
+    on: () => !noAsks() && /** @type {any} */ (state.config)?.ui?.desk?.overload !== false,
+    takes: async (machine) => (machine ? (await /** @type {any} */ (globalThis).filamentMachines?.call?.({ op: "takes", machine }))?.json?.chats : (await api("/machine/chats")).load?.chats) ?? null,
+    titleOf: (machine, chat) => {
+      if (machine) return deskChatsNamed().get(`m:${machine}/chat:${chat}`)?.title || "";
+      const s = listed(chat);
+      return String(s?.title || s?.preview || "");
+    },
+  });
+  if (overload) onConfigMoved(overload.look);
   /** What each update's move moved, said once (`cb.moved`, a card a kind): drawn again as the configuration moves. */
   const movedCards = (cb.moved || []).map((moved) => movedNotice(moved));
   for (const card of movedCards) onConfigMoved(card.paint);
@@ -873,6 +890,7 @@ export function createSidebar(host, cb, rail = null) {
         readMoved();
         now.refresh();
         cb.onDesk?.();
+        overload?.look();
         work?.sync(desk);
         // Their chats stand under the projects too: the list drawn again where what it shows of them moved — not at each
         // word their agents say, which Now alone draws (the review of s1b).
@@ -1210,6 +1228,8 @@ export function createSidebar(host, cb, rail = null) {
     // An IDE here asking to press as the app's window does, in the app's window alone (lib/ide-notice.js): first, as
     // the person may be waiting on it there.
     ideNotice({ api, hear: onBus }).el,
+    // A machine overloaded while chats work on it, and which of them to move (lib/overload-card.js).
+    ...(overload ? [overload.el] : []),
     // The desktop app's update, where it offers one (lib/update-notice.js): above the Library, out of the chats' way.
     updateNotice().el,
     // What each update's move moved, until its Don't show again (lib/moved-notice.js).
@@ -3840,6 +3860,8 @@ export function createSidebar(host, cb, rail = null) {
     refreshNow: () => now.refresh(),
     wakeAgainSaid,
     openLive,
+    /** Another machine's chat opened at an address there, as its row opens it. */
+    openAt: openOnMachine,
     /** Where a chat of this computer's list is now, by its id: its chat on the machine that has it (lib/desk.js `movedChats`), or null. @param {string} id */
     liveOf: (id) => moved.live.get(id) || null,
     /**

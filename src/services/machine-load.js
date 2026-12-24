@@ -154,5 +154,10 @@ export function createMachineLoad({
         .then(([cpu, memory, room]) => (said = { at: now(), load: { at: clock(), cpu, memory, disks: room } }).load)
         .finally(() => (reading = null)));
     },
+    /** What a watch on this machine reads beside the CPUs' counters (machine-overload.js). */
+    async memoryAndDisks() {
+      const [memory, disks] = await Promise.all([memoryNow(), disksNow()]);
+      return { memory, disks };
+    },
   };
 }

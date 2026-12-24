@@ -1070,6 +1070,13 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 .upd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
 .upd-acts > button { white-space: nowrap; }
 .upd-acts .upd-later { margin-left: auto; }
+/* A machine overloaded (lib/overload-card.js): each chat that takes the most of it on a line, with its Move…. */
+.upd-notice.is-overload { background: color-mix(in srgb, var(--color-sys-orange) 9%, transparent); }
+.upd-notice.is-overload .upd-ic { color: var(--color-sys-orange-text); }
+.ovl-chat { display: flex; align-items: center; gap: 6px; font-size: var(--text-ui-xs); }
+.ovl-chat > button { flex: none; white-space: nowrap; }
+.ovl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground); }
+.ovl-takes { flex: none; color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
 
 /* The Library at the foot (V4): its six, each with its count, under a head that folds them as Now's does; folded, the
    head carries the mark of the Library page open. */

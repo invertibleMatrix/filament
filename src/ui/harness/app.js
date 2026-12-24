@@ -5651,6 +5651,12 @@ const sidebar = createSidebar(shell.sidebarHost, {
   viewOnly: () => viewOnlyPage(),
   // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
   // opens on (`openTour`'s own).
+  // A machine overloaded: its chat's Move… (`moveOff`).
+  overload: {
+    name: () => viewerHost || "This computer",
+    elsewhere: async () => sidebar.deskEvery().length > 0 || (await moveOn.places()).length > 0,
+    move: (machine, chain) => void moveOff(machine, chain),
+  },
   tour: { shows: () => tours() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
   // What each update's move moved, said once (lib/moved-notice.js `MOVED_NOTICES`), on a page whose Don't show again
   // writes: a view-only device's page shows none, as it shows no tour card.
@@ -8119,6 +8125,21 @@ async function takeHere(machine, chain) {
   if (!of) return void toast("No machine that is paired here has that chat", "err");
   const c = sidebar.deskChat(machine, chain);
   openMoveOn({ id: chain, title: c?.title || "", model: "", live: !!c?.live }, { id: of.id, name: of.name });
+}
+/**
+ * A chat that takes much of an overloaded machine, to go on elsewhere: one of this machine's by its sheet, which picks
+ * the machine that suits it best; one of another's here — or, where this machine runs short itself and a third does
+ * not, by its sheet there. @param {string} machine  "" for this one @param {string} chain
+ */
+async function moveOff(machine, chain) {
+  if (!machine) return continueChat(`${chain}/on-`);
+  const loads = await Promise.resolve(/** @type {any} */ (globalThis).filamentMachines?.machineLoads?.()).catch(() => null);
+  /** @param {string} id */
+  const gauges = (id) => /** @type {{ short: boolean }[] | null | undefined} */ (loads?.[id]?.gauges);
+  const roomy = (/** @type {string} */ id) => !!gauges(id) && !gauges(id)?.some((g) => g.short);
+  const m = sidebar.deskEvery().find((x) => x.id === machine);
+  if (m && gauges("local")?.some((g) => g.short) && sidebar.deskEvery().some((x) => x.id !== machine && roomy(x.id))) return void sidebar.openAt(m, routeFor("task", { id: chain, moves: true }));
+  return takeHere(machine, chain);
 }
 /** The chat shown in place, where it can be taken here: that machine's own, no thread of another, not on its way already. */
 function takeable() {
@@ -11316,6 +11337,11 @@ function applyRoute(route) {
     return;
   }
   if (route.kind === "task") {
+    // Its sheet, asked for once: the address then is the chat's own.
+    if (route.moves) {
+      history.replaceState(null, "", routeFor("task", { id: route.id }));
+      void continueChat(`${route.id}/on-`);
+    }
     const open = chatByChain(route.id);
     if (open && open.id === state.currentId) {
       // A pane on top has the chat's address (UX10): coming back to it — from Settings, say — keeps the pane.

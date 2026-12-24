@@ -4684,6 +4684,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     moveOffers: () => moveOffers,
     // The programs run for a chat here, its commands and the coding agents' (services/chat-load.js).
     programs: () => [...commandsAtWork(), ...agentBridges.flatMap((/** @type {any} */ b) => b.programs())],
+    // Whether any works on this machine now, its commands left running among it (services/machine-overload.js).
+    chatsWork: () => chatsAtWork().size > 0 || commandsAtWork().some((c) => c.chat),
     chatCalling: () => chatCalling,
     bringBack: () => bringBack,
     movePlaces,

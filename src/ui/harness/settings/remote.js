@@ -26,7 +26,7 @@ import { mountConfigPage } from "../lib/config-rows.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { manageThreadViews } from "../panes/thread-view.js";
 import { LOOK_MS, NEW_MS, moveGauges } from "./machine-gauges.js";
-import { agoWords, machinePanel } from "./machine-map.js";
+import { agoWords, machinePanel, overloadRow } from "./machine-map.js";
 import { routeFor } from "../lib/router.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { PAIR_PAGE } from "../../lib/standing.js";
@@ -1313,7 +1313,7 @@ export function renderRemote(body, cb = {}, io = {}) {
       if (globalThis.document?.activeElement === globalThis.document?.body) /** @type {HTMLElement | null} */ (body.querySelector?.(".mnet-link-new"))?.focus();
     });
     sheetUp = !!sheet;
-    return [panel, sheet].filter(Boolean);
+    return [panel, sheet, overloadRow(kit)].filter(Boolean);
   }
   const tailnetToggle = () => m("div", { class: "rset-start" },
     m("span", { class: "rset-line" }, showTailnet ? tsNow?.name || tsNow?.address || "Tailnet details" : "Tailnet name hidden"),

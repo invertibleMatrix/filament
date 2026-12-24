@@ -14,6 +14,7 @@ import { deskChats, routeFetch, sameRoute } from "./watch.js";
 import { ANSWER_MAX, CALL_MS, FOR, createReach } from "./reach.js";
 import { LEARN_MS } from "./learn-routes.js";
 import { bodyText } from "../../src/services/machines/client.js";
+import { readSpells } from "../../src/services/machines/gauges.js";
 
 /** How long a write waits on its answer: a chat made in its folder, a stop, a mode written. */
 const WRITE_MS = 20_000;
@@ -57,6 +58,8 @@ const AGAIN_MAX_MS = 60_000;
 const STOOD_MS = 60_000;
 /** The most an unfinished frame of its may hold before the stream is let go: no frame the desk reads is near it. */
 const FRAME_MAX = 4 * 1024 * 1024;
+/** The most chats read of what each takes of a machine, the most first. */
+const TAKEN_MOST = 20;
 /** The most chats one frame's word that the list moved is read for: the rest wait for the watch's whole read. */
 const MOVED_MOST = 100;
 /**
@@ -64,7 +67,7 @@ const MOVED_MOST = 100;
  * ask's comes from a Filament that publishes one as an ask opens or closes (s1f); from one before, a chat's own ask
  * still says itself by its turn's end, and another's at the watch's next look.
  */
-const HEARD = new Set(["hello", "turn", "writer", "ask", "sessions-moved"]);
+const HEARD = new Set(["hello", "turn", "writer", "ask", "sessions-moved", "overload"]);
 
 /**
  * What a call came to, for the page: `json` the machine's answer where it took it — a list's cut to the desk's fields —,
@@ -74,10 +77,10 @@ const HEARD = new Set(["hello", "turn", "writer", "ask", "sessions-moved"]);
  * which the turn there keeps — its chat's live state finds it.
  * @typedef {{ ok: boolean, status: number, json?: any, words?: string, press?: true, unsure?: true, away?: "off" | "quiet", sendId?: string }} DeskAnswer
  * A frame of a machine's events stream, as main hears it: `hello` its stream (re)joined — what moved meanwhile is
- * read again —, `down` its stream lost; `turn` a chat's turn began or ended (`busy`); `writer` who writes a chat now —
+ * read again, and what it is overloaded in now is `spells`, as `overload` says each time that moves —, `down` its stream lost; `turn` a chat's turn began or ended (`busy`); `writer` who writes a chat now —
  * this desk (`mine`), or a page elsewhere (`where`, its machine's name where one names it); `ask` an ask opened or closed
  * in a chat; `moved` chats its list moved: gone to another machine, come from one, deleted, forked.
- * @typedef {{ machine: string, type: "hello" | "down" } | { machine: string, type: "moved", chains: string[] } | { machine: string, type: "turn", chain: string, busy: boolean }
+ * @typedef {{ machine: string, type: "down" } | { machine: string, type: "hello", spells?: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "overload", spells: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "moved", chains: string[] } | { machine: string, type: "turn", chain: string, busy: boolean }
  *   | { machine: string, type: "writer", chain: string, mine: boolean, where: string | null }
  *   | { machine: string, type: "ask", chain: string, ask: string, open: boolean }} DeskFrame
  * One operation's request: its method and path under /api, its body; `chat` the chat it writes (the tab's heads),
@@ -103,6 +106,12 @@ const bad = (error) => ({ error });
 const rowsOf = (list) => (Array.isArray(list) ? list.filter((r) => !!r && typeof r === "object") : []);
 /** A chats' list cut to what the desk lists of each (watch.js `deskChats`). @param {any} json */
 const listed = (json) => ({ chats: deskChats(rowsOf(json?.sessions)) });
+/** What each chat takes, cut to the chats' ids and figures: null where that machine cannot tell. @param {any} json */
+const taken = (json) => ({
+  chats: Array.isArray(json?.load?.chats)
+    ? rowsOf(json.load.chats).filter((c) => ID.test(String(c.chat ?? ""))).slice(0, TAKEN_MOST).map((c) => ({ chat: String(c.chat), memoryBytes: Number(c.memoryBytes) || 0, cpuPercent: Number(c.cpuPercent) || 0 }))
+    : null,
+});
 /** A send's own name, as the page makes one (src/ui/harness/lib/api.js `newSendId`): the turn there keeps it. */
 const newSendId = () => randomBytes(16).toString("hex");
 
@@ -137,6 +146,8 @@ const OPS = Object.freeze(
     },
     /** Its chats at work now, and what else runs. */
     holders: () => ({ method: "GET", path: "/sessions/holders" }),
+    /** What its chats take of it now, by their ids. */
+    takes: () => ({ method: "GET", path: "/machine/chats", shape: taken }),
     /**
      * Who this window is there: a device (its id), the person's tailnet login, or this computer through a tunnel — a
      * chat of the person's in a copy placed for it starts from the device that made this Filament's agents' device there
@@ -200,7 +211,11 @@ export const DESK_OPS = Object.freeze(Object.keys(OPS));
  */
 export const frameOf = (d, tab) => {
   const chain = typeof d?.chainId === "string" && ID.test(d.chainId) ? d.chainId : null;
-  if (d?.type === "hello") return { type: /** @type {const} */ ("hello") };
+  if (d?.type === "hello") {
+    const spells = readSpells(d.overload);
+    return { type: /** @type {const} */ ("hello"), ...(spells.length ? { spells } : {}) };
+  }
+  if (d?.type === "overload") return { type: /** @type {const} */ ("overload"), spells: readSpells(d.spells) };
   if (d?.type === "sessions-moved") {
     const chains = (Array.isArray(d.chainIds) ? d.chainIds : []).filter((/** @type {unknown} */ c) => typeof c === "string" && ID.test(c)).slice(0, MOVED_MOST);
     return chains.length ? { type: /** @type {const} */ ("moved"), chains } : null;
@@ -361,9 +376,9 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
     }, learnMs);
     again.unref?.();
     try {
-      // Its holders' and writers' topics alone, where its Filament takes `?only=` (its desk flag `events-only`): no record
+      // Its holders', its writers' and its load's topics alone, where its Filament takes `?only=` (its desk flag `events-only`): no record
       // streams past unread.
-      const res = await r.open(`/events?tab=${enc(tab)}${r.flags.includes("events-only") ? "&only=turns,writers" : ""}`, { signal: ctl.signal });
+      const res = await r.open(`/events?tab=${enc(tab)}${r.flags.includes("events-only") ? "&only=turns,writers,load" : ""}`, { signal: ctl.signal });
       if (res.status !== 200 || !String(res.headers.get("content-type") || "").includes("text/event-stream") || !res.body) {
         void res.body?.cancel().catch(() => {});
         return;

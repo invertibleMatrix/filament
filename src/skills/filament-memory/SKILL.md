@@ -154,8 +154,8 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
   `memory.capture.excludeClients` (user-agent prefixes), `memory.capture.excludeModels` (route-style patterns),
   `memory.capture.excludeFolders`.
 - **Remember you across projects** (Settings › Memory › About you; `memory.aboutUser.everywhere`, off): for a Filament one
-  person uses, how they like to work, what they corrected and their taste in style hold in every project, and a new chat gets a few lines of it as a hint; `memory.aboutUser.lookFor`: what to look for first, in
-  their words.
+  person uses, how they like to work, what they corrected and their taste in style hold in every project, and a new chat gets a few lines of it as a hint. **Look first for** (`memory.aboutUser.lookFor`): what
+  matters most, in their words. **What it knows of you** leads to it in the Library.
 - **Models**, **Commands** (`memory.commands.prefix`, `@mem` at first), **Import past sessions** (Claude Code's chats
   at a click, or an existing Mnemosyne database), **Backups** (**Back up now** once a folder is saved, the list on disk
   with **Restore**), **Privacy** (`memory.privacy.encryptArchive`, `memory.privacy.searchIndex`), **Rules that act**

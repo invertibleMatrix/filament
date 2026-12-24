@@ -20,7 +20,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 | "Get that chat from my Mac", "carry on here with what I did there" | *Continue here*, below: any chat of that machine's comes to this one |
 | "I only want the files it changed there" | **Bring back changes**: the chat stays there |
 | "Start something new on the Mac" | **Run on**, for a new chat of theirs. For work this chat leads there, a thread or a sub-agent (skill **filament-remote-agents**) |
-| "Which machine is free?", "Is my PC overloaded?" | *How loaded each machine is*, below: `filament machines --load`, or `list_machines` |
+| "Which machine is free?", "Is my PC overloaded?", "What is this card?" | *How loaded each machine is*, below: `filament machines --load`, or `list_machines` |
 | "Where is this chat now?" | Its row says "on <machine>"; `filament chats continue <id>` |
 | "It says offline", "I see old words" | *One row*, below: the copy here, with **Try again** |
 
@@ -63,6 +63,11 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   `list_machines`.
 - From a shell: `filament machines --load` (`--json` for figures), this machine and each this command line is
   connected to. An older Filament there has no figures: its line says to update it, and the rest works on.
+- **Overloaded while chats work there**: a card at the left bar's foot says it once, for this machine and each listed
+  one: memory under 7% for 30 seconds (on a Mac, its own critical word), CPUs full for 5 minutes, or a disk under 5 GB
+  and 5%. It names the chats that take the most, each with **Move…**, which opens the sheet to continue it elsewhere.
+  **Not now** hides it until it happens again. Off at Settings › Machines › **Say when a machine is overloaded**
+  (`ui.desk.overload`). No card for a load that is not the chats' (a game), nor with no other machine paired.
 - Asked where to work, read the loads, name the machine and why in a line, and let the person choose.
 
 ## The machines menu and page

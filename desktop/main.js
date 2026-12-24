@@ -1918,6 +1918,8 @@ async function run() {
    * @type {Map<string, { rows: import("./lib/watch.js").NowGroups, recent: import("./lib/watch.js").DeskChat[], flags: string[] }>}
    */
   const deskLooks = new Map();
+  /** What each other machine says it is overloaded in now. @type {Map<string, import("../src/services/machine-overload.js").Spell[]>} */
+  const overloads = new Map();
   /** The desk as this computer's page last heard it, and as sent. @type {any} */
   let deskNow = null;
   let deskSaid = "";
@@ -1933,7 +1935,7 @@ async function run() {
       const row = machineRows.find((r) => r.id === k.id);
       const refused = !k.off && !!row?.refused;
       const had = k.off || refused ? null : deskLooks.get(k.id);
-      return { id: k.id, name: k.name, status: k.off ? "disconnected" : (row?.status ?? "reconnecting"), refused, color: colorOf(k), icon: iconOf(k), rows: had?.rows ?? { needs: [], works: [], done: [] }, recent: had?.recent ?? [], flags: had?.flags ?? [] };
+      return { id: k.id, name: k.name, status: k.off ? "disconnected" : (row?.status ?? "reconnecting"), refused, color: colorOf(k), icon: iconOf(k), rows: had?.rows ?? { needs: [], works: [], done: [] }, recent: had?.recent ?? [], overload: k.off || refused ? [] : (overloads.get(k.id) ?? []), flags: had?.flags ?? [] };
     }),
   });
   /** The desk told to this computer's page — Filament's own page in the harness window — where it moved. */
@@ -2004,6 +2006,11 @@ async function run() {
     tell: (f) => {
       if (f.type === "moved") fleet.reread(f.machine, f.chains);
       if (f.type !== "writer" && f.type !== "down") lookSoon(f.machine);
+      // What it is overloaded in, until its stream is down: what stands then is said by its next hello.
+      if (f.type === "hello" || f.type === "overload" || f.type === "down") {
+        overloads.set(f.machine, ("spells" in f && f.spells) || []);
+        tellDesk();
+      }
     },
   });
   ipcMain.handle("filament:desk-call", (e, p) => (deskPage(e) ? desk.call(p) : null));

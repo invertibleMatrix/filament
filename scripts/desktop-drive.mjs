@@ -27,7 +27,7 @@ import { createServer, request } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import electronPath from "electron";
 import { defaultConfig } from "../src/config.js";
 import { anthropicReply, FAKE_SIDECAR, fakeUpstream } from "../test/helpers/app.js";
@@ -318,10 +318,20 @@ async function pairedDesk(what) {
   // Named before its first start, as its Settings would name it: else it takes this computer's name.
   const idS = randomUUID();
   writeFileSync(join(dataS, "machine.json"), JSON.stringify({ version: 1, id: idS, name: "Studio", named: true }));
+  // Its memory, as its system says it: 4 GB, all but gone while `full` is there.
+  const full = join(dataS, "memory-full");
+  const memory = join(dataS, "memory.mjs");
+  writeFileSync(memory, `import os from "node:os";
+import { existsSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+os.totalmem = () => 4 * 1024 ** 3;
+os.freemem = () => 4 * 1024 ** 3 * (existsSync(${JSON.stringify(full)}) ? 0.03 : 0.6);
+syncBuiltinESMExports();
+`);
   /** Studio's Filament started, its PID once it answers. */
   const startStudio = async () => {
     // Its copies under the drive's folder, never the person's own Filament copies.
-    const S = spawn(process.execPath, [join(ROOT, "bin", "filament.js"), "--data-dir", dataS, "--port", String(portS)], { env: { ...plainEnv(), FILAMENT_COPIES_DIR: join(base, "copies") }, stdio: "ignore", windowsHide: true });
+    const S = spawn(process.execPath, [join(ROOT, "bin", "filament.js"), "--data-dir", dataS, "--port", String(portS)], { env: { ...plainEnv(), FILAMENT_COPIES_DIR: join(base, "copies"), NODE_OPTIONS: `--import=${pathToFileURL(memory).href}` }, stdio: "ignore", windowsHide: true });
     if (S.pid) mine.push({ pid: S.pid, label: "Studio's Filament" });
     await until(() => stateAt(portS), 60000, "answer from Studio's Filament");
     return /** @type {number} */ (S.pid);
@@ -388,7 +398,7 @@ async function pairedDesk(what) {
     await until(() => D.exited(), 30000, "the app at the desk's end");
     endTree(pidS);
   };
-  const studio = { stop: () => endTree(pidS), start: async () => void (pidS = await startStudio()) };
+  const studio = { stop: () => endTree(pidS), start: async () => void (pidS = await startStudio()), outOfMemory: () => writeFileSync(full, "") };
   return { portS, idS, kept, atS, portD, debugD, harnessD, railD, inD, inRail, paired, home, studio, quit };
 }
 
@@ -627,7 +637,7 @@ async function driveMoves() {
   const rowsSaid = () => inD(`[...document.querySelectorAll(".now-row, .sess-row")].filter((r) => (r.getAttribute("data-key") || "").includes(${JSON.stringify(id)})).map((r) => r.innerText.split("\\n").slice(1).join(" "))`);
   const one = /** @type {any} */ (await until(async () => {
     const r = /** @type {any} */ (await rowsSaid());
-    return r?.length === 1 && /Studio/.test(r[0]) ? r : null;
+    return r?.length === 1 && /Studio/.test(r[0]) && !/going to/.test(r[0]) ? r : null;
   }, 90000, "one row, Studio's").catch(() => rowsSaid()));
   await picture(harnessD, "38-one-row");
   check("38. a chat continued on Studio from its row's menu: the sheet names it and offers a folder Studio takes; one row afterwards, with Studio's name, its project in the folder named",
@@ -797,6 +807,36 @@ async function driveMoves() {
   const words = (/** @type {any[]} */ all) => (all?.length ? all.map((x) => `${x.of === kept || x.of === idS ? "Studio" : "this computer"}: ${x.g.join(", ") || "none"}`).join("; ") : "none");
   const whole = (/** @type {any[]} */ all) => all?.length === 2 && all.every((x) => ["cpu", "memory", "disk"].every((g, i) => x.g[i]?.startsWith(`${g} `) && /\d/.test(x.g[i])));
   check("38. how loaded both machines are: CPU, memory and disk on the Machines page and in the machines menu", whole(page) && whole(menu), `page: ${words(page)}; menu: ${words(menu)}`);
+  await start();
+
+  // Studio out of memory while a chat's command holds much of it: one card here, whose Move… asks for that chat here,
+  // and which Not now puts away. A Mac says so by its own word, which nothing here can put in its mouth.
+  if (process.platform !== "darwin") {
+    const at = join(root, "studio-own", "kelp");
+    mkdirSync(at, { recursive: true });
+    brain = (c) => (c.kind === "anthropic" && c.body?.tools?.length && JSON.stringify(c.body.messages?.at(-1) ?? "").includes("HOLD-kelp")
+      ? anthropicReply("", { model: "claude-sonnet-5-5", stop: "tool_use", blocks: [{ type: "tool_use", id: "hold1", name: "bash", input: { command: `"${process.execPath.replaceAll("\\", "/")}" -e "const b = Buffer.alloc(400 * 1024 * 1024, 1); setTimeout(() => b, 110000)"` } }] })
+      : undefined);
+    const s = String((await (await call(portS, "/api/sessions", { cwd: at, model: "claude-sonnet-5-5", preset: "plain" })).json()).id);
+    const turn = call(portS, `/api/sessions/${encodeURIComponent(s)}/turns`, { content: "HOLD-kelp", stream: false }).then((r) => r.text(), () => "");
+    studio.outOfMemory();
+    const cardIn = `document.querySelector(".upd-notice.is-overload:not([hidden])")`;
+    const said = String((await until(() => inD(`${cardIn}?.innerText || null`), 100000, "the card").catch(() => "")) ?? "");
+    await picture(harnessD, "38-overloaded");
+    await inD(`(${cardIn}?.querySelector(".ovl-chat button")?.click(), true)`);
+    const sheet = `document.querySelector('.zc-dialog[aria-label="Continue here"]')`;
+    const asks = await until(() => inD(`${sheet}?.textContent.includes("“HOLD-kelp” comes from Studio") || null`), 30000, "its sheet").catch(() => null);
+    await picture(harnessD, "38-overloaded-move");
+    await inD(`([...(${sheet}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "Cancel")?.click(), true)`);
+    await inD(`(${cardIn}?.querySelector(".upd-later")?.click(), true)`);
+    const away = await until(() => inD(`!${cardIn} || null`), 5000, "the card away").catch(() => null);
+    check("38. Studio out of memory while a chat works there: one card here names it and the chat that holds the most, whose Move… opens its sheet; Not now puts it away",
+      /^Studio is almost out of memory/.test(said) && /HOLD-kelp\s+\d+\.\d MB\s+Move…/.test(said) && asks === true && away === true,
+      `the card: ${said.replace(/\s+/g, " ") || "none"}; ${asks ? "its sheet" : "no sheet"}; ${away ? "put away" : "still there"}`);
+    brain = null;
+    await call(portS, `/api/sessions/${encodeURIComponent(s)}/stop`, {}).catch(() => null);
+    void turn;
+  }
   await desk.quit();
 }
 

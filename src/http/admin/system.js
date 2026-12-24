@@ -46,6 +46,7 @@ import { roomAt } from "../../adapters/git/folder-there.js";
 import { createMachineCaps } from "../../services/machine-caps.js";
 import { createMachineLoad } from "../../services/machine-load.js";
 import { createChatLoad } from "../../services/chat-load.js";
+import { createOverloadWatch } from "../../services/machine-overload.js";
 import { listProcesses } from "../../adapters/agents/left-running.js";
 import { AGENT_TAKES, agentFolderRefusal } from "./remote.js";
 
@@ -125,6 +126,7 @@ export function systemRoutes(a) {
     codingAgents = null,
     accounts = null,
     programs = () => [],
+    chatsWork = () => false,
     chatLoad = createChatLoad({
       table: () => listProcesses({ waitMs: TABLE_WAIT_MS }), programs, cpus: () => cpus().length, total: totalmem,
       leadOf: (chat) => threadLead((id) => memory?.archive?.threadsOf(id).from ?? null, chat),
@@ -136,6 +138,10 @@ export function systemRoutes(a) {
         { of: "data", path: dataDir },
         ...(memory?.projects?.() || []).filter((/** @type {any} */ p) => p.cwd).map((/** @type {any} */ p) => ({ of: /** @type {const} */ ("projects"), path: String(p.cwd) })),
       ],
+    }),
+    overload = createOverloadWatch({
+      read: machineLoad.memoryAndDisks, working: chatsWork, on: () => config?.get().ui?.desk?.overload !== false,
+      tell: (spells) => a.events?.publish("load", { type: "overload", spells }),
     }),
   } = a;
   /**
@@ -580,7 +586,7 @@ export function systemRoutes(a) {
       "/events",
       // A device revoked, or signed out, hears no more: its stream ends at once (index.js, as every device's request).
       // Where the page is — this computer or a paired machine — is its tab's place: the words say where a chat is open.
-      (r) => attachEventsStream(r.req, r.res, a, placeOf(r.who, a.machine?.get?.()?.name), r.who?.kind === "guest" ? guestHears(r.who.visit, a.memory?.archive) : null),
+      (r) => attachEventsStream(r.req, r.res, { ...a, overload }, placeOf(r.who, a.machine?.get?.()?.name), r.who?.kind === "guest" ? guestHears(r.who.visit, a.memory?.archive) : null),
     ],
   ];
 }

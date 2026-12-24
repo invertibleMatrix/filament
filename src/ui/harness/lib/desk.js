@@ -61,7 +61,9 @@ const NAME_MOST = 80;
  */
 /**
  * @typedef {{ needs: DeskRow[], works: DeskRow[], done: DeskRow[] }} DeskGroups
- * @typedef {DeskMachine & { flags: string[], rows: DeskGroups, recent: DeskChat[] }} DeskMachineSaid
+ * What a machine is overloaded in, since when (src/services/machine-overload.js).
+ * @typedef {{ of: "memory" | "cpu" | "disk", since: number, freeBytes?: number, totalBytes?: number, drive?: string }} Spell
+ * @typedef {DeskMachine & { flags: string[], rows: DeskGroups, recent: DeskChat[], overload: Spell[] }} DeskMachineSaid
  * @typedef {{ here: { id: string, machine: string, name: string, color: string, icon: string }, machines: DeskMachineSaid[] }} Desk
  *   `here.machine`: this computer's id as the other machines know it, that a chat of theirs names in its `away`; "" from
  *   an app that tells none
@@ -218,6 +220,17 @@ function chatOf(c, m) {
 export const readDeskChats = (list, m) =>
   (Array.isArray(list) ? list.slice(0, ROWS_MOST) : []).map((c) => chatOf(c, m)).filter(/** @returns {c is DeskChat} */ (c) => !!c);
 
+/** What a machine says it is overloaded in, read: each of a kind known, once. @param {unknown} raw @returns {Spell[]} */
+export function spellsOf(raw) {
+  /** @type {Spell[]} */
+  const out = [];
+  for (const s of Array.isArray(raw) ? raw.slice(0, 3) : []) {
+    if (!["memory", "cpu", "disk"].includes(s?.of) || !Number.isFinite(s.since) || out.some((x) => x.of === s.of)) continue;
+    out.push({ of: s.of, since: s.since, ...(s.freeBytes >= 0 && s.totalBytes > 0 && s.freeBytes <= s.totalBytes ? { freeBytes: Number(s.freeBytes), totalBytes: Number(s.totalBytes) } : {}), ...(/^[A-Z]:$/.test(s.drive) ? { drive: s.drive } : {}) });
+  }
+  return out;
+}
+
 /**
  * The desk as the app told it, read: This computer's name and look, and each other machine with its rows and chats —
  * none for one this window is refused by. Null for what is no desk.
@@ -236,6 +249,7 @@ export function readDesk(raw) {
     const group = (g) => (m.refused || !Array.isArray(x.rows?.[g]) ? [] : x.rows[g].slice(0, ROWS_MOST).map((/** @type {any} */ r) => rowOf(r, m, g)).filter(/** @returns {r is DeskRow} */ (r) => !!r));
     machines.push({
       ...m,
+      overload: m.refused ? [] : spellsOf(x.overload),
       flags: Array.isArray(x.flags) ? x.flags.filter((/** @type {unknown} */ f) => typeof f === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(f)).slice(0, 32) : [],
       rows: { needs: group("needs"), works: group("works"), done: group("done") },
       recent: m.refused || !Array.isArray(x.recent) ? [] : x.recent.slice(0, RECENT_MOST).map((/** @type {any} */ c) => chatOf(c, m)).filter(/** @returns {c is DeskChat} */ (c) => !!c),

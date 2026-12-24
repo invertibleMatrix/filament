@@ -105,6 +105,7 @@ told words, the web and context are each chat's.
 | **Other agents** | | Memory's door for other agents, on Connect other apps |
 | **Leave this project out of memory** | (memory's left-out folders) | Under a project: no capture, no recall there |
 | **Memory reads its chats**, **Searchable** | `privacy.learn`, `privacy.index` | Under a project |
+| **Remember you across projects**, **Look first for** | `memory.aboutUser.everywhere` (off), `memory.aboutUser.lookFor` | **What it knows of you** leads to the Library |
 | **Model** | `memory.models.summarizer`, `memory.models.effort` | `filament memory models` lists choices. Auto skips agents. |
 | **The engine** | | Install, Restart, Uninstall |
 | **Recall by meaning** | `memory.engine.embeddings` | |
@@ -130,13 +131,14 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | Advanced | `server.allowedHosts`, `server.advertiseEffortSuffixes` |
 | Remote access › **This machine**, **This device** | Its name; sign out |
 | **Programs on this computer** | `server.loopbackTrust`: what a program on this computer needs to be let in |
-| **Calls without the owner key** | How many calls came without it (a count, nothing to set) |
+| **Calls without the owner key** | How many calls came without it (a count) |
 | **Reach this machine on my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Certificate**, **Certificate key**, **Windows Firewall** |
 | **Share on my tailnet**, **Trust my own tailnet login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
 | **Machines** | A card for each machine with what each lets the other do: skill **filament-remote-agents** |
-| Machines › **Machine map** | A map or a list of every machine; select one to change what it may do here or unlink it. See **filament-machines**. |
-| **Map and list** | Opens **Settings › Machines**: every machine, and what each may do |
-| **Thread views** | Approve, deny or end a device’s read-only view of a remote thread running here. See **filament-remote-access**. |
+| Machines › **Machine map** | Every machine; select one to change what it may do here or unlink it: skill **filament-machines** |
+| **Say when a machine is overloaded** | `ui.desk.overload` (on): that skill |
+| **Map and list** | Opens **Settings › Machines** |
+| **Thread views** | A device’s read-only view of a remote thread here: skill **filament-remote-access** |
 | **Add a machine**, **Browsers and command lines**, **New code** | Pairing and devices: skill **filament-remote-access** |
 | **Set up a machine over SSH** | Skill **filament-servers** |
 | **Machines** › a machine's **Left bar** | `ui.desk.hidden`: the machines whose chats this computer's left bar leaves out (all listed by default); `filament desk` |
@@ -172,7 +174,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Use memory** | `filament memory on\|off` |
 | **Ask before a handoff** | `experimental.askHandoff`: off, a switch of model, coding agent or account carries the chat over as its card's Recommended would |
 | **Ask before compacting** | `experimental.askCompaction`: off, Filament makes room as the compaction card's Recommended would; the chat's own `context.compaction.mode`, `resumeQuestion` and `changeQuestion` still say whether to ask at all |
-| **Start fresh after a cold cache** | `experimental.freshAfterCold`: on by default, a coding agent's session whose cache went cold after a break, or one switched back to, starts fresh from Filament's copy — the instant fold, else the side model's summary, else the fold; a session that holds little, or turns Filament's copy only points to, goes on as it stands; off, it goes on in its old session |
+| **Start fresh after a cold cache** | `experimental.freshAfterCold` (on): a coding agent's session whose cache went cold, or one switched back to, starts fresh from Filament's copy, unless it holds little; off, it goes on in its old session |
 | **Compact idle chats before their cache ends** | `experimental.idleCompaction`: off by default |
 | **Cursor through its SDK** | `experimental.cursorSdk` |
 | About › **Version**, **Updates**, **Running for**, **Restart Filament**, **Open the console**, **Records** | |

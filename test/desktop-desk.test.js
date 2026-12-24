@@ -174,7 +174,7 @@ test("a sign-in a machine sends again on the desk's and the watch's calls is kep
 test("the table alone: an operation not in it, a path, a name off the prototype, a machine not kept or This computer, a field that does not fit — refused here, nothing sent", async () => {
   const there = scripted();
   const { desk } = deskOver(there, { machines: () => [kept(), { ...kept({ id: "local", name: "This computer" }), local: true }] });
-  assert.deepEqual([...DESK_OPS].sort(), ["chats", "create", "holders", "live-state", "me", "mode", "search", "stop", "turn"]);
+  assert.deepEqual([...DESK_OPS].sort(), ["chats", "create", "holders", "live-state", "me", "mode", "search", "stop", "takes", "turn"]);
   for (const op of ["fetch", "/sessions", "GET /memory/sessions", "__proto__", "constructor", "toString", "hasOwnProperty", ""]) {
     const a = await desk.call({ op, machine: "m-mac", path: "/remote/devices" });
     assert.equal(a.ok, false, op);
@@ -242,6 +242,14 @@ test("a read: made here, as the window's sign-in there, its list cut to what the
   assert.ok(there.calls.every((c) => c.headers.cookie === COOKIE && c.headers["x-filament-ui"] === "1"), "every call as the window's sign-in there");
   assert.ok(there.sent().every((c) => !("x-filament-tab" in c.headers) && !("x-filament-take" in c.headers)), "a read writes no chat");
   assert.equal(JSON.stringify(a).includes("cookie-of"), false, "no sign-in in what the page hears");
+});
+
+test("what its chats take of it: their ids and figures alone, null where that machine cannot tell", async () => {
+  let load = /** @type {any} */ ({ at: 1, chats: [{ chat: "c1", memoryBytes: 5, cpuPercent: 2.5, programs: 3, title: "x" }, { chat: "../x", memoryBytes: 1 }, null], shared: [{ chats: ["c2"] }] });
+  const { desk } = deskOver(scripted({ on: (_, path) => (path === "/machine/chats" ? answer(200, { load }) : null) }));
+  assert.deepEqual((await desk.call({ op: "takes", machine: "m-mac" })).json, { chats: [{ chat: "c1", memoryBytes: 5, cpuPercent: 2.5 }] });
+  load = null;
+  assert.deepEqual((await desk.call({ op: "takes", machine: "m-mac" })).json, { chats: null });
 });
 
 test("a write about a chat goes as the desk's tab there, taking the chat as the person acts; a stop, a mode; a refusal says the machine's words, a press refused says pair again", async () => {
@@ -435,7 +443,7 @@ test("a machine that says events-only is asked for the desk's topics alone (an o
   const { desk } = deskOver(there);
   desk.sync();
   await until(() => there.streams.length === 1, "its stream asked for");
-  assert.deepEqual(there.calls.filter((c) => c.path.startsWith("/events")).map((c) => c.path), ["/events?tab=desk-test&only=turns,writers"]);
+  assert.deepEqual(there.calls.filter((c) => c.path.startsWith("/events")).map((c) => c.path), ["/events?tab=desk-test&only=turns,writers,load"]);
   desk.close();
 });
 

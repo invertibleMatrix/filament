@@ -105,20 +105,26 @@ const progressSent = (payload) => (payload?.record?.priorChanges ? { ...payload,
  * that left while its stream waited (memory's open, at the front door) is gone already: nothing is attached for it.
  * @param {import("node:http").IncomingMessage} req
  * @param {import("node:http").ServerResponse} res
- * @param {{ events: any, sseClients: Set<any>, VERSION: string, sessionWriters?: import("../services/session-writers.js").SessionWriters | null }} a
+ * @param {{ events: any, sseClients: Set<any>, VERSION: string, sessionWriters?: import("../services/session-writers.js").SessionWriters | null,
+ *   overload?: Pick<ReturnType<typeof import("../services/machine-overload.js").createOverloadWatch>, "listen" | "spells"> | null }} a
+ *   `overload`: what says this machine is overloaded, watched while a stream is open: its hello carries what stands
  * @param {import("../services/session-writers.js").Place | null} [place]  where the page is: this computer, or a paired machine
  * @param {((payload: any) => any) | null} [heardAs]  a message as this page may hear it, null for one it may not (a
  *   website's visitor's: admin/embed.js `guestFeed`); none, and it hears every one as it is
  */
 export function attachEventsStream(req, res, a, place = null, heardAs = null) {
   if (res.destroyed) return;
-  const { events, sseClients, VERSION, sessionWriters = null } = a;
+  const { events, sseClients, VERSION, sessionWriters = null, overload = null } = a;
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
     connection: "keep-alive",
   });
-  res.write(`data: ${JSON.stringify({ type: "hello", version: VERSION })}\n\n`);
+  // Nothing of the machine for a website's visitor.
+  const deaf = heardAs ? null : overload;
+  const unheard = deaf?.listen();
+  const spells = deaf?.spells() ?? [];
+  res.write(`data: ${JSON.stringify({ type: "hello", version: VERSION, ...(spells.length ? { overload: spells } : {}) })}\n\n`);
   sseClients.add(res);
   const ping = setInterval(() => writeSse(sseClients, res, ": ping\n\n"), 25000);
   ping.unref?.();
@@ -147,8 +153,9 @@ export function attachEventsStream(req, res, a, place = null, heardAs = null) {
   // chat's agents' use of its browser (`browser`: its id, the call at work, when one last ran, whether the developer
   // holds it — the line over the chat's box, the owner's of 11-02), and each git mark read again behind the answer a page
   // was given that moved (`git`: `git-moved`, which read and each spelling of its folder, http/admin/git.js; the slowness
-  // of 11-02) — the dashboard's handler ignores `turns`, `subagents`, `settings`, `writers`, `graph`, `compactions`,
-  // `artifacts`, `copies`, `space`, `spend`, `browser` and `git`, and
+  // of 11-02), and this machine overloaded and no longer (`load`: `overload` with what stands,
+  // services/machine-overload.js) — the dashboard's handler ignores `turns`, `subagents`, `settings`, `writers`, `graph`, `compactions`,
+  // `artifacts`, `copies`, `space`, `spend`, `browser`, `git` and `load`, and
   // of `config` all but a discovery (a team's save rides `config` too, as `teams-changed`: HarnessV4_Tasks C9; a saved
   // agent's as `agents-changed`: E15); never a run's events.
   // A harness page (`?tab=`) is sent no record and no operation: none of it reads one, and a coding agent's finish runs
@@ -164,7 +171,7 @@ export function attachEventsStream(req, res, a, place = null, heardAs = null) {
   const hear = (topic, fn) => (!only || only.has(topic) ? events.subscribe(topic, fn) : () => {});
   /** @param {any} payload @param {object} [entry] */
   const sendRecord = (payload, entry) => send(payload?.type === "progress" ? progressSent(payload) : payload, entry);
-  const offs = [...(tab ? [hear("runs", send)] : [hear("record", sendRecord), hear("op", send)]), hear("turns", send), hear("subagents", send), hear("config", send), hear("settings", send), hear("writers", send), hear("claims", send), hear("engine", send), hear("graph", send), hear("accounts", send), hear("compactions", send), hear("artifacts", send), hear("copies", send), hear("space", send), hear("spend", send), hear("browser", send), hear("git", send)];
+  const offs = [...(tab ? [hear("runs", send)] : [hear("record", sendRecord), hear("op", send)]), hear("turns", send), hear("subagents", send), hear("config", send), hear("settings", send), hear("writers", send), hear("claims", send), hear("engine", send), hear("graph", send), hear("accounts", send), hear("compactions", send), hear("artifacts", send), hear("copies", send), hear("space", send), hear("spend", send), hear("browser", send), hear("git", send), hear("load", send)];
   const off = () => {
     for (const f of offs) f();
   };
@@ -174,5 +181,6 @@ export function attachEventsStream(req, res, a, place = null, heardAs = null) {
     off();
     sseClients.delete(res);
     leave();
+    unheard?.();
   });
 }

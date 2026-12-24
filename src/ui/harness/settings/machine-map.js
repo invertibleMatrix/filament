@@ -201,6 +201,9 @@ const THERE_WORDS = [["agents", "run chats there"], ["codingAgents", "use its co
 /** @param {string} s */
 const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** Whether the left bar says a machine is overloaded (lib/overload-card.js): under them all. @param {import("../lib/config-rows.js").ConfigKit} kit */
+export const overloadRow = (kit) => kit.field("ui.desk.overload", { label: "Say when a machine is overloaded", desc: "A card in the left bar when memory, CPUs or a disk run out while chats work there, with the chats to move away." });
+
 /** How long ago, in a few words. @param {number} ms */
 export const agoWords = (ms) => {
   const m = Math.floor(ms / 60_000);

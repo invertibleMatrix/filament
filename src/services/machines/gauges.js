@@ -65,6 +65,22 @@ export function workDisk(disks) {
   return null;
 }
 
+/**
+ * What a machine says it is overloaded in (services/machine-overload.js), each figure in its range or left out; none
+ * for what is no such word. @param {unknown} raw @returns {import("../machine-overload.js").Spell[]}
+ */
+export function readSpells(raw) {
+  /** @type {import("../machine-overload.js").Spell[]} */
+  const out = [];
+  for (const s of Array.isArray(raw) ? raw.slice(0, 3) : []) {
+    const since = figure(s?.since);
+    if (!["memory", "cpu", "disk"].includes(s?.of) || since === null || out.some((x) => x.of === s.of)) continue;
+    const [free, total] = [figure(s.freeBytes), figure(s.totalBytes)];
+    out.push({ of: s.of, since, ...(total && free !== null && free <= total ? { freeBytes: free, totalBytes: total } : {}), ...(/^[A-Z]:$/.test(s.drive) ? { drive: s.drive } : {}) });
+  }
+  return out;
+}
+
 /** Whether a disk runs short. @param {Disk} d */
 const diskShort = (d) => d.freeBytes < DISK_SHORT_BYTES && d.freeBytes < d.totalBytes * DISK_SHORT;
 /** A disk's line: its letter, its room and what stands on it. @param {Disk} d */
