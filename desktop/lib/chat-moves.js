@@ -9,8 +9,8 @@ import { FOR, createReach, othersOf } from "./reach.js";
 import { isTransfer } from "../../src/core/move-wire.js";
 import { NO_FACTS, factsOf, moveRefusal } from "../../src/services/machines/facts.js";
 
-/** What the page may ask: the machines, one of them asked now, a move's sheet, its next try or its end by a new ticket, and what changed there read. */
-export const MOVE_OPS = Object.freeze(["places", "place", "look", "again", "cancel", "bring"]);
+/** What the page may ask: the machines, one of them asked now, a move's sheet, that of a chat that comes back here, a move's next try or its end by a new ticket, and what changed there read. */
+export const MOVE_OPS = Object.freeze(["places", "place", "look", "here", "again", "cancel", "bring"]);
 
 /**
  * @typedef {import("./machines.js").Machine} Machine
@@ -62,7 +62,7 @@ export function createChatMoves({ machines, here, ...io }) {
 
   /**
    * The ticket of a transfer, opened there as this window's device: what this computer's Filament is told of it; else
-   * why there is none. `role`: that machine's side of the copy. @param {string} id @param {string} transfer @param {"landing" | "source"} role
+   * why there is none. `role`: that machine's side of the copy. @param {string} id @param {string} transfer @param {"landing" | "source" | "line"} role
    */
   const ticketAt = async (id, transfer, role) => {
     const m = machineOf(id);
@@ -98,7 +98,7 @@ export function createChatMoves({ machines, here, ...io }) {
     }
     if (!isTransfer(p.transfer)) throw new Error("which move?");
     if (p.op === "bring" && !isTransfer(p.bring)) throw new Error("which changes?");
-    const got = p.op === "bring" ? await ticketAt(p.machine, p.bring, "source") : await ticketAt(p.machine, p.transfer, "landing");
+    const got = p.op === "bring" ? await ticketAt(p.machine, p.bring, "source") : await ticketAt(p.machine, p.transfer, p.op === "here" || p.comes === true ? "line" : "landing");
     const way = got && "ticket" in got ? got : null;
     // With no ticket of this window's, this computer's Filament opens one by its own access, where it has any.
     const by = way ? { ways: way.ways, ticket: way.ticket } : {};
@@ -106,7 +106,9 @@ export function createChatMoves({ machines, here, ...io }) {
     const { chat, folder, take, leave } = p;
     const a = answered(await (p.op === "bring"
       ? here(`/moves/${p.transfer}/bring`, { method: "POST", body: { bring: p.bring, ...by } })
-      : here("/moves", { method: "POST", body: { chat, transfer: p.transfer, ...(way ?? { to: { id: p.machine } }), folder, take, leave } })));
+      : p.op === "here"
+        ? here("/moves/here", { method: "POST", body: { chat, transfer: p.transfer, ...by, folder, take, leave } })
+        : here("/moves", { method: "POST", body: { chat, transfer: p.transfer, ...(way ?? { to: { id: p.machine } }), folder, take, leave } })));
     // Neither has access: what stands in this window's way is said, for that is the access the person gives it.
     const code = a.json?.code;
     if (got && "words" in got && (code === "UNPAIRED" || code === "AWAY" || (code === "ACCESS" && got.answers))) return { ...a, words: got.words };

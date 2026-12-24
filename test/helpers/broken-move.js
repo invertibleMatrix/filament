@@ -21,7 +21,7 @@ export const PAIRS = 4;
 
 /** Two machines that may die, paired, and a folder for the projects of each. @param {string} upstream */
 export async function pair(upstream) {
-  const overrides = { handover: { restMs: 50, againMs: [500] } };
+  const overrides = { handover: { restMs: 50, againMs: [500] }, calling: { answerMs: 4000 } };
   const [here, there] = await Promise.all(["Laptop", "Workstation"].map((name) => machineProcess({ name, upstream, overrides })));
   const dir = scratchDir("faults");
   const [mine, theirs] = [join(dir, "mine"), join(dir, "theirs")];
@@ -75,14 +75,14 @@ async function goneThere(two, name, chat) {
  * the two that is: `back`, it is on its way back to the project it left.
  * @param {Two} two @param {string} name @param {{ here?: string, there?: string, cut?: number, full?: { here?: string, there?: string } }} fault
  *   where each machine dies or its disk runs full, or after how many bytes the network is cut, twice as many each time after
- * @param {{ back?: boolean }} [o]
+ * @param {{ back?: boolean, comes?: boolean }} [o]  `comes`: on its way back, asked for by the machine it comes to, over the line that one holds
  * @returns {Promise<string[]>}  the machines that died, in turn
  */
-export async function broken(two, name, fault, { back = false } = {}) {
+export async function broken(two, name, fault, { comes = false, back = comes } = {}) {
   const chat = await chatIn(two, name);
   const from = back ? await goneThere(two, name, chat) : chat.folder;
   const [here, there] = back ? [two.there, two.here] : [two.here, two.there];
-  const way = { here, there, ...(back ? two.homeward : { remote: two.remote, ask: two.ask }) };
+  const way = back && !comes ? { here, there, ...two.homeward } : { here: two.here, there: two.there, remote: two.remote, ask: two.ask };
   const folder = back ? chat.folder : join(two.theirs, name);
   /** A word sent in the chat on each machine that runs: who took it. */
   let sent = 0;
@@ -103,7 +103,7 @@ export async function broken(two, name, fault, { back = false } = {}) {
   there.fill(fault.full?.there);
   /** The machines whose disk ran full on the way. @type {Set<string>} */
   const filled = new Set();
-  const move = moveOver(way, nextId());
+  const move = moveOver(way, nextId(), { comes });
   const died = () => !here.runs() || !there.runs();
   /** The move as it stands, or null where none is kept, or the machine that keeps it died. */
   const stands = async () => {
@@ -118,8 +118,8 @@ export async function broken(two, name, fault, { back = false } = {}) {
       if (died()) return "died";
       const m = await stands();
       if (m?.state === "done") return "done";
-      if (cut && there.relay.whole()) {
-        there.relay.cutAfter(cut);
+      if (cut && way.there.relay.whole()) {
+        way.there.relay.cutAfter(cut);
         cut *= 2;
         await probe();
       }
@@ -133,10 +133,10 @@ export async function broken(two, name, fault, { back = false } = {}) {
         filled.add(f.machine.name);
       }
       try {
-        if (m ? m.state === "failed" && !m.sheet : (await here.api("/api/moves")).status === 200) await ok(here, "POST", "/api/moves", { chat: chat.id, transfer: move.transfer, to: there.machine, ways: [{ url: there.far, fingerprint: way.remote.fingerprint }], ticket: await move.ticket(), ...(back ? {} : { folder }) });
+        if (m ? m.state === "failed" && !m.sheet : (await here.api("/api/moves")).status === 200) await ok(way.here, "POST", comes ? "/api/moves/here" : "/api/moves", { chat: chat.id, transfer: move.transfer, ...(comes ? {} : { to: there.machine }), ways: [{ url: way.there.far, fingerprint: way.remote.fingerprint }], ticket: await move.ticket(), ...(back ? {} : { folder }) });
         else if (m?.state === "asked") {
           assert.deepEqual([m.sheet.blockers, m.sheet.there.folder, !!m.sheet.back], [[], folder, back], name);
-          await move.go(m.print);
+          await move.go(m.print, comes ? { folder } : {});
         } else if (m?.state === "failed" || m?.error) await move.again({ ticket: await move.ticket() });
       } catch (/** @type {any} */ e) {
         if (!died() && !fault.cut && e?.code === "ERR_ASSERTION") throw e;
@@ -158,7 +158,7 @@ export async function broken(two, name, fault, { back = false } = {}) {
     assert.ok(!(takes && took.some(Boolean)), `${name}: ${dead.machine.name} is back, and both took a word`);
     await probe();
   }
-  there.relay.cutAfter(Infinity);
+  way.there.relay.cutAfter(Infinity);
   assert.deepEqual(deaths.slice().sort(), [fault.here && here.machine.name, fault.there && there.machine.name].filter(Boolean).sort(), `${name}: each died where it was to`);
   assert.deepEqual([...filled].sort(), [fault.full?.here && here.machine.name, fault.full?.there && there.machine.name].filter(Boolean).sort(), `${name}: each disk ran full where it was to`);
 
@@ -185,7 +185,7 @@ export async function broken(two, name, fault, { back = false } = {}) {
 }
 
 /**
- * Each fault on the pair that is free first. @param {Two[]} pairs @param {[string, Parameters<typeof broken>[2]][]} faults @param {{ back?: boolean }} [o]
+ * Each fault on the pair that is free first. @param {Two[]} pairs @param {[string, Parameters<typeof broken>[2]][]} faults @param {Parameters<typeof broken>[3]} [o]
  */
 export async function each(pairs, faults, o = {}) {
   const left = faults.slice();

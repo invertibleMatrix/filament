@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyFailure, frameOf, frameReader, isTransfer } from "../../core/move-wire.js";
+import { copyFailure, failureHead, frameOf, frameReader, isTransfer } from "../../core/move-wire.js";
 import { RUNTIME } from "../../core/runtime.js";
 import { removeTree } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
@@ -43,17 +43,20 @@ const envOf = () => {
  * both already, what changed `since` alone, put `into` the one here.
  * @typedef {{ role: "source", what: { roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], since?: import("./source.js").Since } }
  *   | { role: "landing", what: { roots: Record<string, import("./landing.js").LandingRoot>, into?: import("./put-in-place.js").Into } }} Opened
+ * The other machine: by its addresses and the transfer's ticket there, or over the line it holds here (lines.js).
+ * @typedef {{ ways: import("./far-side.js").Way[], ticket: string } | { line: true }} Far
  * @typedef {{ onProgress?: (p: import("./pump.js").Progress) => void, onLink?: (up: boolean, why: string) => void, signal?: AbortSignal, passes?: number, paused?: () => boolean }} RunO
  */
 
 /**
- * @param {{ dataDir: string, git?: (() => Promise<import("./scan.js").Git | null>) | null, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void, runtime?: import("../../core/runtime.js").Runtime }} o
+ * @param {{ dataDir: string, git?: (() => Promise<import("./scan.js").Git | null>) | null, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void, runtime?: import("../../core/runtime.js").Runtime,
+ *   lines?: Pick<import("./lines.js").Lines, "end"> | null }} o
  *   `git`: the git that says what a project tracks, asked at each start and never kept: its environment may hold a key;
  *   `busy`: whether a chat works here now, which a copy then stands back for
  */
-export function createCopiers({ dataDir, git = null, busy = () => false, idleMs = IDLE_MS, log = () => {}, runtime = RUNTIME }) {
+export function createCopiers({ dataDir, git = null, busy = () => false, idleMs = IDLE_MS, log = () => {}, runtime = RUNTIME, lines = null }) {
   const root = join(dataDir, MOVES_DIR);
-  /** @typedef {{ child: import("node:child_process").ChildProcess, pipe: import("node:net").Socket, ready: Promise<void>, asks: Map<number, { done: (v: any) => void, fail: (e: any) => void, tell?: (m: any) => void }>, idle: NodeJS.Timeout | null, gone: Promise<void> }} Lane */
+  /** @typedef {{ child: import("node:child_process").ChildProcess, pipe: import("node:net").Socket, ready: Promise<void>, asks: Map<number, { done: (v: any) => void, fail: (e: any) => void, tell?: (m: any, body: Uint8Array) => void }>, idle: NodeJS.Timeout | null, gone: Promise<void> }} Lane */
   /** @type {Map<string, Lane>} */
   const lanes = new Map();
   let seq = 0;
@@ -106,7 +109,7 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
       if (m.ready) return begun();
       const a = lane.asks.get(m.id);
       if (!a) return;
-      if (m.progress || m.link) return a.tell?.(m);
+      if (m.progress || m.link || m.far) return a.tell?.(m, body);
       lane.asks.delete(m.id);
       rest(transfer, lane);
       if (m.failed) a.fail(copyFailure(m.failed.error, m.failed.code, m.failed.files, m.failed.more));
@@ -135,7 +138,7 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
     }, idleMs);
     lane.idle.unref?.();
   };
-  /** @param {Lane} lane @param {any} head @param {Uint8Array | null} [body] @param {(m: any) => void} [tell] @returns {Promise<{ head: any, body: Buffer | null }>} */
+  /** @param {Lane} lane @param {any} head @param {Uint8Array | null} [body] @param {(m: any, body: Uint8Array) => void} [tell] @returns {Promise<{ head: any, body: Buffer | null }>} */
   const send = (lane, head, body = null, tell) =>
     new Promise((done, fail) => {
       if (lane.child.exitCode !== null || lane.child.signalCode !== null || lane.pipe.destroyed) return fail(copyFailure("the copy's process ended", "ENDED"));
@@ -189,7 +192,7 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
     /**
      * The copy made with the side on the other machine: until both hold the same, or files keep changing. A stop
      * leaves what came, for the next run to go on from. `paused`: asked every second: nothing is sent while it says so.
-     * @param {string} transfer @param {{ ways: import("./far-side.js").Way[], ticket: string }} far @param {RunO} [o]
+     * @param {string} transfer @param {Far} far @param {RunO} [o]
      * @returns {Promise<import("./pump.js").Copied>}
      */
     async run(transfer, far, { onProgress = () => {}, onLink = () => {}, signal, passes, paused = () => false } = {}) {
@@ -205,9 +208,17 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
         void send(lane, { op: "pace", streams }).catch(() => {});
       }, PACE_MS);
       pacing.unref?.();
+      const ended = new AbortController();
+      const there = "line" in far ? lines?.end({ transfer, onLink, signal: signal ? AbortSignal.any([signal, ended.signal]) : ended.signal }) : null;
+      /** A call the copy has for a machine that holds its line here, taken to it. @param {any} m @param {Uint8Array} body */
+      const relayed = (m, body) =>
+        void (there ? there(m.head, body.length ? body : null) : Promise.reject(copyFailure("that machine holds no line here", "NO_WAY")))
+          .then((r) => send(lane, { op: "heard", n: m.far, head: r.head }, r.body), (e) => send(lane, { op: "heard", n: m.far, failed: failureHead(e) }))
+          .catch(() => {}); // the copy's process ended: it is asked for again as the copy is
       try {
-        return (await send(lane, { op: "run", far: { ...far, transfer }, streams, ...(passes ? { passes } : {}) }, null, (m) => (m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
+        return (await send(lane, { op: "run", far: { ...far, transfer }, streams, ...(passes ? { passes } : {}) }, null, (m, body) => (m.far ? relayed(m, body) : m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
       } finally {
+        ended.abort(copyFailure("the copy ended", "ENDED"));
         clearInterval(pacing);
         signal?.removeEventListener("abort", halt);
       }

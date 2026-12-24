@@ -750,6 +750,7 @@ export const PRESS_TABLE = [
   ["GET /moves/places/:machine", READS],
   ["GET /moves/:transfer", READS],
   ["POST /moves", ALWAYS],
+  ["POST /moves/here", ALWAYS],
   ["POST /moves/:transfer/go", ALWAYS],
   ["POST /moves/:transfer/again", ALWAYS],
   ["POST /moves/:transfer/cancel", NARROWS],

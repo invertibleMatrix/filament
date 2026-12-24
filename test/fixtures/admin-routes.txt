@@ -391,6 +391,7 @@ POST /api/moves/*/bring/put
 POST /api/moves/*/bring/undo
 POST /api/moves/*/cancel
 POST /api/moves/*/go
+POST /api/moves/here
 POST /api/moves/tickets
 POST /api/owner/session
 POST /api/plugins/connectors/add

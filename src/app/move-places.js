@@ -60,7 +60,7 @@ export function createMovePlaces({ machines, own }) {
     },
     /**
      * A ticket for one transfer, opened there; else an error in words. `role`: that machine's side of the copy.
-     * @param {{ machine: string, transfer: string, role?: "landing" | "source" }} o
+     * @param {{ machine: string, transfer: string, role?: import("../services/move/tickets.js").Role }} o
      * @returns {Promise<{ to: { id: string, name: string }, ways: { url: string, fingerprint: string | null }[], ticket: string }>}
      */
     async ticketAt({ machine, transfer, role = "landing" }) {

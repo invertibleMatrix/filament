@@ -8,7 +8,7 @@ import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
-import { bestOf, moveCalls, placeWords, sheetWords, startWords } from "../src/ui/harness/lib/move-on.js";
+import { bestOf, commitWords, moveCalls, placeWords, sheetWords, startWords } from "../src/ui/harness/lib/move-on.js";
 import { moveOnSheet } from "../src/ui/harness/move-on-sheet.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -70,6 +70,30 @@ describe("the words", () => {
     assert.equal(placeWords(machine("x", { answers: false, words: "Studio does not answer" }), "m-1"), "Studio does not answer");
   });
 
+  test("back into the project it left: what changed alone goes, and what both changed is named with whose stands", () => {
+    const back = { folder: "/w/Game", repositories: 1, files: [{ path: "project/src/crab.txt", here: { size: 2048 }, there: { size: 1024 } }, { path: "project/old.txt", here: null, there: { size: 1024 } }], more: 0 };
+    const s = read({ files: { files: 3, bytes: 4096, gone: 1 }, servers: ["figma"], standing: ["alwaysRun", "loop.addedFolders"], leaving: { form: "fold" }, back });
+    const goes = move(s);
+    assert.deepEqual(sheetWords(goes).goes[1], { head: "What changed in the project", sub: "3 files, 4 KB, uncommitted work with them · 1 file deleted here" });
+    assert.deepEqual(sheetWords(goes).both, { head: "Changed on both machines. The one here goes into place, and Studio's own is kept there for 30 days.", files: [{ name: "src/crab.txt", sub: "2 KB here · 1 KB on Studio" }, { name: "old.txt", sub: "deleted here · 1 KB on Studio" }], more: 0 });
+    // The same one asked for from the machine it comes to: each end by its name there.
+    const comes = { ...goes, here: true, to: { id: "pc", name: "PC" }, of: { id: "mac", name: "Studio" } };
+    const w = sheetWords(comes);
+    assert.deepEqual(w.goes.slice(1).map((r) => r.sub), ["3 files, 4 KB, uncommitted work with them · 1 file deleted on Studio", "12 memories about this chat", "m-1, as this machine runs it"]);
+    assert.deepEqual(w.stays, [
+      { head: "The project there", sub: "Nothing of it is moved or deleted" },
+      { head: "Your sign-ins and keys", sub: "Sign in again here for figma" },
+      { head: "What you always allow in this chat", sub: "This machine asks you again" },
+      { head: "More folders you let this chat read", sub: "They are Studio's" },
+    ]);
+    assert.deepEqual([w.both?.head, w.both?.files[1].sub], ["Changed on both machines. Studio's comes into place, and yours is kept here for 30 days.", "deleted on Studio · 1 KB here"]);
+    assert.match(startWords(comes), /starts a new session on this machine/);
+    assert.match(commitWords(comes), /^Commits you made here meanwhile are kept/);
+    assert.equal(commitWords(move(read())), "");
+    const none = sheetWords({ ...comes, sheet: read({ files: { files: 0, bytes: 0, gone: 0 }, back: { ...back, files: [] } }) });
+    assert.deepEqual([none.goes[1].sub, none.both], ["Nothing since the chat came to Studio", null]);
+  });
+
   test("what the chat starts from there is said where there is something to say", () => {
     assert.equal(startWords(move(read())), "");
     assert.equal(startWords(move(read({ leaving: { summary: { way: "self", by: "Claude Code" } } }))), "Claude Code writes a summary here first, so its new session on Studio reads less");
@@ -84,6 +108,8 @@ test("the calls: by the app where it hears this page, its refusal thrown with it
   const own = moveCalls({ api });
   await own.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] });
   await own.again({ machine: "mac", transfer: "t" });
+  await own.here({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] });
+  assert.deepEqual(asked.splice(2), [["POST", "/moves/here", { chat: "c1", transfer: "t", folder: "", take: [], leave: [] }]]);
   assert.deepEqual(asked.splice(0), [["POST", "/moves", { chat: "c1", transfer: "t", folder: "", take: [], leave: [], to: { id: "mac" } }], ["POST", "/moves/t/again", {}]]);
   /** @type {any} */
   let answer = { ok: true, status: 200, json: { machines: [{ id: "mac", name: "Studio" }] } };
@@ -119,9 +145,9 @@ describe("the sheet", () => {
   /**
    * The sheet over the machines given, each a row or a promise of one. What the server holds of a move is \`moves\`, by its
    * transfer; \`tell\` says one moved on, as the events feed does.
-   * @param {Record<string, any>} rows @param {{ sheet?: (o: any) => any, live?: boolean, go?: (t: string, o: any) => any, pickAfterMs?: number }} [o]
+   * @param {Record<string, any>} rows @param {{ comes?: { id: string, name: string }, sheet?: (o: any) => any, live?: boolean, go?: (t: string, o: any) => any, pickAfterMs?: number }} [o]
    */
-  const opened = (rows, { sheet = () => read(), live = false, go, pickAfterMs = 5 } = {}) => {
+  const opened = (rows, { comes, sheet = () => read(), live = false, go, pickAfterMs = 5 } = {}) => {
     /** @type {Map<string, any>} */
     const moves = new Map();
     /** @type {any[]} */
@@ -145,6 +171,11 @@ describe("the sheet", () => {
         moves.set(o.transfer, { transfer: o.transfer, to: { id: o.machine, name: o.machine }, state: "look", progress: null, sheet: null, print: "" });
         setTimeout(() => moves.get(o.transfer)?.state === "look" && tell(o.transfer, { state: "asked", sheet: sheet(o), print: `print ${++n}` }), 1);
       },
+      here: async (/** @type {any} */ o) => {
+        await calls.look(o);
+        asked.at(-1)[0] = "here";
+        Object.assign(moves.get(o.transfer), { here: true, of: { id: o.machine, name: o.machine }, to: { id: "pc", name: "PC" } });
+      },
       get: async (/** @type {string} */ t) => structuredClone(moves.get(t)),
       go: async (/** @type {string} */ t, /** @type {any} */ o) => {
         asked.push(["go", t, o]);
@@ -153,7 +184,7 @@ describe("the sheet", () => {
       cancel: async (/** @type {any} */ o) => void asked.push(["cancel", o]),
     };
     let t = 0;
-    const d = moveOnSheet({ chat: { id: "c1", title: "Crab boss", model: "m-1", live }, calls, newTransfer: () => `t${++t}`, hear: (fn) => ((hears = fn), () => void (hears = () => {})), onGoing: (m) => void going.push(m), onPair: () => void paired++, pickAfterMs });
+    const d = moveOnSheet({ chat: { id: "c1", title: "Crab boss", model: "m-1", live }, comes, calls, newTransfer: () => `t${++t}`, hear: (fn) => ((hears = fn), () => void (hears = () => {})), onGoing: (m) => void going.push(m), onPair: () => void paired++, pickAfterMs });
     const body = doc.document.body;
     const all = (/** @type {string} */ sel) => /** @type {any[]} */ ([...body.querySelectorAll(sel)]);
     return {
@@ -179,6 +210,26 @@ describe("the sheet", () => {
     await until(() => s.going.length === 1, "on its way");
     assert.deepEqual(s.asked.slice(1), [["go", "t1", { print: "print 1", summary: true }]], "nothing of it cancelled as the sheet closed");
     assert.equal(s.all(".zc-dialog").length, 0);
+  });
+
+  test("continue here: the machine that has the chat is asked at once, and the yes names the folder it was given to", async () => {
+    const back = { folder: "/w/Game", repositories: 1, files: [{ path: "project/crab.txt", here: { size: 2048 }, there: { size: 1024 } }], more: 2 };
+    const s = opened({ Laptop: machine("Laptop") }, { comes: { id: "Studio", name: "Studio" }, sheet: () => read({ back, there: { folder: "/w/Game" } }) });
+    await s.isRead();
+    assert.deepEqual(s.asked, [["here", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [] }]]);
+    assert.deepEqual([s.machines(), s.goBtn().textContent, s.all(".mo-machines")[0].hidden], [[], "Continue here", true]);
+    assert.deepEqual(s.all(".mo-col").map((c) => c.querySelector(".chg-sect").textContent), ["Comes", "Stays on Studio"]);
+    assert.deepEqual([s.text(".bb-line"), s.text(".mo-folders p")], ["crab.txt2 KB on Studio · 1 KB here", "and 2 more"]);
+    s.goBtn().click();
+    await until(() => s.going.length === 1, "on its way");
+    assert.deepEqual(s.asked.slice(1), [["go", "t1", { print: "print 1", summary: true, folder: "/w/Game" }]]);
+  });
+
+  test("one closed unanswered is let go of on the machine that has the chat", async () => {
+    const s = opened({}, { comes: { id: "Studio", name: "Studio" } });
+    await s.isRead();
+    s.d.close();
+    assert.deepEqual(s.asked.slice(1), [["cancel", { machine: "Studio", transfer: "t1", comes: true }]]);
   });
 
   test("a machine that answers late holds no other, and never takes the pick back; the person's own pick is kept", async () => {

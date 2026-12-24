@@ -29,10 +29,12 @@ describe("a chat's way back, whatever breaks", () => {
   /** Each point of each once, the last of one with the middle of the other. @param {string[]} from @param {string[]} to */
   const both = (from, to) => Array.from({ length: Math.max(from.length, to.length) }, (_, i) => ({ here: from[i] ?? "", there: to[(i + (to.length >> 1)) % to.length] }));
 
-  test("both machines killed at every write that says how it stands", async () => {
-    for (const at of ["after move opening 1", "after joined 1", "before commit 1", "before owner here 1"]) assert.ok(passed.to.includes(at), at);
-    await each(pairs, both(passed.from, passed.to).map((f, i) => [`game${i}`, f]), { back: true });
-  });
+  for (const side of ["before", "after"])
+    test(`both machines killed just ${side} every write that says how it stands`, async () => {
+      for (const at of ["move opening 1", "joined 1", "commit 1", "owner here 1"]) assert.ok(passed.to.includes(`${side} ${at}`), at);
+      const [from, to] = [passed.from, passed.to].map((ps) => ps.filter((p) => p.startsWith(side)));
+      await each(pairs, both(from, to).map((f, i) => [`${side}${i}`, f]), { back: true });
+    });
   test("the disk of either full at every such write, and the network cut again and again", async () => {
     const [from, to] = [passed.from, passed.to].map((ps) => ps.filter((p) => p.startsWith("before")));
     await each(pairs, [...both(from, to).map((full) => ({ full })), ...[2500, 7300, 12_100].map((cut) => ({ cut }))].map((f, i) => [`full${i}`, f]), { back: true });

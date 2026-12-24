@@ -56,6 +56,7 @@ import { copiesRootOf, createCopies } from "./services/copies.js";
 import { createVisits, embedSettings, visitStands, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
 import { createHandoverThere } from "./app/chat-handover-there.js";
+import { callSteps, createChatCalling } from "./app/chat-calling.js";
 import { createChatHandover } from "./app/chat-handover.js";
 import { bringSteps, createBringBack } from "./app/bring-back.js";
 import { createArrivals } from "./app/project-arrival.js";
@@ -438,8 +439,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Which chats are another machine's, or on their way there (Continue on another machine): asked at every door that writes in one.
   const chatOwners = createChatOwners({ dir: join(dataDir, "chat-owners"), log, onChange: (chainIds) => chatsMoved(chainIds) });
   // Projects copied to another paired machine and from it, each copy in a process of its own (services/move).
-  /** What another machine asks of a copy it drives here beside the copy's own calls, by the side this machine is: what comes (app/chat-handover-there.js), what changed here since (app/bring-back.js). @type {Record<"landing" | "source", Record<string, import("./services/move/index.js").Step>>} */
-  const moveSteps = { landing: {}, source: {} };
+  /** What another machine asks of a copy it drives here beside the copy's own calls, by the side this machine is: what comes (app/chat-handover-there.js), what changed here since (app/bring-back.js), a chat of this machine's it asks for (app/chat-calling.js). @type {Record<"landing" | "source" | "line", Record<string, import("./services/move/index.js").Step>>} */
+  const moveSteps = { landing: {}, source: {}, line: {} };
   const moves = createMoves({ dataDir, devices, git: gitElsewhere, steps: moveSteps, busy: () => sessions.running().length > 0, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
@@ -4666,6 +4667,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     transfers,
     moves,
     chatHandover: () => chatHandover,
+    chatCalling: () => chatCalling,
     bringBack: () => bringBack,
     movePlaces,
     remoteWork,
@@ -5133,14 +5135,31 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     unapplied: (chainId) => subagents.list(chainId, { head: true }).reduce((n, s) => n + (Number(s.work?.pending) || 0), 0),
     flowsOf: (chainId) => flowStore?.list(chainId) ?? [],
     modelAway: (name) => modelAway(config.get(), name),
+    line: moves.lines.end,
     ticketAt: movePlaces.ticketAt,
     machine: () => machine.get(),
     system: systemName,
     key: () => loadKey(dataDir),
     notYet: () => (opened && !memory.archive ? `No chat can move: ${memory.archiveWhy()}` : "Filament is starting: ask again in a moment"),
-    told: (move) => events.publish("turns", { type: "chat-move", chainId: move.chat, move }),
+    told: (move) => {
+      events.publish("turns", { type: "chat-move", chainId: move.chat, move });
+      moves.lines.tell(move.transfer, move);
+    },
+    ended: (transfer) => moves.lines.close(transfer),
     log,
     ...overrides.handover,
+  });
+  Object.assign(moveSteps.line, callSteps({ handover: () => chatHandover, lines: moves.lines }));
+  const chatCalling = createChatCalling({
+    dataDir,
+    moves,
+    away: chatOwners.awayOf,
+    ticketAt: movePlaces.ticketAt,
+    machine: () => machine.get(),
+    key: () => loadKey(dataDir),
+    told: (move) => events.publish("turns", { type: "chat-move", chainId: move.chat, move }),
+    log,
+    ...overrides.calling,
   });
   const embedDoor = createEmbedDoor({
     settings: () => embedNow.settings,
@@ -5253,6 +5272,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const needed = new Set(moves.copiers.transfers().flatMap((t) => [t, arrivals.of(t)?.back?.of, goings.read(t)?.back?.of]));
       void sweepKept(dataDir, { needed: (t) => needed.has(t), stands: chatOwners.stands, now: Date.now() });
       void handoverThere.start();
+      chatCalling.start();
     }
     if (!draining) {
       // The turns the last stop cut off go on, now that a turn can be sent (HarnessV3-TaskGraph-v2 TG2-D83). The ones that
@@ -5628,7 +5648,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // A worktree's copy ends where it is, its record saying Filament stopped (HarnessV4_Four_Plan FOC-70).
           await Promise.race([copies.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // A chat's move stops where it is, before memory and its copy's process do: the next start goes on from there.
-          await Promise.race([Promise.all([chatHandover.stop(), bringBack.stop(), handoverThere.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
+          await Promise.race([Promise.all([chatHandover.stop(), chatCalling.stop(), bringBack.stop(), handoverThere.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           disposeSpills();
           // Flush whatever calibration was learned this run (debounced otherwise) — this instance's file only.
           disposeTokenCalib(calibFile);

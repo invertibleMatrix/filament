@@ -43,6 +43,18 @@ describe("the card's words", () => {
     assert.deepEqual([steps(given), moveCardOf(given)?.words, moveCardOf(given)?.acts], ["Files done, Chat done, Open now", "Studio opens the chat.", []]);
   });
 
+  test("one asked for from here says so of each end, and is cancelled from here", () => {
+    const comes = { here: true, of: { id: "mac", name: "Studio" }, to: { id: "pc", name: "PC" }, chats: ["c1"], read: true };
+    const card = (/** @type {any} */ o) => moveCardOf({ ...comes, ...o });
+    assert.deepEqual([card({ state: "copying" })?.title, card({ state: "copying" })?.acts], ["Continuing here", ["cancel"]]);
+    assert.equal(card({ state: "handing" })?.words, "The last changes go, and all of it is checked on this machine.");
+    assert.equal(card({ state: "given" })?.words, "This machine opens the chat.");
+    assert.match(String(card({ state: "copying", link: { up: false, why: "asleep" } })?.words), /^Studio does not answer \(asleep\)/);
+    const failed = card({ state: "failed", error: { words: "no room" } });
+    assert.deepEqual([failed?.title, failed?.words], ["The chat did not come from Studio", "No room. Nothing moved: the chat stays on Studio and goes on as it was."]);
+    assert.match(String(card({ state: "given", error: { words: "it did not open" } })?.words), /The chat is this machine's already: it opens here/);
+  });
+
   test("failed before it was given, nothing moved; after it, the chat is said to be that machine's and never here", () => {
     const failed = moveCardOf(move("failed", { error: { code: "SPACE", words: "Studio has no room left" } }));
     assert.deepEqual([failed?.title, failed?.words, failed?.acts, failed?.tone], ["The chat did not go to Studio", "Studio has no room left. Nothing moved: the chat stays here and goes on as it was.", ["again", "dismiss"], "err"]);

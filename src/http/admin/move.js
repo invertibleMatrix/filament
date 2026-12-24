@@ -94,11 +94,13 @@ const moving = (what) =>
   });
 
 /**
- * @param {any} a  the admin context: `moves` (services/move/index.js), `chatHandover` (app/chat-handover.js), `bringBack` (app/bring-back.js),
+ * @param {any} a  the admin context: `moves` (services/move/index.js), `chatHandover` (app/chat-handover.js), `chatCalling` (app/chat-calling.js), `bringBack` (app/bring-back.js),
  *   `movePlaces` (app/move-places.js), `machine`
  * @returns {import("../router.js").RouteRow[]}
  */
 export function moveRoutes(a) {
+  /** What a move is asked of: the machine it leaves is this one, or it was asked for from here. @param {any} r */
+  const moveOf = (r) => (a.chatCalling().has(r.params.transfer) ? a.chatCalling() : a.chatHandover());
   return [
     // `{ transfer, role, from: { id, name } }`: a ticket for one transfer, for a device with full access → `{ ticket,
     // wire, machine, platform }`. `role`: this machine's side, `landing` where the files come here, `source` where they
@@ -125,18 +127,23 @@ export function moveRoutes(a) {
     // on it, else what it has to work with.
     ["GET", "/moves/places", moving(async () => ({ machines: a.movePlaces.places() }))],
     ["GET", "/moves/places/:machine", moving((r) => a.movePlaces.place(r.params.machine))],
-    // A chat that goes on on another machine, from this one (app/chat-handover.js): every move, each as the page shows it.
-    ["GET", "/moves", moving(async () => ({ moves: a.chatHandover().all() }))],
+    // A chat that goes on on another machine, from this one (app/chat-handover.js), and one asked for from here
+    // (app/chat-calling.js, `here`): every move, each as the page shows it.
+    ["GET", "/moves", moving(async () => ({ moves: [...a.chatHandover().all(), ...a.chatCalling().all()] }))],
+    // `{ chat, transfer, ways?, ticket?, folder?, take?, leave? }`: a chat that left this machine asked for again, its
+    // sheet read, or read anew, by the machine that has it. Every row of a move then answers for it, its yes with the
+    // `folder` the sheet shows.
+    ["POST", "/moves/here", moving(async (r) => a.chatCalling().look((await r.json()) || {}))],
     // `{ chat, transfer, to: { id, name? }, ways?, ticket?, folder?, take?, leave? }`: the sheet read, or read anew. With
     // no ticket, this Filament opens one there itself, by the access it keeps.
     ["POST", "/moves", moving(async (r) => a.chatHandover().look((await r.json()) || {}))],
-    ["GET", "/moves/:transfer", moving(async (r) => a.chatHandover().get(r.params.transfer))],
-    // `{ print, summary? }`: the yes to the sheet that has that print.
-    ["POST", "/moves/:transfer/go", moving(async (r) => a.chatHandover().go(r.params.transfer, (await r.json()) || {}))],
+    ["GET", "/moves/:transfer", moving(async (r) => moveOf(r).get(r.params.transfer))],
+    // `{ print, summary?, folder? }`: the yes to the sheet that has that print.
+    ["POST", "/moves/:transfer/go", moving(async (r) => moveOf(r).go(r.params.transfer, (await r.json()) || {}))],
     // `{ ways?, ticket? }`: tried again from where it stands.
-    ["POST", "/moves/:transfer/again", moving(async (r) => a.chatHandover().again(r.params.transfer, (await r.json()) || {}))],
+    ["POST", "/moves/:transfer/again", moving(async (r) => moveOf(r).again(r.params.transfer, (await r.json()) || {}))],
     // `{ ways?, ticket? }`: taken back, or what came there taken away by a new ticket.
-    ["POST", "/moves/:transfer/cancel", moving(async (r) => a.chatHandover().cancel(r.params.transfer, (await r.json()) || {}))],
+    ["POST", "/moves/:transfer/cancel", moving(async (r) => moveOf(r).cancel(r.params.transfer, (await r.json()) || {}))],
     // What changed there in the project since, brought back into the one here (app/bring-back.js): how it stands, and the
     // last one that was put → `{ of, now, last }`, as every row under it answers.
     ["GET", "/moves/:transfer/bring", moving(async (r) => a.bringBack().get(r.params.transfer))],

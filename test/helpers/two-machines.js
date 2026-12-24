@@ -145,6 +145,7 @@ export async function startMachine({ name = "A machine", configure = () => {}, o
       lan: { port: lan.listening.port, fingerprint: lan.fingerprint },
       far: `https://127.0.0.1:${r.port}`,
       connections: r.connections,
+      relay: r,
       async stop() {
         await r.close();
         await stop();
@@ -331,8 +332,9 @@ export async function keptForAgents(from, { there: thereOptions = {}, name } = {
  * transfer opened there as the paired device, and the calls of `here`'s own page.
  * @param {{ here: Pick<Machine, "api" | "machine">, there: Pick<Machine, "machine" | "far"> } & Pick<Awaited<ReturnType<typeof pairMachines>>, "remote" | "ask">} two
  * @param {string} transfer  its id
+ * @param {{ comes?: boolean }} [o]  `comes`: the chat is `there`'s, and is asked for from here (Continue here)
  */
-export function moveOver({ here, there, remote, ask }, transfer) {
+export function moveOver({ here, there, remote, ask }, transfer, { comes = false } = {}) {
   /** @param {string} method @param {string} path @param {any} [body] */
   const call = async (method, path, body) => {
     const r = await here.api(path, { method, ...(body === undefined ? {} : { body }) });
@@ -351,7 +353,7 @@ export function moveOver({ here, there, remote, ask }, transfer) {
     get,
     /** A ticket there, as the person's app opens it. */
     async ticket() {
-      const asked = () => ask("/api/moves/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transfer, role: "landing", from: here.machine }) });
+      const asked = () => ask("/api/moves/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transfer, role: comes ? "line" : "landing", from: here.machine }) });
       // The connection kept from the call before may end as this one takes it; a ticket may be asked for twice.
       const r = await asked().catch((e) => {
         if (e?.code !== "ECONNRESET") throw e;
@@ -363,7 +365,7 @@ export function moveOver({ here, there, remote, ask }, transfer) {
     },
     /** The sheet read until it stands. @param {string} chat @param {Record<string, any>} [o] @returns {Promise<any>} */
     async look(chat, o = {}) {
-      await ok("/api/moves", { chat, transfer, to: there.machine, ways: [{ url: there.far, fingerprint: remote.fingerprint }], ticket: await this.ticket(), ...o });
+      await ok(comes ? "/api/moves/here" : "/api/moves", { chat, transfer, ...(comes ? {} : { to: there.machine }), ways: [{ url: there.far, fingerprint: remote.fingerprint }], ticket: await this.ticket(), ...o });
       return this.until((m) => m.state === "asked" || m.state === "failed", "the sheet");
     },
     go: (/** @type {string} */ print, /** @type {any} */ o = {}) => ok(`/api/moves/${transfer}/go`, { print, ...o }),

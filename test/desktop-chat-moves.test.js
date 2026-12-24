@@ -64,6 +64,21 @@ test("the sheet: a ticket opened there as this window's device, handed to this c
   }
 });
 
+test("a chat that comes back here: the ticket is one for a line, for its sheet, its next try and its end alike", async () => {
+  const o = over({
+    there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: 1 }] : null),
+    here: (method, path) => (method === "POST" && path.startsWith("/moves") ? [200, { transfer: T, state: "look" }] : null),
+  });
+  const way = { ways: [{ url: HOME, fingerprint: PRINT }, { url: TAIL }], ticket: "secret" };
+  assert.equal((await o.call({ op: "here", machine: "m-mac", chat: "c1", transfer: T, folder: "", take: [], leave: [] })).ok, true);
+  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves/here", body: { chat: "c1", transfer: T, ...way, folder: "", take: [], leave: [] } }]);
+  for (const op of ["again", "cancel"]) {
+    await o.call({ op, machine: "m-mac", transfer: T, comes: true });
+    assert.deepEqual(o.at("here").at(-1), { method: "POST", path: `/moves/${T}/${op}`, body: way });
+  }
+  assert.deepEqual(o.at("there").map((c) => c.body.role), ["line", "line", "line"]);
+});
+
 test("where this window has no full access, this computer's Filament tries its own; where neither has any, what stands in the window's way is said", async () => {
   const view = { ...FULL, device: { id: "d", scope: "view" } };
   const ask = { op: "look", machine: "m-mac", chat: "c1", transfer: T };

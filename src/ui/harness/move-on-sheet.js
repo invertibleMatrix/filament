@@ -8,7 +8,7 @@ import { h } from "../lib/dom.js";
 import { icon } from "./lib/icons.js";
 import { keepingFocus } from "./lib/keep-focus.js";
 import { button, dialog } from "./lib/ui.js";
-import { bestOf, open, placeWords, readingWords, roomWords, sheetWords, startWords } from "./lib/move-on.js";
+import { bestOf, commitWords, open, placeWords, readingWords, roomWords, sheetWords, startWords } from "./lib/move-on.js";
 
 /** How long the machines still asked are waited for, once one the chat can go on on answered, before the best is picked. */
 const PICK_AFTER_MS = 800;
@@ -20,12 +20,13 @@ const PICK_AFTER_MS = 800;
  */
 
 /**
- * @param {{ chat: { id: string, title: string, model: string, live: boolean }, calls: import("./lib/move-on.js").MoveCalls, newTransfer: () => string,
+ * @param {{ chat: { id: string, title: string, model: string, live: boolean }, comes?: { id: string, name: string } | null, calls: import("./lib/move-on.js").MoveCalls, newTransfer: () => string,
  *   hear: (fn: (msg: any) => void) => () => void, onGoing: (move: any) => void, onPair: () => void, pickAfterMs?: number }} o
+ *   `comes`: the machine that has the chat, where it is to continue here: that one alone is asked;
  *   `hear`: the events feed while the sheet is open (lib/bus.js \`onBus\`); `onGoing`: the move, once it is on its way;
  *   `onPair`: Settings › Remote access, where no machine is kept
  */
-export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, pickAfterMs = PICK_AFTER_MS }) {
+export function moveOnSheet({ chat, comes = null, calls, newTransfer, hear, onGoing, onPair, pickAfterMs = PICK_AFTER_MS }) {
   /** @type {Map<string, { name: string, place: import("./lib/run-on.js").Place | null, row: HTMLElement, input: HTMLInputElement, why: HTMLElement, best: HTMLElement }>} */
   const machines = new Map();
   /** @type {Map<string, Look>} */
@@ -41,25 +42,27 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
   const said = h("div", { class: "mv-said", role: "status" });
   /** @type {any} */
   const d = dialog({
-    title: "Continue on another machine",
+    title: comes ? "Continue here" : "Continue on another machine",
     glyph: h("span", { class: "chg-sheet-glyph", html: icon("laptop") }),
-    description: `“${chat.title}” goes on there with all it holds. Its project is copied and stays here too; the chat here is then read only.`,
+    description: comes
+      ? `“${chat.title}” comes from ${comes.name} with all it holds. The project there stays as it is; the chat there is then read only.`
+      : `“${chat.title}” goes on there with all it holds. Its project is copied and stays here too; the chat here is then read only.`,
     body: h("div", { class: "chg-sheet mv-sheet" }, list, what, said),
     wide: true,
     actions: [
       { label: "Cancel", variant: "outline", onClick: () => d.close() },
-      { label: "Continue", onClick: () => void go() },
+      { label: comes ? "Continue here" : "Continue", onClick: () => void go() },
     ],
     onClose: () => {
       gone = true;
       off();
       if (soon) clearTimeout(soon);
       // What was only looked at ends, here and there; one on its way is no more in the list.
-      for (const l of looks.values()) void calls.cancel({ machine: l.machine, transfer: l.transfer }).catch(() => {});
+      for (const l of looks.values()) void calls.cancel({ machine: l.machine, transfer: l.transfer, comes: !!comes }).catch(() => {});
     },
   });
   const goBtn = /** @type {HTMLButtonElement} */ ([...d.el.querySelectorAll(".zc-dialog-foot button")].at(-1));
-  const goLabel = h("span", {}, "Continue");
+  const goLabel = h("span", {}, comes ? "Continue here" : "Continue");
   goBtn.replaceChildren(h("span", { class: "mv-spin", "aria-hidden": "true", html: icon("loader") }), goLabel);
 
   /** What it waits on, or what came of it. @param {string} words @param {"" | "wait" | "err"} [as] */
@@ -79,7 +82,7 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
       m.input.checked = id === picked;
       m.row.classList.toggle("is-on", id === picked);
     }
-    goLabel.textContent = l ? `Continue on ${machines.get(l.machine)?.name}` : "Continue";
+    if (!comes) goLabel.textContent = l ? `Continue on ${machines.get(l.machine)?.name}` : "Continue";
     const s = isRead(l) ? l?.move.sheet : null;
     goBtn.disabled = !s || pressing || s.blockers.length > 0;
     goBtn.setAttribute("aria-busy", pressing ? "true" : "false");
@@ -101,7 +104,8 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
   function sheet(l) {
     const { sheet: s } = l.move;
     const w = sheetWords(l.move);
-    const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": "Its folder there", value: s.there.folder }));
+    const there = comes ? "here" : "there";
+    const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": `Its folder ${there}`, value: s.there.folder }));
     /** @param {string} to */
     const moveTo = (to) => {
       if (to.trim() === s.there.folder) return;
@@ -123,11 +127,17 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
     const folders = [...l.folders.values()].filter((f) => l.take.has(f.path) || w.folders.some((x) => x.path === f.path));
     const starts = startWords(l.move);
     return /** @type {HTMLElement[]} */ ([
-      h("div", { class: "mo-folder" }, h("span", {}, "Folder there"), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => moveTo(s.there.instead) }) : null),
+      h("div", { class: "mo-folder" }, h("span", {}, `Folder ${there}`), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => moveTo(s.there.instead) }) : null),
       h("div", { class: "mv-where" }, roomWords(s.there)),
-      h("div", { class: "mo-cols" }, rows("Goes", w.goes), rows("Stays here", w.stays)),
+      h("div", { class: "mo-cols" }, rows(comes ? "Comes" : "Goes", w.goes), rows(comes ? `Stays on ${comes.name}` : "Stays here", w.stays)),
+      w.both
+        ? h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, w.both.head),
+            h("div", { class: "chg-block" }, ...w.both.files.map((f) => h("div", { class: "mo-line bb-line" }, h("b", {}, f.name), h("span", {}, f.sub)))),
+            w.both.more ? h("p", { class: "mo-sub" }, `and ${w.both.more.toLocaleString()} more`) : null)
+        : null,
+      commitWords(l.move) ? h("p", { class: "mo-note" }, commitWords(l.move)) : null,
       folders.length
-        ? h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, "Left out, as they are made again there. Tick one to send it too."),
+        ? h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, `Left out, as they are made again ${there}. Tick one to ${comes ? "bring" : "send"} it too.`),
             ...folders.map((f) => tick(l.take.has(f.path), f.name, f.sub, (on) => {
               if (on) l.take.add(f.path);
               else l.take.delete(f.path);
@@ -159,7 +169,7 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
     l.move = { ...l.move, state: "look", progress: null };
     draw();
     try {
-      await calls.look({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [] });
+      await calls[comes ? "here" : "look"]({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [] });
     } catch (e) {
       l.words = String(/** @type {any} */ (e)?.message || e);
       if (l === lookOf()) draw();
@@ -187,7 +197,7 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
     draw();
     say(`Asking ${machines.get(l.machine)?.name}…`, "wait");
     try {
-      const move = await calls.go(l.transfer, { print: l.move.print, summary: l.summary });
+      const move = await calls.go(l.transfer, { print: l.move.print, summary: l.summary, ...(comes ? { folder: l.move.sheet.there.folder } : {}) });
       looks.delete(l.machine);
       d.close(true);
       onGoing(move);
@@ -233,7 +243,23 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
     weigh(!left);
     if (left && open(place)) soon ??= setTimeout(() => weigh(true), pickAfterMs);
   };
+  /** A machine's row in the list. @param {{ id: string, name: string }} m */
+  const listed = ({ id, name }) => {
+    const input = /** @type {HTMLInputElement} */ (h("input", { type: "radio", name: "move-on" }));
+    input.disabled = true;
+    input.addEventListener("change", () => pick(id));
+    const why = h("span", { class: "mo-sub" }, "Asking it…");
+    const best = h("span", { class: "zc-badge success", hidden: true }, "Recommended");
+    const row = h("label", { class: "mo-machine is-off" }, input, h("b", {}, name), best, why);
+    machines.set(id, { name, place: null, row, input, why, best });
+    return row;
+  };
   void (async () => {
+    if (comes) {
+      listed(comes);
+      list.hidden = true;
+      return pick(comes.id);
+    }
     say("Looking for your machines…", "wait");
     /** @type {{ id: string, name: string }[]} */
     let all;
@@ -251,16 +277,7 @@ export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, p
       } }));
       return;
     }
-    for (const { id, name } of all) {
-      const input = /** @type {HTMLInputElement} */ (h("input", { type: "radio", name: "move-on" }));
-      input.disabled = true;
-      input.addEventListener("change", () => pick(id));
-      const why = h("span", { class: "mo-sub" }, "Asking it…");
-      const best = h("span", { class: "zc-badge success", hidden: true }, "Recommended");
-      const row = h("label", { class: "mo-machine is-off" }, input, h("b", {}, name), best, why);
-      machines.set(id, { name, place: null, row, input, why, best });
-      list.append(row);
-    }
+    for (const m of all) list.append(listed(m));
     for (const { id, name } of all) {
       const none = (/** @type {string} */ words) => ({ id, name, answers: false, words });
       void calls.place(id).then((p) => answered(id, p ?? none("It does not answer")), (e) => answered(id, none(String(e?.message || e))));

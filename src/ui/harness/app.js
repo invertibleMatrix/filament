@@ -113,7 +113,7 @@ import { moveOnSheet } from "./move-on-sheet.js";
 import { bringBackSheet } from "./bring-back-sheet.js";
 import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { clockWords } from "./lib/space-dashboards.js";
-import { awayHint, awayWords, cameFromWords, moveCalls, moveCardOf } from "./lib/move-on.js";
+import { awayHint, awayWords, cameFromWords, endsOf, moveCalls, moveCardOf } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -7944,6 +7944,7 @@ const moveWith = (chat) => [...movesNow.values()].filter((m) => m.chats?.include
 function paintMove(chat) {
   const move = chat?.chainId ? moveWith(chat) : null;
   moveCard.paint(moveCardOf(move), !!move && movesPressed.has(move.transfer));
+  if (chat?.away) paintStandIn(chat);
 }
 /** A move as Filament says it now: kept while its card says something. @param {any} move */
 function moveHeard(move) {
@@ -7968,7 +7969,7 @@ async function moveAct(act) {
   if (act === "dismiss" && left) return moveHeard({ ...move, error: null });
   movesPressed.add(move.transfer);
   paintMove(chatOf(state.currentId));
-  const at = { machine: move.to.id, transfer: move.transfer };
+  const at = { machine: endsOf(move).other.id, transfer: move.transfer, comes: !!move.here };
   try {
     moveHeard(await (act === "again" && !left ? moveOn.again(at) : moveOn.cancel({ ...at, left })));
   } catch (e) {
@@ -7977,16 +7978,20 @@ async function moveAct(act) {
   movesPressed.delete(move.transfer);
   paintMove(chatOf(state.currentId));
 }
-/** Its sheet, for a chat open here or not. @param {{ id: string, title: string, model: string, live: boolean }} chat */
-function openMoveOn(chat) {
+/**
+ * Its sheet, for a chat open here or not; `comes`, for one that is on that machine and is to continue here.
+ * @param {{ id: string, title: string, model: string, live: boolean }} chat @param {{ id: string, name: string } | null} [comes]
+ */
+function openMoveOn(chat, comes = null) {
   moveOnSheet({
     chat,
+    comes,
     calls: moveOn,
     newTransfer: newSendId,
     hear: onBus,
     onGoing: (move) => {
       moveHeard(move);
-      if (chatOf(state.currentId)?.chainId !== chat.id) toast(`“${chat.title}” is on its way to ${move.to.name}`);
+      if (chatOf(state.currentId)?.chainId !== chat.id) toast(comes ? `“${chat.title}” is on its way here` : `“${chat.title}” is on its way to ${move.to.name}`);
     },
     onPair: () => void (location.hash = routeFor("settings", { section: "remote" })),
   });
@@ -8434,16 +8439,20 @@ function paintThreadHead(chat) {
 }
 /**
  * A chat that continues on another machine, or is on its way there: its box here takes no words, and its bar says where
- * it is, with Open on <machine> and Bring back changes once it is that machine's, and what the last of those came to.
+ * it is, with Continue here, Bring back changes and Open on <machine> once it is that machine's, and what the last of
+ * the changes brought came to.
  * @param {any} chat
  */
-function paintAway({ away, chainId, title, cwd }) {
+function paintAway(chat) {
+  const { away, chainId, title, cwd } = chat;
   const open = chipActions.openOnMachine;
   const given = away.standing === "given";
   if (given) readBrings(away.transfer);
   const last = given ? lastBringWords(brings.get(away.transfer), dayClock) : null;
   const words = [awayWords(away, dayClock), last?.words].filter(Boolean).join(" ");
-  const shown = JSON.stringify([chainId, words, !!open, last]);
+  // A thread comes with its lead; one on its way here already says so on its card.
+  const comes = given && !sidebar.listActs(String(chainId))?.thread && !moveCardOf(moveWith(chat));
+  const shown = JSON.stringify([chainId, words, !!open, last, comes]);
   if (shown === standInShown) return;
   standInShown = shown;
   const needs = `Open on ${away.to.name} ${OPEN_ON_NEEDS}`;
@@ -8457,6 +8466,7 @@ function paintAway({ away, chainId, title, cwd }) {
     acts: [
       ...(last?.again ? [press("Go on", "Put the rest of them in place", () => void bringAct("put", away.transfer, last.again))] : []),
       ...(last?.undo ? [press("Undo", "Take them back: what stood here before stands again", () => void bringAct("undo", away.transfer, last.undo))] : []),
+      ...(comes ? [press("Continue here…", `The chat comes back from ${away.to.name}, with what changed in its project there`, () => openMoveOn({ id: String(chainId), title: chatTitle(chat), model: baseModelOf(chat.model || ""), live: false }, away.to))] : []),
       ...(given ? [press("Bring back changes", `See what changed in the project on ${away.to.name}, and bring it into the one here`, () => openBringBack(away, String(cwd || "")))] : []),
       ...(go ? [go] : []),
     ],
