@@ -304,7 +304,7 @@ describe("two Filaments: what Workstation has, read by Laptop's agents", () => {
     assert.equal(lines[0], "Machines this Filament's agents may work on (2):");
     const at = lines.findIndex((l) => l.startsWith("- Workstation: "));
     assert.match(lines[at], /^- Workstation: answers · .+ · grants on there: agents$/);
-    assert.match(lines[at + 1], /^ {2}\d+ CPUs? (\(.+\))?, (load [\d.]+|\d+% busy) · [\d.]+ of [\d.]+ GB memory free · GPU: .+$/);
+    assert.match(lines[at + 1], /^ {2}\d+ CPUs? (\(.+\))?, (load [\d.]+|\d+% busy) · [\d.]+ of [\d.]+ GB memory free · disk: ([A-Z]: )?[\d.]+ [GT]B free of [\d.]+ [GT]B \(.*the system.*\).* · GPU: .+$/);
     assert.match(lines[at + 2], /^ {2}no coding agent signed in · \d+ models? answers? · clone of this project at (.+) on main \(clean\)$/);
     const clone = /clone of this project at (.+) on main/.exec(lines[at + 2])?.[1] ?? "";
     assert.equal(real(clone), real(thereMain));

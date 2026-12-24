@@ -3,6 +3,7 @@
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { kbd, pill, segments, switchRow, words } from "../lib/parts.js";
+import { gaugePlace } from "./machine-gauges.js";
 
 /**
  * A thing a linked machine may do here, as the inspector switches it.
@@ -13,11 +14,13 @@ import { kbd, pill, segments, switchRow, words } from "../lib/parts.js";
 
 /**
  * The map and the list share one selection. A link only starts pairing. The switches belong to the Filament that issued
- * the device, never to a map snapshot. `enter` opens where another machine's code is typed.
+ * the device, never to a map snapshot. `enter` opens where another machine's code is typed. `loads`: how loaded each
+ * machine is now, by its id, this one's under `local`; null where no app is there to read them.
  * @param {typeof h} m
  * @param {{ here: string, elsewhere?: boolean, cards: Card[], snapshot: any, selected: string, list: boolean, busy: boolean, now?: () => number,
  *   layout: (list: boolean) => void, select: (key: string) => void, refresh: () => void, notes?: any[], remote?: string,
  *   tailnet?: { shown: boolean, name: string, toggle: () => void } | null,
+ *   loads?: Record<string, import("./machine-gauges.js").LoadView> | null,
  *   link?: (target: string) => void, enter?: () => void, change?: (id: string) => void, incoming: (card: Card) => Incoming | null }} io
  */
 export function machinePanel(m, io) {
@@ -98,6 +101,8 @@ export function machinePanel(m, io) {
     const said = [SYSTEMS[summary?.system] || "", (summary?.agents || []).join(", "), own && summary?.activity?.works ? `${summary.activity.works} chat${summary.activity.works === 1 ? "" : "s"} running` : ""].filter(Boolean).join(" · ");
     return said ? m("span", { class: "mnet-facts", title: measures(summary) || null }, said) : null;
   };
+  /** How loaded a machine is, on its card, while it answers. @param {string} id @param {boolean} up */
+  const gauges = (id, up) => (io.loads && up ? gaugePlace(m, id, io.loads[id]) : null);
   const hereState = io.elsewhere ? "The machine you view" : "This machine";
   const order = cards.slice().sort((a, b) => Number(!a.row) - Number(!b.row));
   const quiet = (/** @type {Card} */ c) => !c.row || ["Offline", "Disconnected"].includes(stateOf(c));
@@ -105,7 +110,7 @@ export function machinePanel(m, io) {
     svgLinks(order.map((c) => ({ key: c.key, on: c.key === selected, quiet: quiet(c) }))),
     m("div", { class: "mnet-grid" },
       m("div", { class: "mnet-local", tabindex: link ? "0" : null, onkeydown: keyboard(""), ...drop("") },
-        head(here, "var(--color-sys-indigo)", hereState, " is-up"), facts(snapshot?.here, true), add("", here)),
+        head(here, "var(--color-sys-indigo)", hereState, " is-up"), facts(snapshot?.here, true), gauges("local", true), add("", here)),
       m("div", { class: "mnet-peers" }, ...order.map((c) => {
         const name = unique(c);
         const off = quiet(c) && stateOf(c) !== "Online";
@@ -113,7 +118,7 @@ export function machinePanel(m, io) {
           m("button", { type: "button", class: "mnet-pick", "data-pick": c.key, "aria-label": `Inspect ${name}`, "aria-expanded": String(selected === c.key),
             onkeydown: keyboard(c.key), onclick: () => io.select(c.key === selected ? "" : c.key) },
           head(name, off ? "var(--color-sys-gray)" : "var(--color-sys-purple)", status(c), stateOf(c) === "Online" ? " is-up" : ""), facts(nodeOf(c)?.outgoing)),
-          add(c.key, name));
+          gauges(c.row?.id || c.key, stateOf(c) === "Online"), add(c.key, name));
       }))),
     ...order.map((c) => m("span", { class: `mnet-pill${c.key === selected ? " is-selected" : ""}`, "data-link": c.key }, linkWords(c))));
   followLinks(map);
@@ -205,14 +210,13 @@ export const agoWords = (ms) => {
   return hrs < 48 ? `${hrs} h ago` : `${Math.floor(hrs / 24)} days ago`;
 };
 
-/** What a machine has to work with now: its line's title. @param {any} summary */
+/** What a machine has to work with: its line's title. How loaded it is, its gauges say. @param {any} summary */
 function measures(summary) {
   const r = summary?.resources;
   const info = [];
   if (ROUTES[summary?.via]) info.push(`${ROUTES[summary.via]}${summary.connectMs != null ? `, ${summary.connectMs} ms` : ""}`);
   if (summary?.models != null) info.push(`${summary.models} model${summary.models === 1 ? "" : "s"}`);
-  if (r?.cpus) info.push(`${r.cpus} CPUs${r.busyPercent != null ? ` at ${Math.round(r.busyPercent)}%` : r.load1 != null ? `, load ${r.load1}` : ""}`);
-  if (r?.freeBytes != null) info.push(`${(r.freeBytes / 2 ** 30).toFixed(1)} GiB free`);
+  if (r?.cpus) info.push(`${r.cpus} CPUs`);
   if (r?.gpus) info.push(`${r.gpus} GPU${r.gpus === 1 ? "" : "s"}`);
   return info.join(" · ");
 }

@@ -186,6 +186,12 @@ test("filament pair here, connect there, then --machine: status, a chat with no 
     const list = await run(laptop, ["machines", "--json"]);
     assert.deepEqual(JSON.parse(list.out.join("\n")).map((/** @type {any} */ r) => [r.name, r.url, r.scope]), [[name, proxy.url, "full"]]);
     assert.ok(!list.all.includes("fdt_"), "the list holds no token");
+    // (fails before: yes — the owner's of 12-24) How loaded each is now: the machine reached says it, and one that runs none here why.
+    const loaded = await run(laptop, ["machines", "--load"]);
+    assert.equal(loaded.code, EXIT.ok, loaded.all);
+    assert.match(loaded.out.join("\n"), new RegExp(`^This machine: .*\\n${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( \\(\\w+\\))?: \\d+ CPUs?, \\d+% busy\\n  Memory: [\\d.]+ [GT]B free of [\\d.]+ [GT]B.*\\n  Disk `));
+    const asked = JSON.parse((await run(laptop, ["machines", "--load", "--json"])).out.join("\n"));
+    assert.deepEqual(asked.map((/** @type {any} */ x) => [x.name, !!x.load, !!x.words]), [["This machine", false, true], [name, true, false]]);
     assert.equal((await run(laptop, ["status", "--machine", "nowhere"])).code, EXIT.usage, "a name no pairing has");
     // The address answered by another machine: its token is not sent there.
     writeFileSync(join(laptop, REMOTES_FILE), JSON.stringify({ remotes: kept.remotes.map((/** @type {any} */ r) => ({ ...r, machine: { ...r.machine, id: "another-machine" } })) }));

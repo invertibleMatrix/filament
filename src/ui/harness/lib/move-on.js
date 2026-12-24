@@ -74,6 +74,7 @@ export function placeWords(p, model) {
   return [
     idle == null ? "" : `${Math.round(idle * 100)}% idle`,
     memory == null ? "" : `${sizeWords(/** @type {number} */ (p.memFree))} of memory free`,
+    p.diskFree == null ? "" : `${sizeWords(p.diskFree)} of disk free`,
     there === null ? "" : there ? `${model} answers there` : `${model} does not answer there`,
   ].filter(Boolean).join(" · ") || "It answers";
 }

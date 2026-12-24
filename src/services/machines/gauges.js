@@ -56,6 +56,15 @@ export function readLoad(raw) {
   };
 }
 
+/** The disk work goes to: of those projects are on the one with the most room; none, the one Filament's data is on, then the system's. @param {readonly Disk[]} disks */
+export function workDisk(disks) {
+  for (const what of ["projects", "data", "system"]) {
+    const on = disks.filter((d) => d.holds.includes(what));
+    if (on.length) return on.reduce((a, d) => (d.freeBytes > a.freeBytes ? d : a));
+  }
+  return null;
+}
+
 /** Whether a disk runs short. @param {Disk} d */
 const diskShort = (d) => d.freeBytes < DISK_SHORT_BYTES && d.freeBytes < d.totalBytes * DISK_SHORT;
 /** A disk's line: its letter, its room and what stands on it. @param {Disk} d */

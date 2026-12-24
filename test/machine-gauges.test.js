@@ -3,7 +3,10 @@
 // window's reader of them (desktop/lib/loads.js), which asks only while someone looks and shows no figure past its time.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { gaugesOf, readLoad, roomWords } from "../src/services/machines/gauges.js";
+import { factsOf } from "../src/services/machines/facts.js";
+import { gaugesOf, readLoad, roomWords, workDisk } from "../src/services/machines/gauges.js";
+import { placeWords } from "../src/ui/harness/lib/move-on.js";
+import { idleOf, readPlaces, whyWords } from "../src/ui/harness/lib/run-on.js";
 import { LOOK_MS, NEW_MS, OLD_WORDS, createLoads } from "../desktop/lib/loads.js";
 
 const GB = 1024 ** 3;
@@ -47,6 +50,34 @@ describe("a machine's gauges", () => {
     assert.deepEqual(gaugesOf(/** @type {any} */ (odd)).map((g) => g.id), ["disk"]);
     assert.equal(readLoad({ ...PC, platform: "constructor" })?.system, "");
     assert.deepEqual(said({ ...PC, disks: null }), ["CPU: 97% !", "Memory: 18 GB free"], "its disks not read yet");
+  });
+});
+
+describe("where a machine is chosen", () => {
+  const CAPS = { cpu: { count: 12, load1: 9, busyPercent: null }, memory: { freeBytes: 0.2 * GB, totalBytes: 18 * GB } };
+  /** @param {Record<string, any>} says */
+  const read = (says) => factsOf(async (path) => says[path] ?? null);
+
+  // (fails before: yes — a Mac at rest was "25% idle" by its Unix load, and had no memory by its free pages alone)
+  test("how busy it is now, what a program can still take and the room on the disk work goes to; an older Filament's own figures where it says none", async () => {
+    const mac = { platform: "darwin", cpu: { count: 12, busyPercent: 14 }, memory: { availableBytes: 7 * GB, totalBytes: 18 * GB, pressure: "normal" }, disks: [{ of: ["system", "projects"], drive: null, freeBytes: 191 * GB, totalBytes: 926 * GB }] };
+    const now = await read({ "/machine/caps": CAPS, "/machine/load": mac });
+    assert.deepEqual(now, { cpus: 12, load1: null, busy: 14, memFree: 7 * GB, memTotal: 18 * GB, diskFree: 191 * GB, models: null });
+    const old = await read({ "/machine/caps": CAPS });
+    assert.deepEqual(old, { cpus: 12, load1: 9, busy: null, memFree: 0.2 * GB, memTotal: 18 * GB, diskFree: null, models: null });
+    const places = readPlaces({ here: null, last: null, machines: [{ id: "m-mac", name: "Mac", answers: true, words: null, ...now }, { id: "m-old", name: "Old", answers: true, words: null, ...old }] });
+    const [a, b] = /** @type {any} */ (places).machines;
+    assert.deepEqual([a, b].map((p) => placeWords(p, "m")), ["86% idle · 7.0 GB of memory free · 191.0 GB of disk free", "25% idle · 204.8 MB of memory free"]);
+    assert.equal(idleOf(a), 0.86);
+    assert.match(whyWords(a, { here: null, last: null }), /86% idle · 39% of its memory free · 191\.0 GB of disk free/);
+  });
+
+  test("the disk work goes to: the projects' with the most room, else Filament's data's, else the system's", () => {
+    const disk = (/** @type {string} */ drive, /** @type {string[]} */ holds, /** @type {number} */ freeBytes) => ({ drive, holds, freeBytes, totalBytes: 100 });
+    assert.equal(workDisk([disk("C:", ["system", "data"], 90), disk("D:", ["projects"], 10), disk("H:", ["projects"], 40)])?.drive, "H:");
+    assert.equal(workDisk([disk("C:", ["system"], 90), disk("D:", ["data"], 10)])?.drive, "D:");
+    assert.equal(workDisk([disk("C:", ["system"], 90), disk("D:", [], 99)])?.drive, "C:");
+    assert.equal(workDisk([]), null);
   });
 });
 

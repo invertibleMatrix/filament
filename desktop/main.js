@@ -1966,6 +1966,7 @@ async function run() {
     },
   });
   ipcMain.handle("filament:machine-map", (e) => (deskPage(e) ? machineMap() : null));
+  ipcMain.handle("filament:machine-loads", (e) => (deskPage(e) ? loads.read([LOCAL_ID, ...readKept(machinesFile).filter((m) => !m.off).map((m) => m.id)]) : null));
   // The desk's Done cleared: those chats of a machine kept marked seen there (harness-preload.cjs `seen`), this
   // computer's page alone, its chats' ids as ids — fifty at most —, the machine's own mark and nothing else.
   ipcMain.handle("filament:desk-seen", async (e, p) => {

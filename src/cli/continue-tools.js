@@ -29,6 +29,8 @@ const nameOf = (path) => path.slice(path.indexOf("/") + 1);
 const namesOf = (v) => (typeof v === "string" ? listOf(v) : []).map((s) => s.replaceAll("\\", "/").replace(/\/+$/, "")).filter(Boolean);
 /** Whether a file is the one named, with its folder's own name between the machines or without. @param {{ path: string }} f @param {string} name */
 const isNamed = (f, name) => f.path === name || nameOf(f.path) === name;
+/** What a machine has free now, as it said. @param {any} p */
+const freeWords = (p) => [p.busy == null ? "" : `${Math.round(p.busy)}% busy`, p.memFree == null ? "" : `${gib(p.memFree)} of memory free`, p.diskFree == null ? "" : `${gib(p.diskFree)} of disk free`].filter(Boolean).join(", ");
 /** Names, the first few of them. @param {string[]} names @param {number} [more] */
 const some = (names, more = 0) => `${names.slice(0, 5).join(", ")}${names.length + more > 5 ? ` and ${names.length + more - 5} more` : ""}`;
 
@@ -151,7 +153,7 @@ export async function runContinue(r, client, id) {
     r.out(title);
     if (move) return void r.out(moveWords(move));
     if (row.away) return void r.out(`It continues on ${row.away.to.name} now, and is read only here. chats continue ${id} --here brings it back; chats bring ${id} brings back what changed in its project alone.`);
-    r.out(places.length ? places.map((/** @type {any} */ p) => `  ${p.name}: ${p.words || "it can continue there"}`).join("\n") : "This Filament is paired with no other machine: Settings › Remote access › Pair a machine.");
+    r.out(places.length ? places.map((/** @type {any} */ p) => `  ${p.name}: ${p.words || ["it can continue there", freeWords(p)].filter(Boolean).join(": ")}`).join("\n") : "This Filament is paired with no other machine: Settings › Remote access › Pair a machine.");
     if (places.some((/** @type {any} */ p) => p.answers && !p.words)) r.out(`See what would go with filament chats continue ${id} --to <machine>`);
     return;
   }

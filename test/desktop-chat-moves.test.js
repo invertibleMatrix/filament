@@ -96,7 +96,8 @@ test("where this window has no full access, this computer's Filament tries its o
 });
 
 test("a machine's row: names at once, none asked; then each by the first access that has it, a slow other never waited for", async () => {
-  const facts = { cpus: 10, load1: 0.5, busy: null, memFree: 9, memTotal: 16, models: ["m-1"] };
+  // A Filament with no GET /machine/load: what its caps say.
+  const facts = { cpus: 10, load1: 0.5, busy: null, memFree: 9, memTotal: 16, diskFree: null, models: ["m-1"] };
   const there = (/** @type {string} */ _m, /** @type {string} */ path) => (path === "/machine/caps" ? [200, CAPS] : path === "/models" ? [200, { models: [{ id: "m-1" }] }] : null);
   const listed = over({ here: (_m, path) => (path === "/moves/places" ? [200, { machines: [{ id: "m-mac", name: "Mac" }, { id: "m-nas", name: "NAS" }] }] : null) });
   assert.deepEqual((await listed.call({ op: "places" })).json.machines, [{ id: "m-mac", name: "Mac mini" }, { id: "m-nas", name: "NAS" }]);

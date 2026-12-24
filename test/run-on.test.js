@@ -13,7 +13,7 @@ import { draftFor, keepStartWords, startKept, saveDraft } from "../src/ui/harnes
 
 const HEAD = "a".repeat(40);
 /** A machine as `places` says one. @param {Partial<import("../src/ui/harness/lib/run-on.js").Place> & { id: string }} o */
-const place = (o) => ({ name: o.id, answers: true, words: null, personCopy: true, maker: null, cpus: 8, load1: 4, busy: null, memFree: 8, memTotal: 16, models: null, clones: null, ...o });
+const place = (o) => ({ name: o.id, answers: true, words: null, personCopy: true, maker: null, cpus: 8, load1: 4, busy: null, memFree: 8, memTotal: 16, diskFree: null, models: null, clones: null, ...o });
 /** @param {any[]} machines @param {any} [here] @param {string | null} [last] */
 const placesOf = (machines, here = { remote: "https://github.com/o/r", head: HEAD, branch: "main", dirty: true, sub: "" }, last = null) => ({ here, machines, last });
 

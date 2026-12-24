@@ -9,6 +9,7 @@
 // forgotten. The page's send
 // (`startThere`) takes what the Start shows as it is sent — its Works in, its mode, its machine and model — and says
 // what it cannot carry or what changed since the chip showed it, before anything goes. Nothing here draws.
+import { sizeWords } from "./labels.js";
 
 /** This computer, as the chip holds it. */
 export const HERE = "";
@@ -18,7 +19,7 @@ export const AUTO = "auto";
 /**
  * A machine as the page reads `places` (remote-agents.js `RunOnPlace`).
  * @typedef {{ id: string, name: string, answers: boolean, words: string | null, personCopy: boolean, maker: string | null, cpus: number | null, load1: number | null, busy: number | null,
- *   memFree: number | null, memTotal: number | null, models: string[] | null, clones: { path: string, head: string | null, branch: string | null, dirty: boolean | null }[] | null }} Place
+ *   memFree: number | null, memTotal: number | null, diskFree: number | null, models: string[] | null, clones: { path: string, head: string | null, branch: string | null, dirty: boolean | null }[] | null }} Place
  * The folder here in git, as `places` says it: `sub`, this folder within its repository (forward slashes, "" its top).
  * @typedef {{ remote: string | null, head: string | null, branch: string | null, dirty: boolean | null, sub: string } | null} Here
  * What `places` answers. @typedef {{ here: Here, machines: Place[], last: string | null }} Places
@@ -63,6 +64,7 @@ export function readPlaces(raw) {
       busy: num(m.busy),
       memFree: num(m.memFree),
       memTotal: num(m.memTotal),
+      diskFree: num(m.diskFree),
       models: Array.isArray(m.models) ? m.models.filter((/** @type {unknown} */ x) => typeof x === "string").slice(0, 300) : null,
       clones: Array.isArray(m.clones)
         ? m.clones.slice(0, 20).map((/** @type {any} */ c) => ({ path: line(c?.path, 400), head: commitOf(c?.head), branch: line(c?.branch, 200) || null, dirty: typeof c?.dirty === "boolean" ? c.dirty : null })).filter((/** @type {{ path: string }} */ c) => !!c.path)
@@ -230,6 +232,7 @@ export function whyWords(p, { here, last, running = 0, model = "" }) {
     cleanClone(p, here) ? "a clean clone at your commit" : p.clones?.length ? "it has this project; a copy of this folder goes, your work with it" : "a copy of this folder, your work with it",
     idle != null ? `${Math.round(idle * 100)}% idle` : "",
     memory != null ? `${Math.round(memory * 100)}% of its memory free` : "",
+    p.diskFree != null ? `${sizeWords(p.diskFree)} of disk free` : "",
     running > 0 ? `${running} chat${running === 1 ? "" : "s"} at work there` : "",
     modelThere(p, model) === false ? `your model does not answer there: it runs on ${p.models?.[0]}` : "",
     last === p.id ? "where this project ran last" : "",

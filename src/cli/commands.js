@@ -26,6 +26,7 @@ import { SPACE_USAGE, runSpace } from "./space-tools.js";
 import { chatWorktree, CHECKOUT_WAIT, REPOSITORIES_HELP, REPOSITORIES_USAGE, runRepositories } from "./repositories.js";
 import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 import { DESK_USAGE, runDesk } from "./desk-tools.js";
+import { machineLoads } from "./machine-loads.js";
 import { EMBED_USAGE, runEmbed } from "./embed.js";
 import { BRING_USAGE, CONTINUE_USAGE, runBring, runContinue } from "./continue-tools.js";
 import { PACK_USAGE, runPack } from "./pack.js";
@@ -1901,9 +1902,15 @@ export const COMMANDS = [
   },
   {
     name: "machines",
-    usage: "machines [--json]",
-    summary: "The Filaments on other machines this command line is connected to",
+    usage: "machines [--load] [--json]",
+    summary: "The Filaments on other machines this command line is connected to; --load, how loaded each is now",
+    more: "--load asks this machine and each of them how busy its CPUs are, the memory a program can still take and the room on its disks, to choose where work goes; one that does not answer says why.",
     async run(r) {
+      if (r.flags.load === true) {
+        const now = await machineLoads(r);
+        if (!json(r, now.json)) r.out(now.lines.join("\n"));
+        return;
+      }
       const all = readRemotes(r.dataDir).map(shownRemote);
       if (json(r, all)) return;
       if (!all.length) return void r.out("No machine is connected: `filament connect <link>` connects one.");

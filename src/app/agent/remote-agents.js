@@ -24,6 +24,7 @@ import { WIRE_KEPT_MS } from "../../services/machines/remotes.js";
 import { clip, headBytes } from "../../core/text.js";
 import { addressWords, inNotice, unnoticed } from "../../core/notices.js";
 import { MODEL_ID_MOST, NO_FACTS, answering, factsOf, num } from "../../services/machines/facts.js";
+import { diskWords, readLoad } from "../../services/machines/gauges.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
 /** How long a machine has to say who it is before it counts as not answering: a launch is refused, a list says so. */
@@ -297,21 +298,25 @@ const gpuWords = (g) => {
     ? `${fieldThere(g.name)}'s, sharing the machine's memory`
     : [fieldThere(g?.name), memory != null ? `${gb(memory)} GB` : "", used != null ? `${gb(used)} GB used` : "", busy != null ? `${busy}% busy` : ""].filter(Boolean).join(", ");
 };
+/** The most disks a list of the machines names of one. */
+const DISKS_SAID = 4;
 /**
- * What a machine has to work with now, as a list of the machines says it in one line: its CPUs and their load, its
- * memory free, its GPUs. @param {import("../../services/machine-caps.js").MachineCaps} caps
+ * What a machine has to work with now, as a list of the machines says it in one line: its CPUs and how busy they are,
+ * its memory free, its GPUs, the room on its disks. @param {import("../../services/machine-caps.js").MachineCaps} caps
+ * @param {import("../../services/machines/gauges.js").Load | null} now  how loaded it is, where its Filament says that
  */
-const capsWords = (caps) => {
+const capsWords = (caps, now) => {
   const c = caps.cpu || {};
-  const [count, load1, busy] = [num(c.count), num(c.load1), num(c.busyPercent)];
-  const load = load1 != null ? `, load ${load1}` : busy != null ? `, ${busy}% busy` : "";
+  const [count, load1, busy] = [num(c.count), num(c.load1), now?.busy ?? num(c.busyPercent)];
+  const load = busy != null ? `, ${Math.round(busy)}% busy` : load1 != null ? `, load ${load1}` : "";
   const cpus = `${count ?? "?"} CPU${count === 1 ? "" : "s"}${c.model ? ` (${fieldThere(c.model)})` : ""}${load}`;
-  const [free, total] = [num(caps.memory?.freeBytes), num(caps.memory?.totalBytes)];
+  const [free, total] = [now?.memory?.availableBytes ?? num(caps.memory?.freeBytes), now?.memory?.totalBytes ?? num(caps.memory?.totalBytes)];
   const memory = free != null && total != null ? `${gb(free)} of ${gb(total)} GB memory free` : "";
   const all = Array.isArray(caps.gpus) ? caps.gpus : [];
   // A machine knows NVIDIA's GPUs by nvidia-smi alone, and Apple Silicon's: an AMD's or Intel's is not ruled out.
   const gpus = `GPU: ${all.length ? `${all.slice(0, GPUS_SAID).map(gpuWords).join("; ")}${all.length > GPUS_SAID ? `; and ${all.length - GPUS_SAID} more` : ""}` : "none nvidia-smi sees"}`;
-  return [cpus, memory, gpus].filter(Boolean).join(" · ");
+  const disks = now?.disks.length ? `disk: ${now.disks.slice(0, DISKS_SAID).map(diskWords).join("; ")}` : "";
+  return [cpus, memory, disks, gpus].filter(Boolean).join(" · ");
 };
 /** A clone as a list of the machines names it. @param {{ path: string, branch: string | null, dirty: boolean | null }} x */
 const cloneWords = (x) => `${addressWords(x.path)} on ${x.branch ? addressWords(x.branch) : "a detached HEAD"}${x.dirty === true ? " (uncommitted changes)" : x.dirty === false ? " (clean)" : ""}`;
@@ -377,7 +382,7 @@ const backFailed = (kind, words) => Object.assign(new Error(words), { kind });
  * device (`maker`), its CPUs and their load (`load1`, else `busy` percent), its memory, the models that answer there,
  * and its clones of the folder's repository; null what it did not say.
  * @typedef {{ id: string, name: string, answers: boolean, words: string | null, personCopy: boolean, maker: string | null, cpus: number | null, load1: number | null, busy: number | null,
- *   memFree: number | null, memTotal: number | null, models: string[] | null, clones: { path: string, head: string | null, branch: string | null, dirty: boolean | null }[] | null }} RunOnPlace
+ *   memFree: number | null, memTotal: number | null, diskFree: number | null, models: string[] | null, clones: { path: string, head: string | null, branch: string | null, dirty: boolean | null }[] | null }} RunOnPlace
  */
 /**
  * What the person is asked before a project's first copy goes to a machine: the machine, the project, how many files
@@ -544,8 +549,8 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      * The machines kept for this Filament's agents, as `list_machines` answers, for the agent to choose where a task
      * runs: each one's name, whether it answers now (asked in parallel, each for ANSWER_MS past its first way's head
      * start at most — remotes.js `firstWay` —, then ANSWER_MS for its state), its system and
-     * architecture, and the grants it gives them there; then what it has to work with now (GET /machine/caps: its CPUs
-     * and their load, its memory free, its GPU), the coding agents signed in there, how many models answer there, and its
+     * architecture, and the grants it gives them there; then what it has to work with now (GET /machine/caps, /machine/load:
+     * its CPUs and how busy they are, its memory free, its disks' room, its GPU), the coding agents signed in there, how many models answer there, and its
      * clones of this chat's project, found by `folder`'s git remote — none said where it has none.
      * @param {{ folder?: string | null }} [o]  `folder`: this chat's
      * @returns {Promise<string>}
@@ -560,7 +565,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
             const c = await clientOf(m);
             /** @param {string} path @returns {Promise<any>} */
             const ask = (path) => c.get(path, { timeoutMs: ANSWER_MS }).catch(() => null);
-            const [me, caps, models, clones] = await Promise.all([ask("/remote/me"), ask("/machine/caps"), ask("/models"), remote ? ask(`/clones?remote=${encodeURIComponent(remote)}`) : null]);
+            const [me, caps, load, models, clones] = await Promise.all([ask("/remote/me"), ask("/machine/caps"), ask("/machine/load"), ask("/models"), remote ? ask(`/clones?remote=${encodeURIComponent(remote)}`) : null]);
             // Full control says so in words: a sub-agent there runs as that machine's person's own chat.
             const grants = firstOf(me?.device?.grants && typeof me.device.grants === "object" ? Object.keys(me.device.grants).filter((k) => me.device.grants[k] === true).map((k) => (k === "full" ? "full control" : k)) : [], GRANTS_SAID);
             const sys = c.state?.system;
@@ -570,7 +575,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
             const work = [agents, n === null ? "its models unsaid" : `${n || "no"} model${n === 1 ? " answers" : "s answer"}`, remote ? clonesWords(Array.isArray(clones?.clones) ? clones.clones : null) : ""].filter(Boolean).join(" · ");
             return [
               `- ${m.name}: answers · ${[sys?.os, sys?.arch].filter(Boolean).map((x) => fieldThere(x, 40)).join(" ") || "its system unsaid"} · grants on there: ${grants.said.length ? andMore(grants, ", ") : "none"}`,
-              `  ${caps?.cpu ? capsWords(caps) : "its CPUs, memory, GPU and coding agents unsaid"}`,
+              `  ${caps?.cpu ? capsWords(caps, readLoad(load)) : "its CPUs, memory, GPU and coding agents unsaid"}`,
               `  ${work}${takes(c, "worker-sessions") ? "" : " · Workers run as chats and may appear in Codex Recents. Update Filament there for worker history controls."}${takes(c, "codex-speed") ? "" : " · Workers use this machine’s own Codex speed. Update Filament there to inherit speed."}`,
             ].join("\n");
           } catch (/** @type {any} */ e) {
@@ -956,7 +961,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      * Where a chat of the person's may run (Run on, the remote desk's s2c): this folder in git (`here`: its remote, HEAD,
      * branch, whether it is dirty), and each machine kept for this Filament's agents, asked in parallel (`ANSWER_MS`
      * each) — whether it answers, whether it takes a chat of the person's in a copy (`personCopy`), what it has to work
-     * with now (GET /machine/caps: its CPUs and their load, its memory free), the models that answer there, and its
+     * with now (its CPUs and how busy they are, its memory free, its disk's room: machines/facts.js), the models that answer there, and its
      * clones of this folder's repository, found by its remote. What a machine lets this Filament's agents read alone
      * there (Run on's grant alone reads none of the three) is null. Never throws: one that does not answer says why.
      * @param {{ folder?: string | null }} [o]

@@ -871,6 +871,20 @@
 .mnet-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--aq-label-3); }
 .mnet-dot.is-up { background: var(--color-sys-green); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-green) 22%, transparent); }
 .mnet-facts { display: block; margin-top: 7px; color: var(--aq-label-2); line-height: 1.5; }
+/* How loaded a machine is now, under what it is: three gauges in a line, their room kept before the first figures. */
+.mnet-gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-height: 34px; margin-top: 8px; }
+.mnet-node > .mnet-gauges { margin: 0 12px 10px; }
+.mnet-gauges:has(.mnet-g-words) { min-height: 0; }
+.mnet-g { display: grid; align-content: start; min-width: 0; font-size: var(--text-ui-sm); line-height: 1.3; }
+.mnet-g > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mnet-g-name, .mnet-g-words { color: var(--aq-label-2); }
+.mnet-g-words { grid-column: 1 / -1; font-size: var(--text-ui-sm); }
+.mnet-g-value { font-variant-numeric: tabular-nums; }
+.mnet-g-bar { display: block; height: 3px; margin-top: 3px; overflow: hidden; border-radius: 2px; background: var(--aq-hairline-strong); }
+.mnet-g-bar i { display: block; height: 100%; border-radius: 2px; background: var(--color-sys-blue); transition: width 400ms ease-out; }
+.mnet-g.is-short .mnet-g-bar i { background: var(--color-sys-orange); }
+.mnet-g.is-short .mnet-g-value { color: var(--aq-needs-text); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .mnet-g-bar i { transition: none; } }
 .mnet-add { position: absolute; top: 50%; right: -11px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; translate: 0 -50%; border: 1px solid var(--aq-hairline-strong); border-radius: 50%; background: var(--aq-panel-solid); color: var(--aq-label-2); font: inherit; font-size: var(--text-ui-caption); line-height: 1; cursor: grab; }
 .mnet-add:hover { border-color: var(--color-sys-blue); color: var(--aq-blue-text); }
 .mnet-remote { align-self: flex-start; flex: none; margin: 0 14px 12px; color: var(--aq-label-2); font-size: var(--text-ui-sm); }

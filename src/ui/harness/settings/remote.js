@@ -25,6 +25,7 @@ import { pill } from "../lib/parts.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { manageThreadViews } from "../panes/thread-view.js";
+import { LOOK_MS, moveGauges } from "./machine-gauges.js";
 import { agoWords, machinePanel } from "./machine-map.js";
 import { routeFor } from "../lib/router.js";
 import { maskEmail } from "../../lib/accounts.js";
@@ -341,7 +342,7 @@ const accountWords = (a) => {
  * @param {{ onToast?: (msg: string, kind?: string) => void }} [cb]
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, copy?: import("../lib/clipboard.js").Copier, confirm?: (q: any) => Promise<boolean>,
  *   now?: () => number, every?: (fn: () => void, ms: number) => () => void, go?: (path: string) => void, qr?: () => Promise<any>,
- *   machines?: boolean, app?: { addMachine?: () => void, machineMap?: () => Promise<any>, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
+ *   machines?: boolean, app?: { addMachine?: () => void, machineMap?: () => Promise<any>, machineLoads?: () => Promise<any>, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
  *     browserOn?: (id: string, on: boolean) => Promise<any>, onBrowserLink?: (fn: (row: any) => void) => () => void, sshSetup?: (input: any) => Promise<any>,
  *     openOn?: (id: string, route: string) => Promise<boolean>, copyKeys?: (id: string, ids: string[]) => Promise<any> } | null,
  *   sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null>,
@@ -1221,6 +1222,30 @@ export function renderRemote(body, cb = {}, io = {}) {
     checking = false;
     redraw();
   };
+  /** How loaded each machine is now, as the app reads it while this page shows; null: no app here reads it. @type {Record<string, import("./machine-gauges.js").LoadView> | null} */
+  let loads = null;
+  let looking = false;
+  const lookLoads = () => {
+    looking = true;
+    let asked = false;
+    const look = async () => {
+      if (asked) return;
+      asked = true;
+      try {
+        loads = (await app.machineLoads()) || {};
+      } catch {
+        loads = {};
+      }
+      asked = false;
+      moveGauges(body, loads || {});
+    };
+    loads = {};
+    void look();
+    const stop = every(() => {
+      if (/** @type {any} */ (body).isConnected === false) return stop();
+      if (globalThis.document?.visibilityState !== "hidden") void look();
+    }, LOOK_MS);
+  };
   /** Focus, once the page is drawn again, on the one that shows. @param {string} selector @param {(el: HTMLElement) => boolean} [is] */
   const focusAfter = (selector, is = () => true) => void page.redraw().then(() => {
     const all = /** @type {HTMLElement[]} */ (Array.from(body.querySelectorAll?.(selector) || [])).filter(is);
@@ -1241,6 +1266,7 @@ export function renderRemote(body, cb = {}, io = {}) {
   function machinesPage(kit, s, here, elsewhere) {
     const local = !elsewhere && !s.device;
     if (local && !checked) void refreshMap(true);
+    if (local && !looking && typeof app?.machineLoads === "function") lookLoads();
     const { cards } = machinesOf(devicesWhy ? [] : devices || [], local ? there || [] : []);
     /** @param {string} words */
     const warn = (words) => m("span", { class: "pt-chip is-amber" }, words);
@@ -1250,7 +1276,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     }
     const tail = local ? tsNow?.name || tsNow?.address : "";
     const panel = machinePanel(m, {
-      here, elsewhere, cards, snapshot: local ? snapshot : null, list, selected, busy: checking, now,
+      here, elsewhere, cards, snapshot: local ? snapshot : null, loads: local ? loads : null, list, selected, busy: checking, now,
       remote: routeFor("settings", { section: "remote" }),
       tailnet: tail ? { shown: showTailnet, name: tail, toggle: toggleTailnet } : null,
       notes: [
