@@ -95,7 +95,7 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
   const news = new Map();
   let newsSince = 0;
   /** The chats of before this start are still to be looked through. */
-  let unlooked = false;
+  let unlooked = 0;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
   /** @type {Promise<void> | null} */
@@ -334,7 +334,7 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
   const readAll = async () => {
     if (unlooked && out && ready()) {
       lookThrough();
-      unlooked = false;
+      unlooked = 0;
     }
     while (news.size && out && ready()) {
       const [[chat, whole]] = news;
@@ -439,7 +439,7 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
       throw e;
     }
     out = opened;
-    unlooked = true;
+    unlooked = now();
     stopHearing = events.subscribe("*", onNews);
     later(gatherMs);
     out.kick();
@@ -478,7 +478,7 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
       if (failed) return { waiting: 0, ...failed };
       if (!out) return null;
       const { waiting, since, why } = out.state();
-      return waiting || news.size || going || unlooked ? { waiting, since: since ?? (newsSince || now()), why } : null;
+      return waiting || news.size || going || unlooked ? { waiting, since: since ?? (newsSince || unlooked || now()), why } : null;
     },
     /** Off at once, nothing more kept of it: the data folder is another machine's. */
     abandon() {

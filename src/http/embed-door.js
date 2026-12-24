@@ -41,6 +41,10 @@ const CONSOLE_PAGES = Object.freeze(["/ui", "/ui/", "/ui/index.html"]);
 const ASSET = /^\/ui\/(?:b\/[0-9a-f]{12}\/)?[A-Za-z0-9_./-]+\.(?:js|mjs|css|svg|png|ico|woff2)$/;
 /** A ticket's request, and a call's answer to a visitor whose visit is over. */
 const ENTER_BYTES = 64 * 1024;
+/** Nobody has shown a ticket yet: its body is this long on its way at most. */
+const ENTER_MS = 10_000;
+/** The most connections the door holds at once. */
+const CONNECTIONS = 4096;
 /** The most one visit holds open at once: its streams, its sockets, its requests going on. */
 const HELD_MOST = 100;
 /** The bodies of a visitor's requests being read at once, all together: two of the largest (admin/embed.js). */
@@ -216,7 +220,8 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     const h = lowerHeaders(req.headers);
     if (!h.origin || !ownOrigin(h.origin, String(h.host || ""))) throw refused(403, "a ticket is taken by this door's own page");
     if (!String(h["content-type"] || "").toLowerCase().startsWith("application/json")) throw refused(415, "a ticket is sent as JSON: { ticket }");
-    const b = jsonIn(await readBody(req, ENTER_BYTES));
+    const late = setTimeout(() => req.destroy(), ENTER_MS);
+    const b = jsonIn(await readBody(req, ENTER_BYTES).finally(() => clearTimeout(late)));
     const at = settings();
     const c = readTicket(b.ticket, "visit", at);
     const claims = visitClaims(c, at);
@@ -374,7 +379,8 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       }
       throw refused(404, "not found");
     } catch (/** @type {any} */ e) {
-      if (res.headersSent) return void res.destroy();
+      // The caller hung up before its request was whole: nobody waits for an answer.
+      if (res.headersSent || (e && req.errored === e)) return void res.destroy();
       if (e instanceof TicketRefused) return void sendJson(res, e.status, { error: e.message, ...(e.message === NO_VISIT ? { visit: false } : e.message === OTHER_VISIT ? { visit: false, other: true } : {}) });
       if (e?.status === 413) return void sendJson(res, 413, { error: "request body too large" });
       log("error", `embed: ${req.method} ${String(req.url || "").split(/[?#]/)[0]}: ${e?.stack || e}`);
@@ -462,6 +468,7 @@ export function createEmbedListener({ door, requestMs = 600_000, log = () => {} 
   const start = (host, port) =>
     new Promise((resolve) => {
       const s = http.createServer({ connectionsCheckingInterval: Math.min(30_000, requestMs) }, door.handler);
+      s.maxConnections = CONNECTIONS;
       s.requestTimeout = requestMs;
       s.headersTimeout = Math.min(60_000, requestMs);
       s.keepAliveTimeout = 65_000;

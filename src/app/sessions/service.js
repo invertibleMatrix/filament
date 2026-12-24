@@ -4441,7 +4441,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   The `x-filament-via` head (api.js `viaHeader`): the send menu's row the message went by, kept on the turn's row
    * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res
    * @param {{ receivedAt?: number, bodyAt?: number, sentAt?: number | null } | null} [arrival] the route's stamps (turnClock)
-   * @param {{ commands?: boolean, unpressed?: string | null }} [o]  `commands: false`: a message that is one of Filament's chat commands — `/set`,
+   * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null }} [o]  `lent`: another machine's agents send it, whose chat keeps the card it is held to; `commands: false`: a message that is one of Filament's chat commands — `/set`,
    *   `@mem`, `/compact`, a coding agent's `/sessions` — is refused, not answered: another machine's agents' turn
    *   (the remote-agents plan's f-fence), whose commands would change the chat's settings or read this machine's memory.
    *   Its message with no `allow` answers a waiting permission as Deny does, and the chats it tags are not its agent's to
@@ -4761,9 +4761,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `send.ahead`: done once it holds the chat or is over (`send.arrived`), for what waits behind it.
    * `since`: when it came.
    * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
-   * @param {{ commands?: boolean, unpressed?: string | null, chose?: string[], send?: Send, answered?: boolean }} [o]
+   * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, chose?: string[], send?: Send, answered?: boolean }} [o]
    */
-  async function turnOnce(id, input, req, res, arrival = null, { commands = true, unpressed = null, chose = [], send = { id: "" }, answered = false } = {}) {
+  async function turnOnce(id, input, req, res, arrival = null, { commands = true, lent = false, unpressed = null, chose = [], send = { id: "" }, answered = false } = {}) {
     const clock = turnClock(arrival);
     const chain = chainOf(id);
     // The room its send made in a card's place is this turn's: it holds back no turn of Filament's own that it is.
@@ -5043,7 +5043,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if ((typed?.kind === "settings" && setAsksLess(typed.cmd)) || (typed?.kind === "mem" && memAsksLess(memory, typed.cmd, chain.id))) throw refusal(403, unpressed, { press: true });
     }
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
-      patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn", held: !commands });
+      patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn", held: lent });
     if (!parkedNow(chain)) keepOnPack(chain.id);
     const step = commands && !modelsLentTo(req) && !owedMove && !recovering && !lapsing && !resuming && !input?.unattended &&
       !input?.continues && !input?.modeSwitch && typeof input?.allow !== "boolean" && !parkedNow(chain) && onOrder(config.get(), chain)
@@ -12283,6 +12283,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
      * The timers of the chats that rest let go: Filament stopping.
      */
     endIdleRoom: () => idleRoom.dispose(),
+    /** The chats that rest compacted now, where idle compaction is on: Filament is asked to stop, and no timer of theirs outlives it. → how many are being compacted. */
+    compactIdleNow: () => idleRoom.now(),
     /**
      * The person stopped the chat: its idle wake dropped, its back-off from the start, and a check-in that waits untold
      * goes too (hands.js `dropIdleNotes`). @param {string} chainId

@@ -2077,7 +2077,7 @@ export function sessionRoutes(a) {
         if (unpressed && questionWaits(String(r.params.id))) return sendJson(r.res, 403, { error: unpressed, press: true });
         const input = unpressed ? { ...b, allow: false } : b;
         // The reply itself goes to the socket in `/v1/messages` shape; nothing is sent here after the pipeline ran.
-        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !plain, unpressed });
+        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !plain, lent: agents, unpressed });
       })),
     ],
     [
