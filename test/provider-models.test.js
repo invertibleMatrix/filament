@@ -79,6 +79,20 @@ after(async () => {
   await rt?.close();
 });
 
+describe("the core: how long a model's prompt cache is kept", () => {
+  test("is Filament's to ask of Claude on a provider known to offer the hour, its fast variant folded in or not, and of nobody else", () => {
+    const at = (/** @type {string} */ id, /** @type {string} */ type, /** @type {string} */ baseUrl) => ({ id, type, baseUrl, enabled: true });
+    const cfg = {
+      upstreams: [at("a", "anthropic", "https://api.anthropic.com"), at("b", "anthropic-compatible", "https://api.example.com/anthropic"), at("o", "openai", "https://api.openai.com/v1")],
+      routes: ["a", "b", "o"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true })),
+    };
+    const rows = ["a/opus", "a/opus-fast", "a/claude-haiku-5-5", "b/claude-x", "o/gpt-6.2"].map((id) => ({ id, upstream: id[0], upstreamModel: id.slice(2), source: "discovered" }));
+    assert.deepEqual(buildFamilies(cfg, rows).map((f) => [f.id, f.kind, f.cacheTime]), [
+      ["a/opus", "variants", true], ["a/claude-haiku-5-5", "model", true], ["b/claude-x", "model", undefined], ["o/gpt-6.2", "model", undefined],
+    ]);
+  });
+});
+
 describe("the core: a model that is not for chat", () => {
   // (fails before: yes — zeta-embed-1 was a chat model in every family list)
   test("is a family of its own, kind other, never folded with chat ids", () => {

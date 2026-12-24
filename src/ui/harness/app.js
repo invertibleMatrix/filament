@@ -9114,6 +9114,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // second's look never brings it back to send twice (`keepQueues`).
   if (queued) keepQueues();
   const typed = text;
+  if (boxed) siteTalk?.tell("sent", { chat: chatOf(state.currentId)?.chainId || null });
   // A visitor's words go as they are typed: none of them is a command, nor names an agent.
   const plain = GUEST;
   // `/flow <words>` (HarnessV4_OneAgent_Plan OA3, OA-D6, L22): the words go to the main agent as its message, with

@@ -101,7 +101,7 @@ import { storedEnvironment } from "../agent/environment.js";
 import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, unflatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
 import { PACK_LAYER, lockProblem, opensOnPack } from "../../core/pack.js";
 import { visitorOf } from "../../services/embed.js";
-import { cardHold, cardWriters, heldToOf, metaPatchProblem, onlyWorkers, personaOf } from "../../core/meta-words.js";
+import { cardCacheOf, cardHold, cardWriters, heldToOf, metaPatchProblem, onlyWorkers, personaOf } from "../../core/meta-words.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
@@ -1905,7 +1905,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // Nor one no upstream of its route can answer now: its press would fail after the call (the hunt of 11-08).
     if (!routed || upstreamsOffProblem(cfg, routed)) return null;
     if (!(await handoffShrinks(chain, cfg, settings, all, turns, compactions, name, { writer: "session" }))) return null;
-    return { way: "summary", by: inner, cache: modelCache(chain, cfg, routed, last, settings.effective.model?.cacheTtl) };
+    return { way: "summary", by: inner, cache: modelCache(chain, cfg, routed, last, settings.effective.model?.cacheTtl || cacheOfCard(chain, settings.effective)) };
   };
   /**
    * What the copy's head left out that the session the chat's agent goes on in holds (the lead's reply to lt_bdb559f7,
@@ -2991,6 +2991,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return card?.meta ? card : null;
   }
 
+  /** How long the card it runs under keeps the chat's cache, or null (core/meta-words.js `cardCacheOf`). @param {{ meta?: any }} chain @param {any} eff */
+  const cacheOfCard = (chain, eff) => cardCacheOf(chain.meta, activeCardOf(eff));
+
   /** What the agent a chat runs as holds it to (core/meta-words.js `cardHold`). @param {{ meta?: any }} chain @param {any} eff */
   const holdIn = (chain, eff) => cardHold(chain.meta, eff ? sessionMetaOf(eff) : null, activeCardOf(eff));
 
@@ -3580,7 +3583,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const ms = last.ttlMs || writtenTtlMs(archive().lastReplyReceipts(chain.id)?.facts?.tokens) || ttlMsOf(routeCacheTtl(cfg, next));
       if (same.at + ms > now()) warmMs = ms;
     }
-    const lifetime = cacheLifetime(cfg, next, { choice: eff?.model?.cacheTtl, defaultTtl: eff?.model?.defaultCacheTtl, warmMs });
+    const lifetime = cacheLifetime(cfg, next, { choice: eff?.model?.cacheTtl, defaultTtl: eff?.model?.defaultCacheTtl, card: cacheOfCard(chain, eff), worker: chain.meta?.agentWorker === true, warmMs });
     return { ...lifetime, settable: !!chain.meta?.native && !!up && !isAgentUpstream(up) && format === "anthropic" && marks, ...(same ? { same } : {}), ...(up && isAgentUpstream(up) ? { atMost: AGENT_CACHE_MS } : {}) };
   }
 
@@ -5576,7 +5579,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const cache = !lastTurn
         ? null
         : !agentUp
-          ? modelCache(chain, cfg, inner, lastTurn, eff.model?.cacheTtl)
+          ? modelCache(chain, cfg, inner, lastTurn, eff.model?.cacheTtl || cacheOfCard(chain, eff))
           : lastUp === agentUp && !seeds
             ? agentCache(agentUp, at)
             : null;
@@ -5938,7 +5941,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         past.restore(body, engineOf(chain, eff).leftOut ? new Set(["recall"]) : null, []);
         applyPrefix(body, { ...laidOut(saved.request, saved.system, Math.max(2, pin.layout || 1)), tools: saved.tools, memoryTools: saved.memory });
         const { ttl } = cacheLifetime(cfg, inner, {
-          choice: eff.model?.cacheTtl, defaultTtl: eff.model?.defaultCacheTtl, warmMs: cache?.state === "warm" ? cache.ttlMs : 0,
+          choice: eff.model?.cacheTtl, defaultTtl: eff.model?.defaultCacheTtl, card: cacheOfCard(chain, eff), worker: chain.meta?.agentWorker === true, warmMs: cache?.state === "warm" ? cache.ttlMs : 0,
         });
         if (fallbackPin && !fallbackPin.current()) throw fallbackChanged(!who.person);
         const reading = await counts.composed(body, live.cancel.signal, {

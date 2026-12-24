@@ -116,6 +116,12 @@ describe("filament library, against a running Filament", () => {
     assert.equal((await run(["library", "agents", "edit", "qa", "--servers", "all"])).code, EXIT.ok);
     assert.equal(await serversNow(), null);
     assert.doesNotMatch((await run(["library", "agents", "show", "qa"])).out.join("\n"), /MCP servers/);
+    for (const [typed, kept, said] of /** @type {const} */ ([["1h", "1h", /keeps its prompt cache: 1 hour, where/], ["default", null, /keeps its prompt cache: as every sub-agent/]])) {
+      assert.equal((await run(["library", "agents", "edit", "qa", "--cache", typed])).code, EXIT.ok);
+      assert.equal((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").cache, kept);
+      assert.match((await run(["library", "agents", "show", "qa"])).out.join("\n"), said);
+    }
+    assert.notEqual((await run(["library", "agents", "edit", "qa", "--cache", "12h"])).code, EXIT.ok);
     // (fails before: yes — the list was written back whole, a gone agent's tag with it, which the route refuses; the
     // second read of x81b)
     const on = await run(["library", "agents", "use", "qa", "on"]);

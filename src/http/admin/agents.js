@@ -24,11 +24,11 @@ import { AGENTS_PAGE } from "../../core/folded-cards.js";
 import { cardWriters, onlyWorkers } from "../../core/meta-words.js";
 
 /** What a new agent's body is, or a copy's. */
-const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], servers? [the only MCP servers it is given, null for all], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent";
+const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], servers? [the only MCP servers it is given, null for all], skills? [{ name, load: full | demand }], cache? (5m | 1h, null for every agent's), meta?, workers? }, or { from, tag, … } to copy an agent";
 /** What an edit's body is. */
-const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, servers?, skills?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
+const EDIT_BODY = "a JSON object is required: { name?, goodFor?, thinks?, may?, models?, sees?, mayRun?, toolsOff?, servers?, skills?, cache?, meta?, workers? }, the fields to change — of a shipped agent, each given null is put back as it ships, and { reset: true } puts back all";
 /** A shipped card's fields, as the op log says what was set on one. */
-const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools", servers: "its MCP servers", skills: "its skills", workers: "worker settings" });
+const FIELD_WORDS = Object.freeze({ name: "name", goodFor: "good for", thinks: "how it thinks", may: "what it may do", model: "models", models: "models", sees: "what it sees", mayRun: "commands it runs without asking", toolsOff: "its tools", servers: "its MCP servers", skills: "its skills", cache: "how long its cache is kept", workers: "worker settings" });
 /** The words of a list: "a", "a and b", "a, b and c". @param {string[]} list */
 const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list.join(""));
 /**

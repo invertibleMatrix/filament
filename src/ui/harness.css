@@ -1805,10 +1805,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .work-skip:hover { color: var(--color-foreground); border-color: var(--color-foreground-subtlest); }
 .work-skip:disabled { opacity: 0.5; cursor: default; }
 /* A turn's pictures under its folded work (HarnessV4_Tasks U9): every one, a row of small thumbnails that scrolls
-   sideways, hidden once every fold of the turn is open (timeline.js showCopies marks the turn folds-open), where each
-   call's card shows its own. */
+   sideways, hidden once every fold of the turn is open (timeline.js showCopies marks the turn folds-open) or none holds
+   any work yet, where each call's card shows its own. */
 .work-shots { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: -2px 0 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
-.assistant-turn.folds-open > .work-shots, .work-fold.hidden + .work-shots { display: none; }
+.assistant-turn.folds-open > .work-shots, .work-fold.hidden + .work-shots, .work-fold.bare + .work-shots { display: none; }
 .work-shots .tool-shot { width: 128px; height: 80px; object-fit: contain; background: var(--color-surface); flex: none; }
 .timer { font-variant-numeric: tabular-nums; }
 

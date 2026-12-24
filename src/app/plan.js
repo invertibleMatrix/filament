@@ -14,6 +14,7 @@ import {
   instructionsInInput,
   replaysReasoning,
   authHeaders,
+  autoHourCache,
   renderUpstreamModel,
   callRoom,
 } from "../core/routing.js";
@@ -108,7 +109,10 @@ export function plan(
 ) {
   const upstream = findUpstream(cfgX, candidate.upstream);
   if (!upstream) return { error: offWhy(cfgX, candidate.upstream) || `upstream "${candidate.upstream}" not found or disabled` };
-  const rules = mergeRules(cfgX.rules, upstream.rules, route.rules, cacheTtlLayer(inboundHeaders));
+  const ttl = cacheTtlLayer(inboundHeaders);
+  // The hour was chosen for the route's own upstream: one that stands in for it is asked only where it is known to offer it.
+  const refusesHour = ttl?.cache.ttl === "1h" && candidate.upstream !== route.upstream && !autoHourCache(upstream);
+  const rules = mergeRules(cfgX.rules, upstream.rules, route.rules, refusesHour ? undefined : ttl);
   const marker = inboundHeaders?.["x-filament-cache-turn"];
   const turnUser = typeof marker === "string" && /^\d+$/.test(marker) ? Number(marker) : -1;
   const { upstreamFormat, error } = routeFormat(route, upstream, format, rules);

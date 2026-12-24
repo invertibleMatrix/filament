@@ -259,6 +259,7 @@ export function pluginAgentCard(p, file, text) {
     mayRun: [],
     toolsOff,
     servers: null,
+    cache: null,
     skills: [],
     meta: false,
     workers: null,

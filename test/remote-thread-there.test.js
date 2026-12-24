@@ -572,8 +572,9 @@ describe("a thread from another machine, on the machine it runs on", () => {
     assert.deepEqual(held(id), { reads: false, toolsOff: [], servers: null });
     const made = (/** @type {any} */ api, /** @type {any} */ body) => api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, ...body } });
     for (const [bad, words] of /** @type {const} */ ([
-      ["qa", /is an object: \{ name, toolsOff, servers \}$/],
-      [{ ...card, may: "edit" }, /holds name, toolsOff and servers alone; may is more than that$/],
+      ["qa", /is an object: \{ name, toolsOff, servers, cache \}$/],
+      [{ ...card, may: "edit" }, /holds name, toolsOff, servers and cache alone; may is more than that$/],
+      [{ ...card, cache: "12h" }, /keeps its cache 5m or 1h$/],
       [{ ...card, name: " " }, /needs a name of 120 characters at most$/],
       [{ ...card, toolsOff: "shell" }, /names the tools it goes without in a list/],
       [{ ...card, servers: ["Not One"] }, /names the MCP servers it is given in a list, 50 at most, or null for every one$/],

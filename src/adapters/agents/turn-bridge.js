@@ -423,7 +423,8 @@ export class LiveTurn {
   /**
    * @param {{ convKey?: string, upstreamId?: string, clientTools?: ClientToolset | null, bridge?: string,
    *   onEvent?: ((ev: any) => Promise<void> | void) | null, log?: Log, clientWaitMs?: number, asker?: Asker | null,
-   *   permits?: Permits | null, toolsAt?: ToolsAt | null, asks?: { n: number } | null, carriesOn?: boolean, sessionPurpose?: "chat" | "worker" | "job" }} [o]
+   *   permits?: Permits | null, toolsAt?: ToolsAt | null, asks?: { n: number } | null, carriesOn?: boolean, sessionPurpose?: "chat" | "worker" | "job",
+   *   cacheTtl?: "5m" | "1h" }} [o]  `cacheTtl`: how long its prompt cache is kept, where its card or the sub-agents' setting says
    */
   constructor({
     convKey,
@@ -439,6 +440,7 @@ export class LiveTurn {
     asks = null,
     carriesOn = true,
     sessionPurpose = "chat",
+    cacheTtl,
   } = {}) {
     this.id = randomBytes(4).toString("hex");
     this.convKey = convKey;
@@ -473,6 +475,7 @@ export class LiveTurn {
      */
     this.carriesOn = carriesOn;
     this.sessionPurpose = sessionPurpose;
+    this.cacheTtl = cacheTtl;
     /** The mode the agent goes back to when a yes to its plan moves it on to another: the turn's asking mode. @type {string | null} */
     this.planMode = null;
     /**

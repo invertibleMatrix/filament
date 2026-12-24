@@ -1452,7 +1452,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      *   onEvent?: (e: any) => void, onAsk?: ((ask: RemoteAsk, signal: AbortSignal) => Promise<RemoteAnswer | null>) | null,
      *   onChat?: () => void, onAway?: (away: { ms: number, why: string } | null) => void,
      *   words?: { piece: (type: "text" | "thinking", text: string) => void, endBlock: () => void } | null,
-     *   card?: { name: string, toolsOff: readonly string[], servers: readonly string[] | null } | null }} o
+     *   card?: { name: string, toolsOff: readonly string[], servers: readonly string[] | null, cache?: "5m" | "1h" } | null }} o
      *   `card`: what its card holds it to, where it holds it to anything: its chat there starts held to it, where that machine takes it;
      *   `content`: the message's blocks, words and pictures or documents carried whole; `mode`: the permission mode of
      *   the chat that sends it, now — the chat there starts in it, and takes a change of it with the message; `onAsk`: an
@@ -1490,7 +1490,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
           remote.modeless = true;
         }
         const settings = { ...(remote.effort ? { model: { effort: remote.effort } } : {}), ...(moded ? { loop: { permissions: mode } } : {}) };
-        const held = card && workers && takes(client, "worker-card") ? { card: { name: card.name, toolsOff: [...card.toolsOff], servers: card.servers && [...card.servers] } } : {};
+        const held = card && workers && takes(client, "worker-card") ? { card: { name: card.name, toolsOff: [...card.toolsOff], servers: card.servers && [...card.servers], ...(card.cache && takes(client, "worker-cache") ? { cache: card.cache } : {}) } } : {};
         const made = await client.post("/sessions", { cwd: remote.cwd, ...(workers ? { worker: true } : {}), ...held, ...(title ? { title } : {}), ...(remote.model ? { model: remote.model } : {}), ...(Object.keys(settings).length ? { settings } : {}) });
         remote.chat = String(made?.id || "") || null;
         if (!remote.chat) throw new Error(`${m.name} started no chat`);

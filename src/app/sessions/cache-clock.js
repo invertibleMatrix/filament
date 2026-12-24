@@ -1,6 +1,7 @@
 // @ts-check
 // Use the lifetime the last request reported. Where a coding agent gives no lifetime, allow up to an hour.
-import { autoHourCache, findRoute, findUpstream } from "../../core/routing.js";
+import { routeForName } from "../../core/model-caps.js";
+import { autoHourCache, findUpstream } from "../../core/routing.js";
 import { mergeRules } from "../../core/shaping.js";
 import { CARRY_WORDS } from "../../core/context-words.js";
 import { reportedCacheTtlMs } from "../../core/cache-facts.js";
@@ -15,29 +16,37 @@ export function agentCacheClock(last, upstream, endedAt, now) {
 }
 
 /** @param {any} cfg @param {string} model
- * @param {{ choice?: unknown, defaultTtl?: unknown, worker?: boolean, forkMs?: number, warmMs?: number }} [o]
- * @returns {{ ttl: "5m" | "1h", from: "fork" | "worker" | "warm" | "chat" | "rules" | "default", pending?: "1h" }} */
-export function cacheLifetime(cfg, model, { choice, defaultTtl, worker = false, forkMs = 0, warmMs = 0 } = {}) {
+ * @param {{ choice?: unknown, defaultTtl?: unknown, card?: unknown, worker?: boolean, workerTtl?: "5m" | "1h", forkMs?: number, warmMs?: number }} [o]
+ *   `card`: what the card of the agent that runs says (services/agent-cards.js `cache`); `workerTtl`: every
+ *   sub-agent's, as this one's launch read it
+ * @returns {{ ttl: "5m" | "1h", from: "fork" | "worker" | "warm" | "chat" | "card" | "rules" | "default", pending?: "1h" }} */
+export function cacheLifetime(cfg, model, { choice, defaultTtl, card, worker = false, workerTtl = workerCacheNow(cfg), forkMs = 0, warmMs = 0 } = {}) {
   if (forkMs) return { ttl: forkMs >= AGENT_CACHE_MS ? "1h" : "5m", from: "fork" };
   if (!worker && (choice === "5m" || choice === "1h")) return { ttl: choice, from: "chat" };
   if (!worker && choice === "1h-after") return warmMs === 300_000
     ? { ttl: "5m", from: "warm", pending: "1h" } : { ttl: "1h", from: "chat" };
   if (warmMs) return { ttl: warmMs >= AGENT_CACHE_MS ? "1h" : "5m", from: "warm" };
-  const r = model ? findRoute(cfg, model) : null;
+  const r = model ? routeForName(cfg, model) : null;
   const up = r && findUpstream(cfg, r.upstream);
+  // An hour is asked of a provider known to offer it: a card's models may fall back to one that would refuse it.
+  const hour = (!r?.format || r.format === "auto" || r.format === "anthropic") && autoHourCache(up);
+  if (card === "5m" || (card === "1h" && hour)) return { ttl: card, from: "card" };
   const ttl = r?.rules?.cache?.ttl ?? up?.rules?.cache?.ttl;
   if (ttl === "5m" || ttl === "1h") return { ttl, from: "rules" };
   // The global five minutes is the schema default. One hour can only be an explicit rule.
   if (cfg?.rules?.cache?.ttl === "1h") return { ttl: "1h", from: "rules" };
-  if (worker) return { ttl: "5m", from: "worker" };
-  if ((!r?.format || r.format === "auto" || r.format === "anthropic") && autoHourCache(up))
+  if (worker) return { ttl: hour ? workerTtl : "5m", from: "worker" };
+  if (hour)
     return { ttl: defaultTtl === "5m" ? "5m" : "1h", from: "default" };
   return { ttl: routeCacheTtl(cfg, model), from: "rules" };
 }
 
+/** How long every sub-agent keeps its cache, as the setting stands now. @param {any} cfg @returns {"5m" | "1h"} */
+export const workerCacheNow = (cfg) => (cfg?.agentLoop?.subagents?.cache === "1h" ? "1h" : "5m");
+
 /** The cache lifetime the route's rules ask for a model: "1h" or "5m". @param {any} cfg @param {string} model */
 export function routeCacheTtl(cfg, model) {
-  const r = model ? findRoute(cfg, model) : null;
+  const r = model ? routeForName(cfg, model) : null;
   return mergeRules(cfg?.rules, r && findUpstream(cfg, r.upstream)?.rules, r?.rules).cache?.ttl === "1h" ? "1h" : "5m";
 }
 

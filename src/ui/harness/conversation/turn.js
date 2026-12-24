@@ -28,7 +28,7 @@ import { listOf } from "../../lib/lists.js";
 import { state } from "../state.js";
 import { agoWords } from "../lib/your-space.js";
 import { exactWords } from "../lib/thread-letters.js";
-import { GUEST } from "../lib/visit.js";
+import { GUEST, VISIT } from "../lib/visit.js";
 import { madeChip } from "./made-chip.js";
 
 /** The working-timer idiom: mutate textContent on one shared interval, never re-render the row — each element its
@@ -1226,7 +1226,7 @@ export function footerEl(turn, cb, asked = false) {
         `Paused on ${recovery.from}.${progress} ${recovery.reason} Check the work and send only what remains in a new message.`) : null,
     choice && recovery?.state === "paused" && !recovery.manual && cb.onReviewAccounts
       ? h("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-sm review-accounts", type: "button", "data-key": "accounts", "data-writes": "", onclick: cb.onReviewAccounts }, "Review accounts…") : null,
-    ...warn.filter((s) => !(failed && s.id === "errors")).map((s) => h("span", { class: `a-flag ${s.tone}`, title: s.title }, s.text)),
+    ...warn.filter((s) => !(failed && s.id === "errors") && !(VISIT && s.id === "fit")).map((s) => h("span", { class: `a-flag ${s.tone}`, title: s.title }, s.text)),
     // The cut words only while facts are absent — factsLine carries the cut as its own warning segment once the
     // facts exist (one warning, one place).
     stop && !turn.facts && /cut|incomplete|stopped/.test(stop)

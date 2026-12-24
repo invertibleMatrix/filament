@@ -75,6 +75,7 @@ import { orderFor } from "../../core/account-priority.js";
 import { agentKey } from "../../core/catalogues.js";
 import { takesCodexSpeed } from "../../core/model-caps.js";
 import { changeSource, heldInChange } from "../sessions/changes-view.js";
+import { workerCacheNow } from "../sessions/cache-clock.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
@@ -957,6 +958,7 @@ const actedBy = (sa, e) => {
  * @property {boolean} aside
  * @property {string} status
  * @property {number} startedAt
+ * @property {"5m" | "1h"} [cacheDefault]  as its launch read it (`Subagent.cacheDefault`); five minutes for one kept with none
  * @property {number} [lineMost]  the ceiling of its compaction line its launch read (`Subagent.lineMost`): given back,
  *   it keeps it; a thread kept with none had the default
  * @property {string | null} shares
@@ -1189,6 +1191,7 @@ const actedBy = (sa, e) => {
  *   without any
  * @property {{ name: string, load: string }[]} [skills]  the skills the card carries (services/agent-cards.js), where it
  *   carries any: read from the Library at the launch and again on a restore (`Subagent.skillsRead`)
+ * @property {"5m" | "1h"} [cache]  how long its prompt cache is kept, where the card says: a running one keeps its launch's
  */
 /**
  * @typedef {object} TeamOf  the team a worker kept from before Teams became orchestrators worked for (HarnessV3-AtHome
@@ -1223,6 +1226,8 @@ const heldTools = ({ toolsOff, servers }) => ({
   ...(Array.isArray(toolsOff) && toolsOff.length ? { toolsOff: CARD_TOOLS.filter((g) => toolsOff.includes(g)) } : {}),
   ...(Array.isArray(servers) ? { servers: servers.map(String) } : {}),
 });
+/** The time a card gives its agent's cache, where it names one. @param {{ cache?: unknown }} card @returns {{ cache?: "5m" | "1h" }} */
+const cacheKept = ({ cache }) => (cache === "5m" || cache === "1h" ? { cache } : {});
 /**
  * @typedef {object} Outcome  how one exchange with a sub-agent ended
  * @property {string} status  the loop's word ("done", "budget-stopped", "stopped", "aborted", "failed")
@@ -1489,6 +1494,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string | null} requestId
  * @property {string} status  "running", or how the newest exchange ended
  * @property {number} startedAt
+ * @property {"5m" | "1h"} cacheDefault  how long every sub-agent kept its cache at its launch (`agentLoop.subagents.cache`),
+ *   for one whose card names no time: kept until it ends, as a warm cache is
  * @property {number} lineMost  the ceiling of its compaction line, in tokens, 0 for none (`agentLoop.subagents.lineMost`,
  *   compaction.js `sideLineMostNow`): read at its launch and kept until it ends, after a restart too, so a change to the setting holds
  *   for the sub-agents launched after it and a running one's line never moves — Codex and Claude Code are handed it as
@@ -2799,7 +2806,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     ...(sa.weighs ? { weighs: sa.weighs } : {}),
     may: sa.may,
     asked: sa.asked,
-    card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, may: sa.card.may, ...heldTools(sa.card), ...(sa.card.skills?.length ? { skills: sa.card.skills.map((s) => ({ ...s })) } : {}) },
+    card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, may: sa.card.may, ...heldTools(sa.card), ...(sa.card.skills?.length ? { skills: sa.card.skills.map((s) => ({ ...s })) } : {}), ...cacheKept(sa.card) },
     team: sa.team ? teamKept(sa.team) : null,
     model: sa.model,
     seat: sa.seat,
@@ -2826,6 +2833,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     status: sa.status,
     startedAt: sa.startedAt,
     lineMost: sa.lineMost,
+    cacheDefault: sa.cacheDefault,
     shares: sa.shares,
     ...(sa.noCopy ? { noCopy: sa.noCopy } : {}),
     ...(sa.unmade ? { unmade: true } : {}),
@@ -2955,7 +2963,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       team: t.team ? teamKept(t.team) : null,
       // A follow-up goes without the tools its launch went without (SA2), after a restart too — and carries the skills
       // it carried, read again at its next run (`hostOf`).
-      card: { tag: t.card.tag, name: t.card.name, thinks: String(t.card.thinks || ""), may: t.card.may, ...heldTools(t.card), ...(keptSkills(t.card.skills).length ? { skills: keptSkills(t.card.skills) } : {}) },
+      card: { tag: t.card.tag, name: t.card.name, thinks: String(t.card.thinks || ""), may: t.card.may, ...heldTools(t.card), ...(keptSkills(t.card.skills).length ? { skills: keptSkills(t.card.skills) } : {}), ...cacheKept(t.card) },
       // A graph task's worker given back is the graph's no longer: its thread names the task, its work waits in Changes.
       task: null,
       taskWas: typeof t.task === "string" && t.task ? t.task : null,
@@ -3002,6 +3010,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       startedAt: Number(t.startedAt) || 0,
       // The ceiling its launch read, kept; a thread kept with none ran on the default, and goes on on it.
       lineMost: sideLineMostOf(t.lineMost),
+      cacheDefault: t.cacheDefault === "1h" ? "1h" : "5m",
       exchanges,
       opening: (Array.isArray(t.opening) ? t.opening : []).map((b) => ({ kind: b.kind, count: Number(b.count) || 0, text: b.kind === "brief" && typeof b.text === "string" ? b.text : "", chars: Number(b.chars) || 0, ...(b.kind === "brief" && typeof b.model === "string" ? { model: b.model } : {}), ...(Number(b.exchange) > 0 ? { exchange: Number(b.exchange) } : {}) })),
       convo: convo || [],
@@ -5576,7 +5585,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           question: `This chat on ${machine} may appear in personal Codex Recents. Send this message anyway? For worker history controls, start a new worker on an updated machine.` };
         return (await registryApi?.ask(sa.id, q, { signal }))?.allow === true;
       };
-      const fin = await remote.turn(rem, { card: sa.card.toolsOff?.length || sa.card.servers ? { name: sa.card.name, toolsOff: sa.card.toolsOff || [], servers: cardServers(sa.card) } : null, content: remoteContent(messages, rem.held ?? 0), signal, title: sa.exchanges.at(-1)?.description, mode, codexSpeed: sa.codexSpeed, inheritedSpeed: inheritedSpeedFor(sa, doc), confirmHistory, onEvent, onAsk, onChat: () => changed(sa), onAway, words: shown?.words ?? null });
+      const fin = await remote.turn(rem, { card: sa.card.toolsOff?.length || sa.card.servers || sa.card.cache ? { name: sa.card.name, toolsOff: sa.card.toolsOff || [], servers: cardServers(sa.card), ...cacheKept(sa.card) } : null, content: remoteContent(messages, rem.held ?? 0), signal, title: sa.exchanges.at(-1)?.description, mode, codexSpeed: sa.codexSpeed, inheritedSpeed: inheritedSpeedFor(sa, doc), confirmHistory, onEvent, onAsk, onChat: () => changed(sa), onAway, words: shown?.words ?? null });
       if (sa.run) sa.run.wrote = false;
       if (rem.model) sa.model = rem.model;
       shown?.end(fin.status);
@@ -7325,7 +7334,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // What the kind of its worktree is chosen by, once it gets one (`copyFor`): the setting, and the paths its launch names.
       workspace: ownTree ? { kind: /** @type {"patch" | "worktree"} */ (chosen.kind), rule: chosen.rule, moving: null, noted: false, setting, paths: launchPaths({ writes: spec.files?.writes, files: spec.files?.files, brief: prompt }) } : null,
       team: null,
-      card: { tag: card.tag, name: card.name, thinks, may: card.may, ...heldTools(tools), ...(card.skills?.length ? { skills: card.skills.map((s) => ({ ...s })) } : {}) },
+      card: { tag: card.tag, name: card.name, thinks, may: card.may, ...heldTools(tools), ...(card.skills?.length ? { skills: card.skills.map((s) => ({ ...s })) } : {}), ...cacheKept(card) },
       // Its card's skills, read from the Library now: what its instructions say of them while it runs.
       skillsRead: skillsReadOf(card.skills, chainId),
       task: task ? { id: task.id, review: task.review } : null,
@@ -7374,6 +7383,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       status: "running",
       startedAt: now(),
       lineMost,
+      cacheDefault: workerCacheNow(config()),
       exchanges: [],
       opening: [],
       convo: [],
@@ -7509,7 +7519,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       asked: false,
       engine: "loop",
       team: null,
-      card: { tag: card.tag, name: card.name, thinks: card.thinks, may: card.may, ...heldTools(card) },
+      card: { tag: card.tag, name: card.name, thinks: card.thinks, may: card.may, ...heldTools(card), ...cacheKept(card) },
       task: null,
       // The model its chat there runs on: the one named, else that chat's own — that machine's default, else one that
       // answers there —, said once it starts. The machine is said beside it wherever this is, so these words name none.
@@ -7546,6 +7556,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       startedAt: now(),
       // Kept as every sub-agent's is; its chat there compacts at that machine's own line.
       lineMost: sideLineMostNow(config()),
+      cacheDefault: workerCacheNow(config()),
       exchanges: [],
       opening: [],
       convo: [],
@@ -11857,7 +11868,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           sa.lastPrompt = accepted;
         },
       };
-      return { id: sa.id, history, reservation: sa.reservation, ...(sa.engine === "acp" ? { codexSpeed: sa.codexSpeed ?? inheritedSpeedFor(sa, settingsOf(sa.chainId).doc) ?? "inherit", codexSpeedInherited: !sa.codexSpeed } : {}), worktreeSet: sa.work?.set?.id || sa.work?.temporary?.id || sa.worktreeSet, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...heldTools(sa.card) }, ...(sa.skillsRead ? { skills: sa.skillsRead } : {}), may: sa.may, readsAs: sa.readsAs, readOnly, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, grants: workdir ? sa.grants : null, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
+      return { id: sa.id, history, reservation: sa.reservation, ...(sa.engine === "acp" ? { codexSpeed: sa.codexSpeed ?? inheritedSpeedFor(sa, settingsOf(sa.chainId).doc) ?? "inherit", codexSpeedInherited: !sa.codexSpeed } : {}), worktreeSet: sa.work?.set?.id || sa.work?.temporary?.id || sa.worktreeSet, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...heldTools(sa.card), ...cacheKept(sa.card) }, ...(sa.skillsRead ? { skills: sa.skillsRead } : {}), may: sa.may, readsAs: sa.readsAs, readOnly, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, grants: workdir ? sa.grants : null, held, notes: standingNotes(sa), lineMost: sa.lineMost, cacheDefault: sa.cacheDefault, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
     },
     /**
      * The check a sub-agent that only reads may run (x20): the commands the graph task it looks at names now, for which

@@ -3849,8 +3849,11 @@ it** (Builder and Reviewer read *Your agent can always use it*) and **Edit**. Un
 holds for each in every chat, those you start and those your agent starts: **Sub-agents compact by**, the most a
 sub-agent's context holds before it compacts, in thousands of tokens — 400K by default, 20K or more, or **No
 ceiling**, 85% of its model's window alone —, kept as you leave the field or press Enter. A sub-agent takes it as it
-starts and keeps it, so a change holds for the ones started after it. Its row says whether the value is yours, with
-**Reset**, as Settings' rows do. **How to use them** opens, over the lists, how each is used in a chat: Pick an
+starts and keeps it, so a change holds for the ones started after it. **Sub-agents keep their cache** is how long
+each one's prompt cache is kept, 5 minutes by default or 1 hour, on Claude and in Claude Code; other providers set
+their own time. A card's Model part has its own, **Keep its prompt cache**: it holds wherever that agent runs, and a
+chat it leads takes it unless the chat chose its own. A row says whether the value is yours, with **Reset**, as
+Settings' rows do. **How to use them** opens, over the lists, how each is used in a chat: Pick an
 orchestrator (the model picker's Orchestrators tab), Run a chat as one (its Custom tab), Ask (@ and its name: at a message's start for you alone, later in
 a message to your agent for its answer to go there too), Start one beside you (a chat's Agents tab › New agent, or
 your agent in your words), Pick its model (in your words, or `/subagent model=… effort=…`), and Your agent by itself:
@@ -8414,7 +8417,8 @@ and Filament's origin, and send yours to that origin; the page hears your websit
 |---|---|
 | `ready` `{ visit, view, chat }` | It stands: after each load, so what it told you before is void. |
 | `chat` `{ chat, title }` · `turn` `{ chat, running, asks }` | The chat shown; whether its turn runs, and whether it waits for an answer. |
-| `work` `{ chat, agents }` | Who works in the chat now, its own agent first (`main`): each `{ agent, name, tool, on, since }`, the tag of its card, the tool it used last and what on. Nobody works: an empty list. |
+| `work` `{ chat, agents }` | Who works in the chat now, its own agent first (`main`): each `{ agent, name, tool, on, since }`, the tag of its card, the tool it uses and what on (`tool` is null while its model thinks and writes). Nobody works: an empty list. |
+| `sent` `{ chat }` | The person pressed Send on a message. |
 | `draft` `{ chat, text }` | What is typed and not sent. Safari forgets it at a reload: send it back after `ready`. |
 | `view` `{ view }` | `chat` or `full`, as the person switched. |
 | `ticket-wanted` `{ view, why }` | Answer with a `ticket`: `full` was typed, the visit is `ending`, or `over`. |
@@ -9781,7 +9785,9 @@ The composer holds small **instruments**, each a live figure that opens a popove
   holds where the chat works.
 
 **Cache lifetime.** New chats on supported Anthropic services ask for one hour. Independent sub-agents
-ask for five minutes. A fork uses the lifetime of the request it copied. You can change the chat default
+ask for five minutes, or for the hour chosen under Library › Agents › **Sub-agents keep their cache**; one
+running keeps what it started with. An agent's card can choose either time for itself, wherever it runs
+(**Keep its prompt cache**), ahead of the routes' rules. A fork uses the lifetime of the request it copied. You can change the chat default
 with `filament set model.defaultCacheTtl 5m --defaults`. A route's `rules.cache.ttl` takes precedence over
 an upstream's rule. Either overrides a global `1h`, which applies to chats and independent sub-agents
 ahead of their defaults. Other compatible providers keep their configured lifetime.
@@ -9797,7 +9803,8 @@ From the terminal use `filament set model.cacheTtl 1h-after --chat <id>` to wait
 for the next request. Use `--unset` in place of the value to return to the default.
 
 Claude Code controls its own markers. On adapters with per-session settings, Filament requests one hour
-for chats and five minutes for workers, jobs and usage checks. Your Claude Code settings and environment
+for chats and five minutes for workers, jobs and usage checks, or the time an agent's card or the setting for
+every sub-agent chose. Your Claude Code settings and environment
 take priority. A warm session keeps its opening options.
 
 **Input checks for the native agent loop.** When you send a message, Filament can ask the selected direct API

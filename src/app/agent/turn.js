@@ -89,7 +89,7 @@ import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
 import { cardServers, givesServer } from "../../core/card-mcp.js";
-import { cardHold, cardWriters, holdMetaOf, metaContextText, metaHeardIn, personaOf } from "../../core/meta-words.js";
+import { cardCacheOf, cardHold, cardWriters, holdMetaOf, metaContextText, metaHeardIn, personaOf } from "../../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
 import { createMcpPool, isMcpTool, reachKey, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
@@ -824,7 +824,8 @@ export function createAgentLoopTurn(deps) {
     // tool switches hold a chat another agent or a workflow started as it alone (`cardHold`).
     const metaTag = !host ? sessionMetaOf(memState?.sit?.settings) : null;
     const activeMeta = metaTag ? deps.agentCards?.find(metaTag) || null : null;
-    const metaHold = cardHold(holdMetaOf(/** @type {any} */ (memory)?.archive, sessionChain), metaTag, activeMeta);
+    const holdMeta = holdMetaOf(/** @type {any} */ (memory)?.archive, sessionChain);
+    const metaHold = cardHold(holdMeta, metaTag, activeMeta);
     const metaReadOnly = metaHold.reads;
     if (metaTag && !activeMeta) (rec.changes ||= []).push(`agent: the agent "${metaTag}" the chat runs as was not found${metaReadOnly ? ": holding this turn to reading" : ""}`);
     // The backing model must be a plain model with a route: the loop behind the loop, or a coding agent (which runs
@@ -1974,7 +1975,8 @@ export function createAgentLoopTurn(deps) {
     let warmedFor = lane(model);
     const lifetime = (/** @type {any} */ settings, /** @type {string} */ name, /** @type {any} */ connection) => cacheLifetime(connection, name, {
       choice: settings?.model?.cacheTtl, defaultTtl: settings?.model?.defaultCacheTtl,
-      worker: !!host, forkMs: forked?.ttlMs,
+      card: host ? host.card?.cache : cardCacheOf(holdMeta, activeMeta),
+      worker: !!host || holdMeta?.agentWorker === true, workerTtl: host?.cacheDefault, forkMs: forked?.ttlMs,
       warmMs: warmCache && lane(name) === warmedFor && Date.now() < warmCache.until ? warmCache.ttlMs : 0,
     }).ttl;
     const ttlHeaders = (/** @type {import("./profile.js").TurnProfile} */ sent) => ({ "x-filament-cache-ttl": sent.cacheTtlMs === 3_600_000 ? "1h" : "5m" });

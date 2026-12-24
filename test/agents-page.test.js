@@ -88,7 +88,7 @@ describe("Library › Agents", () => {
     const page = () => one(p.body, "lib-ag");
     assert.deepEqual(page().kids.map((/** @type {any} */ k) => k.attrs.class), ["lib-ag-bar", "lib-sec aset-orchestrators", "lib-sec aset-agents", "lib-sec aset-every"], "one column: nothing beside them");
     assert.deepEqual(buttonsOf(one(page(), "lib-ag-bar")).map(textOf), ["How to use them", "New orchestrator…", "New agent…"]);
-    assert.equal(all(page(), (x) => x.attrs?.role === "tab").length, 0, "no tabs");
+    assert.deepEqual(all(page(), (x) => x.attrs?.role === "tab").map(textOf), ["5 min", "1 hour"], "no tabs of the page's: a setting's choice alone");
     // How to use them: closed until it is pressed; pressed, its guide stands over the Orchestrators.
     const how = () => /** @type {any} */ (btn(one(p.body, "lib-ag-bar"), "How to use them"));
     assert.equal(how().attrs["aria-expanded"], "false");
@@ -1482,6 +1482,30 @@ describe("Library › Agents: Orchestrators", () => {
     assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/security", { servers: null }]);
   });
 
+  test("how long it keeps its prompt cache: every sub-agent's until the card chooses, and what that comes to on its models", async () => {
+    const claude = { id: "claude-opus", upstream: "a", kind: "model", members: [{ id: "claude-opus" }], effort: null, speed: null, thinking: null, window: null, cacheTime: true };
+    const p = await open({ saved: [{ ...SECURITY, models: ["claude-opus"] }], families: [claude] });
+    const editing = () => {
+      /** @type {any} */ (btn(footOf(p.body, "security"), "Edit")).dispatch("click");
+      return p.editor();
+    };
+    let ed = editing();
+    await settle();
+    assert.equal(field(ed, "How long it keeps its prompt cache").value, "");
+    assert.match(textOf(ed), /5 minutes or 1 hour, on Claude and in Claude Code; other providers set their own time/);
+    pick(field(ed, "How long it keeps its prompt cache"), "1h");
+    assert.match(textOf(ed), /writes cost 2× the input price/);
+    /** @type {any} */ (btn(ed, "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/security", { cache: "1h" }]);
+
+    const other = await open({ saved: [{ ...SECURITY, models: ["glm-5.3"] }], families: [claude] });
+    /** @type {any} */ (btn(footOf(other.body, "security"), "Edit")).dispatch("click");
+    await settle();
+    ed = other.editor();
+    assert.match(textOf(ed), /sets its own time: this changes nothing there/);
+  });
+
   test("uninstalled/missing worker tags in workers.ask and workers.byCard render as no longer available and can be removed to save", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-orch-missing-"));
     try {
@@ -1693,7 +1717,7 @@ describe("on a view-only device's page", () => {
       const { hidden, offered } = writesOf(p.body);
       assert.deepEqual(hidden, ["New orchestrator…", "New agent…", "Edit", "Edit", "Make a copy", "Delete Security", "Edit", "Edit", "Edit", "Edit", "Edit", "Make a copy", "Delete My product, kept as saved", "Reset"]);
       assert.equal(offered[0], "How to use them");
-      assert.deepEqual(offered.slice(1).map((s) => s.split("@")[0]), ["Orchestrator", "Bug Hunter", "Security", "Product", "End user", "Builder", "Reviewer"], "each card's face, which opens it");
+      assert.deepEqual(offered.slice(1).map((s) => s.split("@")[0]), ["Orchestrator", "Bug Hunter", "Security", "Product", "End user", "Builder", "Reviewer", "5 min", "1 hour"], "each card's face, which opens it; a setting's choice stays, its state");
       // The tick says whether your agent may use it: it stays, and the page's client refuses its write in its own words.
       assert.ok(field(footOf(p.body, "security"), "Your agent may use Security"), "the tick stands");
       /** @type {any} */ (btn(footOf(p.body, "security"), "Edit")).dispatch("click");

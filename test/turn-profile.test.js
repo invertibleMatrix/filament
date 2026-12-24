@@ -62,11 +62,23 @@ test("default cache lifetime follows the actual Anthropic provider, with a short
   assert.deepEqual(resolve({ worker: true }), { ttl: "1h", from: "rules" });
   assert.equal(resolve({ worker: true, forkMs: 300000, choice: "1h" }).ttl, "5m");
   assert.equal(resolve({ choice: "5m" }).ttl, "5m");
+  // A card's time holds over the rules, under a chat's own choice, a warm cache and a fork.
+  assert.deepEqual(resolve({ worker: true, card: "5m" }), { ttl: "5m", from: "card" });
+  assert.equal(resolve({ card: "5m", choice: "1h" }).from, "chat");
+  assert.equal(resolve({ worker: true, card: "1h", warmMs: 300000 }).from, "warm");
+  assert.equal(resolve({ worker: true, card: "1h", forkMs: 300000 }).ttl, "5m");
+  const plain = { ...cfg, rules: {}, routes: [CFG.routes[0]], upstreams: [{ ...CFG.upstreams[0], rules: {}, baseUrl: "https://api.anthropic.com" }] };
+  assert.deepEqual(cacheLifetime(plain, name, { worker: true, card: "1h" }), { ttl: "1h", from: "card" });
+  assert.deepEqual(cacheLifetime(plain, name, { card: "5m" }), { ttl: "5m", from: "card" });
+  const hour = { ...plain, agentLoop: { subagents: { cache: "1h" } } };
+  assert.deepEqual(cacheLifetime(hour, name, { worker: true }), { ttl: "1h", from: "worker" });
+  assert.equal(cacheLifetime(hour, name, { worker: true, card: "5m" }).ttl, "5m");
   for (const baseUrl of ["https://example.org/anthropic", "https://api.anthropic.com.example.org", "http://api.anthropic.com", "invalid",
     "https://us-east5-aiplatform.googleapis.com", "https://aiplatform.googleapis.com", "https://bedrock-runtime.us-west-2.amazonaws.com", "https://project.services.ai.azure.com/other"]) {
     const local = { ...CFG, upstreams: [{ ...CFG.upstreams[0], baseUrl, rules: {} }], routes: [{ ...CFG.routes[0], rules: {} }] };
     assert.equal(cacheLifetime(local, name).ttl, "5m", baseUrl);
     assert.equal(cacheLifetime(local, name, { choice: "1h" }).ttl, "1h");
+    assert.equal(cacheLifetime({ ...local, agentLoop: { subagents: { cache: "1h" } } }, name, { worker: true, card: "1h" }).ttl, "5m", "an hour is asked only of a provider known to offer it");
   }
 });
 const TOOLS = toolSetFor({ delegateRead: false });

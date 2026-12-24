@@ -146,8 +146,9 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Steps before it says where things stand** | `agentLoop.quietSteps`: replies in a row with no words to the person before Filament asks the agent where things stand (5; 0 never) |
 | **Variables passed to commands** | `agentLoop.envPass`: the names; each row says where its value comes from, **Set value…** seals one (`PUT /api/env-pass/<name>`), **Forget value** drops it |
 | **Where they edit** | `agentLoop.subagents.workspace`: Auto, Patch, Worktree, Session folder |
-| **How soon they compact** | The way to where it is set: Library › Agents, under **Every sub-agent** |
-| Library › Agents › **Sub-agents compact by** | `agentLoop.subagents.lineMost`: the most a sub-agent's context holds before it compacts, in thousands of tokens on the page (400K; 20K or more; **No ceiling**, 0: 85% of its model's window alone). A sub-agent takes it as it starts and keeps it: a change holds for those started after it |
+| **How soon they compact** | Set in Library › Agents, under **Every sub-agent** |
+| Library › Agents › **Sub-agents compact by** | `agentLoop.subagents.lineMost`: the most a sub-agent's context holds before it compacts, in thousands of tokens (400K; 20K or more; **No ceiling**, 0: 85% of its window alone). A change holds for those started after it |
+| Library › Agents › **Sub-agents keep their cache** | `agentLoop.subagents.cache`: `5m` (default) or `1h`, on Claude and Claude Code; a card can choose its own |
 | The web hands | `agentLoop.web.searchProvider`, `agentLoop.web.searchApiKey` (sealed), `agentLoop.web.searchEndpoint`, `agentLoop.web.allowPrivate` |
 | **Go on after a restart** | `sessions.resumeAfterRestart` |
 | **Check in on an idle agent after (minutes)** | `sessions.idleWakeMinutes` (0 off) |
@@ -220,7 +221,6 @@ outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Rou
   opens the invite and goes with **Join Discord** or **Don't show again**; `filament settings set ui.community.card true`
   brings it back. The invite is the one in `src/community.json` on the public repository's main branch.
 - **"Let sub-agents run longer before they compact."** Library › Agents › **Sub-agents compact by**, or
-  `filament settings set agentLoop.subagents.lineMost 600000` (0: no ceiling). A chat's line never moves a sub-agent's;
-  one already running keeps the line it started with.
+  `filament settings set agentLoop.subagents.lineMost 600000` (0: no ceiling).
 - **"My setting did not take in this chat."** The chat chose its own: `/settings <path>` says where its value comes
   from; `/unset <path>` makes it follow the defaults again.

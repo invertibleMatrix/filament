@@ -3146,16 +3146,21 @@ test("Codex speed is kept through a registry restart even after the row changes"
 test("a sub-agent's ceiling is kept with its thread: after a restart it goes on at the one it started under, whatever is set by then; a thread kept with none, at Filament's default", async () => {
   const store = threadStore();
   let lineMost = 250_000;
-  const config = () => ({ agentLoop: { subagents: { lineMost } } });
+  let cache = "1h";
+  const config = () => ({ agentLoop: { subagents: { lineMost, cache } } });
   const first = scripted(async () => ({ report: "FOUND IT" }), store, { config });
   const r = await first.registry.launch({ origin: "owner", chainId: "c1", prompt: "find it", description: "Find", view: "folded", deliver: false });
   const id = r.ok ? r.id : "";
   await (r.ok ? r.done : null);
   assert.equal(store.threads.get("c1")?.[0].lineMost, 250_000, "kept with its thread");
   lineMost = 600_000;
+  cache = "5m";
   /** Each exchange's host's ceiling, in order. @type {(number | undefined)[]} */
   const ran = [];
+  /** And how long it keeps its cache. @type {(string | undefined)[]} */
+  const kept = [];
   const after = scripted(async ({ id: sid }) => {
+    kept.push(after.registry.hostOf(sid)?.cacheDefault);
     ran.push(after.registry.hostOf(sid)?.lineMost);
     return { report: "AND MORE" };
   }, store, { config });
@@ -3164,7 +3169,10 @@ test("a sub-agent's ceiling is kept with its thread: after a restart it goes on 
   await (f.ok ? f.done : null);
   // A thread kept before a sub-agent's ceiling was.
   delete (store.threads.get("c1") || [])[0].lineMost;
+  delete (store.threads.get("c1") || [])[0].cacheDefault;
+  cache = "1h";
   const older = scripted(async ({ id: sid }) => {
+    kept.push(older.registry.hostOf(sid)?.cacheDefault);
     ran.push(older.registry.hostOf(sid)?.lineMost);
     return { report: "STILL" };
   }, store, { config });
@@ -3172,6 +3180,7 @@ test("a sub-agent's ceiling is kept with its thread: after a restart it goes on 
   assert.ok(g.ok, JSON.stringify(g));
   await (g.ok ? g.done : null);
   assert.deepEqual(ran, [250_000, 400_000], "Filament's default, 400,000");
+  assert.deepEqual(kept, ["1h", "5m"], "how long every sub-agent keeps its cache, as its launch read it");
 });
 
 // (fails before: yes — HarnessV4_Tasks E15 step 5 (BW-10): the registry held every sub-agent in memory alone, so a

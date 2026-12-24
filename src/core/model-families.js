@@ -7,7 +7,7 @@
 // them — what model-caps.js resolves (the model's row on the Upstreams page, its provider's listing, the rules, the
 // built-ins), narrowed by the rules, never wider. And the window a session works in when it chose one.
 import { EFFORT_LEVELS, isMachineUpstream } from "./schema.js";
-import { findRoute, findUpstream, renderUpstreamModel, priceCardFor, billingForModel } from "./routing.js";
+import { autoHourCache, findRoute, findUpstream, renderUpstreamModel, priceCardFor, billingForModel } from "./routing.js";
 import { bareModel } from "./shaping.js";
 import { traitsOf } from "./model-traits.js";
 import { capsAt, modelCapsFor, placeOfName } from "./model-caps.js";
@@ -69,8 +69,11 @@ export function parseVariant(id) {
 /** @template T @param {T[]} xs @param {readonly T[]} order */
 const ordered = (xs, order) => [...new Set(xs)].sort((a, b) => order.indexOf(a) - order.indexOf(b));
 
+/** @param {any} up */
+const isClaudeCode = (up) => /claude-agent-acp/i.test(String(up?.acp?.command || ""));
+
 /** An agent that takes effort as a setting (Claude Code's adapter, Codex per turn) rather than in the model id. @param {any} up */
-const agentTakesEffort = (up) => up?.type === "codex" || /claude-agent-acp/i.test(String(up?.acp?.command || ""));
+const agentTakesEffort = (up) => up?.type === "codex" || isClaudeCode(up);
 
 /**
  * The effort levels a plain model is offered as the model.effort setting: the levels it takes (`caps`, the resolver's
@@ -210,6 +213,7 @@ function carrySettings(fam, offers, lead, axes) {
   if (!axes.speed && offers.every((o) => o.speed && String(o.speed.options) === String(first.speed?.options))) fam.speed = first.speed;
   if (!axes.thinking && offers.every((o) => o.thinking)) fam.thinking = first.thinking;
   if (!axes.window && offers.every((o) => o.window && String(o.window.options) === String(first.window?.options))) fam.window = first.window;
+  if (offers.every((o) => o.cacheTime)) fam.cacheTime = true;
 }
 
 /**
@@ -224,7 +228,8 @@ function carrySettings(fam, offers, lead, axes) {
  *   price?: { input: number, output: number } | null,
  *   window: { via: "name" | "setting", options: number[], standard: number | null, multipliers?: Record<string, number> } | null,
  *   context_window?: number, codingAgent?: boolean, billing?: "plan", label?: string, note?: string,
- *   noTools?: "operator" | "endpoint", onMachine?: string }} Family
+ *   noTools?: "operator" | "endpoint", onMachine?: string, cacheTime?: true }} Family
+ * `cacheTime`: how long its prompt cache is kept is Filament's to ask, five minutes or an hour.
  * `noTools`: the model takes no tools, and who said so — its row, or its provider's listing (HarnessV4_Tasks E4).
  * `onMachine`: another machine's model, by that machine's name (the remote-agents plan's m-ui) — said in a plan's place.
  */
@@ -397,6 +402,7 @@ function plainFamily(cfg, m) {
     ...(m.codingAgent ? { codingAgent: true } : {}),
     ...ownWords(m),
     ...noToolsOf(caps),
+    ...(place && (agent ? isClaudeCode(place.up) : caps?.wire === "anthropic" && autoHourCache(place.up)) ? { cacheTime: /** @type {const} */ (true) } : {}),
     // A subscription plan (Providers P4): its speed and window cost the plan's usage, not dollars.
     ...(machineOf(cfg, m) || (place && !agent && billingFor(place.sent, place.up) === "plan" ? { billing: "plan" } : {})),
   };
