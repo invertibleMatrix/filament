@@ -5,6 +5,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
+import { modelAtProviderOf } from "../src/app/engine.js";
 import { chatEffortOf, chooseModel, effortOf, modelList, servedAt } from "../src/core/model-choice.js";
 import { buildFamilies } from "../src/core/model-families.js";
 import { defaultsOf, RULES } from "../src/core/schema.js";
@@ -322,6 +323,10 @@ test("a model as another provider lists it, whatever path it goes by there; null
   assert.equal(servedAt(families, "kimi/kimi-k3", "openrouter"), "openrouter/moonshotai/kimi-k3");
   assert.equal(servedAt(families, "openrouter/moonshotai/kimi-k3", "kimi"), "kimi/kimi-k3");
   assert.equal(servedAt(families, "openrouter/qwen/qwen3-max", "kimi"), null);
+  const like = (/** @type {string} */ model, /** @type {string} */ chat) => modelAtProviderOf(cfg(), families, model, chat);
+  assert.equal(like("kimi/kimi-k3", "agent/openrouter/qwen/qwen3-max"), "openrouter/moonshotai/kimi-k3", "a chat's model is named with or without agent/");
+  assert.equal(like("agent/kimi/kimi-k3", "kimi/kimi-k3"), "agent/kimi/kimi-k3");
+  assert.equal(like("kimi/kimi-k3", "gone/some-model"), null, "a provider not known serves nothing");
 });
 
 describe("the effort a sub-agent runs at", () => {

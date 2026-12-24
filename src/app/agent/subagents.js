@@ -6154,7 +6154,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * chat per-card override (`subagents.byCard`) -> chat-own worker list (`subagents.pool` set at session layer) ->
    * active orchestrator per-card override (`meta.workers.byCard`) -> active orchestrator default workers
    * (`meta.workers.models`) -> card's own models (`card.models`). Project/global `subagents.pool` -> live backing model
-   * follows when this returns `from: "list"`.
+   * follows when this returns `from: "list"`; with `stays`, the backing model alone: an orchestrator that keeps its
+   * workers with the chat's provider.
    * @param {string} chainId @param {any} card @param {string | null | undefined} main
    */
   const workerListFor = (chainId, card, main) => {
@@ -6179,8 +6180,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (picked.from === "chat-card") return { from: picked.from, list: chatCard, meta };
     if (picked.from === "chat-pool") return { from: picked.from, list: chatPool, meta };
     const named = picked.from === "meta-card" ? metaCard : picked.from === "meta-workers" ? metaWorkers : picked.from === "card" ? cardOwn : null;
-    const list = named && meta?.workers?.sameProvider === true ? withProvider(named, main || ctx?.session(chainId)?.model) : named;
-    return { from: list ? picked.from : /** @type {const} */ ("list"), list, meta };
+    const stays = meta?.workers?.sameProvider === true, list = named && stays ? withProvider(named, main || ctx?.session(chainId)?.model) : named;
+    return { from: list ? picked.from : /** @type {const} */ ("list"), list, meta, stays: stays && !list };
   };
   /**
    * A list of models as the provider the chat runs at serves them, those it does not left out; null where it serves
@@ -6851,7 +6852,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return of(resolved.list, words);
     }
     const from = ctx?.settingFrom?.(chainId, "subagents.pool") ?? null;
-    if (from !== "session" && from !== "project" && from !== "global") return null;
+    if (resolved.stays || (from !== "session" && from !== "project" && from !== "global")) return null;
     // A list kept as Filament's own default is — the main agent's model alone, at no effort of its own — says nothing
     // the person chose (the review of 11-19: the list's editor can write it so).
     if (isBarePool(sub.pool)) return null;
@@ -6862,13 +6863,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * a model or provider it names picks rows of that list alone — matched within them, the first that can run and the
    * others that serve that model behind it (`among`), at their effort. Where the person set an effort on those rows, it
    * is theirs: one named that is it says nothing, and another is refused (the review of 11-19: a named effort rode the
-   * rows that set none). A model off the list is refused in words that say the list. Where the person set none, `choice`.
+   * rows that set none). A model off the list is refused in words that say the list. Where the person set none, `choice`,
+   * at the chat's provider alone where the orchestrator keeps its workers there.
    * @param {string} chainId @param {any} input @param {{ card: any, model: string | null }} at
    * @returns {Promise<{ ok: true, fields: { model?: string, chose?: string, effort?: string, among?: { model: string, effort: string | null, codexSpeed?: string }[] } } | { ok: false, error: string }>}
    */
   const agentChoice = async (chainId, input, { card, model }) => {
     const bound = boundListOf(chainId, card, model);
-    if (!bound) return choice(input, preferFor({ model, chainId }));
+    if (!bound) {
+      const c = await choice(input, preferFor({ model, chainId })), lead = metaOf(chainId), main = model || ctx?.session(chainId)?.model;
+      if (!c.ok || !c.fields.model || !main || lead?.workers?.sameProvider !== true || !ctx?.atProviderOf) return c;
+      const there = ctx.atProviderOf(c.fields.model, main);
+      if (there === c.fields.model) return c;
+      return there ? { ok: true, fields: { ...c.fields, model: there, chose: undefined } } : { ok: false, error: `${lead.name} keeps its workers with this chat's provider, which does not serve ${c.fields.model}. Leave model out to run on this chat's own model` };
+    }
     const said = String(input?.model ?? "").trim();
     const at = String(input?.provider ?? "").trim();
     const effort = String(input?.effort ?? "").trim().toLowerCase();
@@ -7206,7 +7214,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // active orchestrator default workers (`meta.workers.models`) -> card's own models -> project/global pool -> backing model.
     const amongList = among.length ? { models: among.map((r) => r.model), speeds: Object.fromEntries(among.flatMap((r) => r.codexSpeed ? [[r.model, r.codexSpeed]] : [])), efforts: Object.fromEntries(among.flatMap((r) => (r.effort ? [[r.model, r.effort]] : []))) } : null;
     /** @type {{ models: string[], efforts: Record<string, string>, speeds?: Record<string, string> } | null} */
-    const cardList = forkModel || ownRows ? null : amongList || resolvedWorker?.list || { models: [], efforts: {} };
+    const cardList = forkModel || ownRows ? null : amongList || resolvedWorker?.list || { models: resolvedWorker?.stays ? [poolName(liveMain)].filter(Boolean) : [], efforts: {} };
     const cardModels = forkModel || wanted ? [] : cardList?.models || [];
     const effortMain = doc?.model?.name || session?.model;
     // One that takes no seat runs on its list's first row that can run, at that row's effort.
@@ -7283,6 +7291,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             ? `${card.name} cannot run on "${model}": ${problem}; ${resolvedWorker.meta?.name || "the orchestrator"} names that model for it (${AGENTS_PAGE})`
           : cardModels.length && resolvedWorker?.from === "meta-workers"
             ? `${card.name} cannot run on "${model}": ${problem}; ${resolvedWorker.meta?.name || "the orchestrator"} names that model for its workers (${AGENTS_PAGE})`
+          : cardModels.length && resolvedWorker?.stays
+            ? `${card.name} cannot run on "${model}": ${problem}; ${resolvedWorker.meta?.name || "the orchestrator"} keeps its workers with this chat's provider (${AGENTS_PAGE})`
           : cardModels.length
             ? `${card.name} cannot run on "${model}": ${problem}; its card names that model (${AGENTS_PAGE})`
             : `the sub-agent cannot run on "${model}": ${problem}`,

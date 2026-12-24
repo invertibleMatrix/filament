@@ -7,6 +7,8 @@ import { isAgentUpstream } from "../core/schema.js";
 import { readModelName } from "../core/model-caps.js";
 import { ENTRY_UPSTREAMS } from "../core/turn-facts.js";
 import { wallWords } from "../core/provider-cause.js";
+import { servedAt } from "../core/model-choice.js";
+import { poolName } from "../core/pool.js";
 
 /**
  * Whether a harness session's turn that names `name` runs on the agent loop — the harness runs on the loop, period:
@@ -65,6 +67,15 @@ export function agentSessionOf(cfg, name) {
 export function upstreamOfModel(cfg, name) {
   const route = findRoute(cfg, readModelName(cfg, name).base) || findRoute(cfg, name);
   return route ? String(route.upstream) : null;
+}
+
+/**
+ * A model as the provider `like` runs at serves it, or null where that one does not, or is not known.
+ * @param {any} cfg @param {readonly import("../core/model-choice.js").Family[]} families @param {string} model @param {string} like
+ */
+export function modelAtProviderOf(cfg, families, model, like) {
+  const at = upstreamOfModel(cfg, poolName(like));
+  return !at ? null : upstreamOfModel(cfg, poolName(model)) === at ? model : servedAt(families, model, at);
 }
 
 /**
