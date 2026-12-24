@@ -6203,11 +6203,13 @@ function meterHears(chat, live, e) {
 const browserOpened = new Set();
 /**
  * A chat's agent calls its browser: the Browser pane opens beside the chat shown, once a chat — closed again, it stays
- * closed — so the person sees what the agent does there.
+ * closed — so the person sees what the agent does there. A website's Chat view keeps to the chat: the line over its box
+ * offers the pane.
  * @param {any} chat @param {any} e  one of the turn's run events
  */
 function browserHears(chat, e) {
   if (e?.type !== "tool-start" || e.name !== "browser" || !chat?.chainId || browserOpened.has(chat.chainId)) return;
+  if (VISIT && shell.view() === "chat") return;
   if (chatOf(state.currentId) !== chat) return;
   browserOpened.add(chat.chainId);
   rail.openTab("browser");

@@ -7531,7 +7531,8 @@ works on, the address it goes to or the page it is on.
 
 **The Browser pane.** Back, forward, reload and the address (Enter goes there), the chat's tabs, a line of what the
 agent does now ("The agent: click e3"), and the page itself, live: you can scroll it, read it and use it. The chat's
-first browser call opens the pane once; closed, it stays closed. **Take over** gives the browser to you: while you have
+first browser call opens the pane once; closed, it stays closed. In a website's Chat view it waits for *Watch live*, in
+the line over the message box. **Take over** gives the browser to you: while you have
 it, the agent's calls are answered at once that you have it — no waiting — and it asks you or does something else;
 **Give back** returns it, and its next call is told the page may have moved. The ⋯ holds the sites the agent may act
 on (each one to take back), **Open this page in your browser**, and **Clear the browser's data…**. A menu or a sheet
