@@ -399,7 +399,7 @@ test("sidebar.js: its rows of another machine's open through the page's guest; t
     "    const open = () => openOnMachine(c.machine, deskRoute(c.there));",
     "    if (cb.openThere) return cb.openThere({ id, name: m.name, flags }, route);",
     "const guestKey = () => (guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : \"\");",
-    "marked: () => (spaceAt ? null : guestAt ? (state.sessions || []).find((s) => s.there?.chat && isGuest(s))?.id || guestKey() : ",
+    "marked: () => (spaceAt ? null : guestAt ? (now.theirsShown().has(guestKey()) ? guestKey() : hereOf(guestAt.machine, String(guestAt.chain)) || guestKey()) : ",
     "const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;",
     "const current = !spaceAt && (guestAt ? isGuest(s) : !!chat && chat.id === state.currentId);",
     "const current = !spaceAt && c.key === guestKey();",

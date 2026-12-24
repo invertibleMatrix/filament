@@ -588,6 +588,7 @@ export function createSidebar(host, cb, rail = null) {
     },
     holders: () => holdersWhileSent(state.holders, sendingChains(), keptHolders),
     commands: () => state.commands,
+    left: (chain) => { const s = sessionOf(chain); return !!s && elsewhere(worn(s)); },
     comeBacks: () => state.comeBacks,
     idleWakes: () => state.idleWakes,
     wakesAgain: () => state.wakesAgain,
@@ -608,7 +609,8 @@ export function createSidebar(host, cb, rail = null) {
     current: () => (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null),
     // No chat's row marked while a Space is on screen: its row in the bar is the mark (`atSpace`); another machine's
     // chat shown in place is marked by its row (`showingThere`).
-    marked: () => (spaceAt ? null : guestAt ? (state.sessions || []).find((s) => s.there?.chat && isGuest(s))?.id || guestKey() : (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null)),
+    // — by its machine's row where Now has one, else by its stand-in's here.
+    marked: () => (spaceAt ? null : guestAt ? (now.theirsShown().has(guestKey()) ? guestKey() : hereOf(guestAt.machine, String(guestAt.chain)) || guestKey()) : (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null)),
     // This Now decides where the bar's chats stand: here or under their project, never both.
     place: true,
     // The feed's threads' progress reaches it (`progressHeard`, the bus below): what a thread asks moves its row.
@@ -653,9 +655,14 @@ export function createSidebar(host, cb, rail = null) {
   const keptThere = (machine, chain) => waitsBack(machine, chain) || moved.kin(machine, chain);
   /** The chats that moved between machines, joined into a row each (lib/desk.js `movedChats`), as last read. */
   let moved = NONE_MOVED;
-  /** Read again as the desk or the list moves. A copy left here of a chat that went, its project archived, has no row that could stand for it. */
+  /**
+   * Read again as the desk or the list moves. A copy left here of a chat that went, its project archived, has no row that
+   * could stand for it. The Archived view lists none of the others, which are joined all the same: a press on one
+   * elsewhere on the page opens it where it runs.
+   */
   function readMoved() {
-    moved = movedChats(desk, (state.sessions || []).filter((s) => !s.away || !archivedProjects.has(String(s.project || ""))), hiddenMachines(), waitsBack);
+    const own = state.sessions || [];
+    moved = movedChats(desk, (showArchived ? [...listedWhole.values(), ...own.filter((s) => !listedWhole.has(String(s.id)))] : own).filter((s) => !s.away || !archivedProjects.has(String(s.project || ""))), hiddenMachines(), waitsBack);
   }
   /**
    * A chat as its row here shows it: one another machine has (`moved`), by its name, its age and what it ran on there,
@@ -672,6 +679,17 @@ export function createSidebar(host, cb, rail = null) {
   const guestKey = () => (guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : "");
   /** Whether a chat of this computer's list runs as the one shown in place: it moved there, or is the stand-in of a thread there. @param {any} s */
   const isGuest = (s) => !!guestAt && (s.live ? s.live.key === guestKey() : !!s.there?.chat && `m:${String(s.there.machine?.id || "").toLowerCase()}/chat:${s.there.chat}` === guestKey());
+  /**
+   * This computer's chat that another machine's stands for: the copy left here as it moved there, or the stand-in of a
+   * thread there; "" with none. @param {string} machine @param {string} chain
+   */
+  const hereOf = (machine, chain) => {
+    const key = `m:${machine}/chat:${chain}`;
+    if (moved.live.get(chain)?.key === key) return chain;
+    return String((state.sessions || []).find((s) => s.there?.chat && `m:${String(s.there.machine?.id || "").toLowerCase()}/chat:${s.there.chat}` === key)?.id || "");
+  };
+  /** Whether a machine answers this window now. @param {{ status: string, refused: boolean }} m */
+  const answers = (m) => m.status === "online" && !m.refused;
   /** Whether a chat of this computer's list stands in Now: by its own row, or its row on the machine that has it. @param {string} id */
   const inNow = (id) => {
     const live = moved.live.get(id);
@@ -771,9 +789,12 @@ export function createSidebar(host, cb, rail = null) {
   }
   /**
    * Another machine's row opened: that machine's page in the window, at its chat (the app's `openOn`), which marks it
-   * seen there as it opens it. @param {import("./lib/desk.js").DeskRow} r
+   * seen there as it opens it. Where that machine is silent, this computer's own of it opens (`hereOf`), which says so
+   * and asks again. @param {import("./lib/desk.js").DeskRow} r
    */
   function openThere(r) {
+    const here = answers(r.machine) ? "" : hereOf(r.machine.id, r.there.chain);
+    if (here) return openRow({ ...r, chain: here, thread: null });
     if (r.group === "done") clearedThere.set(r.key, r.at);
     openOnMachine(r.machine, deskRoute(r.there));
     now.refresh();
@@ -798,10 +819,11 @@ export function createSidebar(host, cb, rail = null) {
    */
   function openLive(id) {
     const live = moved.live.get(id) || null;
-    const s = sessionsIndex().get(id);
-    const there = live ? live.there : s?.there?.chat ? { chain: String(s.there.chat), thread: null } : null;
+    const s = sessionsIndex().get(id) || listedWhole.get(id);
+    // A thread whose chat there is gone: its stand-in says why.
+    const there = live ? live.there : s?.there?.chat && s.there.state !== "ended" ? { chain: String(s.there.chat), thread: null } : null;
     const machine = live?.machine || desk?.machines.find((m) => m.id === String(s?.there?.machine?.id || "").toLowerCase());
-    if (!there || !machine || machine.refused || machine.status !== "online" || live?.away || s?.away?.standing === "held") return false;
+    if (!there || !machine || !answers(machine) || live?.away || s?.away?.standing === "held") return false;
     openOnMachine(machine, deskRoute(there));
     return true;
   }
@@ -2804,12 +2826,16 @@ export function createSidebar(host, cb, rail = null) {
 
   /** @param {any} s */
   async function deleteChat(s) {
-    const yes = await confirmDialog({ title: "Delete this chat?", description: "The session and its archive leave with it; this cannot be undone.", confirmLabel: "Delete", destructive: true });
+    // One another machine has now: what goes is the copy left here.
+    const on = s.away?.standing === "given" ? String((moved.live.get(String(s.id))?.machine || s.away.to).name) : "";
+    const yes = await confirmDialog(on
+      ? { title: "Delete the copy here?", description: `The chat goes on on ${on}, and stays there with all it holds. The copy kept here to read leaves; this cannot be undone.`, confirmLabel: "Delete the copy", destructive: true }
+      : { title: "Delete this chat?", description: "The session and its archive leave with it; this cannot be undone.", confirmLabel: "Delete", destructive: true });
     if (!yes) return;
     try {
       await api(`/memory/sessions/${encodeURIComponent(s.id)}/delete`, { method: "POST" });
       cb.onDeleted?.(String(s.id));
-      cb.onToast?.("Chat deleted");
+      cb.onToast?.(on ? `The copy here is deleted: the chat is on ${on}` : "Chat deleted");
       load(query);
     } catch (e) {
       cb.onToast?.(String(/** @type {any} */ (e)?.message || e), "err");
@@ -2868,13 +2894,15 @@ export function createSidebar(host, cb, rail = null) {
     const groups = [...byProject.values()];
     for (const g of groups) g.rows.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || byTime(a, b));
     // Newest activity first; a project with no chats yet sorts by when it was named.
-    const stamp = (g) => (g.rows[0] ? Date.parse(String((sortBy === "created" ? g.rows[0].created : g.rows[0].when) || g.rows[0].when || "")) || 0 : Number(g.lastSeen) || 0);
+    const stamp = (g) => (!g.rows[0] ? Number(g.lastSeen) || 0 : sortBy === "created" ? Date.parse(String(g.rows[0].created || g.rows[0].when || "")) || 0 : usedAt(g.rows[0]));
     groups.sort((a, b) => stamp(b) - stamp(a));
     return groups;
   }
 
+  /** When a chat was last used: its last moment, else its day. @param {any} s */
+  const usedAt = (s) => rowMoment(s) || Date.parse(String(s.when || "")) || 0;
   /** Newest first by the chosen stamp. @param {any} a @param {any} b */
-  const byTime = (a, b) => String((sortBy === "created" ? b.created : b.when) || b.when || "").localeCompare(String((sortBy === "created" ? a.created : a.when) || a.when || ""));
+  const byTime = (a, b) => (sortBy === "created" ? String(b.created || b.when || "").localeCompare(String(a.created || a.when || "")) : usedAt(b) - usedAt(a));
 
   /** The Projects header: its name, Add project and the filter menu. */
   const projectsHeader = () => {
@@ -3354,7 +3382,11 @@ export function createSidebar(host, cb, rail = null) {
         nodes.push(machineLabel(m, awayWords(m)));
         const own = deskChatsHome(m.id);
         nodes.push(...own.apart.map((dg) => deskGroupEl(dg)));
-        if (!own.apart.length) nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, !m.recent.length ? "No chats there yet" : own.pinned.length ? "Its chats stand in Now or under Pinned" : "Its chats stand in Now"));
+        if (own.apart.length) continue;
+        const pins = own.pinned.length || pinned.some((s) => s.live?.machine.id === m.id);
+        nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, !m.recent.length ? "No chats there yet"
+          : m.recent.every((c) => moved.gone(m.id, c.there.chain)) ? "Its chats moved to another machine"
+          : pins ? "Its chats stand in Now or under Pinned" : "Its chats stand in Now"));
       }
     }
     return nodes;
@@ -3732,10 +3764,10 @@ export function createSidebar(host, cb, rail = null) {
     if (next) /** @type {HTMLElement} */ (next).click();
   }
 
-  /** Alt+N: the newest thing that needs you, here or on a machine the bar lists, opened; false when nothing does. */
+  /** Alt+N: the newest thing that needs you, here or on a machine the bar lists that answers now, opened; false when nothing does. */
   function openNext() {
     const r = now.next();
-    const theirs = deskNow()?.needs[0];
+    const theirs = deskNow()?.needs.find((x) => answers(x.machine));
     if (theirs && (!r || theirs.at > r.at)) openThere(theirs);
     else if (r) openRow(r);
     return !!(r || theirs);

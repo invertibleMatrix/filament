@@ -58,7 +58,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  * @typedef {import("./lib/desk.js").DeskRow} DeskRow
  * @param {{ chats: (chain: string) => import("./lib/now.js").ChatFacts | null, unread: () => ReadonlySet<string>,
  *   holders: () => ReadonlyMap<string, any>, commands?: () => ReadonlyMap<string, readonly import("./lib/commands.js").CommandRow[]>,
- *   comeBacks?: () => ReadonlyMap<string, import("./lib/come-back.js").ComeBack>, idleWakes?: () => ReadonlyMap<string, import("./lib/come-back.js").IdleWake>,
+ *   comeBacks?: () => ReadonlyMap<string, import("./lib/come-back.js").ComeBack>, left?: (chain: string) => boolean, idleWakes?: () => ReadonlyMap<string, import("./lib/come-back.js").IdleWake>,
  *   wakesAgain?: () => ReadonlyMap<string, import("./lib/come-back.js").WakeAgain>, stretches?: () => ReadonlyMap<string, import("./lib/now.js").Stretch>,
  *   flows?: () => ReadonlyMap<string, readonly import("./lib/now.js").FlowAtWork[]>,
  *   apps?: () => readonly import("./lib/now.js").AppRun[], asked?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
@@ -90,6 +90,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   (Settings › Experimental): its row's title writes it in, a draw meanwhile patching it in place; `card`: a chat's
  *   row given its hover card (the left bar's, lib/chat-card.js), which says what its parts' tooltips said — without
  *   it, the row's tooltip says them;
+ *   `left`: whether a chat went to another machine, whose row of it is its one in Now: none of here stays;
  *   `comeBacks`: each chat's come-back while it waits (lib/now.js), its row's age slot saying how long until it;
  *   `idleWakes`: each chat's check-in on its agent idle while its command runs (lib/now.js), its row's fact saying when;
  *   `wakesAgain`: each chat whose woken turn failed while Filament waits to try it again (lib/now.js), its row's fact
@@ -384,8 +385,8 @@ export function createNow(o) {
       from.set(l, had === undefined ? went : had === 0 || went === 0 ? 0 : Math.max(had, went));
     }
     const next = placeChats(from, wanted, { now: t, current, open, held: until > t });
-    // A chat gone from the bar (deleted, archived) stays nowhere.
-    for (const [c, went] of next) if (went && !o.chats(c)) next.delete(c);
+    // A chat gone from the bar (deleted, archived) stays nowhere; one that went to another machine stands by its row there.
+    for (const [c, went] of next) if (went && (!o.chats(c) || o.left?.(c))) next.delete(c);
     /** @type {Map<string, string>} */
     const withLead = new Map();
     for (const l of next.keys()) for (const c of threadsLed(l, o.chats)) withLead.set(c, l);

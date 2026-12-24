@@ -6,7 +6,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { awayHint, awayRowWords, awayWords, cameFromWords, moveCardOf } from "../src/ui/harness/lib/move-on.js";
+import { awayHint, awayRowWords, awayWords, cameFromWords, moveCardOf, onwardWords, refusedWords, silentWords } from "../src/ui/harness/lib/move-on.js";
 import { createMoveCard } from "../src/ui/harness/conversation/move-card.js";
 import { placeBoundary } from "../src/ui/harness/conversation/history.js";
 import { machineRowWords } from "../src/ui/harness/lib/labels.js";
@@ -71,6 +71,10 @@ test("a chat that is another machine's, or came from one, says so over its box, 
   const clock = (/** @type {number} */ at) => `14:0${at}`;
   assert.equal(awayWords(given, clock), "This chat continues on Studio since 14:05. The copy here is read only.");
   assert.equal(awayWords(held, clock), "This chat is on its way to Studio: it is read only until the move ends or is cancelled.");
+  // Why its copy here is what shows, and that it went further since.
+  assert.equal(silentWords(given), "Studio does not answer now, so this is the chat as it stood then.");
+  assert.equal(refusedWords(given), "Studio does not let this window in now: pair it again in Settings › Machines. This is the chat as it stood then.");
+  assert.equal(onwardWords({ to: { name: "Laptop" } }), "It went on from there to Laptop.");
   assert.deepEqual([awayHint(given), awayHint(held)], ["This chat is on Studio: write in it there", "This chat is on its way to Studio"]);
   assert.deepEqual([awayRowWords(given), awayRowWords(held), awayRowWords(null)], ["on Studio", "going to Studio", ""]);
   assert.match(cameFromWords({ name: "Laptop", at: Date.now() }), /^Continued here from Laptop, \S/);

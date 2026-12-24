@@ -200,6 +200,12 @@ export const awayWords = (away, clock) =>
 /** …and that it is not opened there now, its machine silent. @param {{ to: { name: string } }} away */
 export const silentWords = (away) => `${away.to.name} does not answer now, so this is the chat as it stood then.`;
 
+/** …as it lets this window in no more. @param {{ to: { name: string } }} away */
+export const refusedWords = (away) => `${away.to.name} does not let this window in now: pair it again in Settings › Machines. This is the chat as it stood then.`;
+
+/** …and that it moved on from there. @param {{ to: { name: string } }} away  the word of the machine it went to first */
+export const onwardWords = (away) => `It went on from there to ${away.to.name}.`;
+
 /** …and in the box itself. @param {{ standing: string, to: { name: string } }} away */
 export const awayHint = (away) => (away.standing === "held" ? `This chat is on its way to ${away.to.name}` : `This chat is on ${away.to.name}: write in it there`);
 

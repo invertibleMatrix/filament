@@ -299,7 +299,8 @@ const nearer = (a, b) => nearOf(a)[0] - nearOf(b)[0] || nearOf(a)[1] - nearOf(b)
  * The chats this computer and the others hold copies of, joined by the chat's id, which a move keeps: a chat has one row
  * wherever it runs. This computer's own row stands and wears the copy nearest the chat; with none here, that copy's row
  * stands alone. A copy goes undrawn only where another row is drawn for it: a machine whose list is late or left out
- * (`hidden`, but for the chats `kept` keeps) takes none away. Two machines that both say a chat is theirs keep a row each.
+ * (`hidden`, but for the chats `kept` keeps) takes none away. Two machines that both say a chat is theirs keep a row each,
+ * but for one that does not answer now: its word is old, and the other's, or this computer's own, is the chat.
  * @param {Desk | null} desk @param {readonly { id: string, away?: any }[]} own  this computer's chats, as its bar draws them
  * @param {ReadonlySet<string>} [hidden] @param {DeskKept} [kept] @returns {DeskMoved}
  */
@@ -307,11 +308,14 @@ export function movedChats(desk, own, hidden = new Set(), kept = noneKept) {
   const here = new Map(own.map((s) => [String(s.id), awayOf(s.away)]));
   /** @type {Set<string>} */
   const went = new Set([...here].filter(([, away]) => away).map(([id]) => id));
-  for (const m of desk?.machines || []) for (const c of m.recent) if (c.away && !c.aside) went.add(c.there.chain);
+  const answers = (/** @type {DeskChat} */ c) => Number(c.machine.status === "online");
+  for (const m of desk?.machines || []) for (const c of m.recent) if (!c.aside && (c.away || (!answers(c) && here.has(c.there.chain)))) went.add(c.there.chain);
   if (!went.size) return NONE_MOVED;
   /** @type {Map<string, DeskChat[]>} */
   const there = new Map();
   for (const m of desk?.machines || []) for (const c of m.recent) if (went.has(c.there.chain) && !c.aside) there.set(c.there.chain, [...(there.get(c.there.chain) || []), c]);
+  /** Whether a copy is an older one than that a row stands for. @param {DeskChat} c @param {DeskChat} near */
+  const older = (c, near) => c !== near && (nearer(c.away, near.away) < 0 || (nearer(c.away, near.away) === 0 && answers(c) < answers(near)));
   /** @type {Map<string, DeskChat>} */
   const live = new Map();
   /** @type {Set<string>} */
@@ -323,18 +327,18 @@ export function movedChats(desk, own, hidden = new Set(), kept = noneKept) {
   for (const [chain, copies] of there) {
     const mine = here.get(chain);
     if (mine !== undefined) {
-      const near = copies.filter((c) => nearer(c.away, mine) > 0).sort((a, b) => nearer(b.away, a.away) || Number(b.machine.id === mine?.to.id) - Number(a.machine.id === mine?.to.id))[0];
+      const near = copies.filter((c) => nearer(c.away, mine) > 0).sort((a, b) => nearer(b.away, a.away) || answers(b) - answers(a) || Number(b.machine.id === mine?.to.id) - Number(a.machine.id === mine?.to.id))[0];
       if (near) {
         live.set(chain, near);
         worn.add(near.key);
       }
-      for (const c of copies) if (c !== near && nearer(c.away, near ? near.away : mine) < 0) gone.add(c.key);
+      for (const c of copies) if (near ? older(c, near) : nearer(c.away, mine) < 0 || (!answers(c) && nearer(c.away, mine) === 0)) gone.add(c.key);
       for (const c of copies) if (c === near || gone.has(c.key)) leads.set(c.key, chain);
       continue;
     }
-    const best = copies.filter((c) => !hidden.has(c.machine.id) || kept(c.machine.id, chain)).sort((a, b) => nearer(b.away, a.away))[0];
+    const best = copies.filter((c) => !hidden.has(c.machine.id) || kept(c.machine.id, chain)).sort((a, b) => nearer(b.away, a.away) || answers(b) - answers(a))[0];
     if (!best) continue;
-    for (const c of copies) if (nearer(c.away, best.away) < 0) {
+    for (const c of copies) if (older(c, best)) {
       gone.add(c.key);
       leads.set(c.key, best.key);
     }

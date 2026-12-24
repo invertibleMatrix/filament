@@ -113,7 +113,7 @@ import { moveOnSheet } from "./move-on-sheet.js";
 import { bringBackSheet } from "./bring-back-sheet.js";
 import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { clockWords } from "./lib/space-dashboards.js";
-import { awayHint, awayWords, cameFromWords, endsOf, isUnderWay, moveCalls, moveCardOf, silentWords } from "./lib/move-on.js";
+import { awayHint, awayWords, cameFromWords, endsOf, isUnderWay, moveCalls, moveCardOf, onwardWords, refusedWords, silentWords } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -5372,6 +5372,7 @@ function reproduceIn(cwd, report, model = null) {
  * @param {{ project: string, task: import("./lib/space-view.js").SpaceTask }} [task]
  */
 function askInChat(chain, words, task) {
+  if (wordsThere(chain, words, !!task?.task.files?.length)) return;
   const had = draftFor({ chainId: chain });
   saveDraft({ chainId: chain }, had && !had.startsWith(words) ? `${words}\n\n${had}` : had || words);
   void openChain(chain).then((opened) => { if (opened && task) void boxTaskFiles(task.project, task.task, () => chatOf(state.currentId)?.chainId === chain); });
@@ -8015,7 +8016,7 @@ function openMoveOn(chat, comes = null, first = "") {
 function elsewhereActs(id, copy) {
   const row = (state.sessions || []).find((/** @type {any} */ s) => s.id === id);
   if (row?.away?.standing !== "given") return {};
-  const rests = !isUnderWay(moveWith({ chainId: id }));
+  const rests = !isUnderWay(moveWith({ chainId: id })) && !sidebar.liveOf(id)?.away;
   return { elsewhere: {
     here: rests ? () => openMoveOn({ id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: false }, row.away.to) : null,
     bring: rests ? () => openBringBack(row.away, String(row.cwd || "")) : null,
@@ -8496,10 +8497,13 @@ function paintAway(chat) {
   const given = away.standing === "given";
   if (given) readBrings(away.transfer);
   const last = given ? lastBringWords(brings.get(away.transfer), dayClock) : null;
-  const silent = given && sidebar.deskEvery().some((m) => m.id === String(away.to.id).toLowerCase() && m.status !== "online");
-  const words = [awayWords(away, dayClock), silent ? silentWords(away) : "", last?.words].filter(Boolean).join(" ");
+  const there = given ? sidebar.deskEvery().find((m) => m.id === String(away.to.id).toLowerCase()) : null;
+  const silent = !!there && (there.status !== "online" || there.refused);
+  // Moved on from there since, to a machine this window may not know: what comes back comes from that one.
+  const onward = given ? sidebar.liveOf(String(chainId))?.away || null : null;
+  const words = [awayWords(away, dayClock), onward ? onwardWords(onward) : "", silent ? (there?.refused ? refusedWords(away) : silentWords(away)) : "", last?.words].filter(Boolean).join(" ");
   // One on its way here says so on its card, and brings what changed with it. A thread comes with its lead.
-  const rests = given && !isUnderWay(moveWith(chat));
+  const rests = given && !onward && !isUnderWay(moveWith(chat));
   const comes = rests && !sidebar.listActs(String(chainId))?.thread;
   const shown = JSON.stringify([chainId, words, !!open, last, rests, comes, silent]);
   if (shown === standInShown) return;
@@ -10992,6 +10996,19 @@ function openChain(chain) {
     leaveScreen();
   });
 }
+/**
+ * Words meant for the box of a chat that runs on another machine: the chat opened there, or its copy here while that
+ * machine does not answer, and the words copied, as this page writes in no box of that machine's. False for a chat whose
+ * box is here. @param {string} chain @param {string} words @param {boolean} [files]  a task's files were to go with them
+ */
+function wordsThere(chain, words, files = false) {
+  const row = (state.sessions || []).find((/** @type {any} */ s) => s.id === chain);
+  const on = row?.away ? sidebar.liveOf(chain)?.machine.name || row.away.to.name : row?.there?.machine?.name;
+  if (!on) return false;
+  void openChain(chain);
+  void copyText(words, { what: "your words", next: `this chat runs on ${on}, so paste them into its message box there${files ? ". The task's files stay on its card" : ""}` });
+  return true;
+}
 /** What Library › Agents opens on, once: a Settings page the Library took over names its start (`libraryOf`). */
 let agentsStart = /** @type {string | null} */ (null);
 /** The Agents page's start, taken: the next visit opens on the list. */
@@ -11144,7 +11161,10 @@ function applyRoute(route) {
       // Its failure's words go into the open chat's message box (AFC-25); only the person sends.
       onTell: (text) => { location.hash = backTo(); composer.add(text); },
       // A change asked for goes into the message box of the chat that made it, or a new task's (AF-D16, AFC-84).
-      onAsk: (chain, words) => void (chain ? openChain(chain) : leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); })).then((went) => { if (went) composer.add(words); }),
+      onAsk: (chain, words) => {
+        if (chain && wordsThere(chain, words)) return;
+        void (chain ? openChain(chain) : leaving(() => { pushNextAddress = true; newChat(); leaveScreen(); })).then((went) => { if (went) composer.add(words); });
+      },
       onSession: openChain,
     });
     return;
