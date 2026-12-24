@@ -13,8 +13,9 @@ const g = /** @type {any} */ (globalThis);
 const PLACE = { ok: true, cwd: "H:/p", place: "H:/p", branch: "a-very-long-branch-name-for-the-strip", also: [] };
 /** Other folders' places: a lane ahead of main, and main's own folder. @type {Record<string, any>} */
 const PLACES = {
-  "H:/lane": { ok: true, cwd: "H:/lane", place: "H:/lane", worktree: true, branch: "lane", base: "main", onBase: false, ahead: 2, behind: 0, sinceBase: { files: 3, added: 5, removed: 1 }, also: [] },
-  "H:/main": { ok: true, cwd: "H:/main", place: "H:/main", branch: "main", base: "main", onBase: true, ahead: 0, behind: 0, sinceBase: { files: 2, added: 1, removed: 1 }, also: [] },
+  "H:/lane": { ok: true, cwd: "H:/lane", place: "H:/lane", worktree: true, branch: "lane", base: "main", onBase: false, ahead: 2, behind: 0, uncommitted: { files: 1, added: 2, removed: 0 }, sinceBase: { files: 3, added: 5, removed: 1 }, also: [] },
+  "H:/kept": { ok: true, cwd: "H:/kept", place: "H:/kept", worktree: true, branch: "kept", base: "main", onBase: false, ahead: 4, behind: 0, uncommitted: { files: 0, added: 0, removed: 0 }, sinceBase: { files: 9, added: 70, removed: 3 }, also: [] },
+  "H:/main": { ok: true, cwd: "H:/main", place: "H:/main", branch: "main", base: "main", onBase: true, ahead: 0, behind: 0, uncommitted: { files: 2, added: 1, removed: 1 }, sinceBase: { files: 2, added: 1, removed: 1 }, also: [] },
   // A chat whose agents also wrote in two worktrees, and one in a single other.
   "H:/two": { ok: true, cwd: "H:/two", place: "H:/two", branch: "main", also: [{ ok: true, cwd: "H:/wt-a", place: "H:/wt-a", worktree: true, branch: "a" }, { ok: true, cwd: "H:/wt-b", place: "H:/wt-b", worktree: true, branch: "b" }] },
   "H:/one": { ok: true, cwd: "H:/one", place: "H:/one", branch: "main", also: [{ ok: true, cwd: "H:/wt-a", place: "H:/wt-a", worktree: true, branch: "a" }] },
@@ -122,12 +123,22 @@ test("the count under the box is all the chat's branch holds that its base lacks
     asked.length = 0;
     hd.setChat({ id: "c1", chainId: "s1", cwd: "H:/lane", turns: [{ runId: "r1", status: "done", n: 1 }] });
     assert.equal(await drawn("+5-1"), "+5-1", "the lane's whole, committed and not");
-    assert.equal(hover(), "All lane holds that main lacks, committed or not (3 files) — open Changes");
+    // (fails before: yes — the owner's of 12-24: a branch whose work was all committed showed the same count as one with
+    // work left uncommitted, and nothing said which) A dot by the count while some of it is not committed.
+    const dot = btn.querySelector(".c-diff-dot");
+    assert.equal(hover(), "All lane holds that main lacks (3 files), with 1 uncommitted file, +2 −0 — open Changes");
+    assert.deepEqual([dot.classList.contains("hidden"), dot.getAttribute("aria-label")], [false, "1 uncommitted file, +2 −0"]);
     assert.ok(!asked.some((u) => /\/runs\/|\/changes/.test(u)), `no turn's changes are read for it: ${asked.join(", ")}`);
+
+    hd.setChat({ id: "c4", chainId: "s4", cwd: "H:/kept", turns: [] });
+    assert.equal(await drawn("+70-3"), "+70-3", "its count stays the branch's");
+    assert.equal(hover(), "All kept holds that main lacks (9 files), all committed — open Changes");
+    assert.equal(dot.classList.contains("hidden"), true, "all committed: no dot");
 
     hd.setChat({ id: "c2", chainId: "s2", cwd: "H:/main", turns: [] });
     assert.equal(await drawn("+1-1"), "+1-1", "main's own folder: what is uncommitted there");
     assert.equal(hover(), "What is uncommitted on main (2 files) — open Changes");
+    assert.equal(dot.classList.contains("hidden"), true, "on its base the count is what is uncommitted: no dot says it again");
 
     hd.setChat({ id: "c3", chainId: "s3", cwd: "H:/p", turns: [] });
     assert.equal(await drawn(""), "", "a place read with no count says none");

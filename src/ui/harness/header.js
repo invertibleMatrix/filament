@@ -352,9 +352,11 @@ export function createHeader(cb) {
 
   // --- the place's `+N −N`: all its branch holds that its base lacks, committed or not, not one turn's (the owner's of
   // 11-08: "it should not show this per turn changes but as a whole changes in current working branch"); on its base,
-  // what is uncommitted. A press opens Changes ---
+  // what is uncommitted. A dot by it while some of it is not committed yet: a branch whose work is all committed keeps
+  // its count, and read as work left undone. A press opens Changes ---
   const stats = diffCount({});
-  const statsBtn = h("button", { class: "c-diff", type: "button", onclick: () => cb.onOpenChanges?.() }, stats.el);
+  const statsDot = h("span", { class: "c-diff-dot hidden", role: "img" });
+  const statsBtn = h("button", { class: "c-diff", type: "button", onclick: () => cb.onOpenChanges?.() }, stats.el, statsDot);
   /** The place the count is of, as last drawn: its `/git/place` answer. @type {any} */
   let statsOf = null;
   tooltip(statsBtn, { title: () => statsTip(statsOf) });
@@ -366,14 +368,19 @@ export function createHeader(cb) {
     // No count read — git could not tell, or the branch shares no commit with its base —: none promised.
     if (!branch || !p.sinceBase) return "Open Changes";
     return p.base && !p.onBase
-      ? `All ${branch} holds that ${p.base} lacks, committed or not${n} — open Changes`
+      ? `All ${branch} holds that ${p.base} lacks${!p.uncommitted ? `, committed or not${n}` : uncommittedBeside(p) ? `${n}, with ${uncommittedWords(p.uncommitted)}` : `${n}, all committed`} — open Changes`
       : `What is uncommitted on ${branch}${n} — open Changes`;
   };
+  /** Whether some of a branch's count is not committed yet; on its base the count is that alone, and says so itself. @param {any} p */
+  const uncommittedBeside = (p) => !!p?.ok && !!p.base && !p.onBase && Number(p.uncommitted?.files) > 0;
   /** The count of a place read whole, or none. @param {any} p */
   function drawStats(p) {
     statsOf = p?.ok ? p : null;
     const s = statsOf?.sinceBase;
     stats.update(Number(s?.added) || 0, Number(s?.removed) || 0);
+    const beside = uncommittedBeside(statsOf);
+    statsDot.classList.toggle("hidden", !beside);
+    statsDot.setAttribute("aria-label", beside ? uncommittedWords(statsOf.uncommitted) : "");
   }
 
   // --- Open in: a press opens its menu, never an editor at once (the owner's of 11-01: "this button on top bar should be

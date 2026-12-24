@@ -598,6 +598,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 /* The last turn's `+N −N`: a press opens Changes on it. */
 .c-diff { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; cursor: pointer; }
 .c-diff:hover { background: var(--color-hover); }
+.c-diff-dot { flex: none; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--color-sys-orange); }
 .c-diff:not(:has(.zc-diff-add, .zc-diff-del)) { display: none; }
 .c-mid { flex: 1 1 auto; display: flex; justify-content: center; min-width: max-content; }
 @media (max-width: 480px) {
