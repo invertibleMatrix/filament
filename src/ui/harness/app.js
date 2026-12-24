@@ -27,6 +27,7 @@ import { chooseView, openingView, settledView } from "./lib/page-view.js";
 import { createSiteTalk, whoWorks, picturesSent } from "./lib/site-talk.js";
 import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT, withSent } from "./lib/visit.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
+import { createMoveFollow } from "./lib/move-follow.js";
 import { createShell } from "./shell.js";
 import { createTimeline, LIVE_LOST_WORDS } from "./conversation/timeline.js";
 import { fileWords, rewindButton, turnsWords } from "./conversation/rewound.js";
@@ -5536,7 +5537,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
     return {
       worktree: () => shown(() => { const c = chatOf(state.currentId); if (c) openMoveSheet(c); }),
       ...(row ? { moveOn: () => openMoveOn({ id, title: String(row.title || row.preview || ""), model: baseModelOf(row.model || ""), live: state.runningChains.has(id) }) } : {}),
-      ...elsewhereActs(id, () => shown(() => {})),
+      ...elsewhereActs(id, () => { moveFollow.stays(); shown(() => {}); }),
       watch: { can: watchableOf(chatByChain(id) || { chainId: id, cwd: row?.cwd }), run: () => shown(() => watchAsk()) },
       hidden: { n: closedCards.count(id), show: () => shown(() => { if (closedCards.reopen(id)) subagentStore.touch(); }) },
     };
@@ -5561,7 +5562,12 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // paused once its turn has ended (state.js `atWork`).
   onAtWork: () => { views.pulse(); paintCrafterLine(); paintBrowserLine(); paintAgents(); },
   // A machine came back, or went: the bar of a chat that moved there says so.
-  onDesk: () => { const chat = chatOf(state.currentId); if (chat?.away) paintAway(chat); },
+  onDesk: () => {
+    const chat = chatOf(state.currentId);
+    if (chat?.away) paintAway(chat);
+    moveFollow.look();
+  },
+  onSilent: (chain) => moveFollow.asked(chain),
   // Now's rows moved — a thread waits for you, works or rests —: the Threads button and pane follow them.
   onNow: () => threadsSoon(),
   // Inside an IDE, what needs you in its project marks the IDE's tool window (lib/host-profile.js `attentionInHost`).
@@ -7947,6 +7953,13 @@ const movesNow = new Map();
 /** Those with a press of their card under way. @type {Set<string>} */
 const movesPressed = new Set();
 const moveCard = createMoveCard({ onAct: (act) => void moveAct(act) });
+/** The chat on screen stays on screen as it moves between machines (lib/move-follow.js). */
+const moveFollow = createMoveFollow({
+  here: () => (deskGuest?.showing() || onScreen(location.hash) ? "" : String(chatOf(state.currentId)?.chainId || "")),
+  there: () => (onScreen(location.hash) ? null : deskGuest?.showing() || null),
+  openThere: (chain) => sidebar.openLive(chain),
+  openHere: (chain) => void openSession((state.sessions || []).find((/** @type {any} */ s) => s.id === chain) || { id: chain, title: "", cwd: "" }, { push: true }),
+});
 composer.asks.append(moveCard.el);
 /** The newest move the chat goes with, its own or its lead's. @param {any} chat */
 const moveWith = (chat) => [...movesNow.values()].filter((m) => m.chats?.includes(String(chat?.chainId))).sort((a, b) => b.at - a.at)[0] ?? null;
@@ -7961,6 +7974,7 @@ function moveHeard(move) {
   if (moveCardOf(move)) movesNow.set(move.transfer, move);
   else movesNow.delete(move.transfer);
   paintMove(chatOf(state.currentId));
+  moveFollow.heard(move);
 }
 onBus((msg) => {
   if (msg?.type === "chat-move") moveHeard(msg.move);

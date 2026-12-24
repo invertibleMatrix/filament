@@ -600,10 +600,17 @@ async function driveMoves() {
   // folder of the drive's own, Continue.
   const row = `[data-key="chat:${id}"]`;
   await until(() => inD(`!!document.querySelector(${JSON.stringify(row)}) || null`), 20000, "its row");
-  await inD(`(document.querySelector(${JSON.stringify(row)}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 90, clientY: 200 })), true)`);
-  const item = `[...document.querySelectorAll(".zc-menu .zc-menu-item")].find((b) => b.textContent.startsWith("Continue on another machine"))`;
-  await until(() => inD(`!!${item} || null`), 5000, "its menu").catch(() => null);
-  await inD(`(${item}?.click(), true)`);
+  // On screen as it goes.
+  await inD(`(document.querySelector(${JSON.stringify(row)}).click(), true)`);
+  await until(() => inD(`document.querySelector(".content-col")?.textContent.includes("MOVE-HELLO") || null`), 10000, "the chat on screen").catch(() => null);
+  /** Its row's menu opened, wherever the row stands now, and an item of it pressed. @param {string} words */
+  const pick = async (words) => {
+    const item = `[...document.querySelectorAll(".zc-menu .zc-menu-item")].find((b) => b.textContent.startsWith(${JSON.stringify(words)}))`;
+    await inD(`([...document.querySelectorAll(".now-row, .sess-row")].find((r) => (r.getAttribute("data-key") || "").endsWith(${JSON.stringify(`chat:${id}`)}))?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 90, clientY: 200 })), true)`);
+    await until(() => inD(`!!${item} || null`), 5000, "its menu").catch(() => null);
+    return await inD(`(() => { const b = ${item}; b?.click(); return !!b })()`);
+  };
+  await pick("Continue on another machine");
   const sheet = `document.querySelector('.zc-dialog[aria-label="Continue on another machine"]')`;
   const folder = `${sheet}?.querySelector('input[aria-label="Its folder there"]')`;
   const go = `[...(${sheet}?.querySelectorAll(".zc-dialog-foot button") ?? [])].at(-1)`;
@@ -627,7 +634,7 @@ async function driveMoves() {
     named === true && offered.startsWith(root) && ready === "Continue on Studio" && one?.length === 1 && /Studio/.test(one[0]) && existsSync(join(there, "README.md")),
     `${named ? "named" : "not named"}; offered ${offered.replace(base, "") || "no folder"}; ${ready ? `"${ready}"` : `never ready${said ? `: ${said}` : ""}`}; ${one?.length ?? 0} row${one?.length === 1 ? "" : "s"}${one?.length ? ` (${one.join(", ")})` : ""}; ${existsSync(join(there, "README.md")) ? "its project there" : "no project there"}`);
 
-  // From a new chat's Start: one press on the row is the live chat.
+  // One press on its row, from a new chat's Start; what is on screen of it.
   const press = () => inD(`(document.querySelector(${JSON.stringify(row)})?.click(), true)`);
   const start = async () => {
     await inD(`(document.querySelector(".sess-new").click(), true)`);
@@ -641,6 +648,9 @@ async function driveMoves() {
     const marked = await until(() => inD(`document.querySelector(${JSON.stringify(row)})?.classList.contains("current") || null`), 5000, "its row marked").catch(() => null);
     return { page, ok: !!page && words === true && up === true && box === true && marked === true, said: `${page ? "in place" : "no view of it"}, ${words ? "its words" : "no words"}, ${box ? "its box open" : "no box"}, ${up ? "in sight" : "not in sight"}, its row ${marked ? "marked" : "not marked"}` };
   };
+  const followed = await live();
+  await picture(harnessD, "38-followed");
+  check("38. on screen as it went, it is still on screen, live from Studio, with no press", followed.ok, followed.said);
   await start();
   await press();
   const first = await live();
@@ -678,7 +688,21 @@ async function driveMoves() {
   await until(async () => ((await inRail(`!!document.querySelector('.row.s-online [data-machine="${kept}"]')`)) ? true : null), 30000, "Studio online").catch(() => null);
   await press();
   const after = await live();
+  await picture(harnessD, "38-after");
   check("38. Studio back: Try again opens the live chat there, and so does its row", back.ok && after.ok, `Try again: ${back.said}; its row: ${after.said}`);
+
+  // Home again from its row's menu, on screen from Studio meanwhile: the chat here takes its place, its box open.
+  const asked = await pick("Continue here");
+  const homeGo = `[...(document.querySelector('.zc-dialog[aria-label="Continue here"]')?.querySelectorAll(".zc-dialog-foot button") ?? [])].at(-1)`;
+  await until(() => inD(`${homeGo}?.disabled === false || null`), 30000, "the sheet home").catch(() => null);
+  await inD(`(${homeGo}?.click(), true)`);
+  const homeAt = Date.now();
+  const came = /** @type {any} */ (await until(() => inD(`(() => { const b = document.querySelector(".composer-input"); return !document.querySelector(".app-shell.guest-up") && document.querySelector(".content-col")?.textContent.includes("MOVE-HELLO") && !!b && !b.disabled && b.getAttribute("contenteditable") !== "false" && !/read only/.test(document.querySelector(".content-col").textContent) || null })()`), 60000, "the chat home").catch(() => null));
+  await picture(harnessD, "38-home");
+  const rowsHome = /** @type {any} */ (await rowsSaid());
+  check("38. continued here from its row's menu: the chat here takes the place of Studio's view, its box open, one row with no machine's name",
+    asked === true && came === true && rowsHome?.length === 1 && !/Studio/.test(rowsHome[0]),
+    `${asked ? "asked" : "no Continue here in its menu"}; ${came ? `home on screen after ${((Date.now() - homeAt) / 1000).toFixed(1)} s` : "not on screen"}; rows: ${rowsHome?.join(", ") || "none"}`);
 
   // How loaded each is: the Machines page's cards, and the menu's rows.
   const gaugesIn = (/** @type {string} */ g, /** @type {string} */ value) => `[...document.querySelectorAll("[data-load]")].map((p) => ({ of: p.getAttribute("data-load"), g: [...p.querySelectorAll("${g}")].map((x) => x.getAttribute("data-gauge") + " " + (x.querySelector("${value}")?.textContent || "")) }))`;

@@ -107,9 +107,10 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - A chat that moved keeps **one row**, in its project here, with "on <machine>" under its name. The row wears the
   live chat's name, age and marks: at work, waiting for the person, unread, failed. Child threads that went with it
   stand under it.
+- The chat on screen as it moves stays on screen: when the move ends, its live one takes the place of the old copy.
 - A press opens the live chat on its machine, in place, ready to type.
 - While that machine does not answer, the same press opens **the copy here**. It reads only, and its bar says it is the
-  chat as it stood then. **Try again** asks that machine now and opens the live chat once it answers.
+  chat as it stood then. The live chat takes its place once that machine answers; **Try again** asks it now.
 - After it went on from there to a third machine, the copy's bar says so: the chat is on the last one, and comes back
   from it.
 - The row's menu: **Continue here…**, **Bring back changes…** and **Open the copy here**.

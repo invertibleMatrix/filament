@@ -156,7 +156,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void, onCount?: (needs: number, works: number) => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onStretch?: (chain: string | null) => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
- *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void,
+ *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
  *   moved?: { kind: import("./lib/moved-notice.js").MovedKind, lines: () => string[], open: () => void, letGo: () => unknown }[] }} cb
  *   `askedChats`: the
@@ -172,7 +172,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   turn, read or heard; `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `onDesk`: the app told what the other machines
- *   do now; `openThere`: another machine's chat opened —
+ *   do now; `onSilent`: a chat pressed whose machine does not answer, whose copy here opens; `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
  *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
@@ -619,7 +619,13 @@ export function createSidebar(host, cb, rail = null) {
     onMoved: () => { if (!drawing) draw(); },
     paint: (fn) => paintNow(fn),
     // A chat's row in Now is its row: the same menu and Delete as under its project.
-    onMenu: (r, anchor) => { const s = sessionOf(r.chain); if (s) chatMenu(s, anchor); },
+    onMenu: (r, anchor) => {
+      const there = /** @type {any} */ (r).machine ? /** @type {import("./lib/desk.js").DeskRow} */ (r) : null;
+      const s = sessionOf(there ? hereOf(there.machine.id, there.there.chain) : r.chain);
+      if (s) chatMenu(s, anchor);
+    },
+    // One that moved there from here has its menu there too: Continue here, Bring back changes.
+    menuThere: (r) => !!hereOf(r.machine.id, r.there.chain),
     onDelete: (r) => { const s = sessionOf(r.chain); if (s) void deleteChat(s); },
     // The other machines' rows among its own, while the bar lists every machine's (the remote desk of 11-22).
     more: () => { const g = deskNow(); return g && deskLed(g, desk, hiddenMachines(), keptThere, oneRow(), (key) => clearedThere.has(key)); },
@@ -823,7 +829,11 @@ export function createSidebar(host, cb, rail = null) {
     // A thread whose chat there is gone: its stand-in says why.
     const there = live ? live.there : s?.there?.chat && s.there.state !== "ended" ? { chain: String(s.there.chat), thread: null } : null;
     const machine = live?.machine || desk?.machines.find((m) => m.id === String(s?.there?.machine?.id || "").toLowerCase());
-    if (!there || !machine || !answers(machine) || live?.away || s?.away?.standing === "held") return false;
+    if (!there || !machine || live?.away || s?.away?.standing === "held") return false;
+    if (!answers(machine)) {
+      cb.onSilent?.(id);
+      return false;
+    }
     openOnMachine(machine, deskRoute(there));
     return true;
   }

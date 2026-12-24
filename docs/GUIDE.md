@@ -924,8 +924,10 @@ sends only what is still missing. The copy it began there is taken away again wh
 **One row, wherever it runs.** The chat keeps one row in the left bar here, with *on Studio* under its name, and the
 row lives: the name, the age and the marks are those of the chat there (at work, waiting for you, unread). Press it and
 the chat opens in place, ready to type, while it runs on Studio. While Studio does not answer, the same press opens the
-copy here, which says so and that it is the chat as it stood then; **Try again** asks Studio now and opens the chat as
-soon as it answers. The row's menu has **Continue here…**, **Bring back changes…** and **Open the copy here**.
+copy here, which says so and that it is the chat as it stood then; the chat takes its place as soon as Studio answers,
+and **Try again** asks now. The row's menu has **Continue here…**, **Bring back changes…** and **Open the copy here**.
+You stay in the chat as it moves: with it on screen, the live chat takes the copy's place when the move ends, there as
+back here.
 
 **One owner.** Only one machine can write in the chat. What stays here is a copy to read, with **Open on Studio** over
 its message box. There it is an ordinary chat, marked as come from this computer. A

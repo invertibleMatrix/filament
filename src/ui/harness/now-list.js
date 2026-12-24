@@ -69,7 +69,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   drawIn?: (host: any, nodes: any[]) => void,
  *   place?: boolean, held?: () => number, onMoved?: () => void, paint?: (draw: () => void) => void,
  *   moveRow?: (chain: string) => { attrs: Record<string, any>, button: HTMLElement } | null,
- *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, onDelete?: (row: NowRow) => void,
+ *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, menuThere?: (row: DeskRow) => boolean, onDelete?: (row: NowRow) => void,
  *   named?: (chain: string, title: string) => number | null, card?: (el: HTMLElement, row: NowRow) => void,
  *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
  *   backCards?: (row: DeskRow, mk: any) => any[], backKey?: () => string,
@@ -116,6 +116,8 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   row's right-click and its Delete key, the bar's own.
  */
 export function createNow(o) {
+  /** Whether a row opens its chat's menu: this computer's own, or another machine's that a chat here stands behind (`menuThere`). @param {NowRow} r @param {DeskRow | null} there */
+  const menued = (r, there) => !!o.onMenu && !r.thread && !r.space && (!there || !!o.menuThere?.(there));
   /** The chain whose row is marked: the page's, else the chat open. */
   const marked = () => (o.marked ? o.marked() : o.current?.() || null);
   const call = o.call || api;
@@ -506,9 +508,9 @@ export function createNow(o) {
       onclick: go,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
-        else if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && o.onMenu && !there && !r.thread && !r.space) {
+        else if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && menued(r, there)) {
           e.preventDefault();
-          o.onMenu(r, /** @type {HTMLElement} */ (e.currentTarget));
+          o.onMenu?.(r, /** @type {HTMLElement} */ (e.currentTarget));
         }
         else if (e.key === "Delete" && o.onDelete && !there && !r.thread && !r.space) { e.preventDefault(); o.onDelete(r); }
       },
@@ -517,7 +519,7 @@ export function createNow(o) {
       // A come-back's row says how long until it, where another row says how long since (the Designer's of 10-27).
       mk("span", { class: "now-age" }, unread, r.due ? comeBackInShort(r.due, now) : ageOf(r.at, now)), move?.button);
     if (carded) o.card?.(row, r);
-    if (o.onMenu && !there && !r.thread && !r.space) {
+    if (menued(r, there)) {
       // The row the menu opens on is the one pressed: the element that stands, whichever draw made the handler.
       on(row, "contextmenu", (/** @type {MouseEvent} */ e) => {
         e.preventDefault();
@@ -604,7 +606,7 @@ export function createNow(o) {
         ? mk("span", { class: "now-where now-of" }, mk("span", { class: "now-where-ic", html: ICONS.messagesSquare }), mk("span", { class: "now-where-text" }, t.ofWords))
         : null,
       t.tone ? mk("span", { class: `now-fact ${t.tone}` }, t.fact) : mk("span", { class: "now-age" }, ageOf(t.at, now)));
-    if (o.onMenu && !there) {
+    if (menued(t, there)) {
       on(line, "contextmenu", (/** @type {MouseEvent} */ e) => {
         e.preventDefault();
         o.onMenu?.(t, /** @type {HTMLElement} */ (e.currentTarget || line));

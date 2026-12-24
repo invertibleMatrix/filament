@@ -325,7 +325,10 @@ export function movedChats(desk, own, hidden = new Set(), kept = noneKept) {
   /** @type {Map<string, string>} */
   const leads = new Map();
   for (const [chain, copies] of there) {
-    const mine = here.get(chain);
+    const said = here.get(chain);
+    // Given back to this computer, whose own list is not read again yet: it is here.
+    const home = said && copies.some((c) => c.away?.standing === "given" && c.away.to.id === desk?.here.machine && copies.every((o) => nearer(c.away, o.away) >= 0) && nearer(c.away, said) > 0);
+    const mine = home ? null : said;
     if (mine !== undefined) {
       const near = copies.filter((c) => nearer(c.away, mine) > 0).sort((a, b) => nearer(b.away, a.away) || answers(b) - answers(a) || Number(b.machine.id === mine?.to.id) - Number(a.machine.id === mine?.to.id))[0];
       if (near) {

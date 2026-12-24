@@ -129,7 +129,10 @@ async function bar(f, desk, { by = "workspace" } = {}) {
   const host = document.createElement("div");
   /** What was opened: a chat here, or an address on another machine. @type {string[]} */
   const opened = [];
+  /** The chats pressed whose machine did not answer. @type {string[]} */
+  const silent = [];
   const sb = createSidebar(/** @type {any} */ (host), {
+    onSilent: (/** @type {string} */ id) => void silent.push(id),
     onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onChanged() {}, onAtWork() {},
     onOpen: (/** @type {any} */ s) => void opened.push(s.id), openThere: (/** @type {any} */ m, /** @type {string} */ route) => void opened.push(`${m.id} ${route}`),
   });
@@ -153,7 +156,7 @@ async function bar(f, desk, { by = "workspace" } = {}) {
   };
   /** The rows marked as the chat shown, by their names. */
   const marks = () => [...all(host, "now-row").map((r) => [r, "now-title"]), ...all(host, "sess-row").map((r) => [r, "sess-title"])].filter(([r]) => r.classList.contains("current") || r.classList.contains("is-current")).map(([r, title]) => wordsOf(r, title));
-  return { host, sb, tell, press, pressNow, opened, marks, shown: () => shown(host).filter((r) => !/finished$/.test(String(r[0]))) };
+  return { host, sb, tell, press, pressNow, opened, silent, marks, shown: () => shown(host).filter((r) => !/finished$/.test(String(r[0]))) };
 }
 
 /** What a bar lists, in words: Now's rows, then under each head its rows, a thread with "> " before it. @param {any} host */
@@ -261,6 +264,9 @@ test("moved on from machine to machine: the copy that knows best says where it i
   // Home again: the copies there stand nowhere, whatever they say.
   const home = live(desk({ b: at("c", 20), c: at("here", 30) }), null);
   assert.deepEqual([home.live.size, home.gone("b", "c1"), home.gone("c", "c1")], [0, true, true]);
+  // Given back here, this computer's own list not read again yet: here all the same, never "on" this computer.
+  const back = movedChats(readDesk({ here: { id: "local", machine: "here" }, machines: [{ id: "b", name: "b", status: "online", recent: [{ chain: "c1", title: "b", when: 1, away: at("here", 30) }] }] }), [{ id: "c1", away: at("b", 10) }]);
+  assert.deepEqual([back.live.size, back.gone("b", "c1")], [0, true]);
   // On a machine that never had it: the newest copy alone, but not in place of one it does not list.
   const none = live(desk({ b: at("c", 20), d: at("b", 5) }), undefined);
   assert.deepEqual([none.gone("b", "c1"), none.gone("d", "c1"), none.leads.get("m:d/chat:c1")], [false, true, "m:b/chat:c1"]);
@@ -283,14 +289,16 @@ test("moved on from machine to machine: the copy that knows best says where it i
 // (fails before: yes — a press opened the copy, whose box takes no words, and the chat a second press on)
 test("a press opens the chat on the machine that has it; its copy here while that machine is silent or it is on its way, and the chat again once it is back", async () => {
   const m = machines(true);
-  const { sb, tell, press, opened } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  const { sb, tell, press, opened, silent } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
   assert.equal(press(BALL), "m-mac #/task/ball");
+  assert.deepEqual(silent, []);
   assert.equal(press(/mesh/i), "m-mac #/task/mesh", "its thread too");
   assert.equal(press(/release/i), "notes", "one of this computer's: here");
   assert.equal(sb.liveOf("ball")?.machine.id, "m-mac");
   for (const status of ["offline", "reconnecting", "disconnected"]) {
     tell(await deskOf(PC, [[MAC, m.mac, status]]));
     assert.equal(press(BALL), "ball", status);
+    assert.deepEqual(silent.splice(0), ["ball"], "said, for the page to open it there once it answers");
   }
   tell(await deskOf(PC, [[MAC, m.mac]]));
   assert.equal(press(BALL), "m-mac #/task/ball");
@@ -298,6 +306,7 @@ test("a press opens the chat on the machine that has it; its copy here while tha
   m.mac.sessions = m.mac.sessions.map((s) => ({ ...s, away: { standing: "held", transfer: "tr2", to: PC, at: T } }));
   tell(await deskOf(PC, [[MAC, m.mac]]));
   assert.equal(press(BALL), "ball");
+  assert.deepEqual(silent, [], "one on its way is the move's to follow");
   opened.length = 0;
   assert.equal(sb.openLive("notes"), false);
   assert.deepEqual(opened, []);
@@ -402,6 +411,20 @@ test("the Archived view on show, a moved chat named elsewhere on the page still 
   every(document.body).find((x) => x.getAttribute?.("role") === "menuitemcheckbox" && /Show archived/.test(x.textContent)).click();
   await until(() => rowsOf(list(), /old notes/i) === 1 && !rowsOf(list(), /release/i), "the archived chats alone");
   assert.equal(sb.openLive("ball"), true);
+});
+
+// (fails before: yes — at work there, its row had no menu: neither Continue here nor Bring back)
+test("its row in Now has its menu too, with its way back; a chat that never was here has none there", async () => {
+  const m = machines(true);
+  m.mac.runs = [turn("r9", "ball", "running", 0), turn("r8", "bake", "running", 0)];
+  const { host } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  const menuOf = (/** @type {RegExp} */ name) => {
+    const row = all(host, "now-row").find((r) => name.test(wordsOf(r, "now-title")));
+    row.dispatchEvent({ type: "contextmenu", preventDefault() {}, currentTarget: row });
+    return all(document.body, "zc-menu-item").map((x) => x.textContent);
+  };
+  assert.deepEqual(menuOf(/bake/i), []);
+  assert.ok(menuOf(BALL).some((w) => w.startsWith("Delete chat")), menuOf(BALL).join());
 });
 
 test("by machine, one whose every chat moved on says so", async () => {
