@@ -114,8 +114,9 @@ test("its Apply box drawn again at a look at the agent keeps Apply, Show the dif
   same(press(body, "How Apply works"), how, "How Apply works, pressed");
   assert.equal(how.getAttribute("aria-expanded"), "true");
   apply.dispatch("click");
-  assert.equal(applied, 1, "the press on the Apply that stood applies");
   same(press(body, "Applying…"), apply, "Apply, at work");
+  await until(() => applied, "the press on the Apply that stood applies");
+  assert.equal(applied, 1, "once");
 });
 
 test("its head drawn again keeps its facts, its clock and its figures", async () => {
