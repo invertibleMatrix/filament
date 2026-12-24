@@ -8,6 +8,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PACK_FILES, ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, copyFailure, foldedPath, foldsNames, isWirePath, nameTrouble } from "../../core/move-wire.js";
+import { madeAgain } from "../../core/stays-behind.js";
 import { createHands } from "./disk-hands.js";
 import { keepList, marksAsWere, readNow, readOf, untouched } from "./kept-list.js";
 import { FILE, FOLDER, GONE, LINK, longPath, scanRoots } from "./scan.js";
@@ -313,7 +314,7 @@ export function createSource({ file, readers = READERS }) {
         // …of which each folder that goes, by its name on the wire.
         roots: Object.fromEntries(db.prepare("SELECT substr(path,1,instr(path,'/')-1) root, count(*) files, sum(size) bytes FROM entries WHERE kind=0 GROUP BY root").all().map((/** @type {any} */ r) => [r.root, { files: Number(r.files), bytes: Number(r.bytes) }])),
         largest: Number(one("SELECT coalesce(max(size),0) n FROM entries WHERE kind=0").n),
-        stays: stays.map((/** @type {any} */ s) => ({ ...s, folder: s.folder === 1 })),
+        stays: stays.map((/** @type {any} */ s) => ({ ...s, folder: s.folder === 1, made: madeAgain(s.kind) })),
         staysMore: Math.max(0, Number(one("SELECT count(*) n FROM stays").n) - stays.length),
         staysBytes: Number(one("SELECT coalesce(sum(bytes),0) n FROM stays").n),
         measured: Number(one("SELECT count(*) n FROM stays WHERE bytes IS NULL").n) === 0,

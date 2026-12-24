@@ -6,6 +6,7 @@
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
@@ -525,6 +526,33 @@ describe("a chat that goes on on another machine", () => {
       steps.open = open;
     }
     assert.ok(await two.here.app.memory.deleteSession(id));
+  });
+
+  test("a move that failed is let go of as the chat goes by another, there as well", async () => {
+    const { folder, id } = await game();
+    writeFileSync(join(folder, ".env"), "KEY=1\n");
+    const first = moveOver(two, nextId());
+    const { ready } = two.there.app.moveSteps.landing;
+    two.there.app.moveSteps.landing.ready = async () => { throw Object.assign(new Error("the drive said no"), { code: "NO" }); };
+    try {
+      await first.go((await first.look(id, { folder: join(theirs, "first try") })).print);
+      await first.until((m) => m.state === "failed", "that it failed");
+    } finally {
+      two.there.app.moveSteps.landing.ready = ready;
+    }
+    // Into the same folder, which no other project is on its way to.
+    const second = moveOver(two, randomBytes(16).toString("hex"));
+    const { sheet, print } = await second.look(id, { folder: join(theirs, "first try") });
+    assert.deepEqual([sheet.blockers, sheet.files.stays.map((/** @type {any} */ s) => [s.path, s.kind, s.made]), sheet.mode], [[], [["project/.env", "secret", false]], null]);
+    const other = moveOver(two, nextId());
+    assert.deepEqual((await other.look((await game()).id, { folder: join(theirs, "first try") })).sheet.blockers.map((/** @type {any} */ b) => b.code), ["TAKEN"]);
+    await other.cancel();
+    await second.go(print);
+    assert.equal((await second.until((m) => ["done", "failed"].includes(m.state), "its end")).state, "done");
+    await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", first.transfer))), "what was kept of the first gone");
+    assert.deepEqual([(await first.call("GET", `/api/moves/${first.transfer}`)).status, readdirSync(theirs).filter((f) => f.includes("first try"))], [404, ["first try"]]);
+    const row = (await (await two.there.api(`/api/sessions/${id}/transcript`)).json()).boundaries.find((/** @type {any} */ b) => b.type === "machine");
+    assert.deepEqual([row.left, row.held], [[], [".env"]]);
   });
 
   test("a thread started as the chat is being held goes with it, and none is started once it is", async () => {

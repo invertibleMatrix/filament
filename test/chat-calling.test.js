@@ -145,6 +145,29 @@ describe("a chat asked for by the copy it left behind", () => {
     await until(() => held().length === 0, "the line let go of");
   });
 
+  test("one that failed is let go of here once the chat came by another move", async () => {
+    const w = await went();
+    const steps = two.here.app.moveSteps.landing;
+    const { ready } = steps;
+    steps.ready = async () => { throw Object.assign(new Error("the drive said no"), { code: "NO" }); };
+    // Into the same folder: the one that failed holds it for no other project.
+    const [first, second] = [asksFor(), moveOver(two, randomBytes(16).toString("hex"), { comes: true })];
+    const mine = async () => (await call(two.here, "GET", "/api/moves")).body.moves.filter((/** @type {any} */ m) => m.here).map((/** @type {any} */ m) => [m.transfer, m.state]);
+    try {
+      const asked = await first.look(w.id);
+      await first.go(asked.print, { folder: asked.sheet.there.folder });
+      await until(async () => (await mine()).some(([t, s]) => t === first.transfer && s === "failed"), "that it failed, heard here");
+    } finally {
+      steps.ready = ready;
+    }
+    const again = await second.look(w.id);
+    await second.go(again.print, { folder: again.sheet.there.folder });
+    await until(async () => (await mine()).length === 0, "both let go of here", { timeoutMs: 30_000 });
+    assert.equal(await says(two.here, w.id, "home again"), 200);
+    await gone(first.transfer);
+    assert.deepEqual(held(), []);
+  });
+
   test("the yes said here stands while that machine refuses to read a move anew", async () => {
     const w = await went();
     const move = asksFor();

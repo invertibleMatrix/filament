@@ -7,8 +7,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { gib } from "../core/text.js";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
+import { listOf } from "./library.js";
 
-export const CONTINUE_USAGE = "chats continue <id> [--to <machine> | --here] [--folder <path>] [--take <paths>] [--no-summary] [--confirm <value>] | chats continue <id> --again|--cancel";
+export const CONTINUE_USAGE = "chats continue <id> [--to <machine> | --here] [--folder <path>] [--take <paths>] | chats continue <id> --to <machine>|--here --confirm <value> [--no-summary] | chats continue <id> --again|--cancel";
 export const BRING_USAGE = "chats bring <id> [--take|--keep|--merge <paths or all>] | chats bring <id> --put|--undo|--cancel";
 /** How often a sheet that is read is asked for again. */
 const LOOK_MS = 300;
@@ -24,8 +25,10 @@ const count = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n ==
 const size = (/** @type {number} */ n) => (n < 1024 ** 2 ? `${Math.ceil(n / 1024)} KB` : gib(n));
 /** A file's path without the name its folder goes by between the machines. @param {string} path */
 const nameOf = (path) => path.slice(path.indexOf("/") + 1);
-/** @param {unknown} v */
-const listOf = (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
+/** The names a flag was given: commas, or a JSON list where one holds a comma. @param {unknown} v */
+const namesOf = (v) => (typeof v === "string" ? listOf(v) : []).map((s) => s.replaceAll("\\", "/").replace(/\/+$/, "")).filter(Boolean);
+/** Whether a file is the one named, with its folder's own name between the machines or without. @param {{ path: string }} f @param {string} name */
+const isNamed = (f, name) => f.path === name || nameOf(f.path) === name;
 /** Names, the first few of them. @param {string[]} names @param {number} [more] */
 const some = (names, more = 0) => `${names.slice(0, 5).join(", ")}${names.length + more > 5 ? ` and ${names.length + more - 5} more` : ""}`;
 
@@ -63,14 +66,24 @@ function moveWords(m) {
   return `On its way ${way}: ${now}.`;
 }
 
+/** The permission modes, as the page names them. */
+const MODES = Object.freeze({ "read-only": "read-only", edit: "edit automatically", ask: "ask before changes", auto: "full access" });
+
 /** The sheet of a move, as lines. @param {any} m */
 function sheetLines(m) {
   const s = m.sheet;
+  const told = [...s.notes.map((/** @type {any} */ n) => `${"Note".padEnd(14)}${n.words}`), ...s.blockers.map((/** @type {any} */ b) => `${"In the way".padEnd(14)}${b.words}`)];
+  // No project was found to go: no machine was asked for a place for it.
+  if (!s.there) return told;
   const [from, to] = m.here ? [m.of.name, "this machine"] : ["this machine", m.to.name];
   const { turns, memories } = s.counts;
   const threads = s.chats.length - 1;
   const both = s.back?.files ?? [];
   const row = (/** @type {string} */ name, /** @type {string} */ words) => `${name.padEnd(14)}${words}`;
+  const there = m.here ? "here" : "there";
+  const unsent = (/** @type {boolean} */ made) => s.files.stays.filter((/** @type {any} */ f) => f.made === made).map((/** @type {any} */ f) => nameOf(f.path));
+  const [again, missed] = [unsent(true), unsent(false)];
+  const take = `--take <paths> ${m.here ? "brings" : "sends"} them too`;
   return [
     `Chat ${m.chat} · ${from} → ${to}`,
     row(m.here ? "Folder here" : "Folder there", `${s.there.folder} (${s.there.system}, ${size(s.there.free)} free)`),
@@ -79,11 +92,12 @@ function sheetLines(m) {
       ? `back into the one it left: ${count(s.project.files, "changed file")}, ${size(s.project.bytes)}${s.files.gone ? `, ${count(s.files.gone, "file")} deleted` : ""}`
       : `a copy, ${count(s.project.files, "file")}, ${size(s.project.bytes)}, uncommitted work with them. The one on ${from} stays`),
     ...(both.length ? [row("Both changed", `${some(both.map((/** @type {any} */ f) => nameOf(f.path)), s.back.more)}: the one on ${from} goes into place, the other is kept for 30 days`)] : []),
-    ...(s.files.stays.length ? [row("Left out", `${some(s.files.stays.map((/** @type {any} */ f) => nameOf(f.path)), s.files.staysMore)}: made again there. --take <paths> sends them too`)] : []),
-    row("Stays", `sign-ins and keys${s.servers.length ? `: sign in again there for ${s.servers.join(", ")}` : ""}${s.standing.length ? ", and what you always allow" : ""}`),
+    row("Permissions", s.mode ? `${MODES[/** @type {keyof typeof MODES} */ (s.mode)] ?? s.mode}, as the chat has now` : `as ${to}'s settings say`),
+    ...(missed.length ? [row("Not sent", `${some(missed)}: not made again ${there}. ${take}`)] : []),
+    ...(again.length ? [row("Left out", `${some(again, s.files.staysMore)}: made again ${there}. ${take}`)] : []),
+    row("Stays", `sign-ins and keys${s.servers.length ? `: sign in again ${there} for ${s.servers.join(", ")}` : ""}${s.standing.length ? ", and what you always allow" : ""}`),
     ...(s.leaving?.summary ? [row("First", `${s.leaving.summary.by} writes a summary, so its new session reads less (--no-summary leaves it out)`)] : []),
-    ...s.notes.map((/** @type {any} */ n) => row("Note", n.words)),
-    ...s.blockers.map((/** @type {any} */ b) => row("In the way", b.words)),
+    ...told,
   ];
 }
 
@@ -113,7 +127,7 @@ export async function runContinue(r, client, id) {
   const [on, folder, confirm] = ["to", "folder", "confirm"].map((f) => (typeof flags[f] === "string" ? flagValue(flags, f).trim() : ""));
   const here = flags.here === true;
   const acts = ["again", "cancel"].filter((f) => flags[f] === true);
-  if (r.words.length !== 2 || (on && here) || acts.length + Number(!!on || here) > 1 || ((folder || confirm || flags.take !== undefined) && !on && !here) || flags.to === true) throw new CliError(`usage: filament ${CONTINUE_USAGE}`, EXIT.usage);
+  if (r.words.length !== 2 || (on && here) || acts.length + Number(!!on || here) > 1 || ((folder || confirm || flags.take !== undefined) && !on && !here) || flags.to === true || (flags.take !== undefined && !namesOf(flags.take).length) || (confirm && (folder || flags.take !== undefined))) throw new CliError(`usage: filament ${CONTINUE_USAGE}`, EXIT.usage);
   const row = await chatRow(client, id);
   const title = String(row.title || row.preview || id);
   if (acts.length) {
@@ -147,14 +161,29 @@ export async function runContinue(r, client, id) {
   try {
     const at = `/moves/${transfer}`;
     if (confirm) {
-      const { sheet } = await client.get(at);
-      const now = await client.post(`${at}/go`, { print, summary: flags["no-summary"] !== true, ...(here ? { folder: sheet?.there?.folder } : {}) });
+      const m = await client.get(at);
+      if (m.chat !== id || !!m.here !== here || (here ? m.of : m.to)?.id !== machine.id) throw new CliError(`That value is of another sheet: of ${m.chat === id ? "this chat" : `chat ${m.chat}`}, ${m.here ? `here from ${m.of.name}` : `to ${m.to.name}`}.`, EXIT.usage);
+      const now = await client.post(`${at}/go`, { print, summary: flags["no-summary"] !== true, ...(here ? { folder: m.sheet?.there?.folder } : {}) });
       if (!json(r, now)) r.out(`${moveWords(now) || "It is on its way."} filament chats continue ${id} says how it goes.`);
       return;
     }
-    await client.post(here ? "/moves/here" : "/moves", { chat: id, transfer, folder, take: listOf(flags.take), leave: [], ...(here ? {} : { to: { id: machine.id } }) });
-    const m = await until(r, () => client.get(at), (v) => v.state !== "look");
-    if (m.state === "failed") throw new CliError(m.error?.words || "What would go could not be read.");
+    const look = async (/** @type {string[]} */ take) => {
+      await client.post(here ? "/moves/here" : "/moves", { chat: id, transfer, folder, take, leave: [], ...(here ? {} : { to: { id: machine.id } }) });
+      const read = await until(r, () => client.get(at), (v) => v.state !== "look");
+      if (read.state === "failed") throw new CliError(read.error?.words || "What would go could not be read.");
+      return read;
+    };
+    let m = await look([]);
+    const names = namesOf(flags.take);
+    if (names.length && m.sheet.there) {
+      // Each is one of those the sheet leaves out, by its name there.
+      const { stays, staysMore } = m.sheet.files;
+      m = await look(names.map((name) => {
+        const f = stays.find((/** @type {any} */ s) => isNamed(s, name));
+        if (!f) throw new CliError(`${name} is none of what is left out${stays.length ? `: ${some(stays.map((/** @type {any} */ s) => nameOf(s.path)), staysMore)}` : ""}.`, EXIT.usage);
+        return f.path;
+      }));
+    }
     const value = `${transfer}.${m.print}`;
     if (json(r, { id, title, ...m, confirm: m.sheet.blockers.length ? null : value })) return;
     r.out(`${title}\n${sheetLines(m).join("\n")}`);
@@ -175,7 +204,7 @@ export async function runBring(r, client, id) {
   const { flags } = r;
   const acts = ["put", "undo", "cancel"].filter((f) => flags[f] === true);
   const says = /** @type {("take" | "keep" | "merge")[]} */ (["take", "keep", "merge"]).filter((f) => flags[f] !== undefined);
-  if (r.words.length !== 2 || acts.length > 1 || (acts.length && says.length) || says.some((f) => !listOf(flags[f]).length)) throw new CliError(`usage: filament ${BRING_USAGE}`, EXIT.usage);
+  if (r.words.length !== 2 || acts.length > 1 || (acts.length && says.length) || says.some((f) => !namesOf(flags[f]).length)) throw new CliError(`usage: filament ${BRING_USAGE}`, EXIT.usage);
   const { away } = await chatRow(client, id);
   if (away?.standing !== "given") throw new CliError(`Chat ${id} is on this machine: nothing of it is on another to bring back.`, EXIT.usage);
   const at = `/moves/${away.transfer}/bring`;
@@ -183,12 +212,16 @@ export async function runBring(r, client, id) {
   try {
     let { now, last } = await client.get(at);
     if (acts.length) {
-      const b = acts[0] === "undo" ? last : now;
+      // One that stopped half way goes on, or is taken back as far as it came.
+      const half = now?.state === "putting" ? now : null;
+      const b = acts[0] === "undo" ? (half?.error ? half : last) : acts[0] === "put" ? (now?.state === "asked" ? now : half) : now;
       if (!b) throw new CliError(acts[0] === "undo" ? "Nothing that was brought back can be taken back." : `Look first: filament chats bring ${id}`);
       await client.post(`${at}/${acts[0]}`, { bring: b.bring });
       if (acts[0] === "cancel") return void (json(r, { id, cancelled: true }) || r.out("Nothing was changed here."));
-      const done = await until(r, async () => (await client.get(at)).last, (v) => v?.bring === b.bring && (!!v.error || !["putting", "undoing"].includes(v.state)));
-      if (done.error) throw new CliError(`${done.error.words}. Run it again to go on.`);
+      const mine = async () => Object.values(await client.get(at)).find((/** @type {any} */ x) => x?.bring === b.bring) ?? null;
+      const done = await until(r, mine, (v) => !v || !!v.error || !["putting", "undoing"].includes(v.state));
+      if (!done) throw new CliError("It was let go of meanwhile: look at the files here.");
+      if (done.error) throw new CliError(`${done.error.words}. ${done.state === "putting" ? "--put goes on with it, --undo takes back what came." : "Run it again to go on."}`);
       if (json(r, done)) return;
       const { files, back = 0, waits = 0, left } = done.outcome;
       r.out(acts[0] === "undo" ? `${count(back, "file")} taken back.` : `Brought back ${count(files, "file")} from ${there}.${waits ? ` ${count(waits, "file")} both changed ${waits === 1 ? "stays" : "stay"} as here.` : ""} --undo takes them back.`);
@@ -214,10 +247,13 @@ export async function runBring(r, client, id) {
     };
     let files = await open();
     for (const act of says)
-      for (const name of listOf(flags[act])) {
-        const path = name === "all" ? undefined : files.find((f) => f.path === name || nameOf(f.path) === name)?.path;
+      for (const name of namesOf(flags[act])) {
+        const path = name === "all" ? undefined : files.find((f) => isNamed(f, name))?.path;
         if (name !== "all" && !path) throw new CliError(`${name} is none of the files both changed.`, EXIT.usage);
-        await client.post(`${at}/choose`, { bring: now.bring, act, ...(path ? { path } : {}) });
+        // Both changes, for those where they fit together alone.
+        const fit = path === undefined && act === "merge" ? files.filter((f) => f.merged).map((f) => f.path) : [path];
+        if (!fit.length) throw new CliError("Of no file do both changes fit together: say --take or --keep.", EXIT.usage);
+        for (const p of fit) await client.post(`${at}/choose`, { bring: now.bring, act, ...(p ? { path: p } : {}) });
       }
     if (says.length) [now, files] = [(await client.get(at)).now, await open()];
     if (json(r, { id, ...now, files })) return;

@@ -100,8 +100,8 @@ describe("the sheet", () => {
   });
   afterEach(() => doc.document.body.replaceChildren());
 
-  /** The sheet, reading; `comes` says what the server says next, as the events feed does. @param {{ files?: (o: any) => any, put?: () => any }} [o] */
-  const opened = ({ files = () => ({ files: [], next: "" }), put } = {}) => {
+  /** The sheet, reading; `comes` says what the server says next, as the events feed does. @param {{ files?: (o: any) => any, put?: () => any, choose?: () => any }} [o] */
+  const opened = ({ files = () => ({ files: [], next: "" }), put, choose = () => null } = {}) => {
     /** @type {any[]} */
     const asked = [];
     /** @type {string[]} */
@@ -117,7 +117,7 @@ describe("the sheet", () => {
       get: async () => says(),
       look: async (/** @type {any} */ o) => (asked.push(["look", o.bring]), (now = bringing("reading", { bring: o.bring })), says()),
       files: async (/** @type {string} */ t, /** @type {any} */ o) => (asked.push(["files", o.of, o.after]), files(o)),
-      choose: async (/** @type {string} */ t, /** @type {any} */ o) => (asked.push(["choose", o.path, o.act]), says()),
+      choose: async (/** @type {string} */ t, /** @type {any} */ o) => (asked.push(["choose", o.path, o.act]), await choose(), says()),
       put: async (/** @type {string} */ t, /** @type {string} */ bring) => (asked.push(["put", bring]), put ? put() : ((now = bringing("putting", { bring, sheet: now.sheet })), says())),
       cancel: async (/** @type {string} */ t, /** @type {string} */ bring) => void asked.push(["cancel", bring]),
     };
@@ -163,8 +163,47 @@ describe("the sheet", () => {
     await until(() => s.all("select")[1]?.value === "keep" && !s.all("select")[1].disabled, "what was said stands");
     assert.ok(s.all(".bb-list")[0] === list && s.all("select")[1] === b, "the list and its rows stay where the person is in them");
     click(s.btn("Take all Studio's"));
-    await until(() => s.all("select").every((x) => x.value === "take"), "said of all");
+    await until(() => s.all("select").every((x) => x.value === "take") && !s.goBtn().disabled, "said of all");
     assert.deepEqual(s.asked.slice(1), [["files", "open", ""], ["files", "open", "project/a.txt"], ["choose", "project/b.txt", "keep"], ["choose", undefined, "take"]]);
+    s.d.close();
+  });
+
+  test("several said at once go one after another; one that is not taken stands as it was, and why is said beside the list", async () => {
+    const answers = [gate(), /** @type {ReturnType<typeof gate<any>>} */ (gate())];
+    let n = 0;
+    const s = opened({ files: () => ({ files: [file("a.txt"), file("b.txt")], next: "" }), choose: () => answers[n++].promise });
+    await until(() => s.asked.length === 1, "it reads");
+    s.comes("asked", { sheet: read({ plain: { new: 1 }, open: { wait: 2 } }) });
+    await until(() => s.all("select").length === 2, "the files");
+    const picks = s.all("select");
+    for (const p of picks) {
+      p.value = "keep";
+      p.dispatchEvent(new Event("change"));
+    }
+    await until(() => s.asked.length === 3, "the first said");
+    assert.deepEqual([picks.map((p) => [p.value, !!p.disabled]), s.goBtn().disabled], [[["keep", false], ["keep", false]], true], "shown at once, and nothing goes before all are taken");
+    answers[0].open();
+    await until(() => s.asked.length === 4, "then the second");
+    answers[1].open(Promise.reject(new Error("Studio does not answer")));
+    await until(() => s.said() === "Studio does not answer", "why");
+    assert.deepEqual([s.all("select").map((p) => p.value), s.goBtn().disabled], [["keep", "wait"], false]);
+    picks[1].value = "take";
+    n = 0;
+    picks[1].dispatchEvent(new Event("change"));
+    await until(() => !/does not answer/.test(s.said()) && !s.goBtn().disabled, "said again, and the words gone");
+    assert.deepEqual(s.asked.slice(2).map(([, path, act]) => [path, act]), [["project/a.txt", "keep"], ["project/b.txt", "keep"], ["project/b.txt", "take"]]);
+    s.d.close();
+  });
+
+  test("a list that could not be read is read again by a press", async () => {
+    let fails = true;
+    const s = opened({ files: () => { if (fails) throw new Error("no answer"); return { files: [file("a.txt")], next: "" }; } });
+    await until(() => s.asked.length === 1, "it reads");
+    s.comes("asked", { sheet: read({ open: { wait: 1 } }) });
+    await until(() => s.said() === "no answer", "why");
+    fails = false;
+    click(s.btn("Read the list again"));
+    await until(() => s.all("select").length === 1, "the file");
     s.d.close();
   });
 

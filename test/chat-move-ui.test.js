@@ -92,6 +92,7 @@ test("the row there stands after the turn it followed and says from where; what 
   assert.match(machineRowWords(row).text, /^Continued on Studio, from Laptop · /);
   assert.equal(machineRowWords(row).title, "Left out, as it is made again here: node_modules and dist");
   assert.equal(machineRowWords({ ...row, left: [] }).title, "");
+  assert.equal(machineRowWords({ ...row, left: ["dist"], held: [".env"] }).title, "Left out, as it is made again here: dist\nStayed on Laptop, and is not made again here: .env");
   // Back to a project that changed here too: whose stands, and where the person's own is.
   const back = { was: "D:\\data\\moves-kept\\t", aside: { files: 2, paths: ["project/src/crab.js", "project/boss.js"] }, saved: [{ tree: "project", name: "main", as: "main-on-laptop" }], notes: ["a tag stays"], left: [{ path: "project/held.txt", why: "HELD" }] };
   assert.deepEqual([machineRowWords(row).notes, machineRowWords({ ...row, back }).notes], [[], [

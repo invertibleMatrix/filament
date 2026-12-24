@@ -113,7 +113,7 @@ import { moveOnSheet } from "./move-on-sheet.js";
 import { bringBackSheet } from "./bring-back-sheet.js";
 import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { clockWords } from "./lib/space-dashboards.js";
-import { awayHint, awayWords, cameFromWords, endsOf, moveCalls, moveCardOf } from "./lib/move-on.js";
+import { awayHint, awayWords, cameFromWords, endsOf, isUnderWay, moveCalls, moveCardOf } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -6415,20 +6415,20 @@ function refreshMoved(chains) {
   for (const chat of state.chats.values()) {
     if (!chat.chainId || !ids.has(String(chat.chainId))) continue;
     const read = chat.projectRead = (chat.projectRead || 0) + 1;
+    const gave = chat.away?.standing === "given";
     void api(`/sessions/${encodeURIComponent(String(chat.chainId))}/transcript?work=0&limit=1`)
       .then((/** @type {any} */ head) => {
         if (read !== chat.projectRead) return;
         projectMoved(chat, head?.projectId, head?.cwd);
         chat.threads = head?.threads || null;
-        const home = chat.away?.standing === "given" && !head?.away;
         chat.away = head?.away || null;
         chat.cameFrom = head?.cameFrom || null;
-        // It came back here, with every turn it had over there: read whole, for none of them was written here since.
-        if (home) hydrate(chat, { whole: true }).catch(() => {});
         if (chatOf(state.currentId) === chat) {
           paintThreads(chat);
           commandCenter.refresh();
         }
+        // It came back here, with every turn it had over there: read whole, for none of them was written here since.
+        if (gave && !chat.away) hydrate(chat, { whole: true }).catch(() => {});
       })
       .catch(() => {});
   }
@@ -8477,7 +8477,7 @@ function paintAway(chat) {
   const last = given ? lastBringWords(brings.get(away.transfer), dayClock) : null;
   const words = [awayWords(away, dayClock), last?.words].filter(Boolean).join(" ");
   // One on its way here says so on its card, and brings what changed with it. A thread comes with its lead.
-  const rests = given && !moveCardOf(moveWith(chat));
+  const rests = given && !isUnderWay(moveWith(chat));
   const comes = rests && !sidebar.listActs(String(chainId))?.thread;
   const shown = JSON.stringify([chainId, words, !!open, last, rests, comes]);
   if (shown === standInShown) return;

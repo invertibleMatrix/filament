@@ -203,6 +203,8 @@ test("a chat's moves its agent has not heard of are said as one, each once", () 
   const note = moveNote({ machines: [a, b] });
   assert.deepEqual(note?.ids, ["a", "b"]);
   assert.match(note?.text ?? "", /It ran on Studio PC \(Windows 11\) and runs on Box \(Linux\) now.* Work in \/srv\/game\. Earlier turns name folders as they stood there: H:\\game is \/srv\/game here, \/Users\/me\/game is \/srv\/game here\..*made again: Library, cache0,.*cache18, and 4 more\./);
+  const missed = moveNote({ machines: [{ ...a, held: [".env"] }, { ...b, held: ["old-tree", ".env"] }] })?.text ?? "";
+  assert.match(missed, /Install or build what your work needs before you run it\. These stayed there and are not made again: \.env, old-tree\. Where your work needs one, say so to the person\./);
   assert.match(moveNote({ machines: [{ ...a, homes: [{ was: "/x", now: "/x" }], left: [] }] })?.text ?? "", /Its folders stand at the same paths here\. Go by the system/);
   // One it also moved to another project before it went.
   const both = { machines: [a], projectNotice: { id: "p", cwd: "/srv/tools" } };

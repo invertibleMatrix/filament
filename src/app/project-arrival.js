@@ -92,10 +92,10 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
   /**
    * Whether a project may come to stand in a folder: where each of its folders would be, what is in the way, and what
    * the person should know. `folder` "": a free name in the first place offered. `transfer`: whose folders they are: those
-   * another is on its way to are not free. `back`: it stands here, and what changed of it comes.
-   * @param {{ folder?: string, roots: Coming[], files?: number, bytes?: number, longest?: number, transfer?: string, back?: Back | null }} o
+   * another is on its way to are not free, but for the ones it goes in place of (`replaces`). `back`: it stands here, and what changed of it comes.
+   * @param {{ folder?: string, roots: Coming[], files?: number, bytes?: number, longest?: number, transfer?: string, replaces?: readonly string[], back?: Back | null }} o
    */
-  const check = ({ folder = "", roots, files = 0, bytes = 0, longest = 0, transfer = "", back = null }) => {
+  const check = ({ folder = "", roots, files = 0, bytes = 0, longest = 0, transfer = "", replaces = [], back = null }) => {
     const main = roots.find((r) => r.kind === "project");
     if (!main || roots.some((r) => !/^[a-z0-9-]{1,40}$/.test(r.key) || typeof r.name !== "string")) throw copyFailure("a project names its folders", "BAD");
     /** @type {{ code: string, words: string }[]} */
@@ -105,7 +105,7 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
     const places = parents();
     const asked = back ? back.roots[main.key] : String(folder || "").trim();
     const name = clean(main.name);
-    const others = copiers.transfers().filter((t) => t !== transfer).flatMap((t) => read(t)?.roots.filter((r) => r.kind !== "chat").map((r) => r.final) ?? []);
+    const others = copiers.transfers().filter((t) => t !== transfer && !replaces.includes(t)).flatMap((t) => read(t)?.roots.filter((r) => r.kind !== "chat").map((r) => r.final) ?? []);
     let final = asked ? resolve(asked) : freeName(places[0], name, others);
     /** @type {Standing[]} */
     const at = [];

@@ -235,6 +235,12 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     h.stop = stop;
     const run = async () => {
       for (let n = 0; ; n++) {
+        // It came here by another move since: one that failed before asks for nothing.
+        if (h.news?.state === "failed" && !away(h.t.chat)) {
+          h.news = { ...h.news, state: "cancelled" };
+          told(view(h));
+          return drop(h);
+        }
         try {
           h.more = false;
           await line(h, stop.signal);

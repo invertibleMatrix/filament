@@ -16,14 +16,16 @@ const PICK_AFTER_MS = 800;
 /**
  * A machine as the sheet reads it: its move, what the person chose for it — `folders`, those made again there it named,
  * in the order they came —, what came of the last read (`words`), and what is said once the next one stands (`then`).
- * @typedef {{ machine: string, transfer: string, folder: string, take: Set<string>, folders: Map<string, { path: string, name: string, sub: string }>, summary: boolean, move: any, words: string, then: string }} Look
+ * `asking`: a look is on its way there, and `anew`, another goes after it, with what they chose since; `reads`: how
+ * many reads were begun, so an answer a newer one overtook is not taken for it.
+ * @typedef {{ machine: string, transfer: string, folder: string, take: Set<string>, folders: Map<string, import("./lib/move-on.js").Unsent>, summary: boolean, move: any, words: string, then: string, asking: boolean, anew: boolean, reads: number }} Look
  */
 
 /**
  * @param {{ chat: { id: string, title: string, model: string, live: boolean }, comes?: { id: string, name: string } | null, first?: string, calls: import("./lib/move-on.js").MoveCalls, newTransfer: () => string,
  *   hear: (fn: (msg: any) => void) => () => void, onGoing: (move: any) => void, onPair: () => void, pickAfterMs?: number }} o
  *   `comes`: the machine that has the chat, where it is to continue here: that one alone is asked;
- *   `first`: the machine picked as the sheet opens, where it can take the chat;
+ *   `first`: the machine picked as the sheet opens, and no other in its place where it cannot take the chat;
  *   `hear`: the events feed while the sheet is open (lib/bus.js \`onBus\`); `onGoing`: the move, once it is on its way;
  *   `onPair`: Settings › Remote access, where no machine is kept
  */
@@ -74,7 +76,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   };
   const lookOf = () => looks.get(picked);
   /** Whether a look says all it has to: its sheet, read as it stands. @param {Look | undefined} l */
-  const isRead = (l) => l?.move?.state === "asked" && !!l.move.sheet;
+  const isRead = (l) => !!l && !l.asking && l.move?.state === "asked" && !!l.move.sheet;
 
   function draw() {
     if (gone) return;
@@ -85,10 +87,10 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     }
     if (!comes) goLabel.textContent = l ? `Continue on ${machines.get(l.machine)?.name}` : "Continue";
     const s = isRead(l) ? l?.move.sheet : null;
-    goBtn.disabled = !s || pressing || s.blockers.length > 0;
+    goBtn.disabled = !s?.there || pressing || s.blockers.length > 0;
     goBtn.setAttribute("aria-busy", pressing ? "true" : "false");
-    // A sheet read anew stays on the page, dimmed, till the new one stands.
-    what.classList.toggle("is-stale", !!l && !s);
+    // A sheet read anew stays on the page, dimmed, till the new one stands or the read failed.
+    what.classList.toggle("is-stale", !!l && !s && !l.words);
     if (!l) return what.replaceChildren();
     if (l.words) {
       say(l.words, "err");
@@ -104,6 +106,10 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   /** The sheet of a machine, as it was read. @param {Look} l @returns {HTMLElement[]} */
   function sheet(l) {
     const { sheet: s } = l.move;
+    // The first thing in the way is under the list; the others here.
+    const said = [...s.notes.map((/** @type {any} */ n) => h("p", { class: "mo-note" }, n.words)), ...s.blockers.slice(1).map((/** @type {any} */ b) => h("p", { class: "mo-note is-err" }, b.words))];
+    // No project was found to go: no machine was asked for a place for it.
+    if (!s.there) return said;
     const w = sheetWords(l.move);
     const there = comes ? "here" : "there";
     const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": `Its folder ${there}`, value: s.there.folder }));
@@ -126,6 +132,17 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     // Those it takes are in what goes now, and named by it no more: ticked still, each at its place, to be left out again.
     for (const f of w.folders) l.folders.set(f.path, f);
     const folders = [...l.folders.values()].filter((f) => l.take.has(f.path) || w.folders.some((x) => x.path === f.path));
+    /** Those not sent, for one reason. @param {boolean} made @param {string} head */
+    const unsent = (made, head) => {
+      const of = folders.filter((f) => f.made === made);
+      if (!of.length) return null;
+      return h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, `${head} ${there}. Tick one to ${comes ? "bring" : "send"} it too.`),
+        ...of.map((f) => f.none ? h("p", { class: "mo-sub" }, `${f.name}: ${f.sub}`) : tick(l.take.has(f.path), f.name, f.sub, (on) => {
+          if (on) l.take.add(f.path);
+          else l.take.delete(f.path);
+          void look(l);
+        })));
+    };
     const starts = startWords(l.move);
     return /** @type {HTMLElement[]} */ ([
       h("div", { class: "mo-folder" }, h("span", {}, `Folder ${there}`), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => moveTo(s.there.instead) }) : null),
@@ -137,29 +154,27 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
             w.both.more ? h("p", { class: "mo-sub" }, `and ${w.both.more.toLocaleString()} more`) : null)
         : null,
       commitWords(l.move) ? h("p", { class: "mo-note" }, commitWords(l.move)) : null,
-      folders.length
-        ? h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, `Left out, as they are made again ${there}. Tick one to ${comes ? "bring" : "send"} it too.`),
-            ...folders.map((f) => tick(l.take.has(f.path), f.name, f.sub, (on) => {
-              if (on) l.take.add(f.path);
-              else l.take.delete(f.path);
-              void look(l);
-            })),
-            w.foldersMore ? h("p", { class: "mo-sub" }, `and ${w.foldersMore} more`) : null)
-        : null,
+      unsent(false, "Left out, and not made again"),
+      unsent(true, "Left out, as they are made again"),
+      w.foldersMore ? h("p", { class: "mo-sub" }, `and ${w.foldersMore.toLocaleString()} more left out`) : null,
       starts && s.leaving.summary ? tick(l.summary, starts, "", (on) => void (l.summary = on)) : starts ? h("p", { class: "mo-sub" }, starts) : null,
-      ...s.notes.map((/** @type {any} */ n) => h("p", { class: "mo-note" }, n.words)),
-      // The first thing in the way is under the list; the others here.
-      ...s.blockers.slice(1).map((/** @type {any} */ b) => h("p", { class: "mo-note is-err" }, b.words)),
+      ...said,
     ].filter(Boolean));
   }
 
   /** What stands of a machine's look, by the server's word. @param {Look} l */
   async function read(l) {
+    if (l.asking) return; // it is read as that look was taken
+    const n = ++l.reads;
     try {
       const move = await calls.get(l.transfer);
+      if (n !== l.reads) return;
       l.move = move;
       l.words = move.state === "failed" ? String(move.error?.words || move.error || "It could not be read") : "";
     } catch (e) {
+      if (n !== l.reads) return;
+      // Kept no more, there is nothing of it to say yes to.
+      if (/** @type {any} */ (e)?.status === 404) l.move = null;
       l.words = String(/** @type {any} */ (e)?.message || e);
     }
     if (l === lookOf()) draw();
@@ -168,15 +183,21 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   async function look(l) {
     l.words = l.then = "";
     l.move = { ...l.move, here: !!comes, state: "look", progress: null };
+    l.anew = true;
+    l.reads++;
+    const under = l.asking;
+    l.asking = true;
     draw();
-    try {
-      await calls[comes ? "here" : "look"]({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [] });
-    } catch (e) {
-      l.words = String(/** @type {any} */ (e)?.message || e);
-      if (l === lookOf()) draw();
-      return;
+    // One at a time: two on their way at once are taken in any order, and the older one's choices could stand.
+    if (under) return;
+    while (l.anew && !gone) {
+      l.anew = false;
+      l.words = "";
+      await calls[comes ? "here" : "look"]({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [] }).catch((/** @type {any} */ e) => void (l.words = String(e?.message || e)));
     }
-    await read(l);
+    l.asking = false;
+    if (!l.words) return read(l);
+    if (l === lookOf()) draw();
   }
   /** @param {string} id */
   function pick(id) {
@@ -185,7 +206,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     const had = looks.get(id);
     if (had) return draw();
     /** @type {Look} */
-    const l = { machine: id, transfer: newTransfer(), folder: "", take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "" };
+    const l = { machine: id, transfer: newTransfer(), folder: "", take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0 };
     looks.set(id, l);
     what.replaceChildren();
     void look(l);
@@ -229,7 +250,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   const weigh = (all) => {
     const best = bestOf([...machines.values()].flatMap((m) => (m.place ? [m.place] : [])), chat.model);
     for (const [id, m] of machines) m.best.hidden = !all || machines.size < 2 || id !== best?.id;
-    if (all && best && !picked) pick(best.id);
+    if (all && best && !picked && !machines.has(first)) pick(best.id);
     if (all && !best && [...machines.values()].every((m) => m.place)) say(machines.size > 1 ? "No machine can take this chat now." : "");
   };
   /** @param {string} id @param {any} place */
@@ -241,7 +262,10 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     m.input.disabled = !open(place);
     m.row.classList.toggle("is-off", !open(place));
     const left = [...machines.values()].some((x) => !x.place);
-    if (id === first && open(place) && !picked) pick(id);
+    if (id === first && !picked) {
+      if (open(place)) pick(id);
+      else say(`${m.name} cannot take this chat now: pick another machine.`, "err");
+    }
     weigh(!left);
     if (left && open(place)) soon ??= setTimeout(() => weigh(true), pickAfterMs);
   };

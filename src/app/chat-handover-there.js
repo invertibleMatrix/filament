@@ -162,7 +162,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
   const asking = (ticket, head) => {
     const back = backTo(ticket, head);
     const own = [CHAT_ROOT, ...(back ? [GIT_ROOT] : [])].map((key) => ({ key, name: key, kind: /** @type {const} */ ("chat") }));
-    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, back };
+    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, back, replaces: Array.isArray(head.replaces) ? head.replaces.map(String) : [] };
   };
   /** Everything of a transfer that did not become this machine's gone. @param {string} transfer */
   const dropped = async (transfer) => {

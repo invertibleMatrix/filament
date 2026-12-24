@@ -2,7 +2,7 @@
 // Continue on another machine, the page's part that draws nothing: the calls — through the desktop app where the page
 // is in one, which opens the way there by the window's own sign-in (desktop/lib/chat-moves.js), else this Filament's
 // (http/admin/move.js) —, which machine fits the chat best and why, and what its sheet says goes and stays, in words.
-import { sizeWords } from "./labels.js";
+import { permissionWords, sizeWords } from "./labels.js";
 import { idleOf, memoryOf, modelThere, readPlaces } from "./run-on.js";
 
 /** @typedef {import("./run-on.js").Place} Place */
@@ -78,14 +78,16 @@ export function placeWords(p, model) {
   ].filter(Boolean).join(" · ") || "It answers";
 }
 
+/** Something of the project that is not sent, by its path on the wire. @typedef {{ path: string, name: string, sub: string, made: boolean, none: boolean }} Unsent */
+
 /** The system a machine runs, and the room on the drive the project goes to. @param {any} there */
 export const roomWords = (there) => [there.system, `${sizeWords(there.free)} free on that drive`].filter(Boolean).join(" · ");
 
 /**
- * What a sheet says goes and what stays, each a line and what is said under it. `folders`: what is made again there
- * rather than sent, each to be ticked to go all the same. Pure.
+ * What a sheet says goes and what stays, each a line and what is said under it. `folders`: what is not sent, each to be
+ * ticked to go all the same — `made` again there, or missing —; `none`: one that holds nothing, which no tick sends. Pure.
  * @param {any} move  as GET /moves/:transfer says it, its sheet read
- * @returns {{ goes: { head: string, sub: string }[], stays: { head: string, sub: string }[], both: { head: string, files: { name: string, sub: string }[], more: number } | null, folders: { path: string, name: string, sub: string }[], foldersMore: number }}
+ * @returns {{ goes: { head: string, sub: string }[], stays: { head: string, sub: string }[], both: { head: string, files: { name: string, sub: string }[], more: number } | null, folders: Unsent[], foldersMore: number }}
  */
 export function sheetWords(move) {
   const s = move.sheet;
@@ -101,6 +103,7 @@ export function sheetWords(move) {
       s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${s.beside.length > 2 ? `${s.beside.length} more folders its chats work in` : s.beside.join(" and ")} beside it` : ""].filter(Boolean).join(" · ") },
       { head: "Its goal, task graph and memories", sub: memories ? `${count(memories, "memory", "memories")} about ${threads ? "these chats" : "this chat"}` : "Exactly as they are" },
       ...(models.length ? [{ head: models.length === 1 ? "Its model" : "Their models", sub: `${models.join(", ")}, as ${at} runs ${models.length === 1 ? "it" : "them"}` }] : []),
+      { head: "Its permission mode", sub: s.mode ? permissionWords(s.mode) : `As ${at}'s settings say` },
     ],
     stays: [
       { head: comes ? "The project there" : "The project here", sub: "Nothing of it is moved or deleted" },
@@ -111,7 +114,7 @@ export function sheetWords(move) {
       ...(s.worktrees.length ? [{ head: count(s.worktrees.length, "worktree"), sub: "None of these chats works in them" }] : []),
     ],
     both: s.back?.files.length ? bothWords(s.back, move) : null,
-    folders: s.files.stays.map((/** @type {any} */ f) => ({ path: f.path, name: f.path.slice(f.path.indexOf("/") + 1), sub: [f.bytes == null ? "" : sizeWords(f.bytes), f.why].filter(Boolean).join(" · ") })),
+    folders: s.files.stays.map((/** @type {any} */ f) => ({ path: f.path, name: f.path.slice(f.path.indexOf("/") + 1), sub: [f.bytes == null ? "" : sizeWords(f.bytes), f.why].filter(Boolean).join(" · "), made: f.made, none: f.kind === "live" })),
     foldersMore: s.files.staysMore,
   };
 }
@@ -142,6 +145,9 @@ export const readingWords = (move) => {
 const UNDER_WAY = new Set(["copying", "waiting", "handing", "giving", "given"]);
 /** The steps of a move, in order, each with the states it is under way in. @type {readonly [string, readonly string[]][]} */
 const STEPS = Object.freeze([["Files", ["copying"]], ["Chat", ["waiting", "handing", "giving"]], ["Open", ["given"]]]);
+
+/** Whether a move is on its way. @param {any} move */
+export const isUnderWay = (move) => UNDER_WAY.has(move?.state);
 
 /** What a move under way does now, in words. @param {any} move */
 function nowWords(move) {

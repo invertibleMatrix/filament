@@ -13,9 +13,9 @@ const listed = (names, all = names.length) => names.slice(0, NAMED_MAX).join(", 
 /**
  * A chat's move from one machine to another, kept on it there (`meta.machines`): the transfer's id, when, the chat's
  * newest turn as it went and when that one last started (`startOf`), each machine by its name and system with the chat's folder on it, where each folder that was
- * copied stood and stands, and the names of what was left behind. `told`: the turn its agent heard of it with.
+ * copied stood and stands, and the names of what was left behind: made again there (`left`), or not (`held`). `told`: the turn its agent heard of it with.
  * @typedef {{ id: string, at: number, turn: number, start?: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
- *   homes: import("./chat-rows.js").Home[], left: string[], told?: number, back?: Returned }} WentTo
+ *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], told?: number, back?: Returned }} WentTo
  * Where it came back to the project it had left (`back`), whose own changes since were kept beside the chat's: how many
  * files and in which folder, the branches by the names they have now, what could not be put and why.
  * @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
@@ -49,13 +49,15 @@ function machineNote(went) {
   const kept = keptWords(last.back) || null;
   if (went.length > 1 && /** @type {const} */ (["name", "system", "cwd"]).every((k) => (from?.[k] ?? "") === (last.to?.[k] ?? ""))) return kept && `[Filament: since your last turn the person took this chat to another machine and back. ${kept}]`;
   const moved = [...new Set(went.flatMap((w) => w.homes ?? []).filter((h) => h.was !== h.now).map((h) => `${h.was} is ${h.now} here`))];
-  const left = [...new Set(went.flatMap((w) => (Array.isArray(w.left) ? w.left.map(String) : [])))];
+  const all = (/** @type {"left" | "held"} */ k) => [...new Set(went.flatMap((w) => (Array.isArray(w[k]) ? w[k].map(String) : [])))];
+  const [left, held] = [all("left"), all("held")];
   return [
     `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, where its files were copied.`,
     ...(last.to?.cwd ? [`Work in ${last.to.cwd}.`] : []),
     moved.length ? `Earlier turns name folders as they stood there: ${listed(moved)}. Read each path in them so.` : "Its folders stand at the same paths here.",
     ...(kept ? [kept] : []),
     ...(left.length ? [`The copy left out what can be made again: ${listed(left)}. Install or build what your work needs before you run it.`] : []),
+    ...(held.length ? [`These stayed there and are not made again: ${listed(held)}. Where your work needs one, say so to the person.`] : []),
     "Go by the system, shell and tools you are given now, not by what earlier turns say of them. No command, server or sub-agent that ran there runs here.]",
   ].join(" ");
 }

@@ -64,6 +64,11 @@ export function staysIn(names, folders) {
   return out;
 }
 
+/** What stays for another reason than that its program makes it anew: it is missing there until it is sent. */
+const MISSED = new Set(["secret", "worktree", "copies", "left"]);
+/** Whether what stays is made again on the other machine. @param {string} kind  as the scan says it */
+export const madeAgain = (kind) => !MISSED.has(kind);
+
 /** The mark a program puts in a folder it can make again (bford.info/cachedir): the first bytes of its CACHEDIR.TAG. */
 export const CACHE_TAG = "CACHEDIR.TAG";
 export const CACHE_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";

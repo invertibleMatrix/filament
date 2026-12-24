@@ -197,6 +197,12 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   const rootsOf = (t) => (t.going?.roots || []).map(({ key: k, name, kind }) => ({ key: k, name, kind }));
   /** What stayed behind by a word of the person's, or as none of the chats works in it. @param {Going} t */
   const stayed = (t) => [...(t.going?.leave || []).map((l) => (typeof l === "string" ? l : l.path)), ...t.leave];
+  /**
+   * …by the names the chats' agents are told: what is made again there, and what is not. Where the project stands
+   * already, only what the person said to leave is missing there. @param {Going} t @param {boolean} made @returns {string[]}
+   */
+  const behind = (t, made) =>
+    (t.sheet?.files?.stays || []).filter((/** @type {any} */ s) => s.made === made && (!t.back || s.kind === "left")).map((/** @type {any} */ s) => s.path.slice(s.path.indexOf("/") + 1));
   const packedIn = (/** @type {Going} */ t) => join(copiers.folderOf(t.transfer), PACKED);
   const gitIn = (/** @type {Going} */ t) => join(copiers.folderOf(t.transfer), GIT_ROOT);
   /** A working folder that goes, by its name on the wire. @param {Going} t @param {string} tree */
@@ -345,8 +351,13 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     if (there.machine.id !== t.to.id) throw copyFailure(`another machine answers at ${t.to.name}'s address: ${there.machine.name}`, "ANOTHER");
     return there;
   };
-  /** Said with a step that is of the project there: the chat that leads those that come back to it. @param {Going} t */
-  const backOf = (t) => (t.back ? { back: t.chat } : {});
+  /**
+   * Said with a step that is of the project there: the chat that leads those that come back to it, and the moves of
+   * theirs this one goes in place of, whose folders there are no other project's. @param {Going} t
+   */
+  const backOf = (t) => ({ ...(t.back ? { back: t.chat } : {}), replaces: [...moves.values()].filter((o) => o.t !== t && replaced(o, t.ids) && o.t.to.id === t.to.id).map((o) => o.t.transfer) });
+  /** Whether a move of these chats came to nothing: another of them takes its place. @param {Move} m @param {readonly string[]} ids */
+  const replaced = (m, ids) => ["failed", "cancelled"].includes(m.t.state) && m.t.ids.some((id) => ids.includes(id));
 
   /** What the person is shown before they say yes. @param {Move} m @param {AbortSignal} signal */
   async function looking(m, signal) {
@@ -382,6 +393,8 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
         // The folders that go beside the project's own: a thread's worktree, another project a thread works in.
         beside: f.going.roots.filter((r) => r.kind !== "project").map((r) => r.name),
         worktrees: f.stays, leaving: await sessions.leavingOf(t.chat),
+        // The chat's own; null where it has none, and goes by that machine's settings.
+        mode: /** @type {any} */ (archive().chainSettings(t.chat))?.loop?.permissions ?? null,
         blockers: [...f.blockers, ...there.blockers, ...no(files.troubles, files.troublesMore, "UNREAD", "cannot be read here"), ...no(files.names, files.namesMore, "NAMES", `cannot stand on ${t.to.name}`)],
         notes: [
           ...f.notes, ...there.notes,
@@ -478,8 +491,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
         roots: (t.going?.roots || []).map((r) => ({ key: r.key, was: r.spelled })),
         went: {
           at: now(), from: { name: from.name, system: system() }, to: { name: t.to.name, system: t.sheet?.there?.system || "" },
-          // Where the project stands already, only what the person said to leave is missing there.
-          left: (t.sheet?.files?.stays || []).filter((/** @type {any} */ s) => !t.back || s.kind === "left").map((/** @type {any} */ s) => s.path.slice(s.path.indexOf("/") + 1)),
+          left: behind(t, true), held: behind(t, false),
         },
       }, signal);
       if (ready.digest !== packed.digest) throw copyFailure(`${t.to.name} did not take the chat in as it was sent`, "DIFFERS");
@@ -758,7 +770,26 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     noOther(m, f.ids);
     set(m, "copying", { summary: summary && !!t.sheet.leaving?.summary, at: now() });
     under(m, drive);
+    // One of theirs that failed before is let go of: this one goes in its place.
+    for (const o of [...moves.values()])
+      if (o !== m && o.t.state === "failed" && replaced(o, f.ids))
+        void cancelled(o).catch((/** @type {any} */ e) => log("info", `[move] a move that failed before could not be let go of (${e?.message || e})`));
     return view(m);
+  }
+  /** A move taken back (`cancel`). @param {Move} m @param {{ ways?: Way[], ticket?: string }} [o] */
+  async function cancelled(m, o = {}) {
+    const { ways, ticket } = m.t.state === "cancelled" ? await renewed(m, o) : o;
+    const may = () => {
+      if (GIVEN.has(m.t.state) || owners.get(m.t.transfer)?.standing === "given") throw refusal(409, `the chat is ${m.t.to.name}'s already: move it back from there`, { given: true });
+      return m.t.state !== "cancelled" || ((!!ticket || !!m.t.line) && !m.stop);
+    };
+    return instead(m, may, () => {
+      reached(m, ways, ticket);
+      m.progress = null;
+      free(m);
+      end(m, "cancelled");
+      under(m, letGo);
+    });
   }
 
   return {
@@ -858,21 +889,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
      * Taken back: the chats stay, and what came there goes. Never once they were given. Asked again where that machine
      * would not hear of it, with a ticket it takes. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [o]
      */
-    async cancel(transfer, o = {}) {
-      const m = moveOf(transfer);
-      const { ways, ticket } = m.t.state === "cancelled" ? await renewed(m, o) : o;
-      const may = () => {
-        if (GIVEN.has(m.t.state) || owners.get(transfer)?.standing === "given") throw refusal(409, `the chat is ${m.t.to.name}'s already: move it back from there`, { given: true });
-        return m.t.state !== "cancelled" || ((!!ticket || !!m.t.line) && !m.stop);
-      };
-      return instead(m, may, () => {
-        reached(m, ways, ticket);
-        m.progress = null;
-        free(m);
-        end(m, "cancelled");
-        under(m, letGo);
-      });
-    },
+    cancel: async (transfer, o = {}) => cancelled(moveOf(transfer), o),
 
     /** As Filament starts, its archive open: every move goes on from what the disk says of it. */
     start() {

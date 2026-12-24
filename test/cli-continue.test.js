@@ -4,11 +4,13 @@
 // there is brought back and taken back; and while the desktop app runs, that yes is the person's press, by a link.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
+import { removeTreeSync } from "../src/files/remove-tree.js";
 import { setPressKey } from "../src/http/guards.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -104,6 +106,68 @@ describe("a chat continued on another machine from the command line", () => {
     assert.deepEqual([readFileSync(join(c.folder, "crab.txt"), "utf8"), existsSync(join(c.folder, "claw.txt"))], ["my crab\n", false]);
   });
 
+  test("what the sheet leaves out goes by its name there: what is missing there apart from what is made again; another name is said to be none", async () => {
+    const c = await chat();
+    for (const [p, words] of [["package.json", "{}\n"], ["node_modules/a, b/index.js", "x"], [".env", "KEY=1\n"]]) {
+      mkdirSync(join(c.folder, p, ".."), { recursive: true });
+      writeFileSync(join(c.folder, p), words);
+    }
+    const to = ["continue", c.id, "--to", "Studio", "--folder", c.there];
+    const sheet = await run(...to);
+    assert.match(sheet.text, /Not sent +\.env: not made again there\. --take <paths> sends them too/, sheet.text);
+    assert.match(sheet.text, /Left out +node_modules: made again there\./);
+    assert.match(sheet.text, /Permissions +/);
+    const none = await run(...to, "--take", ".env,Library");
+    assert.deepEqual([none.code, /Library is none of what is left out: /.test(none.text)], [EXIT.usage, true], none.text);
+    const taken = await run(...to, "--take", '[".env", "node_modules/"]');
+    assert.equal(taken.code, EXIT.ok, taken.text);
+    assert.doesNotMatch(taken.text, /Not sent|Left out/);
+    assert.equal((await run("continue", c.id, "--to", "Studio", "--confirm", value(taken.text))).code, EXIT.ok);
+    await rests(c.id, /continues on Studio now/);
+    assert.deepEqual([".env", "node_modules/a, b/index.js"].map((p) => readFileSync(join(c.there, p), "utf8")), ["KEY=1\n", "x"]);
+  });
+
+  test("a value is the yes to the sheet it ended, of that chat and that way, with nothing chosen beside it", async () => {
+    const [c, other] = [await chat(), await chat()];
+    const v = value((await run("continue", c.id, "--to", "Studio", "--folder", c.there)).text);
+    const wrong = await run("continue", other.id, "--to", "Studio", "--confirm", v);
+    assert.deepEqual([wrong.code, /That value is of another sheet: of chat /.test(wrong.text)], [EXIT.usage, true], wrong.text);
+    for (const beside of [["--folder", c.there], ["--take", ".env"]]) assert.equal((await run("continue", c.id, "--to", "Studio", "--confirm", v, ...beside)).code, EXIT.usage);
+    assert.deepEqual([await says(here, c.id, "still here"), await says(here, other.id, "and here")], [200, 200]);
+  });
+
+  test("a chat whose folder is gone: why it cannot go, and nothing else", async () => {
+    const c = await chat();
+    removeTreeSync(c.folder);
+    const r = await run("continue", c.id, "--to", "Studio");
+    assert.equal(r.code, EXIT.failed, r.text);
+    assert.match(r.text, /In the way +/);
+    assert.doesNotMatch(r.text, /--confirm/);
+  });
+
+  test("both changes, for those where they fit together; what is not there to put or take back is said", async () => {
+    const c = await chat();
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+    for (const f of ["one.txt", "two.txt"]) writeFileSync(join(c.folder, f), `${lines.join("\n")}\n`);
+    // What both began from is git's to say.
+    for (const args of [["init", "-q"], ["config", "core.autocrlf", "false"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]]) execFileSync("git", args, { cwd: c.folder, windowsHide: true });
+    await run("continue", c.id, "--to", "Studio", "--confirm", value((await run("continue", c.id, "--to", "Studio", "--folder", c.there)).text));
+    await rests(c.id, /continues on Studio now/);
+    const changed = (/** @type {number} */ at, /** @type {string} */ words) => `${lines.with(at, words).join("\n")}\n`;
+    for (const [folder, one, two] of [[c.there, changed(2, "theirs"), changed(9, "theirs")], [c.folder, changed(27, "mine"), changed(9, "mine")]]) {
+      writeFileSync(join(folder, "one.txt"), one);
+      writeFileSync(join(folder, "two.txt"), two);
+    }
+    const none = await run("bring", c.id, "--undo");
+    assert.deepEqual([none.code === EXIT.ok, /Nothing that was brought back/.test(none.text)], [false, true], none.text);
+    assert.match((await run("bring", c.id, "--put")).text, /Look first/);
+    await run("bring", c.id);
+    const both = await run("bring", c.id, "--merge", "all");
+    assert.match(both.text, /one\.txt: both changes[\s\S]*two\.txt: not said yet/, both.text);
+    assert.equal((await run("bring", c.id, "--put")).code, EXIT.ok);
+    assert.equal(readFileSync(join(c.folder, "one.txt"), "utf8"), `${lines.with(2, "theirs").with(27, "mine").join("\n")}\n`);
+  });
+
   test("while the desktop app runs, the yes is the person's press: a link to the sheet, for a reply", async () => {
     const c = await chat();
     setPressKey("the app's");
@@ -117,7 +181,7 @@ describe("a chat continued on another machine from the command line", () => {
 
   test("typed wrong, or of a chat it is not true of, it is said and nothing is asked", async () => {
     const c = await chat();
-    for (const words of [["--to", "Studio", "--here"], ["--folder", "x"], ["--to"], ["--again", "--cancel"], ["--to", "Nowhere"], ["--here"]]) {
+    for (const words of [["--to", "Studio", "--here"], ["--folder", "x"], ["--to"], ["--again", "--cancel"], ["--to", "Studio", "--take"], ["--to", "Nowhere"], ["--here"]]) {
       const r = await run("continue", c.id, ...words);
       assert.equal(r.code, EXIT.usage, `${words}: ${r.text}`);
     }

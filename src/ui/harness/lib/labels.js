@@ -89,11 +89,14 @@ export function movedWords(b) {
 
 /**
  * The chat gone on on another machine, as its row between turns says it there; what the copy left out, in its hover.
- * @param {{ from: string, to: string, at: number, left?: string[], back?: { was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string }[] } }} b
+ * @param {{ from: string, to: string, at: number, left?: string[], held?: string[], back?: { was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string }[] } }} b
  */
 export const machineRowWords = (b) => ({
   text: `Continued on ${b.to}, from ${b.from} · ${new Date(b.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`,
-  title: b.left?.length ? `Left out, as it is made again here: ${listWords(b.left)}` : "",
+  title: [
+    b.left?.length ? `Left out, as it is made again here: ${listWords(b.left)}` : "",
+    b.held?.length ? `Stayed on ${b.from}, and is not made again here: ${listWords(b.held)}` : "",
+  ].filter(Boolean).join("\n"),
   // What was this machine's own where a chat came back to a project that had changed here too, and where it is now.
   notes: b.back
     ? [
@@ -1950,6 +1953,8 @@ export function sourceWords(source, preset) {
 }
 
 const PERMISSION_WORDS = { "read-only": "Read-only", edit: "Edit automatically", ask: "Ask before changes", auto: "Full access" };
+/** A permission mode's name. @param {string} mode */
+export const permissionWords = (mode) => PERMISSION_WORDS[/** @type {keyof typeof PERMISSION_WORDS} */ (mode)] || mode;
 const EFFORT_WORDS = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
 /**
@@ -2509,7 +2514,7 @@ export function settingChangeWords(path, to, from) {
       return `${name}: ${value}`;
     }
     case "model.window": return reset ? "Context window: the model's standard" : `Context window: ${Number(to) >= 1e6 ? `${Math.round(Number(to) / 1e5) / 10}M` : `${Math.round(Number(to) / 1000)}K`}`;
-    case "loop.permissions": return reset ? "Permissions: the default" : `Permissions: ${PERMISSION_WORDS[/** @type {keyof typeof PERMISSION_WORDS} */ (String(to))] || to}`;
+    case "loop.permissions": return reset ? "Permissions: the default" : `Permissions: ${permissionWords(String(to))}`;
     case "context.compaction.thresholdPercent": return reset ? "Compaction line: the default" : `Compaction line: ${to}%`;
     case "context.compaction.mode": return reset ? "When the chat is full: the default" : to === "ask" ? "When the chat is full: Ask me" : "When the chat is full: Just do it";
     case "context.compaction.resumeQuestion": return reset ? "When the cache is cold: the default" : to === false ? "When the cache is cold: Just send" : "When the cache is cold: Ask me";

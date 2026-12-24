@@ -19,10 +19,10 @@ const machine = (id, o = {}) => ({ id, name: id, answers: true, words: null, cpu
 /** A sheet as the server read it. @param {Record<string, any>} [o] @returns {any} */
 const read = ({ files = {}, project = {}, there = {}, counts = {}, ...o } = {}) => ({
   project: { files: 1200, bytes: 3 * GB, ...project },
-  files: { files: 1200, bytes: 3 * GB, folders: 80, stays: [{ path: "project/node_modules", bytes: 5 * 1024 ** 2, why: "the package manager downloads it again" }], staysMore: 0, ...files },
+  files: { files: 1200, bytes: 3 * GB, folders: 80, stays: [{ path: "project/node_modules", kind: "node", made: true, bytes: 5 * 1024 ** 2, why: "the package manager downloads it again" }], staysMore: 0, ...files },
   there: { folder: "/work/Game", instead: null, system: "macOS 26", free: 200 * GB, models: { "m-1": true }, ...there },
   chats: [{ id: "c1" }], counts: { turns: 38, messages: 90, compactions: 1, memories: 12, memoriesStay: 0, ...counts },
-  beside: [], servers: [], standing: [], worktrees: [], leaving: { summary: null, form: null, switches: false }, blockers: [], notes: [], ...o,
+  beside: [], servers: [], standing: [], worktrees: [], leaving: { summary: null, form: null, switches: false }, mode: "auto", blockers: [], notes: [], ...o,
 });
 
 describe("the words", () => {
@@ -35,12 +35,14 @@ describe("the words", () => {
       { head: "A copy of the project", sub: "1,200 files, 3.0 GB, uncommitted work with them" },
       { head: "Its goal, task graph and memories", sub: "12 memories about this chat" },
       { head: "Its model", sub: "m-1, as Studio runs it" },
+      { head: "Its permission mode", sub: "Full access" },
     ]);
+    assert.equal(sheetWords(move(read({ mode: null }))).goes.at(-1)?.sub, "As Studio's settings say");
     assert.deepEqual(w.stays, [
       { head: "The project here", sub: "Nothing of it is moved or deleted" },
       { head: "Your sign-ins and keys", sub: "Studio uses its own" },
     ]);
-    assert.deepEqual(w.folders, [{ path: "project/node_modules", name: "node_modules", sub: "5.0 MB · the package manager downloads it again" }]);
+    assert.deepEqual(w.folders, [{ path: "project/node_modules", name: "node_modules", sub: "5.0 MB · the package manager downloads it again", made: true, none: false }]);
   });
 
   test("a lead with its threads, and everything that stays", () => {
@@ -48,7 +50,7 @@ describe("the words", () => {
       chats: Array.from({ length: 10 }, (_, i) => ({ id: `c${i}` })), counts: { turns: 1, compactions: 0, memories: 0, memoriesStay: 3 }, there: { models: { "m-1": true, "m-2": true } },
       beside: ["Game-crab", "Game-arena"], servers: ["figma", "linear"], standing: ["alwaysRun", "loop.addedFolders"], worktrees: [{ folder: "/w/x", branch: "x" }],
     })));
-    assert.deepEqual(w.goes.map((r) => r.sub), ["1 turn · 9 child threads with it", "1,200 files, 3.0 GB, uncommitted work with them · with Game-crab and Game-arena beside it", "Exactly as they are", "m-1, m-2, as Studio runs them"]);
+    assert.deepEqual(w.goes.map((r) => r.sub), ["1 turn · 9 child threads with it", "1,200 files, 3.0 GB, uncommitted work with them · with Game-crab and Game-arena beside it", "Exactly as they are", "m-1, m-2, as Studio runs them", "Full access"]);
     assert.deepEqual(w.stays.slice(1), [
       { head: "Your sign-ins and keys", sub: "Sign in again there for figma, linear" },
       { head: "What you always allow in these chats", sub: "Studio asks you again" },
@@ -80,7 +82,7 @@ describe("the words", () => {
     // The same one asked for from the machine it comes to: each end by its name there.
     const comes = { ...goes, here: true, to: { id: "pc", name: "PC" }, of: { id: "mac", name: "Studio" } };
     const w = sheetWords(comes);
-    assert.deepEqual(w.goes.slice(1).map((r) => r.sub), ["3 files, 4 KB, uncommitted work with them · 1 file deleted on Studio", "12 memories about this chat", "m-1, as this machine runs it"]);
+    assert.deepEqual(w.goes.slice(1).map((r) => r.sub), ["3 files, 4 KB, uncommitted work with them · 1 file deleted on Studio", "12 memories about this chat", "m-1, as this machine runs it", "Full access"]);
     assert.deepEqual(w.stays, [
       { head: "The project there", sub: "Nothing of it is moved or deleted" },
       { head: "Your sign-ins and keys", sub: "Sign in again here for figma" },
@@ -146,9 +148,9 @@ describe("the sheet", () => {
   /**
    * The sheet over the machines given, each a row or a promise of one. What the server holds of a move is \`moves\`, by its
    * transfer; \`tell\` says one moved on, as the events feed does.
-   * @param {Record<string, any>} rows @param {{ comes?: { id: string, name: string }, first?: string, sheet?: (o: any) => any, live?: boolean, go?: (t: string, o: any) => any, pickAfterMs?: number }} [o]
+   * @param {Record<string, any>} rows @param {{ comes?: { id: string, name: string }, first?: string, sheet?: (o: any) => any, live?: boolean, go?: (t: string, o: any) => any, looks?: () => any, pickAfterMs?: number }} [o]  `looks`: what a look waits for
    */
-  const opened = (rows, { comes, first, sheet = () => read(), live = false, go, pickAfterMs = 5 } = {}) => {
+  const opened = (rows, { comes, first, sheet = () => read(), live = false, go, looks = () => null, pickAfterMs = 5 } = {}) => {
     /** @type {Map<string, any>} */
     const moves = new Map();
     /** @type {any[]} */
@@ -169,6 +171,7 @@ describe("the sheet", () => {
       place: async (/** @type {string} */ id) => rows[id],
       look: async (/** @type {any} */ o) => {
         asked.push(["look", o]);
+        await looks();
         moves.set(o.transfer, { transfer: o.transfer, to: { id: o.machine, name: o.machine }, state: "look", progress: null, sheet: null, print: "" });
         setTimeout(() => moves.get(o.transfer)?.state === "look" && tell(o.transfer, { state: "asked", sheet: sheet(o), print: `print ${++n}` }), 1);
       },
@@ -177,7 +180,10 @@ describe("the sheet", () => {
         asked.at(-1)[0] = "here";
         Object.assign(moves.get(o.transfer), { here: true, of: { id: o.machine, name: o.machine }, to: { id: "pc", name: "PC" } });
       },
-      get: async (/** @type {string} */ t) => structuredClone(moves.get(t)),
+      get: async (/** @type {string} */ t) => {
+        if (!moves.has(t)) throw Object.assign(new Error("no such move"), { status: 404 });
+        return structuredClone(moves.get(t));
+      },
       go: async (/** @type {string} */ t, /** @type {any} */ o) => {
         asked.push(["go", t, o]);
         return go ? go(t, o) : { ...moves.get(t), state: "copying" };
@@ -190,6 +196,7 @@ describe("the sheet", () => {
     const all = (/** @type {string} */ sel) => /** @type {any[]} */ ([...body.querySelectorAll(sel)]);
     return {
       d, asked, going, tell, all, paired: () => paired,
+      forget: (/** @type {string} */ transfer) => (moves.delete(transfer), hears({ type: "hello" })),
       text: (/** @type {string} */ sel) => all(sel)[0]?.textContent ?? null,
       goBtn: () => all(".zc-dialog-foot .zc-btn").at(-1),
       machines: () => all(".mo-machine").map((r) => [r.querySelector("b").textContent, r.querySelector(".mo-sub").textContent, !r.querySelector(".zc-badge").hidden, r.querySelector("input").checked]),
@@ -271,6 +278,75 @@ describe("the sheet", () => {
     folder.dispatchEvent(new Event("change"));
     await s.isRead();
     assert.deepEqual([s.asked.at(-1)[1].folder, s.asked.at(-1)[1].take, s.all(".mv-name")[0].value], ["/work/Other", ["project/node_modules"], "/work/Other"]);
+  });
+
+  test("what is missing there is headed apart from what is made again there, and what holds nothing is no tick", async () => {
+    const stays = [
+      { path: "project/node_modules", kind: "node", made: true, bytes: 1024, why: "the package manager downloads it again" },
+      { path: "project/.env", kind: "secret", made: false, bytes: 10, why: "it may hold secrets" },
+      { path: "project/run.sock", kind: "live", made: true, bytes: 0, why: "a running program talks through it, and it holds nothing" },
+    ];
+    const s = opened({ Studio: machine("Studio") }, { sheet: () => read({ files: { stays, staysMore: 3 } }) });
+    await s.isRead();
+    assert.deepEqual(s.all(".mo-folders").map((g) => [g.querySelector(".chg-sect").textContent, g.querySelectorAll(".mo-tick").length]), [
+      ["Left out, and not made again there. Tick one to send it too.", 1],
+      ["Left out, as they are made again there. Tick one to send it too.", 1],
+    ]);
+    assert.ok(s.all(".mo-sub").some((p) => p.textContent === "and 3 more left out"));
+    s.d.close();
+  });
+
+  test("a chat with no project to go says why alone, and nothing can be pressed", async () => {
+    const s = opened({ Studio: machine("Studio") }, { sheet: () => ({ blockers: [{ code: "GONE", words: "Its folder is gone" }, { code: "AWAY", words: "One of its threads is elsewhere" }], notes: [{ words: "A note" }] }) });
+    await until(() => s.text(".mv-said") === "Its folder is gone", "why");
+    assert.deepEqual([s.goBtn().disabled, s.all(".mo-note").map((p) => p.textContent)], [true, ["A note", "One of its threads is elsewhere"]]);
+    s.d.close();
+  });
+
+  test("asked for one machine, no other is picked in its place: while it is asked, nor where it cannot take the chat", async () => {
+    const late = gate();
+    const s = opened({ Slow: late.promise, Laptop: machine("Laptop") }, { first: "Slow" });
+    await until(() => s.machines()[1]?.[2], "the others answered");
+    assert.deepEqual([s.asked, s.machines().some((m) => m[3])], [[], false]);
+    late.open(machine("Slow", { words: "Slow gives no full access" }));
+    await until(() => s.text(".mv-said") === "Slow cannot take this chat now: pick another machine.", "why");
+    assert.deepEqual([s.asked, s.goBtn().disabled], [[], true]);
+    s.pick("Laptop");
+    await s.isRead();
+    s.d.close();
+  });
+
+  test("two choices at once: one look at a time, the last with both, and nothing to say yes to before it stands", async () => {
+    const stays = ["a", "b"].map((n) => ({ path: `project/${n}`, kind: "cache", made: true, bytes: 1, why: "a cache" }));
+    /** @type {ReturnType<typeof gate> | null} */
+    let held = null;
+    const s = opened({ Studio: machine("Studio") }, { sheet: (o) => read({ files: { stays: stays.filter((x) => !o.take.includes(x.path)) } }), looks: () => held?.promise });
+    await s.isRead();
+    held = gate();
+    const tick = (/** @type {number} */ i) => {
+      const t = s.all(".mo-tick input")[i];
+      t.checked = true;
+      t.dispatchEvent(new Event("change"));
+    };
+    tick(0);
+    tick(1);
+    s.tell("t1", { state: "asked", print: "the one before" });
+    assert.deepEqual([s.asked.length, s.goBtn().disabled], [2, true]);
+    held.open();
+    await s.isRead();
+    assert.deepEqual([s.asked.length, s.asked.at(-1)[1].take, s.all(".mo-tick input").map((t) => t.checked)], [3, ["project/a", "project/b"], [true, true]]);
+    s.d.close();
+  });
+
+  test("a look that is kept no more is asked for again", async () => {
+    const s = opened({ Studio: machine("Studio") });
+    await s.isRead();
+    s.forget("t1");
+    await until(() => s.text(".mv-said") === "no such move", "that it is gone");
+    assert.deepEqual([s.goBtn().disabled, s.all(".mo-what")[0].classList.contains("is-stale")], [true, false]);
+    s.all(".mo-what .zc-btn")[0].click();
+    await s.isRead();
+    s.d.close();
   });
 
   test("what is in the way is said and Continue stands off, a free folder one press away; how far the read is, meanwhile", async () => {
