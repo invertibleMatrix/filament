@@ -5,7 +5,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { PAIRS, broken, each, pair } from "./helpers/broken-move.js";
+import { PAIRS, PARTS, broken, each, pair, partOf } from "./helpers/broken-move.js";
 
 describe("a chat asked for over a line, whatever breaks", () => {
   /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
@@ -28,12 +28,13 @@ describe("a chat asked for over a line, whatever breaks", () => {
   });
 
   for (const side of ["before", "after"])
-    test(`both machines killed just ${side} every write that says how it stands`, async () => {
-      const [from, to] = [passed.from, passed.to].map((ps) => ps.filter((p) => p.startsWith(side)));
-      assert.ok(from.length > 3 && to.length > 3, `${from} ${to}`);
-      const faults = Array.from({ length: Math.max(from.length, to.length) }, (_, i) => ({ here: from[i] ?? "", there: to[(i + (to.length >> 1)) % to.length] }));
-      await each(pairs, faults.map((f, i) => [`${side}${i}`, f]), { comes: true });
-    });
+    for (const part of PARTS)
+      test(`both machines killed just ${side} every write that says how it stands, ${part} of ${PARTS.length}`, async () => {
+        const [from, to] = [passed.from, passed.to].map((ps) => ps.filter((p) => p.startsWith(side)));
+        assert.ok(from.length > 3 && to.length > 3, `${from} ${to}`);
+        const faults = Array.from({ length: Math.max(from.length, to.length) }, (_, i) => ({ here: from[i] ?? "", there: to[(i + (to.length >> 1)) % to.length] }));
+        await each(pairs, partOf(faults.map((f, i) => [`${side}${i}`, f]), part), { comes: true });
+      });
   test("the network cut again and again", async () => {
     await each(pairs, [2500, 7300, 12_100].map((cut, i) => [`cut${i}`, { cut }]), { comes: true });
   });

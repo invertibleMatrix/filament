@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { PAIRS, broken, chatIn, each, nextId, pair } from "./helpers/broken-move.js";
+import { PAIRS, PARTS, broken, chatIn, each, nextId, pair, partOf } from "./helpers/broken-move.js";
 import { moveOver } from "./helpers/two-machines.js";
 import { until } from "./helpers/wait.js";
 
@@ -31,18 +31,18 @@ describe("a chat's move, whatever breaks", () => {
     await up?.close();
   });
 
-  test("both machines killed at every write that says how it stands", async () => {
-    for (const at of ["after move giving 1", "before owner given 1"]) assert.ok(passed.here.includes(at), at);
-    for (const at of ["after move opening 1", "before commit 1", "before owner here 1"]) assert.ok(passed.there.includes(at), at);
-    // Each point of each once, the last of one with the middle of the other.
-    const most = Math.max(passed.here.length, passed.there.length), half = passed.there.length >> 1;
-    await each(pairs, Array.from({ length: most }, (_, i) => [`game${i}`, { here: passed.here[i] ?? "", there: passed.there[(i + half) % passed.there.length] }]));
-  });
-  test("the disk of either full at every write that says how it stands", async () => {
-    const [mine, others] = [passed.here, passed.there].map((ps) => ps.filter((p) => p.startsWith("before")));
-    await each(pairs, mine.map((here, i) => [`full${i}`, { full: { here } }]));
-    await each(pairs, others.map((there, i) => [`filled${i}`, { full: { there } }]));
-  });
+  for (const part of PARTS)
+    test(`both machines killed at every write that says how it stands, ${part} of ${PARTS.length}`, async () => {
+      for (const at of ["after move giving 1", "before owner given 1"]) assert.ok(passed.here.includes(at), at);
+      for (const at of ["after move opening 1", "before commit 1", "before owner here 1"]) assert.ok(passed.there.includes(at), at);
+      // Each point of each once, the last of one with the middle of the other.
+      const most = Math.max(passed.here.length, passed.there.length), half = passed.there.length >> 1;
+      await each(pairs, partOf(Array.from({ length: most }, (_, i) => [`game${i}`, { here: passed.here[i] ?? "", there: passed.there[(i + half) % passed.there.length] }]), part));
+    });
+  for (const side of /** @type {const} */ (["here", "there"]))
+    test(`the disk full at every write that says how it stands: ${side}`, async () => {
+      await each(pairs, passed[side].filter((p) => p.startsWith("before")).map((at, i) => [`full${side}${i}`, { full: { [side]: at } }]));
+    });
 
   test("what was being opened is opened as that machine starts, the other one off", async () => {
     const [two] = pairs;

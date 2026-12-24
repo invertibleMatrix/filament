@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { machineProcess, moveOver, pairMachines } from "./two-machines.js";
 import { scratchDir } from "./scratch.js";
@@ -16,8 +17,12 @@ const ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: ENV, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
 let transfers = 0;
 export const nextId = () => (++transfers).toString(16).padStart(32, "b");
-/** How many pairs of machines are broken at once. */
-export const PAIRS = 4;
+/** How many pairs of machines are broken at once: a machine starts again on a core of its own, with some left for the run's other files. */
+export const PAIRS = Math.max(2, Math.min(8, availableParallelism() >> 2));
+/** In how many tests the writes of one move are gone through, so that none is long beside the runner's limit for one (scripts/test.mjs). */
+export const PARTS = [1, 2, 3];
+/** The faults of one of those tests: every third, for the slow ones stand together. @template T @param {T[]} faults @param {number} part @returns {T[]} */
+export const partOf = (faults, part) => faults.filter((_, i) => i % PARTS.length === part - 1);
 
 /** Two machines that may die, paired, and a folder for the projects of each. @param {string} upstream */
 export async function pair(upstream) {
