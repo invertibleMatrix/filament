@@ -20,7 +20,7 @@ import { createPoolChip } from "../widgets/pool.js";
 import { createRunsOn } from "../widgets/runs-on.js";
 import { isDefaultPool, poolPatch, poolRows } from "../lib/pool.js";
 import { WAYS, methodOf, methodName, roomWords, wayName } from "../../lib/context-words.js";
-import { METHODS, LINE_MIN, LINE_MAX } from "../widgets/compaction.js";
+import { METHODS, LINE_MIN, LINE_MAX, percentUnder } from "../widgets/compaction.js";
 import { cap } from "../../lib/accounts.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
 import { prettyModel } from "../lib/families.js";
@@ -304,7 +304,7 @@ export function headWords(d, o) {
         sub: (weight ? `${tok(weight)} tokens` : "") || (coder ? (skillCount ? "through Filament's skill tool" : `${who} reads its own skills`) : "Library › Skills turns one on"),
       };
 
-  const percent = Number(flat["context.compaction.thresholdPercent"]) || standing(d).percent;
+  const percent = Math.round(percentUnder(Number(flat["context.compaction.thresholdPercent"]) || standing(d).percent, flat["context.compaction.most"], d?.window?.tokens));
   const method = String(flat["context.compaction.method"] || "summary");
   const compaction = {
     value: `At ${percent}% · ${flat["context.compaction.mode"] === "auto" ? "by itself" : "ask me"}`,
@@ -910,8 +910,8 @@ export function createStartBoard(io, o = {}) {
     const method = String(flat("context.compaction.method") || "summary");
     const mt = methodOf(method);
     const asks = flat("context.compaction.mode") !== "auto";
-    const percent = Number(flat("context.compaction.thresholdPercent")) || 85;
     const win = Number(d?.window?.tokens) || 0;
+    const percent = Math.round(percentUnder(Number(flat("context.compaction.thresholdPercent")) || 85, flat("context.compaction.most"), win));
     const figure = mk("span", { class: "nt-line-fig" }, win ? `${percent}% · ${tok(Math.floor((win * percent) / 100))}` : `${percent}%`);
     const methods = METHODS;
     const methodRow = row(mk, {

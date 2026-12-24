@@ -139,7 +139,7 @@ const cacheWords = (c) => (c?.cache ? `${c.cache === "1h" ? "1 hour" : "5 minute
  * --servers (the only MCP servers it is given; `all` for every one), --cache (how long its prompt cache is kept: 5m, 1h,
  * or `default`), --skills (each of --models, --may-run, --tools-off, --servers and --skills `none` for none: --models none runs it on the chat's model; --skills a,b=demand
  * as `skillsTyped` reads it); an orchestrator's --orchestrator, and its workers' --workers-models, --ask (tags,
- * `none`, or `default`: the chat's list), --only, --parallel and --one-writer on|off, over the piped body's workers.
+ * `none`, or `default`: the chat's list), --only, --parallel, --one-writer and --same-provider on|off, over the piped body's workers.
  * `sees` keeps what the card sees of the running turn and the changes: the piped body's, else the card's.
  * @param {any} r @param {any} [card] @param {any} [piped]  what --json-stdin handed in
  */
@@ -147,7 +147,7 @@ function cardFields(r, card, piped) {
   /** @type {Record<string, any>} */
   const out = {};
   /** What each flag that takes words takes, as its usage error says it. @type {Record<string, string>} */
-  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first, or none", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", servers: "MCP servers, none, or all", cache: "5m, 1h, or default", skills: "skills (a,b=demand), or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", only: "on or off", parallel: "on or off", "one-writer": "on or off" };
+  const TAKES = { name: "a name", "good-for": "one line", thinks: "how it thinks", may: "read, copy or edit", models: "models, first choice first, or none", sees: "none, folded or window", "may-run": "commands, or none", "tools-off": "tool groups, or none", servers: "MCP servers, none, or all", cache: "5m, 1h, or default", skills: "skills (a,b=demand), or none", "workers-models": "models, first choice first, or none", ask: "tags, none, or default", only: "on or off", parallel: "on or off", "one-writer": "on or off", "same-provider": "on or off" };
   for (const [n, takes] of Object.entries(TAKES)) wordsOf(r, n, takes);
   const f = (/** @type {string} */ n) => flagValue(r.flags, n);
   if (f("name")) out.name = f("name");
@@ -169,6 +169,7 @@ function cardFields(r, card, piped) {
   if (f("only")) workers.only = switchOf(f("only"), "--only");
   if (f("parallel")) workers.parallelize = switchOf(f("parallel"), "--parallel");
   if (f("one-writer")) workers.oneWriter = switchOf(f("one-writer"), "--one-writer");
+  if (f("same-provider")) workers.sameProvider = switchOf(f("same-provider"), "--same-provider");
   if (Object.keys(workers).length) out.workers = { ...(piped?.workers || {}), ...workers };
   return out;
 }
@@ -216,7 +217,7 @@ function orchestratorLines(c, all) {
     `  good for: ${c.goodFor || ""}`,
     `  may, in a thread or workflow another agent starts: ${c.may} (a chat you give it keeps its own mode and every tool)`,
     `  runs on: ${c.models?.length ? withEfforts(c.models, c.efforts) : "the chat's own model"}${problem ? ` — cannot run now: ${problem}` : ""}`,
-    `  workers run on: ${workersWords(c)}${workersProblem ? ` — cannot run now: ${workersProblem}` : ""}`,
+    `  workers run on: ${workersWords(c)}${c.workers?.sameProvider ? ", from the chat's provider" : ""}${workersProblem ? ` — cannot run now: ${workersProblem}` : ""}`,
     ...(byCard.length ? [`  each worker: ${byCard.join("; ")}`] : []),
     `  workers it may ask: ${ask}`,
     `  workers that change files run side by side: ${writers === "one" ? "no, one at a time, with no card to accept" : writers ? "yes, with no card to accept" : "each on the chat's card first"}`,
@@ -281,7 +282,7 @@ export async function runAgents(client, r) {
     const card = cardIn(all, tag);
     const piped = await bodyIn(r);
     const body = { ...piped, ...cardFields(r, card, piped), ...putBack(r, ["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "servers", "skills", "cache", "workers"]), ...(r.flags.reset === true ? { reset: true } : {}) };
-    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, --servers, --cache, --skills, an orchestrator's --workers-models, --ask, --only, --parallel or --one-writer, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
+    if (!Object.keys(body).length) throw new CliError("say what changes: --name, --good-for, --thinks, --may, --models, --sees, --may-run, --tools-off, --servers, --cache, --skills, an orchestrator's --workers-models, --ask, --only, --parallel, --one-writer or --same-provider, --put-back <fields> or --reset (a shipped agent), or --json-stdin", EXIT.usage);
     /** @type {any} */
     const done = await client.put(`/agents/${encodeURIComponent(tag)}`, body);
     return { lines: [`@${done.agent.tag} changed: ${Object.keys(body).join(", ")}.`, ...problemLines(done, done.agent.tag)], json: done.agent };

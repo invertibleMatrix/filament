@@ -3769,8 +3769,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       (agentUp ? agentHeld({ turns, compactions: compactionsOf(chain.id), upstream: agentUp, window: null })?.window : null) || null;
     const said = () => {
       const now = settingsOf(chain.id);
-      const percent = linePercentOf(now.effective.context?.compaction);
-      return { percent, tokens: window ? usableWindow(window, { thresholdPercent: percent }, maxInputForModel(cfg, inner)) : null, window, own: now.sources["context.compaction.thresholdPercent"] === "session" };
+      const compaction = now.effective.context?.compaction, set = linePercentOf(compaction);
+      const tokens = window ? usableWindow(window, compaction, maxInputForModel(cfg, inner)) : null;
+      const percent = window && compaction?.most > 0 ? Math.min(set, Math.round((usableWindow(window, compaction) / window) * 100)) : set;
+      return { percent, tokens, window, own: now.sources["context.compaction.thresholdPercent"] === "session" };
     };
     if (!auto && tokens == null) return { ...said(), changed: false };
     if (!auto && !window) throw refusal(409, "nobody knows this model's window, so a line in tokens has nothing to be a share of: say the window in the Context popover first");

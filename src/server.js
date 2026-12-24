@@ -119,7 +119,7 @@ import { createConnectorLines } from "./app/connector-lines.js";
 import { createMcpReach } from "./app/mcp-reach.js";
 import { createSecretAsks } from "./app/secret-asks.js";
 import { spaceProjectOf } from "./app/agent/space.js";
-import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf, subagentProblem } from "./core/model-choice.js";
+import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf, servedAt, subagentProblem } from "./core/model-choice.js";
 import { wallWords } from "./core/provider-cause.js";
 import { wireOwnTurns } from "./app/own-turns.js";
 import { createPipeline } from "./app/pipeline/run.js";
@@ -3022,6 +3022,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // the provider named, with why it cannot run in words; the effort it runs at; and the list a launcher reads.
     chooseModel: async (name, provider, prefer = null, within = null) => chooseModelOf(name, provider, choiceBook(await modelBook.fresh()), { prefer, within }),
     effortOf: (model, wanted, asked) => effortOfModel(model, wanted, { cfg: config.get(), families: modelBook.now()?.families || [] }, { asked }),
+    atProviderOf: (model, like) => {
+      const cfg = config.get(), at = upstreamOfModel(cfg, like);
+      return !at || upstreamOfModel(cfg, model) === at ? model : servedAt(modelBook.now()?.families || [], model, at);
+    },
     modelList: async (ask, seats) => {
       const book = choiceBook(await modelBook.fresh());
       return modelListOf(ask, { ...book, problem: (name) => book.problem(name) || workerProblem(name) }, { seats });

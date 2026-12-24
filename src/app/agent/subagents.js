@@ -445,6 +445,8 @@ const sinceBlock = (v, r, w) =>
  *   the model a launch names as a person says it, at the provider it names (HarnessV4_Tasks E23-D1 to D3): matched
  *   against the picker's models — `within` a list's rows alone (the owner's of 11-19) —, or why it cannot run in words.
  *   Left out, a launch's model runs as named
+ * @property {(model: string, like: string) => string | null} [atProviderOf]  a model as the provider `like` runs at serves
+ *   it, null where that one does not. Left out, every provider serves every model
  * @property {(model: string, wanted: string | null, asked: boolean) => { level: string | null, wire: string, levels: string[] | null, spelled: boolean }} [effortOf]
  *   the effort a model runs at for the level asked, and the name its requests carry for it (E23-D5). Left out, a
  *   sub-agent runs at its model's own
@@ -939,7 +941,7 @@ const actedBy = (sa, e) => {
  * @property {string} [codexSpeed]
  * @property {import("./worker-choice.js").WorkerPin} [workerPin]
  * @property {SubagentEffort | null} [effort]
- * @property {boolean} [follows]
+ * @property {boolean | "provider"} [follows]
  * @property {string | null} [wire]
  * @property {"side" | "workers"} [list]
  * @property {string} description
@@ -1440,8 +1442,9 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   none: the one it runs on is among them
  * @property {import("./worker-choice.js").WorkerReservation} [reservation]
  * @property {string} [codexSpeed]  its launch row’s override, kept for follow-ups
- * @property {boolean} [follows]  it runs on the main agent's model because nothing named another: a follow-up goes to the
- *   model and effort the chat has by then (`asChatNow`)
+ * @property {boolean | "provider"} [follows]  it runs on the main agent's model because nothing named another: a
+ *   follow-up goes to the model and effort the chat has by then (`asChatNow`). "provider": its orchestrator keeps its
+ *   workers with the chat's provider, so a follow-up goes to what its list names there
  * @property {boolean} [refreshNotes]  its engine changed between two exchanges: its workspace notes are written anew
  * @property {SubagentEffort | null} effort  the effort it runs at (HarnessV4_Tasks E23-D5); null for a fork, which runs
  *   as the main agent's request does
@@ -2819,7 +2822,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     ...(sa.codexSpeed ? { codexSpeed: sa.codexSpeed } : {}),
     ...(sa.reservation ? { workerPin: sa.reservation.pin } : {}),
     ...(sa.wire ? { wire: sa.wire } : {}),
-    ...(sa.follows ? { follows: true } : {}),
+    ...(sa.follows ? { follows: sa.follows } : {}),
     list: sa.list,
     description: sa.description,
     cwd: sa.cwd,
@@ -2980,7 +2983,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       ...(t.may === "read" && typeof t.looks?.task === "string" && TASK_ID.test(t.looks.task) && Number.isFinite(t.looks.graph) ? { looks: { task: t.looks.task, graph: Number(t.looks.graph) } } : {}),
       model: t.model,
       // A follow-up runs on the model and the effort its launch gave it (E23-D5), after a restart too, unless it follows the chat's.
-      ...(t.follows === true ? { follows: true } : {}),
+      ...(t.follows === true || t.follows === "provider" ? { follows: t.follows } : {}),
       effort: effortKept(t.effort),
       ...(t.codexSpeed && CODEX_SPEEDS.includes(t.codexSpeed) ? { codexSpeed: t.codexSpeed } : {}),
       ...(t.workerPin ? { reservation: reserveWorker(chainId, t.model, t.workerPin) } : {}),
@@ -6173,10 +6176,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     });
     if (picked.from === "chat-card") return { from: picked.from, list: chatCard, meta };
     if (picked.from === "chat-pool") return { from: picked.from, list: chatPool, meta };
-    if (picked.from === "meta-card") return { from: picked.from, list: metaCard, meta };
-    if (picked.from === "meta-workers") return { from: picked.from, list: metaWorkers, meta };
-    if (picked.from === "card") return { from: picked.from, list: cardOwn, meta };
-    return { from: /** @type {const} */ ("list"), list: null, meta };
+    const named = picked.from === "meta-card" ? metaCard : picked.from === "meta-workers" ? metaWorkers : picked.from === "card" ? cardOwn : null;
+    const list = named && meta?.workers?.sameProvider === true ? withProvider(named, main || ctx?.session(chainId)?.model) : named;
+    return { from: list ? picked.from : /** @type {const} */ ("list"), list, meta };
+  };
+  /**
+   * A list of models as the provider the chat runs at serves them, those it does not left out; null where it serves
+   * none: the chat's own model then. @template {{ models: string[], efforts: Record<string, string> }} L
+   * @param {L} list @param {string | null | undefined} main @returns {L | null}
+   */
+  const withProvider = (list, main) => {
+    if (!main || !ctx?.atProviderOf) return list;
+    const there = list.models.flatMap((m) => { const at = ctx?.atProviderOf?.(m, main); return at ? [[m, at]] : []; });
+    const of = (/** @type {Record<string, string> | undefined} */ by) => Object.fromEntries(there.flatMap(([m, at]) => (by?.[m] ? [[at, by[m]]] : [])));
+    return there.length ? { ...list, models: there.map(([, at]) => at), efforts: of(list.efforts), ...("speeds" in list ? { speeds: of(/** @type {any} */ (list).speeds) } : {}) } : null;
   };
   /**
    * A chat as one reading of its seats takes it: its settings (`settingsOf`), and its main agent's model, read the first
@@ -6387,17 +6400,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * A sub-agent that runs on the main agent's model (`follows`), before its next message: where the chat has another
    * model by now, or another effort, it goes there with its conversation, so an account or a model the person moved the
-   * chat to carries every agent of it. It stays where it is on a fallback order, which moves by itself, and where the
-   * chat's model cannot run it. `main`: the model and thinking of the turn that asks; the chat's own where none does.
+   * chat to carries every agent of it. One kept with the chat's provider goes to the first model its list names there. It
+   * stays where it is on a fallback order, which moves by itself, and where the model it would go to cannot run it. `main`: the model and thinking of the turn that asks; the chat's own where none does.
    * @param {Subagent} sa @param {{ model?: string, thinking?: any } | null} main
    */
   const asChatNow = (sa, main) => {
     const { doc } = settingsOf(sa.chainId);
     const live = ctx?.session(sa.chainId)?.model;
     if (!sa.follows || sa.remote || onOrder(doc, live)) return;
-    const model = poolName(withoutEffort(main?.model || doc?.model?.name || live || "", config()));
+    const chat = poolName(withoutEffort(main?.model || doc?.model?.name || live || "", config()));
+    const list = sa.follows === "provider" ? workerListFor(sa.chainId, cardOf(sa.card.tag), chat).list : null;
+    if (list?.models.some((m) => seatKey(m) === seatKey(sa.model))) return;
+    const model = list?.models[0] || chat;
     if (!model) return;
-    const at = atEffort(model, null, doc, doc?.model?.name || live);
+    const at = atEffort(model, list?.efforts[model] || null, doc, doc?.model?.name || live);
     const name = runName(model, at.ran);
     if (seatKey(name.model) === seatKey(sa.model) && (at.ran?.level ?? null) === (sa.effort?.level ?? null)) return;
     if (at.problem || workerProblem(model)) return;
@@ -7385,7 +7401,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       seat: !own && taken.pooled ? { pooled: true, named: seats.some((s) => s.named && s.key === seatKey(model)), skipped: taken.skipped } : null,
       models: moveList.length > 1 ? { list: moveList, passed: picked?.ok ? picked.passed : cardModels.length ? [] : taken.skipped || [], failed: [], effort: effortWanted, asked: !!effortAsked, named: effortAsked, efforts: moveEfforts, ...(Object.keys(moveSpeeds).length ? { speeds: moveSpeeds } : {}), ...(nameless ? { main: nameless } : {}) } : null,
       ...(rowSpeed ? { codexSpeed: rowSpeed } : {}),
-      ...(!task && !forkBody && !unseated && !own && !effortAsked && !effortPicked && seatKey(model) === seatKey(nameless) && !seats.some((s) => s.named && s.key === seatKey(model)) ? { follows: true } : {}),
+      ...(!task && !forkBody && !unseated && !wanted && !among.length && resolvedWorker?.meta?.workers?.sameProvider === true ? { follows: /** @type {const} */ ("provider") }
+        : !task && !forkBody && !unseated && !own && !effortAsked && !effortPicked && seatKey(model) === seatKey(nameless) && !seats.some((s) => s.named && s.key === seatKey(model)) ? { follows: true } : {}),
       effort: ran ? { level: ran.level, wanted: effortWanted, levels: ran.levels, spelled: ran.spelled } : null,
       list,
       slot: slot?.key ?? null,

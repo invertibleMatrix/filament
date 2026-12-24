@@ -176,7 +176,8 @@ describe("filament library, against a running Filament", () => {
     assert.match((await run(["library", "agents"])).out.join("\n"), /\n@lead .* one at a time +yours/);
     const alone = await run(["library", "agents", "edit", "lead", "--ask", "default"]);
     assert.deepEqual([alone.code === EXIT.ok, /workers\.only needs workers\.ask/.test(alone.text)], [false, true], alone.text);
-    assert.equal((await run(["library", "agents", "edit", "lead", "--ask", "default", "--only", "off", "--one-writer", "off"])).code, EXIT.ok);
+    assert.equal((await run(["library", "agents", "edit", "lead", "--ask", "default", "--only", "off", "--one-writer", "off", "--same-provider", "on"])).code, EXIT.ok);
+    assert.match((await run(["library", "agents", "show", "lead"])).out.join("\n"), /\n {2}workers run on: brain-b, brain-c, from the chat's provider\n/);
     // (fails before: yes — a per-worker speed disappeared from the CLI's view of the orchestrator)
     const speeds = await run(["library", "agents", "edit", "lead", "--json-stdin"], JSON.stringify({
       workers: { byCard: { reviewer: [{ model: "codex/astra", effort: "high", codexSpeed: "standard" }] } },

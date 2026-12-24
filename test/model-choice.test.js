@@ -5,7 +5,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { chatEffortOf, chooseModel, effortOf, modelList } from "../src/core/model-choice.js";
+import { chatEffortOf, chooseModel, effortOf, modelList, servedAt } from "../src/core/model-choice.js";
 import { buildFamilies } from "../src/core/model-families.js";
 import { defaultsOf, RULES } from "../src/core/schema.js";
 
@@ -315,6 +315,13 @@ describe("a sub-agent's model as a person names it", () => {
     assert.match(error(chooseModel("Kimi K3", null, reading)), /still reading your list of models/);
     assert.equal(chooseModel("kimi/kimi-k3", null, reading).ok, true, "a spelled name needs no list");
   });
+});
+
+test("a model as another provider lists it, whatever path it goes by there; null where that one has none", () => {
+  const families = buildFamilies(cfg(), rows());
+  assert.equal(servedAt(families, "kimi/kimi-k3", "openrouter"), "openrouter/moonshotai/kimi-k3");
+  assert.equal(servedAt(families, "openrouter/moonshotai/kimi-k3", "kimi"), "kimi/kimi-k3");
+  assert.equal(servedAt(families, "openrouter/qwen/qwen3-max", "kimi"), null);
 });
 
 describe("the effort a sub-agent runs at", () => {

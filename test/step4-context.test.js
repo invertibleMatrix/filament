@@ -75,6 +75,8 @@ describe("Step 4: the owners", () => {
     assert.equal(usableWindow(256_000, {}), Math.floor(256_000 * 0.85), "the default threshold is 85");
     assert.equal(usableWindow(20_000, { thresholdPercent: 4 }), 1_000, "a threshold below the knob's floor still leaves 1,000");
     assert.equal(usableWindow(20_000, { thresholdPercent: 100 }), 20_000, "at 100 the line is the window itself");
+    const capped = { thresholdPercent: 85, most: 400_000 };
+    assert.deepEqual([1_000_000, 400_000, 200_000].map((w) => usableWindow(w, capped)), [400_000, 340_000, 170_000], "never past the most tokens set with it");
     // One place computes it: every other use calls this function (the ui has its own words, not this rule).
     const files = [];
     const walk = (/** @type {string} */ dir) => {
@@ -464,6 +466,8 @@ describe("Step 4: the widget system", () => {
     assert.deepEqual(compactionLine({ settings: { flat: { "context.compaction.thresholdPercent": 70 } } }, 200_000, 150_000), { f: 0.7, tokens: 140_000, percent: 70 }, "the session's percent — the line the next request is judged by");
     assert.deepEqual(compactionLine({ settings: {} }, 200_000, 150_000), { f: 0.75, tokens: 150_000, percent: 75 }, "no knob: the last request's edge");
     assert.equal(compactionLine({ settings: {} }, null, 150_000), null, "no window, no line");
+    const capped = { settings: { flat: { "context.compaction.thresholdPercent": 85, "context.compaction.most": 400_000 } } };
+    assert.deepEqual([1_000_000, 200_000].map((w) => compactionLine(capped, w, null)?.tokens), [400_000, 170_000]);
   });
 
   test("windowParts: memory as one part, the conversation split by its characters into messages, tool work and thinking; the parts add up", () => {

@@ -364,6 +364,16 @@ function requestOf(name, provider, book, within) {
 }
 
 /**
+ * A model as another provider lists it, or null where that one does not.
+ * @param {readonly Family[]} families @param {string} model @param {string} upstream
+ */
+export function servedAt(families, model, upstream) {
+  const { entries, byMember } = indexOf(families);
+  const tail = keyOf(tailOf(byMember.get(String(model).toLowerCase())?.id ?? model));
+  return entries.find((e) => e.upstream === upstream && e.tail === tail)?.id ?? null;
+}
+
+/**
  * The model a launch that names one runs on (E23-D1 to D3).
  * - A name as a person says it ("Kimi K3", "gpt sol") or as Filament lists it is matched against the picker's models
  *   on each one's name, its members' and its coding agent's label: a whole match before a part of one. Two models
