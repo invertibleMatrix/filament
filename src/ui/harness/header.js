@@ -38,7 +38,7 @@ const DOUBLE_PRESS_MS = 240;
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
  *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void,
  *   threadsListed?: () => boolean, onShowThreads?: () => void,
- *   listActs?: () => ({ thread: boolean, away?: string } & Partial<import("./lib/chat-menu.js").MenuActs>) | null,
+ *   listActs?: () => ({ thread: boolean, away?: string, far?: Partial<import("./lib/chat-menu.js").MenuActs> | null, lacks?: string } & Partial<import("./lib/chat-menu.js").MenuActs>) | null,
  *   onBack?: () => void, onMore?: (anchor: HTMLElement) => void }} cb
  *   `onArchived`: the chat shown was archived or unarchived from its menu, which the left bar reads again;
  *   `onBack`, `onMore`: a narrow page's ← and ⋮ (shell.js width class), the page back a step and its views and panes;
@@ -154,7 +154,7 @@ export function createHeader(cb) {
     const has = !!c?.chainId;
     const list = has ? cb.listActs?.() ?? null : null;
     titleMenu = menu(chatMenuItems(
-      { has, pinned: !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, away: list?.away || "", at: cb.at?.() || "", live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
+      { has, pinned: !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, away: list?.away || "", reach: !!list?.far, lacks: list?.lacks, at: cb.at?.() || "", live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
       {
         ...list,
         pin: (wanted) => { if (c === chat) void togglePinned(wanted); },
@@ -170,9 +170,10 @@ export function createHeader(cb) {
         fork: () => cb.onFork(),
         ...(cb.onMove ? { worktree: () => cb.onMove?.() } : {}),
         ...(cb.onMoveOn ? { moveOn: () => cb.onMoveOn?.() } : {}),
-        ...(cb.onComeHere ? { comeHere: () => cb.onComeHere?.() } : {}),
+        ...(cb.onComeHere ? { comeHere: { why: "", run: () => cb.onComeHere?.() } } : {}),
         ...(cb.onWatch ? { watch: { can: cb.watchable?.() || "project", run: () => cb.onWatch?.() } } : {}),
         ...(cb.onShowClosedCards ? { hidden: { n: cb.closedCards?.() ?? 0, show: () => cb.onShowClosedCards?.() } } : {}),
+        ...list?.far,
       },
     ), { anchor: titleBtn, side: "bottom", align: "start", width: 300 });
   }

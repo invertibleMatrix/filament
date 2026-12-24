@@ -49,7 +49,7 @@ test("a chat another machine has: Continue here, Bring back changes and its copy
 test("another machine's page beside this computer's list: the chat goes on here, or on another; back on its own machine is said by that one's name", () => {
   /** @type {string[]} */
   const pressed = [];
-  const a = { ...acts, comeHere: () => void pressed.push("here") };
+  const a = { ...acts, comeHere: { why: "", run: () => void pressed.push("here") } };
   const alone = { ...chat, thread: false, at: "Studio" };
   const items = chatMenuItems(alone, a);
   assert.deepEqual(labels(items).slice(13, 16), ["Move to a worktree…", "Continue here…", "Continue on another machine…"]);
@@ -60,22 +60,37 @@ test("another machine's page beside this computer's list: the chat goes on here,
   assert.deepEqual([copy.includes("Continue on Studio…"), copy.includes("Continue here…")], [true, false], "a copy left there comes back to that machine, not to this one");
 });
 
-// (fails before: yes — another machine's row had no menu)
-test("a chat of another machine's in the bar: Continue here, off with why where it cannot come; on its way, what the move asks", () => {
+// (fails before: yes — another machine's row had no menu; the owner's of 12-25: then Continue here… alone)
+test("a chat of another machine's in the bar: a chat's whole menu, done there, and Continue here…; off with why where it cannot be; on its way, what the move asks", () => {
   /** @type {any[]} */
   const pressed = [];
-  const a = { take: () => void pressed.push("take"), act: (/** @type {string} */ w) => void pressed.push(w) };
-  const c = { machine: "Studio", away: "", thread: false, silent: "", card: null, pressed: false };
-  const said = (/** @type {any} */ o) => thereMenuItems({ ...c, ...o }, a).map((i) => [i.label, i.disabled, i.desc]);
-  assert.deepEqual(said({}), [["Continue here…", false, ""]]);
-  assert.deepEqual(said({ thread: true }), [["Continue here…", true, "it comes with its lead"]]);
-  assert.deepEqual(said({ away: "Box" }), [["Continue here…", true, "it went on from Studio to Box"]]);
-  assert.deepEqual(said({ silent: "Studio is offline" }), [["Continue here…", true, "Studio is offline"]]);
+  const { header, hidden, unarchive, ...side } = acts;
+  const a = { take: () => void pressed.push("take"), act: (/** @type {string} */ w) => void pressed.push(w), acts: { ...side, pin: (/** @type {boolean} */ on) => void pressed.push(on) } };
+  const c = { machine: "Studio", pinned: false, live: false, away: "", thread: false, silent: "", lacks: "update Filament on Studio", card: null, pressed: false };
+  const said = (/** @type {any} */ o, /** @type {any} */ over = {}) => thereMenuItems({ ...c, ...o }, { ...a, acts: { ...a.acts, ...over } }).map((i) => [i.label, i.disabled, i.desc]);
+  const HERE = ["Pin", "Rename…", "Archive", "Mark as unread", "—", "Fork…", "New child thread…", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…", "—", "Delete chat…"];
+  assert.deepEqual(labels(chatMenuItems({ ...chat, thread: false }, { ...side, unarchive })), HERE);
+  assert.deepEqual(labels(thereMenuItems(c, a)), HERE.toSpliced(9, 0, "Continue here…"), "one of this computer's, and Continue here…");
+  assert.deepEqual(thereMenuItems(c, a).filter((i) => i.disabled || i.desc), []);
+  thereMenuItems({ ...c, pinned: true }, a)[0].onClick();
+  assert.deepEqual(pressed.splice(0), [false]);
+  const off = (/** @type {any} */ o, /** @type {any} */ over = {}) => said(o, over).filter((i) => i[1]);
+  assert.deepEqual(off({ thread: true }), [["Continue here…", true, "it comes with its lead"], ["Continue on another machine…", true, "it goes with its lead: detach it to move it alone"]]);
+  assert.deepEqual(off({ away: "Box" }).slice(-2), [["Continue here…", true, "it went on from Studio to Box"], ["Continue on another machine…", true, "it is Box's: move it on from there"]]);
+  assert.deepEqual(off({ live: true }), [["Move to a worktree…", true, "not while a turn runs"]]);
+  // An older Filament there takes none of what its own page asks about.
+  const lacks = "update Filament on Studio";
+  assert.deepEqual(off({}, { fork: undefined, moves: undefined, worktree: undefined, moveOn: undefined, watch: undefined }),
+    ["Fork…", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…"].map((l) => [l, true, lacks]));
+  // A machine that does not answer: said once, over a menu that is all off.
+  const silent = thereMenuItems({ ...c, silent: "Studio is offline" }, a);
+  assert.deepEqual([silent[0].type, silent[0].label, silent.length], ["label", "Studio is offline", HERE.length + 2]);
+  assert.equal(silent.slice(1).every((i) => i.type === "separator" || (i.disabled && !i.desc)), true);
   assert.deepEqual(said({ card: { words: "2 MB of 9 MB.", acts: ["cancel"] } }), [["Cancel coming here", false, "2 MB of 9 MB."]]);
-  assert.deepEqual(said({ card: { words: "It opens the chat.", acts: [] } }), [["Continue here…", true, "It opens the chat."]], "given, and only to be opened: nothing to press");
+  assert.deepEqual(off({ card: { words: "It opens the chat.", acts: [] } }), [["Continue here…", true, "It opens the chat."]], "given, and only to be opened: nothing to press");
   const failed = { ...c, card: { words: "The drive is full.", acts: /** @type {("again" | "dismiss")[]} */ (["again", "dismiss"]) } };
   assert.deepEqual(thereMenuItems({ ...failed, pressed: true }, a).map((i) => i.disabled), [true, true]);
-  for (const i of [...thereMenuItems(c, a), ...thereMenuItems(failed, a)]) i.onClick();
+  for (const i of [...thereMenuItems(c, a).filter((x) => x.label === "Continue here…"), ...thereMenuItems(failed, a)]) i.onClick();
   assert.deepEqual(pressed, ["take", "again", "dismiss"]);
 });
 

@@ -34,7 +34,7 @@ import { copyText } from "./lib/clipboard.js";
 import { chatMenuItems, thereMenuItems } from "./lib/chat-menu.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
-import { awayWords, deskGroups, deskLed, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, movedChats, NONE_MOVED, ownKeysOf, readDesk, wornKey } from "./lib/desk.js";
+import { awayWords, offWords, deskGroups, deskLed, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, movedChats, NONE_MOVED, ownKeysOf, readDesk, readDeskChats, wornKey } from "./lib/desk.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, thereFact } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
@@ -64,6 +64,8 @@ import { archiveChat } from "./archive-chat.js";
 import { createProjectMoves } from "./move-project.js";
 import { awayRowWords, isUnderWay } from "./lib/move-on.js";
 import { newChildThread } from "./child-thread.js";
+import { createFarChat } from "./far-chat.js";
+import { renameDialog } from "./rename-chat.js";
 import { childProblem, dropProblem, tiedOf } from "./lib/thread-drop.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
 import { HOST, confirmHostProject } from "./lib/host-profile.js";
@@ -159,7 +161,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
  *   overload?: { name: () => string, elsewhere: () => Promise<boolean>, move: (machine: string, chain: string) => void },
  *   coming?: { of: (machine: string, chain: string) => { words: string, card: any, pressed: boolean } | null, key: () => string, take: (machine: string, chain: string) => void, act: (machine: string, chain: string, act: "cancel" | "again" | "dismiss") => void },
- *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void,
+ *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void, onDeletedThere?: (machine: string, chain: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
  *   moved?: { kind: import("./lib/moved-notice.js").MovedKind, lines: () => string[], open: () => void, letGo: () => unknown }[] }} cb
  *   `askedChats`: the
@@ -175,7 +177,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   turn, read or heard; `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `onDesk`: the app told what the other machines
- *   do now; `onSilent`: a chat pressed whose machine does not answer, whose copy here opens; `coming`: another machine's
+ *   do now; `onSilent`: a chat pressed whose machine does not answer, whose copy here opens; `onDeletedThere`: another
+ *   machine's chat deleted by its menu here; `coming`: another machine's
  *   chat taken here (move-on-sheet.js): the move it comes by, what its row says of it and its card's acts; `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
@@ -337,13 +340,14 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * A thread finished and seen, which its lead's finished line holds (the owner's of 12-02): nothing at work in it,
    * nothing waiting for you, its last run not failed, and nothing it finished since you looked — the marks its row wears
-   * otherwise (`rowFacts`; another machine's, `deskState`). @param {any} t
+   * otherwise (`rowFacts`; another machine's, `deskState`). One made for its first message has finished nothing; a
+   * stand-in's turns run elsewhere (`there`). @param {any} t
    */
   const settledThread = (t) => {
-    if (t.machine) return !deskState(t);
-    if (elsewhere(t)) return !t.live || !deskState(t.live);
+    if (t.machine) return !t.fresh && !deskState(t);
+    if (elsewhere(t)) return !t.live || (!t.live.fresh && !deskState(t.live));
     const id = String(t.id);
-    return !state.pausedChains.has(id) && !state.holders.get(id) && !atWork(id, chatFor(t)) && !state.erroredChains?.has(id) && !state.unreadChains.has(id) && !t.unread;
+    return (t.turns !== 0 || !!t.preview || !!t.there) && !state.pausedChains.has(id) && !state.holders.get(id) && !atWork(id, chatFor(t)) && !state.erroredChains?.has(id) && !state.unreadChains.has(id) && !t.unread;
   };
   /**
    * A list's chats as the bar draws them: each thread under the chat that started it where the list holds it — a lead's
@@ -626,7 +630,7 @@ export function createSidebar(host, cb, rail = null) {
     // A chat's row in Now is its row: the same menu and Delete as under its project.
     onMenu: (r, anchor) => {
       const there = /** @type {any} */ (r).machine ? /** @type {import("./lib/desk.js").DeskRow} */ (r) : null;
-      if (there) return menuThere(there.machine, there.there.chain, anchor);
+      if (there) return menuThere(there.machine, there.there.chain, anchor, there.title);
       const s = sessionOf(r.chain);
       if (s) chatMenu(s, anchor);
     },
@@ -678,12 +682,12 @@ export function createSidebar(host, cb, rail = null) {
   }
   /**
    * A chat as its row here shows it: one another machine has (`moved`), by its name, its age and what it ran on there,
-   * `live` its chat there. @param {any} s
+   * a thread no more once it was detached there, `live` its chat there. @param {any} s
    */
   function worn(s) {
     const live = moved.live.get(String(s.id));
     if (!live) return s;
-    return { ...s, title: live.title, ...(live.when ? { when: new Date(live.when).toISOString(), lastAt: live.when } : {}), ranOn: live.ranOn || s.ranOn, live };
+    return { ...s, title: live.title, ...(live.when ? { when: new Date(live.when).toISOString(), lastAt: live.when } : {}), ranOn: live.ranOn || s.ranOn, ...(live.threadOf ? {} : { threadOf: null }), live };
   }
   /** Whether a chat of this computer's list went to another machine: what this computer marks of its copy says nothing. @param {any} s */
   const elsewhere = (s) => !!s.live || s.away?.standing === "given";
@@ -2778,21 +2782,52 @@ export function createSidebar(host, cb, rail = null) {
     return row;
   }
 
+  /** What a chat's menu does where the chat is another machine's, asked of the desktop app (far-chat.js). */
+  const farChat = createFarChat({
+    call: (p) => Promise.resolve(/** @type {any} */ (globalThis).filamentMachines?.call?.(p)),
+    openAt: openOnMachine,
+    toast: (text, kind) => cb.onToast?.(text, kind),
+    deleted: (c) => cb.onDeletedThere?.(c.machine.id, c.there.chain),
+  });
+  /**
+   * The acts of a chat's menu, done on the machine that has it. @param {import("./lib/desk.js").DeskChat} c  one of its list
+   * @param {string} [lead]  the row here its threads stand under
+   */
+  const farActs = (c, lead = c.id) => farChat.acts(c, {
+    flags: asKept(c.machine).flags,
+    chats: desk?.machines.find((m) => m.id === c.machine.id)?.recent || [],
+    opens: () => { if (!leadsOpen.has(lead)) foldLead(lead); },
+  });
+  /**
+   * …for one this computer's list keeps a copy of: what is its own there, while that machine answers — null else —, and
+   * why what it cannot do there stands off. Its pin, its archive and the copy's leaving are this list's. @param {any} s
+   */
+  function farOf(s) {
+    const c = s.away?.standing === "given" ? moved.live.get(String(s.id)) : null;
+    if (!c || c.away || !answers(c.machine)) return { far: null, lacks: "" };
+    const { pin, archive, remove, ...far } = farActs(c, String(s.id));
+    return { far, lacks: farChat.lacks(c.machine) };
+  }
+
   /**
    * The menu of a chat on another machine: that of this computer's own of it, where it went there from here or is a
-   * thread there of one here; else Continue here…, or what the move it comes by asks.
-   * @param {import("./lib/desk.js").DeskMachine} machine @param {string} chain @param {HTMLElement} anchor
+   * thread there of one here; else a chat's own, done there, and Continue here…, or what the move it comes by asks.
+   * @param {import("./lib/desk.js").DeskMachine} machine @param {string} chain @param {HTMLElement} anchor @param {string} title
    */
-  function menuThere(machine, chain, anchor) {
+  function menuThere(machine, chain, anchor, title) {
     const s = sessionOf(hereOf(machine.id, chain));
     if (s) return chatMenu(s, anchor);
     const { coming } = cb;
-    if (!coming) return;
-    const c = deskChatsNamed().get(`m:${machine.id}/chat:${chain}`);
+    // A row of its Now whose chat its list does not tell: its name is all this page knows of it.
+    const c = deskChatsNamed().get(`m:${machine.id}/chat:${chain}`) || readDeskChats([{ chain, title }], machine)[0];
+    if (!coming || !c) return;
     const move = coming.of(machine.id, chain);
     menu(thereMenuItems(
-      { machine: machine.name, away: c?.away?.to.name || "", thread: !!c?.threadOf, silent: awayWords(machine), card: move?.card ?? null, pressed: !!move?.pressed },
-      { take: () => coming.take(machine.id, chain), act: (act) => coming.act(machine.id, chain, act) },
+      {
+        machine: machine.name, pinned: c.pinned, live: deskMarked.get(c.key) === "works", away: c.away?.to.name || "", thread: !!c.threadOf,
+        silent: offWords(machine), lacks: farChat.lacks(machine), card: move?.card ?? null, pressed: !!move?.pressed,
+      },
+      { take: () => coming.take(machine.id, chain), act: (act) => coming.act(machine.id, chain, act), acts: farActs(c) },
     ), { anchor, side: "bottom", align: "start", width: 248 });
   }
 
@@ -2802,8 +2837,9 @@ export function createSidebar(host, cb, rail = null) {
    */
   function rowActs(s) {
     return {
-      thread: !!s.threadOf,
+      thread: !!worn(s).threadOf,
       away: s.away?.to.name || "",
+      ...farOf(s),
       markUnread: () => void api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { unread: true } } } }).then((/** @type {any} */ r) => {
         s.unread = markIn(r, "display.unread");
         if (s.unread) state.unreadChains.add(s.id);
@@ -2824,13 +2860,14 @@ export function createSidebar(host, cb, rail = null) {
    */
   function chatMenu(s, anchor) {
     const id = String(s.id);
+    const own = rowActs(s);
     const items = chatMenuItems(
-      { has: true, pinned: !!s.pinned, archived: !!s.archived, thread: !!s.threadOf, away: s.away?.to.name || "", live: atWork(id, chatFor(s)), viewOnly: !!cb.viewOnly?.() },
+      { has: true, pinned: !!s.pinned, archived: !!s.archived, thread: own.thread, away: own.away, reach: !!own.far, lacks: own.lacks, live: atWork(id, chatFor(s)), viewOnly: !!cb.viewOnly?.() },
       {
         ...cb.openActs?.(id),
-        ...rowActs(s),
+        ...own,
         pin: (pinning) => void api(`/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { display: { pinned: pinning } } } }).then((/** @type {any} */ r) => { s.pinned = markIn(r, "display.pinned"); load(query); }).catch((e) => cb.onToast?.(errOf(e), "err")),
-        rename: () => void renameChat(s),
+        rename: () => renameChat(s),
         // Archive asks first where the chat has threads, whether they go with it (archive-chat.js); Unarchive brings back
         // the threads its Archive all archived with it, and says so (`threadsBack`), and each folder git did not make again
         // (`foldersNotMade`).
@@ -2841,6 +2878,7 @@ export function createSidebar(host, cb, rail = null) {
           load(query);
         }).catch((e) => cb.onToast?.(errOf(e), "err")),
         fork: () => cb.onForkSession?.(s),
+        ...own.far,
       },
     );
     if (items.length) menu(items, { anchor, side: "bottom", align: "start", width: 248 });
@@ -2910,32 +2948,10 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   /** @param {any} s */
-  async function renameChat(s) {
-    const input = h("input", { class: "zc-input", type: "text", value: s.title || "", placeholder: "the chat's name" });
-    const commit = async () => {
-      const title = input.value.trim();
-      if (!title || title === (s.title || "")) { d.close(); return; }
-      try {
-        await api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { title } } } });
-        d.close();
-        load(query);
-      } catch (e) {
-        cb.onToast?.(String(/** @type {any} */ (e)?.message || e), "err");
-      }
-    };
-    const d = dialog({
-      title: "Rename chat",
-      body: h("div", { class: "flex flex-col gap-2" }, input),
-      actions: [
-        { label: "Cancel", variant: "outline", onClick: () => d.close() },
-        { label: "Rename", onClick: () => commit() },
-      ],
-    });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); commit(); }
-    });
-    input.focus();
-  }
+  const renameChat = (s) => renameDialog(s.title || "", async (title) => {
+    await api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { title } } } });
+    load(query);
+  }, (words) => cb.onToast?.(words, "err"));
 
   /**
    * Sessions grouped by their memory project. A project is the archive's record (its id, its dossier, its learned
@@ -3552,8 +3568,8 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * Another machine's chat under Pinned or a project: its machine's icon in its colour and its name on its line — greyed
    * while that machine does not answer —, its unread dot, its age; pressed, it opens on its machine. A lead folds its
-   * threads and a thread stands a step in, as this computer's do, its machine its lead's to say. Its menu takes the chat
-   * here (`menuThere`): nothing else of this computer's acts on it, no Pin, no Delete. @param {import("./lib/desk.js").DeskChat} c
+   * threads and a thread stands a step in, as this computer's do, its machine its lead's to say. Its menu is a chat's
+   * own, done there (`menuThere`). @param {import("./lib/desk.js").DeskChat} c
    */
   function deskChatRow(c) {
     const away = awayWords(c.machine);
@@ -3579,12 +3595,12 @@ export function createSidebar(host, cb, rail = null) {
       onclick: open,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
-        else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); menuThere(c.machine, c.there.chain, /** @type {HTMLElement} */ (e.currentTarget)); }
+        else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); menuThere(c.machine, c.there.chain, /** @type {HTMLElement} */ (e.currentTarget), c.title); }
         else folds?.key(e);
       },
       oncontextmenu: (/** @type {MouseEvent} */ e) => {
         e.preventDefault();
-        menuThere(c.machine, c.there.chain, /** @type {HTMLElement} */ (e.currentTarget));
+        menuThere(c.machine, c.there.chain, /** @type {HTMLElement} */ (e.currentTarget), c.title);
       },
     },
       // Its maker's mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), its

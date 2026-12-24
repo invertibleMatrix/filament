@@ -106,7 +106,7 @@ afterEach(() => restore?.());
  */
 async function bar(f, desk, { by = "workspace", more = {} } = {}) {
   const doc = stubDocument();
-  const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage, filamentMachines: g.filamentMachines };
+  const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage, filamentMachines: g.filamentMachines, HTMLElement: g.HTMLElement };
   restore = () => {
     Object.assign(g, had);
     if (!had.filamentMachines) delete g.filamentMachines;
@@ -117,6 +117,7 @@ async function bar(f, desk, { by = "workspace", more = {} } = {}) {
   d.visibilityState = "visible";
   d.addEventListener = () => {};
   d.removeEventListener = () => {};
+  g.HTMLElement = document.createElement("div").constructor;
   g.EventSource = class { addEventListener() {} close() {} };
   g.addEventListener = () => {};
   g.removeEventListener = () => {};
@@ -276,10 +277,12 @@ test("another machine's own chat is taken here from its row, under its project a
     return items;
   };
   const labels = (/** @type {any[]} */ items) => items.map((i) => (all(i, "zc-menu-label-line")[0] || all(i, "zc-menu-text")[0])?.textContent);
-  for (const by of ["contextmenu", "keydown"]) assert.deepEqual(labels(menuOf(/^Bake/, "sess-row", by)), ["Continue here…"]);
-  menuOf(/^Bake/)[0].dispatch("click");
+  /** Its Continue here…. @param {any[]} items */
+  const take = (items) => items[labels(items).indexOf("Continue here…")];
+  for (const by of ["contextmenu", "keydown"]) assert.equal(take(menuOf(/^Bake/, "sess-row", by)).hasAttribute("disabled"), false);
+  take(menuOf(/^Bake/)).dispatch("click");
   assert.deepEqual(pressed.splice(0), [["take", "m-mac", "bake"]]);
-  assert.equal(menuOf(/^Light probes/)[0].hasAttribute("disabled"), true, "a thread there");
+  assert.equal(take(menuOf(/^Light probes/)).hasAttribute("disabled"), true, "a thread there");
   assert.ok(labels(menuOf(/^Shader Ball/)).includes("Rename…"), "one that went there from here has its own menu");
 
   on.set("bake", { words: "coming here", card: { words: "2 MB of 9 MB.", acts: ["cancel"] }, pressed: false });
@@ -300,6 +303,105 @@ test("another machine's own chat is taken here from its row, under its project a
   on.clear();
   sb.comingMoved();
   assert.equal(wordsOf(inNow(), "now-from"), "");
+});
+
+// (fails before: yes — the owner's of 12-25: "right click only shows this and not rest of the items")
+test("another machine's chat has a chat's whole menu in the bar, each item done there; a chat that went there from here does its own there too", async () => {
+  const m = machines(true);
+  const desk = await deskOf(PC, [[MAC, m.mac]]);
+  desk.machines[0].flags = ["load", "chat-acts"];
+  /** @type {string[]} */
+  const said = [];
+  /** @type {string[]} */
+  const gone = [];
+  const coming = { of: () => null, key: () => "", take() {}, act() {} };
+  const { host, tell, opened } = await bar(m.pc, desk, { more: { coming, onToast: (/** @type {string} */ words) => void said.push(words), onDeletedThere: (/** @type {string[]} */ ...at) => void gone.push(at.join(" ")) } });
+  /** @type {any[]} */
+  const asked = [];
+  /** @type {Record<string, any>} */
+  const answers = {};
+  g.filamentMachines.call = async (/** @type {any} */ p) => (asked.push(p), answers[p.op] ?? { ok: true, status: 200, json: { ok: true } });
+  /** @param {RegExp} name @returns {{ label: string, off: boolean, press: () => void }[]} */
+  const menuOf = (name) => {
+    const row = all(host, "sess-row").find((r) => name.test(wordsOf(r, "sess-title")));
+    row.dispatch("contextmenu", {});
+    const items = all(all(document.body, "zc-menu").at(-1), "zc-menu-item").map((i) => ({
+      label: String((all(i, "zc-menu-label-line")[0] || all(i, "zc-menu-text")[0])?.textContent), off: i.hasAttribute("disabled"), press: () => i.dispatch("click"),
+    }));
+    row.dispatch("contextmenu", {});
+    return items;
+  };
+  const press = (/** @type {RegExp} */ name, /** @type {string} */ label) => menuOf(name).find((i) => i.label === label)?.press();
+  /** A dialog's button, by its words. @param {string} label */
+  const button = (label) => all(document.body, "zc-btn").filter((b) => b.textContent === label).at(-1).dispatch("click");
+  const settled = () => new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(menuOf(/^Bake/).filter((i) => !i.off).map((i) => i.label), ["Pin", "Rename…", "Archive", "Mark as unread", "Fork…", "New child thread…", "Move to project…", "Move to a worktree…", "Continue here…", "Continue on another machine…", "Watch this chat…", "Delete chat…"]);
+
+  press(/^Bake/, "Pin");
+  press(/^Bake/, "Mark as unread");
+  press(/^Light probes/, "Detach from its lead");
+  await settled();
+  const there = (/** @type {string} */ op, /** @type {string} */ chat, o = {}) => ({ op, machine: "m-mac", chat, ...o });
+  assert.deepEqual(asked.splice(0), [there("pin", "bake", { on: true }), there("unread", "bake"), there("detach", "probes")]);
+  assert.deepEqual(said.splice(0), ["Light probes is a chat of its own now"]);
+
+  // What needs the chat itself opens it there, whose own page asks.
+  for (const [label, act] of [["Fork…", "fork"], ["Move to project…", "project"], ["Move to a worktree…", "worktree"], ["Continue on another machine…", "move"], ["Watch this chat…", "watch"]]) {
+    opened.length = 0;
+    press(/^Bake/, label);
+    assert.deepEqual(opened, [`m-mac #/task/bake/${act}`]);
+  }
+  assert.deepEqual(asked, []);
+
+  // A thread of its, made there and opened there.
+  opened.length = 0;
+  answers.child = { ok: true, status: 200, json: { chat: "t9" } };
+  press(/^Bake/, "New child thread…");
+  button("Create");
+  await settled();
+  assert.deepEqual([asked.splice(0), [...opened]], [[there("child", "bake", { title: "", tell: false })], ["m-mac #/task/t9"]]);
+
+  // (fails before: yes — with no turn yet it stood behind "1 finished", here and there) Its row stands for its first message.
+  m.mac.sessions.push({ ...chat("t9", "untitled", 0, { threadOf: "bake", turns: 0 }), project: "p-mac", projectName: "game", cwd: "/Users/w/game", remoteKey: "github.com/o/game" });
+  desk.machines[0] = { ...(await deskOf(PC, [[MAC, m.mac]])).machines[0], flags: desk.machines[0].flags };
+  tell(structuredClone(desk));
+  assert.ok(all(host, "sess-row").some((r) => wordsOf(r, "sess-title") === "untitled"));
+
+  // Archive reads what goes with it there first; a refusal is said in that machine's words.
+  answers["archive-plan"] = { ok: true, status: 200, json: { lead: { id: "bake", title: "Bake settings", folder: null }, threads: [] } };
+  answers.archive = { ok: false, status: 409, words: "Mac answered: it is being written" };
+  press(/^Bake/, "Archive");
+  await settled();
+  assert.deepEqual([asked.splice(0), said.splice(0)], [[there("archive-plan", "bake"), there("archive", "bake", { threads: false })], ["Mac answered: it is being written"]]);
+
+  press(/^Bake/, "Delete chat…");
+  await settled();
+  assert.deepEqual(asked, [], "asked first");
+  button("Delete");
+  await settled();
+  assert.deepEqual([asked.splice(0), said.splice(0), gone], [[there("delete", "bake")], ["Chat deleted on Mac"], ["m-mac bake"]]);
+
+  // Shader Ball went there from here: what is the chat's is done there, its row's pin stays this list's.
+  press(/^Shader Ball/, "Mark as unread");
+  opened.length = 0;
+  press(/^Shader Ball/, "Fork…");
+  assert.deepEqual([asked.splice(0), [...opened]], [[there("unread", "ball")], ["m-mac #/task/ball/fork"]]);
+
+  // A thread that went there with it is detached there, and its row here follows.
+  press(/^Mesh import/, "Detach from its lead");
+  await settled();
+  assert.deepEqual(asked.splice(0), [there("detach", "mesh")]);
+  m.mac.sessions = m.mac.sessions.map((s) => (s.id === "mesh" ? { ...s, threadOf: null } : s));
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(menuOf(/^Mesh import/).some((i) => i.label === "Detach from its lead"), false);
+
+  // An older Filament there: what its page takes by no address yet is off. A machine that does not answer: all of it.
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  assert.deepEqual(menuOf(/^Bake/).filter((i) => i.off).map((i) => i.label), ["Fork…", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…"]);
+  assert.deepEqual(menuOf(/^Shader Ball/).filter((i) => i.off).map((i) => i.label), ["Fork…", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…"], "nor on the copy here");
+  tell(await deskOf(PC, [[MAC, m.mac, "offline"]]));
+  assert.equal(menuOf(/^Bake/).every((i) => i.off), true);
+  assert.equal(menuOf(/^Shader Ball/).find((i) => i.label === "Rename…")?.off, true);
 });
 
 test("moved on from machine to machine: the copy that knows best says where it is", () => {

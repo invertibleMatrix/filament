@@ -57,19 +57,28 @@ export function libraryOf(section) {
 }
 
 /**
- * @typedef {{ kind: "home", folder?: string, openFolder?: boolean } | { kind: "task", id: string, view: string, moves?: true } | { kind: "settings", section: string }
+ * @typedef {{ kind: "home", folder?: string, openFolder?: boolean } | { kind: "task", id: string, view: string, act?: TaskAct } | { kind: "settings", section: string }
  *   | { kind: "context", tab: string } | { kind: "control-room", id: string } | { kind: "artifacts" }
  *   | { kind: "artifact", id: string } | { kind: "library", page: string, scope: string, part?: string }
  *   | { kind: "space", id: string, tab?: string } | { kind: "your-space" }} Route
  *   `scope`: the workspace Library › Memory opens on ("" for the first one it holds), the plugin Library › Plugins &
  *   Connectors opens the sheet of; `part`: the part of its page the address named (`connectors`, `installed-plugins`,
  *   `get-plugins`), which the page opens at; a space's `id`: its project's, its `tab`: the app, the dashboard, Routines ("@routines") or Watchers ("@watchers") it shows,
- *   as its row in the bar opens it (the owner's of 10-29) — none, its Board; a task's `moves`: its sheet to continue on
- *   another machine opens on it, once; home's `folder`: a new chat opened in it;
+ *   as its row in the bar opens it (the owner's of 10-29) — none, its Board; a task's `act`: an item of its menu
+ *   pressed on it, once (`TASK_ACTS`); home's `folder`: a new chat opened in it;
  *   its `openFolder`: a new chat whose folder is picked with Open folder (`#/new-folder`: another machine's Start menu
  *   shows this page so, for a new project here); settings' `section`: "" where the address names none — General, or on a
  *   compact page the list of sections (settings/page.js)
  */
+
+/**
+ * What an address asks of a chat besides showing it (`#/task/<id>/<act>`), as another machine's left bar does for a chat
+ * of this one's: Continue on another machine…, Fork…, Move to project…, Move to a worktree…, Watch this chat…. Each asks
+ * the person on the page before anything is done, or drafts words for them to send, as a link in a chat's words can name
+ * any. An older Filament shows the chat alone.
+ * @typedef {"move" | "fork" | "project" | "worktree" | "watch"} TaskAct
+ */
+const TASK_ACTS = /** @type {const} */ (["move", "fork", "project", "worktree", "watch"]);
 
 /** The routes a full-frame screen owns: it lies over the conversation, which stays as it is underneath. */
 const SCREENS = Object.freeze(["settings", "control-room", "artifacts", "artifact", "library", "space", "your-space"]);
@@ -123,7 +132,10 @@ export function parseRoute(hash) {
   const path = raw.replace(/^\//, "");
   if (!path) return { kind: "home" };
   const parts = path.split("/").filter(Boolean);
-  if (parts[0] === "task" && parts[1]) return { kind: "task", id: decoded(parts[1]), view: viewNamed(parts[2]), ...(parts[2] === "move" ? { moves: true } : {}) };
+  if (parts[0] === "task" && parts[1]) {
+    const act = TASK_ACTS.find((a) => a === parts[2]);
+    return { kind: "task", id: decoded(parts[1]), view: viewNamed(parts[2]), ...(act ? { act } : {}) };
+  }
   if (parts[0] === "settings") return { kind: "settings", section: parts[1] ? decoded(parts[1]) : "" };
   if (parts[0] === "context") return { kind: "context", tab: parts[1] ? decoded(parts[1]) : "map" };
   if (parts[0] === "control-room" && parts[1]) return { kind: "control-room", id: decoded(parts[1]) };
@@ -148,9 +160,9 @@ export function parseRoute(hash) {
 
 /**
  * @param {Route["kind"] | Route} kind
- * @param {{ id?: string, section?: string, tab?: string, view?: string, page?: string, scope?: string, folder?: string, openFolder?: boolean, moves?: boolean }} [extra]
+ * @param {{ id?: string, section?: string, tab?: string, view?: string, page?: string, scope?: string, folder?: string, openFolder?: boolean, act?: TaskAct }} [extra]
  *   `folder`: home's, a new chat in it (`#/new/<folder>`); `openFolder`: home's, its folder picked with Open folder (`#/new-folder`);
- *   `moves`: a task's, its sheet to continue on another machine open on it
+ *   `act`: a task's, that item of its menu pressed on it
  */
 export function routeFor(kind, extra = {}) {
   const k = typeof kind === "string" ? kind : kind.kind;
@@ -160,7 +172,7 @@ export function routeFor(kind, extra = {}) {
   const view = extra.view || (typeof kind === "object" && "view" in kind ? kind.view : "");
   const page = extra.page || (typeof kind === "object" && "page" in kind ? kind.page : "");
   const scope = extra.scope ?? (typeof kind === "object" && "scope" in kind ? kind.scope : "");
-  if (k === "task" && id && extra.moves) return `#/task/${encodeURIComponent(id)}/move`;
+  if (k === "task" && id && extra.act) return `#/task/${encodeURIComponent(id)}/${extra.act}`;
   if (k === "task" && id) return `#/task/${encodeURIComponent(id)}${view !== VIEWS[0] && VIEWS.includes(view) ? `/${view}` : ""}`;
   if (k === "settings") return section ? `#/settings/${encodeURIComponent(section)}` : "#/settings";
   if (k === "context") return tab ? `#/context/${encodeURIComponent(tab)}` : "#/context/map";

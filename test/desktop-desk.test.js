@@ -174,7 +174,7 @@ test("a sign-in a machine sends again on the desk's and the watch's calls is kep
 test("the table alone: an operation not in it, a path, a name off the prototype, a machine not kept or This computer, a field that does not fit — refused here, nothing sent", async () => {
   const there = scripted();
   const { desk } = deskOver(there, { machines: () => [kept(), { ...kept({ id: "local", name: "This computer" }), local: true }] });
-  assert.deepEqual([...DESK_OPS].sort(), ["chats", "create", "holders", "live-state", "me", "mode", "search", "stop", "takes", "turn"]);
+  assert.deepEqual([...DESK_OPS].sort(), ["archive", "archive-plan", "chats", "child", "create", "delete", "detach", "holders", "live-state", "me", "mode", "pin", "rename", "search", "stop", "takes", "turn", "unread"]);
   for (const op of ["fetch", "/sessions", "GET /memory/sessions", "__proto__", "constructor", "toString", "hasOwnProperty", ""]) {
     const a = await desk.call({ op, machine: "m-mac", path: "/remote/devices" });
     assert.equal(a.ok, false, op);
@@ -208,6 +208,12 @@ test("the table alone: an operation not in it, a path, a name off the prototype,
     [{ op: "create", cwd: "/w/x", tune: { codexSpeed: "priority" } }, /tune\.codexSpeed/],
     [{ op: "create", cwd: "/w/x", tune: { fast: "yes" } }, /tune\.fast and tune\.flex are true where on/],
     [{ op: "create", cwd: "/w/x", tune: { window: 1.5 } }, /whole numbers of tokens/],
+    [{ op: "delete", chat: ".." }, /chat is the id/],
+    [{ op: "pin", chat: "c1" }, /on is whether the chat is pinned/],
+    [{ op: "rename", chat: "c1", title: "  " }, /title is the chat's name: 1 to 200/],
+    [{ op: "archive", chat: "c1", threads: "yes" }, /threads is whether its threads are archived/],
+    [{ op: "child", chat: "c1", title: "x".repeat(201), tell: false }, /title is the thread's name/],
+    [{ op: "child", chat: "c1", title: "" }, /tell is whether the chat's agent is told/],
   ];
   for (const [p, words] of unfit) assert.match(String((await desk.call({ machine: "m-mac", ...p })).words), words, JSON.stringify(p));
   assert.deepEqual(there.calls, [], "nothing reached the machine");
@@ -273,6 +279,44 @@ test("a write about a chat goes as the desk's tab there, taking the chat as the 
   const busy = await desk.call({ op: "stop", machine: "m-mac", chat: "c1" });
   assert.equal(busy.status, 409);
   assert.equal(String(busy.words).length, "Mac mini answered: ".length + 300, "its words clipped");
+});
+
+// (fails before: yes — the owner's of 12-25: a chat on another machine could only be continued here)
+test("a chat's menu there: each write as that machine's own list makes it, taking the chat over from nobody; its row told moved at once, a refusal's not", async () => {
+  const there = scripted({ on: (method, path) =>
+    path === "/sessions/c1/archive" ? answer(200, method === "GET" ? { lead: { id: "c1" }, threads: [{ id: "c2" }] } : { archived: ["c1", "c2", "../x"] })
+      : path === "/sessions/c1/child" ? answer(200, { thread: { id: "c9", secret: 1 } })
+      : path === "/sessions/c1/detach" ? answer(409, { error: "it is no thread" })
+      : answer(200, { ok: true }) });
+  const { desk, told } = deskOver(there);
+  const ask = (/** @type {any} */ p) => desk.call({ machine: "m-mac", chat: "c1", ...p });
+  assert.equal((await ask({ op: "pin", on: true })).ok, true);
+  await ask({ op: "unread" });
+  await ask({ op: "rename", title: " Shader ball " });
+  assert.deepEqual((await ask({ op: "archive-plan" })).json.threads, [{ id: "c2" }]);
+  await ask({ op: "archive", threads: true });
+  assert.deepEqual((await ask({ op: "child", title: "", tell: true })).json, { chat: "c9" }, "its thread's id alone");
+  assert.equal((await ask({ op: "detach" })).words, "Mac mini answered: it is no thread");
+  await ask({ op: "delete" });
+  assert.deepEqual(there.sent().map((c) => [c.method, c.path, c.body]), [
+    ["PATCH", "/sessions/c1/settings", { patch: { display: { pinned: true } } }],
+    ["PATCH", "/sessions/c1/settings", { patch: { display: { unread: true } } }],
+    ["PATCH", "/sessions/c1/settings", { patch: { display: { title: "Shader ball" } } }],
+    ["GET", "/sessions/c1/archive", undefined],
+    ["POST", "/sessions/c1/archive", { threads: true }],
+    ["POST", "/sessions/c1/child", { title: "", tell: true }],
+    ["POST", "/sessions/c1/detach", {}],
+    ["POST", "/memory/sessions/c1/delete", {}],
+  ]);
+  for (const c of there.sent()) assert.deepEqual([c.headers["x-filament-tab"], c.headers["x-filament-take"]], [undefined, undefined], c.path);
+  const moved = (/** @type {string[]} */ ...chains) => ({ machine: "m-mac", type: "moved", chains, asked: true });
+  assert.deepEqual(told, [moved("c1"), moved("c1"), moved("c1"), moved("c1", "c1", "c2"), moved("c1", "c9"), moved("c1")]);
+
+  // One whose answer never came may have been done: its row is looked at all the same.
+  const cut = scripted({ on: () => { throw new Error("socket hang up"); } });
+  const lost = deskOver(cut);
+  assert.equal((await lost.desk.call({ op: "child", machine: "m-mac", chat: "c1", title: "", tell: false })).unsure, true);
+  assert.deepEqual(lost.told, [moved("c1")]);
 });
 
 // (fails before: yes for the tuning — the review of x21: Run on dropped the composer's effort and tuning without a word)
@@ -681,7 +725,7 @@ test("close during a stream's wait to join again ends it there: no stream asked 
 test("main.js: the desk's bridge heard from Filament's own page in the harness window alone; its frames have the machine looked at again; reach is lib/reach.js's", () => {
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /ipcMain\.handle\("filament:desk-call", \(e, p\) => \(deskPage\(e\) \? desk\.call\(p\) : null\)\);/, "This computer's page alone, not a popped pane's (the hunt on s1e)");
-  assert.match(main, /if \(f\.type === "moved"\) fleet\.reread\(f\.machine, f\.chains\);\n\s+if \(f\.type !== "writer" && f\.type !== "down"\) lookSoon\(f\.machine\);/);
+  assert.match(main, /if \(f\.type === "moved"\) fleet\.reread\(f\.machine, f\.chains\);\n\s+if \(f\.type !== "writer" && f\.type !== "down"\) lookSoon\(f\.machine, f\.type === "moved" && f\.asked \? ASKED_MS : SOON_MS\);/);
   assert.match(main, /machineBrowsers\.sync\(\);\n\s+desk\.sync\(\);/, "its streams follow the machines kept, at each look");
   assert.match(main, /machineBrowsers\.destroy\(\);\n\s+desk\.close\(\);/, "and end as the app does");
   const agents = readFileSync(new URL("../desktop/lib/machine-agents.js", import.meta.url), "utf8");

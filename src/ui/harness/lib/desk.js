@@ -53,9 +53,9 @@ const NAME_MOST = 80;
  * archived, and its lead's name then. `aside`: a team's on a chat's side — its machine's own bar draws it under that
  * chat, so the desk's projects list it not at all; `shelved`: its project is archived there, so they list it neither.
  * `ranOn`: what its newest turn ran on, whose maker's mark leads its row (lib/makers.js). `last`: how that turn ended,
- * where it failed or was stopped. `away`: the machine that has the chat, where this one holds a copy of it.
+ * where it failed or was stopped. `fresh`: no turn of it ran yet. `away`: the machine that has the chat, where this one holds a copy of it.
  * @typedef {{ id: string, key: string, chain: string, title: string, project: string, projectId: string, cwd: string, when: number,
- *   unread: boolean, pinned: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean, shelved: boolean,
+ *   unread: boolean, pinned: boolean, fresh: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean, shelved: boolean,
  *   threadOf: string | null, threadUnder: string | null, threadOfName: string, last: { fact: string, failed: boolean, at: number } | null,
  *   ranOn: import("./makers.js").RanOn | null, away: DeskAway | null, machine: DeskMachine, there: There }} DeskChat
  */
@@ -196,6 +196,7 @@ function chatOf(c, m) {
     when: moment(c.when),
     unread: c.unread === true,
     pinned: c.pinned === true,
+    fresh: c.fresh === true,
     from: words(c.from, NAME_MOST),
     remoteKey,
     merge: mergeKey(remoteKey),
@@ -423,13 +424,14 @@ export const deskRowsIn = (rows) => rows.flatMap((r) => [r, .../** @type {DeskRo
 export const deskShows = (m, hidden, kept = noneKept) =>
   !hidden.has(m.id) || [...m.recent, ...m.rows.needs, ...m.rows.works, ...m.rows.done].some((c) => kept(m.id, c.there.chain));
 
-/** Whether a machine's rows stand as it last answered — it does not answer now —, and its words for it. @param {DeskMachine} m */
-export function awayWords(m) {
-  if (m.status === "online") return "";
-  if (m.status === "disconnected") return `${m.name} is disconnected in this window: its chats as they last stood`;
-  if (m.status === "offline") return `${m.name} is offline: its chats as they last stood`;
-  return `${m.name} is reconnecting: its chats as they last stood`;
+/** Why a machine does nothing for this window now; "" where it does. @param {DeskMachine} m */
+export function offWords(m) {
+  if (m.status === "online") return m.refused ? `${m.name} does not let this window in: pair it again` : "";
+  if (m.status === "disconnected") return `${m.name} is disconnected in this window`;
+  return `${m.name} is ${m.status === "offline" ? "offline" : "reconnecting"}`;
 }
+/** Whether a machine's rows stand as it last answered — it does not answer now —, and its words for it. @param {DeskMachine} m */
+export const awayWords = (m) => (m.status === "online" ? "" : `${offWords(m)}: its chats as they last stood`);
 
 /**
  * Every other machine's chats beside this computer's projects (`ownKeys`: each project's id here by its repository's

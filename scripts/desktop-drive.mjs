@@ -407,7 +407,7 @@ syncBuiltinESMExports();
  * Studio's chats (`pairedDesk`) in this computer's Now, each with its machine's name; one pressed shows in place —
  * Studio's own page of the chat beside this computer's left bar, its row marked —, and this computer's Ctrl+K opens over
  * it, the view out of sight meanwhile and in sight after (a key pressed in the view itself goes through Electron's own input, which no DevTools key reaches:
- * test/desktop-rail.test.js tries those); its ask answered from Needs you, the window staying where it was; and Run on:
+ * test/desktop-rail.test.js tries those); a row's menu, a chat's whole one, each item done on Studio; its ask answered from Needs you, the window staying where it was; and Run on:
  * a new chat of a project here started on Studio in a copy of it, what it wrote there brought back as an uncommitted
  * edit, HEAD and the index as they were.
  */
@@ -440,6 +440,7 @@ async function driveDesk() {
   };
   const doneS = await chatOn("DESK-HELLO");
   const askS = await chatOn("DESK-ASK", { loop: { permissions: "ask" } });
+  const menuS = await chatOn("DESK-MENU");
 
   // Every machine in one list: the one that asks in Now's Needs you, the one that answered (seen: no row of Now's) under
   // Projects, Studio's name on each.
@@ -497,6 +498,64 @@ async function driveDesk() {
     "35. this computer's Ctrl+K over the chat in place: the view out of sight while it is open, in sight again once it closes",
     over34?.cc === true && over34.inert === false && back34?.cc === false && back34.inert === true && !!(await inPlaceOf()),
     `open: ${over34 ? `Ctrl+K ${over34.cc ? "up" : "not up"}, view ${over34.inert ? "still in sight" : "out of sight"}` : "?"}; closed: ${back34 ? `view ${back34.inert ? "in sight" : `out of sight${back34.covers ? ` (over it: ${back34.covers})` : ""}`}` : "?"}`,
+  );
+
+  // The row's menu: a chat's whole one, each item done on Studio — a word at most written there, its row moved at once;
+  // what asks about the chat opened there, with its sheet.
+  const menuRow = `document.querySelector(${JSON.stringify(rowSel(menuS))})`;
+  const menuItems = `[...document.querySelectorAll(".zc-menu .zc-menu-item")]`;
+  const itemWords = `(i) => (i.querySelector(".zc-menu-label-line") || i.querySelector(".zc-menu-text"))?.textContent`;
+  const openMenu = () => inD(`(() => { ${menuRow}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 200 })); return ${menuItems}.map((i) => ({ label: (${itemWords})(i), off: i.hasAttribute("disabled") })) })()`);
+  const pressItem = async (/** @type {string} */ label) => {
+    await openMenu();
+    return inD(`(() => { const i = ${menuItems}.find((x) => (${itemWords})(x) === ${JSON.stringify(label)}); i?.click(); return !!i })()`);
+  };
+  const dialogUp = (/** @type {any} */ page, /** @type {string} */ title) => until(() => evalIn(page, `!!document.querySelector(${JSON.stringify(`.zc-dialog[aria-label="${title}"], .zc-sheet[aria-label="${title}"]`)}) || null`), 15000, title).catch(() => false);
+  const footPress = (/** @type {any} */ page, /** @type {string} */ label) => evalIn(page, `(() => { const b = [...document.querySelectorAll(".zc-dialog-foot button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b })()`);
+  await until(() => inD(`!!${menuRow} || null`), 30000, "the chat with the menu").catch(() => null);
+  const whole35 = /** @type {{ label: string, off: boolean }[]} */ (await openMenu());
+  // Its fade done.
+  await new Promise((ok) => setTimeout(ok, 400));
+  await picture(harnessD, "35-row-menu");
+  await inD(`(${menuRow}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), true)`);
+  const took = async (/** @type {() => Promise<any>} */ fn, /** @type {string} */ what) => {
+    const from = Date.now();
+    const ok = await until(async () => (await fn()) || null, 10000, what).catch(() => null);
+    return ok ? Date.now() - from : -1;
+  };
+  await pressItem("Pin");
+  const pin35 = await took(async () => (await (await call(portS, `/api/sessions/${encodeURIComponent(menuS)}/settings`)).json()).flat?.["display.pinned"] === true && (await inD(`[...document.querySelectorAll(".sess-group-label, .lb-sec")].some((e) => /Pinned/.test(e.textContent))`)), "pinned there and here");
+  await pressItem("Rename…");
+  await dialogUp(harnessD, "Rename chat");
+  await inD(`(() => { const i = document.querySelector(".zc-dialog input.zc-input"); i.value = "Named from here"; i.dispatchEvent(new Event("input", { bubbles: true })); return true })()`);
+  await footPress(harnessD, "Rename");
+  const named35 = await took(() => inD(`${menuRow}?.querySelector(".sess-title")?.textContent === "Named from here"`), "its new name here");
+  await pressItem("New child thread…");
+  await dialogUp(harnessD, "New child thread");
+  await footPress(harnessD, "Create");
+  const inPlaceMenu = async (/** @type {(url: string) => boolean} */ at) => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html?only=chat`) && at(p.url)) ?? null;
+  const child35 = await until(() => inPlaceMenu((u) => /#\/task\//.test(u) && ![doneS, askS, menuS].some((id) => u.endsWith(encodeURIComponent(id)))), 15000, "the new thread in place").catch(() => null);
+  const under35 = await took(() => inD(`!!document.querySelector(${JSON.stringify(`.sess-row.desk-row.is-thread[data-machine="${kept}"]`)})`), "the thread under its lead");
+  await picture(harnessD, "35-row-thread");
+  /** An item that asks on Studio's own page of the chat: its sheet there. @type {Record<string, boolean>} */
+  const sheets = {};
+  for (const [label, title] of [["Fork…", "Fork this chat from here?"], ["Move to project…", "Move chat"], ["Move to a worktree…", "Move this chat to a worktree"], ["Watch this chat…", "Create a Space for this project?"], ["Continue on another machine…", "Continue on another machine"]]) {
+    await pressItem(label);
+    const page = await until(() => inPlaceMenu((u) => u.includes(encodeURIComponent(menuS))), 15000, `${label} in place`).catch(() => null);
+    const up = page ? await until(() => evalIn(page, `[...document.querySelectorAll(".zc-dialog, .zc-sheet, .zc-toast")].map((d) => d.getAttribute("aria-label") || d.textContent.slice(0, 80)).join(" | ") || null`), 15000, title).catch(() => "") : "no page";
+    await picture(page, `35-row-${label.replace(/[^A-Za-z]+/g, "-").toLowerCase()}`);
+    sheets[`${label} ${up}`] = !!up;
+    if (page) await evalIn(page, `(() => { for (const d of document.querySelectorAll(".zc-dialog-overlay, .zc-sheet")) (d.querySelector(".zc-dialog-x") || [...d.querySelectorAll("button")].find((b) => /Cancel|Close/.test(b.textContent)))?.click(); return true })()`);
+  }
+  await pressItem("Delete chat…");
+  await dialogUp(harnessD, "Delete this chat?");
+  await footPress(harnessD, "Delete");
+  const deleted35 = await took(() => inD(`!${menuRow}`), "its row gone");
+  const MENU35 = "Rename…, Archive, Mark as unread, Fork…, New child thread…, Move to project…, Move to a worktree…, Continue here…, Continue on another machine…, Watch this chat…, Delete chat…";
+  check(
+    "35. a right-click on Studio's chat: a chat's whole menu, each item done on Studio, its row here moved at once; what asks, asks on Studio's own page of it",
+    whole35.slice(1).map((i) => i.label).join(", ") === MENU35 && whole35.every((i) => !i.off) && [pin35, named35, under35, deleted35].every((ms) => ms >= 0) && !!child35 && Object.values(sheets).every(Boolean),
+    `${whole35.map((i) => `${i.label}${i.off ? " (off)" : ""}`).join(", ")}; pinned after ${pin35} ms, named after ${named35} ms, thread ${child35 ? "in place" : "not in place"} and listed after ${under35} ms, deleted after ${deleted35} ms; ${Object.keys(sheets).join("; ")}`,
   );
 
   // The one that asks: its row alone in Needs you, nothing to answer in the bar; pressed, its chat is in place.

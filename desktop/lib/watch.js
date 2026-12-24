@@ -56,12 +56,12 @@ const SPACE_PATH = "/your-space?glance=0";
  *   project, by its name
  * @typedef {{ standing: "held" | "given", to: { id: string, name: string }, at: number }} DeskAway  where a chat of the
  *   machine's is now, that it holds a copy of (services/chat-owner.js): on its way there, or that machine's since `at`
- * @typedef {{ away?: DeskAway, chain: string, title: string, project: string, projectId: string, cwd: string, when: number, unread: boolean, pinned: boolean, threadOf: string | null, from: string, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team", threadUnder?: string, threadOfName?: string, shelved?: true, last?: { fact: string, failed: boolean, at: number } }} DeskChat
+ * @typedef {{ away?: DeskAway, chain: string, title: string, project: string, projectId: string, cwd: string, when: number, unread: boolean, pinned: boolean, fresh?: true, threadOf: string | null, from: string, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team", threadUnder?: string, threadOfName?: string, shelved?: true, last?: { fact: string, failed: boolean, at: number } }} DeskChat
  *   a chat of the machine's as the desk lists it (the remote desk of 11-22): its title, its project's name and id, its
  *   folder, its newest moment (ms), its marks, the chat a thread of it is under, whose agents started it (another
  *   machine's, by name), its repository's remote's key (null: none, or not known yet), what its newest turn ran on as
  *   its list says it (the page reads each part, src/ui/harness/lib/desk.js), and its kind (`team`: a team's
- *   on a chat's side). Where it has them: of a thread whose lead is archived there, the chat it stands under
+ *   on a chat's side). Where it has them: that no turn of it ran yet (`fresh`); of a thread whose lead is archived there, the chat it stands under
  *   (`threadUnder`) and its lead's name (`threadOfName`); of one whose project is archived there, that (`shelved`); of
  *   one whose newest turn did not finish, how it ended (`last`, lib/now.js `stayRow`'s words), while its runs list still
  *   says it
@@ -134,6 +134,7 @@ export const deskChats = (sessions, shelved = new Set()) =>
       when: whenOf(s),
       unread: unreadSaid(s),
       pinned: !!s.pinned,
+      ...(s.turns === 0 && !s.preview && !s.there ? { fresh: /** @type {const} */ (true) } : {}),
       ...(awaySaid(s) ? { away: /** @type {DeskAway} */ (awaySaid(s)) } : {}),
       threadOf: typeof s.threadOf === "string" && s.threadOf ? s.threadOf : null,
       ...(typeof s.threadUnder === "string" && s.threadUnder ? { threadUnder: s.threadUnder } : {}),

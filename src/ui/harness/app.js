@@ -22,6 +22,7 @@ import { settingsFollower } from "./live-topic.js";
 import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, flushDraft, saveDraftFiles, holdStartDraft, startFolder, startKept, atWork, configMoved } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
+import { watchItem, worktreeItem } from "./lib/chat-menu.js";
 import { DESK_KEYS, chatOnlyOf, comeHereOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
 import { chooseView, openingView, settledView } from "./lib/page-view.js";
 import { createSiteTalk, whoWorks, picturesSent } from "./lib/site-talk.js";
@@ -346,12 +347,7 @@ const shell = createShell(must("app"), {
   onHeader: {
     onBack: () => narrowNav?.back(),
     onMore: (anchor) => narrowNav?.menu(anchor),
-    onFork: () => {
-      const c = chatOf(state.currentId);
-      const last = forkAt(c);
-      if (c && last) forkModal(c, last);
-      else toast("Nothing to fork yet: fork after the chat's first reply");
-    },
+    onFork: () => forkHere(),
     onReload: () => reloadSession(),
     // A view-only device's page: the chat menu copies and reloads alone (p4-view-ui).
     viewOnly: () => viewOnlyPage(),
@@ -5593,6 +5589,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // The list was read and drawn (`load`): what of the page reads the list follows — the bar itself is not drawn again.
   onChanged: () => {
     paintImportedFrom(chatOf(state.currentId));
+    for (const look of [...listWaits]) look();
     paintFromAgents(chatOf(state.currentId));
     paintCrafterLine();
     drawLeaf();
@@ -5618,6 +5615,11 @@ const sidebar = createSidebar(shell.sidebarHost, {
     moveFollow.look();
   },
   onSilent: (chain) => moveFollow.asked(chain),
+  // Another machine's chat deleted from the bar: it is shown in place no more.
+  onDeletedThere: (machine, chain) => {
+    const on = deskGuest?.showing();
+    if (on?.machine === machine && on.chain === chain) deskGuest?.close();
+  },
   // Now's rows moved — a thread waits for you, works or rests —: the Threads button and pane follow them.
   onNow: () => threadsSoon(),
   // Inside an IDE, what needs you in its project marks the IDE's tool window (lib/host-profile.js `attentionInHost`).
@@ -8120,6 +8122,52 @@ function openMoveOn(chat, comes = null, first = "", branch = "") {
   });
 }
 
+/** Those that wait for the left bar's list to hold a chat (`whenListed`), heard as it is read. @type {Set<() => void>} */
+const listWaits = new Set();
+/** How long the list has to hold it. */
+const LISTED_MS = 10_000;
+/** What only the list does for a chat, once it lists it; null where it does not in time. @param {string} id @returns {Promise<ReturnType<typeof sidebar.listActs>>} */
+const whenListed = (id) => new Promise((resolve) => {
+  const done = (/** @type {ReturnType<typeof sidebar.listActs>} */ acts) => {
+    clearTimeout(timer);
+    listWaits.delete(look);
+    resolve(acts);
+  };
+  const look = () => {
+    const acts = sidebar.listActs(id);
+    if (acts) done(acts);
+  };
+  const timer = setTimeout(() => done(null), LISTED_MS);
+  listWaits.add(look);
+  look();
+});
+/**
+ * An item of a chat's menu its address asks for (lib/router.js `TASK_ACTS`), as another machine's left bar presses it:
+ * the chat read, the item as its own menu here has it — off, why is said. @param {string} id @param {import("./lib/router.js").TaskAct} act
+ */
+async function actOn(id, act) {
+  if (viewOnlyPage()) return void toast(VIEW_ONLY_REFUSED, "err");
+  const acts = await whenListed(id);
+  const chat = chatByChain(id);
+  if (chat) await landings.get(chat);
+  if (!chat || chatOf(state.currentId) !== chat) return;
+  if (act === "fork") return forkHere();
+  if (act === "watch") return watchHere(chat);
+  const item = act === "project"
+    ? acts?.moves?.find((/** @type {any} */ i) => i.label === "Move to project…") ?? { disabled: true, desc: "This chat goes to no other project" }
+    : worktreeItem(true, !!chat.live, () => openMoveSheet(chat));
+  if (item.disabled) toast(item.desc);
+  else item.onClick();
+}
+/** Watch this chat…, asked for by the chat's address: a project's Space it would make is asked about first, as its menu says it beside the item. @param {any} chat */
+async function watchHere(chat) {
+  const can = watchableOf(chat);
+  const item = watchItem({ has: true, pinned: false, archived: false, thread: false, live: false, viewOnly: false }, { can, run: () => void watchAsk() });
+  if (item.disabled) return toast(item.desc);
+  if (can === "make" && !(await confirmDialog({ title: "Create a Space for this project?", description: "A watcher lives in its chat's project's Space, and this one has none yet. The request for the watcher is drafted in the message box, for you to send.", confirmLabel: "Create" }))) return;
+  item.onClick();
+}
+
 /** The sheet of another machine's chat that is to go on here, as its row, its own menu in place and Ctrl+K ask for it. @param {string} machine  as the app keeps it @param {string} chain */
 async function takeHere(machine, chain) {
   // One the window's list does not tell is asked for among those this Filament reaches itself.
@@ -8147,7 +8195,7 @@ async function moveOff(machine, chain) {
   const gauges = (id) => /** @type {{ short: boolean }[] | null | undefined} */ (loads?.[id]?.gauges);
   const roomy = (/** @type {string} */ id) => !!gauges(id) && !gauges(id)?.some((g) => g.short);
   const m = sidebar.deskEvery().find((x) => x.id === machine);
-  if (m && gauges("local")?.some((g) => g.short) && sidebar.deskEvery().some((x) => x.id !== machine && roomy(x.id))) return void sidebar.openAt(m, routeFor("task", { id: chain, moves: true }));
+  if (m && gauges("local")?.some((g) => g.short) && sidebar.deskEvery().some((x) => x.id !== machine && roomy(x.id))) return void sidebar.openAt(m, routeFor("task", { id: chain, act: "move" }));
   return takeHere(machine, chain);
 }
 /** The chat shown in place, where it can be taken here: that machine's own, no thread of another, not on its way already. */
@@ -10739,6 +10787,13 @@ async function undoRewindIn(chat) {
 // ---------------------------------------------------------------------------------------------------
 // Fork
 // ---------------------------------------------------------------------------------------------------
+/** Fork… of the chat shown, at its newest turn: its menu's. */
+function forkHere() {
+  const c = chatOf(state.currentId);
+  const last = forkAt(c);
+  if (c && last) forkModal(c, last);
+  else toast("Nothing to fork yet: fork after the chat's first reply");
+}
 function forkModal(chat, turn, opts = {}) {
   const n = turn.n || 1;
   const chainId = chat.chainId;
@@ -11346,10 +11401,10 @@ function applyRoute(route) {
     return;
   }
   if (route.kind === "task") {
-    // Its sheet, asked for once: the address then is the chat's own.
-    if (route.moves) {
+    // An item of its menu, pressed once: the address then is the chat's own.
+    if (route.act) {
       history.replaceState(null, "", routeFor("task", { id: route.id }));
-      void continueChat(`${route.id}/on-`);
+      void (route.act === "move" ? continueChat(`${route.id}/on-`) : actOn(route.id, route.act));
     }
     const open = chatByChain(route.id);
     if (open && open.id === state.currentId) {

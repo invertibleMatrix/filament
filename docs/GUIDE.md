@@ -575,7 +575,12 @@ or ends there, and as its agents' questions start or stop waiting for you, so it
 app's look every ten seconds catches what a dropped connection missed. A press on another machine's chat — its row,
 or a chat Ctrl+K found there — shows it in place: that machine's own page of the chat, its header, its
 box and its panes, beside this computer's left bar, which stays, its row marked. It is that machine's chat as its own
-window shows it: what you send there, you send there. Go to another chat of that machine's from inside it and the bar
+window shows it: what you send there, you send there. A right-click on its row has the menu any chat's row has, each
+item done on the machine that has the chat, and **Continue here…** with them: Pin, Rename…, Archive, Mark as unread, New child
+thread… and Delete chat… ask here if they ask at all; Fork…, Move to project…, Move to a worktree…, Continue on another
+machine… and Watch this chat… open the chat in place, with their question on it, so they name that machine's folders and
+projects. While that machine does not answer they are off, and the menu says so; one whose Filament is older has the
+last five off until it is updated. Go to another chat of that machine's from inside it and the bar
 follows; choose one of this computer's and it goes — pressed while Settings, the Library or a Space is up, it leaves
 them, as this computer's chats do. A menu, a dialog, Ctrl+K or Settings of this computer's opens over it — it steps out
 of sight meanwhile —, and Ctrl+K, Ctrl+B, Alt+N, Ctrl+N, Ctrl+O and Ctrl+Shift+[ and ] pressed in it are the left bar's,
@@ -939,7 +944,8 @@ sends only what is still missing. The copy it began there is taken away again wh
 row lives: the name, the age and the marks are those of the chat there (at work, waiting for you, unread). Press it and
 the chat opens in place, ready to type, while it runs on Studio. While Studio does not answer, the same press opens the
 copy here, which says so and that it is the chat as it stood then; the chat takes its place as soon as Studio answers,
-and **Try again** asks now. The row's menu has **Continue here…**, **Bring back changes…** and **Open the copy here**.
+and **Try again** asks now. The row's menu has **Continue here…**, **Bring back changes…** and **Open the copy here**,
+and what else it does to the chat (a new name, a fork, a thread) is done on Studio.
 You stay in the chat as it moves: with it on screen, the live chat takes the copy's place when the move ends, there as
 back here. Reading further up, on another view such as Changes, or typing in a terminal beside it, you are left at it
 until you are done.

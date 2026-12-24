@@ -120,6 +120,8 @@ const MOVE_MS = 30_000;
  * each that long, however busy it is.
  */
 const SOON_MS = 2000;
+/** …and after the person's own write to a chat there, from the desk's left bar. */
+const ASKED_MS = 60;
 /** How many times the windows' browser session is asked for as Filament comes up, and how far apart (`ownerSession`). */
 const SESSION_TRIES = 4;
 const SESSION_RETRY_MS = 750;
@@ -2005,7 +2007,7 @@ async function run() {
     learn: learner.learn,
     tell: (f) => {
       if (f.type === "moved") fleet.reread(f.machine, f.chains);
-      if (f.type !== "writer" && f.type !== "down") lookSoon(f.machine);
+      if (f.type !== "writer" && f.type !== "down") lookSoon(f.machine, f.type === "moved" && f.asked ? ASKED_MS : SOON_MS);
       // What it is overloaded in, until its stream is down: what stands then is said by its next hello.
       if (f.type === "hello" || f.type === "overload" || f.type === "down") {
         overloads.set(f.machine, ("spells" in f && f.spells) || []);
@@ -2087,20 +2089,24 @@ async function run() {
   const soonFor = new Set();
   /**
    * Those machines alone looked at again within `SOON_MS` — this computer's own Filament and the rest wait for the tick
-   * —, at most once each `SOON_MS` however busy they are; one under way, the next after it.
-   * @param {string} id
+   * —, at most once each `SOON_MS` however busy they are, but after the person's own write there, whose row they look at
+   * (`ASKED_MS`); one under way, the next after it.
+   * @param {string} id @param {number} [wait]
    */
-  const lookSoon = (id) => {
+  const lookSoon = (id, wait = SOON_MS) => {
     if (quitting) return;
     soonFor.add(id);
-    if (soon) return;
+    if (soon) {
+      if (wait >= SOON_MS) return;
+      clearTimeout(soon);
+    }
     soon = setTimeout(() => {
       soon = null;
-      if (watching) return void lookSoon(id);
+      if (watching) return void lookSoon(id, wait);
       const only = new Set(soonFor);
       soonFor.clear();
       void watchLook({ only });
-    }, SOON_MS);
+    }, wait);
     soon.unref?.();
   };
   /** A machine's colour now, as the tray's row wears it. @param {string} id */

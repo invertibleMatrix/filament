@@ -79,15 +79,18 @@ const HEARD = new Set(["hello", "turn", "writer", "ask", "sessions-moved", "over
  * A frame of a machine's events stream, as main hears it: `hello` its stream (re)joined — what moved meanwhile is
  * read again, and what it is overloaded in now is `spells`, as `overload` says each time that moves —, `down` its stream lost; `turn` a chat's turn began or ended (`busy`); `writer` who writes a chat now —
  * this desk (`mine`), or a page elsewhere (`where`, its machine's name where one names it); `ask` an ask opened or closed
- * in a chat; `moved` chats its list moved: gone to another machine, come from one, deleted, forked.
- * @typedef {{ machine: string, type: "down" } | { machine: string, type: "hello", spells?: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "overload", spells: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "moved", chains: string[] } | { machine: string, type: "turn", chain: string, busy: boolean }
+ * in a chat; `moved` chats its list moved: gone to another machine, come from one, deleted, forked — or a write of the
+ * desk's own just now (`asked`), whose person looks at the row.
+ * @typedef {{ machine: string, type: "down" } | { machine: string, type: "hello", spells?: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "overload", spells: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "moved", chains: string[], asked?: true } | { machine: string, type: "turn", chain: string, busy: boolean }
  *   | { machine: string, type: "writer", chain: string, mine: boolean, where: string | null }
  *   | { machine: string, type: "ask", chain: string, ask: string, open: boolean }} DeskFrame
  * One operation's request: its method and path under /api, its body; `chat` the chat it writes (the tab's heads),
  * `write` a write's longer wait, `stream` a turn's answer, let go once it begins,
- * `shape` its answer cut for the page. Every route here is one a Filament from before the desk answers: what a machine's
+ * `shape` its answer cut for the page, `rows` the chats whose rows on the desk it moved, by that machine's answer: they are
+ * told as its events stream tells them (`moved`), for main to look at once; `works`: a read that machine works out first,
+ * waited on as a write is. Every route here is one a Filament from before the desk answers: what a machine's
  * Filament does for the desk beyond them its /remote/me says (`desk`, reach.js `flags`), and the desk greys what it lacks.
- * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, stream?: boolean, shape?: (json: any) => any }} Built
+ * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, stream?: boolean, shape?: (json: any) => any, rows?: (json: any) => string[], works?: boolean }} Built
  * @typedef {import("./machines.js").Machine} Machine
  * @typedef {import("./reach.js").Reached} Reached
  */
@@ -123,6 +126,18 @@ const onChat = (p, fn) => {
   const chat = String(p.chat ?? "");
   return ID.test(chat) ? fn(chat) : bad("chat is the id of a chat there");
 };
+
+/** A list of chats' ids as a machine answered it: those that are ids. @param {unknown} list @returns {string[]} */
+const idsOf = (list) => (Array.isArray(list) ? list.filter((c) => typeof c === "string" && ID.test(c)).slice(0, MOVED_MOST) : []);
+
+/**
+ * What a chat's menu in the desk's left bar writes of it there: its row moved with it. As that machine's own list's write
+ * of a chat it does not show, it names no tab — the chat stays with the page that writes it.
+ * @param {string} chat @param {string} path  under the chat's own @param {any} body @param {Partial<Built>} [o] @returns {Built}
+ */
+const listWrite = (chat, path, body, o = {}) => ({ method: "POST", path: `/sessions/${enc(chat)}/${path}`, body, write: true, rows: () => [chat], ...o });
+/** …a mark or a name of it. @param {string} chat @param {Record<string, string | boolean>} display */
+const shown = (chat, display) => listWrite(chat, "settings", { patch: { display } }, { method: "PATCH" });
 
 /**
  * Every operation the desk asks of another machine, by name: its request made from the page's fields, each checked;
@@ -199,6 +214,36 @@ const OPS = Object.freeze(
         if (!DESK_MODES.includes(p.mode)) return bad(`mode is one of ${DESK_MODES.join(", ")}`);
         return { method: "PATCH", path: `/sessions/${enc(chat)}/settings`, body: { patch: { loop: { permissions: p.mode } } }, chat, write: true };
       }),
+    /** A chat pinned there, or its pin taken off (`on`). @param {any} p */
+    pin: (p) => onChat(p, (chat) => (typeof p.on === "boolean" ? shown(chat, { pinned: p.on }) : bad("on is whether the chat is pinned"))),
+    /** A chat marked unread there. @param {any} p */
+    unread: (p) => onChat(p, (chat) => shown(chat, { unread: true })),
+    /** A chat's name there. @param {any} p */
+    rename: (p) =>
+      onChat(p, (chat) => {
+        const title = typeof p.title === "string" ? p.title.trim() : "";
+        return title && title.length <= TITLE_MAX ? shown(chat, { title }) : bad(`title is the chat's name: 1 to ${TITLE_MAX} characters`);
+      }),
+    /** What archiving a chat there would do: its threads, their branches and folders (http/admin/sessions.js). @param {any} p */
+    "archive-plan": (p) => onChat(p, (chat) => ({ method: "GET", path: `/sessions/${enc(chat)}/archive`, works: true })),
+    /** A chat archived there, with its threads or alone (`threads`), as the person answered. @param {any} p */
+    archive: (p) =>
+      onChat(p, (chat) =>
+        typeof p.threads === "boolean"
+          ? listWrite(chat, "archive", { threads: p.threads }, { rows: (j) => [chat, ...idsOf(j?.archived)] })
+          : bad("threads is whether its threads are archived with it")),
+    /** A thread there made a chat of its own. @param {any} p */
+    detach: (p) => onChat(p, (chat) => listWrite(chat, "detach", {})),
+    /** An empty thread of a chat there, named or not, its lead's agent told of it or not. @param {any} p */
+    child: (p) =>
+      onChat(p, (chat) => {
+        if (p.title != null && (typeof p.title !== "string" || p.title.length > TITLE_MAX)) return bad(`title is the thread's name: at most ${TITLE_MAX} characters`);
+        if (typeof p.tell !== "boolean") return bad("tell is whether the chat's agent is told of its thread");
+        const made = (/** @type {any} */ j) => idsOf([j?.thread?.id]);
+        return listWrite(chat, "child", { title: p.title ?? "", tell: p.tell }, { rows: (j) => [chat, ...made(j)], shape: (/** @type {any} */ j) => ({ chat: made(j)[0] ?? null }) });
+      }),
+    /** A chat deleted there, its archive with it. @param {any} p */
+    delete: (p) => onChat(p, (chat) => listWrite(chat, "", {}, { path: `/memory/sessions/${enc(chat)}/delete` })),
   }),
 );
 /** The operations' names. */
@@ -217,7 +262,7 @@ export const frameOf = (d, tab) => {
   }
   if (d?.type === "overload") return { type: /** @type {const} */ ("overload"), spells: readSpells(d.spells) };
   if (d?.type === "sessions-moved") {
-    const chains = (Array.isArray(d.chainIds) ? d.chainIds : []).filter((/** @type {unknown} */ c) => typeof c === "string" && ID.test(c)).slice(0, MOVED_MOST);
+    const chains = idsOf(d.chainIds);
     return chains.length ? { type: /** @type {const} */ ("moved"), chains } : null;
   }
   if (!chain) return null;
@@ -265,6 +310,12 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
   /** @param {string} words @param {Partial<DeskAnswer>} [o] @returns {DeskAnswer} */
   const no = (words, o = {}) => ({ ok: false, status: 0, words, ...o });
 
+  /** The rows a write moved told, by its machine's answer — or by none, for what may have been done to be seen. @param {Machine} m @param {Built} b @param {any} json */
+  const rowsMoved = (m, b, json) => {
+    const chains = b.rows?.(json) ?? [];
+    if (chains.length) say({ machine: m.id, type: "moved", chains, asked: true });
+  };
+
   /**
    * The machine's answer, as the page hears it: `json` as that machine said it, for the page to read as it reads any
    * other machine's words — ids by pattern, words clipped — (src/ui/harness/lib/desk.js `readDesk`); a sign-in it
@@ -272,7 +323,10 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
    * @param {Machine} m @param {{ status: number, json: any }} a @param {Built} b @returns {DeskAnswer}
    */
   const answered = (m, a, b) => {
-    if (a.status >= 200 && a.status < 300) return { ok: true, status: a.status, json: b.shape ? b.shape(a.json) : a.json };
+    if (a.status >= 200 && a.status < 300) {
+      rowsMoved(m, b, a.json);
+      return { ok: true, status: a.status, json: b.shape ? b.shape(a.json) : a.json };
+    }
     if (a.status === 401 || (a.status === 403 && a.json?.press !== true)) reachedOf.delete(m.id);
     const words = said(a.json?.error) || `HTTP ${a.status}`;
     // A press it refused: this window's sign-in there is no device whose press counts.
@@ -342,10 +396,11 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
     const init = { method: b.method, ...(b.body !== undefined ? { body: b.body } : {}), headers };
     if (b.stream) return begin(m, r, b, init);
     try {
-      return answered(m, await r.send(b.path, { ...init, ms: b.write ? WRITE_MS : CALL_MS }), b);
+      return answered(m, await r.send(b.path, { ...init, ms: b.write || b.works ? WRITE_MS : CALL_MS }), b);
     } catch (/** @type {any} */ e) {
       reachedOf.delete(m.id);
       if (!b.write) return no(`${m.name} did not answer: ${why(e)}.`, { away: "quiet" });
+      rowsMoved(m, b, null);
       return no(`${m.name} did not answer in time: ${why(e)}. It may have been done there: look before you ask again.`, { unsure: true });
     }
   }

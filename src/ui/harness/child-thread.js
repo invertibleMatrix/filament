@@ -7,11 +7,19 @@ import { h } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { dialog } from "./lib/ui.js";
 
+/** A thread of this computer's chat, made. @param {string} lead @returns {(asked: { title: string, tell: boolean }) => Promise<string>} */
+const childOf = (lead) => async (asked) => {
+  /** @type {any} */
+  const r = await api(`/sessions/${encodeURIComponent(lead)}/child`, { method: "POST", body: asked });
+  return String(r.thread.id);
+};
+
 /**
  * @param {{ id: string, title?: string | null, preview?: string | null }} lead  the chat's row
  * @param {(id: string) => unknown} made  the thread made, by its id: the page opens it
+ * @param {(asked: { title: string, tell: boolean }) => Promise<string>} [make]  makes it, and says its id: this computer's own, by default
  */
-export function newChildThread(lead, made) {
+export function newChildThread(lead, made, make = childOf(lead.id)) {
   const name = String(lead.title || lead.preview || "").trim() || "this chat";
   const input = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input", type: "text", maxlength: "120", placeholder: "Named by its first message", "aria-label": "Its name" }));
   const tell = /** @type {HTMLInputElement} */ (h("input", { type: "checkbox", class: "child-tell-box" }));
@@ -22,10 +30,9 @@ export function newChildThread(lead, made) {
     if (saving) return;
     saving = true;
     try {
-      /** @type {any} */
-      const r = await api(`/sessions/${encodeURIComponent(lead.id)}/child`, { method: "POST", body: { title: input.value, tell: tell.checked } });
+      const id = await make({ title: input.value, tell: tell.checked });
       d.close(true);
-      await made(String(r.thread.id));
+      await made(id);
     } catch (e) {
       saving = false;
       why.textContent = String(/** @type {any} */ (e)?.message || e);

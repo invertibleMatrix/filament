@@ -641,9 +641,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * back from there — Run on. `tunnel-device`: a device's token through a tunnel, on loopback, is that device's (guards.js
  * `whoIs`), so a machine reached by SSH alone pairs the desk a device there. `move`: a project is copied here
  * from another machine, and from here to it, under a ticket of its own (move.js) — Continue on another machine. `load`:
- * it says how loaded it is (GET /machine/load).
+ * it says how loaded it is (GET /machine/load). `chat-acts`: its page takes an item of a chat's menu by the chat's address
+ * (ui/harness/lib/router.js `TASK_ACTS`), the desk's left bar's for a chat there.
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";

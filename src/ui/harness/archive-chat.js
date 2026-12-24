@@ -60,11 +60,12 @@ export async function archiveAsking(chat, call = api) {
  * Archive a chat, asking first where it has threads. → whether it was archived; a failure is toasted, as the menus did.
  * @param {{ id: string, name: string }} chat  `name`: as the left bar names it
  * @param {(text: string, kind?: string) => void} toast
+ * @param {(path: string, init?: any) => Promise<any>} [call]  as `archiveAsking`'s
  * @returns {Promise<boolean>}
  */
-export async function archiveChat(chat, toast) {
+export async function archiveChat(chat, toast, call) {
   try {
-    const r = await archiveAsking(chat);
+    const r = await archiveAsking(chat, call);
     if (!r) return false;
     toast(archivedWords(r.done, r.plan));
     return true;

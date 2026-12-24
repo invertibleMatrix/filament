@@ -103,6 +103,10 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   project there the same way (its own Start; the first message starts the chat there), and **Open folder…** beside its
   projects makes a new one, listing that machine's folders. `filament chat --machine <name> <message>`
   starts in **No Project** there. Use `--folder <full path there>` to choose a project.
+- **Its row's right-click menu** is a chat's whole one, done on that machine, plus **Continue here…**. Pin, Rename…,
+  Archive, Mark as unread, New child thread… and Delete chat… need no more than a question here. Fork…, Move to
+  project…, Move to a worktree…, Continue on another machine… and Watch this chat… open the chat in place with their
+  question on it; they are off, saying so, until that machine's Filament is updated. All are off while it does not answer.
 - **Needs you**: a chat of another machine that asks you stands there with the mark a chat here wears. Press it: its chat
   opens in place, and is answered there. **Clear** under Done marks those rows seen on their machines too.
 - **Ctrl+K** searches chats on each machine that answers, six results each under **On <name>**.
@@ -120,7 +124,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   chat as it stood then. The live chat takes its place once that machine answers; **Try again** asks it now.
 - After it went on from there to a third machine, the copy's bar says so: the chat is on the last one, and comes back
   from it.
-- The row's menu: **Continue here…**, **Bring back changes…** and **Open the copy here**.
+- The row's menu: **Continue here…**, **Bring back changes…** and **Open the copy here**; a rename, a fork, a thread or a
+  move from it is done on the machine that has the chat.
 
 ## Continue on another machine: this chat goes there
 

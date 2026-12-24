@@ -254,9 +254,12 @@ test("another machine's word: each kind known, once, its figures in range; nothi
   assert.deepEqual([spellsOf(raw), spellsOf("x"), spellsOf([null])], [want, [], []]);
 });
 
-test("a chat's address with its sheet to continue elsewhere: the chat alone where it is not known", () => {
-  assert.equal(routeFor("task", { id: "c 1", moves: true }), "#/task/c%201/move");
-  assert.deepEqual(parseRoute("#/task/c%201/move"), { kind: "task", id: "c 1", view: "chat", moves: true });
+test("a chat's address with an item of its menu pressed on it: the chat alone where it is not known", () => {
+  for (const act of /** @type {const} */ (["move", "fork", "project", "worktree", "watch"])) {
+    assert.equal(routeFor("task", { id: "c 1", act }), `#/task/c%201/${act}`);
+    assert.deepEqual(parseRoute(`#/task/c%201/${act}`), { kind: "task", id: "c 1", view: "chat", act });
+  }
+  assert.deepEqual(parseRoute("#/task/c1/delete"), { kind: "task", id: "c1", view: "chat" });
   assert.deepEqual(parseRoute("#/task/c1"), { kind: "task", id: "c1", view: "chat" });
 });
 
