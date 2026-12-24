@@ -197,8 +197,9 @@ describe("the sidebar: an older chat's team on the side under its chat's row", (
     assert.match(src, /q \|\| showArchived \? null : readChats\("\/memory\/sessions\?limit=100&kind=team", 100, pages, wanted\)\.catch\(\(\) => null\),/);
     // One whose lead asks you stands in Now instead (the Designer's of 10-27: one chat, one place).
     // Its threads follow (thread-ui.test.js), each a chat's rows of its own.
-    assert.match(src, /const rowsOf = \(s, o = \{\}\) => \{\n\s*const id = String\(s\.id\);\n(?:\s*const [^\n]*\n)*\s*return \[\n\s*s\.machine \? deskChatRow\(s\) : sessionRow\(s, o\),\n\s*\.\.\.\(under\.get\(id\) \|\| \[\]\)\.filter\(\(x\) => !now\.stands\(String\(x\.s\.id\)\)\)\.map\(sideRow\),\n\s*\.\.\.\(!threads\.length/);
-    assert.equal((src.match(/\.flatMap\(\(s\) => rowsOf\(s/g) || []).length, 4, "pinned and the timeline, in both layouts");
+    assert.match(src, /const rowsOf = \(s, o = \{\}\) => \{\n\s*const id = String\(s\.id\);\n(?:\s*const [^\n]*\n)*\s*return \[\n\s*s\.machine \? deskChatRow\(s\) : sessionRow\(s, o\),\n\s*\.\.\.\(under\.get\(id\) \|\| \[\]\)\.filter\(\(x\) => !inNow\(String\(x\.s\.id\)\)\)\.map\(sideRow\),\n\s*\.\.\.\(!threads\.length/);
+    assert.equal((src.match(/\.flatMap\(\(s\) => rowsOf\(s/g) || []).length, 3, "pinned, in both layouts, and the list by time");
+    assert.match(src, /const topRows = \(key, top\) => \[\.\.\.top\.slice\(0, shownOf\(key, top\.length\)\)\.flatMap\(\(c\) => rowsOf\(c\)\)/, "a project's");
     assert.match(src, /h\("span", \{ class: "sess-title" \}, `↳ \$\{x\.name\}`\), h\("span", \{ class: "row-side" \}, "side"\)/);
     // Its handlers are its draw's, which the sidebar drawn again in place carries (the owner's of 11-01).
     assert.match(src, /if \(chat\) cb\.onSelectChat\(chat\.id\); else cb\.onOpen\(s\);\n\s*\},\n\s*onkeydown: [^]*?\n\s*\},\n\s*h\("span", \{ class: "row-lead" \}, lead\)/, "pressed, the team's own chat opens");

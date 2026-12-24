@@ -61,7 +61,7 @@ import { VISIT } from "./lib/visit.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
 import { createProjectMoves } from "./move-project.js";
-import { awayRowWords } from "./lib/move-on.js";
+import { awayRowWords, isUnderWay } from "./lib/move-on.js";
 import { newChildThread } from "./child-thread.js";
 import { childProblem, dropProblem, tiedOf } from "./lib/thread-drop.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
@@ -810,31 +810,45 @@ export function createSidebar(host, cb, rail = null) {
    * (`cb.openThere`), else on its machine's whole page (the app's `openOn`). @param {{ id: string, name: string }} m @param {string} route
    */
   function openOnMachine(m, route) {
-    // Its id as the app keeps it, in lower case (desktop/lib/machines.js `idOf`): a sub-agent's machine says its own as
-    // that Filament said it.
-    const id = String(m.id || "").toLowerCase();
-    const flags = desk?.machines.find((x) => x.id === id)?.flags || [];
-    if (cb.openThere) return cb.openThere({ id, name: m.name, flags }, route);
-    void (/** @type {any} */ (globalThis).filamentApp?.openOn?.(id, route))?.catch?.(() => {});
+    const machine = asKept(m);
+    if (cb.openThere) return cb.openThere(machine, route);
+    void (/** @type {any} */ (globalThis).filamentApp?.openOn?.(machine.id, route))?.catch?.(() => {});
   }
   /**
-   * A chat of this computer's list that runs on another machine — it moved there, or is a thread there of a chat here —
-   * opened there: its own words and box, in place beside the bar. False for one that is this computer's, one on its way,
-   * and where that machine does not answer now: its chat here opens then, which says where it is and as of when.
-   * @param {string} id
+   * A machine as the app keeps it: its id in lower case (desktop/lib/machines.js `idOf`) — a sub-agent's machine says
+   * its own as that Filament said it —, and what its Filament can do. @param {{ id: string, name: string }} m
    */
-  function openLive(id) {
+  const asKept = (m) => {
+    const id = String(m.id || "").toLowerCase();
+    return { id, name: m.name, flags: desk?.machines.find((x) => x.id === id)?.flags || [] };
+  };
+  /** A chat of this computer's, as its list, or the list of all while another is shown, holds it. @param {string} id */
+  const listed = (id) => sessionsIndex().get(id) || listedWhole.get(id) || null;
+  /**
+   * Where a chat of this computer's list that runs on another machine — it moved there, or is a thread there of a chat
+   * here — opens there: its machine and its address; null for one that is this computer's, or on its way. @param {string} id
+   */
+  function runsAt(id) {
     const live = moved.live.get(id) || null;
-    const s = sessionsIndex().get(id) || listedWhole.get(id);
+    const s = listed(id);
     // A thread whose chat there is gone: its stand-in says why.
     const there = live ? live.there : s?.there?.chat && s.there.state !== "ended" ? { chain: String(s.there.chat), thread: null } : null;
     const machine = live?.machine || desk?.machines.find((m) => m.id === String(s?.there?.machine?.id || "").toLowerCase());
-    if (!there || !machine || live?.away || s?.away?.standing === "held") return false;
-    if (!answers(machine)) {
+    return !there || !machine || live?.away || s?.away?.standing === "held" ? null : { machine, route: deskRoute(there) };
+  }
+  /**
+   * A chat of this computer's list that runs on another machine opened there (`runsAt`): its own words and box, in place
+   * beside the bar. False for one that does not, and where that machine does not answer now: its chat here opens then,
+   * which says where it is and as of when. @param {string} id
+   */
+  function openLive(id) {
+    const at = runsAt(id);
+    if (!at) return false;
+    if (!answers(at.machine)) {
       cb.onSilent?.(id);
       return false;
     }
-    openOnMachine(machine, deskRoute(there));
+    openOnMachine(at.machine, at.route);
     return true;
   }
   /** Another machine's Done cleared: each marked seen there, through the app (harness-preload.cjs `seen`). @param {import("./lib/desk.js").DeskRow[]} rows */
@@ -1966,6 +1980,8 @@ export function createSidebar(host, cb, rail = null) {
       patchChats([chain]);
       now.refresh();
     }
+    // A chat's move to another machine or from one, over: read at once, its row saying where it is as the chat shows there.
+    if (msg?.type === "chat-move" && msg.move?.chats?.length && !isUnderWay(msg.move)) chatsMoved(msg.move.chats);
     if (msg?.type === "sessions-moved") {
       if (Array.isArray(msg.chainIds)) for (const c of msg.chainIds) loadSoon(String(c));
       else loadWholeSoon();
@@ -3799,6 +3815,16 @@ export function createSidebar(host, cb, rail = null) {
     openLive,
     /** Where a chat of this computer's list is now, by its id: its chat on the machine that has it (lib/desk.js `movedChats`), or null. @param {string} id */
     liveOf: (id) => moved.live.get(id) || null,
+    /** Where such a chat opens on its machine now, for the page to show it by itself (lib/move-follow.js); null where it is not there, or that machine does not answer. @param {string} id */
+    liveRoute: (id) => {
+      const at = runsAt(id);
+      return at && answers(at.machine) ? { machine: asKept(at.machine), route: at.route } : null;
+    },
+    /** The name of the machine a chat of this computer's list is on, where that is another one; "" for one of this computer's. @param {string} id */
+    machineOf: (id) => {
+      const s = listed(id);
+      return String((s?.away ? moved.live.get(id)?.machine.name || s.away.to.name : s?.there?.machine?.name) || "");
+    },
     /** Whether a machine's chat is an older copy of one that moved on, which a row elsewhere stands for. @param {string} machine @param {string} chain */
     movedOn: (machine, chain) => moved.gone(machine, chain),
     /** A row of Now opened, as the bar opens it: its chat, or its thread. @param {import("./lib/now.js").NowRow} r */

@@ -78,6 +78,11 @@ test("the bar reads the chats a change names alone, the whole list where it name
     await until(() => /renamed elsewhere/.test(String(rowOf(host, "c2")?.textContent)), "the rename drawn");
     assert.deepEqual(alone, ["c2"]);
     assert.equal(listReads, reads, "never the whole list");
+    // (fails before: yes — home from another machine, its row still said it was there for most of a second)
+    say({ type: "chat-move", move: { transfer: "t1", state: "giving", chats: ["c2"] } });
+    say({ type: "chat-move", move: { transfer: "t1", state: "done", chats: ["c2"] } });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(alone.splice(1), ["c2"], "its move to another machine over: read at once, and not before");
     // Deleted in another window: read alone, it is gone from the list it stood in — the whole list read, without it.
     sessions.shift();
     say({ type: "sessions-moved", chainIds: ["c1"] });

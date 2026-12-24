@@ -180,13 +180,38 @@ export function createDeskGuest(o) {
   });
 
   /**
+   * A chat laid over the column by the app. → whether it shows; null where a later open, or its close, took its turn.
+   * @param {{ id: string }} m @param {string} route @param {boolean} keys  the keys its
+   */
+  async function show(m, route, keys) {
+    const n = ++asks;
+    theme = themeNow();
+    const w = where();
+    pending++;
+    // The keys go to it as it shows; out of sight, as it comes in sight.
+    const ok = await Promise.resolve(bridge.showChat({ machine: m.id, route, rect: w.out ? null : w.rect, theme, focus: keys }))
+      .catch(() => false)
+      .finally(() => void pending--);
+    if (n !== asks) return null;
+    if (!ok) return false;
+    at = { machine: m.id, route };
+    placedKey = keyOf(w);
+    keysOwed = keys && w.out;
+    watch();
+    shown(w.out ? "out" : "in");
+    o.onMoved({ machine: m.id, chain: chainOfHash(route) });
+    // What moved while it was asked — a screen that left for it — told now, not at the next look.
+    place();
+    return true;
+  }
+
+  /**
    * A chat of another machine's opened from This computer's list: shown in place where its machine's Filament shows a
    * chat alone and the app can lay it over the column, else opened on its whole page — said once, where only an older
    * Filament there stands in the way. → whether it shows in place.
    * @param {{ id: string, name: string, flags?: readonly string[] }} m @param {string} route
    */
   async function open(m, route) {
-    const n = ++asks;
     if (!bridge || !(m.flags || []).includes("chat-only")) {
       if (bridge && !said.has(m.id)) {
         said.add(m.id);
@@ -196,28 +221,24 @@ export function createDeskGuest(o) {
       o.openWhole(m.id, route, m.name);
       return false;
     }
-    theme = themeNow();
-    const w = where();
-    pending++;
-    // The keys go to it as it shows; out of sight, as it comes in sight.
-    const ok = await Promise.resolve(bridge.showChat({ machine: m.id, route, rect: w.out ? null : w.rect, theme, focus: true }))
-      .catch(() => false)
-      .finally(() => void pending--);
-    if (n !== asks) return false;
-    if (!ok) {
+    const ok = await show(m, route, true);
+    if (ok === false) {
       close();
       o.openWhole(m.id, route, m.name);
-      return false;
     }
-    at = { machine: m.id, route };
-    placedKey = keyOf(w);
-    keysOwed = w.out;
-    watch();
-    shown(w.out ? "out" : "in");
-    o.onMoved({ machine: m.id, chain: chainOfHash(route) });
-    // What moved while it was asked — a screen that left for it — told now, not at the next look.
-    place();
-    return true;
+    return !!ok;
+  }
+
+  /**
+   * The chat on screen here shown in place on the machine it runs on, by no press of the person's (lib/move-follow.js):
+   * in place or not at all, never on that machine's whole page, over what they opened meanwhile, nor with the keys of
+   * another app, of the bar or of another machine's page. → whether it shows.
+   * @param {{ id: string, flags?: readonly string[] }} m @param {string} route
+   */
+  async function follow(m, route) {
+    if (!bridge || pending || !(m.flags || []).includes("chat-only")) return false;
+    const el = doc?.activeElement;
+    return !!(await show(m, route, !!doc?.hasFocus?.() && (!el || el === doc.body || !!o.stage.contains?.(el))));
   }
 
   /**
@@ -232,6 +253,7 @@ export function createDeskGuest(o) {
 
   return {
     open,
+    follow,
     close,
     place,
     /**
@@ -245,5 +267,7 @@ export function createDeskGuest(o) {
     },
     /** The chat shown in place: its machine and its chat there, or null. */
     showing: () => (at ? { machine: at.machine, chain: chainOfHash(at.route) } : null),
+    /** The view of it there ("chat", "changes"…); "" with none shown. */
+    view: () => (at ? String(/** @type {any} */ (parseRoute(at.route)).view || "") : ""),
   };
 }

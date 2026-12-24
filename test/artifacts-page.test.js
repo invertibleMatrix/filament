@@ -387,7 +387,9 @@ describe("what a page keeps and asks, in the harness (step 5, AF-D7, AF-D8)", ()
     assert.match(read("src/ui/harness/panes/artifact.js"), /artifactFrame\(o\.name, \{ title: titleOfName\(o\.name\), onTell: o\.onTell, onAsk: o\.onAsk, mayFill: \(\) => isTyped\(type\) \}\)/);
     assert.match(read("src/ui/harness/panes/pane-host.js"), /onAsk: \(text\) => cb\.artifact\?\.onAsk\(text\),/);
     const app = read("src/ui/harness/app.js");
-    assert.match(app, /artifact: \{ onTell: \(text\) => composer\.add\(text\), onAsk: \(text\) => composer\.add\(text\), onFull: /, "selected, never sent");
+    assert.match(app, /artifact: \{ onTell: \(text\) => void intoBox\(text\), onAsk: \(text\) => void intoBox\(text\), onFull: /, "selected, never sent");
+    // The one hand of what the page writes in the open chat's box: one that runs on another machine takes the words there.
+    assert.match(app, /if \(chain && wordsThere\(String\(chain\), words\)\) return false;\s+composer\.add\(words, how\);\s+return true;/);
     // (changed with the review of 12-10: the chat opens inside `leaving`, which asks a page that holds unsaved work, and the
     // words go into its box once it has)
     assert.match(app, /onAsk: \(chain, words\) => \{\s+if \(chain && wordsThere\(chain, words\)\) return;\s+void \(chain \? openChain\(chain\) : leaving\(\(\) => \{ pushNextAddress = true; newChat\(\); leaveScreen\(\); \}\)\)\.then\(\(went\) => \{ if \(went\) composer\.add\(words\); \}\);/);

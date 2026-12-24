@@ -188,8 +188,8 @@ describe("in the page", () => {
       assert.match(src, /visualCard\(\{ id: vid, title \}, \{ onAsk: writeIn, onTell: writeIn \}\)/);
       assert.doesNotMatch(src.slice(src.indexOf("const writeIn"), src.indexOf("/** Its pictures' cards")), /sendFollowUp|routes\./, "it writes; only the person sends");
       const app = read("src/ui/harness/app.js");
-      assert.match(app, /write: \(text\) => \{\n\s+composer\.add\(text\);/);
-      assert.match(app, /chipActions\.visualWords = \(text\) => composer\.add\(text\);/);
+      assert.match(app, /write: \(text\) => \{\n\s+if \(intoBox\(text\) && /);
+      assert.match(app, /chipActions\.visualWords = \(text\) => void intoBox\(text\);/);
     });
   });
 

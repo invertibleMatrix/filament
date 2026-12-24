@@ -380,7 +380,7 @@ test("the page follows the move: the chat's folder is the answer's before the tr
   const header = readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8");
   const menuOf = readFileSync(new URL("../src/ui/harness/lib/chat-menu.js", import.meta.url), "utf8");
   assert.match(menuOf, /label: "Move to a worktree…", icon: "gitFork", disabled: !has \|\| live \|\| !act,/);
-  assert.match(menuOf, /\n {4}worktreeItem\(c\.has, c\.live, a\.worktree\),\n/, "the chat menu's");
+  assert.match(menuOf, /\n {4}there\(worktreeItem\(c\.has, c\.live, a\.worktree\), "move"\),\n/, "the chat menu's");
   assert.match(header, /\.\.\.\(cb\.onMove \? \{ worktree: \(\) => cb\.onMove\?\.\(\) \} : \{\}\),/, "the header's hand");
   assert.match(header, /const moveItem = \(c\) => worktreeItem\(!!c\?\.chainId, !!c\?\.live, cb\.onMove\);/);
   assert.match(header, /const m = moveItem\(chat\);/, "and the place card's");

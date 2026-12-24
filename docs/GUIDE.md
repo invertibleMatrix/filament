@@ -929,7 +929,8 @@ the chat opens in place, ready to type, while it runs on Studio. While Studio do
 copy here, which says so and that it is the chat as it stood then; the chat takes its place as soon as Studio answers,
 and **Try again** asks now. The row's menu has **Continue here…**, **Bring back changes…** and **Open the copy here**.
 You stay in the chat as it moves: with it on screen, the live chat takes the copy's place when the move ends, there as
-back here.
+back here. Reading further up, on another view such as Changes, or typing in a terminal beside it, you are left at it
+until you are done.
 
 **One owner.** Only one machine can write in the chat. What stays here is a copy to read, with **Open on Studio** over
 its message box. There it is an ordinary chat, marked as come from this computer. A

@@ -350,6 +350,8 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     getContentSize: () => win.size,
     full: false,
     isFullScreen: () => win.full,
+    front: true,
+    isFocused: () => win.front,
     isDestroyed: () => false,
     /** @param {string} ev @param {Function} fn */
     on(ev, fn) {
@@ -3569,6 +3571,30 @@ describe("another machine's chat shown in place", () => {
     t.r.showChat("m-box", "#/task/c3", COL, "dark");
     assert.deepEqual(v.webContents.loads.slice(-1), [`${BOX_PAGE}?only=chat&theme=dark#/task/c3`]);
     assert.equal(v.visible, true);
+  });
+
+  // (fails before: yes — the review of 4691a73e1: a chat that came home as nobody pressed gave the keys to this computer's
+  // page behind the machine the person was typing in, and brought the window over another app)
+  test("let go by itself, the keys stay with the machine showing, and with the app in front until the window is again", async () => {
+    const t = await desk({ kept: [BOX, MAC], answers: { "m-box": answered(BOX.routes[1]), "m-mac": answered(MAC.routes[0]) } });
+    t.r.showChat("m-box", "#/task/c1", COL, "dark");
+    t.r.select("m-mac");
+    await t.settle();
+    const mac = t.viewOf("persist:machine-m-mac").webContents;
+    const at = [mac.focused, t.win.webContents.focused];
+    t.r.hideChat();
+    assert.deepEqual([mac.focused, t.win.webContents.focused], [at[0] + 1, at[1]], "another machine's whole page is what shows");
+    t.r.select(LOCAL_ID);
+    t.r.showChat("m-box", "#/task/c1", COL, "dark");
+    await t.settle();
+    const before = t.win.webContents.focused;
+    t.win.front = false;
+    t.r.hideChat();
+    assert.equal(t.win.webContents.focused, before, "another app is in front");
+    t.win.front = true;
+    t.win.emit("focus");
+    t.win.emit("focus");
+    assert.equal(t.win.webContents.focused, before + 1, "once, as the window is again");
   });
 
   // (fails before: yes — nothing followed a chat's page once it went elsewhere)

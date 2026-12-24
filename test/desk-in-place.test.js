@@ -121,6 +121,34 @@ test("a chat of a machine that shows one alone: the app asked to lay it over the
   assert.equal(p.asked.length, 1, "where it was: nothing told");
 });
 
+// (fails before: yes — the review of 4691a73e1: one that went as nobody pressed opened that machine's whole page over
+// what was read there, and took the keys from another app)
+test("the chat on screen followed to its machine: in place or not at all, the keys its only where this page has them", async () => {
+  const p = page();
+  const g = p.make();
+  assert.equal(await g.follow(STUDIO, "#/task/c1"), true);
+  p.keys(true, "bar");
+  assert.equal(await g.follow(STUDIO, "#/task/c1"), true);
+  p.keys(true, "stage");
+  assert.equal(await g.follow(STUDIO, "#/task/c1"), true);
+  assert.deepEqual(p.asked.filter(([what]) => what === "show").map(([, a]) => a.focus), [false, false, true], "another app has them, the left bar, the chat");
+  assert.equal(g.view(), "chat");
+  const no = page({ shows: () => Promise.resolve(false) });
+  const h = no.make();
+  assert.deepEqual([await h.follow(STUDIO, "#/task/c1"), await h.follow(OLD, "#/task/c1")], [false, false]);
+  assert.deepEqual([no.whole, no.said, h.showing(), h.view()], [[], [], null, ""], "the copy stays");
+  // One pressed is on its way: that is what the person asked for.
+  /** @type {(ok: boolean) => void} */
+  let answer = () => {};
+  const busy = page({ shows: () => new Promise((r) => void (answer = r)) });
+  const b = busy.make();
+  const pressed = b.open(STUDIO, "#/task/c2");
+  assert.equal(await b.follow(STUDIO, "#/task/c1"), false);
+  answer(true);
+  assert.equal(await pressed, true);
+  assert.deepEqual(b.showing(), { machine: "m-studio", chain: "c2" });
+});
+
 // (fails before: yes — nothing took the chat's view from over a menu of This computer's page: the menu stood under it)
 test("out of sight while a menu, a dialog, a screen or a tip's shade lies over the column, or it is too small; back as it goes, where the column is", () => {
   const p = page();
@@ -397,7 +425,7 @@ test("sidebar.js: its rows of another machine's open through the page's guest; t
   for (const said of [
     "    openOnMachine(r.machine, deskRoute(r.there));",
     "    const open = () => openOnMachine(c.machine, deskRoute(c.there));",
-    "    if (cb.openThere) return cb.openThere({ id, name: m.name, flags }, route);",
+    "    if (cb.openThere) return cb.openThere(machine, route);",
     "const guestKey = () => (guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : \"\");",
     "marked: () => (spaceAt ? null : guestAt ? (now.theirsShown().has(guestKey()) ? guestKey() : hereOf(guestAt.machine, String(guestAt.chain)) || guestKey()) : ",
     "const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;",

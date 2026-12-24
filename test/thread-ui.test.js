@@ -86,7 +86,7 @@ describe("the sidebar's threads, as labels.js places them", () => {
   // (fails before: yes — sidebar.js drew every chat by its time, its threads among them)
   test("the bar nests a list's threads in each of its lists, and the row knows how deep it stands", () => {
     const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-    assert.match(bar, /const top = own \? \[\] : nestThreads\(home\);/, "a project's chats at home");
+    assert.match(bar, /const top = own \? \[\] : nestThreads\(\[\.\.\.home, \.\.\.theirs\]\);/, "a project's chats at home");
     assert.match(bar, /nestThreads\(pinned\)/, "Pinned");
     assert.match(bar, /const top = nestThreads\(rest\);/, "the list by time");
     assert.match(bar, /const threads = threadsUnder\.get\(id\) \|\| \[\];/, "a chat's rows end with its threads'");

@@ -699,7 +699,8 @@ async function driveMoves() {
   const homeAt = Date.now();
   const came = /** @type {any} */ (await until(() => inD(`(() => { const b = document.querySelector(".composer-input"); return !document.querySelector(".app-shell.guest-up") && document.querySelector(".content-col")?.textContent.includes("MOVE-HELLO") && !!b && !b.disabled && b.getAttribute("contenteditable") !== "false" && !/read only/.test(document.querySelector(".content-col").textContent) || null })()`), 60000, "the chat home").catch(() => null));
   await picture(harnessD, "38-home");
-  const rowsHome = /** @type {any} */ (await rowsSaid());
+  // Its row says so as the list is read again, a moment after.
+  const rowsHome = /** @type {any} */ (await until(async () => { const r = /** @type {any} */ (await rowsSaid()); return r?.length === 1 && !/Studio/.test(r[0]) ? r : null; }, 3000, "its row here").catch(rowsSaid));
   check("38. continued here from its row's menu: the chat here takes the place of Studio's view, its box open, one row with no machine's name",
     asked === true && came === true && rowsHome?.length === 1 && !/Studio/.test(rowsHome[0]),
     `${asked ? "asked" : "no Continue here in its menu"}; ${came ? `home on screen after ${((Date.now() - homeAt) / 1000).toFixed(1)} s` : "not on screen"}; rows: ${rowsHome?.join(", ") || "none"}`);

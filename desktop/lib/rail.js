@@ -1434,8 +1434,11 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     dressed = key;
     tint(c);
   };
+  /** The keys are owed the page before the person once the window is in front again: it changed as another app was. */
+  let keysOwed = false;
   /** The keys to the page before the person: the app's page while it shows, the machine showing's, else the chat shown in place's. */
   const focus = () => {
+    keysOwed = false;
     if ((adding || popping) && alive(rail)) return rail.webContents.focus();
     const id = showing();
     const v = views.get(id);
@@ -2025,6 +2028,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   for (const ev of ["resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(ev, relayout);
   // A machine paired from the command line meanwhile shows as the window is come back to; the window left, the popover goes.
   win.on("focus", refresh);
+  win.on("focus", () => {
+    if (keysOwed) focus();
+  });
   win.on("blur", () => closePop({ refocus: false }));
   win.on("closed", () => destroy());
 
@@ -2158,7 +2164,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       guest = null;
       layout();
       tell();
-      wc.focus();
+      // Given now, the keys would bring a window that is not in front over the app the person is in.
+      if (win.isFocused()) focus();
+      else keysOwed = true;
     },
     /** The machine whose chat shows in place, while it is in sight; else null. */
     guest: () => guestShown()?.id ?? null,

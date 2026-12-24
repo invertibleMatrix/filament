@@ -491,7 +491,8 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /openOnMachine\(r\.machine, deskRoute\(r\.there\)\);/);
     // (fails before: yes — the review of s2e: a sub-agent's machine said its id with capitals, and Open on found no
     // machine) Its id in lower case, as the app keeps it (desktop/lib/machines.js `idOf`).
-    assert.match(bar, /const id = String\(m\.id \|\| ""\)\.toLowerCase\(\);\n\s+const flags = desk\?\.machines\.find\(\(x\) => x\.id === id\)\?\.flags \|\| \[\];\n\s+if \(cb\.openThere\) return cb\.openThere\(\{ id, name: m\.name, flags \}, route\);\n\s+void \(\/\*\* @type \{any\} \*\/ \(globalThis\)\.filamentApp\?\.openOn\?\.\(id, route\)\)\?\.catch\?\.\(\(\) => \{\}\);/);
+    assert.match(bar, /const machine = asKept\(m\);\n\s+if \(cb\.openThere\) return cb\.openThere\(machine, route\);\n\s+void \(\/\*\* @type \{any\} \*\/ \(globalThis\)\.filamentApp\?\.openOn\?\.\(machine\.id, route\)\)\?\.catch\?\.\(\(\) => \{\}\);/);
+    assert.match(bar, /const id = String\(m\.id \|\| ""\)\.toLowerCase\(\);\n\s+return \{ id, name: m\.name, flags: desk\?\.machines\.find\(\(x\) => x\.id === id\)\?\.flags \|\| \[\] \};/, "by its id as the app keeps it");
     assert.match(bar, /for \(const \[id, chains\] of by\) void bridge\?\.seen\?\.\(id, chains\)\?\.catch\?\.\(\(\) => \{\}\);/);
     assert.match(preload, /seen: \(id, chains\) => ipcRenderer\.invoke\("filament:desk-seen", \{ id: String\(id\), chains: Array\.isArray\(chains\) \? chains\.slice\(0, 50\)\.map\(String\) : \[\] \}\),/);
   });

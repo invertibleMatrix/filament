@@ -3,27 +3,36 @@
 // the place of the copy left behind, in both directions, and nothing is opened for a person who looked away.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createMoveFollow } from "../src/ui/harness/lib/move-follow.js";
+import { atField, createMoveFollow } from "../src/ui/harness/lib/move-follow.js";
 
-/** A page: what it shows of this machine, or of another in place; whether that machine's list holds the chat yet. */
+/** A page: what it shows of this machine, or of another in place; whether that machine's list holds the chat yet; whether what is on screen is in use; whether the app shows a chat in place now. */
 function page() {
-  const at = { here: "ball", there: /** @type {{ machine: string, chain: string } | null} */ (null), listed: false };
+  const at = { here: "ball", there: /** @type {{ machine: string, chain: string } | null} */ (null), listed: false, free: true, shows: true };
   /** @type {string[]} */
   const opened = [];
+  /** @type {(() => void)[]} */
+  const waits = [];
   const follow = createMoveFollow({
-    here: () => (at.there ? "" : at.here),
-    there: () => at.there,
+    here: () => (at.there || !at.here ? null : { chain: at.here, free: at.free }),
+    there: () => at.there && { ...at.there, free: at.free },
     openThere: (chain) => {
-      if (!at.listed) return false;
-      opened.push(`there ${chain}`);
-      at.there = { machine: "m-mac", chain };
-      return true;
+      if (!at.listed) return null;
+      opened.push(`there ${chain}${at.shows ? "" : " refused"}`);
+      if (at.shows) at.there = { machine: "m-mac", chain };
+      return Promise.resolve(at.shows);
     },
     openHere: (chain) => void opened.push(`here ${chain}`),
+    later: (fn) => void waits.push(fn),
   });
   /** A move of "ball" and its thread, said at each step. @param {string[]} states @param {Record<string, any>} [o] */
   const say = (states, o = {}) => { for (const state of states) follow.heard({ transfer: "t1", state, chats: ["ball", "mesh"], to: { id: "M-Mac", name: "Mac" }, ...o }); };
-  return { at, opened, follow, say };
+  /** What waits a moment, that moment over. */
+  const moment = async () => {
+    await new Promise((r) => setImmediate(r));
+    for (const fn of waits.splice(0)) fn();
+    await new Promise((r) => setImmediate(r));
+  };
+  return { at, opened, follow, say, waits, moment };
 }
 const HOME = { here: true, of: { id: "M-Mac", name: "Mac" }, to: { id: "m-pc", name: "PC" } };
 
@@ -98,4 +107,69 @@ test("nothing is opened for one who looked away, for another chat, for a move th
     p.say(states);
     assert.deepEqual(p.opened, [], states.join());
   }
+});
+
+// (fails before: yes — the review of 4691a73e1: it covered the Changes view, or a terminal, the person was at)
+test("held while the person is at something the other would cover, both ways; shown once they are not", async () => {
+  const p = page();
+  Object.assign(p.at, { listed: true, free: false });
+  p.say(["copying", "done"]);
+  p.follow.look();
+  await p.moment();
+  assert.deepEqual(p.opened, []);
+  assert.equal(p.waits.length, 1, "one look at a time waits, however many were asked");
+  p.at.free = true;
+  await p.moment();
+  assert.deepEqual(p.opened, ["there ball"]);
+  assert.equal(p.waits.length, 0, "and none after");
+
+  const home = page();
+  Object.assign(home.at, { there: { machine: "m-mac", chain: "ball" }, free: false });
+  home.say(["copying", "done"], HOME);
+  await home.moment();
+  assert.deepEqual(home.opened, []);
+  home.at.free = true;
+  await home.moment();
+  assert.deepEqual(home.opened, ["here ball"]);
+
+  const left = page();
+  Object.assign(left.at, { listed: true, free: false });
+  left.say(["copying", "done"]);
+  Object.assign(left.at, { here: "notes", free: true });
+  await left.moment();
+  left.at.here = "ball";
+  await left.moment();
+  assert.deepEqual(left.opened, [], "gone to another chat meanwhile: left where it is");
+});
+
+// (fails before: yes — the review of 4691a73e1: refused, the whole page of that machine opened over the chat being read there)
+test("the app showing that machine's whole page, it waits for this computer's; its copy asked for meanwhile stays", async () => {
+  const p = page();
+  Object.assign(p.at, { listed: true, shows: false });
+  p.say(["copying", "done"]);
+  await p.moment();
+  assert.deepEqual(p.opened, ["there ball refused", "there ball refused"]);
+  p.at.shows = true;
+  await p.moment();
+  assert.equal(p.opened.at(-1), "there ball");
+  await p.moment();
+  assert.equal(p.opened.length, 3, "once");
+
+  const copy = page();
+  Object.assign(copy.at, { listed: true, shows: false });
+  copy.follow.asked("ball");
+  copy.follow.look();
+  copy.follow.stays();
+  copy.at.shows = true;
+  await copy.moment();
+  await copy.moment();
+  assert.deepEqual(copy.opened, ["there ball refused"]);
+});
+
+test("a field of the chat's column is in use, its message box and the left bar's are not", () => {
+  const field = (/** @type {string} */ where) => ({ where, matches: () => true });
+  const column = { contains: (/** @type {any} */ el) => el.where !== "bar" };
+  const box = { contains: (/** @type {any} */ el) => el.where === "box" };
+  const at = (/** @type {any} */ el) => atField({ activeElement: el }, column, box);
+  assert.deepEqual([at(field("terminal")), at(field("box")), at(field("bar")), at({ where: "text", matches: () => false }), at(null)], [true, false, false, false, false]);
 });

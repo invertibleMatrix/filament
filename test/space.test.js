@@ -4570,7 +4570,7 @@ describe("its address and the ways in", () => {
     assert.match(sidebar, /lanes\.length \? `\$\{lanes\.length\} lane\$\{lanes\.length === 1 \? "" : "s"\}` : ""/, "its lanes counted from one");
     // Its chats at home, the Space row first: one in Now, or pinned, stands there alone (the Designer's of 10-27); a
     // thread under the chat that started it (thread-ui.test.js).
-    assert.match(sidebar, /const top = own \? \[\] : nestThreads\(home\);\s+body\.replaceChildren\(\.\.\.keptSpaceRows\(g, own, "", !!own\), \.\.\.top\.slice\(0, shownOf\(String\(g\.id\), top\.length\)\)\.flatMap\(\(s\) => rowsOf\(s\)\)/);
+    assert.match(sidebar, /const top = own \? \[\] : nestThreads\(\[\.\.\.home, \.\.\.theirs\]\);\s+body\.replaceChildren\(\.\.\.keptSpaceRows\(g, own, "", !!own\), \.\.\.topRows\(String\(g\.id\), top\.filter\(\(s\) => !s\.machine\)\)/);
     assert.match(sidebar, /"Open its Space"/);
     // (fails before: yes — found by the Hunter on S5a: the count stayed as it was past a row's moment)
     assert.match(sidebar, /nextTimer = soon \? setTimeout\(\(\) => void loadSpaces\(\), /, "Your Space's count asked again when /spaces says it changes");

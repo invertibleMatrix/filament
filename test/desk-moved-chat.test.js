@@ -300,13 +300,16 @@ test("a press opens the chat on the machine that has it; its copy here while tha
     assert.equal(press(BALL), "ball", status);
     assert.deepEqual(silent.splice(0), ["ball"], "said, for the page to open it there once it answers");
   }
+  assert.equal(sb.liveRoute("ball"), null, "nor is it shown by itself there");
   tell(await deskOf(PC, [[MAC, m.mac]]));
   assert.equal(press(BALL), "m-mac #/task/ball");
+  assert.deepEqual([sb.liveRoute("ball")?.machine.id, sb.liveRoute("ball")?.route, sb.liveRoute("notes")], ["m-mac", "#/task/ball", null]);
   // On its way back here: its card here has the Cancel.
   m.mac.sessions = m.mac.sessions.map((s) => ({ ...s, away: { standing: "held", transfer: "tr2", to: PC, at: T } }));
   tell(await deskOf(PC, [[MAC, m.mac]]));
   assert.equal(press(BALL), "ball");
   assert.deepEqual(silent, [], "one on its way is the move's to follow");
+  assert.equal(sb.liveRoute("ball"), null);
   opened.length = 0;
   assert.equal(sb.openLive("notes"), false);
   assert.deepEqual(opened, []);
@@ -410,6 +413,8 @@ test("the Archived view on show, a moved chat named elsewhere on the page still 
   every(host).find((x) => x.getAttribute?.("aria-label") === "Filter and sort").click();
   every(document.body).find((x) => x.getAttribute?.("role") === "menuitemcheckbox" && /Show archived/.test(x.textContent)).click();
   await until(() => rowsOf(list(), /old notes/i) === 1 && !rowsOf(list(), /release/i), "the archived chats alone");
+  // (fails before: yes — words meant for its box there were dropped, or written in its copy's)
+  assert.deepEqual([sb.machineOf("ball"), sb.machineOf("notes"), sb.machineOf("none")], ["Mac", "", ""]);
   assert.equal(sb.openLive("ball"), true);
 });
 

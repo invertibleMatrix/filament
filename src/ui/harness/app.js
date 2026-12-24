@@ -27,7 +27,7 @@ import { chooseView, openingView, settledView } from "./lib/page-view.js";
 import { createSiteTalk, whoWorks, picturesSent } from "./lib/site-talk.js";
 import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT, withSent } from "./lib/visit.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
-import { createMoveFollow } from "./lib/move-follow.js";
+import { atField, createMoveFollow } from "./lib/move-follow.js";
 import { createShell } from "./shell.js";
 import { createTimeline, LIVE_LOST_WORDS } from "./conversation/timeline.js";
 import { fileWords, rewindButton, turnsWords } from "./conversation/rewound.js";
@@ -788,7 +788,7 @@ const rail = createPaneHost(shell.paneHost, {
   onChange: () => { paneButtons?.paint(); browserLine.inSight(rail.front().includes("browser")); narrowNav?.paint(); sitePane?.check(); },
   // An artifact's tab (HarnessV4_Artifacts_Plan AF-D35): its failure's words, and what its page asks on a click
   // (AF-D8), go into the message box of the chat beside it, selected, never sent; Open full is its full view.
-  artifact: { onTell: (text) => composer.add(text), onAsk: (text) => composer.add(text), onFull: (name) => { location.hash = routeFor("artifact", { id: name }); } },
+  artifact: { onTell: (text) => void intoBox(text), onAsk: (text) => void intoBox(text), onFull: (name) => { location.hash = routeFor("artifact", { id: name }); } },
   // An agent's thread beside the chat (proposal_ux §4.7): the part the Sub Agents tab draws, in a tile of its own; the
   // tile's head opens the same thread in the tab.
   thread: {
@@ -1103,8 +1103,7 @@ const mainDoor = {
   // A picture's words from a thread with no box of its own (HarnessV4_Visuals_Plan VS-D51): into the message box, as
   // the chat's own pictures' go; where that box is not on screen, the toast says where they went.
   write: (text) => {
-    composer.add(text);
-    if (viewOf(chatOf(state.currentId)) !== "chat") toast("Written into the chat's message box: it is sent only when you send it");
+    if (intoBox(text) && viewOf(chatOf(state.currentId)) !== "chat") toast("Written into the chat's message box: it is sent only when you send it");
   },
   overrule: (o) => {
     views.show("chat");
@@ -1555,7 +1554,7 @@ chipActions.drewOf = (id, exchange) => {
   return chat?.chainId ? { chain: chat.chainId, drew: drewIn(subagentStore.row(id), chat, id, exchange, subagentStore.shared("drewKept", () => drewKept(chat))) } : null;
 };
 // …and a picture opened under that card: its ask and its Tell write into the message box (VS-D51).
-chipActions.visualWords = (text) => composer.add(text);
+chipActions.visualWords = (text) => void intoBox(text);
 // What a helper published in one exchange, for its card's "Made" line (HarnessV4_Artifacts_Plan AFC-100); one named
 // there opens in its own side-pane tab.
 chipActions.madeOf = (id, exchange) => madeIn(subagentStore.row(id), chatOf(state.currentId) || {}, id, exchange);
@@ -3419,11 +3418,11 @@ const transcript = createTimeline(shell.convFrame, {
     chat.heldPerm = typeof perm === "string" && perm ? perm : null;
     showStanding(chat);
   },
-  onQuote: (text, kind) => composer.add(`> ${kind}: ${text}\n\n`, { select: false }),
+  onQuote: (text, kind) => void intoBox(`> ${kind}: ${text}\n\n`, { select: false }),
   // A visual's button, and its failure's Tell the agent (HarnessV4_Visuals_Plan VS-D7, VS-D8): the words go into the
   // message box, under what is there; only the person sends.
-  onVisualAsk: (text) => composer.add(text),
-  onVisualTell: (text) => composer.add(text),
+  onVisualAsk: (text) => void intoBox(text),
+  onVisualTell: (text) => void intoBox(text),
   // A page the agent published opens in the side pane, in a tab of its own (HarnessV4_Artifacts_Plan AF-D35).
   onOpenArtifact: (name) => rail.openArtifactTab(name),
   onToast: (msg) => toast(msg),
@@ -3492,7 +3491,7 @@ const overview = createOverview({
 // The session's views (HarnessV3-Views VW-D1): the tabs in the header, and the Overview, Plan and Agents views in the
 // frame after the transcript — a task's run log is the Run pane.
 const btwCard = sideQuestionCard({
-  quote: (text) => composer.add(text),
+  quote: (text) => void intoBox(text),
   ask: () => {
     if (!composer.draft().trim()) composer.fill("/btw ");
     else { composer.focus(); toast("Keep your draft or clear it to ask another side question."); }
@@ -5548,6 +5547,8 @@ const sidebar = createSidebar(shell.sidebarHost, {
     paintFromAgents(chatOf(state.currentId));
     paintCrafterLine();
     drawLeaf();
+    // A chat that moved while the window was away is said by the list to be there only now.
+    moveFollow.look();
   },
   onReveal: () => shell.setSidebar(true),
   onHide: () => shell.setSidebar(false),
@@ -7955,10 +7956,20 @@ const movesPressed = new Set();
 const moveCard = createMoveCard({ onAct: (act) => void moveAct(act) });
 /** The chat on screen stays on screen as it moves between machines (lib/move-follow.js). */
 const moveFollow = createMoveFollow({
-  here: () => (deskGuest?.showing() || onScreen(location.hash) ? "" : String(chatOf(state.currentId)?.chainId || "")),
-  there: () => (onScreen(location.hash) ? null : deskGuest?.showing() || null),
-  openThere: (chain) => sidebar.openLive(chain),
-  openHere: (chain) => void openSession((state.sessions || []).find((/** @type {any} */ s) => s.id === chain) || { id: chain, title: "", cwd: "" }, { push: true }),
+  here: () => {
+    const chat = deskGuest?.showing() || onScreen(location.hash) ? null : chatOf(state.currentId);
+    if (!chat?.chainId) return null;
+    return { chain: String(chat.chainId), free: viewOf(chat) === "chat" && chat.following !== false && !atField(document, shell.contentCol, shell.dock) };
+  },
+  there: () => {
+    const on = onScreen(location.hash) ? null : deskGuest?.showing();
+    return on ? { ...on, free: deskGuest?.view() === "chat" } : null;
+  },
+  openThere: (chain) => {
+    const to = sidebar.liveRoute(chain);
+    return to && deskGuest ? deskGuest.follow(to.machine, to.route) : null;
+  },
+  openHere: (chain) => void openSession((state.sessions || []).find((/** @type {any} */ s) => s.id === chain) || { id: chain, title: "", cwd: "" }, { push: true, view: "chat" }),
 });
 composer.asks.append(moveCard.el);
 /** The newest move the chat goes with, its own or its lead's. @param {any} chat */
@@ -11016,11 +11027,22 @@ function openChain(chain) {
  * box is here. @param {string} chain @param {string} words @param {boolean} [files]  a task's files were to go with them
  */
 function wordsThere(chain, words, files = false) {
-  const row = (state.sessions || []).find((/** @type {any} */ s) => s.id === chain);
-  const on = row?.away ? sidebar.liveOf(chain)?.machine.name || row.away.to.name : row?.there?.machine?.name;
+  const on = sidebar.machineOf(chain);
   if (!on) return false;
-  void openChain(chain);
-  void copyText(words, { what: "your words", next: `this chat runs on ${on}, so paste them into its message box there${files ? ". The task's files stay on its card" : ""}` });
+  // Copied first: that machine's page takes the keys as it opens, and a page without them may not copy.
+  void copyText(words, { what: "your words", next: `this chat runs on ${on}, so paste them into its message box there${files ? ". The task's files stay on its card" : ""}` })
+    .finally(() => openChain(chain));
+  return true;
+}
+/**
+ * Words of the page's — a quote, an artifact's or a visual's — into the open chat's message box, below what it holds;
+ * one that runs on another machine takes them there (`wordsThere`). → whether they are in the box here.
+ * @param {string} words @param {{ select?: boolean }} [how]
+ */
+function intoBox(words, how) {
+  const chain = chatOf(state.currentId)?.chainId;
+  if (chain && wordsThere(String(chain), words)) return false;
+  composer.add(words, how);
   return true;
 }
 /** What Library › Agents opens on, once: a Settings page the Library took over names its start (`libraryOf`). */
@@ -11173,7 +11195,7 @@ function applyRoute(route) {
       fromList: artifactFromList,
       onClose: () => { location.hash = artifactFromList ? routeFor("artifacts") : backTo(); },
       // Its failure's words go into the open chat's message box (AFC-25); only the person sends.
-      onTell: (text) => { location.hash = backTo(); composer.add(text); },
+      onTell: (text) => { location.hash = backTo(); void intoBox(text); },
       // A change asked for goes into the message box of the chat that made it, or a new task's (AF-D16, AFC-84).
       onAsk: (chain, words) => {
         if (chain && wordsThere(chain, words)) return;
