@@ -742,11 +742,16 @@ async function driveMoves() {
     return (await inD(`(() => { const b = ${item("Continue here…")}; b?.click(); return !!b && !b.disabled })()`)) === true;
   });
   check("38. a chat of Studio's that never was here, taken from its row's menu: its sheet, then one row of this computer's, its project in the folder named", byRow.ok, byRow.said);
-  const inside = await take("bay", async (s, theirs) => {
+  /** Its row pressed: its page in place, once it says its words. @param {string} name @param {string} s @param {string} theirs */
+  const placed = async (name, s, theirs) => {
     await inD(`(${theirs}?.click(), true)`);
     const page = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html?only=chat`) && p.url.endsWith(encodeURIComponent(s))) ?? null, 20000, "it in place").catch(() => null);
+    if (page) await until(() => evalIn(page, `document.querySelector(".app-shell.chat-only")?.textContent.includes("TAKE-${name}") || null`), 20000, "its words").catch(() => null);
+    return page;
+  };
+  const inside = await take("bay", async (s, theirs) => {
+    const page = await placed("bay", s, theirs);
     if (!page) return false;
-    await until(() => evalIn(page, `document.querySelector(".app-shell.chat-only")?.textContent.includes("TAKE-bay") || null`), 20000, "its words").catch(() => null);
     await evalIn(page, `(document.querySelector(".c-title-btn").click(), true)`).catch(() => null);
     await until(() => evalIn(page, `!!${item("Continue here…")} || null`), 5000, "its own menu").catch(() => null);
     return (await evalIn(page, `(() => { const b = ${item("Continue here…")}; b?.click(); return !!b && !b.disabled })()`).catch(() => false)) === true;
@@ -754,6 +759,27 @@ async function driveMoves() {
   const shows = await until(() => inD(`!document.querySelector(".app-shell.guest-up") && document.querySelector(".content-col")?.textContent.includes("TAKE-bay") || null`), 20000, "the chat here on screen").catch(() => null);
   await picture(harnessD, "38-taken-on-screen");
   check("38. one taken from its own menu, shown in place: the sheet on this computer's page, then the chat here in its place on screen", inside.ok && shows === true, `${inside.said}; ${shows ? "on screen here" : "not on screen here"}`);
+
+  // Asked for in the chat itself: its agent on Studio offers the move to this computer, and the card's press asks this
+  // window for it.
+  const own = (await (await call(portD, "/api/state")).json()).machine;
+  brain = (c) => {
+    if (c.kind !== "anthropic" || !c.body?.tools?.length) return undefined;
+    const said = JSON.stringify(c.body.messages?.at(-1) ?? "");
+    return said.includes("TAKE-cove") ? anthropicReply("", { model: "claude-sonnet-5-5", stop: "tool_use", blocks: [{ type: "tool_use", id: "mv1", name: "thread", input: { action: "move", machine: own.name } }] }) : undefined;
+  };
+  let card = "";
+  const byAsking = await take("cove", async (s, theirs) => {
+    const page = await placed("cove", s, theirs);
+    if (!page) return false;
+    const go = `[...document.querySelectorAll(".move-offer button")].find((b) => b.textContent === "Continue here…")`;
+    await until(() => evalIn(page, `!!${go} || null`), 20000, "the card").catch(() => null);
+    card = String((await evalIn(page, `document.querySelector(".move-offer")?.innerText || ""`).catch(() => "")) ?? "");
+    await picture(harnessD, "38-card");
+    return (await evalIn(page, `(() => { const b = ${go}; b?.click(); return !!b })()`).catch(() => false)) === true;
+  });
+  brain = null;
+  check("38. one asked to come here in its own words, on Studio: its agent's card under the reply, then the sheet on this computer's page", byAsking.ok && card.includes(`Continue this chat on ${own.name}?`), `${byAsking.said}; the card: ${card.replace(/\s+/g, " ").slice(0, 160) || "none"}`);
 
   // How loaded each is: the Machines page's cards, and the menu's rows.
   const gaugesIn = (/** @type {string} */ g, /** @type {string} */ value) => `[...document.querySelectorAll("[data-load]")].map((p) => ({ of: p.getAttribute("data-load"), g: [...p.querySelectorAll("${g}")].map((x) => x.getAttribute("data-gauge") + " " + (x.querySelector("${value}")?.textContent || "")) }))`;

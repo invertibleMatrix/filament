@@ -18,6 +18,7 @@ DELETE /api/remote/devices/*
 DELETE /api/remote/pair
 DELETE /api/runs/*/steer/*
 DELETE /api/sessions/*/flows/*
+DELETE /api/sessions/*/move-offer
 DELETE /api/sessions/*/subagents/*
 DELETE /api/sessions/*/subagents/*/mark-applied
 DELETE /api/skills/*

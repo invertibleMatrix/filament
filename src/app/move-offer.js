@@ -9,12 +9,12 @@ const refused = (/** @type {string} */ words) => Object.assign(new Error(words),
 
 /**
  * @param {{ own: () => { id: string, name: string }, known: () => { id: string, name: string }[], mayGo: (chat: string, branch: string) => Promise<string>,
- *   mark: (chat: string, offer: MoveOffer) => string, told: (chat: string, offer: MoveOffer) => void }} o
+ *   mark: (chat: string, offer: MoveOffer) => string, unmark: (chat: string) => boolean, told: (chat: string, offer: MoveOffer | null) => void }} o
  *   `known`: the machines a chat of this one can go on on, by every name any of its lists has for one, the person's own
  *   first; `mayGo`: why this chat goes nowhere, or on no such branch, in words, "" where nothing is in its way; `mark`:
- *   the offer kept on the turn that runs; `told`: the page
+ *   the offer kept on the turn that runs; `unmark`: the chat's taken off, whether one stood; `told`: the page
  */
-export function createMoveOffers({ own, known, mayGo, mark, told }) {
+export function createMoveOffers({ own, known, mayGo, mark, unmark, told }) {
   /** The machine the agent names, as the person says it: by its id or name, else the one alone that has the words in its name. @param {string} asked */
   const machineOf = (asked) => {
     const want = asked.trim().replace(/^(?:my|the)\s+/i, "").toLowerCase();
@@ -48,6 +48,10 @@ export function createMoveOffers({ own, known, mayGo, mark, told }) {
       const offer = { to, ...(name ? { branch: name } : {}) };
       told(mark(chat, offer), offer);
       return offer;
+    },
+    /** The chat's offer put away: the person's Not now, or their yes to a move of it. @param {string} chat */
+    drop(chat) {
+      if (unmark(chat)) told(chat, null);
     },
   };
 }

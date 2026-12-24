@@ -363,6 +363,7 @@ export const PRESS_TABLE = [
   ["GET /sessions/holders", READS],
   ["GET /sessions/:id", READS],
   ["POST /sessions/:id/open/undismiss", CHAT],
+  ["DELETE /sessions/:id/move-offer", NARROWS],
   ["GET /sessions/:id/goal", READS],
   ["GET /sessions/:id/live-state", READS],
   ["GET /sessions/:id/requests", READS],

@@ -2,9 +2,9 @@
 // A chat's move to another machine as its agent offers it (the thread tool's action `move`: app/agent/thread-tool.js,
 // app/move-offer.js): in Filament's own loop and in a coding agent's session, the call puts an offer on the turn that
 // runs and moves nothing; the machine it names is found as the person says it; what stands in the way is said to the
-// agent; and once the chat went, nothing is offered in it any more. The card under the reply, whose press is the yes
-// (ui/harness/conversation/move-offer.js), in a stand-in page.
-import { after, before, describe, test } from "node:test";
+// agent; and once the person put it away, or the chat went, nothing is offered in it any more. The card under the
+// reply, whose press is the yes (ui/harness/conversation/move-offer.js), in a stand-in page.
+import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -12,24 +12,30 @@ import { join } from "node:path";
 import { threadAtOf, threadCall } from "../src/app/agent/thread-tool.js";
 import { toolGuide } from "../src/app/agent/tool-guides.js";
 import { createMoveOffers } from "../src/app/move-offer.js";
+import { moveOfferEl } from "../src/ui/harness/conversation/move-offer.js";
+import { moveLook } from "../src/ui/harness/lib/move-look.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { stubDocument } from "./helpers/dom-stub.js";
 import { NODE } from "./helpers/runtime.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { keptForAgents, startMachine } from "./helpers/two-machines.js";
-import { until } from "./helpers/wait.js";
+import { gate, until } from "./helpers/wait.js";
 
 const textOf = (/** @type {any} */ m) => (typeof m?.content === "string" ? m.content : (m?.content || []).map((/** @type {any} */ b) => b?.text ?? "").join(""));
 
 test("the machine is found as the person says it: by id, by name, by words of its name; else the agent is told which there are", async () => {
   /** @type {any[]} */
   const marked = [];
+  /** @type {any[]} */
+  const told = [];
   let no = "";
   const offers = createMoveOffers({
     own: () => ({ id: "M-PC", name: "Desk PC" }),
     known: () => [{ id: "m-book", name: "Sam's MacBook Pro" }, { id: "M-Book", name: "travel" }, { id: "m-box", name: "Build box" }, { id: "m-pc", name: "Desk PC" }],
     mayGo: async (_chat, branch) => no || (branch === "main" ? "the project has a branch main already" : ""),
     mark: (chat, offer) => (marked.push(offer), chat),
-    told: () => {},
+    unmark: () => marked.splice(0).length > 0,
+    told: (...said) => void told.push(said),
   });
   const to = async (/** @type {any} */ machine) => (await offers.offer("c1", { machine })).to.id;
   for (const said of ["m-book", "Travel", "sam's macbook pro", "my MacBook", " the macbook "]) assert.equal(await to(said), "m-book", said);
@@ -44,7 +50,11 @@ test("the machine is found as the person says it: by id, by name, by words of it
   no = "it is a thread";
   await assert.rejects(to("box"), /it is a thread/);
   assert.equal(marked.length, 1, "what is refused is offered to nobody");
-  const alone = createMoveOffers({ own: () => ({ id: "m-pc", name: "Desk PC" }), known: () => [], mayGo: async () => "", mark: (c) => c, told: () => {} });
+  told.length = 0;
+  offers.drop("c1");
+  offers.drop("c1");
+  assert.deepEqual(told, [["c1", null]], "put away once, the page is told once");
+  const alone = createMoveOffers({ own: () => ({ id: "m-pc", name: "Desk PC" }), known: () => [], mayGo: async () => "", mark: (c) => c, unmark: () => false, told: () => {} });
   await assert.rejects(alone.offer("c1", { machine: "box" }), /knows no other machine: the person pairs one in Settings › Remote access/);
 });
 
@@ -155,7 +165,16 @@ describe("offered in a running Filament", () => {
     assert.deepEqual((await last(here, c.id)).moveOffer, { to: { id: studio.machine.id.toLowerCase(), name: "Studio" } });
   });
 
-  test("gone on there, the chat offers it no more", async () => {
+  // (fails before: yes — an offer stood on its turn for good)
+  test("Not now puts it away for good", async () => {
+    const c = await chat();
+    await says(c.id, 'MOVE {"machine":"studio"}');
+    assert.ok((await last(here, c.id)).moveOffer);
+    assert.equal((await here.api(`/api/sessions/${c.id}/move-offer`, { method: "DELETE" })).status, 200);
+    assert.equal((await last(here, c.id)).moveOffer, undefined);
+  });
+
+  test("the yes to a move takes it away here, and the chat gone on there offers it no more", async () => {
     const c = await chat();
     await says(c.id, 'MOVE {"machine":"studio"}');
     assert.ok((await last(here, c.id)).moveOffer);
@@ -166,7 +185,166 @@ describe("offered in a running Filament", () => {
     const asked = await until(async () => { const m = await get(); return m.state === "asked" && m; }, "the sheet");
     assert.deepEqual(asked.sheet.blockers, []);
     await here.api(`/api/moves/${at.transfer}/go`, { method: "POST", body: { print: asked.print } });
+    assert.equal((await last(here, c.id)).moveOffer, undefined);
     await until(async () => (await get()).state === "done", "the move's end");
     assert.equal((await last(studio, c.id)).moveOffer, undefined);
+  });
+});
+
+describe("the card under the reply", () => {
+  /** @type {ReturnType<typeof stubDocument>} */
+  let doc;
+  before(() => void (doc = stubDocument()));
+  after(() => doc.restore());
+  afterEach(() => doc.document.body.replaceChildren());
+
+  /** A sheet as the server read it. @param {Record<string, any>} [o] @returns {any} */
+  const sheet = (o = {}) => ({
+    project: { files: 1200, bytes: 3 * 1024 ** 3 }, files: { stays: [{ path: "project/node_modules", kind: "node", made: true, bytes: 1, why: "it is downloaded again" }, { path: "project/.env", kind: "secret", made: false, bytes: 1, why: "it holds secrets" }], staysMore: 0 },
+    there: { folder: "/work/Game", models: { "m-1": true } }, chats: [{ id: "c1" }, { id: "c2" }], counts: { turns: 1, compactions: 0, memories: 0, memoriesStay: 0 },
+    beside: [], servers: [], standing: [], worktrees: [], leaving: { summary: null, form: null }, mode: null, branch: { on: "main", name: "" }, blockers: [], notes: [], ...o,
+  });
+  const OFFER = { to: { id: "m-box", name: "Build box" } };
+  /**
+   * The card of a turn, over a server that reads what `sheets` says, one look after another.
+   * @param {{ turn?: any, reads?: boolean, reach?: any, sheets?: any[], go?: (o: any) => any }} [o]
+   */
+  const drawn = ({ turn = {}, reads = true, reach = { to: { id: "M-Box", name: "Build box" } }, sheets = [sheet()], go = () => ({ state: "copying" }) } = {}) => {
+    const t = { status: "done", moveOffer: OFFER, ...turn };
+    /** @type {any} */
+    const kept = {};
+    /** @type {any[]} */
+    const asked = [];
+    /** @type {any} */
+    let now = null;
+    let print = 0;
+    const calls = /** @type {any} */ ({
+      look: async (/** @type {any} */ o) => {
+        asked.push(["look", o.machine, o.branch]);
+        now = { transfer: o.transfer, to: OFFER.to, state: "asked", print: `p${++print}`, sheet: sheets.length > 1 ? sheets.shift() : sheets[0] };
+      },
+      get: async () => now,
+      go: async (/** @type {string} */ _t, /** @type {any} */ o) => (asked.push(["go", o.print]), go(o)),
+      cancel: async () => void asked.push(["cancel"]),
+    });
+    /** @type {import("../src/ui/harness/conversation/move-offer.js").OfferActs} */
+    const on = {
+      reads,
+      reach: async (id) => (asked.push(["reach", id]), reach),
+      look: ({ machine, branch, paint }) => Object.assign(moveLook({ chat: "c1", machine, branch, calls, newTransfer: () => "t1", paint, onGoing: (m) => void asked.push(["going", m.state]) }), { off: () => void asked.push(["off"]) }),
+      onDetails: (machine, branch) => void asked.push(["details", machine, branch]),
+      onHere: () => void asked.push(["here"]),
+      onNotNow: () => void asked.push(["not now"]),
+    };
+    const card = (stands = true) => {
+      const el = /** @type {any} */ (moveOfferEl(t, stands, on, kept));
+      doc.document.body.replaceChildren(...(el ? [el] : []));
+      return el;
+    };
+    card();
+    const buttons = () => /** @type {any[]} */ ([...doc.document.body.querySelectorAll("button")]);
+    return {
+      t, asked, card,
+      words: () => /** @type {any[]} */ ([...doc.document.body.querySelectorAll(".turn-offer-why")]).map((p) => p.textContent),
+      labels: () => buttons().map((b) => (b.hasAttribute("disabled") ? `(${b.textContent})` : b.textContent)),
+      press: (/** @type {string} */ label) => buttons().find((b) => b.textContent === label && !b.hasAttribute("disabled")).click(),
+    };
+  };
+
+  // (fails before: yes — an offer was drawn nowhere)
+  test("it stands under a reply that ended, until the person writes again; one that was stopped, or still runs, has none", async () => {
+    for (const turn of [{ status: "streaming" }, { stopped: { by: "user" } }, { moveOffer: null }]) assert.equal(drawn({ turn }).card(), null);
+    assert.ok(drawn({ turn: { status: "open", cutOff: true } }).card(), "a restart cut it off");
+    const c = drawn();
+    const el = c.card();
+    assert.equal(c.card(), el, "drawn again, it is the same card, read once");
+    await until(() => c.labels()[0] === "Move", "the sheet read");
+    assert.equal(c.card(false), null);
+    assert.deepEqual(c.asked, [["reach", "m-box"], ["look", "M-Box", ""], ["off"], ["cancel"]], "what was only looked at ends with it");
+  });
+
+  test("Move is the yes to what it says: pressed once read, by its print", async () => {
+    const c = drawn({ turn: { moveOffer: { ...OFFER, branch: "claw" } }, sheets: [sheet({ branch: { on: "main", name: "claw" } })] });
+    assert.deepEqual([c.words(), c.labels()], [["Looking for Build box…"], ["Not now"]]);
+    await until(() => c.labels()[0] === "Move", "the sheet read");
+    assert.match(c.card().textContent, /^Continue this chat on Build box\?/);
+    assert.deepEqual(c.words(), [
+      "A copy of its project goes with it, and 1 child thread: 1,200 files, 3.0 GB, uncommitted work with them, to /work/Game. The project here stays, and the chat here is then read only.",
+      "claw starts where main stands now, your uncommitted work with it: main stays as it is.",
+      "Left out: .env, not made again there; node_modules, made again there.",
+    ]);
+    assert.deepEqual(c.labels(), ["Move", "Details…", "Not now"]);
+    c.press("Details…");
+    c.press("Not now");
+    c.press("Move");
+    assert.deepEqual([c.words().at(-1), c.labels()], ["Asking Build box…", ["(Move)"]]);
+    await until(() => c.asked.at(-1)[0] === "going", "the yes taken");
+    assert.deepEqual(c.asked.slice(1), [["look", "M-Box", "claw"], ["details", "m-box", "claw"], ["not now"], ["go", "p1"], ["going", "copying"]]);
+  });
+
+  // (found with a real chat: the server takes the offer off as it takes the yes, and the feed says so before its answer)
+  test("the offer taken off while the yes is on its way takes nothing back: the move goes; a yes refused then lets go of what was looked at", async () => {
+    for (const refused of [false, true]) {
+      const answer = gate();
+      const c = drawn({
+        go: async () => {
+          await answer.promise;
+          if (refused) throw Object.assign(new Error("another of its moves is under way"), { status: 409 });
+          return { state: "copying" };
+        },
+      });
+      await until(() => c.labels()[0] === "Move", "the sheet read");
+      c.press("Move");
+      c.t.moveOffer = null;
+      assert.equal(c.card(), null);
+      answer.open();
+      await until(() => ["going", "cancel"].includes(c.asked.at(-1)[0]), "its answer");
+      assert.deepEqual(c.asked.slice(2), [["go", "p1"], ["off"], refused ? ["cancel"] : ["going", "copying"]]);
+    }
+  });
+
+  test("a project that changed since is read again, and shown, before anything goes", async () => {
+    let changed = true;
+    const c = drawn({
+      sheets: [sheet(), sheet({ project: { files: 1201, bytes: 3 * 1024 ** 3 } })],
+      go: () => {
+        if (!changed) return { state: "copying" };
+        changed = false;
+        throw Object.assign(new Error("what would go changed since you looked"), { status: 409, body: { changed: true } });
+      },
+    });
+    await until(() => c.labels()[0] === "Move", "the sheet read");
+    c.press("Move");
+    await until(() => c.words().at(-1) === "What would go changed since you looked: this is how it stands now.", "it is said");
+    assert.deepEqual([c.labels()[0], c.asked.some((x) => x[0] === "going")], ["Move", false]);
+  });
+
+  test("what is in the way is said, with no Move; a branch that machine takes none of is said, and not asked for", async () => {
+    const c = drawn({ sheets: [sheet({ blockers: [{ code: "ROOM", words: "that drive has too little room" }] })] });
+    await until(() => c.labels().includes("(Move)") && c.words().length > 1, "the sheet read");
+    assert.equal(c.words().at(-1), "That drive has too little room.");
+    const b = drawn({ turn: { moveOffer: { ...OFFER, branch: "claw" } }, sheets: [sheet({ branch: null, blockers: [{ code: "BRANCH", words: "a new branch needs git there" }] }), sheet({ branch: null })] });
+    await until(() => b.labels()[0] === "Move", "read again without it");
+    assert.deepEqual([b.words().at(-1), b.asked.slice(1)], ["No new branch is made: a new branch needs git there.", [["look", "M-Box", "claw"], ["look", "M-Box", ""]]]);
+  });
+
+  test("a view-only device reads the words alone; the computer the chat is to come to asks for it itself; no way there says so", async () => {
+    const view = drawn({ reads: false });
+    assert.deepEqual([view.labels(), view.asked], [[], []]);
+    assert.match(view.words()[0], /once somebody with full access here presses Move\.$/);
+    const home = drawn({ reach: { here: true } });
+    await until(() => home.labels()[0] === "Continue here…", "asked from there");
+    home.press("Continue here…");
+    assert.deepEqual(home.asked, [["reach", "m-box"], ["here"]]);
+    const none = drawn({ reach: {} });
+    await until(() => none.labels()[0] === "Pick a machine…", "no way there");
+    assert.match(none.words()[0], /^Nothing here reaches Build box\. Sit down at it and choose Continue here… from this chat's menu there, or pair the two/);
+  });
+
+  test("under a reply of long ago nothing is read until the person asks", async () => {
+    const c = drawn({ turn: { endedAt: Date.now() - 2 * 60 * 60_000 } });
+    assert.deepEqual([c.labels(), c.asked], [["Read what would go", "Details…", "Not now"], []]);
+    c.press("Read what would go");
+    await until(() => c.labels()[0] === "Move", "the sheet read");
   });
 });

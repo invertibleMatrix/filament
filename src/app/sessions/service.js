@@ -7897,6 +7897,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     offerWritten(chain.id, live, { moveOffer: offer });
     return chain.id;
   }
+  /** That offer put away: the person's Not now, or their yes to a move of the chat. → whether one stood. @param {string} id */
+  function dropMoveOffer(id) {
+    const live = liveTurns.get(id);
+    const turns = archive().turnsMarked(id, "moveOffer");
+    if (!live?.moveOffer && !turns.length) return false;
+    if (live) live.moveOffer = undefined;
+    for (const turn of turns) archive().mergeTurnMeta(turn, { moveOffer: undefined });
+    return true;
+  }
 
   /**
    * Stop the harness's own running turn (the Stop, D16's harness branch; a flow's stop of a box's chat): composing,
@@ -12165,6 +12174,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     offerFlowInTurn,
     offerPlanInTurn,
     offerMoveInTurn,
+    dropMoveOffer,
     /** The chats whose harness turn runs now: a clean stop notes them (HarnessV3-TaskGraph-v2 TG2-D85). */
     running: () => [...liveTurns.keys()],
     /**

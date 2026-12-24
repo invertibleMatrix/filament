@@ -144,6 +144,32 @@ export const turnsWords = (move) => {
 /** What becomes of the branch the chat is on, where it goes on on a new one. @param {{ on: string | null, name: string }} branch */
 export const newBranchWords = ({ on, name }) => `${name} starts where ${on ?? "the project"} stands now, your uncommitted work with it${on ? `: ${on} stays as it is` : ""}.`;
 
+/**
+ * What a sheet comes down to on the card of an agent's offer, a line each: what goes and where to, what is left out,
+ * what both machines changed, and what is in the way. @param {any} move  its sheet read
+ * @returns {{ words: string, as?: "err" }[]}
+ */
+export function offerWords(move) {
+  const s = move.sheet;
+  const inWay = s.blockers.map((/** @type {any} */ b) => ({ words: sentence(b.words), as: /** @type {const} */ ("err") }));
+  if (!s.there) return [...inWay, ...s.notes.map((/** @type {any} */ n) => ({ words: sentence(n.words) }))];
+  const w = sheetWords(move);
+  const { other } = endsOf(move);
+  const threads = s.chats.length - 1;
+  const names = (/** @type {boolean} */ made) => w.folders.filter((f) => f.made === made && !f.none).map((f) => f.name);
+  /** @param {string[]} all @param {string} why */
+  const out = (all, why) => (all.length ? `${all.slice(0, 4).join(", ")}${all.length > 4 ? ` and ${all.length - 4} more` : ""}, ${why}` : "");
+  const left = [out(names(false), "not made again there"), out(names(true), "made again there")].filter(Boolean).join("; ");
+  return [
+    { words: `${s.back ? "What changed in its project" : "A copy of its project"} goes with it${threads ? `, and ${count(threads, "child thread")}` : ""}: ${s.project.files ? `${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them` : "nothing since it came here"}, to ${s.there.folder}. The project here stays, and the chat here is then read only.` },
+    ...(s.branch?.name ? [{ words: newBranchWords(s.branch) }] : []),
+    { words: turnsWords(move) },
+    { words: w.both ? `${count(w.both.files.length + w.both.more, "file")} changed on both machines: the one here goes into place, and ${other.name}'s own is kept there for 30 days.` : "" },
+    { words: left ? `Left out: ${left}.` : "" },
+    ...inWay,
+  ].filter((x) => x.words);
+}
+
 /** How far the read of what goes is. @param {any} move */
 export const readingWords = (move) => {
   const p = move?.progress;

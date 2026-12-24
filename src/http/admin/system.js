@@ -177,8 +177,9 @@ export function systemRoutes(a) {
           // of 11-06). It says; it guards nothing.
           machine: machine?.get() ?? null,
           viewer: r.req?.socket && !isLocalCaller(r.req) ? "remote" : "local",
-          // The paired device that reads it, and its scope — the page draws a view-only device's controls off.
-          device: r.who?.kind === "device" ? { id: r.who.device.id, name: r.who.device.name, scope: r.who.scope } : null,
+          // The paired device that reads it, its scope — the page draws a view-only device's controls off —, and the
+          // machine whose app it is, where its claim said one: what is to go on there is asked for from there.
+          device: r.who?.kind === "device" ? { id: r.who.device.id, name: r.who.device.name, scope: r.who.scope, ...(r.who.device.machine ? { machine: r.who.device.machine } : {}) } : null,
           // One a website let into the whole of Filament: the website whose page shows this one, and until when.
           ...(r.who?.kind === "device" && r.who.visit ? { visit: { site: r.who.site, until: r.who.device.expiresAt } } : {}),
           // This computer's calls without its owner key since this start, and the programs that made them

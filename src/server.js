@@ -4681,6 +4681,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     transfers,
     moves,
     chatHandover: () => chatHandover,
+    moveOffers: () => moveOffers,
     chatCalling: () => chatCalling,
     bringBack: () => bringBack,
     movePlaces,
@@ -5163,6 +5164,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       events.publish("turns", { type: "chat-move", chainId: move.chat, move });
       moves.lines.tell(move.transfer, move);
     },
+    taken: (chainId) => moveOffers.drop(chainId),
     ended(transfer, over) {
       moves.lines.close(transfer);
       if (over) moves.tickets.end(transfer, "line");
@@ -5202,7 +5204,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     mayGo: (chainId, branch) => chatHandover.mayGo(chainId, branch),
     mark: (chainId, offer) => sessions.offerMoveInTurn(chainId, offer),
-    told: (chainId, offer) => events.publish("turns", { type: "move-offer", chainId, ...offer }),
+    unmark: (chainId) => sessions.dropMoveOffer(chainId),
+    told: (chainId, offer) => events.publish("turns", { type: "move-offer", chainId, ...(offer ?? { to: null }) }),
   });
   const embedDoor = createEmbedDoor({
     settings: () => embedNow.settings,

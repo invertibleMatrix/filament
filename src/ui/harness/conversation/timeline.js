@@ -47,6 +47,7 @@ import { memoryNoteEl } from "./cards.js";
 import { filesRewoundRow, rewoundRow } from "./rewound.js";
 import { followStore, subagentMarkRow } from "./subagent-marks.js";
 import { sideOfferRow } from "./side-offer.js";
+import { moveOfferEl } from "./move-offer.js";
 import { heldAnswered, heldLaunchRow, heldRound } from "./held-launch.js";
 import { thinkEl } from "./reasoning.js";
 import { visualCard } from "./visual.js";
@@ -1051,6 +1052,7 @@ function pausePointer(turn, words, onGo) {
  *   onWatchRun: (chat: any) => void, onExplain?: (chat: any, turn: any) => void, onOpenPlan: () => void,
  *   onOpenFork?: (chat: any, fork: any) => void, onCommand?: (chat: any, command: string) => void,
  *   onRunAsFlow?: (chat: any, words: string) => void, sessionRow?: (id: string) => any, onAddLine?: (line: string) => void,
+ *   moveOffer?: (chat: any) => import("./move-offer.js").OfferActs | null,
  *   onPlanOffer?: (chat: any, o: { words: string, depth: string }) => void, onJustDo?: (chat: any) => void,
  *   onApprovePlan?: (chat: any) => void, onAmendPlan?: (chat: any) => void,
  *   onInspector?: (chat: any, tab?: string) => void, getFolder?: () => string, setFolder?: (p: string) => void,
@@ -2615,8 +2617,8 @@ export function createTimeline(host, cb) {
   /**
    * The card under a turn's reply, one at most: Run as a flow, where its agent offered it (OA6); a plan offered first
    * (the owner's plan mode of 11-06), until the person's next message of their own (`cardStands`: a wake, a goal's
-   * round, a resume or its coding agent's own turn after it leaves it standing); or a /plan's card, which opens the
-   * Plan — with Approve and Amend until that message too.
+   * round, a resume or its coding agent's own turn after it leaves it standing); the chat's move to another machine, as
+   * long; or a /plan's card, which opens the Plan — with Approve and Amend until that message too.
    * @param {any} c @param {any} turn
    */
   function offerOf(c, turn) {
@@ -2624,8 +2626,19 @@ export function createTimeline(host, cb) {
     return (
       flowOfferEl(turn, (words) => cb.onRunAsFlow?.(c, words)) ||
       planOfferEl(turn, stands, { onPlan: (o) => cb.onPlanOffer?.(c, o), onJustDo: () => cb.onJustDo?.(c) }, turn.planOffer ? (keptOf(turn).plan ??= {}) : undefined) ||
+      (turn.moveOffer || turn.cardKept?.move ? moveOfferEl(turn, stands && !c?.away, cb.moveOffer?.(c) ?? null, (keptOf(turn).move ??= {})) : null) ||
       planReadyEl(turn, () => cb.onOpenPlan(), stands ? { onApprove: () => cb.onApprovePlan?.(c), onAmend: () => cb.onAmendPlan?.(c) } : null)
     );
+  }
+
+  /** The cards under the replies weighed again, but the one of a turn that begins: one whose moment passed goes. @param {any} [begun] */
+  function offersAgain(begun) {
+    for (const turn of chat?.turns || []) {
+      const v = turn !== begun ? view.get(turn) : null;
+      if (!v?.offer || turn.flowOffer) continue;
+      v.offer = offerOf(chat, turn);
+      layout(turn, v);
+    }
   }
 
   /** A past turn's work, which the transcript holds back (a long session's is hundreds of megabytes): its next
@@ -3489,6 +3502,8 @@ export function createTimeline(host, cb) {
       return true;
     },
 
+    offersAgain,
+
     /** Begin a turn: the bubble now, the reply streams into it. The previous turn's question is answered. */
     startTurn(turn) {
       if (!owned(turn)) return; // the send's chat was switched away from before this landed
@@ -3497,12 +3512,7 @@ export function createTimeline(host, cb) {
       inner.classList.remove("draft");
       // A plan's offer and its Approve stand until the person's next message of their own (11-10): one sent here ends
       // an earlier one's.
-      for (const prev of chat?.turns || []) {
-        const pv = prev !== turn && (prev.planOffer || prev.planReady) ? view.get(prev) : null;
-        if (!pv?.offer) continue;
-        pv.offer = offerOf(chat, prev);
-        layout(prev, pv);
-      }
+      offersAgain(turn);
       for (const prev of chat?.turns || []) {
         if (prev === turn || !(prev.paused || prev.foldLeftOpen)) continue;
         const pv = view.get(prev);
@@ -3982,7 +3992,7 @@ export function createTimeline(host, cb) {
         // A command answer never has facts (no model call); the retry is only for a model turn's write race — and for
         // the stamp that says whom a turn that named some with an `@` did not use (OA-D12), written after the facts — and
         // for its offer of Run as a flow, heard on the feed while it ran (OA6).
-        if ((!row?.facts || ((turn.use?.length || turn.useNoted) && !Array.isArray(row?.unused)) || (turn.flowOffer === true && row?.flowOffer !== true) || (turn.planCard === true && !row?.planReady) || (!!turn.planOffer && !row?.planOffer)) && !isCommand) {
+        if ((!row?.facts || ((turn.use?.length || turn.useNoted) && !Array.isArray(row?.unused)) || (turn.flowOffer === true && row?.flowOffer !== true) || (turn.planCard === true && !row?.planReady) || (!!turn.planOffer && !row?.planOffer) || (!!turn.moveOffer && !row?.moveOffer)) && !isCommand) {
           await new Promise((later) => setTimeout(later, 700));
           row = (await tail()) || row;
         }
@@ -3999,6 +4009,7 @@ export function createTimeline(host, cb) {
           turn.flowOffer = row.flowOffer === true || turn.flowOffer === true;
           turn.planReady = row.planReady || turn.planReady || null;
           turn.planOffer = row.planOffer || turn.planOffer || null;
+          turn.moveOffer = row.moveOffer || turn.moveOffer || null;
         }
       }
       // A command Filament answered itself, as the reload reads it (history.js): the answer is Filament's own text, kept

@@ -880,6 +880,11 @@ export function sessionRoutes(a) {
         return sendJson(r.res, 200, { ok: true });
       })),
     ],
+    // The move to another machine its agent offered under a reply (app/move-offer.js), put away: the person's Not now.
+    ["DELETE", "/sessions/:id/move-offer", guard(writes((r) => {
+      a.moveOffers().drop(String(r.params.id));
+      return sendJson(r.res, 200, { ok: true });
+    }))],
     // The goal a page's goal bar follows, and whether the chat is pinned: what `GET /sessions/:id` says of them in force
     // (`inForce.goal`, `inForce.pinned`), read off the chat alone — not its statistics (its turns, its records, memory's
     // rows), which that answer builds.

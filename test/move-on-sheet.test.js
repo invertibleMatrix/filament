@@ -293,6 +293,18 @@ describe("the sheet", () => {
     assert.deepEqual(s.asked.slice(2).map(([op, o]) => [op, o.machine]), [["cancel", "Laptop"], ["cancel", "Slow"]], "what was only looked at is let go of");
   });
 
+  // (fails before: yes — a sheet closed right after its Continue took back the move it began)
+  test("closed while its yes is on its way, the move goes all the same", async () => {
+    const answer = gate();
+    const s = opened({ Studio: machine("Studio") }, { go: () => answer.promise.then(() => ({ transfer: "t1", to: { name: "Studio" }, state: "copying" })) });
+    await s.isRead();
+    s.goBtn().click();
+    s.d.close();
+    answer.open();
+    await until(() => s.going.length, "the move");
+    assert.deepEqual([s.going[0].state, s.asked.map((/** @type {any[]} */ x) => x[0])], ["copying", ["look", "go"]]);
+  });
+
   test("a folder made again there is ticked to go, and stays on the list to be left out again; a folder typed is asked for", async () => {
     const s = opened({ Studio: machine("Studio") }, { sheet: (o) => read({ files: o.take.length ? { stays: [] } : {}, there: { folder: o.folder || "/work/Game" } }) });
     await s.isRead();

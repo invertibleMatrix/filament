@@ -970,8 +970,13 @@ from Studio in the same way.
 
 **From a terminal.** `filament chats continue <id> --to Studio` prints the same sheet and the value that says yes to it;
 `--here` brings the chat home, `--here --from Studio` takes one that never was here, and `filament chats bring <id>` brings back the changed files alone. While the desktop app
-runs, the yes is yours: the command prints a link instead, which opens the sheet. You can also just ask the chat to
-continue on another machine: its agent runs the command and gives you that link.
+runs, the yes is yours: the command prints a link instead, which opens the sheet.
+
+**Just ask.** Write it in the chat: "continue this on my MacBook", or "…on a new branch for the claw rework". The agent
+offers the move and moves nothing itself. A card under its reply says what goes and what is left out, and **Move** is
+your yes to exactly that: the project goes as it stands at the press, and if where it goes or which chats go changed
+meanwhile, the card reads it again and shows you first. **Details…**
+opens the whole sheet, and **Not now** puts the card away.
 
 ### Your agents on your other machines
 

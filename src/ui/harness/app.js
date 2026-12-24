@@ -111,6 +111,7 @@ import { threadsWaiting } from "./lib/thread-letters.js";
 import { branchWords, isReceipt, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { moveOnSheet } from "./move-on-sheet.js";
+import { moveLook } from "./lib/move-look.js";
 import { bringBackSheet } from "./bring-back-sheet.js";
 import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { clockWords } from "./lib/space-dashboards.js";
@@ -321,7 +322,7 @@ const TOUR_CHAT_ONLY_WORDS = "The welcome tour runs on this machine's whole page
 // A view-only device (the owner's remote Filament of 11-06, p4-view-ui): its page reads this Filament and offers nothing
 // the server would refuse it — no Send, New chat, Start or terminal (`paintViewOnly`).
 /** The paired device this page is, as /api/state says it; null on this computer's page, or the admin token's.
- *  @type {{ id: string, name: string, scope: string } | null} */
+ *  @type {{ id: string, name: string, scope: string, machine?: string } | null} */
 let device = null;
 let viewerHost = "";
 /** The page is a view-only device's. */
@@ -393,7 +394,7 @@ const shell = createShell(must("app"), {
     },
     onMoveOn: () => {
       const c = chatOf(state.currentId);
-      if (c?.chainId) openMoveOn({ id: String(c.chainId), title: chatTitle(c), model: baseModelOf(c.model || ""), live: state.runningChains.has(String(c.chainId)) });
+      if (c?.chainId) openMoveOn(moverOf(c));
     },
     ...(comeHere ? { onComeHere: () => {
       const c = chatOf(state.currentId);
@@ -1813,6 +1814,18 @@ onBus((msg) => {
   if (msg?.type !== "plan-offer") return;
   const turn = chatByChain(String(msg.chainId || ""))?.live?.turn;
   if (turn) turn.planOffer = { depth: String(msg.depth || "standard"), side: msg.side === true };
+});
+// The chat's move to another machine, offered so too, or put away: the person's Not now, or their yes to a move of it.
+onBus((msg) => {
+  if (msg?.type !== "move-offer") return;
+  const chat = chatByChain(String(msg.chainId || ""));
+  if (!chat) return;
+  if (msg.to) {
+    if (chat.live?.turn) chat.live.turn.moveOffer = { to: msg.to, ...(msg.branch ? { branch: msg.branch } : {}) };
+  } else {
+    for (const turn of [...chat.turns, chat.live?.turn]) if (turn) turn.moveOffer = null;
+    if (chat === chatOf(state.currentId)) transcript.offersAgain();
+  }
 });
 const savedFlows = createSavedFlows(() => flowRoutes(flowList.chainId() || "").saved(), () => {
   views.side.paint();
@@ -3396,6 +3409,25 @@ const transcript = createTimeline(shell.convFrame, {
     void sendOrQueue(planSendText(o.depth));
   },
   onJustDo: () => void sendOrQueue(JUST_DO_TEXT),
+  // The chat's move to another machine as its agent offered it: read, and gone on with, as its sheet does.
+  moveOffer: (chat) => {
+    const id = String(chat?.chainId || "");
+    if (!id) return null;
+    return {
+      reads: !viewOnlyPage(),
+      reach: async (machine) => {
+        const to = (await moveOn.places()).find((m) => sameMachine(m, { id: machine }));
+        return to ? { to } : { here: !!comeHere && device?.machine === machine.toLowerCase() };
+      },
+      look: ({ machine, branch, paint }) => {
+        const look = moveLook({ chat: id, machine, branch, calls: moveOn, newTransfer: newSendId, paint, onGoing: moveHeard });
+        return Object.assign(look, { off: onBus(look.heard) });
+      },
+      onDetails: (machine, branch) => openMoveOn(moverOf(chat), null, machine, branch),
+      onHere: () => comeHere?.(id),
+      onNotNow: () => void api(`/sessions/${encodeURIComponent(id)}/move-offer`, { method: "DELETE" }).catch((/** @type {any} */ e) => toast(errText(e), "err")),
+    };
+  },
   onApprovePlan: () => void sendOrQueue(PLAN_GO_TEXT),
   onAmendPlan: () => {
     const draft = composer.draft().trimStart();
@@ -8056,16 +8088,19 @@ async function moveAct(act, move = moveWith(chatOf(state.currentId))) {
   movesPressed.delete(move.transfer);
   paintMove(chatOf(state.currentId));
 }
+/** A chat open here, as its sheet takes it. @param {any} c */
+const moverOf = (c) => ({ id: String(c.chainId), title: chatTitle(c), model: baseModelOf(c.model || ""), live: state.runningChains.has(String(c.chainId)) });
 /**
  * Its sheet, for a chat open here or not; `comes`, for one that is on that machine and is to continue here.
  * @param {{ id: string, title: string, model: string, live: boolean }} chat @param {{ id: string, name: string } | null} [comes]
- * @param {string} [first]  the machine it was asked to go on on
+ * @param {string} [first]  the machine it was asked to go on on @param {string} [branch]  a new branch asked for there
  */
-function openMoveOn(chat, comes = null, first = "") {
+function openMoveOn(chat, comes = null, first = "", branch = "") {
   moveOnSheet({
     chat,
     comes,
     first,
+    branch,
     calls: moveOn,
     newTransfer: newSendId,
     hear: onBus,

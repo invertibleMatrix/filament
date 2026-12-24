@@ -4879,6 +4879,10 @@ export class Archive {
       return meta;
     });
   }
+  /** The turns of a chain whose meta has that key, by id, oldest first. @param {string} chainId @param {string} key @returns {number[]} */
+  turnsMarked(chainId, key) {
+    return this.#q(`SELECT id FROM turns WHERE chain_id = ? AND ${jsonAt("meta_json", key)} IS NOT NULL ORDER BY n`).all(String(chainId)).map((/** @type {any} */ r) => Number(r.id));
+  }
   /** A turn's meta, read light — no bodies — the facts fold's read (Facade D2). → the meta object, or null. */
   turnMeta(turnId) {
     const row = this.#q("SELECT meta_json FROM turns WHERE id = ?").get(turnId);

@@ -97,15 +97,15 @@ const GIVEN = new Set(["giving", "given", "done"]);
  *   sessionTurns: Pick<import("../services/session-turns.js").SessionTurns, "acquire" | "release">, work: () => import("../core/running-state.js").RunningState,
  *   learning: (chat: string) => boolean, unapplied: (chat: string) => number, flowsOf: (chat: string) => readonly any[], modelAway: (name: string) => string,
  *   ended?: (transfer: string, over: boolean) => void, line: import("../services/move/lines.js").Lines["end"], ticketAt: (o: { machine: string, transfer: string }) => Promise<{ to: { id: string, name: string }, ways: Way[], ticket: string }>,
- *   machine: () => { id: string, name: string }, system: () => string, key: () => Buffer, notYet?: () => string, told?: (move: any) => void,
+ *   machine: () => { id: string, name: string }, system: () => string, key: () => Buffer, notYet?: () => string, told?: (move: any) => void, taken?: (chat: string) => void,
  *   now?: () => number, restMs?: number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
  *   `settle`: what the chat's coding agents spent that no turn showed, booked on its record while it is written here;
  *   `work`: what Filament is at now (work-now.js); `learning`: whether memory reads the chat; `unapplied`: how many of its
  *   sub-agents' changes wait to be applied; `ticketAt`: a ticket for the transfer opened there by the access this
  *   Filament keeps (move-places.js); `notYet`: why the moves are not known, before `start`; `told`: a move that went on, as
- *   the page shows it
+ *   the page shows it; `taken`: the person said yes to one of that chat
  */
-export function createChatHandover({ dataDir, copiers, records, packages, owners, archive, git, sessions, settle, sessionTurns, work, learning, unapplied, flowsOf, modelAway, line, ticketAt, machine, system, key, notYet = () => "Filament is starting: ask again in a moment", told = () => {}, ended = () => {}, now = Date.now, restMs = REST_MS, againMs = AGAIN_MS, log = () => {} }) {
+export function createChatHandover({ dataDir, copiers, records, packages, owners, archive, git, sessions, settle, sessionTurns, work, learning, unapplied, flowsOf, modelAway, line, ticketAt, machine, system, key, notYet = () => "Filament is starting: ask again in a moment", told = () => {}, taken = () => {}, ended = () => {}, now = Date.now, restMs = REST_MS, againMs = AGAIN_MS, log = () => {} }) {
   /** @type {Map<string, Move>} */
   const moves = new Map();
   /** Whether what the disk says of the moves is read: till then none is known to be over. */
@@ -827,6 +827,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     const no = [...f.blockers, ...there.blockers, ...t.sheet.blockers][0];
     if (no) throw refusal(409, no.words, { code: no.code });
     noOther(m, f.ids);
+    taken(t.chat);
     set(m, "copying", { summary: summary && !!t.sheet.leaving?.summary, at: now() });
     under(m, drive);
     return view(m);

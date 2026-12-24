@@ -857,6 +857,8 @@ export function transcriptTurns(transcript, was = null) {
       ...(t.flowOffer === true ? { flowOffer: true } : {}),
       // A plan its agent offered first (the owner's plan mode of 11-06).
       ...(t.planOffer ? { planOffer: { depth: String(t.planOffer.depth || "standard"), side: t.planOffer.side === true } } : {}),
+      // The chat's move to another machine, as its agent offered it.
+      ...(t.moveOffer ? { moveOffer: t.moveOffer } : {}),
       // The box's side by side line rode ahead of it (11-06): no agent's message.
       ...(t.side === true ? { side: true } : {}),
       ...(Number(t.flowStarts) > 0 ? { flowStarts: Number(t.flowStarts) } : {}),

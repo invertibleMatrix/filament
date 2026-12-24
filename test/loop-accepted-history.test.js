@@ -204,7 +204,7 @@ test("forking a retyped message keeps the accepted user position separate from i
 test("a fold while a retyped message runs stops before the shared turn", () => wireChat({
   strict: true,
   settings: { context: { compaction: { method: "fold", mode: "auto", thresholdPercent: 50 } } },
-  configure(cfg) { cfg.upstreams[0].pricing["brain-model"].contextTokens = 79_000; },
+  configure(cfg) { cfg.upstreams[0].pricing["brain-model"].contextTokens = 83_000; },
   answer(body, n) {
     const name = { 1: "one", 3: "two", 5: "three" }[n];
     if (name) return signed(body, use(name, "read", { path: name + ".txt" }));

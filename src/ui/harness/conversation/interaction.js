@@ -296,7 +296,7 @@ export function inputBlock(turn, cb, { h: mk = h } = {}) {
  * its way (`lock`, its reason; null lets it go), so the chip never names a model the answer did not send.
  * @typedef {{ el: HTMLElement, set: (name: string) => void, lock?: (why: string | null) => void }} WriterPicker
  *   the form chosen and whether the person picked it, the side model picked, the forms' weighing, Switch and send on its way
- * @typedef {{ plan?: { depth?: string }, banner?: BannerKept, ask?: AskKept, switch?: SwitchKept }} CardKept
+ * @typedef {{ plan?: { depth?: string }, banner?: BannerKept, ask?: AskKept, switch?: SwitchKept, move?: import("./move-offer.js").OfferKept }} CardKept
  */
 
 /**
