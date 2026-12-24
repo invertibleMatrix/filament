@@ -3,7 +3,7 @@
 // the origin the visit's ticket named, each standing told once as it moves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { whoWorks, createSiteTalk } from "../src/ui/harness/lib/site-talk.js";
+import { whoWorks, createSiteTalk, picturesSent } from "../src/ui/harness/lib/site-talk.js";
 
 const SITE = "https://site.example";
 const frame = () => {
@@ -67,4 +67,9 @@ test("a page opened in a window of its own tells nobody", () => {
   talk.tell("ready");
   assert.equal(talk.framed, false);
   assert.equal(createSiteTalk({ site: "", hears: {}, w: f.w }).framed, false, "nor one whose website is not known");
+});
+
+test("a message's pictures go to the website as bytes, its other files not", () => {
+  const [one, ...more] = picturesSent([{ kind: "image", name: "fox.png", type: "image/png", data: btoa("fox") }, { kind: "text", name: "a.txt", text: "hi" }, { kind: "pdf", name: "b.pdf", data: "AA==" }]);
+  assert.deepEqual([one.name, one.type, new TextDecoder().decode(one.bytes), more.length], ["fox.png", "image/png", "fox", 0]);
 });

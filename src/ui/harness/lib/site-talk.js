@@ -18,6 +18,10 @@ export function whoWorks({ turn, tag, name, rows }) {
   ];
 }
 
+/** The pictures attached to a message, as the website is told of them. @param {readonly any[]} attachments */
+export const picturesSent = (attachments) =>
+  attachments.filter((a) => a?.kind === "image" && a.data).map((a) => ({ name: String(a.name || ""), type: String(a.type || "image/png"), bytes: /** @type {ArrayBuffer} */ (Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)).buffer) }));
+
 /**
  * @param {{ site: string, hears: Record<string, (m: any) => void>, w?: any }} o  `hears`: what each of the website's
  *   messages does, by its type
