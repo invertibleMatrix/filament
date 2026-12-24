@@ -34,11 +34,12 @@ const some = (names, more = 0) => `${names.slice(0, 5).join(", ")}${names.length
 
 /**
  * What only the person's press does while the desktop app runs: the page's own sheet, by a link for a reply.
- * @param {Run} r @param {string} chat @param {string} words @param {string} ref
+ * @param {Run} r @param {string} chat @param {string} words @param {string} ref @param {string[]} [choices]  what was asked for beside it, which the sheet opens without
  */
-function review(r, chat, words, ref) {
+function review(r, chat, words, ref, choices = []) {
   const link = `[${words}](continue:${chat}/${ref})`;
-  if (!json(r, { id: chat, applied: false, needsPerson: true, review: link })) r.out(`No change yet. Send this link in the chat: it opens the sheet in the desktop app, for your approval.\n${link}`);
+  if (!json(r, { id: chat, applied: false, needsPerson: true, review: link, ...(choices.length ? { choose: choices } : {}) }))
+    r.out(`No change yet. Send this link in the chat: it opens the sheet in the desktop app, for your approval.\n${link}${choices.length ? `\nThe sheet does not know these yet, choose them in it: ${choices.join("; ")}.` : ""}`);
   return EXIT.needsPerson;
 }
 /** Whether the running app keeps this for the person's press. @param {any} client @param {any} e */
@@ -108,9 +109,9 @@ async function chatRow(client, id) {
   if (!row) throw new CliError(`No active chat with id ${id}. Check filament chats archived.`);
   return row;
 }
-/** The newest move the chat goes with that says something still. @param {any} client @param {string} id */
+/** The newest move the chat goes with that says something still: a sheet that could not be read is none. @param {any} client @param {string} id */
 const moveOf = async (client, id) =>
-  (await client.get("/moves")).moves.filter((/** @type {any} */ m) => m.chat === id || m.chats?.includes(id)).filter((/** @type {any} */ m) => UNDER_WAY.has(m.state) || m.state === "failed").sort((/** @type {any} */ a, /** @type {any} */ b) => b.at - a.at)[0] ?? null;
+  (await client.get("/moves")).moves.filter((/** @type {any} */ m) => m.chat === id || m.chats?.includes(id)).filter((/** @type {any} */ m) => UNDER_WAY.has(m.state) || (m.state === "failed" && m.read)).sort((/** @type {any} */ a, /** @type {any} */ b) => b.at - a.at)[0] ?? null;
 
 /** The machine named, by its name or its id. @param {any} client @param {string} name */
 async function machineNamed(client, name) {
@@ -178,19 +179,21 @@ export async function runContinue(r, client, id) {
     if (names.length && m.sheet.there) {
       // Each is one of those the sheet leaves out, by its name there.
       const { stays, staysMore } = m.sheet.files;
-      m = await look(names.map((name) => {
-        const f = stays.find((/** @type {any} */ s) => isNamed(s, name));
-        if (!f) throw new CliError(`${name} is none of what is left out${stays.length ? `: ${some(stays.map((/** @type {any} */ s) => nameOf(s.path)), staysMore)}` : ""}.`, EXIT.usage);
-        return f.path;
+      m = await look(names.flatMap((name) => {
+        const all = stays.filter((/** @type {any} */ s) => isNamed(s, name));
+        if (!all.length) throw new CliError(`${name} is none of what is left out${stays.length ? `: ${some(stays.map((/** @type {any} */ s) => nameOf(s.path)), staysMore)}` : ""}.`, EXIT.usage);
+        return all.map((/** @type {any} */ s) => s.path);
       }));
     }
     const value = `${transfer}.${m.print}`;
     if (json(r, { id, title, ...m, confirm: m.sheet.blockers.length ? null : value })) return;
     r.out(`${title}\n${sheetLines(m).join("\n")}`);
     if (m.sheet.blockers.length) return EXIT.failed;
-    r.out(`Repeat with --confirm ${value}`);
+    r.out(`Repeat with ${flags["no-summary"] === true ? "--no-summary " : ""}--confirm ${value}`);
   } catch (/** @type {any} */ e) {
-    if (isPress(client, e)) return review(r, id, here ? "Continue here" : "Continue on another machine", here ? "here" : `on-${machine.id}`);
+    if (isPress(client, e)) return review(r, id, here ? "Continue here" : "Continue on another machine", here ? "here" : `on-${machine.id}`, [
+      folder ? `the folder ${folder}` : "", flags.take === undefined ? "" : `to ${here ? "bring" : "send"} ${some(namesOf(flags.take))} too`, flags["no-summary"] === true ? "no summary first" : "",
+    ].filter(Boolean));
     if (e?.body?.changed) throw new CliError("What would go changed since you looked: ask for the sheet again, without --confirm.", EXIT.busy, e.body);
     throw e;
   }
@@ -232,7 +235,8 @@ export async function runBring(r, client, id) {
     if (!says.length) {
       const bring = newId();
       await client.post(at, { bring });
-      now = await until(r, async () => (await client.get(at)).now, (v) => !v || (v.bring === bring && v.state !== "reading"));
+      now = await until(r, async () => (await client.get(at)).now, (v) => !v || v.bring !== bring || v.state !== "reading");
+      if (now && now.bring !== bring) throw new CliError("It was opened in another place meanwhile, and goes on there. Run this again to look here.");
       if (!now || now.state === "failed") throw new CliError(now?.error?.words || "What changed there could not be read.");
     }
     const open = async () => {
@@ -246,15 +250,18 @@ export async function runBring(r, client, id) {
       return files;
     };
     let files = await open();
-    for (const act of says)
-      for (const name of namesOf(flags[act])) {
-        const path = name === "all" ? undefined : files.find((f) => isNamed(f, name))?.path;
-        if (name !== "all" && !path) throw new CliError(`${name} is none of the files both changed.`, EXIT.usage);
-        // Both changes, for those where they fit together alone.
-        const fit = path === undefined && act === "merge" ? files.filter((f) => f.merged).map((f) => f.path) : [path];
-        if (!fit.length) throw new CliError("Of no file do both changes fit together: say --take or --keep.", EXIT.usage);
-        for (const p of fit) await client.post(`${at}/choose`, { bring: now.bring, act, ...(p ? { path: p } : {}) });
-      }
+    // What is said of all first: a file that is named is said more of.
+    const said = says.flatMap((act) => namesOf(flags[act]).map((name) => ({ act, name })));
+    const twice = said.find((s, i) => said.some((x, k) => k < i && x.name === s.name));
+    if (twice) throw new CliError(`${twice.name} is said twice.`, EXIT.usage);
+    for (const { act, name } of said.sort((a, b) => Number(b.name === "all") - Number(a.name === "all"))) {
+      const named = name === "all" ? [undefined] : files.filter((f) => isNamed(f, name)).map((f) => f.path);
+      if (!named.length) throw new CliError(`${name} is none of the files both changed.`, EXIT.usage);
+      // Both changes, for those where they fit together alone.
+      const fit = name === "all" && act === "merge" ? files.filter((f) => f.merged).map((f) => f.path) : named;
+      if (!fit.length) throw new CliError("Of no file do both changes fit together: say --take or --keep.", EXIT.usage);
+      for (const p of fit) await client.post(`${at}/choose`, { bring: now.bring, act, ...(p ? { path: p } : {}) });
+    }
     if (says.length) [now, files] = [(await client.get(at)).now, await open()];
     if (json(r, { id, ...now, files })) return;
     const { new: fresh = 0, changed = 0, gone = 0 } = now.sheet.plan.plain;

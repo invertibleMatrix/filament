@@ -8,17 +8,19 @@ import { h } from "../lib/dom.js";
 import { icon } from "./lib/icons.js";
 import { keepingFocus } from "./lib/keep-focus.js";
 import { button, dialog } from "./lib/ui.js";
-import { bestOf, commitWords, open, placeWords, readingWords, roomWords, sheetWords, startWords } from "./lib/move-on.js";
+import { bestOf, commitWords, isUnderWay, open, placeWords, readingWords, roomWords, sheetWords, startWords } from "./lib/move-on.js";
 
+/** Whether a move goes on by the person's yes, or went. @param {any} move */
+const isGoing = (move) => isUnderWay(move) || move?.state === "done";
 /** How long the machines still asked are waited for, once one the chat can go on on answered, before the best is picked. */
 const PICK_AFTER_MS = 800;
 
 /**
  * A machine as the sheet reads it: its move, what the person chose for it — `folders`, those made again there it named,
  * in the order they came —, what came of the last read (`words`), and what is said once the next one stands (`then`).
- * `asking`: a look is on its way there, and `anew`, another goes after it, with what they chose since; `reads`: how
+ * `typed`: a folder they are typing; `asking`: a look is on its way there, and `anew`, another goes after it, with what they chose since; `reads`: how
  * many reads were begun, so an answer a newer one overtook is not taken for it.
- * @typedef {{ machine: string, transfer: string, folder: string, take: Set<string>, folders: Map<string, import("./lib/move-on.js").Unsent>, summary: boolean, move: any, words: string, then: string, asking: boolean, anew: boolean, reads: number }} Look
+ * @typedef {{ machine: string, transfer: string, folder: string, typed: string | null, take: Set<string>, folders: Map<string, import("./lib/move-on.js").Unsent>, summary: boolean, move: any, words: string, then: string, asking: boolean, anew: boolean, reads: number }} Look
  */
 
 /**
@@ -35,6 +37,8 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   /** @type {Map<string, Look>} */
   const looks = new Map();
   let picked = "";
+  /** Whose sheet is on the page. @type {Look | null} */
+  let shown = null;
   let gone = false;
   let pressing = false;
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -78,6 +82,16 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   /** Whether a look says all it has to: its sheet, read as it stands. @param {Look | undefined} l */
   const isRead = (l) => !!l && !l.asking && l.move?.state === "asked" && !!l.move.sheet;
 
+  /** The person's yes is taken: the move goes on without this sheet, and is no more one that ends with it. @param {Look} l @param {any} move */
+  const went = (l, move) => {
+    if (gone) return;
+    looks.delete(l.machine);
+    d.close(true);
+    onGoing(move);
+  };
+  /** What was read is kept no more: it is read again as a move of its own. @param {Look} l */
+  const lapsed = (l) => Object.assign(l, { move: null, transfer: newTransfer(), words: "What was read here is too old to go by. Read it again." });
+
   function draw() {
     if (gone) return;
     const l = lookOf();
@@ -91,7 +105,10 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     goBtn.setAttribute("aria-busy", pressing ? "true" : "false");
     // A sheet read anew stays on the page, dimmed, till the new one stands or the read failed.
     what.classList.toggle("is-stale", !!l && !s && !l.words);
-    if (!l) return what.replaceChildren();
+    // One machine's sheet is never under another's words.
+    if (!l || shown !== l) what.replaceChildren();
+    shown = l ?? null;
+    if (!l) return;
     if (l.words) {
       say(l.words, "err");
       if (!s) what.replaceChildren(button({ label: "Try again", size: "sm", variant: "outline", onClick: () => void look(l) }));
@@ -112,13 +129,15 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     if (!s.there) return said;
     const w = sheetWords(l.move);
     const there = comes ? "here" : "there";
-    const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": `Its folder ${there}`, value: s.there.folder }));
+    const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": `Its folder ${there}`, value: l.typed ?? s.there.folder }));
     /** @param {string} to */
     const moveTo = (to) => {
+      l.typed = null;
       if (to.trim() === s.there.folder) return;
       l.folder = to.trim();
       void look(l);
     };
+    folder.addEventListener("input", () => void (l.typed = folder.value));
     folder.addEventListener("change", () => moveTo(folder.value));
     const rows = (/** @type {string} */ head, /** @type {{ head: string, sub: string }[]} */ all) =>
       h("div", { class: "mo-col" }, h("div", { class: "chg-sect" }, head), h("div", { class: "chg-block" }, ...all.map((r) => h("div", { class: "mo-line" }, h("b", {}, r.head), h("span", {}, r.sub)))));
@@ -169,13 +188,14 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     try {
       const move = await calls.get(l.transfer);
       if (n !== l.reads) return;
+      if (isGoing(move)) return went(l, move);
       l.move = move;
       l.words = move.state === "failed" ? String(move.error?.words || move.error || "It could not be read") : "";
+      if (move.state === "cancelled") lapsed(l);
     } catch (e) {
       if (n !== l.reads) return;
-      // Kept no more, there is nothing of it to say yes to.
-      if (/** @type {any} */ (e)?.status === 404) l.move = null;
-      l.words = String(/** @type {any} */ (e)?.message || e);
+      if (/** @type {any} */ (e)?.status === 404) lapsed(l);
+      else l.words = String(/** @type {any} */ (e)?.message || e);
     }
     if (l === lookOf()) draw();
   }
@@ -206,9 +226,8 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     const had = looks.get(id);
     if (had) return draw();
     /** @type {Look} */
-    const l = { machine: id, transfer: newTransfer(), folder: "", take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0 };
+    const l = { machine: id, transfer: newTransfer(), folder: "", typed: null, take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0 };
     looks.set(id, l);
-    what.replaceChildren();
     void look(l);
   }
 
@@ -220,19 +239,22 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     say(`Asking ${machines.get(l.machine)?.name}…`, "wait");
     try {
       const move = await calls.go(l.transfer, { print: l.move.print, summary: l.summary, ...(comes ? { folder: l.move.sheet.there.folder } : {}) });
-      looks.delete(l.machine);
-      d.close(true);
-      onGoing(move);
+      went(l, move);
     } catch (e) {
       const err = /** @type {any} */ (e);
+      // Its answer was lost or late, not the yes: the move says itself that it goes.
+      const now = err?.status ? null : await calls.get(l.transfer).catch(() => null);
+      if (gone) return;
+      if (isGoing(now)) return went(l, now);
       pressing = false;
+      if (err?.status === 404) lapsed(l);
       // What goes changed since this was read: it is read anew, and shown before it is asked again.
       if (err?.body?.changed) {
         l.then = `What would ${comes ? "come" : "go"} changed since you looked: this is how it stands now.`;
         return void read(l);
       }
       draw();
-      say(String(err?.message || err), "err");
+      if (!l.words) say(String(err?.message || err), "err");
     }
   }
 
@@ -240,7 +262,10 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
     if (msg?.type === "hello") for (const l of looks.values()) void read(l);
     if (msg?.type !== "chat-move") return;
     const l = [...looks.values()].find((x) => x.transfer === msg.move?.transfer);
-    if (!l || pressing) return;
+    if (!l) return;
+    if (isGoing(msg.move)) return went(l, msg.move);
+    // What came of a yes on its way is that yes's answer to say.
+    if (pressing && l === lookOf()) return;
     if (msg.move.state !== "look") return void read(l);
     l.move = { ...l.move, state: "look", progress: msg.move.progress };
     if (l === lookOf()) draw();
@@ -250,7 +275,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
   const weigh = (all) => {
     const best = bestOf([...machines.values()].flatMap((m) => (m.place ? [m.place] : [])), chat.model);
     for (const [id, m] of machines) m.best.hidden = !all || machines.size < 2 || id !== best?.id;
-    if (all && best && !picked && !machines.has(first)) pick(best.id);
+    if (all && best && !picked && !first) pick(best.id);
     if (all && !best && [...machines.values()].every((m) => m.place)) say(machines.size > 1 ? "No machine can take this chat now." : "");
   };
   /** @param {string} id @param {any} place */
@@ -304,6 +329,7 @@ export function moveOnSheet({ chat, comes = null, first = "", calls, newTransfer
       return;
     }
     for (const m of all) list.append(listed(m));
+    if (first && !machines.has(first)) say("That machine is not paired with this one any more: pick another.", "err");
     for (const { id, name } of all) {
       const none = (/** @type {string} */ words) => ({ id, name, answers: false, words });
       void calls.place(id).then((p) => answered(id, p ?? none("It does not answer")), (e) => answered(id, none(String(e?.message || e))));

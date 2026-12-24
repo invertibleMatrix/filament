@@ -127,6 +127,23 @@ describe("a chat continued on another machine from the command line", () => {
     assert.deepEqual([".env", "node_modules/a, b/index.js"].map((p) => readFileSync(join(c.there, p), "utf8")), ["KEY=1\n", "x"]);
   });
 
+  test("a sheet that could not be read is no move that stopped", async () => {
+    const c = await chat();
+    const { landing } = studio.app.moveSteps;
+    const { look } = landing;
+    landing.look = async () => { throw Object.assign(new Error("the drive said no"), { code: "NO" }); };
+    try {
+      const r = await run("continue", c.id, "--to", "Studio");
+      assert.deepEqual([r.code === EXIT.ok, /the drive said no/.test(r.text)], [false, true], r.text);
+    } finally {
+      landing.look = look;
+    }
+    const after = await run("continue", c.id);
+    assert.match(after.text, /Studio: it can continue there/);
+    assert.doesNotMatch(after.text, /stopped/);
+    assert.match((await run("continue", c.id, "--to", "Studio", "--no-summary")).text, /Repeat with --no-summary --confirm \S+$/);
+  });
+
   test("a value is the yes to the sheet it ended, of that chat and that way, with nothing chosen beside it", async () => {
     const [c, other] = [await chat(), await chat()];
     const v = value((await run("continue", c.id, "--to", "Studio", "--folder", c.there)).text);
@@ -164,6 +181,10 @@ describe("a chat continued on another machine from the command line", () => {
     await run("bring", c.id);
     const both = await run("bring", c.id, "--merge", "all");
     assert.match(both.text, /one\.txt: both changes[\s\S]*two\.txt: not said yet/, both.text);
+    // One named is said more of than all are.
+    assert.match((await run("bring", c.id, "--take", "two.txt", "--keep", "all")).text, /one\.txt: the one here[\s\S]*two\.txt: theirs/);
+    assert.match((await run("bring", c.id, "--take", "two.txt", "--merge", "all")).text, /one\.txt: both changes[\s\S]*two\.txt: theirs/);
+    assert.match((await run("bring", c.id, "--take", "two.txt", "--keep", "two.txt")).text, /two\.txt is said twice/);
     assert.equal((await run("bring", c.id, "--put")).code, EXIT.ok);
     assert.equal(readFileSync(join(c.folder, "one.txt"), "utf8"), `${lines.with(2, "theirs").with(27, "mine").join("\n")}\n`);
   });
@@ -174,6 +195,9 @@ describe("a chat continued on another machine from the command line", () => {
     try {
       const on = await run("continue", c.id, "--to", "Studio");
       assert.deepEqual([on.code, on.text.includes(`[Continue on another machine](continue:${c.id}/on-${studio.machine.id})`)], [EXIT.needsPerson, true], on.text);
+      assert.doesNotMatch(on.text, /choose them in it/);
+      const more = await run("continue", c.id, "--to", "Studio", "--folder", c.there, "--take", ".env");
+      assert.ok(more.text.includes(`choose them in it: the folder ${c.there}; to send .env too.`), more.text);
     } finally {
       setPressKey("");
     }

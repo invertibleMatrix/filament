@@ -392,3 +392,12 @@ test("a copy steps back for a chat at work on either machine, and stands still w
   setTimeout(() => stop.abort(Object.assign(new Error("the copy was stopped"), { code: "STOPPED" })), 300);
   await assert.rejects(b.copy({ pace: () => 0, signal: stop.signal }), (/** @type {any} */ e) => e.code === "STOPPED");
 });
+
+test("what will be missing there is named before what is made again, however small", async (t) => {
+  const b = await bench(t);
+  put(b.from, { "package.json": "{}", "node_modules/a/index.js": "x".repeat(50_000), ".env": "KEY=1\n" });
+  const s = createSource({ file: join(b.dir, "named.sqlite") });
+  t.after(() => s.close());
+  await s.scan({ roots: [{ key: "project", path: b.from }], signal: new AbortController().signal });
+  assert.deepEqual(s.summary().stays.map((/** @type {any} */ x) => [x.path, x.made]), [["project/.env", false], ["project/node_modules", true]]);
+});

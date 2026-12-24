@@ -20,7 +20,7 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
   /** The bring as the server says it. @type {any} */
   let b = null;
   /** The lists read so far, by which they are: `box` stands from draw to draw, so it keeps where it was scrolled to and
-   * whether it is open. @type {Map<string, { files: any[], next: string, read: boolean, failed: boolean, box: HTMLElement, el: HTMLElement }>} */
+   * whether it is open. @type {Map<string, { files: any[], next: string, read: boolean, failed: boolean, asking: boolean, box: HTMLElement, el: HTMLElement }>} */
   const lists = new Map();
   let words = "";
   let pressing = false;
@@ -67,6 +67,7 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
     goBtn.setAttribute("aria-busy", pressing || b?.state === "putting" ? "true" : "false");
     const failed = words || (b?.error ? String(b.error.words) : "");
     if (!read) {
+      if (!failed && b?.state !== "putting") what.replaceChildren();
       if (!failed) return say(b ? bringingWords(b) : `Asking ${machine.name}…`, "wait");
       what.replaceChildren(button({ label: "Try again", size: "sm", variant: "outline", onClick: () => void (b?.state === "putting" ? go() : look()) }));
       return say(failed, "err");
@@ -81,7 +82,7 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
     let l = lists.get(of);
     if (!l) {
       const box = h("div", { class: "bb-list" });
-      lists.set(of, (l = { files: [], next: "", read: false, failed: false, box, el: around(box) }));
+      lists.set(of, (l = { files: [], next: "", read: false, failed: false, asking: false, box, el: around(box) }));
     }
     const press = (/** @type {string} */ label) => button({ label, size: "sm", variant: "outline", onClick: () => void page(of) });
     morphChildren(l.box, l.read ? [...l.files.map(of === "open" ? asks : row), l.next ? press("Show more") : null] : [l.failed ? press("Read the list again") : h("p", { class: "mo-sub" }, "Reading the list…")]);
@@ -121,8 +122,9 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
   /** The next page of a list. @param {string} of */
   async function page(of) {
     const l = lists.get(of);
-    if (!l) return;
+    if (!l || l.asking) return;
     words = "";
+    l.asking = true;
     try {
       const { files, next } = await calls.files(transfer, { bring, of, after: l.next });
       if (lists.get(of) !== l) return;
@@ -131,13 +133,17 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
       l.failed = true;
       words = String(/** @type {any} */ (e)?.message || e);
     }
+    l.asking = false;
     draw();
   }
-  /** What the person says of a file both changed, or of all: shown at once, and as it was where it is not taken. @param {{ path?: string, act: string }} o */
+  /** What the person says of a file both changed, or of all: shown at once, and once all are heard, what was taken (`sure`). @param {{ path?: string, act: string }} o */
   function choose(o) {
     const l = lists.get("open");
-    const was = (l?.files ?? []).filter((f) => !o.path || f.path === o.path).map((f) => ({ f, act: f.act }));
-    for (const { f } of was) f.act = o.act;
+    const of = (l?.files ?? []).filter((f) => !o.path || f.path === o.path);
+    for (const f of of) {
+      f.sure ??= f.act;
+      f.act = o.act;
+    }
     words = "";
     choosing++;
     draw();
@@ -145,11 +151,12 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
     taken = taken.then(async () => {
       try {
         if (at === bring && !gone) heard(await calls.choose(transfer, { bring, ...o }));
+        for (const f of of) f.sure = o.act;
       } catch (e) {
         words = String(/** @type {any} */ (e)?.message || e);
-        for (const { f, act } of was) f.act = act;
       }
       choosing--;
+      if (!choosing) for (const f of l?.files ?? []) f.act = f.sure ?? f.act;
       draw();
       // A draw leaves the one the keyboard is on as it is: what stands is said there too.
       if (l) l.files.forEach((f, i) => {
@@ -163,7 +170,12 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
   function heard({ now, last }) {
     if (gone) return;
     const mine = [now, last].find((x) => x?.bring === bring);
-    if (!mine) return;
+    if (!mine) {
+      if (!b || ["failed", "done"].includes(b.state)) return; // not heard there yet, or over
+      b = null;
+      words = now ? "It was opened in another place meanwhile, and goes on there. Try again to look here." : "What was read here is let go of. Read it again.";
+      return draw();
+    }
     const was = b?.state;
     b = { ...mine, sheet: mine.sheet ?? b?.sheet };
     if (b.state === "done") {

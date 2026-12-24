@@ -195,6 +195,53 @@ describe("the sheet", () => {
     s.d.close();
   });
 
+  test("two said of one file at once: the last one that was taken stands", async () => {
+    /** @type {Array<() => any>} */
+    const answers = [];
+    const s = opened({ files: () => ({ files: [file("a.txt")], next: "" }), choose: () => answers.shift()?.() });
+    await until(() => s.asked.length === 1, "it reads");
+    s.comes("asked", { sheet: read({ plain: { new: 1 }, open: { wait: 1 } }) });
+    await until(() => s.all("select").length === 1, "the file");
+    const says = async (/** @type {string[]} */ ...acts) => {
+      for (const act of acts) {
+        const [pick] = s.all("select");
+        pick.value = act;
+        pick.dispatchEvent(new Event("change"));
+      }
+      await until(() => !s.goBtn().disabled, "all of it heard");
+      return s.all("select")[0].value;
+    };
+    const no = () => Promise.reject(new Error("Studio does not answer"));
+    answers.push(no, () => null);
+    assert.equal(await says("keep", "take"), "take");
+    answers.push(no, no);
+    assert.equal(await says("keep", "wait"), "take");
+    answers.push(() => null, no);
+    assert.equal(await says("keep", "wait"), "keep");
+    s.d.close();
+  });
+
+  test("opened in another place, this one says so and can look anew; a page is asked for once however often it is pressed", async () => {
+    const page = gate();
+    const s = opened({ files: async (o) => (o.after ? (await page.promise, { files: [file("b.txt")], next: "" }) : { files: [file("a.txt")], next: "project/a.txt" }) });
+    await until(() => s.asked.length === 1, "it reads");
+    s.comes("asked", { sheet: read({ open: { wait: 2 } }) });
+    await until(() => s.all("select").length === 1, "the first page");
+    const more = s.btn("Show more");
+    click(more);
+    click(more);
+    page.open();
+    await until(() => s.all("select").length === 2, "the second");
+    assert.equal(s.asked.filter(([op]) => op === "files").length, 2);
+    s.comes("reading", { bring: "another" });
+    assert.match(s.said(), /opened in another place/);
+    assert.deepEqual([s.all("select").length, s.goBtn().disabled], [0, true]);
+    click(s.btn("Try again"));
+    await until(() => s.asked.at(-1)[0] === "look", "looked at anew");
+    assert.equal(s.btn("Try again"), undefined);
+    s.d.close();
+  });
+
   test("a list that could not be read is read again by a press", async () => {
     let fails = true;
     const s = opened({ files: () => { if (fails) throw new Error("no answer"); return { files: [file("a.txt")], next: "" }; } });

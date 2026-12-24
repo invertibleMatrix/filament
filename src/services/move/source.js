@@ -8,7 +8,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PACK_FILES, ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, copyFailure, foldedPath, foldsNames, isWirePath, nameTrouble } from "../../core/move-wire.js";
-import { madeAgain } from "../../core/stays-behind.js";
+import { MISSED, madeAgain } from "../../core/stays-behind.js";
 import { createHands } from "./disk-hands.js";
 import { keepList, marksAsWere, readNow, readOf, untouched } from "./kept-list.js";
 import { FILE, FOLDER, GONE, LINK, longPath, scanRoots } from "./scan.js";
@@ -303,7 +303,8 @@ export function createSource({ file, readers = READERS }) {
       const one = (/** @type {string} */ sql, /** @type {any[]} */ ...p) => /** @type {any} */ (db.prepare(sql).get(...p));
       const all = one("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0");
       const { names, more: namesMore } = platform ? namesAmiss(platform, links) : { names: [], more: 0 };
-      const stays = db.prepare("SELECT path, kind, why, folder, files, bytes FROM stays ORDER BY coalesce(bytes,0) DESC, path LIMIT ?").all(NAMED_MOST);
+      // What will be missing there is named before what is made again, however small it is.
+      const stays = db.prepare(`SELECT path, kind, why, folder, files, bytes FROM stays ORDER BY kind IN (${MISSED.map(() => "?")}) DESC, coalesce(bytes,0) DESC, path LIMIT ?`).all(...MISSED, NAMED_MOST);
       const troubles = db.prepare("SELECT path, why FROM troubles ORDER BY path LIMIT ?").all(NAMED_MOST);
       return {
         scanned: fact.get("scanned") === pass && pass > 0,

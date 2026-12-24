@@ -196,6 +196,8 @@ describe("the sheet", () => {
     const all = (/** @type {string} */ sel) => /** @type {any[]} */ ([...body.querySelectorAll(sel)]);
     return {
       d, asked, going, tell, all, paired: () => paired,
+      /** How one stands, with no word of it from the feed. */
+      stands: (/** @type {string} */ transfer, /** @type {any} */ more) => void moves.set(transfer, { ...moves.get(transfer), ...more }),
       forget: (/** @type {string} */ transfer) => (moves.delete(transfer), hears({ type: "hello" })),
       text: (/** @type {string} */ sel) => all(sel)[0]?.textContent ?? null,
       goBtn: () => all(".zc-dialog-foot .zc-btn").at(-1),
@@ -342,10 +344,77 @@ describe("the sheet", () => {
     const s = opened({ Studio: machine("Studio") });
     await s.isRead();
     s.forget("t1");
-    await until(() => s.text(".mv-said") === "no such move", "that it is gone");
+    const old = "What was read here is too old to go by. Read it again.";
+    await until(() => s.text(".mv-said") === old, "that it is gone");
     assert.deepEqual([s.goBtn().disabled, s.all(".mo-what")[0].classList.contains("is-stale")], [true, false]);
     s.all(".mo-what .zc-btn")[0].click();
     await s.isRead();
+    // Let go of there meanwhile, and heard of by the feed.
+    s.tell("t2", { state: "cancelled" });
+    await until(() => s.text(".mv-said") === old, "that it was let go of");
+    s.all(".mo-what .zc-btn")[0].click();
+    await s.isRead();
+    assert.deepEqual(s.asked.map(([op, o]) => [op, o.transfer]), [["look", "t1"], ["look", "t2"], ["look", "t3"]], "each a move of its own");
+    s.d.close();
+  });
+
+  test("a yes that was heard counts though its answer is lost: the sheet goes, and the move goes on", async () => {
+    for (const told of [true, false]) {
+      const s = opened({ Studio: machine("Studio") }, { go: (t) => {
+        if (told) s.tell(t, { state: "copying" });
+        else s.stands(t, { state: "copying" });
+        throw new Error("Studio does not answer");
+      } });
+      await s.isRead();
+      s.goBtn().click();
+      await until(() => s.going.length === 1, "on its way");
+      assert.deepEqual([s.going[0].state, s.all(".zc-dialog").length, s.asked.filter(([op]) => op === "cancel")], ["copying", 0, []]);
+    }
+    // One that no longer stands there is read again.
+    const s = opened({ Studio: machine("Studio") }, { go: () => { throw Object.assign(new Error("no such move"), { status: 404 }); } });
+    await s.isRead();
+    s.goBtn().click();
+    await until(() => /too old to go by/.test(s.text(".mv-said") ?? ""), "that it is too old");
+    assert.deepEqual([s.going, s.all(".mo-what .zc-btn").length], [[], 1]);
+    s.d.close();
+  });
+
+  test("a machine's sheet is never under another's words, and its news is taken while another one is asked", async () => {
+    const [slow, answer] = [gate(), /** @type {ReturnType<typeof gate<any>>} */ (gate())];
+    let looks = 0;
+    const s = opened({ Studio: machine("Studio"), Laptop: machine("Laptop", { load1: 8 }) }, { first: "Laptop", looks: () => (looks++ ? slow.promise : null), go: () => answer.promise });
+    await s.isRead();
+    s.pick("Studio");
+    assert.deepEqual([s.all(".mo-what")[0].childNodes.length, s.goBtn().disabled], [0, true]);
+    s.pick("Laptop");
+    await s.isRead();
+    s.goBtn().click();
+    slow.open();
+    await new Promise((r) => setTimeout(r, 20));
+    answer.open(Promise.reject(Object.assign(new Error("not now"), { status: 409 })));
+    await until(() => s.text(".mv-said") === "not now", "the refusal");
+    s.pick("Studio");
+    await s.isRead();
+    s.d.close();
+  });
+
+  test("a folder half typed stays as the page hears the server again", async () => {
+    const s = opened({ Studio: machine("Studio") });
+    await s.isRead();
+    const input = s.all(".mo-folder input")[0];
+    input.value = "/work/Cra";
+    input.dispatchEvent(new Event("input"));
+    s.tell("t1", { state: "asked" });
+    await until(() => s.all(".mo-folder input")[0] !== input, "drawn anew");
+    assert.equal(s.all(".mo-folder input")[0].value, "/work/Cra");
+    s.d.close();
+  });
+
+  test("asked for a machine that is paired no more, it says so and picks none", async () => {
+    const s = opened({ Studio: machine("Studio") }, { first: "Laptop" });
+    await until(() => s.machines()[0]?.[1] !== "Asking it…", "the other one answered");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual([s.text(".mv-said"), s.asked], ["That machine is not paired with this one any more: pick another.", []]);
     s.d.close();
   });
 
