@@ -96,7 +96,9 @@ test("the bar keeps each chat's stretch as the feed says it and the holders read
     await sb.loadRuns();
     assert.deepEqual([state.unreadChains.has("c1"), marked], [false, []], "its work goes on: not finished");
     say({ type: "stretch", chainId: "c1", since: null });
-    assert.deepEqual([state.unreadChains.has("c1"), marked], [true, ["c1"]], "its stretch over: finished since you looked");
+    assert.equal(state.unreadChains.has("c1"), true, "its stretch over: finished since you looked");
+    await until(() => marked.length, "the server told so");
+    assert.deepEqual(marked, ["c1"]);
   } finally {
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];
