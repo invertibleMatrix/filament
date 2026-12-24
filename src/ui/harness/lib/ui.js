@@ -61,9 +61,10 @@ export function closeOverlays() {
 }
 /**
  * Close any open overlay anchored to `anchor` (toggle semantics for trigger buttons; a trigger moved elsewhere on the
- * page, as the header's crumb moves into the sidebar). @param {HTMLElement | null | undefined} anchor
+ * page, as the header's crumb moves into the sidebar). @param {HTMLElement | null | undefined} trigger
  */
-export function closeOverlaysFor(anchor) {
+export function closeOverlaysFor(trigger) {
+  const anchor = standing(trigger);
   if (!anchor) return false;
   let closed = false;
   for (let i = overlayStack.length - 1; i >= 0; i--) {
@@ -177,11 +178,13 @@ export const pageViewOnly = () => globalThis.document?.documentElement?.classLis
  * drawn into the rows that stand — an item's `key` keeps its row, else the next row of its kind in order —, so a menu
  * that opens at once from what the page knows takes the server's word without a row made anew under the pointer.
  * `onClose` hears it go, once, whichever way it went — so a page that holds its anchor while it is open lets go.
+ * It stands at the button on the page: a press handed to it by a later draw names that draw's own (dom.js `standing`).
  * @param {any[]} items
  * @param {{ anchor?: HTMLElement, align?: "start"|"end", side?: "top"|"bottom"|"right", width?: number, onClose?: () => void }} [o]
  * @returns {{ el: HTMLElement, close: () => void, set: (items: any[]) => void }}
  */
-export function menu(items, { anchor, align = "start", side = "bottom", width = 0, onClose } = {}) {
+export function menu(items, { anchor: trigger, align = "start", side = "bottom", width = 0, onClose } = {}) {
+  const anchor = standing(trigger);
   // Toggle: a second click on the same trigger closes instead of stacking a duplicate.
   if (anchor && closeOverlaysFor(anchor)) return { el: /** @type {HTMLElement} */ (document.createElement("div")), close: () => {}, set: () => {} };
   closeOrphans();
@@ -349,13 +352,15 @@ export function menu(items, { anchor, align = "start", side = "bottom", width = 
 
 /**
  * Popover: a floating card next to an anchor. `onClose` hears it go, once, whichever way it went — its own close, Esc,
- * a press outside it, a second click on its anchor — so an owner that keeps it open never holds one that is gone.
- * @param {HTMLElement} anchor @param {HTMLElement} content
+ * a press outside it, a second click on its anchor — so an owner that keeps it open never holds one that is gone. It
+ * stands at the button on the page, as a menu does.
+ * @param {HTMLElement} trigger @param {HTMLElement} content
  * `side: "right"`: beside the anchor, as a submenu stands (the rail's Now).
  * @param {{ side?: "top"|"bottom"|"right", align?: "start"|"end", width?: number, label?: string, onClose?: () => void }} [o]
  * @returns {{ el: any, close: () => void, place?: () => void }}
  */
-export function popover(anchor, content, o = {}) {
+export function popover(trigger, content, o = {}) {
+  const anchor = standing(trigger);
   if (anchor && closeOverlaysFor(anchor)) return { el: /** @type {HTMLElement} */ (document.createElement("div")), close: () => {} };
   closeOrphans();
   const el = h("div", { class: "zc-popover", role: "dialog", ...(o.label ? { "aria-label": o.label } : {}) }, content);

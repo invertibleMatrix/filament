@@ -6,7 +6,7 @@
 // page's is open the page stands as it is (`menusOn`), then draws what was read meanwhile — a card drawn anew under a
 // menu took its ⋯ away, and the menu with it (the owner's of 11-05: every menu here closed a couple of seconds after
 // it opened, at the accounts' next read). Built with an injected `h`, `api`, menu and dialogs, so it runs on the fake DOM.
-import { h } from "../../lib/dom.js";
+import { h, standing } from "../../lib/dom.js";
 import { accountName, accountState, cap, whoOf } from "../../lib/accounts.js";
 import { api } from "./api.js";
 import { confirmDialog, dialog, menu } from "./ui.js";
@@ -36,8 +36,9 @@ export function accountActs(cb, io = {}) {
   /** The ⋯ buttons a menu of the page's stands on. @type {Set<HTMLElement>} */
   const menusOn = new Set();
 
-  /** @param {any[]} items @param {{ anchor: HTMLElement, align?: "start" | "end", width?: number }} o */
-  const openMenu = (items, o) => {
+  /** @param {any[]} items @param {{ anchor: HTMLElement, align?: "start" | "end", width?: number }} at */
+  const openMenu = (items, at) => {
+    const o = { ...at, anchor: standing(at.anchor) };
     // A second press on its ⋯ closes the menu there, and opens none.
     if (menusOn.has(o.anchor)) return void menuOf(items, o);
     menusOn.add(o.anchor);

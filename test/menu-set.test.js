@@ -6,19 +6,22 @@
 // clicked).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { h, morphChildren } from "../src/ui/lib/dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let doc;
 /** @type {typeof import("../src/ui/harness/lib/ui.js").menu} */
 let menu;
+/** @type {typeof import("../src/ui/harness/lib/ui.js").popover} */
+let popover;
 const g = /** @type {any} */ (globalThis);
 before(async () => {
   doc = stubDocument();
   // A menu listens for its keys on the window.
   g.window.addEventListener ||= () => {};
   g.window.removeEventListener ||= () => {};
-  ({ menu } = await import("../src/ui/harness/lib/ui.js"));
+  ({ menu, popover } = await import("../src/ui/harness/lib/ui.js"));
 });
 after(() => doc.restore());
 
@@ -54,6 +57,39 @@ test("a menu given its items again keeps the rows that stay, lit where they were
   assert.deepEqual(did, ["c"], "C's press is C's");
   assert.equal(menus(), 0, "a press closes the menu");
   anchor.remove();
+});
+
+// (fails before: yes — the owner's of 12-25: an account's ⋯ in Accounts & limits opened its menu in the window's top left
+// corner. The page drawn again keeps the button that stands and hands it the newest press, whose own button the draw
+// spent: the menu was placed by that one, off the page, and a second press opened another)
+test("a menu or a popover of a button its view drew again stands at the button on the page, and a second press closes it", () => {
+  const view = /** @type {any} */ (doc.document.createElement("div"));
+  doc.document.body.append(view);
+  /** @type {any[]} */
+  const opened = [];
+  /** @param {(btn: any) => any} open */
+  const draw = (open) => {
+    const btn = /** @type {any} */ (h("button", { type: "button", onclick: () => opened.push(open(btn)) }, "More"));
+    morphChildren(view, [btn]);
+  };
+  for (const [of, open] of /** @type {[string, (btn: any) => any][]} */ ([
+    ["menu", (btn) => menu([{ label: "Sign out", onClick() {} }], { anchor: btn })],
+    ["popover", (btn) => popover(btn, h("p", {}, "What it is"))],
+  ])) {
+    view.replaceChildren();
+    opened.length = 0;
+    draw(open);
+    draw(open);
+    const live = view.querySelector("button");
+    live.getBoundingClientRect = () => ({ top: 300, bottom: 320, left: 400, right: 420, width: 20, height: 20 });
+    const shown = () => doc.document.body.querySelectorAll(`.zc-${of}`).length;
+    live.dispatch("click");
+    assert.equal(shown(), 1, of);
+    assert.equal(opened[0].el.style.left, "400px", `${of}: at the button on the page`);
+    live.dispatch("click");
+    assert.equal(shown(), 0, `${of}: a second press closes it`);
+  }
+  view.remove();
 });
 
 // A row that is not there is written as a null in a menu's list, and a null is a line: a project's menu drew three
