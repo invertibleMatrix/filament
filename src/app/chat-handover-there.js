@@ -337,7 +337,10 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         const job = begin(t, records.read(t)?.state === "opening" ? "open" : "start", 0, async () => {
           const r = records.read(t);
           if (!arrivals.of(t)) return records.has(t) ? null : copiers.drop(t); // what a cleanup left
-          if (owners.get(t)?.standing === "here") return settled(t);
+          if (owners.get(t)?.standing === "here") {
+            await settled(t);
+            return { open: true };
+          }
           if (r?.state === "opening") return opening(t, r);
           if (r?.state !== "ready" && !tickets.get(t)) return dropped(t);
           await arrivals.back(t);

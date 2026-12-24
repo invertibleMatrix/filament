@@ -318,7 +318,8 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
     /** Tried again from where it stands. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [by] */
     async again(transfer, by = {}) {
       const h = heldOf(transfer);
-      const way = await wayTo(h.t, by).catch(() => null);
+      // A line that holds is left as it is, and what goes over it.
+      const way = h.stop && !h.link ? null : await wayTo(h.t, by).catch(() => null);
       if (way) {
         h.stop?.abort(copyFailure("another line is held", "ENDED"));
         await h.ended;
@@ -326,17 +327,13 @@ export function createChatCalling({ dataDir, moves, machine, away, ticketAt, key
         save();
       }
       // Held from then on: one that failed asks nothing over a line before.
-      const said = await press(h, { op: "again" });
-      holding(h);
-      return said;
+      return press(h, { op: "again" }).finally(() => holding(h));
     },
     /** Taken back: the chat stays where it is. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [by] */
     async cancel(transfer, by = {}) {
       const h = heldOf(transfer);
       if (by.ticket) h.t = { ...h.t, ...(await wayTo(h.t, by)) };
-      const said = await press(h, { op: "cancel" });
-      holding(h);
-      return said;
+      return press(h, { op: "cancel" }).finally(() => holding(h));
     },
     /** As Filament starts: every line held on; a sheet nobody answered is let go of there. */
     start() {
