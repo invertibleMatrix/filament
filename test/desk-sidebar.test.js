@@ -438,11 +438,12 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
 
   // (fails before: yes — the bar heard no desk)
   test("it hears the desk from the app alone, lists theirs while All machines is on, and leaves out a machine unticked", () => {
-    assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+now\.refresh\(\);/);
+    assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+readMoved\(\);\n\s+now\.refresh\(\);/);
     // The list drawn again where what it shows of theirs moved alone, Now at every word (the review of s1b).
     assert.match(bar, /if \(deskDrawn !== deskListNow\(\)\) draw\(\);\n\s+\}\);/);
     // (fails before: yes — x98's second read: a machine left out moved the key, and every word of its agents drew the bar)
-    assert.match(bar, /const deskListNow = \(\) => \(deskListed\(\) \? deskListKey\(desk, now\.theirsShown\(\), deskMarks\(deskNow\(\)\), hiddenMachines\(\), keptThere, standIns\(\)\) : ""\);/);
+    // …and what a row here wears of a chat that moved there, whatever the list is grouped by (desk-moved-chat.test.js).
+    assert.match(bar, /return \(deskListed\(\) \? deskListKey\(desk, now\.theirsShown\(\), marks, hiddenMachines\(\), keptThere, \(machine, chain\) => apart\(machine, chain\) \|\| moved\.worn\(machine, chain\)\) : ""\) \+ wornKey\(moved, now\.theirsShown\(\), marks\);/);
     assert.match(bar, /const deskListed = \(\) => deskOn\(\) && organizeBy !== "grouped" && !showArchived;/, "by time and in the Archived view, Now's alone");
     // A laptop that drives a workstation and has no project of its own lists the workstation's.
     assert.match(bar, /\[\.\.\.state\.chats\.values\(\)\]\.some\(\(c\) => c\.cwd\)\) \|\| deskOn\(\);/);
@@ -452,8 +453,9 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.ok(bar.includes('const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away):not(.row-done)")];'));
     // Any machine listed, or one left out whose Run on chat waits to bring its changes back (desk-work.js).
     assert.match(bar, /const deskOn = \(\) => \{\n\s+const hidden = hiddenMachines\(\);\n\s+return !!desk\?\.machines\.some\(\(m\) => deskShows\(m, hidden, keptThere\)\);/);
-    assert.match(bar, /const keptThere = \(machine, chain\) => !!work\?\.waiting\(machine, chain\);/);
-    assert.match(bar, /const g = deskGroups\(desk, hiddenMachines\(\), keptThere, standIns\(\)\);/);
+    assert.match(bar, /const waitsBack = \(machine, chain\) => !!work\?\.waiting\(machine, chain\);/);
+    assert.match(bar, /const keptThere = \(machine, chain\) => waitsBack\(machine, chain\) \|\| moved\.kin\(machine, chain\);/);
+    assert.match(bar, /const g = deskGroups\(desk, hiddenMachines\(\), keptThere, oneRow\(\)\);/);
     // (fails before: yes — the remote threads plan's rt3a: a thread on another machine of a chat here was listed twice,
     // its stand-in under its lead and its chat there among that machine's) The chats a stand-in here shows, by machine.
     assert.match(bar, /for \(const s of state\.sessions \|\| \[\]\) if \(s\.there\) at\.add\(`\$\{String\(s\.there\.machine\?\.id \|\| ""\)\.toLowerCase\(\)\}\\n\$\{s\.there\.chat\}`\);/);
@@ -495,7 +497,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
   });
 
   test("under the projects: one chat, one place — theirs Now shows stand nowhere else —; a project here takes its repository's chats from every machine", () => {
-    assert.match(bar, /return deskProjects\(desk, only \? new Map\(\) : ownKeysOf\(state\.projects \|\| \[\]\), hidden, \{ merge: !only, inNow: now\.theirsShown\(\), kept, standIns: standIns\(\) \}\);/);
+    assert.match(bar, /return deskProjects\(desk, only \? new Map\(\) : ownKeysOf\(state\.projects \|\| \[\]\), hidden, \{ merge: !only, inNow: now\.theirsShown\(\), kept, standIns: standIns\(\), moved, pinnedHere: pinnedApart \}\);/);
     // By machine, one machine's alone — a machine left out but for what waits to come back from it.
     assert.match(bar, /const hidden = only \? new Set\(\(desk\?\.machines \|\| \[\]\)\.map\(\(m\) => m\.id\)\.filter\(\(id\) => id !== only \|\| left\.has\(id\)\)\) : left;/);
     assert.match(bar, /const kept = only \? \(id, chain\) => id === only && keptThere\(id, chain\) : keptThere;/);

@@ -1,0 +1,283 @@
+// @ts-check
+// A chat that moved to another machine, whose every machine keeps a copy of it, in the real left bar (sidebar.js) of the
+// machine it left, of the one that has it and of a third, each machine heard through the desktop app's own watch
+// (desktop/lib/watch.js): one row each time, live.
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { stubDocument } from "./helpers/dom-stub.js";
+import { until } from "./helpers/wait.js";
+import { createWatch } from "../desktop/lib/watch.js";
+import { movedChats, NONE_MOVED, readDesk } from "../src/ui/harness/lib/desk.js";
+
+/** Every element under `el`, in order. @param {any} el @returns {any[]} */
+const every = (el) => [el, ...[...(el.children || [])].flatMap(every)];
+/** Every element under `el` that wears the class, in order. @param {any} el @param {string} cls @returns {any[]} */
+const all = (el, cls) => every(el).filter((x) => x.classList?.contains(cls));
+/** @param {any} el @param {string} cls */
+const wordsOf = (el, cls) => String(all(el, cls)[0]?.textContent || "");
+/** A maker's mark's badge, or that it turns. @param {any} el */
+const markOf = (el) => {
+  const mark = all(all(el, "row-lead")[0] || el, "mk")[0];
+  return mark ? mark.getAttribute("data-b") || (mark.classList.contains("run") ? "run" : "") : "";
+};
+
+const T = Date.now();
+const MIN = 60_000;
+const PC = { id: "m-pc", name: "PC" };
+const MAC = { id: "m-mac", name: "Mac" };
+const LAP = { id: "m-lap", name: "Laptop" };
+/** @typedef {{ sessions: any[], projects: any[], runs: any[] }} Filament */
+
+/** @param {string} id @param {string} title @param {number} minutes @param {Record<string, any>} [o] */
+const chat = (id, title, minutes, o = {}) => ({ id, title, kind: "interactive", when: new Date(T - minutes * MIN).toISOString(), lastAt: T - minutes * MIN, pinned: false, unread: false, ranOn: { model: "claude-opus-5-5" }, ...o });
+/** @param {string} id @param {string} chain @param {string} status @param {number} minutes */
+const turn = (id, chain, status, minutes) => ({ id, kind: "agent-turn", status, startedAt: T - (minutes + 1) * MIN, endedAt: status === "running" ? null : T - minutes * MIN, events: 1, meta: { chain, model: "claude-opus-5-5" } });
+
+/**
+ * The machines after "Shader Ball" and its thread went from the PC to the Mac, half an hour ago: the PC's copy as it
+ * stood, unread; on the Mac its newest name and age, and a thread started there since. @param {boolean} git  the project
+ * has a repository every machine knows it by
+ */
+function machines(git) {
+  const remoteKey = git ? "github.com/o/game" : null;
+  const on = (/** @type {string} */ project, /** @type {string} */ cwd) => (/** @type {any} */ c) => ({ ...c, project, projectName: "game", cwd, remoteKey });
+  const away = { standing: "given", transfer: "tr1", to: { id: "M-MAC", name: "Mac" }, at: T - 30 * MIN };
+  return {
+    /** @type {Filament} */
+    pc: {
+      sessions: [
+        chat("notes", "Release notes", 20),
+        chat("mesh", "Mesh import", 41, { threadOf: "ball", away }),
+        chat("ball", "Shader ball, first try", 40, { unread: true, away }),
+      ].map(on("p-pc", "/w/game")),
+      projects: [{ id: "p-pc", name: "game", cwd: "/w/game", remoteKey }],
+      runs: [turn("r1", "ball", "done", 40)],
+    },
+    /** @type {Filament} */
+    mac: {
+      sessions: [
+        chat("probes", "Light probes", 2, { threadOf: "ball" }),
+        chat("ball", "Shader Ball", 5),
+        chat("mesh", "Mesh import", 25, { threadOf: "ball" }),
+        chat("bake", "Bake settings", 60),
+      ].map(on("p-mac", "/Users/w/game")),
+      projects: [{ id: "p-mac", name: "game", cwd: "/Users/w/game", remoteKey }],
+      runs: [],
+    },
+    /** @type {Filament} */
+    lap: { sessions: [], projects: [], runs: [] },
+  };
+}
+
+/** A machine's Filament, as its admin API answers. @param {Filament} f @returns {(path: string) => any} */
+const api = (f) => (path) => {
+  const u = new URL(`http://x${path}`);
+  if (u.pathname === "/memory/sessions") return { sessions: (u.searchParams.get("kind") || "").includes("interactive") && !Number(u.searchParams.get("offset")) ? structuredClone(f.sessions) : [] };
+  if (u.pathname === "/memory/projects") return { projects: structuredClone(f.projects) };
+  if (u.pathname === "/runs") return { runs: structuredClone(f.runs) };
+  return { sessions: [], projects: [], runs: [], places: {}, events: [], subagents: [] };
+};
+
+/**
+ * The desk as the app tells it to the page of `here`, from what its watch reads of each other machine now.
+ * @param {{ id: string, name: string }} here @param {[{ id: string, name: string }, Filament | null, string?][]} others  null: its list came to nothing yet
+ */
+async function deskOf(here, others) {
+  const list = await Promise.all(others.map(async ([m, f, status = "online"]) => {
+    const look = f ? await createWatch({ call: async (path) => api(f)(path) }).look() : null;
+    return { ...m, status, refused: false, color: "teal", icon: "laptop", rows: look?.rows || { needs: [], works: [], done: [] }, recent: look?.recent || [], flags: [] };
+  }));
+  return JSON.parse(JSON.stringify({ here: { id: "local", machine: here.id, name: here.name, color: "blue", icon: "monitor" }, machines: list }));
+}
+
+const g = /** @type {any} */ (globalThis);
+/** @type {(() => void) | null} */
+let restore = null;
+beforeEach(async () => {
+  const { state } = await import("../src/ui/harness/state.js");
+  Object.assign(state, { sessions: [], projects: [], runs: [], config: null });
+  state.unreadChains.clear();
+});
+afterEach(() => restore?.());
+
+/**
+ * The real bar of a machine over its Filament, told of the others: what it lists.
+ * @param {Filament} f @param {any} desk @param {{ by?: "workspace" | "machine" | "grouped" }} [o]
+ */
+async function bar(f, desk, { by = "workspace" } = {}) {
+  const doc = stubDocument();
+  const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage, filamentMachines: g.filamentMachines };
+  restore = () => {
+    Object.assign(g, had);
+    if (!had.filamentMachines) delete g.filamentMachines;
+    doc.restore?.();
+    restore = null;
+  };
+  const d = /** @type {any} */ (document);
+  d.visibilityState = "visible";
+  d.addEventListener = () => {};
+  d.removeEventListener = () => {};
+  g.EventSource = class { addEventListener() {} close() {} };
+  g.addEventListener = () => {};
+  g.removeEventListener = () => {};
+  g.localStorage = { getItem: (/** @type {string} */ k) => (k === "harness.organize" ? by : null), setItem() {}, removeItem() {} };
+  g.fetch = async (/** @type {string} */ url) => ({ ok: true, status: 200, json: async () => api(f)(String(url).replace(/^.*?\/api/, "")) });
+  /** @type {(d: any) => void} */
+  let tell = () => {};
+  g.filamentMachines = { onDesk: (/** @type {(d: any) => void} */ fn) => void (tell = fn) };
+  const { createSidebar } = await import("../src/ui/harness/sidebar.js");
+  const host = document.createElement("div");
+  const sb = createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {}, onAtWork() {} });
+  await sb.load();
+  await sb.loadRuns();
+  tell(desk);
+  await until(() => all(host, "sess-row").length > 0, "a chat listed");
+  // Every lead's threads opened, then its finished line.
+  for (let el; (el = all(host, "row-fold").find((x) => x.getAttribute("aria-expanded") === "false")); ) el.click();
+  return { host, tell, shown: () => shown(host).filter((r) => !/finished$/.test(String(r[0]))) };
+}
+
+/** What a bar lists, in words: Now's rows, then under each head its rows, a thread with "> " before it. @param {any} host */
+function shown(host) {
+  /** @type {any[]} */
+  const out = [];
+  for (const el of every(host)) {
+    const is = (/** @type {string} */ c) => el.classList?.contains(c);
+    if (is("now-row")) out.push(["Now", wordsOf(el, "now-title"), wordsOf(el, "now-fact")]);
+    else if (is("now-thread")) out.push(["Now", `> ${wordsOf(el, "now-under-name")}`]);
+    else if (is("pinned-head")) out.push("# Pinned");
+    else if (is("desk-machine")) out.push(`# ${el.textContent}`);
+    else if (is("sess-group")) out.push(`# ${wordsOf(el, "proj")} ${wordsOf(el, "proj-count")}`);
+    else if (is("sess-row")) out.push([`${is("is-thread") ? "> " : ""}${wordsOf(el, "sess-title")}`, wordsOf(el, "row-from"), wordsOf(el, "sess-age"), markOf(el)]);
+  }
+  return out;
+}
+/** How many rows a chat has by its name, in Now and under the projects. @param {any[]} list @param {RegExp} name */
+const rowsOf = (list, name) => list.filter((r) => Array.isArray(r) && name.test(r[0] === "Now" ? r[1] : r[0])).length;
+const BALL = /shader ball/i;
+
+for (const git of [true, false]) {
+  const kind = git ? "with a repository" : "with no git";
+
+  // (fails before: yes — two rows, the PC's old copy and the Mac's; with no git, in two projects)
+  test(`${kind}: on the machine it left, its own row, live: its name, its age and its state there, the thread started there under it`, async () => {
+    const m = machines(git);
+    const { shown: list } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+    assert.deepEqual(list(), [
+      `# game ${git ? 5 : 4}`,
+      ["Shader Ball", "on Mac", "", ""],
+      ["> Mesh import", "on Mac", "25m", ""],
+      ["> Light probes", "", "2m", ""],
+      ["Release notes", "", "20m", ""],
+      ...(git ? [["Bake settings", "Mac", "1h", ""]] : ["# game 1", ["Bake settings", "Mac", "1h", ""]]),
+    ]);
+  });
+
+  test(`${kind}: on the machine that has it, its own row alone`, async () => {
+    const m = machines(git);
+    const list = (await bar(m.mac, await deskOf(MAC, [[PC, m.pc]]))).shown();
+    assert.equal(rowsOf(list, BALL), 1);
+    assert.equal(rowsOf(list, /mesh import/i), 1);
+    assert.ok(list.some((r) => r[0] === "Shader Ball" && r[1] === ""), "no other machine's name on it");
+    assert.equal(list.filter((r) => r[0] === "Now").length, 0, "the copy the PC kept, unread as it left, asks for no look");
+  });
+
+  test(`${kind}: on a third, the row of the machine that has it`, async () => {
+    const m = machines(git);
+    const list = (await bar(m.lap, await deskOf(LAP, [[PC, m.pc], [MAC, m.mac]]))).shown();
+    assert.equal(rowsOf(list, BALL), 1);
+    assert.equal(rowsOf(list, /mesh import/i), 1);
+    assert.deepEqual(list.find((r) => BALL.test(r[0]))?.slice(0, 2), ["Shader Ball", "Mac"]);
+  });
+}
+
+test("it works or asks there: the one row stands in Now, and its mark is on no second row", async () => {
+  const m = machines(true);
+  m.mac.runs = [turn("r9", "ball", "running", 0)];
+  const { shown: list } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(rowsOf(list(), BALL), 1);
+  assert.deepEqual(list().find((r) => BALL.test(String(r[1]))), ["Now", "Shader Ball", "2 threads · working"]);
+  assert.equal(rowsOf(list(), /mesh import|light probes/i), 0, "its threads with it");
+});
+
+// (fails before: yes — the row's name and age were the copy's)
+test("the row moves with the chat there, and stands as it was while that machine is silent, late or left out", async () => {
+  const m = machines(true);
+  const { tell, shown: list } = await bar(m.pc, await deskOf(PC, [[MAC, null]]));
+  const row = () => list().find((r) => BALL.test(r[0]) || BALL.test(String(r[1])));
+  assert.deepEqual(row()?.slice(0, 2), ["Shader ball, first try", "on Mac"], "its list not here yet: the copy's own words");
+  assert.equal(list().filter((r) => r[0] === "Now").length, 0);
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  assert.deepEqual(row()?.slice(0, 2), ["Shader Ball", "on Mac"]);
+  m.mac.sessions = m.mac.sessions.map((s) => (s.id === "ball" ? { ...s, title: "Shader Ball v2", lastAt: T } : s));
+  tell(await deskOf(PC, [[MAC, m.mac, "offline"]]));
+  assert.deepEqual(row()?.slice(0, 2), ["Shader Ball v2", "on Mac · offline"]);
+  assert.equal(rowsOf(list(), BALL), 1);
+  // Gone from that machine's list: its row here stands by itself.
+  m.mac.sessions = m.mac.sessions.filter((s) => s.id !== "ball");
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  assert.deepEqual(row()?.slice(0, 2), ["Shader ball, first try", "on Mac"]);
+});
+
+test("that machine left out of the bar: the row here still lives, and asks in Now; the rest of that machine's chats stay out", async () => {
+  const { state } = await import("../src/ui/harness/state.js");
+  state.config = /** @type {any} */ ({ ui: { desk: { hidden: ["m-mac"] } } });
+  const m = machines(true);
+  const { tell, shown: list } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  assert.deepEqual(list().map((r) => (Array.isArray(r) ? r[0] : r)), ["# game 4", "Shader Ball", "> Mesh import", "> Light probes", "Release notes"]);
+  m.mac.runs = [turn("r9", "ball", "running", 0)];
+  tell(await deskOf(PC, [[MAC, m.mac]]));
+  assert.deepEqual(list().map((r) => r[0]), ["Now", "#", "Release notes"]);
+});
+
+test("moved on from machine to machine: the copy that knows best says where it is", () => {
+  const at = (/** @type {string} */ id, /** @type {number} */ when) => ({ standing: "given", to: { id, name: id }, at: when });
+  const desk = (/** @type {Record<string, any>} */ by) => readDesk({ machines: Object.entries(by).map(([id, away]) => ({ id, name: id, status: "online", recent: [{ chain: "c1", title: id, when: 1, ...(away ? { away } : {}) }] })) });
+  const live = (/** @type {any} */ d, /** @type {any} */ mine) => movedChats(d, mine === undefined ? [] : [{ id: "c1", away: mine }]);
+  // Here, then B, then C, which is not known here: B's copy is the last word.
+  assert.equal(live(desk({ b: at("c", 20) }), at("b", 10)).live.get("c1")?.machine.id, "b");
+  // C known: its own row.
+  const three = live(desk({ b: at("c", 20), c: null }), at("b", 10));
+  assert.deepEqual([three.live.get("c1")?.machine.id, three.gone("b", "c1"), three.worn("c", "c1"), three.leads.get("m:b/chat:c1")], ["c", true, true, "c1"]);
+  // Home again: the copies there stand nowhere, whatever they say.
+  const home = live(desk({ b: at("c", 20), c: at("here", 30) }), null);
+  assert.deepEqual([home.live.size, home.gone("b", "c1"), home.gone("c", "c1")], [0, true, true]);
+  // On a machine that never had it: the newest copy alone, but not in place of one it does not list.
+  const none = live(desk({ b: at("c", 20), d: at("b", 5) }), undefined);
+  assert.deepEqual([none.gone("b", "c1"), none.gone("d", "c1"), none.leads.get("m:d/chat:c1")], [false, true, "m:b/chat:c1"]);
+  const hidden = movedChats(desk({ b: at("c", 20), c: null }), [], new Set(["c"]));
+  assert.deepEqual([hidden.gone("b", "c1"), hidden.gone("c", "c1")], [false, false]);
+  assert.equal(movedChats(desk({ b: null, c: null }), [{ id: "c1" }]), NONE_MOVED, "no copy says it moved: nothing is joined");
+});
+
+test("a third machine that does not know the one that has it keeps the copy's row, which says where the chat is", async () => {
+  const m = machines(true);
+  const list = (await bar(m.lap, await deskOf(LAP, [[PC, m.pc]]))).shown();
+  assert.deepEqual(list.find((r) => BALL.test(r[0]))?.slice(0, 2), ["Shader ball, first try", "PC · now on Mac"]);
+});
+
+test("pinned here, it stands under Pinned with its threads, those started there among them; by machine, under the machine that has it", async () => {
+  const m = machines(true);
+  m.pc.sessions = m.pc.sessions.map((s) => (s.id === "ball" ? { ...s, pinned: true } : s));
+  const pinned = (await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]))).shown();
+  assert.deepEqual(pinned.slice(0, 4).map((r) => (Array.isArray(r) ? r[0] : r)), ["# Pinned", "Shader Ball", "> Mesh import", "> Light probes"]);
+  assert.equal(rowsOf(pinned, BALL), 1);
+  restore?.();
+
+  const by = (await bar(machines(true).pc, await deskOf(PC, [[MAC, m.mac]]), { by: "machine" })).shown().map((r) => (Array.isArray(r) ? r[0] : r));
+  assert.deepEqual(by, ["# PC", "# game 1", "Release notes", "# Mac", "# game 4", "Shader Ball", "> Light probes", "> Mesh import", "Bake settings"]);
+});
+
+test("on its way back: the machine it leaves has it still; two machines that both say it is theirs keep a row each", async () => {
+  const m = machines(true);
+  const home = { standing: "held", transfer: "tr2", to: { id: "m-pc", name: "PC" }, at: T };
+  m.mac.sessions = m.mac.sessions.map((s) => (s.id === "ball" ? { ...s, away: home } : s));
+  const one = (await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]))).shown();
+  assert.deepEqual(one.find((r) => BALL.test(r[0]))?.slice(0, 2), ["Shader Ball", "going to PC"]);
+  assert.equal(rowsOf(one, BALL), 1);
+  restore?.();
+
+  const two = machines(true);
+  two.pc.sessions = two.pc.sessions.map(({ away: _, ...s }) => ({ ...s, unread: false }));
+  assert.equal(rowsOf((await bar(two.pc, await deskOf(PC, [[MAC, two.mac]]))).shown(), BALL), 2);
+});
