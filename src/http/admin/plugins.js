@@ -177,7 +177,7 @@ export function pluginRoutes(a) {
         inst().get(id);
         if (!places) throw refused(503, "plugins are not wired in this Filament");
         const why = placeRefusal(a.sessionWriters, r.req, b.place);
-        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        if (why) return sendJson(r.res, 409, why);
         return sendJson(r.res, 200, { ok: true, ...places.turn(id, { place: b.place, on: b.on, hooks: b.hooks }) });
       }),
     ],

@@ -201,14 +201,52 @@ export const tabOf = (req) => String(req?.headers?.["x-filament-tab"] || "").sli
 export const takeOf = (req) => String(req?.headers?.["x-filament-take"] || "").slice(0, 200);
 
 /**
+ * What a write may say it counts on, each by a header, so one kept back for a while — a phone's, sent as its network
+ * comes back — never lands on what moved meanwhile: `x-filament-writer: held`, its tab writes the chat;
+ * `x-filament-asks: none`, a turn's, no call or question waits there, which its words would answer. A write whose word
+ * does not hold is refused 409, the refusal naming it (`guard`). `PUT /tabs/open` answers with the ones this Filament
+ * knows: one from before them goes by none.
+ */
+export const GUARDS = Object.freeze(/** @type {const} */ (["writer", "asks"]));
+/** Whether the write counts on its tab writing the chat. @param {import("node:http").IncomingMessage} req */
+export const countsOnWriter = (req) => !!req?.headers?.["x-filament-writer"];
+/** Whether the turn counts on nothing waiting for an answer in the chat. @param {import("node:http").IncomingMessage} req */
+export const countsOnNoAsk = (req) => !!req?.headers?.["x-filament-asks"];
+
+/**
+ * A write's refusal, as its answer says it (409). `readOnly`: another tab writes the chat, or this one no longer does;
+ * `guard`: which word of the write's own did not hold.
+ * @typedef {{ error: string, readOnly?: true, guard?: typeof GUARDS[number] }} Refused
+ */
+
+/**
+ * Why a write to the chat may not go from this request; null where it may. One that counts on its tab writing the chat
+ * goes from that tab alone, and takes the chat over in no case (`x-filament-take` with it is not read); any other is
+ * refused from a tab that only follows (`refusal`).
+ * @param {SessionWriters | null | undefined} writers @param {import("node:http").IncomingMessage} req @param {string} chainId
+ * @returns {Refused | null}
+ */
+export function writeRefusal(writers, req, chainId) {
+  if (!writers) return null;
+  const tab = tabOf(req);
+  if (!countsOnWriter(req)) {
+    const why = writers.refusal(chainId, tab, { take: takeOf(req) });
+    return why ? { error: why, readOnly: true } : null;
+  }
+  const w = writers.writerOf(chainId);
+  if (w && w === tab) return null;
+  return { error: w ? `this chat is open for writing ${placeWords(writers.placeOf(w), writers.placeOf(tab))} now, so this did not go` : "this window does not write this chat any more, so this did not go", readOnly: true, guard: "writer" };
+}
+
+/**
  * Why a write at a place may not go from this request, as every other write to a chat is refused: a chat's place
  * (`chat:<id>`) from a tab that only follows the chat. Null where it may — a place that is no chat's, or no writers
  * counted. The connectors', plugins' and skills' switches at a chat all ask it (the review of 12-10: the plugins' and
  * skills' did not).
  * @param {SessionWriters | null | undefined} writers @param {import("node:http").IncomingMessage} req @param {unknown} place
- * @returns {string | null}
+ * @returns {Refused | null}
  */
 export function placeRefusal(writers, req, place) {
   const chat = typeof place === "string" ? /^chat:(.+)$/.exec(place) : null;
-  return chat ? writers?.refusal(chat[1], tabOf(req), { take: takeOf(req) }) || null : null;
+  return chat ? writeRefusal(writers, req, chat[1]) : null;
 }

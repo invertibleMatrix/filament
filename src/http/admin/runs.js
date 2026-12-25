@@ -10,7 +10,7 @@ import { placeOf } from "../../adapters/git/snapshot.js";
 import { folderThere } from "../../adapters/git/folder-there.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../../services/runs.js";
 import { wordsFrames } from "../../services/live-words.js";
-import { tabOf, takeOf } from "../../services/session-writers.js";
+import { writeRefusal } from "../../services/session-writers.js";
 import { useLine } from "../../core/messages.js";
 import { keptAnswers } from "../../core/kept-answers.js";
 import { ownTurnChat } from "../../app/sessions/turn-stop.js";
@@ -89,11 +89,12 @@ export function runRoutes(a) {
    */
   const waitingSteer = async (r, edit) => {
     const id = decodeURIComponent(r.params.id);
+    const text = edit ? String((await r.json())?.text ?? "") : "";
     const chain = runs.getRun(id)?.meta?.chain;
-    const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
-    if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+    const why = chain ? writeRefusal(sessionWriters, r.req, String(chain)) : null;
+    if (why) return sendJson(r.res, 409, why);
     const sid = decodeURIComponent(r.params.sid);
-    const out = edit ? runs.editSteer(id, sid, { text: String((await r.json())?.text ?? "") }) : runs.dropSteer(id, sid);
+    const out = edit ? runs.editSteer(id, sid, { text }) : runs.dropSteer(id, sid);
     if (out.ok) {
       await runs.kept(id);
       return sendJson(r.res, 200, { ok: true, ...(out.message ? { message: out.message } : {}) });
@@ -319,8 +320,8 @@ export function runRoutes(a) {
         // is refused in words (decision 22). A stop is open to every tab.
         if (b?.kind !== "stop") {
           const chain = runs.getRun(id)?.meta?.chain;
-          const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
-          if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+          const why = chain ? writeRefusal(sessionWriters, r.req, String(chain)) : null;
+          if (why) return sendJson(r.res, 409, why);
         }
         // A note that overrules what saved agents answered the agent (`overrules`, HarnessV4_Tasks E15 step 3): Filament
         // says whose answers; the turn reads that where it reads the note, at its next step. The note's own record
@@ -388,8 +389,8 @@ export function runRoutes(a) {
         const b = await r.json();
         const id = decodeURIComponent(r.params.id);
         const chain = runs.getRun(id)?.meta?.chain;
-        const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
-        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        const why = chain ? writeRefusal(sessionWriters, r.req, String(chain)) : null;
+        if (why) return sendJson(r.res, 409, why);
         if (stopping(r)) return;
         const out = runs.answer(id, String(b?.ask || ""), { outcome: b?.outcome, answers: b?.answers, reason: b?.reason });
         if (out.ok) {
@@ -410,8 +411,8 @@ export function runRoutes(a) {
         const b = await r.json();
         const id = decodeURIComponent(r.params.id);
         const chain = runs.getRun(id)?.meta?.chain;
-        const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
-        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        const why = chain ? writeRefusal(sessionWriters, r.req, String(chain)) : null;
+        if (why) return sendJson(r.res, 409, why);
         if (stopping(r)) return;
         const out = await runs.keep(id, decodeURIComponent(r.params.ask), b?.value);
         if (!out.ok) return sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
@@ -427,8 +428,8 @@ export function runRoutes(a) {
       guard((r) => {
         const id = decodeURIComponent(r.params.id);
         const chain = runs.getRun(id)?.meta?.chain;
-        const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
-        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        const why = chain ? writeRefusal(sessionWriters, r.req, String(chain)) : null;
+        if (why) return sendJson(r.res, 409, why);
         const out = runs.background(id, decodeURIComponent(r.params.call));
         if (out.ok) return sendJson(r.res, 200, { ok: true, shell: out.shell });
         return sendJson(r.res, 409, { error: out.error });

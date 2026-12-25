@@ -20,7 +20,7 @@ import { estimateTokens } from "../../core/tokens.js";
 import { TURN_BY, turnBy } from "../../core/turn-by.js";
 import { SUBAGENT_VIEWS } from "../../services/session-settings.js";
 import { SUBAGENT_STARTS, startFields } from "../../services/subagent-starts.js";
-import { tabOf, takeOf } from "../../services/session-writers.js";
+import { GUARDS, countsOnNoAsk, countsOnWriter, tabOf, writeRefusal } from "../../services/session-writers.js";
 import { readImages } from "../../services/runs.js";
 import { exchangeOfRun } from "../../core/run-work.js";
 import { eventsOf } from "../../app/sessions/cut-turns.js";
@@ -171,12 +171,34 @@ export function sessionRoutes(a) {
   };
   /**
    * A write to the session (HarnessV3-FixRound decision 22): a harness tab that follows it, read-only, is refused in
-   * words. A request that names no tab is not a harness tab's, and passes. Stop and Force stop never come here.
+   * words. A request that names no tab is not a harness tab's, and passes. Stop and Force stop never come here. One
+   * that counts on its tab writing the chat (`x-filament-writer`) is asked again once its body is read, as another
+   * tab may take the chat while it comes.
    * @param {(r: any, a: any) => any} fn
    */
   const writes = (fn) => (/** @type {any} */ r, /** @type {any} */ ctx) => {
-    const why = sessionWriters?.refusal(r.params.id, tabOf(r.req), { take: takeOf(r.req) }) || null;
-    return why ? sendJson(r.res, 409, { error: why, readOnly: true }) : fn(r, ctx);
+    const why = writeRefusal(sessionWriters, r.req, r.params.id);
+    if (why) return sendJson(r.res, 409, why);
+    if (!countsOnWriter(r.req)) return fn(r, ctx);
+    const json = async () => {
+      const b = await r.json();
+      const late = writeRefusal(sessionWriters, r.req, r.params.id);
+      if (late) throw Object.assign(new Error(late.error), { status: 409, extra: late });
+      return b;
+    };
+    return fn({ ...r, json }, ctx);
+  };
+  /**
+   * A turn's own form of `writes`: what it says it counts on (`GUARDS`) holds as it takes the chat, not as it comes, so
+   * the service asks (`unheld`) — after it has said of a message sent again that the first one went.
+   * @param {(r: any, a: any) => any} fn
+   */
+  const turnWrites = (fn) => (/** @type {any} */ r, /** @type {any} */ ctx) => (countsOnWriter(r.req) ? fn : writes(fn))(r, ctx);
+  /** What a turn counts on that does not hold now; null where all of it does. @param {any} r @returns {import("../../services/session-writers.js").Refused | null} */
+  const unheld = (r) => {
+    const why = countsOnWriter(r.req) ? writeRefusal(sessionWriters, r.req, r.params.id) : null;
+    if (why || !countsOnNoAsk(r.req) || !native().waitsForAnswer(r.params.id)) return why;
+    return { error: "something in this chat waits for an answer, so this did not go: it would have been taken for it", guard: "asks" };
   };
   /** Each chat's Agents list as last sent, by version: a read that names the one it holds is sent the rows that moved. */
   const agentLists = listVersions();
@@ -2051,7 +2073,7 @@ export function sessionRoutes(a) {
     [
       "POST",
       "/sessions/:id/turns",
-      guard(writes(async (r) => {
+      guard(turnWrites(async (r) => {
         if (stopping(r, "send")) return;
         // When the turn reached the route, and when the page says it sent it (BUG-19, F3 item 17): the record's timing.
         const receivedAt = Date.now();
@@ -2078,8 +2100,8 @@ export function sessionRoutes(a) {
           return sendJson(r.res, 403, { error: "another machine's agents started this chat, and their device lets them in no more: Filament starts no turn of its own here", wake: "let go" });
         markSessionTurn(r.req, { reads: turnReads(r.params.id, r.who) });
         // The chat's browser is in the app of whoever drives it (browser.js `driverOf`): the caller of its newest message of
-        // the person's own — none of Filament's, which this computer sends whoever drives.
-        if (who.person && r.who?.kind !== "guest") a.browsers?.drive?.(r.params.id, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
+        // the person's own — none of Filament's, which this computer sends whoever drives, nor one that does not go.
+        if (who.person && r.who?.kind !== "guest" && !unheld(r)) a.browsers?.drive?.(r.params.id, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
         // A program on this computer without the desktop app's key presses nothing (guards.js `pressRefusal`; a turn whose
         // body is a press was refused at the gate): its words answer the call the chat waits on as Deny's do, /allow among them.
         // A question's answer is its words alone, so they answer none (the xd-key hunt's): refused, and the question waits on.
@@ -2087,7 +2109,7 @@ export function sessionRoutes(a) {
         if (unpressed && questionWaits(String(r.params.id))) return sendJson(r.res, 403, { error: unpressed, press: true });
         const input = unpressed ? { ...b, allow: false } : b;
         // The reply itself goes to the socket in `/v1/messages` shape; nothing is sent here after the pipeline ran.
-        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !plain, lent: agents, unpressed });
+        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !plain, lent: agents, unpressed, unheld: () => unheld(r) });
       })),
     ],
     [
@@ -2183,16 +2205,17 @@ export function sessionRoutes(a) {
       // follows. `peek` asks who writes it and takes it in neither case. Showing another session, or none, lets the one it
       // wrote go. The answer says which, and where each tab is: `{ chainId, writer, you, where, here }`. `takeFrom`, a
       // tab's id: taken over from that writer alone, so a person who was shown one is never given another's. A Filament
-      // from before it reads that as no take at all; `takesFrom: true` in every answer says this one knows it.
+      // from before it reads that as no take at all; `takesFrom: true` in every answer says this one knows it, and
+      // `guards` what a write may say it counts on here (`GUARDS`).
       "PUT",
       "/tabs/open",
       guard(async (r) => {
         const b = (await r.json()) || {};
         const tab = tabOf(r.req);
         if (!tab) return sendJson(r.res, 400, { error: "x-filament-tab is required: the tab that shows the session" });
-        if (!sessionWriters) return sendJson(r.res, 200, { chainId: b.chainId ?? null, writer: tab, you: true, where: null, here: null, takesFrom: true });
+        if (!sessionWriters) return sendJson(r.res, 200, { chainId: b.chainId ?? null, writer: tab, you: true, where: null, here: null, takesFrom: true, guards: GUARDS });
         const takeFrom = typeof b.takeFrom === "string" ? b.takeFrom.slice(0, 80) : "";
-        return sendJson(r.res, 200, { ...sessionWriters.open(tab, typeof b.chainId === "string" && b.chainId ? b.chainId : null, { take: b.take === true, takeFrom, peek: b.peek === true }), takesFrom: true });
+        return sendJson(r.res, 200, { ...sessionWriters.open(tab, typeof b.chainId === "string" && b.chainId ? b.chainId : null, { take: b.take === true, takeFrom, peek: b.peek === true }), takesFrom: true, guards: GUARDS });
       }),
     ],
     [

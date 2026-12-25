@@ -55,7 +55,8 @@ test("a plugin's or a skill's switch at a chat, from a tab that only follows it:
   try {
     for (const path of ["/plugins/installed/sentry%40m/on", "/skills/docs/on"]) {
       const refused = await t.post(path, { place: "chat:c1", on: false }, "tab-b");
-      assert.deepEqual([refused.status, refused.body.readOnly, refused.body.error], [409, true, placeRefusal(t.writers, /** @type {any} */ ({ headers: { "x-filament-tab": "tab-b" } }), "chat:c1")], path);
+      assert.deepEqual([refused.status, refused.body], [409, placeRefusal(t.writers, /** @type {any} */ ({ headers: { "x-filament-tab": "tab-b" } }), "chat:c1")], path);
+      assert.equal(refused.body.readOnly, true);
       assert.match(refused.body.error, /^this chat is open for writing in another window/);
       assert.equal((await t.post(path, { place: "chat:c1", on: false }, "tab-a")).status, 200, "the writing tab's");
       assert.equal((await t.post(path, { place: "all", on: true }, "tab-b")).status, 200, "another place's is no chat's");
@@ -73,7 +74,7 @@ test("a place's refusal: a chat's alone, and none where no writer is counted or 
   const close = writers.connect("tab-a");
   writers.open("tab-a", "c1");
   try {
-    assert.match(String(placeRefusal(writers, req("tab-b"), "chat:c1")), /^this chat is open for writing/);
+    assert.match(String(placeRefusal(writers, req("tab-b"), "chat:c1")?.error), /^this chat is open for writing/);
     assert.deepEqual([placeRefusal(writers, req("tab-b"), "project:p1"), placeRefusal(writers, req("tab-b"), "all"), placeRefusal(writers, req("tab-b"), 7), placeRefusal(null, req("tab-b"), "chat:c1")], [null, null, null, null]);
     assert.equal(placeRefusal(writers, req(""), "chat:c1"), null, "no tab: no harness tab's write");
   } finally {

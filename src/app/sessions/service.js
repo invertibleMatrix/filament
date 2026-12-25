@@ -4447,7 +4447,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   The `x-filament-via` head (api.js `viaHeader`): the send menu's row the message went by, kept on the turn's row
    * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res
    * @param {{ receivedAt?: number, bodyAt?: number, sentAt?: number | null } | null} [arrival] the route's stamps (turnClock)
-   * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null }} [o]  `lent`: another machine's agents send it, whose chat keeps the card it is held to; `commands: false`: a message that is one of Filament's chat commands — `/set`,
+   * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, unheld?: () => import("../../services/session-writers.js").Refused | null }} [o]  `unheld`: what
+   *   the send says it counts on that does not hold (http/admin/sessions.js), asked until it takes the chat; `lent`: another machine's agents send it, whose chat keeps the card it is held to; `commands: false`: a message that is one of Filament's chat commands — `/set`,
    *   `@mem`, `/compact`, a coding agent's `/sessions` — is refused, not answered: another machine's agents' turn
    *   (the remote-agents plan's f-fence), whose commands would change the chat's settings or read this machine's memory.
    *   Its message with no `allow` answers a waiting permission as Deny does, and the chats it tags are not its agent's to
@@ -4786,9 +4787,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `send.ahead`: done once it holds the chat or is over (`send.arrived`), for what waits behind it.
    * `since`: when it came.
    * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
-   * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, chose?: string[], send?: Send, answered?: boolean }} [o]
+   * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, unheld?: (() => import("../../services/session-writers.js").Refused | null) | null, chose?: string[], send?: Send, answered?: boolean }} [o]
    */
-  async function turnOnce(id, input, req, res, arrival = null, { commands = true, lent = false, unpressed = null, chose = [], send = { id: "" }, answered = false } = {}) {
+  async function turnOnce(id, input, req, res, arrival = null, { commands = true, lent = false, unpressed = null, unheld = null, chose = [], send = { id: "" }, answered = false } = {}) {
     const clock = turnClock(arrival);
     const chain = chainOf(id);
     // The room its send made in a card's place is this turn's: it holds back no turn of Filament's own that it is.
@@ -4825,10 +4826,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const moveFirst = by !== "switch" ? movesOwed.get(chain.id) : null;
     if (moveFirst) await moveFirst.claimed;
     send.id = chain.id;
-    if (typeof input?.sendId === "string" && NOTE_SEND.test(input.sendId)) {
-      const has = archive().getTurns(chain.id, { last: NEXT_LOOKED }).find((t) => t.meta?.sends?.includes(input.sendId));
-      if (has) throw refusal(409, "another window of this chat sent this message already", { sent: true });
-    }
+    /** Whether a turn of the chat has taken this very send. */
+    const tookIt = () => typeof input?.sendId === "string" && archive().getTurns(chain.id, { last: NEXT_LOOKED }).some((t) => t.meta?.sends?.includes(input.sendId));
+    if (NOTE_SEND.test(String(input?.sendId ?? "")) && tookIt()) throw refusal(409, "another window of this chat sent this message already", { sent: true });
+    /**
+     * Refuses a send whose own word on the chat does not hold (`unheld`): asked here, and again as it takes the chat.
+     * One sent again that a turn has taken is told so: what moved since, its own question say, is no reason it did not go.
+     */
+    const checkHeld = () => {
+      const no = unheld?.();
+      if (no) throw tookIt() ? refusal(409, "this message went already", { sent: true }) : refusal(409, no.error, no);
+    };
+    checkHeld();
     const held = sessionTurns?.holder(chain.key) || null;
     const own = liveTurns.get(chain.id);
     // Filament's turn as a background command ended (E21, FO-D16, FO-D49): only where nothing else will tell the agent
@@ -5041,6 +5050,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (send.stopped) throw stoppedSend();
       if (sending.has(chain.id) && sending.get(chain.id) !== send) throw refusal(409, "another message is already making room in this chat");
       if (send.transfer && !send.transfer.current()) throw refusal(409, "the transfer changed before the message was sent");
+      checkHeld();
     };
     checkSend();
     let content = recovering ? [{ type: "text", text: recoveryLine(recovering) }] : resuming ? [{ type: "text", text: RESUME_LINE }] : owedMove && standing ? moveContent(owedMove, standing.to) : lapsing ? [] : waking ? wakeWords.map((text) => ({ type: "text", text })) : driving ? [{ type: "text", text: goalRoundLine(driving.round + 1, driving.cap) }] : contentBlocks(input?.content);
@@ -10044,6 +10054,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return { live: liveOf(chain), next: Array.isArray(next?.requestIds) && next.requestIds.length ? String(next.requestIds.at(-1)) : null, archived };
   }
 
+  /** Whether a call or a question of the chat's own turn waits for the person: one that paused, or one that runs. @param {any} chain */
+  const answerOwed = (chain) => !!waitingNow(chain) || !!runs?.runningIn?.(chain.id).some((run) => runs.waitingAsks?.(run.id).length);
+  /** The same of a chat by its id. @param {string} id */
+  function waitsForAnswer(id) {
+    const head = headOf(id);
+    return answerOwed({ ...head, meta: archive().metaOf(head.id, ["paused"]) || {} });
+  }
+
   /**
    * A thread of a chat on another machine as that machine's follower reads it with its letters (GET
    * /sessions/:id/letters; the remote threads plan's D7): whether a turn of it runs (`busy`), a question of it waits for
@@ -10058,7 +10076,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const head = headOf(id);
     const chain = { ...head, meta: a.metaOf(head.id, ["paused", "archived"]) || {} };
     const busy = !!liveOf(chain);
-    const asking = !!waitingNow(chain) || !!runs?.runningIn?.(chain.id).some((run) => runs.waitingAsks?.(run.id).length) ||
+    const asking = answerOwed(chain) ||
       !!(subagents?.atWork?.().includes(chain.id) && subagents.list?.(chain.id, { head: true }).some((s) => s.status === "running" && s.progress?.asking));
     const going = goesOn(waitsOf(chain.id));
     const archived = !!chain.meta.archived;
@@ -12393,6 +12411,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     },
     liveState,
     threadState,
+    waitsForAnswer,
     liveCount: () => (sessionTurns ? sessionTurns.count : liveTurns.size),
   };
 }

@@ -72,7 +72,7 @@ export function mcpServerRoutes(a) {
    */
   const readOnly = (r, scope) => {
     const why = placeRefusal(sessionWriters, r.req, scope);
-    return why ? sendJson(r.res, 409, { error: why, readOnly: true }) : null;
+    return why ? sendJson(r.res, 409, why) : null;
   };
   const scopeOf = (/** @type {any} */ r) => decodeURIComponent(String(r.params.scope || ""));
   /**

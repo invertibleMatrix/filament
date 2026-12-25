@@ -220,7 +220,7 @@ export function skillRoutes(a) {
         const b = await objectBody(r, "{ place, on }: on true, false, or null for what it inherits");
         const name = skills().named(nameOf(r)).name;
         const why = placeRefusal(a.sessionWriters, r.req, b.place);
-        if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        if (why) return sendJson(r.res, 409, why);
         return sendJson(r.res, 200, { ok: true, ...places().turn(name, { place: b.place, on: b.on }) });
       }),
     ],
