@@ -91,7 +91,7 @@ is there, and no row runs past 500 characters.
 | the agent | [app-agent.md](architecture/app-agent.md) | `src/app/agent/`: the agent loop, its tools, sub-agents, orchestrators, the Space |
 | sessions | [app-sessions.md](architecture/app-sessions.md) | `src/app/sessions/`: the harness's chats — the sessions service, their turns, compaction, what waits on what |
 | http | [http.md](architecture/http.md) | `src/http/`: the router and guards, static files and docs, SSE, the front door, MCP inbound, the admin API by area |
-| console | [ui.md](architecture/ui.md) | `src/ui/` beside the harness: the console's shell and pages, the shared kit `ui/lib/`, its widgets, artifacts, the tray card |
+| console | [ui.md](architecture/ui.md) | `src/ui/` beside the harness: the console's shell and pages, the shared kit `ui/lib/`, the rules every bar lists chats by (`ui/rules/`, the phone apps' too), its widgets, artifacts, the tray card |
 | harness | [ui-harness.md](architecture/ui-harness.md) | `src/ui/harness/`'s own files and its kit `lib/` |
 | the chat | [ui-harness-chat.md](architecture/ui-harness-chat.md) | `src/ui/harness/conversation/`, `composer/` and `views/` |
 | panels | [ui-harness-panels.md](architecture/ui-harness-panels.md) | `src/ui/harness/space/`, `widgets/`, `panes/`, `library/` and `settings/` |

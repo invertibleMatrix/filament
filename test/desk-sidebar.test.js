@@ -11,7 +11,10 @@ import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { createNow } from "../src/ui/harness/now-list.js";
 import { withThreads } from "../src/ui/harness/lib/now.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskGroups, deskLed, deskListKey, deskMarks, deskProjects, deskRoute, deskRowsIn, deskShows, followLeads, kinOf, mergeKey, NO_KIN, ownKeysOf, readDesk, shortNames } from "../src/ui/harness/lib/desk.js";
+import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskLed, deskListKey, deskRoute, deskRowsIn, deskShows, readDesk, shortNames } from "../src/ui/harness/lib/desk.js";
+import { followLeads, kinOf, mergeKey, NO_KIN } from "../src/ui/rules/family.js";
+import { deskProjects, ownKeysOf } from "../src/ui/rules/lists.js";
+import { deskGroups, deskMarks } from "../src/ui/rules/now.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */

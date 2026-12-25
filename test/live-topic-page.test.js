@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { APP_SRC, NOOP, lift } from "./helpers/app-lift.js";
 import { readsOnShow, readSince, noteUnseenTurn } from "../src/ui/harness/lib/release.js";
-import { transcriptWhole, writtenSince } from "../src/ui/harness/lib/transcript-since.js";
+import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.js";
 import * as waiting from "../src/ui/harness/waiting.js";
 import { flowWordsOf } from "../src/ui/harness/lib/flow.js";
 import { stopReached, forceOutcome } from "../src/ui/harness/lib/stops.js";

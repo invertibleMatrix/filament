@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { APP_SRC, lift } from "./helpers/app-lift.js";
 import * as history from "../src/ui/harness/conversation/history.js";
-import { transcriptWhole, writtenSince } from "../src/ui/harness/lib/transcript-since.js";
+import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.js";
 
 /** A chat holding two compaction rows: a fold (id 7) under a summary (id 8), the one that offers Undo. */
 const chatWithRows = () => {

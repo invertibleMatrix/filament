@@ -6,7 +6,8 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { fakeH, fakeDrawIn } from "./helpers/fake-dom.js";
 import { createNow } from "../src/ui/harness/now-list.js";
-import { deskGroups, deskLed, readDesk } from "../src/ui/harness/lib/desk.js";
+import { deskLed, readDesk } from "../src/ui/harness/lib/desk.js";
+import { deskGroups } from "../src/ui/rules/now.js";
 
 const mk = /** @type {any} */ (fakeH);
 

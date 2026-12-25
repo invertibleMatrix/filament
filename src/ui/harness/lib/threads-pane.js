@@ -22,7 +22,7 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
  * A chat as the page knows it now (sidebar.js `chatNow`): whether the sessions list names it, and archived; its name; what
  * its turn runs or ran on; what it does (`ThreadState`) and what it waits on you for, in Now's words; its folder and that
  * folder's place as read apart from its base (`/git/where?apart=1`, null while unread); what each of its agents at work
- * runs on; the threads that stand under it in the list (labels.js `threadParent`); its newest activity; and the chat
+ * runs on; the threads that stand under it in the list (rules/threads.js `threadParent`); its newest activity; and the chat
  * whose agent started it, with the byline that names that chat (labels.js `threadOfWords`), "" for none. A thread on
  * another machine's stand-in says that thread as its row does (`there`): its state is its state there.
  * @typedef {{ listed: boolean, archived: boolean, title: string, on: import("./makers.js").RanOn | null, state: ThreadState,
@@ -119,7 +119,7 @@ const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * A lead's threads in the pane's order: those its agent started — its transcript names every one (`read`), the sessions
  * list those started since (`ChatNow.threads`) —, and each one's own under it, a step further in. One archived is left
  * out, by the transcript's word or the list's, and its own threads that are not stand where it stood, under the nearest
- * chat above it that is not archived: a thread archived alone leaves its threads as they are (labels.js `threadParent`,
+ * chat above it that is not archived: a thread archived alone leaves its threads as they are (rules/threads.js `threadParent`,
  * which the list's `threads` follow too). Siblings stand by the highest state of a thread and its own — Needs you, then
  * Working, then Done — and newest first within it, so a done thread whose own thread waits for you stands with those that
  * need you; each chat once, a link that loops cut.

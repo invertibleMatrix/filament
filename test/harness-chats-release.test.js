@@ -10,7 +10,7 @@ import { KEEP_SHOWN, chatReleased, chatsToLet, keptOf, letGoable, noteUnseenTurn
 import { lift } from "./helpers/app-lift.js";
 import { transcriptTurns, withReadWork, mergedTurns, newestOnRecord } from "../src/ui/harness/conversation/history.js";
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
-import { transcriptWhole, writtenSince } from "../src/ui/harness/lib/transcript-since.js";
+import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.js";
 import { turnRecord } from "../src/ui/harness/lib/labels.js";
 
 const tick = () => new Promise((r) => setImmediate(r));

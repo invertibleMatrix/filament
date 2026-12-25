@@ -20,7 +20,8 @@
 // sub-agent worked for its main agent or a thread its agent started worked, and the waits between: its row's age counts
 // from the stretch's start, and between its turns it stays under Working, saying what it waits for — a lead's in its
 // group, the threads it waits on after its count ("4 threads · waits on 2", `withThreads`).
-import { THREAD_STEPS, callWords, sessionAge, threadOfWords, turnStateWords, workingWords } from "./labels.js";
+import { NOW_GROUPS, groupAt, nowFamilies } from "../../rules/now.js";
+import { callWords, sessionAge, threadOfWords, turnStateWords, workingWords } from "./labels.js";
 import { isGuest, needsYou, rowIcon, sideRow } from "./side.js";
 import { checkFact, commandsCount, commandsFact, commandsWaited } from "./commands.js";
 import { comeBackFact, idleWakeFact, wakeAgainFact } from "./come-back.js";
@@ -286,9 +287,9 @@ export async function readInTurns(items, read, n) {
  * A chat as Now names it: its title, its project, where it works beside it and what that place holds not on main yet
  * (`NowRow`'s `where` and `apart`), whose agents started it where another machine's did (`from`), its newest activity,
  * and what its newest turn ran on (`ranOn`). `threadOf`: the chat it stands under as a thread (core/threads.js) — the
- * one whose agent started it, or, that one archived, the nearest above it (labels.js `threadParent`); `startedBy`: the
+ * one whose agent started it, or, that one archived, the nearest above it (rules/threads.js `threadParent`); `startedBy`: the
  * one whose agent started it; `ofWords`: its byline naming that one (labels.js `threadOfWords`); `threads`: the chats
- * that stand under it so, as the chats' list links them (labels.js `threadsNested`). `there`: a thread on another
+ * that stand under it so, as the chats' list links them (rules/threads.js `threadsNested`). `there`: a thread on another
  * machine's state there (app/remote-threads.js `StandIn`), which runs no turn here: a question of it waits for you
  * there, or a turn of it works there.
  * @typedef {{ title: string, project: string, when: number, unread: boolean, where?: PlaceWords | null, apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null,
@@ -705,54 +706,6 @@ export function stayRow(chain, since, o) {
   return { key: `chat:${chain}`, chain, thread: null, group: asks ? "needs" : working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", ...(facts.threadOf ? { threadOf: facts.threadOf } : {}), fact, tone: asks ? "asks" : failed ? "error" : "", icon: asks ? "hand" : working ? "messageSquare" : failed ? "circleAlert" : "check", tile: asks ? "needs" : working ? "model" : "done", model: modelOf(last), at, under: [], stay: true, ranOn: facts.ranOn || null };
 }
 
-/** Now's groups, highest first (the owner's design of 11-30, "Left bar, limits and threads": Needs you > Working > Done). */
-const RANKED = /** @type {const} */ (["needs", "works", "done"]);
-/** A row's place among them. @param {NowRow} r */
-const rankOf = (r) => RANKED.indexOf(r.group);
-
-/**
- * The chat at the head of a chat's group in Now: the chat whose agent started it as a thread (`ChatFacts`' `threadOf`),
- * and so up while Now knows each, as the chats' list nests them (labels.js `threadsNested`); itself for a chat that is
- * no thread, or one whose links loop.
- * @param {string} chain @param {(chain: string) => ChatFacts | null} chats
- */
-export function leadOf(chain, chats) {
-  const seen = new Set([chain]);
-  let at = chain;
-  for (let up = chats(chain)?.threadOf || ""; up; ) {
-    const f = chats(up);
-    if (!f) break;
-    if (seen.has(up)) return chain;
-    seen.add(up);
-    at = up;
-    up = f.threadOf || "";
-  }
-  return at;
-}
-
-/**
- * The threads in a lead's group (`leadOf`): those its agent started, and theirs in turn, that Now knows, each before its
- * own.
- * @param {string} lead @param {(chain: string) => ChatFacts | null} chats @returns {string[]}
- */
-export function threadsLed(lead, chats) {
-  /** @type {string[]} */
-  const out = [];
-  const seen = new Set([lead]);
-  /** @param {string} chain */
-  const walk = (chain) => {
-    for (const t of chats(chain)?.threads || []) {
-      if (seen.has(t)) continue;
-      seen.add(t);
-      if (!chats(t) || leadOf(t, chats) !== lead) continue;
-      out.push(t);
-      walk(t);
-    }
-  };
-  walk(lead);
-  return out;
-}
-
 /** Whether a row is a chat's own, not an agent's or a flow's of it: keyed by its chat, another machine's (lib/desk.js) by its chain itself. @param {NowRow} r @param {string} chain */
 const ownRow = (r, chain) => r.key === `chat:${chain}` || r.key === chain;
 
@@ -768,36 +721,12 @@ const agentLine = (r) => ({ key: r.key, thread: String(r.thread), name: r.agent 
  */
 export const threadSettled = (t) => t.group === "done" && !!t.stay && t.tone !== "error" && !t.under.length;
 
-/** When a row stands among its group's rows, newest first: a lead's group at its newest, the lead or a thread. @param {NowRow} r */
-export const groupAt = (r) => Math.max(r.at, ...(r.threads || []).map((t) => t.at));
-
-/**
- * A thread in its lead's group as `withThreads` places it: its row, where it stands by itself (`rank`) and where it puts
- * its group (`puts`), its own threads (`kids`); with them, where it stands among its siblings (`best`, `newest`), and
- * whether it and all of them finished and were seen (`settled`).
- * @typedef {{ row: NowRow, rank: number, puts: number, kids: ThreadNode[], best: number, newest: number, settled: boolean }} ThreadNode
- */
-
-/**
- * The chat a thread stands under in its lead's group: the nearest above it (`ChatFacts`' `threadOf`) the group holds —
- * the lead, or a thread of it.
- * @param {string} chain @param {string} lead @param {ReadonlyMap<string, unknown>} held @param {(chain: string) => ChatFacts | null} chats
- */
-function standsIn(chain, lead, held, chats) {
-  const seen = new Set([chain]);
-  for (let up = chats(chain)?.threadOf || ""; up && !seen.has(up); up = chats(up)?.threadOf || "") {
-    if (up === lead || held.has(up)) return up;
-    seen.add(up);
-  }
-  return lead;
-}
-
 /**
  * Now's rows with each lead and its threads one group (the owner's design of 11-30, "Left bar, limits and threads",
  * screen 8): the lead's row, its threads in it (`threads`) — each its chat's own row, its agents at work under it, then
  * its agents' that ask you or failed, in their rows' words (`NowLine`'s `fact`) —, each thread's own threads right after
  * it a second step in, and theirs at that step too, saying whose they are (`ofWords`), as the project tree draws them
- * (labels.js `threadPlaces`). Siblings at each step stand those that need you first, then those at work, then the rest,
+ * (rules/threads.js `threadPlaces`). Siblings at each step stand those that need you first, then those at work, then the rest,
  * newest first, each by itself and its own threads: a thread whose own needs you rises with it. Those finished and seen
  * (`threadSettled`) go behind the lead's finished line (`behind`), each with its own; a thread with one of its own that
  * has not stays a line above it. The group stands under the highest of its rows — Needs you, Working, Done — at its
@@ -811,7 +740,6 @@ function standsIn(chain, lead, held, chats) {
  * @returns {{ needs: NowRow[], works: NowRow[], done: NowRow[] }}
  */
 export function withThreads(g, o) {
-  const all = [...g.needs, ...g.works, ...g.done];
   /** Per-pass memoization of `o.chats(chain)` so nested thread walks never recompute `chatFacts` repeatedly. @type {Map<string, ChatFacts | null>} */
   const factCache = new Map();
   /** @param {string} chain */
@@ -821,111 +749,25 @@ export function withThreads(g, o) {
     factCache.set(chain, f);
     return f;
   };
-  /** @type {Map<string, string>} */
-  const leads = new Map();
-  /** @param {string} chain */
-  const lead = (chain) => {
-    let l = leads.get(chain);
-    if (l === undefined) leads.set(chain, (l = leadOf(chain, chats)));
-    return l;
-  };
-  /** Whether a row is its group's: a thread's any, a lead's its chat's own. @param {NowRow} r @param {string} l */
-  const ofGroup = (r, l) => r.chain !== l || ownRow(r, l);
-  // The groups Now holds: a thread's row brings its lead's, a lead's own row its threads.
-  /** @type {Map<string, Set<string>>} */
-  const groups = new Map();
-  for (const r of all) {
-    if (!r.chain || r.space) continue;
-    const l = lead(r.chain);
-    if (!ofGroup(r, l)) continue;
-    let members = groups.get(l);
-    if (!members) groups.set(l, (members = new Set(threadsLed(l, chats))));
-    if (r.chain !== l) members.add(r.chain);
-  }
-  for (const [l, members] of groups) if (!members.size) groups.delete(l);
-  if (!groups.size) return g;
-  /** Each chat's rows in a group. @type {Map<string, NowRow[]>} */
-  const rowsOf = new Map();
-  /** @type {Set<NowRow>} */
-  const taken = new Set();
-  for (const r of all) {
-    if (!r.chain || r.space || !groups.has(lead(r.chain)) || !ofGroup(r, lead(r.chain))) continue;
-    let bucket = rowsOf.get(r.chain);
-    if (!bucket) rowsOf.set(r.chain, (bucket = []));
-    bucket.push(r);
-    taken.add(r);
-  }
-  /** @type {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} */
-  const out = { needs: g.needs.filter((r) => !taken.has(r)), works: g.works.filter((r) => !taken.has(r)), done: g.done.filter((r) => !taken.has(r)) };
-  for (const [l, members] of groups) {
-    const own = rowsOf.get(l)?.[0] || null;
-    // Each thread by its own row — its chat's, else its flow's that asks you —, its agents' that ask you or failed as
-    // lines under it; where it stands by itself, and where it puts its group (made: nowhere).
-    /** @type {Map<string, ThreadNode>} */
-    const nodes = new Map([...members].map((chain) => {
-      const mine = rowsOf.get(chain) || [];
-      const line = mine.filter((r) => !r.thread).sort((a, b) => rankOf(a) - rankOf(b) || Number(ownRow(b, chain)) - Number(ownRow(a, chain)))[0] || null;
-      const asks = mine.filter((r) => !!r.thread);
-      const made = line || o.made(chain);
-      const row = { ...made, under: [...made.under, ...asks.map(agentLine)] };
-      const asking = asks.length ? 0 : Infinity;
-      return [chain, { row, rank: Math.min(rankOf(row), asking), puts: Math.min(line ? rankOf(line) : Infinity, asking), kids: [], best: Infinity, newest: 0, settled: false }];
-    }));
-    // Each under the chat it stands under in the group; then siblings in their order at each step, each by itself and its
-    // own threads.
-    /** @type {ThreadNode[]} */
-    const top = [];
-    for (const [chain, t] of nodes) {
-      const up = standsIn(chain, l, nodes, chats);
-      (up === l ? top : /** @type {ThreadNode} */ (nodes.get(up)).kids).push(t);
-    }
-    /** @param {ThreadNode} a @param {ThreadNode} b */
-    const order = (a, b) => a.best - b.best || b.newest - a.newest;
-    /** @param {ThreadNode} t */
-    const weigh = (t) => {
-      for (const k of t.kids) weigh(k);
-      t.kids.sort(order);
-      t.best = Math.min(t.rank, ...t.kids.map((k) => k.best));
-      t.newest = Math.max(t.row.at, ...t.kids.map((k) => k.newest));
-      t.settled = threadSettled(t.row) && t.kids.every((k) => k.settled);
-    };
-    for (const t of top) weigh(t);
-    top.sort(order);
-    // As drawn: those that stand as lines, each before its own — at the first step under the lead, at the second under its
-    // thread there, however far down it stands —, and those behind the finished line, each finished branch from the first
-    // step again. Where it is drawn under another chat than the one that started it, its byline says whose it is.
-    /** @type {NowRow[]} */
-    const lines = [];
-    /** @type {NowRow[]} */
-    const behind = [];
-    /** @param {ThreadNode[]} list @param {number} depth @param {string} col  the chat its step hangs from @param {NowRow[]} into */
-    const lay = (list, depth, col, into) => {
-      for (const t of list) {
-        if (into === lines && t.settled) {
-          lay([t], 1, l, behind);
-          continue;
-        }
-        const chain = t.row.chain;
-        const f = chats(chain);
-        const by = f?.startedBy || f?.threadOf || "";
-        const ofWords = by !== col ? f?.ofWords || threadOfWords({ threadOf: by }, [{ id: by, title: chats(by)?.title || null }]) : "";
-        into.push({ ...t.row, stepIn: Math.min(depth, THREAD_STEPS), ...(ofWords ? { ofWords } : {}), ...(into === behind ? { behind: true } : {}) });
-        lay(t.kids, depth + 1, depth < THREAD_STEPS ? chain : col, into);
-      }
-    };
-    lay(top, 1, l, lines);
-    const threads = [...nodes.values()];
-    const head = own || o.made(l);
-    const stands = RANKED[Math.min(own ? rankOf(own) : Infinity, ...threads.map((t) => t.puts))] || head.group;
-    const n = threads.length;
+  const { rest, families } = nowFamilies(g, { chats, made: o.made, ownRow, settled: threadSettled });
+  if (!families.length) return g;
+  for (const { own, head, group, threads } of families) {
+    const rows = threads.map(({ row, asks, step, under, behind }) => {
+      // Where it is drawn under another chat than the one that started it, its byline says whose it is.
+      const f = chats(row.chain);
+      const by = f?.startedBy || f?.threadOf || "";
+      const ofWords = by !== under ? f?.ofWords || threadOfWords({ threadOf: by }, [{ id: by, title: chats(by)?.title || null }]) : "";
+      return { ...row, under: [...row.under, ...asks.map(agentLine)], stepIn: step, ...(ofWords ? { ofWords } : {}), ...(behind ? { behind: true } : {}) };
+    });
+    const count = rows.length;
     const on = own?.waitsOn || null;
-    const count = `${n} thread${n === 1 ? "" : "s"}${!on && threads.every((t) => t.row.group === "works") ? " working" : ""}`;
+    const said = `${count} thread${count === 1 ? "" : "s"}${!on && rows.every((t) => t.group === "works") ? " working" : ""}`;
     // A lead made for its group says its threads, and a failure of its own.
-    const fact = [count, on ? `waits on ${on.threads}` : "", on ? on.fact : own || head.tone === "error" ? head.fact : ""];
-    out[stands].push({ ...head, group: stands, fact: fact.filter(Boolean).join(" · "), threads: [...lines, ...behind] });
+    const fact = [said, on ? `waits on ${on.threads}` : "", on ? on.fact : own || head.tone === "error" ? head.fact : ""];
+    rest[group].push({ ...head, group, fact: fact.filter(Boolean).join(" · "), threads: rows });
   }
-  for (const k of RANKED) out[k].sort((a, b) => groupAt(b) - groupAt(a));
-  return out;
+  for (const k of NOW_GROUPS) rest[k].sort((x, y) => groupAt(y) - groupAt(x));
+  return rest;
 }
 
 /** What a row shows, for its signature: a lead's threads' too, each where it is drawn. @param {NowRow} r @returns {unknown[]} */

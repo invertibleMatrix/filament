@@ -24,11 +24,13 @@
 import { h, morphChildren, on } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { ICONS } from "./lib/icons.js";
-import { awayWords, deskRowsIn, isTheirs } from "./lib/desk.js";
+import { isTheirs } from "../rules/family.js";
+import { groupAt, leadOf, threadsLed } from "../rules/now.js";
+import { awayWords, deskRowsIn } from "./lib/desk.js";
 import { rowMachine } from "./lib/row-machine.js";
 import { finishedWords } from "./lib/labels.js";
 import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
-import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, groupAt, leadOf, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, threadsLed, withThreads } from "./lib/now.js";
+import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, withThreads } from "./lib/now.js";
 import { failureSeen } from "./lib/failures-seen.js";
 import { comeBackInShort } from "./lib/come-back.js";
 import { readAgents } from "./lib/agents-since.js";

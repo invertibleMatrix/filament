@@ -12,7 +12,7 @@ import { APP_SRC, NOOP, lift } from "./helpers/app-lift.js";
 import { transcriptTurns, withReadWork, mergedTurns, meterTurnOf, newestOnRecord } from "../src/ui/harness/conversation/history.js";
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
 import { alignOnto, letGoOfLog } from "../src/ui/harness/lib/labels.js";
-import { transcriptWhole, writtenSince } from "../src/ui/harness/lib/transcript-since.js";
+import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.js";
 import { holdLeave, leaving } from "../src/ui/harness/lib/leave-guard.js";
 
 /** A promise and its resolve, for a read the test lands when it says. */

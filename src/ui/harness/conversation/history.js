@@ -710,7 +710,7 @@ const madeOf = new WeakMap();
  * as the turn's last, where they streamed (HarnessV4_Tasks U1).
  * A thread's brief names its starter as the transcript's `threads` does now.
  * A turn that ended is the page's own turn of that id (`was`) where it is made of the same as then (`madeOf`): the
- * server's turn the reading kept unchanged (lib/transcript-since.js), the turn after it, and what else of the reading it
+ * server's turn the reading kept unchanged (rules/transcript-since.js), the turn after it, and what else of the reading it
  * reads. Nothing of it is made anew — what the page read and drew of it stands — but its boundary rows, placed again,
  * and a read of its work that failed, asked again.
  * @param {{ turns?: any[], boundaries?: any[], paused?: { requestId?: string | null, reply?: any } | null, threads?: { from?: { id?: string, title?: string, machine?: string, machineId?: string } | null, started?: any[] } | null, reviews?: Record<string, any[]> | null }} transcript

@@ -59,7 +59,7 @@ import { WHO } from "./lib/visit.js";
  * @property {number} [unseenAt]  when the feed last told of a turn on its session while another chat was shown (a wake, a resume, another tab's), or while its own first read was on its way: showing it — or that read landing — reads the transcript again, and a read asked after then clears it (lib/release.js)
  * @property {number} [readsAsked]  how many reads of its transcript the page has asked (app.js `hydrate`)
  * @property {number} [readDrawn]  the newest of those drawn, by its place among them: one asked before it, landing after, draws nothing over it
- * @property {import("./lib/transcript-since.js").ServedTurns | null} [served]  the turns of the read drawn last as the server sent them, and their version: the next read is sent the turns written since (lib/transcript-since.js)
+ * @property {import("../rules/transcript-since.js").ServedTurns | null} [served]  the turns of the read drawn last as the server sent them, and their version: the next read is sent the turns written since (lib/transcript-since.js)
  * @property {number} [movedAt]  when the release of a move another page asked for was heard (app.js `sessionLetGo`, `heardMove`, or the feed's coming back): the first read asked since has the chat in the transcript's folder, and clears it
  * @property {Map<string, { words: string }>} [subagentOverruled]the saved agents' answers the developer overruled (`<id>:<exchange>`), each with the first line of their words: an answer's card says so (HarnessV4_Tasks E15 step 3)
  * @property {import("./composer/overrule-line.js").Overruling[]} [overruling]  whose answers the chat's next message to the main agent overrules: the line over the box

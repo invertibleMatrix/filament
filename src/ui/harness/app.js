@@ -36,7 +36,8 @@ import { askOf, askQuestion, carryChoices, switchChoices, switchNowCard, switchR
 import { createStatusCapsule, createStatusPanel } from "./conversation/status-panel.js";
 import { waitingOn } from "./conversation/waiting-on.js";
 import { turnNow, waitsForYou } from "./lib/overview.js";
-import { deskRoute, mergeKey } from "./lib/desk.js";
+import { mergeKey } from "../rules/family.js";
+import { deskRoute } from "./lib/desk.js";
 import { HERE, folderKey, readPlaces, runOnTune, startThere, worksInFolder } from "./lib/run-on.js";
 import { DROPPED_AGAIN_WORDS, cancelledWords } from "./lib/come-back.js";
 import { setTabTitle, setTitleLead, notifyRunEnded, ensureNotificationPermission } from "./notify.js";
@@ -73,7 +74,7 @@ import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnSho
 import { pageShown, whenPageShown, stillWhileHidden } from "./lib/page-shown.js";
 import { startMarkClock } from "./lib/mark-clock.js";
 import { withReadRuns } from "./lib/turn-reads.js";
-import { transcriptWhole, writtenSince } from "./lib/transcript-since.js";
+import { transcriptWhole, writtenSince } from "../rules/transcript-since.js";
 import { guestOf } from "./lib/guest-thread.js";
 import { openHowSheet, repaintContextHow } from "./how-sheet.js";
 import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, showChanges } from "./panes/changes.js";
@@ -5890,7 +5891,7 @@ async function hydrate(chat, { whole = false } = {}) {
   const projectRead = chat.projectRead;
   // Each turn's work is held back (a long session's is hundreds of megabytes): the timeline reads a turn's as its
   // row nears the screen, and what this page had read of a turn stays with it. The turns the chat holds are sent again
-  // only where written since (lib/transcript-since.js): a long chat's whole read is megabytes, at each turn's end.
+  // only where written since (rules/transcript-since.js): a long chat's whole read is megabytes, at each turn's end.
   const chainId = String(chat.chainId);
   const held = whole ? null : chat.served;
   const sent = await api(`/sessions/${encodeURIComponent(chainId)}/transcript?work=held${writtenSince(held, chainId)}`);

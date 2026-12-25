@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
-import { THREAD_STEPS, finishedWords, pinnedRows, threadPlaces, threadsBelow, threadsFinished, threadsFolded, threadsNested } from "../src/ui/harness/lib/labels.js";
+import { finishedWords, threadsFolded } from "../src/ui/harness/lib/labels.js";
+import { THREAD_STEPS, pinnedRows, threadPlaces, threadsBelow, threadsFinished, threadsNested } from "../src/ui/rules/threads.js";
 
 const ids = (/** @type {any[]} */ rows) => rows.map((r) => r.id);
 /** Every element under `el` that wears the class, in order. @param {any} el @param {string} cls @returns {any[]} */

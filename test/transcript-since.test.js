@@ -18,7 +18,7 @@ import { createSessions } from "../src/app/sessions/service.js";
 import { sessionRoutes } from "../src/http/admin/sessions.js";
 import { createRouter } from "../src/http/router.js";
 import { Archive } from "../src/services/memory/archive.js";
-import { transcriptWhole, writtenSince } from "../src/ui/harness/lib/transcript-since.js";
+import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.js";
 import { lift } from "./helpers/app-lift.js";
 import { transcriptTurns, withReadWork, mergedTurns, newestOnRecord } from "../src/ui/harness/conversation/history.js";
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";

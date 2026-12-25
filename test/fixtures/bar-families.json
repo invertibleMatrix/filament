@@ -1,0 +1,167 @@
+{
+  "about": "Families of chats over a person's machines, as every bar lists them (src/ui/rules): the desktop's on each machine and the phone apps'. A chat runs on `on`; `of`: the chat whose agent started it as a thread; `left`: the copies it left behind as it moved, each `at` minutes ago, `to` the machine it went to where that is not `on`; `held`: on its way; `run`: its run's status. test/helpers/bar-families.js makes each machine's records of it. `now`: Now's rows, `rows`: the list under it, the same from every seat: a head's words, or [steps in, title, the machine it runs on, or `to` the one it goes to].",
+  "machines": [{"id": "pc", "name": "Main PC"}, {"id": "mac", "name": "MacBook Pro"}, {"id": "srv", "name": "Server"}],
+  "cases": [
+    {
+      "name": "a family over three machines, at rest",
+      "chats": [
+        {"id": "ci", "on": "srv", "title": "Nightly builds", "minutes": 4, "of": "apps"},
+        {"id": "frames", "on": "mac", "title": "Phone frames", "minutes": 7, "of": "store"},
+        {"id": "apps", "on": "pc", "title": "Mobile apps", "minutes": 8},
+        {"id": "plan", "on": "pc", "title": "Launch plan", "minutes": 5},
+        {"id": "android", "on": "mac", "title": "Android app", "minutes": 2, "of": "apps"},
+        {"id": "store", "on": "mac", "title": "Store page", "minutes": 6, "of": "plan"},
+        {"id": "notes", "on": "srv", "title": "Release notes", "minutes": 90, "project": "site"}
+      ],
+      "rows": [
+        "# app",
+        [0, "Launch plan", "pc"],
+        [1, "Store page", "mac"],
+        [2, "Phone frames", "mac"],
+        [0, "Mobile apps", "pc"],
+        [1, "Android app", "mac"],
+        [1, "Nightly builds", "srv"],
+        "# site",
+        [0, "Release notes", "srv"]
+      ]
+    },
+    {
+      "name": "a chat that moved, a thread that went with it, and one started there since",
+      "chats": [
+        {"id": "ball", "on": "mac", "title": "Shader ball", "minutes": 5, "left": [{"machine": "pc", "minutes": 40, "at": 30}]},
+        {"id": "mesh", "on": "mac", "title": "Mesh import", "minutes": 25, "of": "ball", "left": [{"machine": "pc", "minutes": 41, "at": 30}]},
+        {"id": "probes", "on": "mac", "title": "Light probes", "minutes": 2, "of": "ball"},
+        {"id": "bake", "on": "mac", "title": "Bake settings", "minutes": 60},
+        {"id": "notes", "on": "pc", "title": "Release notes", "minutes": 20}
+      ],
+      "rows": [
+        "# app",
+        [0, "Shader ball", "mac"],
+        [1, "Light probes", "mac"],
+        [1, "Mesh import", "mac"],
+        [0, "Release notes", "pc"],
+        [0, "Bake settings", "mac"]
+      ]
+    },
+    {
+      "name": "moved on twice: the last it went to has it",
+      "chats": [
+        {"id": "ball", "on": "srv", "title": "Shader ball", "minutes": 3, "left": [{"machine": "pc", "minutes": 80, "at": 70, "to": "mac"}, {"machine": "mac", "minutes": 30, "at": 20}]},
+        {"id": "notes", "on": "pc", "title": "Release notes", "minutes": 20}
+      ],
+      "rows": [
+        "# app",
+        [0, "Shader ball", "srv"],
+        [0, "Release notes", "pc"]
+      ]
+    },
+    {
+      "name": "on its way: the machine it leaves has it still",
+      "chats": [
+        {"id": "ball", "on": "pc", "title": "Shader ball", "minutes": 6, "held": {"to": "mac", "at": 1}},
+        {"id": "notes", "on": "mac", "title": "Release notes", "minutes": 20}
+      ],
+      "rows": [
+        "# app",
+        [0, "Shader ball", {"to": "mac"}],
+        [0, "Release notes", "mac"]
+      ]
+    },
+    {
+      "name": "pinned: a lead with its threads, and a thread pinned where it runs",
+      "chats": [
+        {"id": "arena", "on": "mac", "title": "Arena level", "minutes": 14, "pinned": true},
+        {"id": "light", "on": "pc", "title": "Bake the lighting", "minutes": 16, "of": "arena"},
+        {"id": "apps", "on": "pc", "title": "Mobile apps", "minutes": 8},
+        {"id": "core", "on": "srv", "title": "Sync core", "minutes": 9, "of": "apps", "pinned": true},
+        {"id": "ci", "on": "srv", "title": "Nightly builds", "minutes": 10, "of": "apps"}
+      ],
+      "rows": [
+        "# Pinned",
+        [0, "Sync core", "srv"],
+        [0, "Arena level", "mac"],
+        [1, "Bake the lighting", "pc"],
+        "# app",
+        [0, "Mobile apps", "pc"],
+        [1, "Nightly builds", "srv"]
+      ]
+    },
+    {
+      "name": "a lead archived: its threads under the nearest above it",
+      "chats": [
+        {"id": "plan", "on": "pc", "title": "Launch plan", "minutes": 5},
+        {"id": "store", "on": "pc", "title": "Store page", "minutes": 6, "of": "plan", "archived": true},
+        {"id": "frames", "on": "pc", "title": "Phone frames", "minutes": 7, "of": "store", "under": "plan"},
+        {"id": "press", "on": "pc", "title": "Press kit", "minutes": 9, "of": "gone", "ofName": "Old campaign"}
+      ],
+      "rows": [
+        "# app",
+        [0, "Launch plan", "pc"],
+        [1, "Phone frames", "pc"],
+        [0, "Press kit", "pc"]
+      ]
+    },
+    {
+      "name": "a machine left out: its chats go, a thread's stand-in stays where its lead is",
+      "hidden": ["srv"],
+      "chats": [
+        {"id": "apps", "on": "pc", "title": "Mobile apps", "minutes": 8},
+        {"id": "ci", "on": "srv", "title": "Nightly builds", "minutes": 4, "of": "apps"},
+        {"id": "android", "on": "mac", "title": "Android app", "minutes": 2, "of": "apps"},
+        {"id": "deploy", "on": "srv", "title": "Deploy scripts", "minutes": 1}
+      ],
+      "rows": [
+        "# app",
+        [0, "Mobile apps", "pc"],
+        [1, "Android app", "mac"],
+        [1, "Nightly builds, as briefed", "srv"]
+      ]
+    },
+    {
+      "name": "at work, asking and finished: Now's groups, then the rest",
+      "chats": [
+        {"id": "apps", "on": "pc", "title": "Mobile apps", "minutes": 8},
+        {"id": "android", "on": "mac", "title": "Android app", "minutes": 2, "of": "apps", "run": "paused"},
+        {"id": "ci", "on": "srv", "title": "Nightly builds", "minutes": 4, "of": "apps"},
+        {"id": "plan", "on": "mac", "title": "Launch plan", "minutes": 1, "run": "running"},
+        {"id": "store", "on": "mac", "title": "Store page", "minutes": 9, "of": "plan"},
+        {"id": "notes", "on": "srv", "title": "Release notes", "minutes": 3, "run": "done", "unread": true},
+        {"id": "docs", "on": "pc", "title": "Docs site", "minutes": 30}
+      ],
+      "now": [
+        ["needs", 0, "Mobile apps", "pc"],
+        ["needs", 1, "Android app", "mac"],
+        ["needs", 1, "1 finished"],
+        ["works", 0, "Launch plan", "mac"],
+        ["works", 1, "1 finished"],
+        ["done", 0, "Release notes", "srv"]
+      ],
+      "rows": [
+        "# app",
+        [0, "Docs site", "pc"]
+      ]
+    },
+    {
+      "name": "by machine: a family whole under its lead's",
+      "byMachine": true,
+      "chats": [
+        {"id": "apps", "on": "pc", "title": "Mobile apps", "minutes": 8},
+        {"id": "android", "on": "mac", "title": "Android app", "minutes": 2, "of": "apps"},
+        {"id": "store", "on": "mac", "title": "Store page", "minutes": 6},
+        {"id": "notes", "on": "srv", "title": "Release notes", "minutes": 90}
+      ],
+      "rows": [
+        "@ Main PC",
+        "# app",
+        [0, "Mobile apps", "pc"],
+        [1, "Android app", "mac"],
+        "@ MacBook Pro",
+        "# app",
+        [0, "Store page", "mac"],
+        "@ Server",
+        "# app",
+        [0, "Release notes", "srv"]
+      ]
+    }
+  ]
+}

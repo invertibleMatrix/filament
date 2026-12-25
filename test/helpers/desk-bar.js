@@ -6,6 +6,8 @@ import { stubDocument } from "./dom-stub.js";
 import { until } from "./wait.js";
 import { createWatch } from "../../desktop/lib/watch.js";
 
+export { MIN, T, chat, turn } from "./bar-families.js";
+
 /** Every element under `el`, in order. @param {any} el @returns {any[]} */
 export const every = (el) => [el, ...[...(el.children || [])].flatMap(every)];
 /** Every element under `el` that wears the class, in order. @param {any} el @param {string} cls @returns {any[]} */
@@ -20,15 +22,8 @@ export const markOf = (el) => {
   return mark ? mark.getAttribute("data-b") || (mark.classList.contains("run") ? "run" : "") : "";
 };
 
-export const T = Date.now();
-export const MIN = 60_000;
 /** @typedef {{ sessions: any[], projects: any[], runs: any[], places?: Record<string, any> }} Filament  `places`: its folders' branches, as `/git/where` reads them */
 /** @typedef {{ id: string, name: string, color?: string, icon?: string }} Machine */
-
-/** @param {string} id @param {string} title @param {number} minutes @param {Record<string, any>} [o] */
-export const chat = (id, title, minutes, o = {}) => ({ id, title, kind: "interactive", when: new Date(T - minutes * MIN).toISOString(), lastAt: T - minutes * MIN, pinned: false, unread: false, ranOn: { model: "claude-opus-5-5" }, ...o });
-/** @param {string} id @param {string} chain @param {string} status @param {number} minutes */
-export const turn = (id, chain, status, minutes) => ({ id, kind: "agent-turn", status, startedAt: T - (minutes + 1) * MIN, endedAt: status === "running" ? null : T - minutes * MIN, events: 1, meta: { chain, model: "claude-opus-5-5" } });
 
 /** A machine's Filament, as its admin API answers. @param {Filament} f @returns {(path: string) => any} */
 export const api = (f) => (path) => {

@@ -11,7 +11,8 @@
 // 11-22). Nothing here answers, starts or sends but a chat's unread mark on another machine. Plain Node (NA-D13);
 // main.js asks it every 10 s.
 import { FOLD_TAIL, blankFold, chainsWithThreads, foldEvents, nowRows, runsToFold, stayRow } from "../../src/ui/harness/lib/now.js";
-import { apartMark, branchWords, pinnedRows, threadParent, whereLine } from "../../src/ui/harness/lib/labels.js";
+import { apartMark, branchWords, whereLine } from "../../src/ui/harness/lib/labels.js";
+import { pinnedRows, threadParent } from "../../src/ui/rules/threads.js";
 import { readAgents } from "../../src/ui/harness/lib/agents-since.js";
 import { pinnedFetch } from "../../src/cli/pinned.js";
 import { machineWatch, pickRoute, rankOf } from "./machines.js";

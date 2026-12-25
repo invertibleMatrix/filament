@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { all, bar, chat, closeBar, deskOf, every, MIN, T, turn, wordsOf } from "./helpers/desk-bar.js";
 import { until } from "./helpers/wait.js";
-import { movedChats, NONE_MOVED, readDesk } from "../src/ui/harness/lib/desk.js";
+import { readDesk } from "../src/ui/harness/lib/desk.js";
+import { movedChats, NONE_MOVED } from "../src/ui/rules/family.js";
 
 /** @typedef {import("./helpers/desk-bar.js").Filament} Filament */
 

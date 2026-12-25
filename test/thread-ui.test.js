@@ -15,7 +15,8 @@ import { BRIEF_HEAD as CORE_BRIEF_HEAD, BRIEF_END as CORE_BRIEF_END, briefBlock,
 import { askLine } from "../src/core/messages.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { BRIEF_HEAD, BRIEF_END, transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { againOf, firstMessageName, threadOfWords, threadParent, threadPlaces, threadsLinked, threadsNested, wordsAgain } from "../src/ui/harness/lib/labels.js";
+import { againOf, firstMessageName, threadOfWords, threadsLinked, wordsAgain } from "../src/ui/harness/lib/labels.js";
+import { threadParent, threadPlaces, threadsNested } from "../src/ui/rules/threads.js";
 import { personTextAt } from "../src/services/memory/brain.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { threadRow, threadWhere } from "../src/ui/harness/conversation/tools/render.js";
@@ -87,7 +88,7 @@ describe("the sidebar's threads, as labels.js places them", () => {
   test("the bar nests a list's threads in each of its lists, and the row knows how deep it stands", () => {
     const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
     assert.match(bar, /const top = own \? \[\] : everyMachines\(nestThreads\(\[\.\.\.home, \.\.\.theirs\]\)\);/, "a project's chats at home");
-    assert.match(bar, /nestThreads\(\[\.\.\.pinned, \.\.\.pinnedThreads, \.\.\.\(theirs\?\.pinned \|\| \[\]\)\]\)/, "Pinned");
+    assert.match(bar, /nestThreads\(\[\.\.\.pinned, \.\.\.stood\.pinned, \.\.\.\(theirs\?\.pinned \|\| \[\]\)\]\)/, "Pinned");
     assert.match(bar, /const top = nestThreads\(rest\);/, "the list by time");
     assert.match(bar, /const threads = threadsUnder\.get\(id\) \|\| \[\];/, "a chat's rows end with its threads'");
     assert.match(bar, /const at = threadAt\.get\(String\(s\.id\)\) \|\| null;/, "a row's patch keeps its step");
