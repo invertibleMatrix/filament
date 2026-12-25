@@ -896,7 +896,24 @@ async function run() {
             noLink: true,
             ...(brought.length ? { checkboxLabel: `Also remove ${brought.join(", ")}: added on ${name} alone`, checkboxChecked: false } : {}),
           });
-          return said.response === 2 || w.isDestroyed() ? null : { lost: said.response === 1, also: said.checkboxChecked === true };
+          if (said.response === 2 || w.isDestroyed()) return null;
+          const lost = said.response === 1;
+          let also = said.checkboxChecked === true;
+          // Whoever has a lost machine may have added one of their own on it: which they are is for the person to say.
+          if (lost && brought.length && !also) {
+            const known = await dialog.showMessageBox(w, {
+              type: "question",
+              message: `Did you add ${brought.join(", ")} yourself?`,
+              detail: `${brought.length === 1 ? "It was" : "They were"} added on ${name}. Whoever has ${name} may have added a machine of their own there.`,
+              buttons: ["Remove too", brought.length === 1 ? "I added it" : "I added them", "Cancel"],
+              defaultId: 0,
+              cancelId: 2,
+              noLink: true,
+            });
+            if (known.response === 2 || w.isDestroyed()) return null;
+            also = known.response === 0;
+          }
+          return { lost, also };
         },
         warn: (message, detail) => {
           if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message, detail, noLink: true });
@@ -1899,7 +1916,7 @@ async function run() {
     },
     tie: (id, mark) => keptAnew(() => setMachineMember(machinesFile, id, mark, { log: (line) => log.line(line) })),
     pair: async (o) => (rail ? rail.add({ op: "pair", link: o.url, code: o.code, fingerprint: o.fingerprint, expect: o.id, stay: true }) : { ok: false, words: "Filament's window is closed" }),
-    drop: (id) => rail?.forget(id),
+    drop: (id, why) => rail?.forget(id, why),
     log: (line) => log.line(line),
   });
   async function followGroup() {

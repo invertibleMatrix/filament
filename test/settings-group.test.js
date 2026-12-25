@@ -32,11 +32,11 @@ const yoursOf = (card) => every(card, (n) => n.attrs?.["data-yours"] !== undefin
 /** @param {any} el @param {string} act */
 const press = (el, act) => every(el, (n) => n.attrs?.["data-act"] === act)[0] ?? null;
 
-const member = (/** @type {string} */ name, /** @type {any} */ more = {}) => ({ mark: `mark-${name}`, id: `m-${name.toLowerCase()}`, name, kind: "desktop", role: "own", works: true, until: null, blocked: false, ways: 1, by: [{ here: true }], brought: [], ...more });
+const member = (/** @type {string} */ name, /** @type {any} */ more = {}) => ({ mark: `mark-${name}`, id: `m-${name.toLowerCase()}`, name, kind: "desktop", role: "own", works: true, until: null, blocked: false, ways: [{ url: "https://192.168.0.7:20343" }], by: [{ here: true }], brought: [], ...more });
 
 /**
  * The page over a Filament that knows `machines` as the person's.
- * @param {{ machines?: any[], devices?: any[], app?: any, confirm?: boolean, why?: any, refuse?: string, state?: any }} o
+ * @param {{ machines?: any[], group?: any, devices?: any[], app?: any, confirm?: boolean, why?: any, refuse?: string, state?: any }} o
  */
 async function open(o = {}) {
   let machines = structuredClone(o.machines ?? []);
@@ -56,7 +56,8 @@ async function open(o = {}) {
     if (path === "/state") return { version: "9.9.9", machine: { id: "m-here", name: "Workstation" }, viewer: "local", device: null, config: {}, ...(o.state || {}) };
     if (path === "/remote/devices") return structuredClone({ devices: o.devices ?? [], pending: [] });
     if (method !== "GET" && o.refuse) throw Object.assign(new Error("refused"), { status: 409, body: { error: o.refuse } });
-    if (path === "/group") return structuredClone({ machine: { id: "m-here", name: "Workstation" }, mark: "mark-here", machines, gone: [] });
+    if (path === "/group") return structuredClone({ machine: { id: "m-here", name: "Workstation" }, mark: "mark-here", machines, gone: [], ...(o.group || {}) });
+    if (path === "/group/sync") return { machines };
     if (path === "/group/leave" && method === "POST") return void (machines = []), { machines };
     const block = /^\/group\/machines\/([^/]+)\/block$/.exec(path);
     if (block && method === "POST") {
@@ -221,4 +222,27 @@ test("machinesOf: a member meets its own card by id, whichever of its app, its a
   // Two machines of one name are two cards.
   const twins = machinesOf([], [], [member("Mac"), { ...member("Mac"), mark: "mark-2", id: "m-2" }]);
   assert.equal(twins.cards.length, 2);
+});
+
+test("a machine that has not said who it is has a card of its own, and is no other's", () => {
+  const { cards } = machinesOf([{ id: "d1", name: "Filament app on Old", scope: "full", kind: "browser", revokedAt: null }], [], [member("Later", { id: "" })]);
+  assert.deepEqual(cards.map((c) => [c.name, c.yours?.name ?? null]), [["Old", null], ["Later", "Later"]]);
+});
+
+test("where the others do not know this machine's key, or its list was lost, that is said, and what mends it; none is removed by it", async () => {
+  /** @type {string[]} */
+  const chosen = [];
+  const app = { machines: async () => [], agentMachines: async () => ({ machines: [{ id: "m-mac", name: "Mac", routes: [] }] }), chooseMachine: async (/** @type {string} */ id) => void chosen.push(id), missingMachines: async () => ({}) };
+  const it = await open({ machines: [member("Mac")], group: { strange: true }, app });
+  await settle();
+  const card = cardOf(it.body, "Mac");
+  assert.equal(press(card, "remove"), null);
+  assert.match(textOf(it.body), /Your other machines do not know the key this machine signs with now/);
+  const again = press(card, "choose");
+  assert.equal(textOf(again), "Add again…");
+  await again.attrs.onclick();
+  assert.deepEqual(chosen, ["m-mac"]);
+  const lost = await open({ group: { unread: true } });
+  await settle();
+  assert.match(textOf(lost.body), /The list of your machines on this machine could not be read/);
 });

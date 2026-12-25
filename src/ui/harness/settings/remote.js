@@ -325,7 +325,8 @@ export function machinesOf(devices, rows = [], yours = []) {
     else cards.push({ key: id, name: String(x.name), app: null, agents: null, row: x });
   }
   for (const x of yours) {
-    const card = cards.find((c) => c.key === x.id || c.app?.machine === x.id || c.agents?.machine === x.id || String(c.row?.id ?? "").toLowerCase() === x.id);
+    // One that has not said yet who it is has no id, and is no other's card.
+    const card = x.id ? cards.find((c) => c.key === x.id || c.app?.machine === x.id || c.agents?.machine === x.id || String(c.row?.id ?? "").toLowerCase() === x.id) : null;
     if (card) card.yours = x;
     else cards.push({ key: x.id || x.mark, name: String(x.name), app: null, agents: null, row: null, yours: x });
   }
@@ -532,9 +533,11 @@ export function renderRemote(body, cb = {}, io = {}) {
   };
   void readDevices().then(redraw);
   let groupReads = 0;
-  /** The person's machines read again: → whether what the page draws of them moved. */
-  const readGroup = async () => {
+  /** The person's machines read again: → whether what the page draws of them moved. @param {{ anew?: boolean }} [o] */
+  const readGroup = async ({ anew = false } = {}) => {
     const mine = ++groupReads;
+    // Asked anew: each of them told and asked now, so whether it answers is as it is.
+    if (anew && yours().length) await call("/group/sync", { method: "POST", body: {} }).catch(() => null);
     const [got, why] = await Promise.all([call("/group").catch(() => null), Promise.resolve(app?.missingMachines?.()).catch(() => null)]);
     if (mine !== groupReads || (!got && group)) return false;
     const was = JSON.stringify([group, missing]);
@@ -711,8 +714,12 @@ export function renderRemote(body, cb = {}, io = {}) {
    */
   const revoke = async (d, machine, agents = false) => {
     const name = machine || d.name;
+    // One of the person's own machines' agents, let in for its key, let themselves in again: revoked, it is shut out here.
+    const keyed = d.scope === "agent" && !!d.member;
     const description = machine
-      ? d.scope === "agent"
+      ? keyed
+        ? `${machine} is one of your machines, so it is shut out of ${hereName()}: its app and its agents are signed out at once, and it opens nothing here until you let it in again.`
+        : d.scope === "agent"
         ? `Its agents are signed out of ${hereName()} at once, and what they have open here ends. They come back when Agents is turned on again on ${machine}.`
         : `${agents ? "Its app and its agents are" : "Its app is"} signed out of ${hereName()} at once. To undo, pair it again with a code.`
       : "Its token stops now, and what it has open here — a terminal, the live view — closes. It pairs again with a new code.";
@@ -1040,12 +1047,20 @@ export function renderRemote(body, cb = {}, io = {}) {
     new Promise((resolve) => {
       let lost = false;
       let done = false;
-      /** @type {Set<string>} */
-      const also = new Set();
+      /** Those it brought, each with whether it goes too, and whether the person said so themself. @type {{ mark: string, box: any, said: boolean }[]} */
+      const brought = (x.brought || []).map((/** @type {any} */ b) => {
+        const it = { mark: b.mark, said: false, box: /** @type {any} */ (null) };
+        it.box = m("input", { type: "checkbox", onchange: () => void (it.said = true) });
+        return it;
+      });
       /** @param {boolean} is @param {string} label @param {string} sub */
       const why = (is, label, sub) =>
         m("label", { class: "rset-why" },
-          m("input", { type: "radio", name: "rset-why", ...(is ? {} : { checked: "" }), onchange: () => void (lost = is) }),
+          m("input", { type: "radio", name: "rset-why", ...(is ? {} : { checked: "" }), onchange: () => {
+            lost = is;
+            // Whoever has a lost machine may have added one of their own on it: each goes with it, unless kept.
+            for (const it of brought) if (!it.said) it.box.checked = is;
+          } }),
           m("span", {}, m("b", {}, label), m("span", {}, sub)));
       /** @param {{ lost: boolean, also: string[] } | null} said */
       const end = (said) => {
@@ -1059,13 +1074,11 @@ export function renderRemote(body, cb = {}, io = {}) {
         body: m("div", { class: "rset-keypicks" },
           why(false, "Not used any more", "Sold, given away, or just put aside."),
           why(true, "Lost or stolen", "Also sign out its coding agents and change the providers' keys it held: Filament cannot do that from here."),
-          ...(x.brought || []).map((/** @type {any} */ b) =>
-            m("label", { class: "rset-keypick" },
-              m("input", { type: "checkbox", onchange: (/** @type {any} */ e) => void (e.target.checked ? also.add(b.mark) : also.delete(b.mark)) }),
-              m("span", {}, `Also remove ${b.name}, added on ${x.name}`)))),
+          ...(x.brought || []).map((/** @type {any} */ b, /** @type {number} */ i) =>
+            m("label", { class: "rset-keypick" }, brought[i].box, m("span", {}, `Also remove ${b.name}, added on ${x.name}`)))),
         actions: [
           { label: "Cancel", variant: "outline", onClick: () => end(null) },
-          { label: "Remove", variant: "destructive", onClick: () => end({ lost, also: [...also] }) },
+          { label: "Remove", variant: "destructive", onClick: () => end({ lost, also: brought.filter((/** @type {any} */ it) => it.box.checked).map((/** @type {any} */ it) => it.mark) }) },
         ],
         onClose: () => void (done || resolve(null)),
       });
@@ -1091,12 +1104,12 @@ export function renderRemote(body, cb = {}, io = {}) {
   /** Shut out here alone, or let in again. @param {any} x */
   const blockYours = async (x) => {
     const on = !x.blocked;
-    if (on && !(await ask({ title: `Shut ${x.name} out of ${hereName()}?`, description: `It no longer opens ${hereName()}, and its agents no longer work here. Your other machines still let it in.`, confirmLabel: "Shut out", destructive: true }))) return;
+    if (on && !(await ask({ title: `Shut ${x.name} out of ${hereName()}?`, description: `It no longer opens ${hereName()}, and its agents no longer work here. Your other machines still let it in.${x.brought?.length ? ` ${x.brought.map((/** @type {any} */ b) => b.name).join(", ")}, added on ${x.name}, ${x.brought.length === 1 ? "is" : "are"} shut out here with it.` : ""}`, confirmLabel: "Shut out", destructive: true }))) return;
     await pressGroup(() => call(`/group/machines/${encodeURIComponent(x.mark)}/block`, { method: "POST", body: { on } }), on ? `${x.name} is shut out here` : `${x.name} is let in here again`, "Not changed");
   };
   const leaveYours = async () => {
-    if (!(await ask({ title: "Leave your machines?", description: "This machine and your others forget each other: none opens the other any more, and their agents stop working on it. Its own chats and settings stay. Add it again to undo.", confirmLabel: "Leave", destructive: true }))) return;
-    await pressGroup(() => call("/group/leave", { method: "POST", body: {} }), "This machine left your machines", "Not left");
+    if (!(await ask({ title: "Leave your machines?", description: `${hereName()} and your others forget each other: none opens the other any more, and their agents stop working on it. Its own chats and settings stay. Add it again to undo.`, confirmLabel: "Leave", destructive: true }))) return;
+    await pressGroup(() => call("/group/leave", { method: "POST", body: {} }), `${hereName()} left your machines`, "Not left");
   };
   /** One of this window's made one of the person's, on the app's own sheet. @param {string} id */
   const chooseYours = async (id) => {
@@ -1331,7 +1344,7 @@ export function renderRemote(body, cb = {}, io = {}) {
         mapError = "The machine map could not be read. Refresh to try again.";
       }
     };
-    await Promise.all([read(), !initial && readDevices(), typeof app?.agentMachines === "function" && readThere()]);
+    await Promise.all([read(), !initial && readDevices(), !initial && readGroup({ anew: true }), typeof app?.agentMachines === "function" && readThere()]);
     checking = false;
     redraw();
   };
@@ -1409,7 +1422,7 @@ export function renderRemote(body, cb = {}, io = {}) {
         if (key) focusAfter(".mnet-inspector");
         else focusAfter("[data-pick]", (el) => el.dataset.pick === was);
       },
-      refresh: () => local ? void refreshMap() : void readDevices().then(redraw),
+      refresh: () => local ? void refreshMap() : void Promise.all([readDevices(), readGroup({ anew: true })]).then(redraw),
       link: local ? (key) => {
         target = cards.find(c => c.key === key)?.name || snapshot?.nodes?.find((/** @type {any} */ n) => n.id === key)?.name || "";
         linking = true;
@@ -1473,15 +1486,25 @@ export function renderRemote(body, cb = {}, io = {}) {
     if (a?.copies?.count) say(`Copies from ${c.name}: ${a.copies.count}, ${sizeWords(a.copies.bytes)}, in ${a.copies.folder}`, m("button", { class: "pt-btn is-ghost", type: "button", "data-clear-copies": a.id, onclick: () => void clearCopies(a, c.name) }, "Clear"));
     return {
       lets, notes, you: !!d && s.device?.id === d.id,
-      unlink: y ? m("span", { class: "rset-pills" }, ...yoursActs(y, "pt-btn"))
+      unlink: y ? m("span", { class: "rset-pills" }, ...yoursActs(y, "pt-btn", local ? x : null))
         : m("span", { class: "rset-pills" },
           local && x && app?.chooseMachine ? m("button", { class: "pt-btn", type: "button", onclick: () => void chooseYours(x.id) }, "Add to your machines…") : null,
           (d || a) && !gone ? m("button", { class: "pt-btn is-danger", type: "button", onclick: () => void revoke(d || a, c.name, !!a) }, `Unlink ${c.name}…`) : null),
     };
   }
 
-  /** What may be done with one of the person's machines from here. @param {any} y @param {string} cls */
-  const yoursActs = (y, cls) => [
+  /** What stands in the way of all of the person's machines here, in words; "" for nothing. @param {string} where */
+  const groupWay = (where) =>
+    group?.strange
+      ? `Your other machines do not know the key ${where} signs with now: the one it had could not be opened. Add one of them here again, and the others hear of it. Until then none is removed from here.`
+      : group?.unread
+        ? `The list of your machines on ${where} could not be read, so it knows none of them now. Add one of them here again: the rest come with it.`
+        : "";
+  /** What may be done with one of the person's machines from here. @param {any} y @param {string} cls @param {any} [row]  the window's own of it */
+  const yoursActs = (y, cls, row) => group?.strange ? [
+    row && app?.chooseMachine ? m("button", { class: cls, type: "button", "data-act": "choose", onclick: () => void chooseYours(row.id) }, "Add again…") : null,
+    m("button", { class: cls, type: "button", "data-act": "block", onclick: () => void blockYours(y) }, y.blocked ? "Let it in again" : "Shut out here…"),
+  ] : [
     m("button", { class: cls, type: "button", "data-act": "block", onclick: () => void blockYours(y) }, y.blocked ? "Let it in again" : "Shut out here…"),
     m("button", { class: `${cls} ${cls === "pt-btn" ? "is-danger" : "danger"}`, type: "button", "data-act": "remove", "aria-label": `Remove ${y.name} from your machines`, onclick: () => void removeYours(y) }, "Remove…"),
   ];
@@ -1655,6 +1678,8 @@ export function renderRemote(body, cb = {}, io = {}) {
     else if (lets && thereWhy) out.push(kit.note(`The other machines could not be read: ${thereWhy}`, "warn"));
     if (cards.length) out.push(filtered("machines", "machines", cards.map((c) => [[c.name], card(c, s, here, elsewhere, lets, adds)]), true));
     else if (!devicesWhy && !(lets && there === null)) out.push(kit.note(adds ? "No other machine yet: Add a machine pairs this window with one." : `No other machine is paired with ${elsewhere ? here : "this one"} yet.`));
+    const way = s.device?.scope !== "view" ? groupWay(elsewhere ? here : "this machine") : "";
+    if (way) out.push(kit.note(way, "warn"));
     if (yours().length && s.device?.scope !== "view")
       out.push(kit.row("Leave your machines", `${elsewhere ? here : "This machine"} and your others forget each other: before you sell it or give it away.`, m("button", { class: "ghost sm danger", type: "button", onclick: () => void leaveYours() }, "Leave…")));
     if (devicesWhy) return out;
@@ -1810,7 +1835,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     const y = c.yours;
     if (y) {
       const [first, ...more] = yoursWords(y);
-      return wayOf(first, more.map((w) => lineOf(w, " is-warn")), yoursActs(y, "ghost sm"), "", { "data-yours": y.mark });
+      return wayOf(first, more.map((w) => lineOf(w, " is-warn")), yoursActs(y, "ghost sm", lets ? c.row : null), "", { "data-yours": y.mark });
     }
     if (!lets || !c.row || !app?.chooseMachine) return null;
     return wayOf("Not one of your machines", [lineOf("This window opens it; your other machines do not.")], m("button", { class: "ghost sm", type: "button", "data-act": "choose", onclick: () => void chooseYours(c.row.id) }, "Add to your machines…"), "", { "data-yours": "" });

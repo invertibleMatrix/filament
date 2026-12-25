@@ -11,6 +11,7 @@ import { EXIT } from "../src/cli/client.js";
 import { setPressKey } from "../src/http/guards.js";
 import { startMachine } from "./helpers/two-machines.js";
 import { until } from "./helpers/wait.js";
+import { readRemotes } from "../src/services/machines/remotes.js";
 
 /** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
 /** @type {Machine[]} */
@@ -86,6 +87,9 @@ test("a rented server is opened and opens none; the list says each; one added el
   const row = (await run(pc, "machines", "--json")).json.find((/** @type {any} */ x) => x.name === "MacBook Pro");
   assert.deepEqual([row.yours, row.shutOut, row.scope, row.machine], ["own", false, "full", mac.machine.id]);
 
+  // One its agents alone have a device on is not one this command line is connected to; and a name is typed as it can be.
+  await until(async () => readRemotes(pc.dataDir).some((x) => x.machine.id === mini.machine.id && x.device.scope === "agent"), "the PC's agents at the Mini");
+  assert.match((await run(pc, "machines")).text, /\nfilament connect Mini connects/);
   const to = await run(pc, "connect", "mini");
   assert.match(to.text, /^Connected to Mini at https:/);
   assert.match((await run(pc, "status", "--machine", "Mini")).text, /Mini/);
@@ -107,12 +111,15 @@ test("shut-out keeps one from this machine alone, let-in takes it back; a name n
 });
 
 test("remove takes one from every machine and lets this command line's own way there go; what came by way of it stays, and is said; leave takes this one out", async () => {
-  const gone = await run(pc, "machines", "remove", "MacBook Pro", "--lost");
+  // Whoever has a lost one may have added a machine of their own on it: which it is, the person says.
+  const ask = await run(pc, "machines", "remove", "MacBook Pro", "--lost");
+  assert.deepEqual([ask.code, /Mini was added on MacBook Pro.+--with-brought removes it too, --keep-brought keeps it\. Nothing was removed\.$/.test(ask.text)], [EXIT.usage, true], ask.text);
+  const gone = await run(pc, "machines", "remove", "MacBook Pro", "--lost", "--keep-brought");
   assert.match(gone.text, /^MacBook Pro is removed from your machines: none of them opens it any more, and it opens none\./);
   assert.match(gone.text, /\nAlso sign out its coding agents and change the providers' keys it held/);
   assert.match(gone.text, /\nMini came by way of it and stays: filament machines remove Mini removes it too\.$/);
   await Promise.all([holds(pc, "Mini, build-1"), holds(mini, "Main PC, build-1")]);
-  assert.ok(!(await run(pc, "machines", "--json")).json.some((/** @type {any} */ x) => x.name === "MacBook Pro"));
+  await until(async () => !(await run(pc, "machines", "--json")).json.some((/** @type {any} */ x) => x.name === "MacBook Pro"), "its row gone, its agents' device with it");
 
   // Added again by a new code: it takes new keys, and is one of them again.
   const back = await run(pc, "machines", "add", await linkOf(mac), "--mine");

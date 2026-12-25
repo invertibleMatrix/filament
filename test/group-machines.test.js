@@ -120,7 +120,7 @@ test("a rented server is opened by all and opens none; shut out on one machine, 
     await until(() => agentsAt(mac, server) && agentsAt(pc, server), "their agents at the server");
     assert.deepEqual([agentsAt(server, pc), agentsAt(server, mac)], [undefined, undefined]);
     const seen = await list(server);
-    assert.deepEqual(seen.map((/** @type {any} */ m) => [m.name, m.ways]).sort(), [["Mac", 0], ["PC", 0]], "their names, not where they are");
+    assert.deepEqual(seen.map((/** @type {any} */ m) => [m.name, m.ways]).sort(), [["Mac", []], ["PC", []]], "their names, not where they are");
     const no = await call(server, "POST", `/group/machines/${seen[0].mark}/open`, {});
     assert.equal(no.status, 409);
     // By its key, at the PC's address, all the same: known, told who counts, given nothing.

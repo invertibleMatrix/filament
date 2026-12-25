@@ -1691,7 +1691,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
    * reached (`keepSsh`). `stay`: the window left where it is, the machine paired in the background (the setup over SSH,
    * whose sheet shows on This computer's page) — never the Add sheet's, whose bridge carries no such word; `made`: through
    * a tunnel, the code that setup made there over SSH already, claimed in place of one made anew.
-   * @param {{ op?: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, stay?: boolean, made?: string, as?: string, network?: boolean }} input
+   * @param {{ op?: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, stay?: boolean, made?: string, id?: string, as?: string, network?: boolean }} input
    * @returns {Promise<any>}
    */
   async function add(input) {
@@ -1842,12 +1842,11 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   /**
    * What the person said a machine is to be, on the sheet: one of theirs, a server they rent, or one this window alone
    * opens — then whether this computer's agents may work there. The sheet closes once it is so, and stays with why not.
-   * @param {{ as?: string, network?: boolean, startAgents?: boolean }} said @returns {Promise<any>}
+   * @param {{ id?: string, as?: string, network?: boolean, startAgents?: boolean }} said @returns {Promise<any>}
    */
-  async function chosen({ as = "", network = false, startAgents = false }) {
+  async function chosen({ id = "", as = "", network = false, startAgents = false }) {
     const now = choosing;
-    if (!now || !group) return { ok: false, words: "Nothing is being added now." };
-    const { id } = now.offer;
+    if (!now || !group || now.offer.id !== id) return { ok: false, words: "Nothing is being added now." };
     if (as === "own" || as === "rented") {
       const got = await group.join(id, as, { network: as === "own" && network });
       if (gone) return { ok: false, words: "The window closed." };
@@ -1866,9 +1865,13 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
    * were one group, or by the setup over SSH. → why it was not, or "". @param {string} id
    */
   async function choose(id) {
+    const busy = "A machine is being added now: finish that first.";
+    if (adding) return busy;
     const offer = await group?.offer(id);
     if (gone || !offer) return "";
     if (!offer.ok) return offer.words;
+    // The sheet was opened for another meanwhile: it stays that one's.
+    if (adding) return busy;
     if (offer.member) return `${offer.name} is one of your machines already.`;
     choosing = { offer: { ...offer, kept: true }, show: false };
     adding = false;
@@ -2074,7 +2077,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       {
         label: m.member && group ? `Remove ${m.name}…` : `Remove ${m.name} from this window…`,
         click: () =>
-          m.member && group ? void removeMember(m) : void confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.`, yes: "Remove" }).then((yes) => {
+          m.member && group ? void removeMember(m) : void removeAlone(m).then((yes) => {
             if (!yes || gone) return;
             // Read before the machine goes: its agents' device is revoked with the sign-in cleared below.
             const agentsGone = Promise.resolve(letAgentsGo(id)).catch((/** @type {any} */ e) => log(`rail: machine ${id}'s agents' access stays (${e?.message || e})`));
@@ -2092,6 +2095,14 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     ]);
   }
 
+  /** Whether one the window alone knows goes, asked; one of the person's machines that says its id comes back here by itself, and that is said. @param {Machine} m */
+  async function removeAlone(m) {
+    const g = await Promise.resolve(group?.goes(m.id)).catch(() => null);
+    if (gone) return false;
+    const back = g?.ok && g.named ? ` One of your machines goes by its id: that one is opened here by itself. To remove it from all of them, use Settings › Remote access.` : "";
+    return confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.${back}`, yes: "Remove" });
+  }
+
   /**
    * One of the person's machines removed from all of them, once they said so and why: the window follows as the group
    * moved (lib/machine-group.js). @param {Machine} m
@@ -2099,6 +2110,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   async function removeMember(m) {
     const g = await group?.goes(m.id);
     if (gone || !g) return;
+    if (!g.ok) return void warn(`${m.name} was not removed`, g.words);
+    if (!g.mark) return void warn(`${m.name} was not removed`, "It is none of your machines any more, and leaves this window in a moment.");
     const said = await askRemove({ name: m.name, brought: g.brought.map((x) => x.name) });
     if (!said || gone) return;
     const got = await group?.remove(g.mark, { lost: said.lost, also: said.also ? g.brought.map((x) => x.mark) : [] });
@@ -2189,10 +2202,13 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       if (said?.show && active !== said.offer.id) void select(said.offer.id);
     },
     choose,
-    /** One gone from the person's machines, gone from the window (lib/machine-group.js). @param {string} id */
-    forget: async (id) => {
+    /** One gone from the person's machines, gone from the window (lib/machine-group.js); `why`, said where it was before the person. @param {string} id @param {string} [why] */
+    forget: async (id, why = "") => {
       const m = machineOf(id);
-      if (m && !m.local && !gone) await letGo(m);
+      if (!m || m.local || gone) return;
+      const seen = active === id;
+      await letGo(m);
+      if (seen && why && !gone) warn(`${m.name} left this window`, why);
     },
     /** The popover under a page's chip (`openPop`), and closed: a pick, Escape, a press outside it. */
     openPop,

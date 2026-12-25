@@ -166,8 +166,9 @@ describe("end to end", () => {
   });
 
   // (fails before: yes — the production-readiness bug hunt of 10-30, the shared words: a new Space's folder outside the
-  // roots was refused as "<folder> is outside agentLoop.roots.", where a chat's create says it in its own sentence)
-  test("a folder that lies outside agentLoop.roots by a link under one is refused in the sentence a chat's create uses", async (t) => {
+  // roots was refused as "<folder> is outside agentLoop.roots.", in words of its own. Since 12-25 the link is followed
+  // before the folder is made: it was made outside the roots, and refused after)
+  test("a folder that lies outside agentLoop.roots by a link under one is refused in the sentence a folder not made yet is refused in, and made nowhere", async (t) => {
     const root = fresh("roots");
     const outside = fresh("outside");
     symlinkSync(outside, join(root, "link"), "junction");
@@ -175,6 +176,7 @@ describe("end to end", () => {
     t.after(() => shim.stop());
     const folder = join(root, "link", "Work");
     const res = await shim.api("/api/spaces/own", { method: "POST", body: { name: "Work", folder } });
-    assert.deepEqual([res.status, (await res.json()).error], [400, `${folder} is not under any folder listed in agentLoop.roots: add it there (Settings → Agent loop), or pick a folder under one`]);
+    assert.deepEqual([res.status, (await res.json()).error], [400, `${folder} would not be under any folder listed in agentLoop.roots: pick a folder there, or add one to agentLoop.roots.`]);
+    assert.equal(existsSync(join(outside, "Work")), false);
   });
 });

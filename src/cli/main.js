@@ -39,7 +39,7 @@ export function parseArgs(argv, booleans) {
 }
 
 /** Flags every command takes alone. */
-const GLOBAL_BOOLEANS = ["json", "help", "yes", "key-stdin", "no-test", "also", "force", "reveal", "turn", "no-open", "open", "view", "check", "back", "wait", "defaults", "unset", "all", "reset", "json-stdin", "on", "threads", "notify", "tell", "copy", "now", "orchestrator", "outside", "undo", "cancel", "here", "again", "no-summary", "put", "load", "mine", "rented", "lost"];
+const GLOBAL_BOOLEANS = ["json", "help", "yes", "with-brought", "keep-brought", "key-stdin", "no-test", "also", "force", "reveal", "turn", "no-open", "open", "view", "check", "back", "wait", "defaults", "unset", "all", "reset", "json-stdin", "on", "threads", "notify", "tell", "copy", "now", "orchestrator", "outside", "undo", "cancel", "here", "again", "no-summary", "put", "load", "mine", "rented", "lost"];
 
 /**
  * The commands' list, as `filament --help` gives it after `start`'s.

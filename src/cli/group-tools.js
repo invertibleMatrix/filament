@@ -8,13 +8,13 @@ import { introduce, refusal } from "../services/group/introduce.js";
 import { CliError, EXIT, connect } from "./client.js";
 import { flagValue } from "./flows.js";
 import { need } from "./library.js";
-import { connectRemote, connectTo, disconnect, machineOf, pairingOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
+import { connectRemote, connectTo, disconnect, machineOf, nameKey, pairingOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 
-export const MACHINES_USAGE = "machines [--load] | machines add <link | machine> --mine | --rented | machines remove <machine> [--lost] | machines shut-out | let-in <machine> | machines leave";
+export const MACHINES_USAGE = "machines [--load] | machines add <link | machine> --mine | --rented | machines remove <machine> [--lost] [--with-brought | --keep-brought] | machines shut-out | let-in <machine> | machines leave";
 
 /** @typedef {{ dataDir: string, words: string[], flags: Record<string, string | true>, signal?: AbortSignal }} Run */
 /** How a list is said, as the other commands say theirs. @typedef {{ table: (rows: string[][]) => string, when: (at: number) => string, ago: (ms: number) => string }} Say */
-/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: number, brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string } }} Member */
+/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string } }} Member */
 
 /** A Filament's API asked, a refusal answered as it came (services/group/introduce.js). @param {any} client @returns {import("../services/group/introduce.js").Ask} */
 const askOf = (client) => async (path, { method = "GET", body, ms } = {}) => {
@@ -40,10 +40,10 @@ async function groupHere(r) {
 
 /** The one of the person's a word names: by its name in any case, its id, or its mark. @param {{ machines: Member[] }} g @param {string} word @returns {Member | null} */
 function memberOf(g, word) {
-  const w = word.trim().toLowerCase();
-  const byId = g.machines.find((m) => m.id === w || m.mark === word.trim());
+  const w = word.trim();
+  const byId = w ? g.machines.find((m) => m.id === w.toLowerCase() || m.mark === w) : null;
   if (byId) return byId;
-  const named = g.machines.filter((m) => m.name.toLowerCase() === w);
+  const named = g.machines.filter((m) => nameKey(m.name) === nameKey(w));
   if (named.length > 1) throw new CliError(`${named.length} of your machines are named "${word}": name one by its id (${named.map((m) => m.id).join(", ")})`, EXIT.usage);
   return named[0] ?? null;
 }
@@ -73,8 +73,9 @@ async function list(r, { table, when, ago }) {
   const yours = (m) => `${m.yours === "own" ? "yes" : m.yours === "rented" ? "rented" : "no"}${m.shutOut ? ", shut out here" : ""}`;
   const lines = [table([["name", ...(g ? ["yours"] : []), "address", "as", "since"], ...json.map((m) => [m.name, ...(g ? [yours(m)] : []), m.url || "-", m.device ? `${m.device} (${m.scope})` : "not connected", m.connectedAt ? when(m.connectedAt) : "-"])])];
   for (const m of g?.machines ?? []) if (m.last && !m.last.answered && !m.blocked) lines.push(`${m.name} did not answer ${ago(Date.now() - m.last.at)} ago: ${m.last.words}`);
-  // A server the person rents is told no address of theirs, and opens none.
-  const open = (g?.machines ?? []).find((/** @type {Member} */ m) => m.ways && !kept.some((x) => x.machine.id === m.id));
+  if (g?.strange) lines.push("Your other machines do not know the key this one signs with now: add one of them again (filament machines add), and the others hear of it.");
+  // A server the person rents is told no address of theirs, and opens none; and while the app runs, its window opens them.
+  const open = g?.person === "app" ? null : (g?.machines ?? []).find((/** @type {Member} */ m) => m.ways.length && !m.blocked && !kept.some((x) => x.machine.id === m.id && x.device.scope !== "agent"));
   if (open) lines.push(`filament connect ${quoted(open.name)} connects this command line to one of yours, with no code.`);
   return { json, lines };
 }
@@ -99,7 +100,7 @@ async function add(r, words) {
   const name = words.join(" ");
   /** Whether a code comes with it: one connected already is added by its name, of one word or more. */
   const coded = (() => {
-    if (readRemotes(r.dataDir).some((x) => x.name.toLowerCase() === name.toLowerCase())) return false;
+    if (readRemotes(r.dataDir).some((x) => nameKey(x.name) === nameKey(name))) return false;
     try {
       return !!pairingOf(word, typed).code;
     } catch {
@@ -114,7 +115,8 @@ async function add(r, words) {
   if (theirs.status !== 200) throw new CliError(`${row.name} did not say which machines are yours: ${refusal(theirs)}`, EXIT.failed);
   const had = new Map(mine.json.machines.map((/** @type {Member} */ m) => [m.mark, m]));
   const same = had.get(theirs.json.mark);
-  if (same?.role === as) return { json: { name: row.name, mark: same.mark, yours: as, added: false }, lines: [`${row.name} is ${as === "own" ? "one of your machines" : "a server you rent"} already.`] };
+  // Where the others do not know this machine's key, one of them is added once more.
+  if (same?.role === as && !mine.json.strange) return { json: { name: row.name, mark: same.mark, yours: as, added: false }, lines: [`${row.name} is ${as === "own" ? "one of your machines" : "a server you rent"} already.`] };
   const done = await introduce({ here, there, as, name: row.name, mark: theirs.json.mark, gone: mine.json.gone });
   if (!done.ok) throw new CliError(done.words, EXIT.failed);
   const brings = theirs.json.machines.filter((/** @type {Member} */ m) => m.mark !== mine.json.mark && !had.has(m.mark)).map((/** @type {Member} */ m) => m.name);
@@ -164,11 +166,17 @@ export async function runMachines(r, { ready, ...say }) {
     return { json: { name: m.name, mark: m.mark, shutOut: on }, lines: [on ? `${m.name} is shut out of ${here}: it opens nothing there any more. Your other machines still let it in.` : `${m.name} is let in on ${here} again.`] };
   }
   const lost = r.flags.lost === true;
-  await client.del(at, { lost, also: [] });
+  const too = m.brought.map((x) => x.name).join(", ");
+  const [goes, stays] = [r.flags["with-brought"] === true, r.flags["keep-brought"] === true];
+  if (goes && stays) throw new CliError("--with-brought and --keep-brought say two things: one of them", EXIT.usage);
+  // Whoever has a lost machine may have added one of their own on it: which they are is for the person to say.
+  if (lost && m.brought.length && !goes && !stays) throw new CliError(`${too} ${m.brought.length === 1 ? "was" : "were"} added on ${m.name}, and whoever has it may have added a machine of their own: --with-brought removes ${m.brought.length === 1 ? "it" : "them"} too, --keep-brought keeps ${m.brought.length === 1 ? "it" : "them"}. Nothing was removed.`, EXIT.usage);
+  await client.del(at, { lost, also: goes ? m.brought.map((x) => x.mark) : [] });
   // This command line's own way there goes with it: that machine lets no one of these in once it hears.
   if (!client.remote && readRemotes(r.dataDir).some((x) => x.machine.id === m.id && x.device.scope !== "agent")) await disconnect(r.dataDir, m.id).catch(() => null);
   const lines = [`${m.name} is removed from your machines: none of them opens it any more, and it opens none. What it copied before stays on it.`];
   if (lost) lines.push("Also sign out its coding agents and change the providers' keys it held: Filament cannot do that from here.");
-  if (m.brought.length) lines.push(`${m.brought.map((x) => x.name).join(", ")} came by way of it and ${m.brought.length === 1 ? "stays" : "stay"}: filament machines remove ${quoted(m.brought[0].name)} removes ${m.brought.length === 1 ? "it" : "one"} too.`);
-  return { json: { name: m.name, mark: m.mark, removed: true, lost, stays: m.brought.map((x) => x.name) }, lines };
+  if (m.brought.length && goes) lines.push(`${too} went with it.`);
+  else if (m.brought.length) lines.push(`${m.brought.map((x) => x.name).join(", ")} came by way of it and ${m.brought.length === 1 ? "stays" : "stay"}: filament machines remove ${quoted(m.brought[0].name)} removes ${m.brought.length === 1 ? "it" : "one"} too.`);
+  return { json: { name: m.name, mark: m.mark, removed: true, lost, ...(goes ? { went: m.brought.map((x) => x.name), stays: [] } : { stays: m.brought.map((x) => x.name) }) }, lines };
 }

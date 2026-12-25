@@ -1694,7 +1694,7 @@ describe("adding a machine", () => {
       const calls = [];
       const t = rig({
         kept: [], check: async () => BOXC, linkAgents: (id) => void calls.push(["agents", id]), warn: (m, d) => void calls.push(["warn", m, d]),
-        group: { offer: async (id) => (calls.push(["offer", id]), offer), join: async (id, as, o) => (calls.push(["join", id, as, o]), join), goes: async () => null, remove: async () => ({ ok: true }) },
+        group: { offer: async (id) => (calls.push(["offer", id]), offer), join: async (id, as, o) => (calls.push(["join", id, as, o]), join), goes: async () => ({ ok: true, mark: "", brought: [] }), remove: async () => ({ ok: true }) },
         keep: {
           add: (/** @type {any} */ m) => {
             const k = machine(m.id, m.name, m.routes);
@@ -1713,21 +1713,23 @@ describe("adding a machine", () => {
     };
     const own = await paired();
     assert.deepEqual([own.got.offer, own.t.r.active()], [OFFER, "local"], "asked first");
-    await own.t.r.add({ op: "join", as: "own", network: true });
+    assert.equal((await own.t.r.add({ op: "join", id: "m-other", as: "own" })).words, "Nothing is being added now.", "said of another than the one the sheet asks about");
+    assert.equal(await own.t.r.choose("m-new"), "A machine is being added now: finish that first.");
+    await own.t.r.add({ op: "join", id: "m-new", as: "own", network: true });
     assert.deepEqual(own.calls, [["offer", "m-new"], ["join", "m-new", "own", { network: true }]]);
     assert.equal(own.t.r.active(), "m-new", "said: shown, the sheet closed");
-    assert.equal((await own.t.r.add({ op: "join", as: "own" })).ok, false, "nothing is being added any more");
+    assert.equal((await own.t.r.add({ op: "join", id: "m-new", as: "own" })).ok, false, "nothing is being added any more");
 
     const alone = await paired();
-    await alone.t.r.add({ op: "join", as: "window", startAgents: true });
+    await alone.t.r.add({ op: "join", id: "m-new", as: "window", startAgents: true });
     assert.deepEqual(alone.calls, [["offer", "m-new"], ["agents", "m-new"]]);
     const no = await paired({ join: { ok: false, words: "Studio did not take this computer" } });
-    assert.equal((await no.t.r.add({ op: "join", as: "rented", network: true })).words, "Studio did not take this computer");
+    assert.equal((await no.t.r.add({ op: "join", id: "m-new", as: "rented", network: true })).words, "Studio did not take this computer");
     assert.deepEqual([no.calls.at(-1), no.t.r.active()], [["join", "m-new", "rented", { network: false }], "local"], "the sheet stays, with why");
     no.t.r.closeAdd();
     assert.equal(no.t.r.active(), "m-new", "Not now: paired all the same, and shown");
     const half = await paired({ join: { ok: true, name: "Studio", words: "Windows still keeps your machines from opening this computer" } });
-    await half.t.r.add({ op: "join", as: "own" });
+    await half.t.r.add({ op: "join", id: "m-new", as: "own" });
     assert.deepEqual(half.calls.at(-1), ["warn", "Studio is one of your machines", "Windows still keeps your machines from opening this computer"]);
 
     const view = await paired({ scope: "view" });
@@ -1741,11 +1743,14 @@ describe("adding a machine", () => {
     const calls = [];
     /** @type {any[]} */
     let rows = [];
+    /** @type {any} */
+    let says = { ok: true, mark: "mark-studio", brought: [{ mark: "mark-mini", name: "Mini" }] };
     const studio = { ...machine("m-studio", "Studio", [{ kind: "url", url: "https://studio.example" }]), member: "mark-studio" };
     const t = rig({
+      warn: (m, d) => void calls.push(["warn", m, d]), confirm: async (q) => (calls.push(["confirm", q.detail]), false),
       kept: [studio], check: async () => BOXC, menu: (r) => void (rows = r),
       askRemove: async (q) => (calls.push(["ask", q]), { lost: true, also: true }),
-      group: { offer: async () => null, join: async () => ({ ok: true }), goes: async (id) => (calls.push(["goes", id]), { mark: "mark-studio", brought: [{ mark: "mark-mini", name: "Mini" }] }), remove: async (mark, o) => (calls.push(["remove", mark, o]), { ok: true }) },
+      group: { offer: async () => null, join: async () => ({ ok: true }), goes: async (id) => (calls.push(["goes", id]), says), remove: async (mark, o) => (calls.push(["remove", mark, o]), { ok: true }) },
     });
     await t.settle();
     t.r.openAdd();
@@ -1758,6 +1763,30 @@ describe("adding a machine", () => {
     row.click();
     await t.settle();
     assert.deepEqual(calls, [["goes", "m-studio"], ["ask", { name: "Studio", brought: ["Mini"] }], ["remove", "mark-studio", { lost: true, also: ["mark-mini"] }]]);
+    // Where it cannot be asked, that is said.
+    calls.length = 0;
+    says = { ok: false, words: "This computer's Filament did not say which machines are yours: HTTP 500" };
+    row.click();
+    await t.settle();
+    assert.deepEqual(calls.slice(1), [["warn", "Studio was not removed", says.words]]);
+    // Gone from the window as another of theirs removed it: said to the person who has it before them, and to no other.
+    calls.length = 0;
+    await t.r.forget("m-studio", "Studio was removed from your machines on another of them.");
+    assert.deepEqual(calls, []);
+    t.setList([localMachine(ORIGIN), studio]);
+    await t.r.select("m-studio");
+    await t.r.forget("m-studio", "Studio was removed from your machines on another of them.");
+    assert.deepEqual(calls, [["warn", "Studio left this window", "Studio was removed from your machines on another of them."]]);
+    // One this window alone knows, whose id one of the person's says: it comes back, and the question says so.
+    calls.length = 0;
+    says = { ok: true, mark: "", brought: [], named: true };
+    t.setList([localMachine(ORIGIN), { ...studio, member: undefined }]);
+    t.r.refresh();
+    t.r.machineMenu("m-studio");
+    await t.settle();
+    rows.find((r) => /^Remove/.test(r.label)).click();
+    await t.settle();
+    assert.match(String(calls.at(-1)?.[1]), /that one is opened here by itself/);
   });
 
   test("pair: claimed from a page of that machine in its own partition, its certificate the new one meanwhile; then kept, shown, the sheet closed", async () => {
@@ -3450,14 +3479,14 @@ describe("the app's page", () => {
         assert.equal(els["add-brings"].textContent, "Studio brings Laptop and Mini: they become yours here too.");
         await flow.go({ network: true });
       }),
-      { op: "join", as: "own", network: true },
+      { op: "join", id: "studio", as: "own", network: true },
     );
     assert.deepEqual(
       await chosen({ ...OFFER, kind: "server", brings: [], unreached: false }, async (flow, els) => {
         assert.deepEqual([els["add-as-rented"].checked, els["add-as-own"].checked, els["add-network-row"].hidden, els["add-brings"].hidden], [true, false, true, true]);
         await flow.go({ network: true, startAgents: true });
       }),
-      { op: "join", as: "rented" },
+      { op: "join", id: "studio", as: "rented" },
     );
     assert.deepEqual(
       await chosen(OFFER, async (flow, els) => {
@@ -3465,7 +3494,7 @@ describe("the app's page", () => {
         assert.deepEqual([els["add-as-window"].checked, els["add-go"].textContent, els["add-agents-row"].hidden, els["add-network-row"].hidden, els["add-brings"].hidden], [true, "Done", false, true, true]);
         await flow.go({ startAgents: true });
       }),
-      { op: "join", as: "window", startAgents: true },
+      { op: "join", id: "studio", as: "window", startAgents: true },
     );
     // One whose Filament is older is opened from here alone; one the window had keeps its agents' device as it is.
     await chosen({ ...OFFER, old: true, kept: true }, async (flow, els) => {

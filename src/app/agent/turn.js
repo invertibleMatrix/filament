@@ -7,8 +7,8 @@
 // settings, with a prompt and tools of its own, unattended, reporting to the registry instead of to a session. An
 // orchestrator (the owner's of 12-06) is the session's own loop on its backing model, its words said with a turn's
 // first request where they changed (core/meta-words.js), and its workers are sub-agents served here in host mode.
-import { statSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { STOP_CUT_WHY, StopCut, cutByStop, runAgentTurn, unboundWords } from "./loop.js";
 import { summaryIdleMs } from "../../core/summary-clock.js";
 import { withRetries } from "../../core/retry.js";
@@ -416,16 +416,31 @@ export function disabledTools(tools) {
 
 /**
  * The folder as the filesystem knows it: symlinks and junctions resolved, so a link under an allowed root that
- * points elsewhere is judged by where it points. A folder that does not exist keeps its lexical form.
- * @param {string} p
+ * points elsewhere is judged by where it points. One not made yet is where it would be made: under the nearest folder
+ * above it that is there, or where a link whose own folder is gone points. On a network share it keeps its lexical form,
+ * the share not asked again for each folder above. @param {string} p @param {number} [links]  how many such links led here
+ * @returns {string}
  */
-export function realFolder(p) {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
+export function realFolder(p, links = 0) {
+  const whole = resolve(p);
+  /** @type {string[]} */
+  const missing = [];
+  for (let at = whole; ; at = dirname(at)) {
+    try {
+      return join(realpathSync(at), ...missing);
+    } catch {
+      if (dirname(at) === at || links > LINKS_MOST || networkShare(whole)) return whole;
+    }
+    let to = "";
+    try {
+      to = readlinkSync(at);
+    } catch {} // no link: a folder not made
+    if (to) return realFolder(resolve(dirname(at), to, ...missing), links + 1);
+    missing.unshift(basename(at));
   }
 }
+/** The most links to folders that are gone followed one after another: past them they go round. */
+const LINKS_MOST = 32;
 
 /**
  * The network share a path names on Windows, as `\\host\share` lower-cased — from `\\host\share\…`, `//host/share/…`

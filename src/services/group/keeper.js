@@ -7,6 +7,8 @@
 // ended and what this one kept of it forgotten.
 import { deviceText, enterAt } from "./entry.js";
 import { markOf, once } from "./keys.js";
+import { samePrint } from "../../core/x509.js";
+import { sameKey } from "../machines/key-pins.js";
 
 /** How often each machine is entered anew where nothing moved. */
 export const KEEP_EVERY_MS = 5 * 60_000;
@@ -56,8 +58,9 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     return all.find((x) => x.member === m.mark) ?? (m.card ? all.find((x) => x.machine.id === m.card?.id && !x.member) ?? null : null);
   };
   /** @typedef {NonNullable<ReturnType<typeof kept>>} Row */
-  /** Whether a machine that proved its key at an address is the one a device is kept for there: the same certificate, or the same name an authority signed for. @param {Row} row @param {CardWay} way */
-  const sameWay = (row, way) => [row, ...(row.routes ?? [])].some((w) => (way.fingerprint ? w.fingerprint === way.fingerprint : !w.fingerprint && w.url === way.url));
+  /** Whether a machine that proved its key at an address is the one a device is kept for there: the same certificate, or one renewed with its key, or the same name an authority signed for. @param {Row} row @param {CardWay} way */
+  const sameWay = (row, way) =>
+    [row, ...(row.routes ?? [])].some((w) => (way.fingerprint ? !!w.fingerprint && (samePrint(w.fingerprint, way.fingerprint) || sameKey(w.fingerprint, way.fingerprint)) : !w.fingerprint && w.url === way.url));
   /**
    * Whether a device kept by a machine's id is another machine's, so stays: it is that one's no more only where that
    * machine itself says it knows the device no more. One that does not answer has said nothing. @param {Row} row
@@ -88,9 +91,12 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** One machine told and heard; its agents' device got where there is none, or another than the one it knows. @param {GroupMember} m */
   const sync = async (m) => {
     const row = kept(m);
+    // Removed or shut out here while it was asked: what was kept of it is gone, and its answer puts nothing back.
+    const gone = () => !letIn.has(m.mark);
     try {
       const deviceOnce = once();
       let { way, answer } = await enter(m, "machine", { ...group.news(m.mark), ...(row ? { device: row.device.id, deviceOnce } : {}) });
+      if (gone()) return;
       let words = "";
       if (row && answer.agents === "known" && machines.provedBy(row, deviceText(deviceOnce, markOf(group.key()), m.mark), answer.proof)) {
         // It handed out the token kept here, so the two are one machine: it is reached where its card says now.
@@ -101,6 +107,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
           words = `it goes by the id of ${row.name}, which this machine is paired with: its agents are let in once one of the two is removed`;
         else {
           ({ way, answer } = await enter(m, "machine", { ...group.news(m.mark), agents: true }));
+          if (gone()) return;
           const { device, token } = answer.agents ?? {};
           if (typeof token === "string" && token && typeof device?.id === "string") {
             machines.keep({ ...placeOf(m, way), device: { id: device.id, name: String(device.name ?? ""), scope: "agent" }, token });
@@ -112,7 +119,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       last.set(m.mark, { at: now(), answered: true, words, url: way.url });
       group.hear(answer.news ?? {});
     } catch (/** @type {any} */ e) {
-      last.set(m.mark, { at: now(), answered: e?.at === "no", words: String(e?.message || e), url: "" });
+      if (!gone()) last.set(m.mark, { at: now(), answered: e?.at === "no", words: String(e?.message || e), url: "" });
       // It heard this machine was removed: so does this one, by the same signed word.
       if (e?.body?.removed) group.hear({ statements: e.body.statements });
     }

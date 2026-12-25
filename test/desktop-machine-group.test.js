@@ -11,7 +11,9 @@ import { createMachineGroup } from "../desktop/lib/machine-group.js";
 import { createPersonKey } from "../desktop/lib/person-key.js";
 import { addMachine, pickRoute, readKept, removeMachine, setMachineMember, setMachineOff } from "../desktop/lib/machines.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
-import { publicOf } from "../src/services/group/keys.js";
+import { createEntry } from "../src/services/group/entry.js";
+import { createGroup } from "../src/services/group/index.js";
+import { markOf, publicOf } from "../src/services/group/keys.js";
 import { sayCard } from "../src/services/group/statements.js";
 import { pairMachines, startMachine } from "./helpers/two-machines.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -126,8 +128,9 @@ test("a machine added in one window is in every other's by itself, those it brin
 
     // The Mac is lost: said on the PC, with the laptop it alone brought kept.
     const goes = await atPc.goes(mac.machine.id);
-    assert.deepEqual(goes?.brought.map((x) => x.name), ["Laptop"]);
-    assert.deepEqual(await atPc.remove(String(goes?.mark), { lost: true }), { ok: true });
+    assert.ok(goes.ok);
+    assert.deepEqual(goes.brought.map((x) => x.name), ["Laptop"]);
+    assert.deepEqual(await atPc.remove(goes.mark, { lost: true }), { ok: true });
     assert.equal(atPc.names(), "Laptop");
     await until(async () => (await atLaptop.follow(), atLaptop.names() === "PC"), "gone from the laptop's window");
     await until(async () => (await atMac.follow(), atMac.names() === ""), "the Mac's window keeps none of them");
@@ -181,7 +184,8 @@ test("a machine removed before comes back with keys of its own made anew, and on
     await atPc.join(mac.machine.id, "own");
     const goes = await atPc.goes(mac.machine.id);
     mac.relay.down(true);
-    await atPc.remove(String(goes?.mark), {});
+    assert.ok(goes.ok);
+    await atPc.remove(goes.mark, {});
     assert.equal(atPc.names(), "");
     mac.relay.down(false);
     // On again and paired by a code before it heard: the device just let in stays as it does.
@@ -193,7 +197,7 @@ test("a machine removed before comes back with keys of its own made anew, and on
     assert.deepEqual(await atPc.join(mac.machine.id, "own"), { ok: true, name: "Mac" });
     assert.equal(atPc.names(), "Mac");
     const [there] = pc.app.group.members();
-    assert.notEqual(there.mark, goes?.mark);
+    assert.notEqual(there.mark, goes.mark);
     pc.app.group.block(there.mark, true);
     removeMachine(atPc.file, mac.machine.id);
     await atPc.follow();
@@ -201,6 +205,66 @@ test("a machine removed before comes back with keys of its own made anew, and on
   } finally {
     await Promise.all([pc, mac].map((m) => m.stop()));
   }
+});
+
+test("a machine of the window's is one of the person's where that is shown, not where it says so; one that is gone goes with why", async () => {
+  const printed = (/** @type {string} */ x) => Array(32).fill(x).join(":");
+  const mac = createGroup({ machine: () => ({ id: "m-mac", name: "Mac" }) });
+  const other = createGroup({ machine: () => ({ id: "m-other", name: "Other" }) });
+  const mark = markOf(mac.key());
+  const x = { mark, id: "m-mac", name: "Mac", role: "own", blocked: false, ways: [{ url: "https://10.0.0.2:20343", fingerprint: printed("AA") }, { url: "https://mac.tail.ts.net" }], brought: [] };
+  /** What a window with one machine in it makes of the person's. @param {any} o */
+  const look = async ({ routes, member, says = { status: 200, json: { mark } }, answers = mac, group = {} }) => {
+    /** @type {any[]} */
+    const did = [];
+    const entry = createEntry({ group: answers });
+    const g = { mark: "me", machines: [x], gone: [], ways: [], ...group };
+    const window = createMachineGroup({
+      machines: () => [/** @type {any} */ ({ id: "m-mac", name: "Mac", routes, partition: "p", addedAt: 1, ...(member ? { member } : {}) })],
+      cookieOf: async () => "c",
+      pick: async (m) => /** @type {any} */ ({ route: m.routes[0], tried: [] }),
+      fetchOf: () => /** @type {typeof fetch} */ (async (url, init) => {
+        const path = new URL(String(url)).pathname.replace("/api", "");
+        if (path === "/remote/me") return Response.json({ who: "device", device: { scope: "full" }, flags: ["tunnel-device"] });
+        if (path === "/group/hello") return Response.json(entry.hello(JSON.parse(String(init?.body))));
+        return Response.json(says.json, { status: says.status });
+      }),
+      here: async () => ({ status: 200, json: g }),
+      tie: (id, is) => void did.push(["tie", id, is]),
+      pair: async () => (did.push("pair"), { ok: false, words: "" }),
+      drop: async (id, why) => void did.push(["drop", why]),
+    });
+    await window.follow();
+    return { did, window, g, words: window.missing()[mark] ?? "" };
+  };
+  const lan = (/** @type {string} */ print, more = {}) => ({ kind: "lan", url: "https://10.0.0.9:20343", fingerprint: printed(print), ...more });
+  const tied = [["tie", "m-mac", mark]];
+  assert.deepEqual((await look({ routes: [lan("AA")] })).did, tied, "at the certificate it signed for");
+  assert.deepEqual((await look({ routes: [{ kind: "url", url: "https://mac.tail.ts.net" }] })).did, tied);
+  // One that says the Mac's mark, at an address of its own; and one that says the Mac's certificate is its too.
+  for (const routes of [[lan("BB")], [{ kind: "url", url: "https://evil.example" }], [lan("BB"), lan("AA", { learned: true })]]) {
+    const it = await look({ routes });
+    assert.deepEqual(it.did, [], JSON.stringify(routes));
+    assert.match(it.words, /at an address this one does not say is its own\. Remove it from this window/);
+  }
+  // Reached through SSH alone, it signs for itself.
+  const ssh = [{ kind: "ssh", url: "http://127.0.0.1:9", ssh: "mac" }];
+  assert.deepEqual((await look({ routes: ssh })).did, tied);
+  assert.deepEqual((await look({ routes: ssh, answers: other })).did, []);
+  // One that is busy says it at the next look: nothing is advised of it meanwhile.
+  assert.deepEqual([(await look({ routes: [lan("AA")], says: { status: 503, json: null } })).words, (await look({ routes: [lan("AA")], says: { status: 200, json: { mark: "another" } } })).words], ["", "Mac is in this window by the id this one says is its own: remove one of the two."]);
+
+  const gone = { routes: [lan("AA")], member: mark, group: { machines: [] } };
+  assert.deepEqual((await look(gone)).did, [["drop", "Mac was removed from your machines on another of them."]]);
+  assert.deepEqual((await look({ ...gone, group: { machines: [], unread: true } })).did, [], "this computer's list was lost: that says nothing of the Mac");
+  const out = await look({ routes: [lan("AA")], member: mark });
+  Object.assign(out.g, { mark: "me-anew", machines: [] });
+  await out.window.follow();
+  assert.match(out.did[0][1], /^This computer is none of your machines any more/);
+  // The others know this computer's key no more: the Mac is asked about again, as what it is.
+  const again = await (await look({ routes: [lan("AA")], member: mark, group: { strange: true } })).window.offer("m-mac");
+  assert.ok(again.ok);
+  assert.deepEqual([again.member, again.role], [undefined, "own"]);
 });
 
 test("the person's key: sealed by the system, the same at each start, another where it is asked for, and none where nothing seals it", () => {

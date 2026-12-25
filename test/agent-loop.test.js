@@ -1688,6 +1688,8 @@ describe("the agent loop", () => {
     try {
       assert.equal(underRoots(link, [root]), false, "the link points outside the root");
       assert.equal(underRoots(link, [outside]), true, "and is under where it points");
+      // A folder not made yet is where it would be made (a Mac's /var is /private/var: a project of one was under none).
+      assert.deepEqual([underRoots(join(link, "new", "deep"), [root]), underRoots(join(link, "new", "deep"), [outside]), underRoots(join(outside, "new"), [link])], [false, true, true]);
     } finally {
       removeTreeSync(link);
     }

@@ -12,6 +12,7 @@ export {
   connectTo,
   disconnect,
   machineAt,
+  nameKey,
   onThisMachine,
   pairingOf,
   plainWords,

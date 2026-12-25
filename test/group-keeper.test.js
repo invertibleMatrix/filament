@@ -106,6 +106,23 @@ test("a device kept by an id is let go for a machine that is proved to be that o
   assert.deepEqual([proved.rows.length, proved.rows[0].url, proved.rows[0].device.id, proved.rows[0].member, proved.entered.length], [1, "https://mac.example", "d1", proved.mark, 1]);
 });
 
+test("a machine removed or shut out while it is asked leaves nothing kept here by what it answers", async () => {
+  const token = { device: { id: "d2", name: "x" }, token: "late" };
+  for (const goes of [(/** @type {Group} */ pc, /** @type {string} */ mark) => void pc.block(mark, true), (/** @type {Group} */ pc, /** @type {string} */ mark) => void pc.remove(mark)])
+    for (const at of ["first", "device"]) {
+      const [pc, mac] = [machine("PC"), machine("Mac")];
+      add(pc, mac);
+      const mark = markOf(mac.key());
+      const it = keeping(pc, mac, (b) => {
+        if (at === "first" || b.agents) goes(pc, mark);
+        return { agents: b.agents ? token : "ask" };
+      }, []);
+      await it.keeper.run();
+      assert.deepEqual([it.rows, it.entered.length, it.keeper.standing(mark)], [[], at === "first" ? 1 : 2, {}], at);
+      await it.keeper.stop();
+    }
+});
+
 test("a server past its end is kept no more, by the clock alone", async () => {
   const [pc, rented] = [machine("PC"), machine("Server")];
   add(pc, rented, "rented", clock.t + 1000);

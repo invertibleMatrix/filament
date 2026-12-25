@@ -13,7 +13,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { saidOf } from "../../core/failure.js";
 import { cleanName } from "../machine.js";
-import { isKey, isOnce, markOf, once, sameText, signText, signedBy } from "./keys.js";
+import { isKey, isOnce, makeKey, markOf, once, sameText, signText, signedBy } from "./keys.js";
 import { GROUP_WIRE } from "./statements.js";
 
 /** How long a machine's once is good for. */
@@ -123,6 +123,16 @@ export async function enterAt(url, key, { group, as = "machine", body = {}, fetc
   const proof = { to: key, key: group.key(), person: person?.public ?? "", once: hello.once, as };
   const text = enterText(proof);
   return call("enter", { ...body, key: proof.key, person: proof.person, once: proof.once, as, sig: signText(group.machineKey().private, text), ...(person ? { personSig: signText(person.private, text) } : {}) });
+}
+
+/**
+ * Whether what answers somewhere is the machine of a mark, by its own hello, asked under a key made for the asking
+ * alone: it opens nothing. @param {string} mark @param {import("./introduce.js").Ask} ask
+ */
+export async function isMachine(mark, ask) {
+  const [me, asked] = [makeKey().public, once()];
+  const { json: h } = await ask("/group/hello", { method: "POST", body: { key: me, once: asked } });
+  return isKey(h?.key) && markOf(h.key) === mark && typeof h.once === "string" && signedBy(h.key, helloText(h.key, me, asked, h.once), h.sig);
 }
 
 /** A response's text, up to `most` bytes. @param {Response} r @param {number} most */

@@ -207,10 +207,13 @@ describe("Everything where the data folder lies outside agentLoop.roots by a lin
   });
 
   // (fails before: yes — the production-readiness bug hunt of 10-30, the shared words: Everything's folder outside the
-  // roots was refused as "<folder> is outside agentLoop.roots: add it, …", where a chat's create says it in its own sentence)
-  test("refused in the sentence a chat's create uses, naming the folder as the disk has it", async () => {
+  // roots was refused as "<folder> is outside agentLoop.roots: add it, …", in words of its own. Since 12-25 the link is
+  // followed before the folder is made: it was made outside the roots, and refused after)
+  test("refused in the sentence a folder not made yet is refused in, and made nowhere", async () => {
     const r = await shim.api("/api/memory/projects/everything", { method: "POST", body: {} });
-    const real = realpathSync.native(join(outside, "data", "Everything"));
-    assert.deepEqual([r.status, (await r.json()).error], [400, `${real} is not under any folder listed in agentLoop.roots: add it there (Settings → Agent loop), or pick a folder under one`]);
+    const { error } = await r.json();
+    assert.equal(r.status, 400);
+    assert.match(error, /Everything would not be under any folder listed in agentLoop\.roots: add it to agentLoop\.roots, or pick a project folder for this chat$/);
+    assert.equal(existsSync(join(outside, "data", "Everything")), false);
   });
 });

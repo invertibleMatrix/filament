@@ -496,7 +496,7 @@ export function keepRemote(dataDir, given) {
  * A machine's name as it is matched: its apostrophes and quotes each one ('s typed for a Mac's ’s), in any case, its
  * spaces one. @param {string} s
  */
-const nameKey = (s) =>
+export const nameKey = (s) =>
   cleanName(s)
     .replace(/[‘’ʼ`´′]/g, "'")
     .replace(/[“”″]/g, '"')

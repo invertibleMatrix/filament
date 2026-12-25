@@ -19,6 +19,8 @@ import { SELF, broughtBy } from "../../services/group/table.js";
 
 /** The rows answered before any caller is known (index.js), as a pairing's claim is: each proves itself. */
 export const GROUP_OPEN_PATHS = Object.freeze(["/group/hello", "/group/enter"]);
+/** How long a look at every machine is waited on. */
+const SYNC_MS = 5000;
 /** The most a caller nobody knows yet says at one of them, or at a pairing's claim. */
 export const OPEN_BODY_BYTES = ANSWER_MOST;
 
@@ -40,14 +42,14 @@ export function groupRoutes(a) {
   const personHere = async () => void (await a.personHere?.());
   /** @param {import("../../services/group/index.js").GroupMember} m */
   const nameOf = (m) => m.card?.name || "A machine";
-  /** The machines as said to the person: names, never keys. */
+  /** The machines as said to the person: names and addresses, never keys. */
   const said = () => {
     const g = /** @type {import("../../services/group/index.js").Group} */ (group());
     const all = g.members();
     const names = new Map(all.map((m) => [m.mark, nameOf(m)]));
     return all
       .map((m) => ({
-        mark: m.mark, id: m.card?.id ?? "", name: nameOf(m), kind: m.card?.kind ?? "", role: m.role, works: m.works, until: m.until, blocked: m.blocked, ways: m.card?.ways.length ?? 0,
+        mark: m.mark, id: m.card?.id ?? "", name: nameOf(m), kind: m.card?.kind ?? "", role: m.role, works: m.works, until: m.until, blocked: m.blocked, ways: m.card?.ways ?? [],
         by: m.by.map((x) => (x === SELF ? { here: true } : { mark: x, name: names.get(x) ?? "" })),
         brought: broughtBy(all, m.mark).map((x) => ({ mark: x, name: names.get(x) ?? "" })),
         ...(a.groupKeeper?.standing?.(m.mark) ?? {}),
@@ -262,14 +264,15 @@ export function groupRoutes(a) {
       }),
     ],
     [
-      // Told and asked again now, as a machine comes back or the page asks.
+      // Told and asked again now, as the page or the command line asks: answered once each said so, or SYNC_MS past.
       "POST",
       "/group/sync",
-      guard((r) => {
+      guard(async (r) => {
+        if (!group()) return none(r);
         const no = managers(r);
         if (no) return no;
-        a.groupKeeper?.soon?.();
-        return sendJson(r.res, 200, { ok: true });
+        await Promise.race([a.groupKeeper?.run?.(), new Promise((resolve) => void setTimeout(resolve, SYNC_MS).unref())]);
+        return sendJson(r.res, 200, { machines: said() });
       }),
     ],
     [

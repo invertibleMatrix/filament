@@ -244,7 +244,7 @@ function addFlow(bridge, show) {
   const choose = (o) => {
     phase = "choose";
     offer = o;
-    as = o.old ? "window" : o.kind === "desktop" ? "own" : "rented";
+    as = o.old ? "window" : (o.role ?? (o.kind === "desktop" ? "own" : "rented"));
     view();
   };
   /** What it is to be, said. @param {{ network?: boolean, startAgents?: boolean }} o */
@@ -253,7 +253,7 @@ function addFlow(bridge, show) {
     const g = gen;
     const said = as;
     view(said === "window" ? "" : `Adding ${offer.name} to your machines…`);
-    const got = await bridge.add({ op: "join", as: said, ...(said === "own" && network ? { network } : {}), ...(said === "window" && startAgents ? { startAgents } : {}) }).catch((/** @type {any} */ e) => ({ ok: false, words: String(e?.message || e) }));
+    const got = await bridge.add({ op: "join", id: offer.id, as: said, ...(said === "own" && network ? { network } : {}), ...(said === "window" && startAgents ? { startAgents } : {}) }).catch((/** @type {any} */ e) => ({ ok: false, words: String(e?.message || e) }));
     if (g !== gen) return;
     busy = false;
     view(got?.ok ? `Added ${offer.name}.` : String(got?.words || "Not added."), !got?.ok);
@@ -336,7 +336,8 @@ function addFlow(bridge, show) {
       print = seen = "";
       view("Nothing was sent. Another fingerprint means something else answered at that address: check it, and the network you are on.", true);
     },
-    cancel: () => bridge.closeAdd(),
+    /** Closed, but while a machine is being added: that goes on whatever the sheet says. */
+    cancel: () => void (busy && phase === "choose" ? undefined : bridge.closeAdd()),
     /**
      * Set it up over SSH: This computer's setup sheet, the address typed here handed to the app, which reads the SSH
      * host it names (lib/ssh-route.js `sshHostOf`).
@@ -374,6 +375,7 @@ function paintSheet(doc, v) {
     $("add-network-ask").hidden = !o.windows;
   }
   $("add-cancel").textContent = o ? "Not now" : "Cancel";
+  $("add-cancel").disabled = !!o && v.busy;
   $("add-go").textContent = { enter: "Continue", compare: "It is the same", ready: "Pair", choose: v.as === "window" ? "Done" : "Add" }[v.phase];
   $("add-go").disabled = v.busy;
   $("add-link").disabled = v.busy;

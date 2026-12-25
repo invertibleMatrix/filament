@@ -54,15 +54,19 @@ it**. One already in the window: **Add to your machines…** on its card.
 - **Settings › Remote access**, on each card: **Shut out here…** (this computer alone; **Let it in again** undoes it)
   and **Remove…** (all of theirs, for good; it comes back only with new keys). **Leave your machines** takes this
   computer out, before it is sold.
-- **Lost or stolen**: remove it soon, from any of theirs, as **Lost or stolen**. A machine that is off hears of it when
+- **Lost or stolen**: remove it soon, from any of theirs, as **Lost or stolen**; the machines only it brought are
+  ticked to go too, since whoever has it can add one. A machine that is off hears of it when
   it next meets one that knows, and lets the lost one in until then. Then check what it could reach: sign out its
   coding agents, change the providers' keys it held, take back its access to repositories. Filament cannot do those.
 - From a shell where no app runs: `filament machines add <link> --mine` or `--rented`, `machines remove <machine>
-  [--lost]`, `machines shut-out|let-in <machine>`, `machines leave`. While the app runs they are refused: say where the
+  [--lost]`, `machines shut-out|let-in <machine>`, `machines leave`. A lost one that brought others needs
+  `--with-brought` (they go too) or `--keep-brought`: ask which. While the app runs they are refused: say where the
   button is. `filament connect <machine>` connects this command line to one of theirs with no code.
 - Never guess between `--mine` and `--rented`: ask. A machine others can run programs on is `--rented`.
 - "It does not show on my other computer": it comes by itself once the two reach each other. Its card says why not
   (**Not in this window yet**, or **Did not answer**); an older Filament there needs updating first.
+- "Your other machines do not know the key…": the key kept here could not be opened any more. Add one of theirs again
+  here (**Add again…** on its card); until then nothing is removed from here.
 
 ## Ways in
 
@@ -151,7 +155,7 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 | `filament machines [--load] [--json]`, `filament devices [list] [--json]`, `filament status --machine <name>` | yes |
 | `filament pair [--view]` (on the machine reached; refused while its app runs) | no |
 | `filament connect <link>` · `filament connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` | no |
-| `filament machines add <link or machine> --mine\|--rented`, `machines remove <machine> [--lost]`, `machines shut-out\|let-in <machine>`, `machines leave` (refused while the app runs) | no |
+| `filament machines add <link or machine> --mine\|--rented`, `machines remove <machine> [--lost] [--with-brought\|--keep-brought]`, `machines shut-out\|let-in <machine>`, `machines leave` (refused while the app runs) | no |
 | `filament connect <one of your machines>` (no code; refused while the app runs) | no |
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
 | `filament open [console] [--no-open]` (pairs this computer's browser) | no |
