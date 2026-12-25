@@ -22,6 +22,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 | "Start something new on the Mac" | **Run on**, for a new chat of theirs. For work this chat leads there, a thread or a sub-agent (skill **filament-remote-agents**) |
 | "Which machine is free?", "Is my PC overloaded?", "What is this card?" | *How loaded each machine is*, below: `filament machines --load`, or `list_machines` |
 | "Where is this chat now?" | Its row says "on <machine>"; `filament chats continue <id>` |
+| "Add my laptop", "I lost my laptop" | Once for all their machines: skill **filament-remote-access** |
 | "It says offline", "I see old words" | *One row*, below: the copy here, with **Try again** |
 
 ## In seven lines
@@ -35,8 +36,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
    Say where the switch is; never try to work around the refusal.
 4. Never print, copy or pass on the owner key (`owner.key`), a device token or a pairing code, and never put one on a
    command line or in an environment variable.
-5. From the command line, `filament connect` pairs it with another machine's Filament once; then any command goes
-   there with `--machine <name>`: `filament status --machine Studio`.
+5. `filament connect` pairs the command line with another machine once; then any command goes there:
+   `filament status --machine Studio`.
 6. Pair, revoke, forget, grant and copy keys only when the person asked for that very thing.
 7. The permission modes, by their labels: **Read-only**, **Edit automatically** (`edit`), **Ask before changes**
    (`ask`), **Full access** (`auto`).
@@ -45,9 +46,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 
 - **The desk**: the desktop app's window driving other machines' Filaments beside this one. **This computer** is the
   local machine's fixed name in it.
-- **Device**: what pairing makes. Scopes: **Full** (drives as the person), **View-only** (reads alone), an **agents'
-  device** (another machine's agents, never paired by a code), and a browser on this computer paired by
-  `filament open`.
+- **Device**: what pairing makes: **Full** (drives as the person), **View-only** (reads alone), or an **agents'
+  device** (another machine's agents, never paired by a code).
 - **Grant pills**: the switches on a machine's card that say what one machine may do on the other.
 
 ## How loaded each machine is
@@ -192,7 +192,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - The chat keeps its mode (else that machine's **New chats start in**) and model; its effort goes where the person
   picked it for this chat or the model's id spells it, else that machine's defaults decide; fast, its window and a
   thinking budget set for it go too. A model that does not answer there stops the send once and names the one it
-  would use. The first message is words alone: attachments, a brief, `/workflow`, `/plan`, `/goal`, `/steer-fork` and
+  would use. The first message is words alone: files, a brief, `/workflow`, `/plan`, `/goal`, `/steer-fork` and
   @names are refused. So are a new worktree in **Works in** and a chat handed from a Space.
 - One copy holds one chat. A turn of a chat whose copy went is refused; the next new chat there sends a fresh copy.
 - The machine must allow it. Here: **Agents** on its card, on the line "What this machine may do on <name>" (Run on
@@ -243,7 +243,7 @@ there (skill **filament-servers**). An older machine opens its whole page instea
 | --- | --- |
 | `filament machines [--load] [--json]`, `filament desk [list]`, `filament desk map`, `filament status --machine <name>` | yes |
 | `filament desk hide\|show <machine>` (its chats in this computer's left bar) | no |
-| `filament pair`, `connect`, `disconnect`, `devices` and `open` (pairing and devices; skill **filament-remote-access**) | as there |
+| `filament pair`, `connect`, `disconnect`, `devices`, `open` and `machines add`, `remove`… (skill **filament-remote-access**) | as there |
 | `filament chats continue <id>` (where it is, which machines can take it) | yes |
 | `filament chats continue <id> --to <machine>\|--here [--from <machine>] [--where in\|worktree\|copy]`, then `--confirm <value>`; `--again`, `--cancel` | no |
 | `filament chats bring <id>`, then `--put`; `--undo` | no |

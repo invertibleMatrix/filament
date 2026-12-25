@@ -6,12 +6,11 @@
 // that is the person's no more leaves the window. A machine paired by its code before is known as one of them once it
 // says so itself where it was paired, never by the id another says: that one is left as it is. Plain Node (NA-D13).
 import { FOR, createReach } from "./reach.js";
-import { markOf } from "../../src/services/group/keys.js";
+import { JOIN_MS, introduce, refusal } from "../../src/services/group/introduce.js";
 
 /** How often the window's list is looked over where nothing said it moved. */
 export const FOLLOW_MS = 5 * 60_000;
-/** How long the two machines are waited on while they are introduced; and Windows' own question to the person. */
-const JOIN_MS = 15_000;
+/** How long Windows' own question to the person is waited on. */
 const ASKED_MS = 5 * 60_000;
 /** How many times a setting is written again where another write moved it meanwhile. */
 const TRIES = 3;
@@ -22,14 +21,12 @@ const TRIES = 3;
  * yet; `old`: its Filament, from before machines were one group, can only be opened from here; `member`: it is one already; `kept`: the
  * window had it before (lib/rail.js).
  * @typedef {{ ok: true, id: string, name: string, kind: string, brings: string[], unreached: boolean, windows: boolean, old?: true, member?: true, kept?: true }} Offer
- * @typedef {{ status: number, json: any }} Answer
- * @typedef {(path: string, o?: { method?: string, body?: any, ms?: number }) => Promise<Answer>} Here  this computer's own Filament, the press on it
+ * @typedef {import("../../src/services/group/introduce.js").Answer} Answer
+ * @typedef {import("../../src/services/group/introduce.js").Ask} Here  this computer's own Filament, the press on it
  * @typedef {{ url: string, fingerprint: string, code: string, id: string, name: string }} Opened
  * @typedef {import("./machines.js").Machine} Machine
  */
 
-/** A refusal's words, as the machine said it. @param {Answer} r */
-const refusal = (r) => String(r.json?.error || `HTTP ${r.status}`);
 /** What a call that threw answers. @param {any} e @returns {Answer} */
 const threw = (e) => ({ status: 0, json: { error: String(e?.message || e) } });
 
@@ -115,23 +112,9 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
       } catch (/** @type {any} */ e) {
         words = `This computer could not be opened to your machines: ${e?.message || e}. Settings › Remote access says more.`;
       }
-    const who = await ask("/group/introduction", { method: "POST", body: as === "rented" ? { to: there.json.mark } : {} });
-    if (who.status !== 200) return no(`Not added: ${refusal(who)}`);
-    /** @param {boolean} renew */
-    const introduce = (renew) => r.send("/group/join", { method: "POST", body: { who: who.json, as, ...(renew ? { renew } : {}) }, ms: JOIN_MS }).catch(threw);
-    /** @param {Answer} j */
-    const take = (j) => ask("/group/machines", { method: "POST", body: { who: j.json.who, role: as }, ms: JOIN_MS });
-    // Known here as removed: it takes new keys before anything else, or hears it was removed while it is introduced.
-    let joined = await introduce(!!mine.json.gone?.includes(there.json.mark));
-    if (joined.status !== 200) return no(`${m.name} did not take this computer: ${refusal(joined)}`);
-    let taken = await take(joined);
-    if (taken.status === 409 && taken.json?.gone) {
-      joined = await introduce(true);
-      if (joined.status !== 200) return no(`${m.name} did not take this computer: ${refusal(joined)}`);
-      taken = await take(joined);
-    }
-    if (taken.status !== 200) return no(`${m.name} took this computer, and this one did not take ${m.name}: ${refusal(taken)}`);
-    tie(m.id, markOf(String(joined.json.who.key)));
+    const taken = await introduce({ here: ask, there: (path, o) => r.send(path, o).catch(threw), as, name: m.name, mark: there.json.mark, gone: mine.json.gone });
+    if (!taken.ok) return taken;
+    tie(m.id, taken.mark);
     log(`group: ${m.id} added to your machines${as === "rented" ? " as a rented server" : ""}`);
     if (network && !words && platform === "win32") words = await firewallHere();
     void follow();

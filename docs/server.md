@@ -214,7 +214,9 @@ filament pair            # --view for a device that only reads
 It prints a code, good for five minutes and one claim, and a link for each address; where a link is on the network,
 it prints the certificate's fingerprint too. On your laptop, open a link in a browser (where it warns of the
 certificate, check that the fingerprint it shows is the one printed; a tailnet link opens with no warning); or paste it
-into the Filament app's **Add a machine…**; or run `filament connect <link>`. The server's Settings › Remote access,
+into the Filament app's **Add a machine…**, which then asks what the server is to you: **A server I rent, or share**
+shows it on all your machines and lets it open none of them; or run `filament connect <link>`, or
+`filament machines add <link> --rented` for all of them. The server's Settings › Remote access,
 opened from a paired device, shows each link with a QR code for a phone's camera. Then any command goes there with
 `--machine <name>`: `filament status --machine build-box`. `filament devices` on the server lists what is paired, and
 `filament devices revoke <device>` stops one.

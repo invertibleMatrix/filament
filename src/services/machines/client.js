@@ -132,8 +132,8 @@ export function clientAt(url, state, fetchImpl = fetch, signal, { headers: given
     patch: (path, body) => call("PATCH", path, body),
     /** @param {string} path @param {any} body */
     put: (path, body) => call("PUT", path, body),
-    /** @param {string} path */
-    del: (path) => call("DELETE", path),
+    /** @param {string} path @param {any} [body] */
+    del: (path, body) => call("DELETE", path, body),
     /**
      * A call whose answer streams, answered at its head: whether that Filament took it, its body let go unread. For a
      * turn of a chat there, which goes on there whoever reads it (a chat's turn is the server's, not its request's). A

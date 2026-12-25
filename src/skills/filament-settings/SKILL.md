@@ -139,7 +139,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Say when a machine is overloaded** | `ui.desk.overload` (on): that skill |
 | **Map and list** | Opens **Settings › Machines** |
 | **Thread views** | A device’s read-only view of a remote thread here: skill **filament-remote-access** |
-| **Add a machine**, **Browsers and command lines**, **New code** | Pairing and devices: skill **filament-remote-access** |
+| **Add a machine**, **Leave your machines**, **Browsers and command lines**, **New code** | Pairing and devices: skill **filament-remote-access** |
 | **Set up a machine over SSH** | Skill **filament-servers** |
 | **Machines** › a machine's **Left bar** | `ui.desk.hidden`: the machines whose chats this computer's left bar leaves out (all listed by default); `filament desk` |
 | Agent loop › **Roots** | `agentLoop.roots`: the folders it may work in |

@@ -5,7 +5,7 @@
 import { resolve } from "node:path";
 import { BTW_WORD, joinChatWords, parseSubagentCommand } from "../app/commands/parse.js";
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
-import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
+import { connectRemote, connectTo, disconnect, machineOf, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
 import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, limitsOf, named, openPage, projectFlag, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { madeLines, madeOf, savedTools, savedTurn, toolLine, toolSummary } from "./chat-tools.js";
@@ -27,6 +27,7 @@ import { SPACE_USAGE, runSpace } from "./space-tools.js";
 import { chatWorktree, CHECKOUT_WAIT, REPOSITORIES_HELP, REPOSITORIES_USAGE, runRepositories } from "./repositories.js";
 import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 import { DESK_USAGE, runDesk } from "./desk-tools.js";
+import { MACHINES_USAGE, connectYours, runMachines } from "./group-tools.js";
 import { machineLoads } from "./machine-loads.js";
 import { EMBED_USAGE, runEmbed } from "./embed.js";
 import { BRING_USAGE, CONTINUE_USAGE, runBring, runContinue } from "./continue-tools.js";
@@ -1951,12 +1952,12 @@ export const COMMANDS = [
   },
   {
     name: "connect",
-    usage: "connect <link> | connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]",
-    summary: "Connect this command line to the Filament on another machine, by the link its `filament pair` or Settings › Remote access shows",
-    more: "The device token it is handed is kept in remotes.json in this machine's data folder (yours alone to read) and never said. Then any command goes there with --machine <its name> (or --url <its address>, or FILAMENT_MACHINE): filament status --machine <name>. The machine at the address is asked who it is first, so the token goes to the one it was paired with alone. Over the network it is https: the link carries the certificate's fingerprint, and this command line trusts that certificate alone; an https address without the link takes --fingerprint, the one Settings › Remote access shows there (with none, the certificate's is said and nothing is sent). Plain http is for an address on this machine (an SSH tunnel).",
+    usage: "connect <link> | connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>] | connect <one of your machines>",
+    summary: "Connect this command line to the Filament on another machine, by the link its `filament pair` or Settings › Remote access shows, or by its name where it is one of yours",
+    more: "One of your machines (`filament machines`) is connected by its name, with no code, by your key here. The device token it is handed is kept in remotes.json in this machine's data folder (yours alone to read) and never said. Then any command goes there with --machine <its name> (or --url <its address>, or FILAMENT_MACHINE): filament status --machine <name>. The machine at the address is asked who it is first, so the token goes to the one it was paired with alone. Over the network it is https: the link carries the certificate's fingerprint, and this command line trusts that certificate alone; an https address without the link takes --fingerprint, the one Settings › Remote access shows there (with none, the certificate's is said and nothing is sent). Plain http is for an address on this machine (an SSH tunnel).",
     async run(r) {
-      const link = need(r.words[0], "connect <link> | connect <address> <code>");
-      const row = await connectTo(r.dataDir, link, { code: flagValue(r.flags, "code") || r.words[1] || "", name: flagValue(r.flags, "name") || "", fingerprint: flagValue(r.flags, "fingerprint") || "" });
+      const link = need(r.words[0], "connect <link> | connect <address> <code> | connect <one of your machines>");
+      const row = (await connectYours(r, r.words.join(" "))) ?? await connectTo(r.dataDir, link, { code: flagValue(r.flags, "code") || r.words[1] || "", name: flagValue(r.flags, "name") || "", fingerprint: flagValue(r.flags, "fingerprint") || "" });
       if (json(r, shownRemote(row))) return;
       const named = /\s/.test(row.name) ? `"${row.name}"` : row.name;
       r.out(`Connected to ${row.name} at ${row.url} as "${row.device.name}" (${row.device.scope === "view" ? "view-only: it reads" : "full: it drives"}). Any command goes there with --machine ${named}: filament status --machine ${named}`);
@@ -1964,19 +1965,25 @@ export const COMMANDS = [
   },
   {
     name: "machines",
-    usage: "machines [--load] [--json]",
-    summary: "The Filaments on other machines this command line is connected to; --load, how loaded each is now",
-    more: "--load asks this machine and each of them how busy its CPUs are, the memory a program can still take and the room on its disks, to choose where work goes; one that does not answer says why.",
+    usage: MACHINES_USAGE,
+    summary: "The Filaments on other machines: yours, those you rent and those this command line is connected to; --load, how loaded each is now; add one to yours, or remove one from all of them",
+    more: [
+      "A machine added on one of yours is every other's: no code is typed again, on any of them.",
+      "add <link> --mine     a machine of yours, by the link its `filament pair` or Settings › Remote access shows: each",
+      "                      opens the other. A machine connected already is added by its name",
+      "add <link> --rented   a server you rent or share: your machines open it, and it opens none of them",
+      "remove <machine>      from all of your machines, for good: none opens it, and it opens none. --lost says it was",
+      "                      lost or stolen, so its word on your other machines counts no more. Remove a lost one soon,",
+      "                      then check what it could reach",
+      "shut-out <machine>    out of this machine alone; let-in takes that back",
+      "leave                 this machine out of yours, before you sell it or give it away",
+      "While the Filament app runs, who is yours is changed in its window: Settings › Remote access, and Add a machine in",
+      "the machines menu.",
+      "--load asks this machine and each of them how busy its CPUs are, the memory a program can still take and the room on its disks, to choose where work goes; one that does not answer says why.",
+    ].join("\n"),
     async run(r) {
-      if (r.flags.load === true) {
-        const now = await machineLoads(r);
-        if (!json(r, now.json)) r.out(now.lines.join("\n"));
-        return;
-      }
-      const all = readRemotes(r.dataDir).map(shownRemote);
-      if (json(r, all)) return;
-      if (!all.length) return void r.out("No machine is connected: `filament connect <link>` connects one.");
-      r.out(table([["name", "address", "as", "since"], ...all.map((m) => [m.name, m.url, `${m.device} (${m.scope})`, when(m.connectedAt)])]));
+      const said = r.flags.load === true ? await machineLoads(r) : await runMachines(r, { ready: () => ready(r), table, when, ago });
+      if (!json(r, said.json)) r.out(said.lines.join("\n"));
     },
   },
   {

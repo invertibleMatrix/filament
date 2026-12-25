@@ -1,6 +1,6 @@
 ---
 name: filament-remote-access
-description: Load it when the person asks to reach Filament from elsewhere, to pair a machine, phone or browser, to sign a device out, or why one cannot get in. It covers reaching a Filament from another machine, a phone or a browser: pairing with a code or a link (`filament pair`, `filament connect`, `filament open`), the ways in (local network, Tailscale, an SSH tunnel) and their switches, the network certificate, devices with their scopes and expiry, signing one out, and the owner key with Programs on this computer.
+description: Load it when the person asks to reach Filament from elsewhere, to pair a machine, phone or browser, to sign a device out, or why one cannot get in. It covers reaching a Filament from another machine, a phone or a browser: pairing with a code or a link (`filament pair`, `filament connect`, `filament open`), the person's own machines (one added once for all of them, a lost one removed), the ways in (local network, Tailscale, an SSH tunnel) and their switches, the network certificate, devices with their scopes and expiry, signing one out, and the owner key with Programs on this computer.
 ---
 
 # Reaching Filament from elsewhere
@@ -43,6 +43,26 @@ it, set up, kept running and updated: the skill **filament-servers**.
   Safari cannot open that name: use Chrome, Firefox, Edge or the app. While the app runs, the tray's **Open in
   browser** does it.
 - **This machine** on the page says the name another machine shows for it as it pairs.
+
+## The person's own machines, added once
+
+A machine added on one of the person's machines is every other's, with no code typed again. After **Pair**, the app's
+sheet asks what the machine is: **One of my machines** (each opens the others, and their agents may work there), **A
+server I rent, or share** (theirs open it; it opens none and learns only their names) or **Only this computer opens
+it**. One already in the window: **Add to your machines…** on its card.
+
+- **Settings › Remote access**, on each card: **Shut out here…** (this computer alone; **Let it in again** undoes it)
+  and **Remove…** (all of theirs, for good; it comes back only with new keys). **Leave your machines** takes this
+  computer out, before it is sold.
+- **Lost or stolen**: remove it soon, from any of theirs, as **Lost or stolen**. A machine that is off hears of it when
+  it next meets one that knows, and lets the lost one in until then. Then check what it could reach: sign out its
+  coding agents, change the providers' keys it held, take back its access to repositories. Filament cannot do those.
+- From a shell where no app runs: `filament machines add <link> --mine` or `--rented`, `machines remove <machine>
+  [--lost]`, `machines shut-out|let-in <machine>`, `machines leave`. While the app runs they are refused: say where the
+  button is. `filament connect <machine>` connects this command line to one of theirs with no code.
+- Never guess between `--mine` and `--rented`: ask. A machine others can run programs on is `--rented`.
+- "It does not show on my other computer": it comes by itself once the two reach each other. Its card says why not
+  (**Not in this window yet**, or **Did not answer**); an older Filament there needs updating first.
 
 ## Ways in
 
@@ -100,8 +120,8 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 - **Revoke** stops its token at once and closes its terminal and live view; on a machine's card it also signs out that
   machine's app and agents. **This device** › **Sign out** signs a browser out; `filament disconnect <machine>` signs
   this command line's own device out of a machine and forgets it (an agents' device goes by **Revoke** on that
-  machine, or **Forget** while it does not answer); `filament machines [--json]` lists those it is connected to and
-  the agents' devices the desktop app keeps.
+  machine, or **Forget** while it does not answer); `filament machines [--json]` lists those it is connected to, the
+  agents' devices kept here, and which are the person's own.
 
 ## The owner key, and Programs on this computer
 
@@ -131,6 +151,8 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 | `filament machines [--load] [--json]`, `filament devices [list] [--json]`, `filament status --machine <name>` | yes |
 | `filament pair [--view]` (on the machine reached; refused while its app runs) | no |
 | `filament connect <link>` · `filament connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` | no |
+| `filament machines add <link or machine> --mine\|--rented`, `machines remove <machine> [--lost]`, `machines shut-out\|let-in <machine>`, `machines leave` (refused while the app runs) | no |
+| `filament connect <one of your machines>` (no code; refused while the app runs) | no |
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
 | `filament open [console] [--no-open]` (pairs this computer's browser) | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |

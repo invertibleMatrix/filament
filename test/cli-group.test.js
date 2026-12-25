@@ -1,0 +1,136 @@
+// @ts-check
+// `filament machines …` over the person's machines (one group of machines, 12-25), between real Filaments
+// (helpers/two-machines.js): add by a pairing's link, or by the name of one connected; the list says which are theirs;
+// connect opens one of theirs with no code; remove, shut-out, let-in and leave; and what is refused, in words, with no
+// code spent. No desktop app runs here: a press is any program's of this computer, as on a server.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { PassThrough, Readable } from "node:stream";
+import { runCli } from "../src/cli/main.js";
+import { EXIT } from "../src/cli/client.js";
+import { setPressKey } from "../src/http/guards.js";
+import { startMachine } from "./helpers/two-machines.js";
+import { until } from "./helpers/wait.js";
+
+/** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
+/** @type {Machine[]} */
+let all;
+/** @type {Machine} */ let pc;
+/** @type {Machine} */ let mac;
+/** @type {Machine} */ let vps;
+/** @type {Machine} */ let mini;
+
+before(async () => {
+  all = await Promise.all(
+    ["Main PC", "MacBook Pro", "build-1", "Mini"].map(async (name) => {
+      const at = { ways: /** @type {any[]} */ ([]) };
+      const m = await startMachine({ name, overrides: { groupWays: () => at.ways, groupMs: 60_000 } });
+      at.ways = [{ url: m.far, fingerprint: m.lan.fingerprint }];
+      m.app.groupKeeper.look();
+      return m;
+    }),
+  );
+  [pc, mac, vps, mini] = all;
+});
+after(async () => void (await Promise.all(all.map((m) => m.stop()))));
+
+/** A command on a machine, as an agent or a script runs it. @param {Machine} m @param {...string} argv */
+const run = async (m, ...argv) => {
+  /** @type {string[]} */
+  const said = [];
+  const term = /** @type {any} */ ({ input: Readable.from([]), output: new PassThrough(), tty: false });
+  const code = await runCli(argv, { dataDir: m.dataDir, term, out: (s) => void said.push(s), err: (s) => void said.push(s), write: (s) => void said.push(s) });
+  return { code, text: said.join("\n"), get json() { return JSON.parse(said.join("\n")); } };
+};
+/** The link `m`'s own `filament pair` gives, at the address the others reach it. @param {Machine} m @param {boolean} [view] */
+const linkOf = async (m, view = false) => {
+  const p = await (await m.api("/api/remote/pair", { method: "POST", body: { scope: view ? "view" : "full" } })).json();
+  return `${m.far}/ui/pair.html#code=${p.code}&fp=${m.lan.fingerprint.replaceAll(":", "").toLowerCase()}`;
+};
+/** @param {Machine} m */
+const group = async (m) => (await (await m.api("/api/group")).json()).machines;
+/** @param {Machine} m @param {string} names */
+const holds = (m, names) => until(async () => (await group(m)).map((/** @type {any} */ x) => x.name).sort().join(", ") === names, `${m.machine.name} holds ${names || "no one"}`);
+/** Codes a machine holds open. @param {Machine} m */
+const codes = async (m) => (await (await m.api("/api/remote/devices")).json()).pending.length;
+
+test("add says what the machine is first, and spends no code on a refusal; a link adds it both ways, and what it is already is said", async () => {
+  assert.match((await run(pc, "machines")).text, /^No other machine yet: `filament machines add <link> --mine` adds one of yours/);
+  const link = await linkOf(mac);
+  for (const flags of [[], ["--mine", "--rented"]]) {
+    const no = await run(pc, "machines", "add", link, ...flags);
+    assert.deepEqual([no.code, /say what it is to you: --mine/.test(no.text)], [EXIT.usage, true], no.text);
+  }
+  assert.equal(await codes(mac), 1, "the code is still good");
+  const yes = await run(pc, "machines", "add", link, "--mine");
+  assert.equal(yes.text, "MacBook Pro is one of your machines now: each of them opens it, and it opens them.");
+  await Promise.all([holds(pc, "MacBook Pro"), holds(mac, "Main PC")]);
+  const again = await run(pc, "machines", "add", "macbook", "pro", "--mine");
+  assert.deepEqual([again.code, again.text], [EXIT.ok, "MacBook Pro is one of your machines already."]);
+});
+
+test("a rented server is opened and opens none; the list says each; one added elsewhere is on it, and connected by its name with no code", async () => {
+  const rented = await run(pc, "machines", "add", await linkOf(vps), "--rented", "--json");
+  assert.deepEqual([rented.json.name, rented.json.yours, rented.json.added, rented.json.brings], ["build-1", "rented", true, []]);
+  assert.deepEqual((await group(vps)).map((/** @type {any} */ x) => x.name), ["Main PC"], "it holds who may open it");
+  const mine = await run(mac, "machines", "add", await linkOf(mini), "--mine");
+  assert.equal(mine.code, EXIT.ok, mine.text);
+  await holds(pc, "MacBook Pro, Mini, build-1");
+
+  const list = await run(pc, "machines");
+  assert.match(list.text, /^name +yours +address +as +since\n/);
+  assert.match(list.text, /\nbuild-1 +rented +https:\/\/127\.0\.0\.1:\d+ +.+ \(full\)/);
+  assert.match(list.text, /\nMini +yes +/);
+  assert.match(list.text, /\nMini +yes +- +not connected/);
+  assert.match(list.text, /\nfilament connect Mini connects this command line to one of yours, with no code\.$/);
+  const row = (await run(pc, "machines", "--json")).json.find((/** @type {any} */ x) => x.name === "MacBook Pro");
+  assert.deepEqual([row.yours, row.shutOut, row.scope, row.machine], ["own", false, "full", mac.machine.id]);
+
+  const to = await run(pc, "connect", "mini");
+  assert.match(to.text, /^Connected to Mini at https:/);
+  assert.match((await run(pc, "status", "--machine", "Mini")).text, /Mini/);
+  // A rented server's own command line opens none of them.
+  const from = await run(vps, "connect", "Main PC");
+  assert.notEqual(from.code, EXIT.ok, from.text);
+});
+
+test("shut-out keeps one from this machine alone, let-in takes it back; a name none of them has is refused with theirs", async () => {
+  assert.match((await run(pc, "machines", "shut-out", "MacBook Pro")).text, /^MacBook Pro is shut out of Main PC: .+ Your other machines still let it in\.$/);
+  assert.deepEqual([(await group(pc)).find((/** @type {any} */ x) => x.name === "MacBook Pro").blocked, (await group(mini)).find((/** @type {any} */ x) => x.name === "MacBook Pro").blocked], [true, false]);
+  assert.match((await run(pc, "machines")).text, /MacBook Pro +yes, shut out here/);
+  assert.equal((await run(pc, "machines", "let-in", "MacBook", "Pro")).text, "MacBook Pro is let in on Main PC again.");
+  const none = await run(pc, "machines", "remove", "Toaster");
+  assert.deepEqual([none.code, none.text], [EXIT.usage, 'filament machines: none of your machines is "Toaster": they are build-1, MacBook Pro, Mini']);
+  assert.match((await run(pc, "machines", "sell", "Mini")).text, /no machines command "sell" — usage: filament machines/);
+});
+
+test("remove takes one from every machine and lets this command line's own way there go; what came by way of it stays, and is said; leave takes this one out", async () => {
+  const gone = await run(pc, "machines", "remove", "MacBook Pro", "--lost");
+  assert.match(gone.text, /^MacBook Pro is removed from your machines: none of them opens it any more, and it opens none\./);
+  assert.match(gone.text, /\nAlso sign out its coding agents and change the providers' keys it held/);
+  assert.match(gone.text, /\nMini came by way of it and stays: filament machines remove Mini removes it too\.$/);
+  await Promise.all([holds(pc, "Mini, build-1"), holds(mini, "Main PC, build-1")]);
+  assert.ok(!(await run(pc, "machines", "--json")).json.some((/** @type {any} */ x) => x.name === "MacBook Pro"));
+
+  // Added again by a new code: it takes new keys, and is one of them again.
+  const back = await run(pc, "machines", "add", await linkOf(mac), "--mine");
+  assert.equal(back.code, EXIT.ok, back.text);
+  await holds(pc, "MacBook Pro, Mini, build-1");
+
+  assert.match((await run(mini, "machines", "leave")).text, /^Mini left your machines/);
+  await Promise.all([holds(mini, ""), holds(pc, "MacBook Pro, build-1")]);
+  assert.equal((await run(mini, "machines", "leave")).text, "Mini is on its own already.");
+});
+
+test("while the desktop app runs, a machine is added in its window: the command says so, and the other machine's code is not spent; a view-only code adds none", async () => {
+  const link = await linkOf(vps);
+  // As the desktop app holds it: every machine of this process hears a press from its window alone.
+  setPressKey("the-apps-own");
+  const no = await run(mini, "machines", "add", link, "--mine").finally(() => setPressKey(""));
+  assert.equal(no.code, EXIT.failed);
+  assert.match(no.text, /app/i);
+  assert.equal(await codes(vps), 1);
+  const view = await run(mini, "machines", "add", await linkOf(vps, true), "--mine");
+  assert.notEqual(view.code, EXIT.ok, view.text);
+  assert.deepEqual(await group(mini), []);
+});
