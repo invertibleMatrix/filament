@@ -7,6 +7,7 @@
 // has bash_background for the same work.
 import { ENV_WORDS, TIMED_OUT_CEILING_MS, endShown, onEndShown, onShellsChange, runningShells, runningShellsOf, shellAtEnd, shellNow, startCommandShell, stopShell, tellLater, watchCommand, watchPattern, watchShown } from "../../adapters/tools/hands.js";
 import { SHELL } from "../../adapters/tools/shell.js";
+import { gitReady } from "../../adapters/tools/git-login-env.js";
 import { personEnvFresh } from "../../adapters/tools/passed-env.js";
 import { redactSecrets } from "../../core/redact.js";
 import { headChars, listed } from "../../core/text.js";
@@ -409,11 +410,12 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
  * The background commands of the coding agents' sessions (BG3). `registry`: the sub-agents' registry, read at each end
  * (it is built after the tools), whose door hands an end into the running turn. `machines`: the machines this Filament
  * is paired with, where a command on another runs (remote-commands.js); `agentsChat`, whether another machine's agents
- * started a chat — none of its commands runs on another machine.
+ * started a chat — none of its commands runs on another machine; `notOwn`, whether those are another person's;
+ * `visitorsChat`, whether it is a website's visitor's, whose commands go without the person's git accounts.
  * @param {{ registry?: () => { commandEnd?: (chainId: string, r: { id: string, command: string, code: number | null, text: string, back?: (() => void) | null }) => { ok: boolean } } | null, log?: (level: string, msg: string) => void, graceMs?: number,
- *   machines?: import("../../services/machines/index.js").Machines | null, agentsChat?: (chain: string) => boolean }} [o]
+ *   machines?: import("../../services/machines/index.js").Machines | null, agentsChat?: (chain: string) => boolean, notOwn?: (chain: string) => boolean, visitorsChat?: (chain: string) => boolean }} [o]
  */
-export function createBackgroundCommands({ registry = () => null, log = () => {}, graceMs = START_GRACE_MS, machines = null, agentsChat = () => false } = {}) {
+export function createBackgroundCommands({ registry = () => null, log = () => {}, graceMs = START_GRACE_MS, machines = null, agentsChat = () => false, notOwn = agentsChat, visitorsChat = () => false } = {}) {
   const remote = machines ? createRemoteCommands({ machines }) : null;
   /**
    * A command's end to the agent that started it (BG-D3, BG-D4): into its running turn, whole; else — no turn reads
@@ -500,8 +502,9 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
           // In the words its model reads where the switch gave them (turn-bridge.js `permitCalls`: Read-only's, TL-17).
           return { text: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, isError: true };
         }
-        // The variables passed to commands as the person's environment has them now (passed-env.js).
-        await personEnvFresh();
+        // The variables passed to commands as the person's environment has them now (passed-env.js), and the login its
+        // folder's repository uses (git-login-env.js).
+        await Promise.all([personEnvFresh(), gitReady(ctx.cwd)]);
       }
       /**
        * The lines its watch caught that an answer shows whole — its start's, or its end's, which `endWatch` told them
@@ -548,7 +551,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
           const r = await remote.start({ machine, cwd: args?.cwd ?? null, command }, { folder: ctx.cwd, owner, ask, rule: ctx.rulesAsk?.(calls) ?? null, signal: ctx.signal ?? null, onEnd, log: true, early: true, purpose, mode: ctx.modeNow?.() ?? null });
           waits = r.waits;
           s = shellNow(r.id, owner);
-        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd, env: ctx.env ?? null, pasted: !agentsChat(chain), purpose });
+        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd, env: ctx.env ?? null, pasted: !notOwn(chain), gitLogins: !notOwn(chain) && !visitorsChat(chain), purpose });
       } catch (/** @type {any} */ e) {
         const said = String(e?.message || e);
         return { text: machine ? (/^Not run\b/.test(said) ? said : `Not run: ${said}`) : `Not run: the command could not start (${said}).`, isError: true };

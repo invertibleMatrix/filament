@@ -164,6 +164,18 @@ export const fullControl = (devices, id) => {
   return !!d && d.scope === "agent" && d.revokedAt == null && d.grants.agents === true && d.grants.full === true;
 };
 /**
+ * Whether the agents' device `id` is that of another of the person's own machines (Settings › Machines): what their
+ * agents run here is given what this machine's own commands are — the values pasted for them, the person's git accounts.
+ * Another person's machine, and a server they rent, never. @param {Pick<DeviceStore, "get"> | null | undefined} devices
+ * @param {string | null | undefined} id @param {(mark: string) => { role?: string, blocked?: boolean } | null | undefined} member  a machine of the group's, by its mark
+ */
+export const ownAgents = (devices, id, member) => {
+  const d = typeof id === "string" ? devices?.get?.(id) : null;
+  if (!d || d.scope !== "agent" || d.revokedAt != null || d.grants.agents !== true || !d.member) return false;
+  const m = member(d.member);
+  return m?.role === "own" && m.blocked !== true;
+};
+/**
  * Whether the device `id` acts here as the person does: paired full, or another machine's agents' under Full control —
  * what a chat and its project come here by. @param {Pick<DeviceStore, "get"> | null | undefined} devices @param {string | null | undefined} id
  */

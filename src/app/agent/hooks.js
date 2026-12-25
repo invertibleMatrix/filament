@@ -18,6 +18,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { gitReady, withGitLogins } from "../../adapters/tools/git-login-env.js";
 import { EXIT_DRAIN_MS, safeEnv } from "../../adapters/tools/hands.js";
 import { killTree } from "../../adapters/tools/kill-tree.js";
 import { SHELL, cmdLine } from "../../adapters/tools/shell.js";
@@ -120,10 +121,11 @@ export function parseHookOutput(stdout) {
  * @param {Hook} hook
  * @param {{ event: HookEvent, tool?: string | null, input?: any, result?: string | null, ok?: boolean, prompt?: string | null, trigger?: "manual" | "auto", round?: number, turn?: number | null, session?: string | null, cwd: string, mode?: string | null }} payload
  *   `mode`: the chat's permission mode at the moment, which a plugin's hook reads in Claude's name for it
- * @param {{ timeoutMs?: number, signal?: AbortSignal | null, redact?: ((text: string) => string) | null }} [o]
+ * @param {{ timeoutMs?: number, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, gitLogins?: boolean }} [o]
+ *   `gitLogins`: false where the chat it runs for goes without the person's git accounts
  * @returns {Promise<HookOutcome>}
  */
-export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, signal = null, redact = null } = {}) {
+export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, signal = null, redact = null, gitLogins = true } = {}) {
   /** What the hook said, as a note. @param {unknown} v */
   const said = (v) => clipNote(redact ? redact(String(v ?? "")) : v);
   const started = Date.now();
@@ -146,7 +148,7 @@ export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, si
           ? { file: `${process.env.SystemRoot || "C:\\Windows"}\\System32\\cmd.exe`, args: cmdLine(hook.command), verbatim: true }
           : { file: "/bin/sh", args: ["-c", hook.command], verbatim: false };
     const env = {
-      ...safeEnv(),
+      ...withGitLogins(safeEnv(), { cwd: payload.cwd, own: gitLogins }),
       ...(claude ? { CLAUDE_PROJECT_DIR: resolve(payload.cwd), ...hook.env } : {}),
       FILAMENT_HOOK_EVENT: hook.on,
       ...(payload.tool ? { FILAMENT_HOOK_TOOL: payload.tool } : {}),
@@ -427,10 +429,11 @@ export const turnEndSaid = (blocks, unread) =>
  * hook's note is outside text the model will read, so it is made through the session's redaction (`runHook`).
  * `modeNow`: the chat's permission mode, asked at each moment, as a switch made mid-turn reaches its next call.
  * `calledOf`: the name a Space calls an MCP tool by, by its own (turn.js `mcpCalled`), which its hooks may name it by.
- * @param {{ doc: any, cwd: string, session?: string | null, turn?: number | null, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, modeNow?: (() => string) | null, calledOf?: ((tool: string) => string | null) | null }} a
+ * `gitLogins`: `runHook`'s.
+ * @param {{ doc: any, cwd: string, session?: string | null, turn?: number | null, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, modeNow?: (() => string) | null, calledOf?: ((tool: string) => string | null) | null, gitLogins?: boolean }} a
  * @returns {LoopHooks | null}
  */
-export function createLoopHooks({ doc, cwd, session = null, turn = null, signal = null, redact = null, modeNow = null, calledOf = null }) {
+export function createLoopHooks({ doc, cwd, session = null, turn = null, signal = null, redact = null, modeNow = null, calledOf = null, gitLogins = true }) {
   const listed = Array.isArray(doc?.hooks) && doc.hooks.some((h) => h && HOOK_EVENTS.includes(h.on) && typeof h.command === "string" && h.command.trim());
   const verify = typeof doc?.loop?.verify?.afterEdits === "string" && doc.loop.verify.afterEdits.trim();
   const readBack = doc?.loop?.verify?.readBackBeforeDone === true;
@@ -441,8 +444,10 @@ export function createLoopHooks({ doc, cwd, session = null, turn = null, signal 
   const run = async (on, ctx, extra) => {
     /** @type {HookOutcome[]} */
     const out = [];
-    for (const h of hooksFor(doc, on, ctx)) {
-      const ran = await runHook(h, { event: on, cwd, session, turn, mode: modeNow?.() ?? null, ...extra }, { signal, redact });
+    const its = hooksFor(doc, on, ctx);
+    if (its.length && gitLogins) await gitReady(cwd);
+    for (const h of its) {
+      const ran = await runHook(h, { event: on, cwd, session, turn, mode: modeNow?.() ?? null, ...extra }, { signal, redact, gitLogins });
       out.push(h.builtin ? { ...ran, builtin: h.builtin } : ran);
     }
     return out;

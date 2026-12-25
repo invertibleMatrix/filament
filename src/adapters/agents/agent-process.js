@@ -15,6 +15,7 @@ import { START_FAILED } from "../tools/agent-job.js";
 import { RUNTIME } from "../../core/runtime.js";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 import { withEnv } from "../tools/shell.js";
+import { withGitLogins } from "../tools/git-login-env.js";
 import { passedOf, pastedFor } from "../tools/passed-env.js";
 import { RUNS_CODE } from "../../core/app-secrets.js";
 import { KNOWN_AGENTS, agentTitle } from "../../core/catalogues.js";
@@ -441,6 +442,8 @@ export function programVersion(command, args, env = {}, remove = [], ms = PROGRA
  * @property {Record<string, unknown>} [env]
  * @property {unknown} [envRemove]
  * @property {boolean} [pasted]  false: a process another machine's agents' chat runs on (passed-env.js `pastedFor`)
+ * @property {boolean} [gitLogins]  false: its chats are given the person's git accounts each by itself, not its process,
+ *   or go without them
  * @property {string} [cwd]
  * @property {(level: string, msg: string) => void} [log]
  * @property {string} [name]  the protocol's name, in a timeout's words (`ACP`, `Codex`) and, lower-case, in the log's
@@ -452,7 +455,7 @@ export class RpcProcess extends EventEmitter {
   /** Initial `agentEnv` result cached between construction and first `start()`. @type {{ env: Record<string, string>, removed: string[] } | null} */
   #initialEnv = null;
   /** @param {RpcOptions} o */
-  constructor({ command, args = [], env, envRemove = [], pasted = true, cwd, log = () => {}, name = "agent", jsonrpc = true }) {
+  constructor({ command, args = [], env, envRemove = [], pasted = true, gitLogins = true, cwd, log = () => {}, name = "agent", jsonrpc = true }) {
     super();
     // Found as the environment it starts with finds it (`start`).
     const built = agentEnv(env, envRemove, { passed: passedOf(pastedFor(pasted)) });
@@ -461,6 +464,7 @@ export class RpcProcess extends EventEmitter {
     this.env = env || {};
     this.envRemove = envRemove || [];
     this.pasted = pasted;
+    this.gitLogins = gitLogins;
     /** Inherited variables withheld at start(), for the turn record. @type {string[]} */
     this.scrubbed = [];
     this.cwd = cwd;
@@ -533,7 +537,9 @@ export class RpcProcess extends EventEmitter {
     this.#initialEnv = null;
     this.scrubbed = removed;
     const run = agentLaunch(this.spec, env);
-    const child = spawn(run.file, run.args, { cwd: this.cwd || undefined, env: run.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    // The person's git accounts, for what its own shell runs. Its process serves chats of many folders: git asks for the
+    // login of each one's repository, and gh has the first account (git-login-env.js).
+    const child = spawn(run.file, run.args, { cwd: this.cwd || undefined, env: this.gitLogins ? withGitLogins(run.env, { own: this.pasted }) : run.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     endGroupOnExit(child);
     this.child = child;
     this.madeAt = Date.now();

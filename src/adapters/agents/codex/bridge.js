@@ -30,7 +30,7 @@ import { ADDS_HEADER, ADDS_NOTHING_LINE, conversationKey } from "../../../core/c
 import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
-import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, askingPolicy, describeToolCall, isPolicy, mcpAddress, noteUnanswerable, policyRefused, preToolDecision } from "../turn-bridge.js";
+import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, askingPolicy, describeToolCall, givenTo, isPolicy, mcpAddress, noteUnanswerable, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { ClientToolset } from "../client-bridge.js";
@@ -48,6 +48,7 @@ import { sessionSaves, writeWhole } from "../whole-file.js";
 import { CodexProcess, codexProfile } from "./app-server.js";
 import { CODEX_LIFTS, CODEX_SCHEMA_BYTES, codexServers, serversFor } from "../chat-servers.js";
 import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
+import { gitGiven, gitReady, gitWhole } from "../../tools/git-login-env.js";
 import { passedOf, pastedFor } from "../../tools/passed-env.js";
 import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
 import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
@@ -63,7 +64,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string, toolsShape?: string | null, toolsDoor?: import("../../../core/ports.js").McpDoor | null,
  *   sessionPurpose?: "chat" | "worker" | "job", mcpToken?: string | null, basedOn?: number, before?: any, made?: boolean, fresh?: boolean, partial?: boolean, harness?: boolean,
  *   instructed?: import("../context.js").ContextState["sys"],
- *   opened?: any, chatServers?: string[], fenced?: boolean, ownAtDoor?: boolean, said?: { model: string, asked: string | null } | null,
+ *   opened?: any, chatServers?: string[], fenced?: boolean, noLogins?: boolean, ownAtDoor?: boolean, said?: { model: string, asked: string | null } | null,
  *   threadSpeed?: "standard" | "fast" | null, readOnlySaid?: boolean, mcpHeard?: string[] }} CodexConv
  *   `said`: the model the thread said it is on as it last opened, with the one it was asked for then.
  *   `readOnlySaid`: the chat was told that Codex works read-only in it (`#sandboxNote`).
@@ -86,7 +87,8 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   fork Codex's own compaction keeps for Undo, deleted once let go (AC5-5). `fresh`: a thread Filament started that has
  *   not had the chat yet, which the next turn hands it (the bug report's L21). `harness`: a harness chat's, whose
  *   record outlives idleness (`idleStep`). `chatServers`: which of the servers it was opened with are the chat's own,
- *   which its record on disk leaves out (`keptThread`). `fenced`: another machine's agents' chat's (`theirsOff`).
+ *   which its record on disk leaves out (`keptThread`). `fenced`: another machine's agents' chat's (`theirsOff`); `noLogins`: another person's
+ *   machine's agents', or a website's visitor's, given none of the person's git accounts.
  *   `ownAtDoor`: its last turn gave its upstream's own servers at Filament's door with the chat's (s6 g-agy), so a
  *   resume outside a turn gives none of them (`#openAgain`). `mcpHeard`: the chat's own servers, by name, its
  *   conversation last went by (TS-04): its record on disk keeps them, which hold no secret.
@@ -275,23 +277,36 @@ function pastedOff(upstream) {
 }
 /** What git reads of its environment as settings, in the environment Codex gives its commands. */
 const GIT_SETTING = "shell_environment_policy.set.GIT_CONFIG_";
+/** gh's folder of the account a thread's repository uses, in the same environment. */
+const GH_FOLDER = "shell_environment_policy.set.GH_CONFIG_DIR";
+/** Whether a key of a thread's config is `gitSettings`'. @param {string} k */
+const gitKey = (k) => k.startsWith(GIT_SETTING) || k === GH_FOLDER;
 /**
- * Git's word that the chat's folder is the person's own, in the environment Codex gives its commands: on Windows its
- * sandbox runs them as a user of its own, to whom git refuses the repository ("dubious ownership"). The settings the
- * environment carries already are said again before it, as git reads them by their count.
- * @param {any} upstream @param {string} cwd @param {string} [platform] @returns {Record<string, string>}
+ * What git and gh are told in the environment Codex gives a thread's commands: the person's git accounts where their own
+ * chat runs (`own`; tools/git-login-env.js), and on Windows, where its sandbox runs the commands as a user of its own to
+ * whom git refuses the repository ("dubious ownership"), that the chat's folder is the person's. The settings the
+ * environment carries already are said again before them, as git reads them by their count.
+ * @param {any} upstream @param {string} cwd @param {{ own?: boolean, platform?: string }} [o] @returns {Record<string, string>}
  */
-export function folderTrusted(upstream, cwd, platform = process.platform) {
-  if (platform !== "win32" || !cwd) return {};
+export function gitSettings(upstream, cwd, { own = true, platform = process.platform } = {}) {
+  const win = platform === "win32";
+  const logins = own ? gitGiven(cwd) : null;
+  if (!cwd || (!win && !logins)) return {};
   const env = agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env;
   /** @type {[string, string][]} */
   const settings = Array.from({ length: Number(env.GIT_CONFIG_COUNT) || 0 }, (_, i) => [String(env[`GIT_CONFIG_KEY_${i}`] ?? ""), String(env[`GIT_CONFIG_VALUE_${i}`] ?? "")]);
-  let top = resolve(cwd);
-  while (!existsSync(join(top, ".git")) && dirname(top) !== top) top = dirname(top);
-  const own = existsSync(join(top, ".git")) ? top : resolve(cwd);
-  for (const at of [own, join(resolve(cwd), "*")]) settings.push(["safe.directory", at.replace(/\\/g, "/")]);
+  // That user may not read Filament's file, and git runs nothing where a file it is to include is refused: each of its
+  // settings is said by itself there, and a name to commit under, which only a file can say below every other, is not.
+  if (logins) settings.push(...(win ? [...gitWhole(), ...logins.settings.filter(([k]) => k !== "include.path")] : logins.settings));
+  if (win) {
+    let top = resolve(cwd);
+    while (!existsSync(join(top, ".git")) && dirname(top) !== top) top = dirname(top);
+    const at = existsSync(join(top, ".git")) ? top : resolve(cwd);
+    for (const dir of [at, join(resolve(cwd), "*")]) settings.push(["safe.directory", dir.replace(/\\/g, "/")]);
+  }
   const set = [["COUNT", String(settings.length)], ...settings.flatMap(([k, v], i) => [[`KEY_${i}`, k], [`VALUE_${i}`, v]])];
-  return Object.fromEntries(set.map(([k, v]) => [`${GIT_SETTING}${k}`, v]));
+  const vars = Object.entries(logins?.vars ?? {}).filter(([k]) => !win || k !== "GIT_CONFIG_SYSTEM");
+  return { ...Object.fromEntries(set.map(([k, v]) => [`${GIT_SETTING}${k}`, v])), ...Object.fromEntries(vars.map(([k, v]) => [`shell_environment_policy.set.${k}`, v])) };
 }
 /**
  * What is said to point a provider built into Codex at another address: a variable it starts with, and a key at the
@@ -351,7 +366,7 @@ const askKey = (k) => k.startsWith("model_providers.") && k.endsWith(`.http_head
  * A thread's record as written to disk: of the MCP servers it was opened with, Filament's own alone, by its address
  * without its token, the thread's capability (`addressKept`); the record holds no token either. The chat's own servers
  * (HarnessV4_Overnight_Plan OV-D18) and the upstream's own (`acp.mcpServers`), whose env and headers may carry a
- * secret, are left out, and so are git's settings of its environment (`folderTrusted`). A thread resumed from it after a
+ * secret, are left out, and so are git's settings of its environment and gh's folder (`gitSettings`). A thread resumed from it after a
  * restart (`#openAgain`) is given its upstream's servers again from the configuration, git's settings, and Filament's own a new token; it has none of the chat's, and the chat's next turn opens it
  * again with them (its `toolsMcp` kept empty).
  * @param {CodexConv} c
@@ -364,7 +379,7 @@ const keptThread = (c) => {
   if (!c.opened?.config) return { ...rest, before };
   const config = Object.fromEntries(
     Object.entries(c.opened.config)
-      .filter(([k]) => k === OWN_SERVER || !(k.startsWith("mcp_servers.") || k.startsWith(GIT_SETTING)))
+      .filter(([k]) => k === OWN_SERVER || !(k.startsWith("mcp_servers.") || gitKey(k)))
       .map(([k, v]) => [k, k === OWN_SERVER && typeof v?.url === "string" ? { ...v, url: addressKept(v.url) } : v]),
   );
   return { ...rest, before, opened: { ...c.opened, config }, ...(names.length ? { toolsMcp: "", chatServers: [] } : {}) };
@@ -2065,7 +2080,8 @@ export class CodexBridge extends TurnBridge {
       // given at, and to none where it was given none.
       // The trust of Filament's hooks as this app-server holds them now (codex/hooks.js): another process's hashes, a
       // version since, trust nothing; a thread with Filament's server takes this one's.
-      const held = Object.fromEntries(Object.entries(conv.opened?.config || {}).filter(([k]) => !askKey(k) && k !== HOOKS_STATE));
+      const held = Object.fromEntries(Object.entries(conv.opened?.config || {}).filter(([k]) => !askKey(k) && !gitKey(k) && k !== HOOKS_STATE));
+      if (!conv.noLogins) await gitReady(String(conv.cwd ?? ""));
       const trust = held[OWN_SERVER] ? await this.#hookTrust(proc, signal) : null;
       if (trust && !("why" in trust)) held[HOOKS_STATE] = trust.state;
       // A thread whose turns gave its upstream's own servers at Filament's door with the chat's (`ownAtDoor`, s6 g-agy) is
@@ -2090,7 +2106,7 @@ export class CodexBridge extends TurnBridge {
       }
       conv.opened = {
         ...conv.opened,
-        config: { ...Object.fromEntries(Object.entries(upstreamServers).filter(([k]) => !(k in held))), ...held, ...folderTrusted(upstream, conv.cwd), ...asks, ...(again ? { [OWN_SERVER]: { ...own, url: again.url } } : {}) },
+        config: { ...Object.fromEntries(Object.entries(upstreamServers).filter(([k]) => !(k in held))), ...held, ...gitSettings(upstream, conv.cwd, { own: !conv.noLogins }), ...asks, ...(again ? { [OWN_SERVER]: { ...own, url: again.url } } : {}) },
       };
       const resumed = await proc.request("thread/resume", { threadId: conv.sessionId, cwd: conv.cwd, excludeTurns: true, ...conv.opened }, 0, signal);
       conv.threadSpeed = speedOf(resumed?.serviceTier);
@@ -2808,7 +2824,10 @@ export class CodexBridge extends TurnBridge {
     // the door known by Filament's places, a turn given no address of Filament's too, else by the turn's own.
     const doorAsk = addsNothingAt(upstream, filamentsDoor(this.ownPlaces, mcpBase));
     const docsOff = turn.toolsAt?.instructionsOffNext === true;
-    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(turn.toolsAt?.pasted === false ? pastedOff(upstream) : {}), ...folderTrusted(upstream, cwd), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...(turn.toolsAt?.accountToolsOff ? CODEX_APPS_OFF : {}), ...holdConfig, ...doorAsk.asks };
+    const { pasted, gitLogins } = givenTo(turn.toolsAt);
+    if (gitLogins) await gitReady(cwd);
+    const git = gitSettings(upstream, cwd, { own: gitLogins });
+    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(pasted ? {} : pastedOff(upstream)), ...git, ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...(turn.toolsAt?.accountToolsOff ? CODEX_APPS_OFF : {}), ...holdConfig, ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
       this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, results: turn.toolsAt?.door ? String(turn.toolsAt.door) : null, graph: graphWanted, report: reportWanted, launch: !!launchWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), shape, door, at: Date.now() });
@@ -2914,10 +2933,12 @@ export class CodexBridge extends TurnBridge {
     // switches: Codex keeps a loaded thread's features and tools as it opened.
     const heldWas = conv && proc.opened.has(conv.sessionId) ? proc.opened.get(conv.sessionId)?.config || {} : null;
     const ownMoved = !!heldWas && HOLD_KEYS.some((k) => heldWas[k] !== holdConfig[k]);
+    // The person's git accounts changed since: an account added reaches its commands as the thread opens again.
+    const gitMoved = !!heldWas && JSON.stringify(Object.entries(heldWas).filter(([k]) => gitKey(k))) !== JSON.stringify(Object.entries(git));
     // What steers it changed since its newest open named it: Codex rebuilds a thread's instructions from that open's as
     // it compacts, and Filament would say the change again in the middle of each turn that did.
     const steerMoved = !!conv && steeringOf(conv.instructed) !== steeringOf(naming);
-    if (conv && proc.loaded.has(conv.sessionId) && (toolsMoved || chatMoved || lineMoved || fenceMoved || ownMoved || steerMoved || docsMoved || appsMoved)) {
+    if (conv && proc.loaded.has(conv.sessionId) && (toolsMoved || chatMoved || lineMoved || fenceMoved || ownMoved || steerMoved || docsMoved || appsMoved || gitMoved)) {
       proc.loaded.delete(conv.sessionId);
       proc.opened.delete(conv.sessionId);
       await proc.request("thread/unsubscribe", { threadId: conv.sessionId }, 0, signal).catch((e) => this.log("debug", `[codex] thread/unsubscribe ${short(conv?.sessionId)}: ${e.message}`));
@@ -2928,6 +2949,7 @@ export class CodexBridge extends TurnBridge {
       if (ownMoved && !toolsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened holding back Codex's own ${heldSaid(heldWas || {})}, and holds back its ${heldSaid(holdConfig)} now`);
       if (docsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: the chat's instruction files are ${docsOff ? "off" : "on"} now, and Codex keeps a loaded thread's project docs as it opened: its next compaction goes ${docsOff ? "without" : "with"} the project's AGENTS.md`);
       if (appsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: its ChatGPT account's apps are ${appsOff ? "off" : "on"} in this chat now`);
+      if (gitMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: what git and gh are told in its commands changed (your git accounts, or its folder's repository)`);
       if (steerMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: what steers it changed (its role, the chat's goal or mode), and Codex rebuilds a thread's instructions from its newest open's as it compacts`);
     }
     if (opts.refreshAccount) await opts.refreshAccount();
@@ -3047,6 +3069,7 @@ export class CodexBridge extends TurnBridge {
       conv.toolsMcp = chat.key;
       notes.push(...chat.words);
       conv.fenced = fenced;
+      conv.noLogins = !gitLogins;
       if (fenced) notes.push("codex: the MCP servers of the person's own Codex config are off: the thread is another machine's agents' chat");
       // The chat's added folders (OV-D23) take no field of a thread: Codex's sandbox reads anywhere, Filament's judge of
       // its commands takes them as readable, and its standing context names them (SS-02, `ownBlocks`).

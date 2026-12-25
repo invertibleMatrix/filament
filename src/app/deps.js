@@ -62,6 +62,9 @@
  *   why another machine's agents' chat without Full control may not work in `cwd`, in words, or null where their fence
  *   lets it (http/admin/remote.js `agentFolderRefusal`), `device` theirs, whose machine's copies they work in: judged
  *   at each of its turns
+ * @property {(device: string | null | undefined) => boolean} [ownAgents]
+ *   whether another machine's agents' device is one of the person's own machines' (services/devices.js `ownAgents`):
+ *   their chat's commands are given what this machine's own are
  * @property {(chat: string) => string} [ownCopy]
  *   the folder of the copy placed for the person's chat `chat` (services/copies.js `owned`), where their machine's app
  *   started it and to which it is bound, or "": a root for that chat's turns whatever agentLoop.roots lists

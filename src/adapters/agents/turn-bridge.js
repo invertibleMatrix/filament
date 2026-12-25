@@ -204,12 +204,18 @@ const ASK_IDS = new WeakMap();
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
  *   served?: (name: string, input: unknown) => void, ownEnded?: (name: string, input: any, refusal: string | null) => void,
  *   hookAnswer?:(event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
- *   none?: boolean, pasted?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
+ *   none?: boolean, pasted?: boolean, gitLogins?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
  *   redact?: ((text: string) => string) | null, door?: string, cardOff?: () => import("../../core/tools-off.js").CardOff | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
  *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now. `door`: the chat's
  *   name at Filament's MCP door, which its servers are given under (http/mcp-connector.js): a server's question in the
- *   middle of a call reaches the chat's turn at work by it (`TurnBridge.askOn`)
+ *   middle of a call reaches the chat's turn at work by it (`TurnBridge.askOn`). `pasted`, `gitLogins`: `givenTo`'s
  */
+/**
+ * What a turn's commands are given of the person's: the values pasted for this machine's own (tools/passed-env.js
+ * `pastedFor`), and their git accounts (tools/git-login-env.js), which a website's visitor's chat goes without too.
+ * @param {{ pasted?: boolean, gitLogins?: boolean } | null | undefined} at
+ */
+export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.pasted !== false && at?.gitLogins !== false });
 /**
  * What the hook door hands the turn answering a hook (http/agent-hooks.js): `signal`, aborted once the agent hangs the
  * hook up unanswered; `holding`, the turn holds the hook for the person's answer, which the door then waits for until

@@ -210,6 +210,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament connect <link>` · `connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` · `connect <one of your machines>` | On another machine: connect its command line to the Filament the link names; one of your machines (`filament machines`) is connected by its name, with no code. That Filament is asked who it is first, the code claimed, and the device's token kept in this machine's data folder (`remotes.json`, yours alone to read), never printed. Over https it trusts the certificate the link names, or `--fingerprint`, and no other; an address with no scheme is https, and plain http goes to an address on the machine itself alone. Connected to that machine already, the device it had signs out there; one that says a kept machine's id from another address takes its place only where the two are shown to be one machine: the kept address, asked with the token kept for it, lists the device just claimed, or, where it no longer answers as itself, the new address lists the device kept for it. The token just claimed goes to the address it was claimed at alone. Else two machines may say one id, the device just claimed signs out, and `filament disconnect` comes first. |
 | `--machine <name>` · `--url <address>` | Send any command to a machine `connect` connected (`FILAMENT_MACHINE` does the same): `filament status --machine Workstation`. Its token goes only to the machine it was paired with — another answering at that address is refused (exit 3) — and a device revoked there is said so, with how to connect again. `setup` and `pair` run on their own machine, `stop` quits no other machine's app, and `chat` needs no inbound key there — a plain new chat without `--folder` starts in **No Project** on that machine. Give the full path there to choose a folder. `open` says the browser pairs on its own. |
 | `filament machines [--load]` · `machines add <link or machine> --mine \| --rented` · `machines remove <machine> [--lost] [--with-brought \| --keep-brought]` · `machines shut-out <machine>` · `machines let-in <machine>` · `machines wake <machine>` · `machines leave` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices kept here (`agent` in the `as` column), with which are yours (`yes`), rented (`rented`) or neither (`no`), and yours it is not connected to yet. `add` makes one yours, or a server you rent, on every one of your machines at once; `remove` takes one from all of them, for good (`--lost`: it was lost or stolen; the machines only it brought go with it by `--with-brought` or stay by `--keep-brought`, and one of the two must be said); `shut-out` keeps it from this one alone; `leave` takes this one out (see [Your machines, added once](#remote-access-this-filament-from-another-machine)). While the desktop app runs, these five are done in its window. `--load` says how loaded this machine and each of them is now (CPUs in use, the memory a program can still take, the room on its disks); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by **Unlink…** for this machine in that machine's Settings › Machines, or, while it does not answer, by **Forget…** under *On <machine>, <this one> may* in the app's. |
+| `filament git [--folder <path>]` · `git found` · `git add [<host>] [--here \| --sign-in \| --key-stdin] [--kind github\|gitlab]` · `git use <account>` · `git use --by-owner` · `git https on\|off` · `git default\|check\|remove <account>` · `git label <account> [<label>]` · `git lend [<machine>] on\|off` | Your [git accounts](#git-accounts-github-and-gitlab-signed-in-to-once), which git, `gh` and pull requests use in everything Filament starts: the list, with the account this folder's repository uses and why. `add` takes a token typed as stars or piped in, never one on the command line; `--here` takes the login `gh` or git has on this computer. |
 | `filament devices` · `devices revoke <device>` · `devices rename <device> <name>` | The devices paired with this Filament — this computer's browsers paired by `filament open`, other machines' browsers, apps and command lines, and their agents' devices — with what each may do and when it was last seen; revoke one (its token stops, and what it holds open closes) or rename it. |
 | `filament help <command>` | One command's words in full. `--json` gives a command's answer as JSON. Its exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser), 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (`filament start`), 7 another machine has the data folder (`filament start --machine-number`), 130 stopped. |
 | `filament print-key` | Print the current inbound API key — masked, unless `--reveal` at a terminal. From a checkout, `node bin/filament.js print-key`, as for `where` and `doctor`. |
@@ -244,6 +245,8 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `owner.key` | While Filament runs: this start's owner key, readable by its owner alone, which the command line, the desktop app and Filament's own calls send to its admin API ([Security](#15-security)). Made anew at each start, taken away at the stop. |
 | `machine.json`, `devices.json` | This machine as other machines know it (its id, and the name they show), and the devices paired with it: each token's hash alone, never the token, in a file readable by its owner alone. |
 | `remotes.json` | The machines this command line is connected to (`filament connect`), and beside each the agents' device the desktop app keeps where this Filament's agents may work ([Remote access](#remote-access-this-filament-from-another-machine)): each one's address, id, name, device token and pinned certificate fingerprint. Readable by its owner alone; each token is encrypted with `secret.key` (unless Seal secrets on disk is off), and one written before that is encrypted the first time it is read. |
+| `git-accounts.json` | Your [git accounts](#git-accounts-github-and-gitlab-signed-in-to-once), their tokens encrypted with `secret.key`: which one a repository uses where you picked it, and whether your other machines may ask for them. |
+| `git-logins/` | While Filament runs and an account is there: what git and `gh` read to find them, readable by its owner alone. git's part names Filament and holds no login; `gh`'s holds one per account, as `gh` itself keeps it where there is no keychain. Removed as Filament stops, or as it next starts where it was ended before it could. |
 | `remote-sends.json` | The projects each of your machines was sent a copy of with your yes, for a sub-agent or a thread there, so a project's first copy to a machine is asked once whoever sends it. Delete it and the next copy of each project to each machine asks again. |
 | `remote-threads-owed.json` | What this Filament owes the machines its threads run on, where they did not answer: a thread's chat there to archive or bring back, as you archived, deleted, detached or brought back its stand-in here, and what a start whose answer never came made there, by the key that start carried. Each goes as that machine answers, also after a restart, and leaves the file once that machine took it, or never will. |
 | `chat-owners/`, `moves/`, `moves-kept/` | Chats continued on another machine: which machine each may be written on, what a move under way has done so far, so it goes on after a restart, and how the project stood when it left, so the way back brings only what changed. In `moves-kept/` are also your own versions of files a returning chat replaced, each for 30 days. Delete none of them while a chat is on another machine: this one would no longer know where the chat is. |
@@ -1402,6 +1405,45 @@ tried on the next model instead. A PDF goes as it came: a Claude model there rea
 **When it does not answer.** A machine that does not answer in 5 seconds, or that refuses your device (revoked, the
 grant off), is offline for 5 minutes or until a call gets through: its tab says why, and a call goes on to the next
 model its route names. Four calls at a time go to one machine; more wait their turn.
+
+### Git accounts: GitHub and GitLab, signed in to once
+
+Settings › **Git accounts** holds your accounts at GitHub, GitLab and a host of your own. Push, pull, clone, `gh` and
+pull requests use them in every chat, agent and terminal here, and on your other machines. Git outside Filament keeps
+the logins it has, and with no account added everything works as it did.
+
+**Adding one.** **Add an account…** offers the logins this computer has already, `gh`'s and git's own, one press each;
+or paste a token, for GitHub, GitLab or another host, with a link to the page that makes one. The host is asked whose
+it is, and which organisations it is in. In a terminal: `filament git add`.
+
+**Which one a repository uses.** The account you picked for that project, else the one its address names
+(`https://mak@github.com/…`), else the one whose name is the repository's owner, else one whose organisation is, else
+the default of that host. The page says which one the open chat's project uses, and there you pick another for it alone.
+One account answers: refused or gone, git says so, and no other is tried, which would push as somebody else.
+
+> You have *mak* and *mak-studio*, the second in the organisation *studio*. An agent that pushes
+> `github.com/studio/crab-game` pushes as *mak-studio*, and its next push, to `github.com/mak/tools`, goes as *mak*.
+> Neither asked you anything.
+
+**Commits** keep the name git has. Only where it has none, on a new server say, do they get the account's.
+
+**An SSH address** (`git@github.com:…`) stays as it is: git goes by this computer's key, and `gh` and pull requests by
+the account. **Go over https with this account**, on the project's card, makes what Filament starts push and pull by
+the account instead, and leaves the repository's settings alone. The address has to end in `.git`.
+
+**On your other machines.** **Lend them these accounts** is on: git on a machine of yours asks the one that has the
+account, each time it needs a login, over the way your machines prove themselves to each other. The machine that has it
+must be awake, and says when its login was last used, by which and for what. `gh` works by a file, so the other machine
+keeps one login for it while its Filament runs. **Stop lending to** a machine takes it back. A server you rent is lent
+none: add an account there, by a token made for it alone.
+
+**What an agent can do with it.** What an agent may push it could push before, with git's own login. It needs to see none:
+a login that a command prints is hidden in what the agent reads. MCP servers are given none, nor are the chats of your
+website's visitors and of another person's agents. A program that you let it run as you can ask git
+for one, as any program of yours can; a token limited to some repositories limits what that reaches.
+
+A login its host ended says so on the page, with **Sign in again…**. **Remove…** makes Filament forget it, here and on
+the machines it was lent to; a token itself you end at its host.
 
 ---
 
@@ -2933,6 +2975,8 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `POST /api/health/<id>/reset` | Clear an upstream's cooldown and every concurrency cap its models learned from a 429. |
 | `GET /api/failover`, `POST /api/failover` | Whether failover is on, and each route that has backups with the chain it tries; POST turns failover on or off (`{ enabled }`) and answers the same. |
 | `GET /api/env-pass`, `PUT /api/env-pass/<name>`, `DELETE /api/env-pass/<name>` | The variables passed to commands (`agentLoop.envPass`): each `name`, where its value comes from (`from`: `sealed`, `filament`, `user`, `system`, `launchd`, or null for none), when one pasted was (`at`) and whether one may be pasted for it (`pastes`), never a value. PUT seals a pasted value (`{ value }`) and lists its name, your press alone; DELETE forgets it, the name staying listed. Both answer the list as GET does. |
+| `GET /api/git-accounts[?cwd=]`, `GET …/found`, `POST /api/git-accounts`, `POST …/take`, `POST …/sign-in`, `DELETE …/sign-in` | Your [git accounts](#git-accounts-github-and-gitlab-signed-in-to-once) and, for a project's folder, its repository and the account it uses; the logins this computer has already; one added by a token (`{ host, token, kind?, as? }`: `as` the account it is a new login of, another's refused), by one of those (`{ how, host, login }`) or on GitHub's page (`{ as? }`; the code to type is in `signing`, and `?id=` ends that sign-in). No answer holds a login. |
+| `PUT /api/git-accounts/pick`, `PUT …/https`, `PUT …/lend`, `POST …/<id>/default`, `POST …/<id>/check`, `PATCH …/<id>`, `DELETE …/<id>` | The account a repository uses (`{ key, id }`, `id` `""` for the one its owner says); a folder's SSH address gone over https (`{ cwd, on }`); your other machines lent the logins (`{ on }`, or one of them `{ machine, may }`: on is your press); an account made its host's default, asked of its host again, labelled (`{ label }`) or removed. Each answers the state after it. |
 | `GET /api/model-routes` | Every model in the pickers with its provider, where it goes first and its backups, the routes not drawn on a model, whether failover is on, and the version. |
 | `PUT /api/model-routes` | Set one model's backups: `{ "name", "backups": [{ "upstream", "upstreamModel" }], "base" }`. An empty list takes them off. Refused 409 only when the route that catches that name changed since `base`; 400 for a coding agent, an unknown provider or a repeated entry. |
 | `GET /api/keys`, `POST /api/keys/rotate` | The inbound keys in clear, and rotation: this computer alone (a device and the admin token are refused), with the app's key while the desktop app runs. |
@@ -3165,6 +3209,10 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   inbound keys, and credentials inside agent environment variables and custom headers (anything whose name looks like a
   key, token, secret, password or authorization). The console and configuration diffs mask secrets. Filament merges them back
   in on save. Only the owner can read config.json. An unreadable `secret.key` is never replaced silently: Filament stops and tells you.
+- **Git logins stay out of what a model reads.** Your [git accounts](#git-accounts-github-and-gitlab-signed-in-to-once)' tokens are
+  encrypted in the same way. Git asks Filament for one over a pipe, or a socket, that only your own user can open, so
+  none stands in an environment or on a command line; `gh` reads its own file; and one that a command prints is hidden
+  before a model sees it. No answer of the admin API holds one.
 - **Logs are redacted**: Anthropic / OpenAI / Google / GitHub / Qoder-style keys, Bearer tokens and JSON fields named
   like credentials are blanked before a body is stored, and so is the value of every header sent upstream whose name
   looks like a credential (`api-key`, `x-goog-api-key`, `cookie` …).

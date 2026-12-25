@@ -35,6 +35,7 @@ import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
 import { CHECKOUT_RESET, namesCopy, worktreeRecords, worktreeRecordsUnless } from "./worktree-records.js";
 import { writeInside } from "../tools/fs-fence.js";
+import { ownGitEnv } from "../tools/git-login-env.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
 export const TASK_REF_PREFIX = "refs/filament/subagents/";
@@ -254,7 +255,7 @@ async function bytesOnce(args, { cwd, input = null, env = {}, signal = null, max
   const { failure: e, stdout, stderr } = await execFileOffThread(
     program.file,
     [...OWN_CONFIG, ...args],
-    { cwd, env: program.env({ ...baseEnv(), ...env }), encoding: /** @type {const} */ ("buffer"), maxBuffer, windowsHide: true, timeout: TIMEOUT_MS },
+    { cwd, env: program.env(ownGitEnv({ ...baseEnv(), ...env }, args)), encoding: /** @type {const} */ ("buffer"), maxBuffer, windowsHide: true, timeout: TIMEOUT_MS },
     { input: input ?? NO_INPUT, signal },
   );
   return { code: e ? (typeof e.code === "number" ? e.code : -1) : 0, out: stdout, err: stderr.toString("utf8"), ...(e?.killed || e?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? { cut: true } : {}) };

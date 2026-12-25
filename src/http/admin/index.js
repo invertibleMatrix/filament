@@ -49,6 +49,7 @@ import { communityRoutes } from "./community.js";
 import { ownerRoutes } from "./owner.js";
 import { keysCopyRoutes } from "./keys-copy.js";
 import { remoteWorkRoutes } from "./remote-work.js";
+import { gitAccountRoutes } from "./git-accounts.js";
 import { GROUP_OPEN_PATHS, OPEN_BODY_BYTES, groupRoutes } from "./group.js";
 import { updateRoutes } from "./update.js";
 import { pressClass } from "./press.js";
@@ -107,6 +108,7 @@ export function createAdminHandler(a) {
     ...updateRoutes(a),
     ...remoteRoutes(a),
     ...groupRoutes(a),
+    ...gitAccountRoutes(a),
   ]);
   return async function handleAdmin(req, res, url) {
     const path = url.pathname.replace(/^\/api/, "");

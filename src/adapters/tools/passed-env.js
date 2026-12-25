@@ -14,6 +14,7 @@ import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hider } from "../../core/app-secrets.js";
+import { gitHidden } from "./git-login-env.js";
 
 /**
  * Where a name's value comes from: sealed in Filament, Filament's own environment, the person's (Windows' user or
@@ -286,13 +287,14 @@ export function passedOf({ env = process.env, names = envPassNow(), sealed = sea
 let lastHider = null;
 /**
  * What hides the sealed values of the names passed now in what a command says (core/app-secrets.js `hider`): each in
- * each of its forms, as an app's secrets are hidden in what its commands say.
+ * each of its forms, as an app's secrets are hidden in what its commands say. The git accounts' logins with them
+ * (git-login-env.js): `gh auth token` works in a command, and says none to a model.
  * @param {{ names?: readonly string[], sealed?: Record<string, string>, platform?: string }} [o]
  */
 export function sealedHider({ names = envPassNow(), sealed = sealedNow(), platform = process.platform } = {}) {
   const fold = (/** @type {string} */ k) => (platform === "win32" ? k.toUpperCase() : k);
   const listed = new Set(names.map(fold));
-  const values = Object.fromEntries(Object.entries(sealed).filter(([k]) => listed.has(fold(k))));
+  const values = { ...gitHidden(), ...Object.fromEntries(Object.entries(sealed).filter(([k]) => listed.has(fold(k)))) };
   const key = JSON.stringify(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1)));
   if (lastHider?.key !== key) lastHider = { key, hide: hider(values) };
   return lastHider.hide;

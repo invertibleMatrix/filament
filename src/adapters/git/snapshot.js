@@ -15,6 +15,7 @@ import { existsSync, readdirSync, lstatSync, realpathSync, statSync } from "node
 import { lstat, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join, resolve, basename, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
+import { ownGitEnv } from "../tools/git-login-env.js";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { presentOf, skippedPaths, WHOLE_INDEX } from "./sparse.js";
@@ -363,7 +364,8 @@ function execFileHere(file, args, options, { signal, input }) {
 }
 
 /**
- * One git invocation, of the git `gitProgram` finds. Its process starts off the server's thread (`execFileOffThread`),
+ * One git invocation, of the git `gitProgram` finds, with the person's git accounts for one that asks a host for a login
+ * (tools/git-login-env.js: a private repository's clone, a large file's fetch). Its process starts off the server's thread (`execFileOffThread`),
  * so a burst of git runs never holds every request while their processes start — unless its time runs past git()'s
  * own (`timeoutMs` above 60 s: a checkout, a clone, a fetch), when it starts on this thread with pipes, where every
  * other process Filament starts does. On Windows a process started on one thread while another thread starts one
@@ -392,7 +394,7 @@ async function gitOnce(args, { cwd, env = {}, timeoutMs = GIT_TIMEOUT_MS, signal
     if (input && typeof input !== "string") input.destroy();
     return { code: -1, out: "", err: "", error: `git ${commandOf(args)} was abandoned (the request ended)` };
   }
-  const options = { cwd, env: program.env({ ...baseEnv(), ...env }), timeout: Math.max(1000, timeoutMs), maxBuffer: 8 * 1024 * 1024, windowsHide: true };
+  const options = { cwd, env: program.env(ownGitEnv({ ...baseEnv(), ...env }, args)), timeout: Math.max(1000, timeoutMs), maxBuffer: 8 * 1024 * 1024, windowsHide: true };
   const { failure: e, stdout, stderr } =
     timeoutMs > GIT_TIMEOUT_MS || (input && typeof input !== "string")
       ? await execFileHere(program.file, argv, options, { signal, input })

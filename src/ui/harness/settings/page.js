@@ -28,6 +28,7 @@ import { renderImport } from "./import.js";
 import { renderFeatures } from "./features.js";
 import { renderExperimental, SEARCH_ROWS as EXPERIMENTAL_ROWS } from "./experimental.js";
 import { renderConnect, SEARCH_ROWS as CONNECT_ROWS } from "./connect.js";
+import { SEARCH_ROWS as GIT_ROWS, renderGitAccounts } from "./git-accounts.js";
 import { renderMachines } from "./machines.js";
 import { SEARCH_ROWS as MACHINES_ROWS } from "./machine-words.js";
 import { renderAgentLoop, SEARCH_ROWS as AGENT_LOOP_ROWS } from "./agent-loop.js";
@@ -58,6 +59,8 @@ export const SECTIONS = [
   // Every machine and device in one place: how they reach this Filament, and what each may do (the owner's of 12-25,
   // one page in place of Machines and Remote access).
   { id: "machines", group: "Filament", label: "Machines", icon: "monitor" },
+  // The accounts git, gh and pull requests use, in one place for every machine (the owner's of 12-25).
+  { id: "git", group: "Filament", label: "Git accounts", icon: "gitBranch" },
   { id: "agent-loop", group: "Filament", label: "Agent loop", icon: "repeat" },
   // Every Space's defaults (the owner's of 11-04): the model its agents run on, what an app's ask does, Pause all.
   { id: "space", group: "Filament", label: "Space", icon: "layoutGrid" },
@@ -82,6 +85,8 @@ export const LIBRARY_HITS = Object.freeze([
 
 /** The sections that fill the page: their own bar holds the title, and what the section does. */
 const FULL = new Set(["machines"]);
+/** The sections with a press of their own beside the title (`cb.head`). */
+const HEADED = new Set(["git"]);
 
 /** A section's page title: its own where it has one (Context's is the sheet's), else its name. @param {string} id */
 const sectionTitle = (id) => {
@@ -110,12 +115,16 @@ export const DESCRIPTIONS = {
   features: "Each feature's switch, its state in the open session, a number from your own sessions, and the replay-compare action.",
   experimental: "Features still being tried. Each is off until you turn it on, and may change or go in a later version; the switches few need are kept here too.",
   machines: "Remote access: your machines, servers, phones and browsers in one list, how they reach this computer, what each may do here and what this one may do there. Add another with a code.",
+  git: "Push, pull, clone, `gh` and pull requests use these in every chat, agent and terminal, on every machine of yours. Git's own logins outside Filament stay as they are.",
   connect: "What another app needs to use Filament — Claude Code, Codex, an SDK: the address, a key, and a block to copy. Memory's door for other agents is here too.",
   space: "What every Space does where it chose nothing of its own: the model its agents run on by themselves, with that model's effort — chats started from a Space start on it too —, and what an app's button that asks an agent does. A Space chooses its own in its ⋯ › Space settings….",
   "agent-loop": "Filament's own agent: the folders it may open, its tools, where its sub-agents edit, the web, and what it does after a restart. Filament's own calls get these as they stand; in the harness, Settings › New chats and a chat's own settings lie over them. Hover a setting to read what it does.",
   data: "What Filament keeps of each request and for how long, where it keeps it, and what it comes to find you about.",
   about: "Which Filament this is, restarting it, and the console for the proxy's own tools.",
 };
+
+/** Words with what stands in backticks as code. @param {string} words @returns {any[]} */
+const coded = (words) => words.split("`").map((t, i) => (i % 2 ? h("code", { class: "nset-code" }, t) : t));
 
 /** The rows each page draws, as the search finds them (search.js, HS-D68): a section's own list beside its code. */
 export const PAGE_ROWS = Object.freeze({
@@ -130,6 +139,7 @@ export const PAGE_ROWS = Object.freeze({
   memory: MEMORY_ROWS,
   connect: CONNECT_ROWS,
   machines: MACHINES_ROWS,
+  git: GIT_ROWS,
   "agent-loop": AGENT_LOOP_ROWS,
   space: SPACE_ROWS,
   data: DATA_ROWS,
@@ -164,6 +174,8 @@ export function renderSettings(host, section, cb) {
       h("span", { class: "settings-nav-title" }, "Settings"),
       h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")));
   const body = h("div", { class: "settings-body" });
+  const title = h("h2", { class: "set-title" }, sectionTitle(current));
+  const head = HEADED.has(current) ? h("div", { class: "set-title-end" }) : null;
   // A result in this section lights its row where it is; one elsewhere, or on a page the section opens on (a
   // provider's), draws that section first. A narrow page's list of sections (`listed`) shows none: its section opens.
   const finder = settingsSearch({
@@ -204,11 +216,11 @@ export function renderSettings(host, section, cb) {
         h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "All settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
         h("span", { class: "settings-crumb" }, `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
         h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")),
-      FULL.has(current) ? null : h("h2", { class: "set-title" }, sectionTitle(current)),
-      DESCRIPTIONS[current] && !FULL.has(current) ? h("p", { class: "set-desc" }, DESCRIPTIONS[current]) : null,
+      FULL.has(current) ? null : head ? h("div", { class: "set-titled" }, title, head) : title,
+      DESCRIPTIONS[current] && !FULL.has(current) ? h("p", { class: "set-desc" }, ...coded(DESCRIPTIONS[current])) : null,
       body)));
   const start = taken?.start || cb.start || null;
-  drawSection(body, current, start === cb.start ? cb : { ...cb, start });
+  drawSection(body, current, { ...cb, start, head });
   finder.restore();
   if (taken) lightRow(body, taken);
 }
@@ -217,15 +229,16 @@ export function renderSettings(host, section, cb) {
  * What the sections are handed. `onChanged`: a change the open session's settings show (a saved agent or an
  * orchestrator made, edited or deleted); `start`: what the section opens on, where it takes one
  * (Providers: "provider:<id>", that provider's page; Coding agents: "models:<upstream>", that account's models;
- * Machines: "here:net", a row of this computer opened, "machine", "add"; the Agents' starts are the Library's now); `accounts` and
+ * Machines: "here:net", a row of this computer opened, "machine", "add"; Git accounts: "add"; the Agents' starts are the Library's now); `accounts` and
  * `agents`: the page's accounts and coding agents, as it keeps them; `signIn`: the sign-in sheet, for an account
  * (HarnessV3-ACP AC3-7); `install`: the install sheet, for an agent; `useResetCredit`: one of a Codex account's reset
  * credits, once the person says so (AC3-8).
  * `onSessions`: the list of sessions is to be read again (an import brought chats in); `onWelcome`: the welcome tour,
- * opened again (General's Welcome tour).
+ * opened again (General's Welcome tour). `getProject`: the open chat's project, by its name and folder; `head`: where a
+ * section's own press stands beside its title (`HEADED`).
  * @typedef {{ onToast?: (msg: string, kind?: string) => void, getChain?: () => string | undefined, onChanged?: () => void, onSessions?: () => void, onWelcome?: () => void, start?: string | null,
  *   accounts: import("../../lib/accounts.js").AccountKeeper, agents: import("../lib/coding-agents.js").AgentsKeeper,
- *   signIn: (upstream: string) => void, install: (id: string) => void,
+ *   getProject?: () => { name: string, cwd: string } | null, head?: HTMLElement | null, signIn: (upstream: string) => void, install: (id: string) => void,
  *   useResetCredit: (upstream: string) => Promise<unknown> }} SectionCallbacks
  */
 
@@ -249,6 +262,7 @@ function drawSection(body, section, cb) {
   if (section === "experimental") return renderExperimental(body, cb);
   if (section === "connect") return renderConnect(body, cb);
   if (section === "machines") return renderMachines(body, cb);
+  if (section === "git") return renderGitAccounts(body, cb);
   if (section === "agent-loop") return renderAgentLoop(body, cb);
   if (section === "space") return renderSpaceSettings(body, cb);
   if (section === "data") return renderDataPrivacy(body, cb);

@@ -350,7 +350,7 @@ test("Claude Code's process starts with the ask only where its calls go to Filam
   });
 });
 
-/** What a thread's config asks, git's settings of its commands (`folderTrusted`) apart. @param {any} opened */
+/** What a thread's config asks, git's settings of its commands (`gitSettings`) apart. @param {any} opened */
 const asksOf = (opened) => {
   const asks = Object.entries(opened?.params?.config || {}).filter(([k]) => !k.startsWith("shell_environment_policy.set.GIT_CONFIG_"));
   return asks.length ? Object.fromEntries(asks) : undefined;

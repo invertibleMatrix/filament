@@ -12,10 +12,11 @@ import { dirname, isAbsolute, join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { ClientToolset } from "../client-bridge.js";
 import { terminalLine } from "../../tools/shell.js";
+import { gitLaid, gitReady } from "../../tools/git-login-env.js";
 import { personEnvFresh } from "../../tools/passed-env.js";
 import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, fromGrokPlan, fromGrokQuestion, grokPlanExitOf, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toGrokPlan, toGrokQuestion, toPermission } from "../asks.js";
 import { claudeCall } from "../../../core/plugin-hooks.js";
-import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
+import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, givenTo, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { agyCallId, agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, quietAgyHooks, writeAgyHooks } from "./agy-hooks.js";
 import { GROK_ASK_ANSWER, GROK_PATHLESS, grokAskAddress, grokAskFolder, grokAskShared, grokAskToken, grokAsksRoot, grokDeny, grokHookCall, grokJudgedAtHook, grokPathless, pruneGrokAsk, withoutOwnAsk, writeGrokAsk } from "./grok-ask.js";
 import { GROK_SHELL, grokShell } from "./grok-shell.js";
@@ -270,7 +271,7 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  * Where Filament's own tools stand while a turn runs, with what app/acp-turn.js gives beyond the turn bridge's `ToolsAt`.
  * @typedef {import("../turn-bridge.js").ToolsAt & { run?: string, launch?: string, thread?: boolean, flow?: boolean,
  *   browser?: boolean, skills?: boolean, ask?: boolean, agentsChat?: boolean, accountToolsOff?: boolean, instructionsOff?: boolean, instructionsOffNext?: boolean, trailer?: boolean, off?: string[],
- *   ownPlugins?: import("../../../core/plugins.js").OwnPlugins, commandEnv?: Record<string, string>, pasted?: boolean, holdsRules?: boolean, tell?: (text: string) => void }} ToolsAtGiven
+ *   ownPlugins?: import("../../../core/plugins.js").OwnPlugins, commandEnv?: Record<string, string>, holdsRules?: boolean, tell?: (text: string) => void }} ToolsAtGiven
  */
 /**
  * A turn as the bridge holds it: its record's notes kept on it (`#runTurn`), and its `toolsAt` as given.
@@ -2202,8 +2203,9 @@ export class AcpBridge extends TurnBridge {
    * @param {number} [nth]  which of its own: one more for each that another conversation's session holds
    * @param {boolean} [pasted]  false: a chat of another machine's agents, whose process has none of the values pasted
    *   for this machine's own commands
+   * @param {boolean} [gitLogins]  false: one that goes without the person's git accounts, a website's visitor's too
    */
-  #procKey(upstream, modelId, full = false, held = null, at = null, own = null, nth = 0, pasted = true) {
+  #procKey(upstream, modelId, full = false, held = null, at = null, own = null, nth = 0, pasted = true, gitLogins = pasted) {
     // A model named on the command line has its process; so has a name Claude Code is named by its variable
     // (`#customModel`), one for every effort Filament leaves on its id; and each set of its own tools held at its start;
     // and a conversation with one of its own, by a hash of its key, which names its chat and is no business of the
@@ -2213,7 +2215,7 @@ export class AcpBridge extends TurnBridge {
       (AcpBridge.selection(upstream.acp) === "arg" ? `${upstream.id}|${modelId || ""}` : `${upstream.id}|${custom || ""}`) +
       (full ? "|bridge" : "") +
       heldAtStart(upstream, held).key +
-      (pasted ? "" : "|theirs") +
+      (pasted ? (gitLogins ? "" : "|visitor") : "|theirs") +
       (own ? `|conv:${createHash("sha256").update(own).digest("hex").slice(0, 16)}${nth ? `.${nth}` : ""}` : "")
     );
   }
@@ -2477,10 +2479,11 @@ export class AcpBridge extends TurnBridge {
    * opens (`#opening`); so does a caller outside a turn that opens a session there (`opener`), which lets go of that
    * hold itself once the session is open or its open failed.
    * @param {any} upstream @param {string | null | undefined} modelId
-   * @param {{ full?: boolean, held?: import("./own-agents.js").HeldWants | null, turn?: LiveTurn | null, conv?: string | null, session?: string | null, opener?: object | null, signal?: AbortSignal | null, pasted?: boolean }} [o]
-   *   `pasted`: `#procKey`'s
+   * @param {{ full?: boolean, held?: import("./own-agents.js").HeldWants | null, turn?: LiveTurn | null, conv?: string | null, session?: string | null, opener?: object | null, signal?: AbortSignal | null, given?: { pasted?: boolean, gitLogins?: boolean } }} [o]
+   *   `given`: what its chat's commands are given of the person's, which its process is too
    */
-  async getProcess(upstream, modelId, { full = false, held = null, turn = null, conv = null, session = undefined, opener = null, signal = null, pasted = turn?.toolsAt?.pasted !== false } = {}) {
+  async getProcess(upstream, modelId, { full = false, held = null, turn = null, conv = null, session = undefined, opener = null, signal = null, given = turn?.toolsAt ?? {} } = {}) {
+    const { pasted, gitLogins } = givenTo(given);
     // Claude Code's CLI of Filament's, where its install is under way: before any process is looked for, so the look and
     // a start below run on with no wait between them.
     await this.#cliReady(upstream, turn);
@@ -2505,13 +2508,13 @@ export class AcpBridge extends TurnBridge {
     const at = turn ? (this.convs.get(turn.convKey)?.procKey ?? null) : null;
     const sid = own ? (session === undefined ? (this.convs.get(own)?.sessionId ?? null) : session) : null;
     /** Whether `own`'s turn would start `q` as the one of its own it is (`#homeOf`). @param {any} q */
-    const fits = (q) => q.key === this.#procKey(upstream, modelId, full, held, at, q.convKey, q.convNth, pasted);
+    const fits = (q) => q.key === this.#procKey(upstream, modelId, full, held, at, q.convKey, q.convNth, pasted, gitLogins);
     let p = own && sid ? this.#homeOf(upstream.id, own, sid, fits) : null;
     // Else its own, the first that holds no other conversation's session, so none opens beside another's: one where
     // another conversation went on in `own`'s session is left to it once `own` goes on in another (`#homeOf`).
     let nth = 0;
-    let key = this.#procKey(upstream, modelId, full, held, at, own, nth, pasted);
-    while (!p && own && this.#holding(this.procs.get(key), (k) => k !== own, sid)) key = this.#procKey(upstream, modelId, full, held, at, own, ++nth, pasted);
+    let key = this.#procKey(upstream, modelId, full, held, at, own, nth, pasted, gitLogins);
+    while (!p && own && this.#holding(this.procs.get(key), (k) => k !== own, sid)) key = this.#procKey(upstream, modelId, full, held, at, own, ++nth, pasted, gitLogins);
     p ||= this.procs.get(key);
     if (p && !p.exited) {
       if (sid) this.#sentTo.set(sid, p);
@@ -2550,6 +2553,7 @@ export class AcpBridge extends TurnBridge {
         env: agentKey(upstream) === "claude-code" ? claudeLaunchEnv(launch, { remove: acp.envRemove, door: filamentsDoor(this.ownPlaces) }) : launch,
         envRemove: acp.envRemove,
         pasted,
+        gitLogins,
         cwd: undefined,
         log: this.log,
         clientCapabilities: clientCapabilitiesFor({ full }),
@@ -4402,7 +4406,7 @@ export class AcpBridge extends TurnBridge {
   }
   /** `#openAgain`'s open, its process held as `opener`'s. @param {object} opener @param {any} upstream @param {any} conv @param {string} convKey @param {AbortSignal | null} signal */
   async #openAgainAs(opener, upstream, conv, convKey, signal) {
-    const choose = () => this.getProcess(upstream, conv.opened.modelId, { full: conv.opened.full === true, held: heldOpened(conv.opened), conv: convKey, opener, signal, pasted: conv.opened.pasted !== false });
+    const choose = () => this.getProcess(upstream, conv.opened.modelId, { full: conv.opened.full === true, held: heldOpened(conv.opened), conv: convKey, opener, signal, given: conv.opened });
     let proc = await choose();
     const from = conv.procKey;
     const lost = !!conv.lost;
@@ -5990,14 +5994,15 @@ export class AcpBridge extends TurnBridge {
           const args = Array.isArray(params.args) ? params.args.map(String) : [];
           const line = args.length ? terminalLine(String(params.command), args) : String(params.command);
           await this.permitLocal(turn, upstream, "execute", line, { chat: this.#inChat(params.sessionId) });
-          // The variables passed to commands as the person's environment has them now (passed-env.js).
-          await personEnvFresh();
+          // The variables passed to commands as the person's environment has them now (passed-env.js), and the login its
+          // folder's repository uses (git-login-env.js).
+          await Promise.all([personEnvFresh(), gitReady(String(params.cwd || turn?.conv?.cwd || ""))]);
           // An agent that ended while it was asked about starts nothing: its terminals were ended with it (`#endTerminals`),
           // and one started now would be nobody's to end (t-stop-all).
           if (p.ended || p.exited) throw Object.assign(new Error("the agent ended before its command started"), { code: -32000 });
           served();
           // A worker in its own worktree's command is given that worktree and the developer's folder (`commandEnv`).
-          term.promise = this.hands.runTerminal({ ...params, cwd: params.cwd || turn?.conv?.cwd || null }, term, { env: turn?.toolsAt?.commandEnv ?? null, pasted: turn?.toolsAt?.pasted !== false });
+          term.promise = this.hands.runTerminal({ ...params, cwd: params.cwd || turn?.conv?.cwd || null }, term, { env: turn?.toolsAt?.commandEnv ?? null, ...givenTo(turn?.toolsAt) });
           note(`acp: Filament ran \`${line.slice(0, 120)}\` for the agent`);
         }
         p.terminals.set(id, term);
@@ -6477,6 +6482,8 @@ export class AcpBridge extends TurnBridge {
       return null;
     });
     if (!proc) return { tools: [], stopReason: "cancelled", sessionId: null, reused: false, seeded: false, resumed: false, cwd, notes, structured, bridge: turn.bridgeEffective ?? null, steering: false };
+    const { gitLogins } = givenTo(turn.toolsAt);
+    if (gitLogins) await gitReady(cwd);
     // Said once per agent process, on the first turn that uses it: which inherited variables it was NOT given.
     if (proc.scrubbed?.length && !proc.scrubNoted) {
       proc.scrubNoted = true;
@@ -6605,6 +6612,8 @@ export class AcpBridge extends TurnBridge {
     const line = compactionOf(headers) == null && !(side && lineOf(headers) != null) ? (prior?.line ?? null) : lineOf(headers);
     // The variables its process starts with: what its own settings read from — an added account's folder among them.
     const launchEnv = agentEnv(agentLaunchEnv(upstream), acp.envRemove).env;
+    // The person's git accounts for the chat's own folder, over its process's, which serves chats of many.
+    const gitEnv = can.sessionEnv && gitLogins ? gitLaid(launchEnv, cwd) : null;
     /**
      * The turn's plan of the session's tools: at a new address where the session opens again for them (`reopens`), else
      * at the one it holds. Its notes go to `into`, which the turn takes where it takes the plan.
@@ -6638,6 +6647,7 @@ export class AcpBridge extends TurnBridge {
       line,
       side,
       modelConfig: !!launchEnv.CLAUDE_MODEL_CONFIG,
+      gitEnv,
       // Filament's co-author line on, as the turn read the switch (app/acp-turn.js): Claude Code's attribution carries it.
       trailer: turn.toolsAt?.trailer === true,
       // The person's own headers the session's settings say for Claude Code, and whether its model calls go to Filament's
@@ -7010,7 +7020,7 @@ export class AcpBridge extends TurnBridge {
     const readFirst = reused ? firstRead(conv) : {};
     if (offeredNow && readNow && readFirst) conv.toolsRead = withAdded(readFirst, readNow.read);
     // Its own copy, frozen (sessions.js `SHARED`): the turn's servers and options are the turn's.
-    if (offeredNow) conv.opened = ownedWhole({ mcpServers, sessionMeta: openedMeta, modelId: modelId ?? null, full: fullBridge === true, ...(proc.heldNames?.length ? { held: heldWants } : {}), can: sessionCan(proc), ...(chatNames.length ? { chat: chatNames } : {}), ...(ownAtDoor ? { ownAtDoor: true } : {}), ...(turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), ...(turn.toolsAt?.pasted === false ? { pasted: false } : {}) });
+    if (offeredNow) conv.opened = ownedWhole({ mcpServers, sessionMeta: openedMeta, modelId: modelId ?? null, full: fullBridge === true, ...(proc.heldNames?.length ? { held: heldWants } : {}), can: sessionCan(proc), ...(chatNames.length ? { chat: chatNames } : {}), ...(ownAtDoor ? { ownAtDoor: true } : {}), ...(turn.toolsAt?.agentsChat === true ? { fenced: true } : {}), ...(turn.toolsAt?.pasted === false ? { pasted: false } : {}), ...(gitLogins ? {} : { gitLogins: false }) });
     // The line the session stands on (HarnessV4_Tasks A3): the one it was opened with, said then, or a later one that
     // asks the same window. A session that could not be opened again keeps the line it has.
     if (offeredNow && plan.lineWords) notes.push(plan.lineWords);

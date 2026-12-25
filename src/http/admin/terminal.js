@@ -11,6 +11,7 @@ import { basename } from "node:path";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard as guardWith } from "./guard.js";
 import { allowedFolderSoon } from "./folder.js";
+import { gitReady } from "../../adapters/tools/git-login-env.js";
 import { countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, pressRefusal, safeEq, whoIs } from "../guards.js";
 import { lowerHeaders } from "../../core/headers.js";
 import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
@@ -53,6 +54,7 @@ export function terminalRoutes(a) {
         if (typeof program === "string") return sendJson(r.res, 400, { error: program });
         const f = program && !body.cwd ? { ok: /** @type {const} */ (true), root: homedir() } : await allowedFolderSoon(config.get(), body.cwd);
         if (!f.ok) return sendJson(r.res, f.status, { error: f.error });
+        await gitReady(f.root);
         const title = program ? String(body.title || basename(program.file)).slice(0, 80) : "";
         const t = terminal.create({ cwd: f.root, cols: body.cols, rows: body.rows, ...(program ? { title, program: { ...program, env: { ...process.env } } } : {}) });
         return sendJson(r.res, 200, { ok: true, terminal: t });

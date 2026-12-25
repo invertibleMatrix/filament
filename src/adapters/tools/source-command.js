@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { COMMAND_BYTES, COMMAND_MS } from "../../core/dashboard-sources.js";
 import { hider } from "../../core/app-secrets.js";
+import { gitReady, withGitLogins } from "./git-login-env.js";
 import { safeEnv } from "./hands.js";
 import { programSpawn } from "./shell.js";
 import { killTree } from "./kill-tree.js";
@@ -16,10 +17,11 @@ import { killTree } from "./kill-tree.js";
  * long, stopped (`signal`: its dashboard paused, taken out or kept again while it ran).
  * @type {import("../../core/dashboard-sources.js").RunCommand}
  */
-export function runCommand(argv, cwd, signal, extra = {}) {
+export async function runCommand(argv, cwd, signal, extra = {}) {
+  await gitReady(cwd);
   return new Promise((done) => {
     // An app's secrets (10-29) beside the environment an MCP server gets.
-    const env = { ...safeEnv({ sealed: {} }), ...extra };
+    const env = withGitLogins({ ...safeEnv({ sealed: {} }), ...extra }, { cwd });
     // Each hidden before what it said is cut — its stderr to its last 4000, its last lines to 400 —: a secret astride a
     // cut left its start, which no form matched (found reviewing the Space work, 10-29).
     const hide = hider(extra).text;
@@ -87,9 +89,10 @@ const ACTION_TAIL = 4000;
  * app's page shows it live); a failure in words — not found, its exit and its last lines, stopped.
  * @type {import("../../core/dashboard-sources.js").RunAction}
  */
-export function runActionCommand(argv, cwd, signal, onData, extra = {}) {
+export async function runActionCommand(argv, cwd, signal, onData, extra = {}) {
+  await gitReady(cwd);
   return new Promise((done) => {
-    const env = { ...safeEnv({ sealed: {} }), ...extra };
+    const env = withGitLogins({ ...safeEnv({ sealed: {} }), ...extra }, { cwd });
     const run = programSpawn(argv[0], argv.slice(1), { cwd, env });
     let child;
     try {

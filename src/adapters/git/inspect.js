@@ -937,11 +937,11 @@ export async function branchesOf(folder) {
  * @param {string} url @returns {string | null}
  */
 export function remoteKey(url) {
-  return keyOf(url)?.toLowerCase() ?? null;
+  return remoteName(url)?.toLowerCase() ?? null;
 }
 
-/** `remoteKey`'s key before its case is folded. @param {string} url @returns {string | null} */
-function keyOf(url) {
+/** `remoteKey`'s key before its case is folded: the repository as its address writes it. @param {string} url @returns {string | null} */
+export function remoteName(url) {
   const s = String(url || "").trim();
   if (!s) return null;
   const tidy = (/** @type {string} */ p) => p.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/+$/, "").replace(/\.git$/i, "").replace(/\/+$/, "");

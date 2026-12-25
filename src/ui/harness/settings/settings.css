@@ -979,6 +979,29 @@ button.mch-r { border: 0; }
 }
 @media (pointer: coarse) { .mch-in .pt-btn { min-height: 36px; } .mch-kv { min-height: 42px; } }
 
+/* Git accounts: whose each is, by a letter in its colour, and what it is used for. */
+.set-titled { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 768px; padding-right: 24px; margin: 20px 0 2px; }
+.set-titled .set-title { min-width: 0; margin: 0; padding-right: 0; }
+.set-title-end { flex: none; }
+.set-title-end .pt-btn { height: 30px; padding: 0 13px; }
+.gita > .mch-sec:first-child { padding-top: 6px; }
+.gita-who { display: flex; align-items: center; gap: 12px; }
+.gita-ava { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in oklab, var(--ava) 82%, black); color: white; font-weight: 600; }
+.gita .gita-l { font-weight: 600; }
+.gita-w { color: var(--aq-label-2); font-weight: 400; }
+.gita-who .pt-d { display: block; margin-top: 1px; }
+.gita-who .pt-d b { color: var(--aq-label); font-weight: 600; }
+.gita-repo { margin-left: 10px; color: var(--aq-label-3); font-weight: 400; }
+.gita .set-select { max-width: 220px; }
+.gita-add { display: flex; flex-direction: column; min-width: 0; }
+.gita-add .mch-sec:first-child { padding-top: 4px; }
+.gita-add .pt-seg { align-self: flex-start; margin-bottom: 8px; }
+.gita-other, .gita-token { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gita-other .zc-input, .gita-token .zc-input { flex: 1 1 200px; min-width: 0; }
+.gita-other .pt-seg { margin: 0; }
+.gita-add .pt-d a { color: var(--aq-accent); }
+.gita-code { font: 600 calc(var(--ui-font-size) + 7px)/1.3 var(--mono); letter-spacing: .08em; user-select: all; }
+
 /* Add: what to add, then a code to type or scan. */
 .mch-sheet { box-sizing: border-box; width: min(480px, calc(100% - 24px)); max-height: 90dvh; margin: auto; padding: 18px; overflow: auto; border: 1px solid var(--aq-hairline-strong); border-radius: 14px; background: var(--aq-panel-solid); box-shadow: var(--aq-lift); color: var(--aq-label); font-size: var(--text-ui-base); line-height: 1.45; }
 .mch-sheet:focus-visible { outline: none; }

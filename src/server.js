@@ -50,7 +50,7 @@ import { createFallback } from "./app/sessions/fallback.js";
 import { createFallbackPins } from "./app/sessions/fallback-pins.js";
 import { createAgentAccounts } from "./services/agent-accounts.js";
 import { createMachine } from "./services/machine.js";
-import { UNREAD_DEVICE, createDevices, fullControl, heldGrant } from "./services/devices.js";
+import { UNREAD_DEVICE, createDevices, fullControl, heldGrant, ownAgents } from "./services/devices.js";
 import { createOwner } from "./services/owner.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
 import { createVisits, embedSettings, visitStands, visitorOf } from "./services/embed.js";
@@ -227,6 +227,14 @@ import { OWED_HOLD_MAX_MS, OWED_STAGGER_MS, createOwedKeeper, restoreOwed, stale
 import { createSpaceSync } from "./app/space-sync.js";
 import { createSpaceNews } from "./app/space-news.js";
 import { createSpaceLanes, placeFiles } from "./app/space-lanes.js";
+import { GITHUB_CLIENT_ID, dropLaid } from "./core/git-logins.js";
+import { createGitLending } from "./app/git-lending.js";
+import { createGitLogins } from "./app/git-logins.js";
+import { createGitAccountStore } from "./services/git-accounts.js";
+import { createGitHosts } from "./adapters/git/git-hosts.js";
+import { createLoginDoor } from "./adapters/git/login-door.js";
+import { createLoginFiles } from "./adapters/git/login-files.js";
+import { folderSaid, loginsHere, systemSettings, tokenHere } from "./adapters/git/logins-here.js";
 import { branchOf, remoteOf, uncommittedIn } from "./adapters/git/inspect.js";
 import { folderHung, folderThere } from "./adapters/git/folder-there.js";
 import { repoStandingOf } from "./adapters/git/standing.js";
@@ -236,6 +244,7 @@ import { createAwake } from "./services/awake.js";
 import { onPower } from "./services/power-port.js";
 import { createAppRuns } from "./services/app-runs.js";
 import { createAppSecrets, createCommandSecrets } from "./services/app-secrets.js";
+import { gitLoginsFrom } from "./adapters/tools/git-login-env.js";
 import { personEnvFresh, sealedFrom, sealedHider } from "./adapters/tools/passed-env.js";
 import { hiddenFrom, redactorOf } from "./core/redact.js";
 import { createAppSql } from "./services/app-sql.js";
@@ -499,12 +508,44 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return f;
     },
     log,
+    git: { said: (mark) => gitLogins.saidTo(mark), heard: (mark, list) => gitLending.heard(mark, list) },
     ...(overrides.groupMs ? { everyMs: overrides.groupMs } : {}),
     onMoved: () => {
+      gitLending.look();
       events.publish("config", { type: "group" });
       sayGroupMoved();
     },
   });
+  /** Whether the agents of the device `id` are another of the person's own machines' (devices.js `ownAgents`). @param {string | null | undefined} id */
+  const ownDevice = (id) => ownAgents(devices, id, (mark) => group.member(mark));
+  const gitAccounts = createGitAccountStore({ dataDir, encrypt: () => config.get().server?.encryptSecrets !== false, log });
+  /** What the person's other machines lend this one. */
+  const gitLending = createGitLending({
+    heard: gitAccounts.get().heard,
+    keep: (heard) => gitAccounts.set({ heard }),
+    member: (mark) => group.member(mark),
+    awake: (mark) => groupKeeper.awake(mark),
+    ask: (mark, ask) => groupKeeper.gitLogin(mark, ask),
+    changed: () => void gitLogins.lentChanged().catch((/** @type {any} */ e) => log("warn", `git accounts: what your other machines lend could not be taken (${e?.message || e})`)),
+  });
+  // The person's git accounts (Settings › Git accounts), which git, gh and pull requests use in whatever Filament starts
+  // (adapters/tools/git-login-env.js).
+  // A Filament started in one of its own terminals has what the other lays in, whose door is not this one's.
+  dropLaid(process.env);
+  const gitLogins = createGitLogins({
+    store: gitAccounts,
+    hosts: createGitHosts({ fetchImpl: overrides.gitHostFetch || globalThis.fetch }),
+    files: createLoginFiles({ dir: join(dataDir, "git-logins") }),
+    door: (answer) => createLoginDoor({ dir: join(dataDir, "git-door"), answer }),
+    here: overrides.gitLoginsHere || { found: loginsHere, token: tokenHere, system: systemSettings },
+    folder: folderSaid,
+    clientId: overrides.githubClientId ?? GITHUB_CLIENT_ID,
+    lent: gitLending,
+    changed: () => events.publish("config", { type: "git-accounts" }),
+    told: () => groupKeeper.soon(),
+    log,
+  });
+  const stopGitLogins = gitLoginsFrom(gitLogins.env);
   // The desktop app hears this computer go to sleep and wake: the person's other machines hear it from here.
   onPower((move) => {
     log("info", move === "suspend" ? "this computer goes to sleep" : "this computer is awake again");
@@ -1212,6 +1253,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return UNREAD_DEVICE;
     }
   };
+  /** Whether the agents of the device `id` are none of the person's own machines' (devices.js `ownAgents`). @param {string | null} id  null: this machine's person */
+  const notOwnAgents = (id) => id !== null && !ownDevice(id);
   const agentTurns = createAgentTurns();
   // What a coding agent that takes words only once a step ended hears mid-turn: the tail of Filament's next tool answer
   // to it (checkpoint.js "tool-answer"), owed by its turn (acp-turn.js) and taken by its next call (agent-tools.js).
@@ -1257,6 +1300,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       log,
       machines,
       agentsChat: (chainId) => agentDeviceOf(chainId) !== null,
+      notOwn: (chainId) => notOwnAgents(agentDeviceOf(chainId)),
+      visitorsChat: (chainId) => visitorOf(memory?.archive, chainId) !== null,
     }),
     // A chat's skills for its coding agent (HarnessV4_Skills_Plan S1-1, S1-3): its skills and plugins on, less those
     // the agent loads from its own folders — in the chat's folder and the one it works in (a sub-agent's worktree).
@@ -2532,6 +2577,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // as it started (http/admin/remote.js `agentFolderRefusal`; the fc-review's).
     agentsFolder: (/** @type {string} */ cwd, /** @type {string | null | undefined} */ device) =>
       agentFolderRefusal(cwd, { dataDir, roots: config.get().agentLoop?.roots || [], folders: memory.chatFolders({ person: true }), doing: "work", ...remoteCopies.fenceOf(device || "") }),
+    ownAgents: ownDevice,
     ownCopy,
     secondLook,
     // Parallelize tasks for a chat: its own switch, else Settings › Experimental's (`parallelFor`).
@@ -3201,6 +3247,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // too; a sub-agent's is its session's): it sends no sub-agent to a machine of this Filament's, and lists none —
     // under Full control too.
     agentsChat: (chainId) => agentDeviceOf(chainId) !== null,
+    notOwn: (chainId) => notOwnAgents(agentDeviceOf(chainId)),
     visitorsChat: (chainId) => visitorOf(memory.archive, chainId) !== null,
     // The card such a chat is held to where one of their sub-agents works in it: its own sub-agents are too.
     heldTo: (chainId) => heldToOf(holdMetaOf(memory.archive, chainId)),
@@ -4754,6 +4801,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     supervisor,
     machine,
     devices,
+    ownAgents: ownDevice,
+    gitLogins,
     group,
     groupEntry,
     groupKeeper,
@@ -5571,6 +5620,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     group,
     groupKeeper,
     link,
+    gitLogins,
     // A watcher's guidance, for the same reason: a test sends one as a watcher's chat's agent will.
     get guidance() {
       return guidance;
@@ -5669,6 +5719,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           makeHelperSoon();
           awake.start();
           // The coding agents' folders no install names: an update's old version, an install stopped half way.
+          // git's door open before any chat's turn goes on.
+          void gitLogins.start().catch((/** @type {any} */ e) => log("warn", `git accounts: could not start (${e?.message || e})`));
           const agentsSwept = installs.sweep().catch((/** @type {any} */ e) => log("warn", `agents: the coding agents' folders could not be swept as Filament started (${e?.message || e})`));
           // At a release's first start, each agent moves to the program it was tested with before its turns go on: the
           // cut turns below, which go on once memory has opened, wait for it in their chats, as any turn on it does. Its
@@ -5802,6 +5854,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           stopEnvPass();
           stopSealed();
           stopHiding();
+          stopGitLogins();
           stopLogLost();
           stopWeighingStretches();
           stopTellingCommands();
@@ -5873,6 +5926,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           unhearPerson();
           await groupKeeper.stop();
           await link.stop();
+          await gitLogins.close();
           clearInterval(spaceFilesSweep);
           if (copiesSweep) clearInterval(copiesSweep);
           if (marksSweep) clearInterval(marksSweep);

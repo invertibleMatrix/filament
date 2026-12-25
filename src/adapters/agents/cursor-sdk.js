@@ -13,8 +13,9 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, mcpAddress, withJudged } from "./turn-bridge.js";
+import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, givenTo, mcpAddress, withJudged } from "./turn-bridge.js";
 import { TASKKILL_MS, killTree } from "../tools/kill-tree.js";
+import { gitReady } from "../tools/git-login-env.js";
 import { personEnvFresh } from "../tools/passed-env.js";
 import { ClientToolset } from "./client-bridge.js";
 import { determineCwd, extractImages, findSession } from "./acp/bridge.js";
@@ -2419,15 +2420,16 @@ export class CursorSdkBridge extends TurnBridge {
               return `${r.output || "(no output)"}${r.exitCode ? `\nExit code: ${r.exitCode}` : ""}`;
             }
             await this.permitLocal(live(), upstream, "execute", command, judged);
-            // The variables passed to commands as the person's environment has them now (passed-env.js).
-            await personEnvFresh();
+            // The variables passed to commands as the person's environment has them now (passed-env.js), and the login its
+            // folder's repository uses (git-login-env.js).
+            await Promise.all([personEnvFresh(), gitReady(cwd)]);
             // The command is its turn's: a stop while the person was asked starts nothing, and one that comes while it
             // runs ends it (`#stopCommands`).
             const mine = this.#commandsOf(turn);
             if (mine.stopped) throw new Error("the turn was stopped before the command started");
             /** @type {any} */
             const term = { output: "", exit: null };
-            const p = this.hands.runTerminal({ command, cwd }, term, { env: turn.toolsAt?.commandEnv ?? null, pasted: turn.toolsAt?.pasted !== false });
+            const p = this.hands.runTerminal({ command, cwd }, term, { env: turn.toolsAt?.commandEnv ?? null, ...givenTo(turn.toolsAt) });
             mine.terms.add(term);
             const ms = Math.min(600000, Math.max(1000, Number(a.timeout) || 120000));
             let timedOut = false;

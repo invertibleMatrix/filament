@@ -104,6 +104,7 @@ export function groupRoutes(a) {
         if (m.blocked) return sendJson(r.res, 403, { error: `${nameOf(m)} is shut out on ${here?.name || "that machine"}: let it in again in Settings › Machines there`, blocked: true });
         if (who.as === "machine") a.groupKeeper?.heard?.(who.mark, b);
         if (who.as === "machine" && b.wake !== undefined) return sendJson(r.res, 200, { machine: here, woke: (await a.groupKeeper?.wakeFor?.(who.mark, b.wake)) === true });
+        if (who.as === "machine" && b.gitLogin !== undefined) return sendJson(r.res, 200, { machine: here, git: m.role === "own" && a.gitLogins ? await a.gitLogins.lend(who.mark, b.gitLogin) : { why: "none is lent to a server you rent" } }, { "cache-control": "no-store" });
         const answer = { machine: here, role: m.role, works: m.works, news: g.news(who.mark), ...a.groupKeeper?.self?.(who.mark) };
         if (who.as === "window") {
           if (m.role !== "own" || !m.persons.includes(who.person)) return sendJson(r.res, 403, { error: `${here?.name || "That machine"} does not know the key your Filament app keeps on ${nameOf(m)}: add ${nameOf(m)} again from another of your machines`, person: true });

@@ -37,6 +37,7 @@ const GREP_MAX_LINE = 500;
 const GREP_MAX_MATCHES = 100;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // read/edit refuse bigger files before loading them: the proxy must not OOM on a model's whim
 
+import { gitReady, withGitLogins } from "./git-login-env.js";
 import { envPassNow, passedOf, pastedFor, personEnv, personEnvFresh, sealedHider, sealedNow } from "./passed-env.js";
 import { HandError, filamentBelow, keptBelow, keptFolders, keptPastBelow, openInside, resolveInside, writeInside } from "./fs-fence.js";
 import { busy, inFileTurn } from "./file-turn.js";
@@ -1426,7 +1427,8 @@ const spanWords = (ms) => {
  * running, its exit told as a background shell's, and is stopped at `ceilingMs` from its start (TIMED_OUT_CEILING_MS);
  * one with nobody to tell is stopped at its timeout. `onMoved` hears every move, the press's and the timeout's: the
  * call's card then says it runs on, never that it ended. `env`: laid over the hands' environment (`safeEnv`), which
- * goes without the values pasted for commands at `pasted: false` (passed-env.js `pastedFor`).
+ * goes without the values pasted for commands at `pasted: false` (passed-env.js `pastedFor`), and without the person's
+ * git accounts at `gitLogins: false` (git-login-env.js), which is as `pasted` where it is not said.
  * @param {import("./shell.js").Shell | import("./shell.js").PowerShell} shell @param {any} input @param {string} root @param {any} [opts]
  */
 const runCommand = (shell, input, root, opts = {}) =>
@@ -1437,7 +1439,7 @@ const runCommand = (shell, input, root, opts = {}) =>
     let proc, stop;
     const startedAt = Date.now();
     try {
-      ({ proc, stop } = startCommand(shell, String(input.command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(opts.pasted)), opts.env), chat: opts.owner?.session }));
+      ({ proc, stop } = startCommand(shell, String(input.command ?? ""), { cwd: resolve(root), env: withGitLogins(withEnv(safeEnv(pastedFor(opts.pasted)), opts.env), { cwd: root, own: opts.gitLogins ?? opts.pasted }), chat: opts.owner?.session }));
     } catch (e) {
       rejectP(new HandError(`could not start the shell: ${/** @type {Error} */ (e).message}`));
       return;
@@ -2151,9 +2153,10 @@ export const stopChatShells = async (session) => {
  * @param {string} command @param {string} root @param {ShellOwner} owner @param {import("./shell.js").Shell} shell
  * @param {Record<string, string> | null} [env]  laid over the hands' environment (`safeEnv`)
  * @param {boolean} [pasted]  `runCommand`'s
+ * @param {boolean} [gitLogins]  `runCommand`'s
  */
-const startShell = (command, root, owner, shell, env = null, pasted = true) => {
-  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(pasted)), env), chat: owner.session });
+const startShell = (command, root, owner, shell, env = null, pasted = true, gitLogins = pasted) => {
+  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withGitLogins(withEnv(safeEnv(pastedFor(pasted)), env), { cwd: root, own: gitLogins }), chat: owner.session });
   return keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8") });
 };
 /**
@@ -2324,15 +2327,16 @@ const nowOf = (id, s) => ({ id, running: isRunning(s), code: s.proc.exitCode ?? 
  * A background command a coding agent started with Filament's background_command (HarnessV4_Background_Plan BG1): a
  * background shell in the bash hand's shell, in `root`, whose end `onEnd` delivers — never told as a shell's exit by
  * itself — and whose whole output goes to a file of its own as well, kept BG_LOG_TTL_MS (BG-D8). Answers how it
- * stands as it starts. `env`: laid over the hands' environment (`safeEnv`); `pasted`: `runCommand`'s; `purpose`: `keepShell`'s.
+ * stands as it starts. `env`: laid over the hands' environment (`safeEnv`); `pasted`, `gitLogins`: `runCommand`'s; `purpose`:
+ * `keepShell`'s.
  * @param {string} command @param {string} root @param {ShellOwner} owner
- * @param {{ onEnd: (end: ShellNow) => void, shell?: import("./shell.js").Shell, env?: Record<string, string> | null, pasted?: boolean, purpose?: string }} o
+ * @param {{ onEnd: (end: ShellNow) => void, shell?: import("./shell.js").Shell, env?: Record<string, string> | null, pasted?: boolean, gitLogins?: boolean, purpose?: string }} o
  * @returns {ShellNow}
  */
-export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL, env = null, pasted = true, purpose = "" }) => {
+export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL, env = null, pasted = true, gitLogins = pasted, purpose = "" }) => {
   const logPath = spillPath();
   keepSpill(logPath, BG_LOG_TTL_MS);
-  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(pasted)), env), chat: owner.session });
+  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withGitLogins(withEnv(safeEnv(pastedFor(pasted)), env), { cwd: root, own: gitLogins }), chat: owner.session });
   const { id, s } = keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8"), onEnd, logPath, purpose });
   return nowOf(id, s);
 };
@@ -2663,7 +2667,7 @@ const heldNote = (n) =>
  * `remote`: a command on another machine (the remote-agents plan's c-tools) — its start there, which answers the shell
  * kept here once it runs there (`keepRemoteShell`), or refuses in words.
  * @param {any} input @param {string} root
- * @param {{ maxBytes?: number, redact?: ((text: string) => string) | null, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null, env?: Record<string, string> | null, pasted?: boolean }} [opts]
+ * @param {{ maxBytes?: number, redact?: ((text: string) => string) | null, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null, env?: Record<string, string> | null, pasted?: boolean, gitLogins?: boolean }} [opts]
  */
 const opBashBackground = async (input, root, opts = {}) => {
   // A pattern that does not compile is refused before anything starts.
@@ -2673,7 +2677,7 @@ const opBashBackground = async (input, root, opts = {}) => {
     throw new HandError(`watch needs a chat to tell its lines to, and this request names none: start the command without watch, and follow it with bash_output({ id, until: "<pattern>" }).`);
   // cwd is a folder on another machine, read by `remote`: here the command starts in the task folder, as every call does
   // (the loop refuses cwd without machine where machine is offered).
-  const { id, s } = opts.remote ? await opts.remote(input) : startShell(input.command, root, opts.owner || NO_OWNER, opts.shell || SHELL, opts.env ?? null, opts.pasted);
+  const { id, s } = opts.remote ? await opts.remote(input) : startShell(input.command, root, opts.owner || NO_OWNER, opts.shell || SHELL, opts.env ?? null, opts.pasted, opts.gitLogins);
   if (watchRe) watchShell(id, s, watchRe, opts.redact);
   const graceMs = Math.max(0, Math.min(5, Number(input.grace) > 0 ? Number(input.grace) : 1.5)) * 1000;
   const until = Date.now() + graceMs;
@@ -3509,17 +3513,19 @@ const opGlob = async (input, root, opts = {}) => {
  * unfenced, a read of the person's own agent outside Full access — read, grep and glob take no path past the folders that
  * fs-fence.js `keptPast` keeps, and report no file of one. `env`:
  * what a command it starts is given over the hands' environment (`safeEnv`) — a worker's worktree and the developer's
- * folder, for one in its own worktree. `pasted`: false in a chat of another machine's agents (passed-env.js `pastedFor`).
+ * folder, for one in its own worktree. `pasted`: false in a chat of another machine's agents (passed-env.js `pastedFor`);
+ * `gitLogins`: false there too, and in a website's visitor's (`runCommand`).
  * @param {string} name @param {any} input
- * @param {{ root: string, noRg?: boolean, spillTtlMs?: number, grepTimeoutMs?: number, onOutput?: ((text: string) => void) | null, signal?: AbortSignal | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, reads?: readonly string[], theirs?: boolean, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, powershell?: import("./shell.js").PowerShell | null, seen?: Sightings | null, pdftotext?: string | null, fullPaths?: boolean, movable?: ((move: () => { id: string } | null) => () => void) | null, readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, past?: boolean, ceilingMs?: number, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null, fetchLfs?: FetchLfs | null, env?: Record<string, string> | null, pasted?: boolean }} o
+ * @param {{ root: string, noRg?: boolean, spillTtlMs?: number, grepTimeoutMs?: number, onOutput?: ((text: string) => void) | null, signal?: AbortSignal | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, reads?: readonly string[], theirs?: boolean, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, powershell?: import("./shell.js").PowerShell | null, seen?: Sightings | null, pdftotext?: string | null, fullPaths?: boolean, movable?: ((move: () => { id: string } | null) => () => void) | null, readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, past?: boolean, ceilingMs?: number, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null, fetchLfs?: FetchLfs | null, env?: Record<string, string> | null, pasted?: boolean, gitLogins?: boolean }} o
  *   `ceilingMs`: how long a command its timeout sent to the background may run (TIMED_OUT_CEILING_MS); `onMoved`: told
  *   that a command went on in the background, by the developer's press or its timeout
  */
-export async function runHand(name, input, { root, noRg = false, spillTtlMs = 0, grepTimeoutMs = GREP_TIMEOUT_MS, onOutput = null, signal = null, maxBytes = MAX_BYTES, redact = null, fenced = true, reads = [], theirs = false, past = false, owner = null, shell = null, powershell = null, seen = null, pdftotext = undefined, fullPaths = false, movable = null, readRules = null, ceilingMs = TIMED_OUT_CEILING_MS, onMoved = null, remote = null, fetchLfs = null, env = null, pasted = true } = /** @type {any} */ ({})) {
+export async function runHand(name, input, { root, noRg = false, spillTtlMs = 0, grepTimeoutMs = GREP_TIMEOUT_MS, onOutput = null, signal = null, maxBytes = MAX_BYTES, redact = null, fenced = true, reads = [], theirs = false, past = false, owner = null, shell = null, powershell = null, seen = null, pdftotext = undefined, fullPaths = false, movable = null, readRules = null, ceilingMs = TIMED_OUT_CEILING_MS, onMoved = null, remote = null, fetchLfs = null, env = null, pasted = true, gitLogins = pasted } = /** @type {any} */ ({})) {
   // A command starts with the person's variables as they stand now (passed-env.js): one set a moment ago reaches it.
-  if (STARTS_COMMAND.has(name)) await personEnvFresh();
+  // And with the login its folder's repository uses (git-login-env.js).
+  if (STARTS_COMMAND.has(name)) await Promise.all([personEnvFresh(), gitReady(root)]);
   const sealed = sealedRedaction(redact, onOutput);
-  const opts = { noRg, spillTtlMs, grepTimeoutMs, onOutput: sealed.onOutput, signal, maxBytes, redact: sealed.redact, fenced, reads, theirs, past, owner, shell, seen, pdftotext, fullPaths, movable, readRules, ceilingMs, onMoved, remote, fetchLfs, env, pasted }; // injected, not a module-level test flag
+  const opts = { noRg, spillTtlMs, grepTimeoutMs, onOutput: sealed.onOutput, signal, maxBytes, redact: sealed.redact, fenced, reads, theirs, past, owner, shell, seen, pdftotext, fullPaths, movable, readRules, ceilingMs, onMoved, remote, fetchLfs, env, pasted, gitLogins }; // injected, not a module-level test flag
   try {
     return await handOf(name, input, root, powershell, opts);
   } finally {
@@ -3584,13 +3590,13 @@ async function handOf(name, input, root, powershell, opts) {
  * A command Filament runs itself — a worker's check (HarnessV3-TaskGraph-v2 TG2-D45) — in bash, as the bash hand runs
  * one, with no clock of its own (direction 4): only `signal` ends it before it exits. Never rejects: its exit (null
  * where it had none — a stop, a shell that could not start), the end of what it printed, and whether a stop ended it.
- * `pasted`: as `runHand`'s; `chat`: whose it is.
- * @param {string} command @param {{ root: string, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, pasted?: boolean, chat?: string }} o
+ * `pasted`, `gitLogins`: as `runHand`'s; `chat`: whose it is.
+ * @param {string} command @param {{ root: string, signal?: AbortSignal | null, redact?: ((text: string) => string) | null, pasted?: boolean, gitLogins?: boolean, chat?: string }} o
  * @returns {Promise<{ exit: number | null, output: string, stopped: boolean }>}
  */
-export async function runOwnCommand(command, { root, signal = null, redact = null, pasted = true, chat = "" }) {
+export async function runOwnCommand(command, { root, signal = null, redact = null, pasted = true, gitLogins = pasted, chat = "" }) {
   try {
-    return await runCommand(SHELL, { command }, root, { signal, redact: sealedRedaction(redact, null).redact, untimed: true, bare: true, pasted, owner: { session: chat, agent: null } });
+    return await runCommand(SHELL, { command }, root, { signal, redact: sealedRedaction(redact, null).redact, untimed: true, bare: true, pasted, gitLogins, owner: { session: chat, agent: null } });
   } catch (/** @type {any} */ e) {
     return { exit: null, output: String(e?.message || e), stopped: false };
   }

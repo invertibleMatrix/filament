@@ -9,6 +9,7 @@ import { parse, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { SHELL, cmdLine, startCommand, terminalSpawn, withEnv } from "./shell.js";
 import { EXIT_DRAIN_MS, runHand, safeEnv } from "./hands.js";
+import { withGitLogins } from "./git-login-env.js";
 import { pastedFor } from "./passed-env.js";
 import { inFileTurn } from "./file-turn.js";
 import { removeInside, writeInside } from "./fs-fence.js";
@@ -105,14 +106,15 @@ export class LocalHands {
   // same environment. The agent's own variables come over it, and replace their namesakes in any case (`withEnv`): on
   // Windows `PATH` and `Path` are one name. Filament's own for the command (`given`: a worker's worktree and the
   // developer's folder, for one in its own worktree) come last, apart from what the agent sent. `pasted`: false in a
-  // chat of another machine's agents (passed-env.js `pastedFor`).
+  // chat of another machine's agents (passed-env.js `pastedFor`); `gitLogins`: false there too, and in a website's
+  // visitor's (git-login-env.js).
   /** @returns {Promise<void>} */
-  runTerminal({ command, args = [], env = [], cwd = null, outputByteLimit = null }, term, { env: given = null, pasted = true } = /** @type {{ env?: Record<string, string> | null, pasted?: boolean }} */ ({})) {
+  runTerminal({ command, args = [], env = [], cwd = null, outputByteLimit = null }, term, { env: given = null, pasted = true, gitLogins = pasted } = /** @type {{ env?: Record<string, string> | null, pasted?: boolean, gitLogins?: boolean }} */ ({})) {
     const line = String(command ?? "");
     const argv = (Array.isArray(args) ? args : []).map(String);
     const limit = Number(outputByteLimit) > 0 ? Number(outputByteLimit) : 1_000_000;
     const vars = Object.fromEntries((Array.isArray(env) ? env : []).filter((e) => e?.name).map((e) => [e.name, String(e.value ?? "")]));
-    const envObj = withEnv(withEnv(safeEnv(pastedFor(pasted)), vars), given);
+    const envObj = withGitLogins(withEnv(withEnv(safeEnv(pastedFor(pasted)), vars), given), { cwd: cwd || process.cwd(), own: gitLogins });
     /** @type {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, import("node:stream").Readable>} */
     let child;
     try {

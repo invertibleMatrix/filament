@@ -706,7 +706,7 @@ describe("Codex's bridge against a fake app-server", () => {
     const [start] = sent("cx-basic", "thread/start");
     const { cwd, config, ...settings } = start.params;
     assert.equal(cwd, first.out.cwd);
-    // On Windows git's word for its folder alone (`folderTrusted`).
+    // On Windows git's word for its folder alone (`gitSettings`).
     assert.deepEqual(Object.keys(config || {}).filter((k) => !k.startsWith("shell_environment_policy.set.GIT_CONFIG_")), []);
     assert.deepEqual(settings, { ephemeral: false, approvalPolicy: "never", sandbox: "danger-full-access", model: "gpt-6-astra" });
     const [turn] = sent("cx-basic", "turn/start");

@@ -46,6 +46,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { gitKnown, gitReady, withGitLogins } from "../../adapters/tools/git-login-env.js";
 import { safeEnv } from "../../adapters/tools/hands.js";
 import { killTree } from "../../adapters/tools/kill-tree.js";
 import { programFile, programSpawn, withEnv } from "../../adapters/tools/shell.js";
@@ -476,11 +477,17 @@ export function createScriptWatch({ store, heard, folderOf, secretsOf = () => ({
     });
   }
 
-  /** A watcher's program started once no kill of it is under way: never two of one watcher. @param {string} k @param {Kept} e */
-  function launch(k, e) {
+  /**
+   * A watcher's program started once no kill of it is under way: never two of one watcher. `read`: its folder's
+   * repository was asked which git account it uses (git-login-env.js), as each is before its first start.
+   * @param {string} k @param {Kept} e @param {boolean} [read]
+   */
+  function launch(k, e, read = false) {
     const wait = dying.get(k);
     if (wait) return void track(wait.then(() => launch(k, e)));
     try {
+      const folder = read ? null : folderOf(e.project);
+      if (folder && !gitKnown(folder)) return void track(gitReady(folder).then(() => launch(k, e, true)));
       launchNow(k, e);
     } catch (x) {
       // What no check foresaw: its trouble, and tried again at the longest wait — never left on and silent.
@@ -517,7 +524,7 @@ export function createScriptWatch({ store, heard, folderOf, secretsOf = () => ({
     try {
       run.program = start([...t.command], {
         cwd: folder,
-        env: withEnv(safeEnv(), values),
+        env: withGitLogins(withEnv(safeEnv(), values), { cwd: folder }),
         out: (chunk) => printed(e, run, t, chunk),
         // Hidden before it is cut to its last characters: a secret astride the cut would leave its start.
         err: (chunk) => void (run.over || (run.err = run.hide.text(run.err + chunk).slice(-SCRIPT_LIMITS.stderr))),

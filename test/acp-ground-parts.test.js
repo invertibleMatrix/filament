@@ -270,6 +270,14 @@ describe("an agent's profile (AC0-1)", () => {
     );
   });
 
+  test("a Claude Code session is told of the git logins for its own folder, over what its process was; one told none is given no variable of theirs", () => {
+    const claude = { id: "claude-code", acp: { command: "claude-agent-acp" } };
+    const envOf = (/** @type {Record<string, string> | null} */ gitEnv) =>
+      planToolset({ acp: {}, upstream: claude, proc: { initResult: CLAUDE_INIT }, profile: readProfile(CLAUDE_INIT, confirmedOf(claude)), turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: [], gitEnv }).sessionMeta._meta?.claudeCode?.options?.env ?? {};
+    assert.equal(envOf({ GH_CONFIG_DIR: "/data/git-logins/gh-1", GIT_CONFIG_COUNT: "1" }).GH_CONFIG_DIR, "/data/git-logins/gh-1");
+    assert.deepEqual(Object.keys(envOf(null)).filter((k) => /^(GIT|GH)_/.test(k)), []);
+  });
+
   test("each chip reads its own capability: an agent that declares one thing has that one chip", () => {
     /** @type {[string, any, string[]?][]} */
     const one = [

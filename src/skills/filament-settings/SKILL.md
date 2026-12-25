@@ -97,12 +97,12 @@ told words, the web and context are each chat's.
 | **After an update** | `context.compaction.changeQuestion` | Ask after what the chat sends ahead changed |
 | **The way** | `context.compaction.method` | One summary (`summary`) or Instant fold (`fold`) |
 | **A coding agent's way** | `context.compaction.agent` | Suggested, its own compaction (`own`), it writes a summary (`self`), Filament's copy (`ours`) |
-| **Summaries written by** | `context.compaction.writer` | The same model, or a side model (`context.compaction.model`) |
+| **Summaries written by** | `context.compaction.writer` | The same or a side model (`context.compaction.model`) |
 | **While your agent works** | `subagents.envelopes` | Other agents' results sealed or whole |
 | **Advanced** | `context.carry`, `context.compaction.instantTokens`, `fork.transcript` | A fresh start's carry, the instant fold, what forks carry |
-| Memory › **The archive** | | Its size on disk; **Free disk space** gives its empty room back as Filament next starts |
+| Memory › **The archive** | | Its size; **Free disk space** gives back its empty room at the next start |
 | Memory › **What memory holds**, **A project's memory** | | Lead to Library › Memory, and to a project's page |
-| **Other agents** | | Memory's door for other agents, on Connect other apps |
+| **Other agents** | | On Connect other apps |
 | **Leave this project out of memory** | (memory's left-out folders) | Under a project: no capture, no recall there |
 | **Memory reads its chats**, **Searchable** | `privacy.learn`, `privacy.index` | Under a project |
 | **Remember you across projects**, **Look first for** | `memory.aboutUser.everywhere` (off), `memory.aboutUser.lookFor` | **What it knows of you** leads to the Library |
@@ -122,29 +122,30 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 
 | Page › Row | Setting |
 | --- | --- |
-| Connect other apps › **Address**, **Address with /v1** | Copy, with the apps that take each |
+| Connect other apps › **Address**, **Address with /v1** | To copy, with the apps for each |
 | **Listens on**, **Port** | `server.host` (This computer only `127.0.0.1`, Every network address `0.0.0.0`), `server.port`; after a restart |
 | **Newest key**, **New key** | The inbound keys, masked; a new one goes first, four before it keep working |
 | **Ask apps for a key** | `server.requireAuth` |
-| **Set up an app** | A block to copy for Claude Code, Codex or an SDK |
+| **Set up an app** | A block for Claude Code, Codex or an SDK |
 | **Other agents** | Memory's door (`/mcp/memory`) |
 | Advanced | `server.allowedHosts`, `server.advertiseEffortSuffixes` |
 | Machines › **On my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Windows Firewall**, **Certificate** |
 | **Over Tailscale**, **My own login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
 | **From anywhere**, **Port outside**, **Name outside**, **Port here** | `server.link.enabled`, `server.link.outsidePort`, `server.link.name`, `server.link.port` |
-| **Programs on this computer** | `server.loopbackTrust`: what a program here needs, and who called without the key |
-| **Chats others may watch** | Read-only views of a remote thread here: **filament-remote-access** |
+| **Programs on this computer** | `server.loopbackTrust`: what a program here needs; who called without the key |
+| **Chats others may watch** | Views of a remote thread: **filament-remote-access** |
 | **Stay awake while chats work** | `server.awake`: `power` (plugged in), `always`, `off` |
 | **Say when a machine is overloaded** | `ui.desk.overload` (on): skill **filament-machines** |
 | **Leave your machines**, **This device** | Out of the person's machines; sign out: **filament-remote-access** |
 | Add › **A computer with Filament**, **A phone or a browser**, **A server without Filament** | Pairing: skill **filament-remote-access**; SSH setup: **filament-servers** |
 | A machine › **Run its chats here**, **Run chats I send from it**, **Use my coding agents**, **Use my models and keys**, **Act without asking**, **Full control**, **Use my browser** | What it may do here: skill **filament-remote-agents** |
-| **List its chats in the left bar** | `ui.desk.hidden`: the machines whose chats the left bar leaves out; `filament desk` |
+| **List its chats in the left bar** | `ui.desk.hidden`: the machines it leaves out; `filament desk` |
 | **Browsers and command lines** | Each sign-in, with when it ends and **Sign it out…** |
+| Git accounts › **Add an account…**, **Lend them these accounts** | For git, `gh`, pull requests: **filament-git** |
 | Agent loop › **Roots** | `agentLoop.roots`: the folders it may work in |
 | **Reader model** | `agentLoop.readerModel`: who reads for `delegate_read` |
 | Result cap, tree snapshots | `agentLoop.resultCapChars`, `agentLoop.treeSnapshots` |
-| **Steps before it says where things stand** | `agentLoop.quietSteps`: replies with no words to the person before some are asked for (5; 0 never) |
+| **Steps before it says where things stand** | `agentLoop.quietSteps`: wordless replies before words are asked for (5; 0 never) |
 | **Variables passed to commands** | `agentLoop.envPass`: the names; each row says where its value comes from, **Set value…** seals one (`PUT /api/env-pass/<name>`), **Forget value** drops it |
 | **Where they edit** | `agentLoop.subagents.workspace`: Auto, Patch, Worktree, Session folder |
 | **How soon they compact** | Set in Library › Agents, under **Every sub-agent** |

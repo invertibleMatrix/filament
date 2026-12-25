@@ -29,6 +29,7 @@ import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 import { DESK_USAGE, runDesk } from "./desk-tools.js";
 import { MACHINES_USAGE, connectYours, runMachines } from "./group-tools.js";
 import { machineLoads } from "./machine-loads.js";
+import { GIT_HELP, GIT_USAGE, runGit } from "./git-tools.js";
 import { EMBED_USAGE, runEmbed } from "./embed.js";
 import { BRING_USAGE, CONTINUE_USAGE, runBring, runContinue } from "./continue-tools.js";
 import { PACK_USAGE, runPack } from "./pack.js";
@@ -1989,6 +1990,17 @@ export const COMMANDS = [
     ].join("\n"),
     async run(r) {
       const said = r.flags.load === true ? await machineLoads(r) : await runMachines(r, { ready: () => ready(r), table, when, ago });
+      if (!json(r, said.json)) r.out(said.lines.join("\n"));
+    },
+  },
+  {
+    name: "git",
+    usage: GIT_USAGE,
+    summary: "Your git accounts at GitHub and GitLab, which git, gh and pull requests use in everything Filament starts: the list, and which one this folder's repository uses; add one, pick one, or lend them to your other machines",
+    more: GIT_HELP,
+    async run(r) {
+      const { client } = await ready(r);
+      const said = await runGit(client, r, { ago, apart: async () => (await ready({ ...r, signal: undefined })).client });
       if (!json(r, said.json)) r.out(said.lines.join("\n"));
     },
   },

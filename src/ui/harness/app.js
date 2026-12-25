@@ -11404,6 +11404,12 @@ function applyRoute(route) {
       onClose: () => { location.hash = backTo(); },
       onToast: toast,
       getChain: () => chatOf(state.currentId)?.chainId || "",
+      getProject: () => {
+        const chat = chatOf(state.currentId);
+        const cwd = String(chat?.cwd || "");
+        const id = projectOfChat(chat);
+        return cwd ? { cwd, name: (state.projects || []).find((/** @type {any} */ x) => x.id === id)?.name || cwd.split(/[\\/]+/).filter(Boolean).at(-1) || cwd } : null;
+      },
       // An agent or an orchestrator changed: the open session's Agents tab and widgets show it now.
       onChanged: () => { const c = chatOf(state.currentId); if (c) refreshSessionDoc(c); },
       // An import brought chats in: they are sessions now, and the sidebar lists them.

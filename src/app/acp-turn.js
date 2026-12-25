@@ -562,6 +562,9 @@ export function createAcpTurn(deps) {
       }
     })();
     const theirs = agentDevice !== null;
+    // The person's git accounts (tools/git-login-env.js) go to their own chats: another person's agents' and a website's
+    // visitor's go without.
+    const gitLogins = (!theirs || deps.ownAgents?.(agentDevice) === true) && visitorOf(memory?.archive, chainRefOf(inboundHeaders) || String(mem?.chain || "")) === null;
     // Only the house, the registry or a paired machine's recorded worker start can set a helper's purpose.
     const sessionPurpose = ownCall ? "job" : host || remoteWorker ? "worker" : "chat";
     const peerSpeed = remoteWorker && !host ? workerSpeed : undefined;
@@ -2035,8 +2038,10 @@ export function createAcpTurn(deps) {
       // `theirsOff`), and Claude Code with none of the person's settings nor its own tools that reach past the folder
       // (acp/toolset.js).
       ...(fenced ? { agentsChat: true } : {}),
-      // Under Full control too: what was pasted for this machine's own commands (tools/passed-env.js `pastedFor`).
-      ...(theirs ? { pasted: false } : {}),
+      // Under Full control too, but for another of the person's own machines (devices.js `ownAgents`): what was pasted for
+      // this machine's own commands (tools/passed-env.js `pastedFor`), and the person's git accounts (git-login-env.js).
+      ...(theirs && deps.ownAgents?.(agentDevice) !== true ? { pasted: false } : {}),
+      ...(gitLogins ? {} : { gitLogins: false }),
       // The chat's instruction files off (`loadOn` above): its session opens reading none of its own where its program can
       // (Claude Code's variable, acp/toolset.js). An agent that takes them in only as it starts or compacts its thread
       // (Codex's project docs, codex/bridge.js) follows the switch as it stands now: its next compaction goes without them.
@@ -2379,6 +2384,7 @@ export function createAcpTurn(deps) {
             signal: AbortSignal.any([stopCtl.signal, clientAbort.signal]),
             redact: redactorOf(mem?.sit?.settings?.privacy?.redact),
             modeNow: modeOfChat,
+            gitLogins,
           })
         : null;
     /**

@@ -171,6 +171,21 @@ export const PRESS_TABLE = [
   ["POST /group/machines/:mark/wake", SETTING],
   ["POST /group/sync", SETTING],
   ["POST /group/leave", DOOR],
+  // git-accounts.js: every account here is any agent's to use already, by its name in an address, so which one a
+  // repository uses asks no less; that the person's other machines may ask for the logins is theirs to grant.
+  ["GET /git-accounts", READS],
+  ["GET /git-accounts/found", READS],
+  ["POST /git-accounts", SETTING],
+  ["POST /git-accounts/take", SETTING],
+  ["POST /git-accounts/sign-in", SETTING],
+  ["DELETE /git-accounts/sign-in", NARROWS],
+  ["PUT /git-accounts/pick", SETTING],
+  ["PUT /git-accounts/https", SETTING],
+  ["PUT /git-accounts/lend", body((b) => b?.on === true || b?.may === true)],
+  ["POST /git-accounts/:id/default", SETTING],
+  ["POST /git-accounts/:id/check", SETTING],
+  ["PATCH /git-accounts/:id", WORDS],
+  ["DELETE /git-accounts/:id", NARROWS],
   // system.js
   ["GET /state", READS],
   ["GET /start", READS],

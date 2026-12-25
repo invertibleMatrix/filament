@@ -6,6 +6,8 @@ DELETE /api/artifacts/*
 DELETE /api/coding-agents/*
 DELETE /api/env-pass/*
 DELETE /api/flows/saved/*
+DELETE /api/git-accounts/*
+DELETE /api/git-accounts/sign-in
 DELETE /api/group/machines/*
 DELETE /api/mcp-events/*
 DELETE /api/mcp-servers/*
@@ -71,6 +73,8 @@ GET /api/files/read
 GET /api/files/search
 GET /api/files/tree
 GET /api/flows/saved
+GET /api/git-accounts
+GET /api/git-accounts/found
 GET /api/git/branch
 GET /api/git/branches
 GET /api/git/changes
@@ -285,6 +289,7 @@ PATCH /api/agent-accounts/*
 PATCH /api/artifacts/*
 PATCH /api/config/fields
 PATCH /api/defaults/settings
+PATCH /api/git-accounts/*
 PATCH /api/remote/devices/*
 PATCH /api/runs/*/steer/*
 PATCH /api/sessions/*/settings
@@ -333,6 +338,11 @@ POST /api/fallback-order/chats
 POST /api/files/exists
 POST /api/files/pick-folder
 POST /api/files/reveal
+POST /api/git-accounts
+POST /api/git-accounts/*/check
+POST /api/git-accounts/*/default
+POST /api/git-accounts/sign-in
+POST /api/git-accounts/take
 POST /api/git/footprint/clean
 POST /api/git/places/put-back
 POST /api/git/places/remove
@@ -586,6 +596,9 @@ PUT /api/agents/*
 PUT /api/config
 PUT /api/env-pass/*
 PUT /api/fallback-order
+PUT /api/git-accounts/https
+PUT /api/git-accounts/lend
+PUT /api/git-accounts/pick
 PUT /api/mcp-servers/*/*
 PUT /api/memory/import/prefs
 PUT /api/model-routes

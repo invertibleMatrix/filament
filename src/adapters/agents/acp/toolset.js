@@ -807,7 +807,8 @@ export const openedNative = (opened) => opened?.sessionMeta?._meta?.disableBuilt
  * turn and `pending` to its MCP-token map. `profile`: the agent's, with what drives saw of it (`readProfile`).
  * `line`: the chat's compaction line in tokens, where its turn names one (HarnessV4_Tasks A3) — a side agent's own
  * where `side` (its run names the default share of its window, acp-turn.js); `modelConfig`: the
- * agent's environment sets `CLAUDE_MODEL_CONFIG`. → `line`: the line the session is opened with, null where the
+ * agent's environment sets `CLAUDE_MODEL_CONFIG`; `gitEnv`: what git and gh are told for the chat's folder
+ * (tools/git-login-env.js), which a session with variables of its own (`sessionEnv`) takes. → `line`: the line the session is opened with, null where the
  * agent takes none or none was named; `compactWindow`: the window that hands it (`claudeCompactWindow`), with the
  * record's words for it (`lineWords`). `memoryWorks`: memory works in the turn's chat, its tools offered or not.
  * `trailer`: Settings › Agent loop's `sessions.commitTrailer` is on — Claude Code's attribution is Filament's line, else
@@ -847,6 +848,7 @@ export function planToolset({
   line = /** @type {number | null} */ (null),
   side = false,
   modelConfig = false,
+  gitEnv = /** @type {Record<string, string> | null} */ (null),
   trailer = false,
   relay = relayHere(),
   ownHeaders = /** @type {string | null} */ (null),
@@ -1156,7 +1158,7 @@ export function planToolset({
   // And the cuts of its servers' tools its variables lift (`lifting`), as the session's limits say for the shapes.
   const brief = side || subWanted || turn.sessionPurpose === "worker" || turn.sessionPurpose === "job";
   const cache = profile.sessionEnv ? claudeCacheEnv(turn.cacheTtl ?? (brief ? "5m" : "1h"), ownTtl, prior) : {};
-  const env = { ...offs, ...(quietOff ? { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] } : {}), ...lifting, ...cache };
+  const env = { ...offs, ...(quietOff ? { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] } : {}), ...lifting, ...cache, ...gitEnv };
   const options = { ...(turn.sessionPurpose === "job" ? { persistSession: false } : {}), ...thinking, ...ownAgents, ...kept, ...theirs, ...(Object.keys(env).length ? { env } : {}), ...(settings ? { settings } : {}) };
   const meta = {
     ...(native ? { disableBuiltInTools: true } : {}),

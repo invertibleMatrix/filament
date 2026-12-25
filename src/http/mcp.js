@@ -19,8 +19,9 @@ import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
 import { filedParts } from "../app/served-answer.js";
 import { shapeServer, shapeTools } from "../core/tool-shape.js";
 import { DOOR_ALONE_SERVED, DOOR_SERVED, MCP_DOOR, doorAnswer, doorContext, doorFirst, doorIndex, resolveTool } from "../core/mcp-door.js";
-import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
+import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL, givenTo } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
+import { gitReady } from "../adapters/tools/git-login-env.js";
 import { filamentBelow, keptBelow, keptPastBelow, resolveInside } from "../adapters/tools/fs-fence.js";
 import { widenFor } from "../adapters/git/worktree.js";
 import { widenedWords } from "../adapters/git/sparse.js";
@@ -1226,8 +1227,9 @@ export class McpToolServer {
         } else {
           sink.via = "filament";
           await this.bridge.permitLocal(turn, ctx.upstream, "execute", command, { chat: ctx.chat === true });
+          await gitReady(cwd);
           if (signal?.aborted) throw new Error("the turn was stopped before the command started");
-          const term = { output: "", exit: /** @type {{ exitCode: number | null, signal: string | null } | null} */ (null) }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null, pasted: ctx.turn?.toolsAt?.pasted !== false });
+          const term = { output: "", exit: /** @type {{ exitCode: number | null, signal: string | null } | null} */ (null) }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null, ...givenTo(ctx.turn?.toolsAt) });
           const ms = Math.min(600000, Math.max(1000, Number(args.timeout) || 120000)); let timedOut = false; let timer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
           // The timer must not outlive the command it guards: left running, every Bash call held a 120 s timer after
           // the command had already finished — one per call in production, and a two-minute wait for the process to

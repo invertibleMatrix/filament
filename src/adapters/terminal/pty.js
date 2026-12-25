@@ -5,6 +5,7 @@
 // its tests never need a real shell.
 import { createRequire } from "node:module";
 import { release as osRelease } from "node:os";
+import { withGitLogins } from "../tools/git-login-env.js";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 
 const requireHere = createRequire(import.meta.url);
@@ -31,7 +32,8 @@ export function spawnTerminal(o = {}) {
   // answers "Internal Windows PowerShell error" and exits before the first prompt. A program's is whole already.
   // Without the switch Filament set for itself (tools/own-programs.js): the person's shell finds a folder's program
   // by its name as it does in a terminal of their own.
-  const env = withoutOwnSwitch({ ...(o.program ? o.program.env : { ...process.env, ...o.env }), TERM: "xterm-256color" });
+  // With the person's git accounts, as every command Filament starts (tools/git-login-env.js).
+  const env = withGitLogins(withoutOwnSwitch({ ...(o.program ? o.program.env : { ...process.env, ...o.env }), TERM: "xterm-256color" }), { cwd: o.cwd });
   try {
     /** @type {any} */
     const pty = spawn({ cwd: o.cwd, cols, rows, env, file, args });

@@ -493,6 +493,7 @@ const sinceBlock = (v, r, w) =>
  *   keep of the sub-agents named, each with the chat that keeps it, read as kept: Filament's footprint in a repository
  *   asks it of the helpers its refs and copies name (`known`)
  * @property {(chainId: string) => boolean} [agentsChat]  whether another machine's agents started the chat
+ * @property {(chainId: string) => boolean} [notOwn]  whether those are another person's, not of a machine of the person's own
  * @property {(chainId: string) => { toolsOff: readonly string[], servers: readonly string[] | null } | null} [heldTo]
  *   the card of another machine's sub-agent whose chat it is (core/meta-words.js `heldToOf`): its own are held to it too
  *   (`meta.agentDevice`), or one up its line — the chat it was made from, forked from, or runs a team beside: it sends
@@ -2603,7 +2604,7 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   liveWords?: import("../../services/live-words.js").LiveWords | null,
  *   context?: SubagentContext | null, call?: ReturnType<typeof createInternalCall> | null, now?: () => number,
  *   later?: (fn: () => void, ms: number) => void,
- *   runCheck?: (command: string, o: { root: string, signal: AbortSignal, pasted?: boolean, chat?: string }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
+ *   runCheck?: (command: string, o: { root: string, signal: AbortSignal, pasted?: boolean, gitLogins?: boolean, chat?: string }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
  *   selfBase?: () => string, machines?: import("../../services/machines/index.js").Machines | null, cli?: string, sendsFile?: string | null,
  *   remoteWait?: (ms: number, signal: AbortSignal) => Promise<void>, keptChars?: number, dataDir?: string | null,
  *   wakeClock?: import("../../core/ports.js").WakeClock }} deps
@@ -2621,7 +2622,7 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   (services/live-words.js), a turn on another machine's among them (`mirrorRun`). `wakeClock`: the timers of the
  *   compactions at rest (tests hold them).
  */
-export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted, chat }) => runOwnCommand(command, { root, pasted, signal, chat, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null, wakeClock = undefined }) {
+export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted, gitLogins, chat }) => runOwnCommand(command, { root, pasted, gitLogins, signal, chat, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null, wakeClock = undefined }) {
   const post = call || createInternalCall({ config, log, ...(selfBase ? { selfBase } : {}) });
   // The other machines' side of a sub-agent launched there (the remote-agents plan's s-launch).
   const remote = createRemoteAgents({ machines, ...(remoteWait ? { wait: remoteWait } : {}),
@@ -2641,6 +2642,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   let registryApi = null;
   /** @type {SubagentContext | null} */
   let ctx = context;
+  /** Whether another person's machine's agents started the chat. @param {string} chainId */
+  const notOwn = (chainId) => (ctx?.notOwn ?? ctx?.agentsChat)?.(chainId) === true;
+  /** What a chat's checks are given of the person's: the values pasted for commands, and their git accounts. @param {string} chainId */
+  const givenTo = (chainId) => ({ pasted: !notOwn(chainId), gitLogins: !notOwn(chainId) && ctx?.visitorsChat?.(chainId) !== true });
   /** @type {Map<string, Subagent>} */
   const subs = new Map();
   /** A sub-agent's kept conversation's size in characters, by the array itself (`census`). @type {WeakMap<object, number>} */
@@ -5165,7 +5170,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const runOne = async (command, root, signal, chainId) => {
     const began = now();
-    const r = await runCheck(command, { root, signal, chat: chainId, pasted: !ctx?.agentsChat?.(chainId) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
+    const r = await runCheck(command, { root, signal, chat: chainId, ...givenTo(chainId) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
     const stopped = !!r.stopped;
     return { command, exit: stopped ? null : r.exit, ms: now() - began, output: String(r.output ?? ""), stopped };
   };
@@ -5189,7 +5194,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const checkedOn = async (chainId, cwd, { repo, tree }) => {
     const packages = tree && (await dependencyStamp(repo, cwd));
     if (!packages) return null;
-    const env = Object.entries(safeEnv(pastedFor(!ctx?.agentsChat?.(chainId)))).sort(([a], [b]) => (a < b ? -1 : 1));
+    const env = Object.entries(safeEnv(pastedFor(!notOwn(chainId)))).sort(([a], [b]) => (a < b ? -1 : 1));
     return createHash("sha256").update(JSON.stringify([resolve(cwd), tree, packages, env])).digest("hex");
   };
   /** One snapshot per task, one private copy per lane. Never try the enclosing repository if
@@ -9379,7 +9384,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @param {string} command @param {string} root @returns {Promise<import("./check.js").CheckRun>} */
     const one = async (command, root) => {
       const began = now();
-      const r = await runCheck(command, { root, signal, chat: chain, pasted: !ctx?.agentsChat?.(chain) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
+      const r = await runCheck(command, { root, signal, chat: chain, ...givenTo(chain) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
       const stopped = !!r.stopped || signal.aborted;
       return { command, exit: stopped ? null : r.exit, ms: now() - began, output: String(r.output ?? ""), stopped };
     };

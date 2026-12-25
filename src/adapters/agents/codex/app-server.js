@@ -77,7 +77,9 @@ export function codexProfile(version) {
 export class CodexProcess extends RpcProcess {
   /** @param {import("../agent-process.js").RpcOptions} o */
   constructor(o) {
-    super({ ...o, name: "Codex", jsonrpc: false });
+    // Codex keeps every variable whose name reads like a key from its commands, and git refuses its settings by
+    // environment with those left out: each thread's config says them (bridge.js `gitSettings`).
+    super({ ...o, name: "Codex", jsonrpc: false, gitLogins: false });
     /** What the app-server answered the handshake: its user agent, its home, its platform. @type {any} */
     this.initResult = null;
     // Offers read before account/updated no longer describe this process's account.

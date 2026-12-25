@@ -1013,6 +1013,10 @@ export function createAgentLoopTurn(deps) {
     const fenced = agentsChat && !fullControl(deps.devices ?? null, agentDevice);
     /** The chat is a website's visitor's (services/embed.js). */
     const visitors = visitorOf(archiveOf, sessionChain || chainRef) !== null;
+    // What this machine's own commands are given goes to those of this chat: the values pasted for them, and the
+    // person's git accounts, which no website's visitor works with (tools/git-login-env.js).
+    const pasted = !agentsChat || deps.ownAgents?.(agentDevice) === true;
+    const gitLogins = pasted && !visitors;
     const remoteAccess = agentsChat ? (fenced ? "fenced" : "full") : undefined;
     // Fenced, it works only where their fence lets a chat start (`deps.agentsFolder`), judged at each turn: one started
     // under Full control in a folder the fence refuses (a home or a credentials folder, around Filament's data folder)
@@ -1410,7 +1414,7 @@ export function createAgentLoopTurn(deps) {
     // runs the session-start hooks first, and a block refuses the turn in the hook's words.
     const doc = memState?.sit?.settings || null;
     const calledOf = (/** @type {string} */ tool) => mcpCalled.get(tool) ?? null;
-    const sessionHooks = doc ? createLoopHooks({ doc, cwd: root, session: sessionChain, turn: memState?.prep?.turnN || null, signal: clientAbort?.signal || null, redact, modeNow, calledOf }) : null;
+    const sessionHooks = doc ? createLoopHooks({ doc, cwd: root, session: sessionChain, turn: memState?.prep?.turnN || null, signal: clientAbort?.signal || null, redact, modeNow, calledOf, gitLogins }) : null;
     // A sub-agent keeps the pre- and post-tool hooks — they guard every call — but not the turn-end judgements (the
     // hooks and the read-back), which judge the developer's turn when it ends, not each piece of work inside it: its
     // own end is the subagent-end hooks', as Claude's SubagentStop is.
@@ -2389,7 +2393,7 @@ export function createAgentLoopTurn(deps) {
       }
       if (isWebTool(name))
         return capResult(name, String(await runWebHand(name, input, { searchEndpoint: webCfg.searchEndpoint, searchProvider: webCfg.searchProvider, searchApiKey: webCfg.searchApiKey, allowPrivate: webCfg.allowPrivate === true, signal: signal || null, ...take })));
-      return settled(name, await hand(name, input, r, { signal: signal || null, onOutput, movable, onMoved, owner: shellOwner, seen, ...take, reads, readRules: readFence ? { root: r, rules: readFence } : null, remote, fetchLfs: host?.fetchLfs ?? null, env: worktreeEnv(host), pasted: !agentsChat }));
+      return settled(name, await hand(name, input, r, { signal: signal || null, onOutput, movable, onMoved, owner: shellOwner, seen, ...take, reads, readRules: readFence ? { root: r, rules: readFence } : null, remote, fetchLfs: host?.fetchLfs ?? null, env: worktreeEnv(host), pasted, gitLogins }));
     };
     /**
      * Whether a browser call opens a page of the working folder's own (a `file:` address inside it): a patch's folder
@@ -3845,10 +3849,10 @@ export function createAgentLoopTurn(deps) {
  * on reading, which keep grep and glob out of the files they refuse. `remote`: bash_background's start on another
  * machine (the remote-agents plan's c-tools). `fetchLfs`: a builder's copy that holds Git LFS's files as their pointers
  * fetches one read opens. `theirs`: the chat is another machine's agents' without Full control (hands.js `runHand`).
- * `env`: what a worker in its own worktree's commands are given over the hands' environment (`worktreeEnv`). `pasted`:
- * `runHand`'s.
+ * `env`: what a worker in its own worktree's commands are given over the hands' environment (`worktreeEnv`). `pasted`,
+ * `gitLogins`: `runHand`'s.
  * @param {string} name @param {any} input @param {string} root
- * @param {{ signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, theirs?: boolean, owner?: { session: string, agent: string | null }, seen?: import("../../adapters/tools/hands.js").Sightings, reads?: readonly string[], readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null, fetchLfs?: import("../../adapters/tools/hands.js").FetchLfs | null, env?: Record<string, string> | null, pasted?: boolean }} [o]
+ * @param {{ signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, theirs?: boolean, owner?: { session: string, agent: string | null }, seen?: import("../../adapters/tools/hands.js").Sightings, reads?: readonly string[], readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null, fetchLfs?: import("../../adapters/tools/hands.js").FetchLfs | null, env?: Record<string, string> | null, pasted?: boolean, gitLogins?: boolean }} [o]
  * @returns {Promise<string>}
  */
 const hand = (name, input, root, o = {}) => /** @type {any} */ (runHand)(name, input, { root, ...o });

@@ -18,6 +18,7 @@ import { agentsDevice, drives } from "../guards.js";
 import { agentFolderRefusal } from "./remote.js";
 import { SHELL, startCommand } from "../../adapters/tools/shell.js";
 import { TIMED_OUT_CEILING_MS, safeEnv } from "../../adapters/tools/hands.js";
+import { gitReady, withGitLogins } from "../../adapters/tools/git-login-env.js";
 import { pastedFor, personEnvFresh } from "../../adapters/tools/passed-env.js";
 import { readOnlyCommand } from "../../adapters/tools/read-only-commands.js";
 import { gate, permissionMode, ruled } from "../../app/agent/tools.js";
@@ -227,9 +228,9 @@ export const folderDocument = (a, root) => {
 const byOf = (who) => (who?.kind === "device" ? String(who.device.name) : String(who?.kind || "unknown"));
 /**
  * The environment an exec's command runs in: the bash hand's, without what was pasted for this machine's own commands
- * (passed-env.js) where another machine's agents' `device` runs it. @param {string | null} device
+ * (passed-env.js) where another person's machine's agents run it. @param {boolean} own
  */
-const envOf = (device) => safeEnv(pastedFor(device === null));
+const envOf = (own) => safeEnv(pastedFor(own));
 /** Whose commands count together against EXEC_LIVE_PER_CALLER: a device by its id, else the kind of caller. @param {any} who */
 const callerOf = (who) => (who?.kind === "device" ? `device ${who.device.id}` : String(who?.kind || "unknown"));
 
@@ -244,6 +245,8 @@ export function execRoutes(a) {
   /** @type {Map<string, any>} the execs, running or ended a while, by id */
   const execs = new Map();
   const graceMs = Number(a.execGraceMs) > 0 ? Number(a.execGraceMs) : EXEC_GRACE_MS;
+  /** Whether a command is this machine's own to run: its person's, or that of another of their machines' agents. @param {string | null} device */
+  const ours = (device) => device === null || a.ownAgents?.(device) === true;
 
   /**
    * The verdict on `command` in `root`, as the loop's gate gives a chat's bash (loop.js `judge`): the mode it was sent
@@ -266,7 +269,7 @@ export function execRoutes(a) {
     if (fenced && filamentFolderNamed({ name: "bash", input }, root)) return { mode, redact: redactorOf(doc?.privacy?.redact), verdict: /** @type {const} */ ("refuse"), text: FOLDER_REFUSED, rule: null };
     // The person's own reads land anywhere, but outside Full access none of the keys and secrets past the folder
     // (fs-fence.js `keptPast`), as their chats' commands do (the owner's of 12-19).
-    const readsOnly = (/** @type {string} */ c) => readOnlyCommand(c, { root, shell: SHELL, env: envOf(device), agentsDevice: fenced, anywhere: !fenced, past: mode !== "auto" });
+    const readsOnly = (/** @type {string} */ c) => readOnlyCommand(c, { root, shell: SHELL, env: envOf(ours(device)), agentsDevice: fenced, anywhere: !fenced, past: mode !== "auto" });
     const g = gate(mode, "bash", input, null, undefined, readsOnly, root);
     return { mode, redact: redactorOf(doc?.privacy?.redact), ...ruled(g, ruleFor(rulesFrom(doc), "bash", input, { root, shell: SHELL.kind }), "bash", input, root, (c) => !!readsOnly(c)?.ok) };
   };
@@ -467,7 +470,8 @@ export function execRoutes(a) {
     /** @type {any} */
     let started;
     try {
-      started = startCommand(SHELL, x.command, { cwd: x.cwd, env: envOf(x.device) });
+      const own = ours(x.device);
+      started = startCommand(SHELL, x.command, { cwd: x.cwd, env: withGitLogins(envOf(own), { cwd: x.cwd, own }) });
     } catch (/** @type {any} */ e) {
       return finish(x, { ended: "failed", reason: `could not start the shell: ${e?.message || e}` });
     }
@@ -539,8 +543,10 @@ export function execRoutes(a) {
       guard(async (r) => {
         if (!drives(r.who) && !agentsDevice(r.who)) return sendJson(r.res, 403, { error: "a command runs here for this machine's person, or for another machine's agents with their grant on" });
         const b = await r.json();
-        // The variables passed to commands as the person's environment has them now (passed-env.js), before anything is counted.
-        await personEnvFresh();
+        // The variables passed to commands as the person's environment has them now (passed-env.js), and the login its
+        // folder's repository uses (git-login-env.js), before anything is counted.
+        const at = typeof b?.cwd === "string" && b.cwd.trim() ? folderNow(b.cwd) : null;
+        await Promise.all([personEnvFresh(), at?.root && !at.error ? gitReady(at.root) : null]);
         if (!b || typeof b !== "object" || Array.isArray(b)) return sendJson(r.res, 400, { error: "a JSON object is required: { cwd, command, timeoutMs?, mode? }" });
         const more = Object.keys(b).find((k) => !EXEC_FIELDS.includes(k));
         if (more) return sendJson(r.res, 400, { error: `a command takes ${EXEC_FIELDS.join(", ")} alone — this machine's shell and its environment, no stdin: ${more} is more than that` });
@@ -705,7 +711,7 @@ export function execRoutes(a) {
         if (b.choice != null && !choice) return sendJson(r.res, 400, { error: `choice is the id of one of its options: ${PERMIT_OPTIONS.map((o) => o.id).join(", ")}` });
         const allow = typeof b.allow === "boolean" ? b.allow : choice ? choice.id === "allow" : null;
         if (allow === null) return sendJson(r.res, 400, { error: `a permission is answered by its press: allow true or false, or choice ${PERMIT_OPTIONS.map((o) => o.id).join(" | ")} — words alone never allow` });
-        if (allow) await personEnvFresh();
+        if (allow) await Promise.all([personEnvFresh(), gitReady(x.cwd)]);
         if (x.state !== "asking" || x.halting) return sendJson(r.res, 409, { error: `exec ${x.id} asks nothing now: it ${x.state === "running" ? "runs" : "has ended"}` });
         const words = String(b.words ?? "").trim();
         const by = byOf(r.who);

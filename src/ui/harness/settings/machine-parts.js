@@ -19,7 +19,7 @@ export const card = (m, ...rows) => m("div", { class: "mch-card" }, ...rows.flat
 /**
  * A row: its icon, its words, and what it ends with. `wide`: what it holds in place of words. `path`: the setting it is,
  * which Settings search finds it by.
- * @param {H} m @param {{ label: any, sub?: any, end?: any, wide?: any[], icon?: keyof typeof ICONS, title?: string, cls?: string, path?: string, warn?: boolean }} o
+ * @param {H} m @param {{ label?: any, sub?: any, end?: any, wide?: any[], icon?: keyof typeof ICONS, title?: string, cls?: string, path?: string, warn?: boolean }} o
  */
 export const row = (m, o) =>
   m("div", { class: ["mch-r", o.cls].filter(Boolean).join(" "), ...(o.title ? { title: o.title } : {}), ...(o.path ? { "data-path": o.path } : {}) },
