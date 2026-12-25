@@ -12,6 +12,7 @@ import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { makeKey, markOf, once, signText } from "../src/services/group/keys.js";
 import { ANSWER_MOST, deviceText, enterAt } from "../src/services/group/entry.js";
 import { bindOf, sayCard } from "../src/services/group/statements.js";
+import { createDevices, ownAgents } from "../src/services/devices.js";
 
 /** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
 /** Machines of the person's, each knowing where it answers. @param {(string | { name: string, id: string })[]} names  `id`: one it says @returns {Promise<Machine[]>} */
@@ -262,6 +263,7 @@ test("machines paired before stand as they were: the device kept is known by its
     await pc.app.groupKeeper.run();
     assert.equal(agentsAt(pc, mac)?.token, minted.token, "the same device");
     assert.equal((await (await asAgents(pc, mac, "/remote/me"))?.json()).device.grants.models, true);
+    assert.equal(ownAgents(createDevices({ dataDir: mac.dataDir }), minted.device.id, (mark) => mac.app.group.member(mark)), true, "the Mac knows it as the PC's now, so its agents there are the person's own");
 
     // The work computer is paired, and none of the group. A machine added on the Mac says its id.
     const theirs = await kept(await pairMachines(pc, work), work);
@@ -273,6 +275,7 @@ test("machines paired before stand as they were: the device kept is known by its
       const row = agentsAt(pc, work);
       assert.deepEqual([row?.token, row?.url], [theirs.token, work.far], "the work computer's device stays its own, at its own address");
       assert.equal((await asAgents(pc, work, "/remote/me"))?.status, 200);
+      assert.equal(ownAgents(createDevices({ dataDir: work.dataDir }), theirs.device.id, (mark) => work.app.group.member(mark)), false, "and the work computer takes the PC's agents for nobody of its own");
       assert.match((await list(pc)).find((/** @type {any} */ x) => x.name === "Liar").last.words, /goes by the id of Work/);
     } finally {
       await liar.stop();

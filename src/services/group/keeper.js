@@ -125,6 +125,8 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     if (said?.asleep === true) asleep.set(mark, now());
     else asleep.delete(mark);
     if (was || said?.asleep === true) onMoved();
+    // One that enters here, while it did not answer as it was last asked, is on again: asked at once, as what waits on it does.
+    if (said?.asleep !== true && last.has(mark) && last.get(mark)?.answered !== true) soon();
   };
   /** What this machine says of itself to one of the person's own, never to a server they rent. @param {GroupMember} m */
   const mine = (m) => (m.role === "own" ? { nets: nets(), ...(link ? { link: link.said() } : {}), ...(git ? { git: git.said(m.mark) } : {}) } : {});
@@ -141,7 +143,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     const gone = () => !letIn.has(m.mark) || letIn.get(m.mark)?.card?.id !== m.card?.id;
     try {
       const deviceOnce = once();
-      let { way, answer } = await enter(m, "machine", { ...group.news(m.mark), ...mine(m), ...(row ? { device: row.device.id, deviceOnce } : {}) });
+      let { way, answer } = await enter(m, "machine", { ...group.news(m.mark), ...mine(m), ...(row ? { device: row.device.id, deviceOnce, deviceProof: machines.proofOf(row, deviceText(deviceOnce, m.mark, markOf(group.key()))) } : {}) });
       if (gone()) return;
       let words = "";
       if (row && answer.agents === "known" && machines.provedBy(row, deviceText(deviceOnce, markOf(group.key()), m.mark), answer.proof)) {

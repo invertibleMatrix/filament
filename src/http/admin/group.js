@@ -14,7 +14,7 @@ import { drives, sealedWay } from "../guards.js";
 import { guard } from "./guard.js";
 import { ANSWER_MOST, deviceText } from "../../services/group/entry.js";
 import { MEMBER_GRANTS } from "../../services/group/grants.js";
-import { isMark, markOf } from "../../services/group/keys.js";
+import { isMark, markOf, sameText } from "../../services/group/keys.js";
 import { SELF } from "../../services/group/table.js";
 
 /** The rows answered before any caller is known (index.js), as a pairing's claim is: each proves itself. */
@@ -82,7 +82,7 @@ export function groupRoutes(a) {
     [
       // `{ key, person, once, as, sig, statements?, cards?, device?, agents? }` (services/group/entry.js). → what this
       // machine heard of the person's machines (`news`), and `agents` or `code`. `agents`: how the caller's agents stand
-      // here by the device it keeps (`device`): `known`, `ask` where it has none that stands and may have one, "" where it
+      // here by the device it keeps (`device`, and `deviceProof` that it holds its token): `known`, `ask` where it has none that stands and may have one, "" where it
       // may not; `proof`, that this machine handed that one out (devices.js `proofOf`); asked for (`agents: true`), the device made, its token this once. `code`: a window's.
       // One this machine does not know yet comes in by what it brings: a word signed by one it holds.
       "POST",
@@ -115,6 +115,7 @@ export function groupRoutes(a) {
         const may = m.role === "own" && m.works;
         const has = typeof b.device === "string" && b.device ? a.devices.get(b.device) : null;
         const stands = may && has?.scope === "agent" && has.revokedAt == null && (has.member ? has.member === who.mark : a.devices.machineOf(has.id) === m.card?.id);
+        if (stands && !has.member && typeof b.deviceProof === "string" && sameText(b.deviceProof, a.devices.proofOf(has.id, deviceText(String(b.deviceOnce ?? ""), markOf(g.key()), who.mark)))) a.devices.knowMember(has.id, who.mark);
         if (!may || b.agents !== true) return sendJson(r.res, 200, { ...answer, agents: stands ? "known" : may ? "ask" : "", ...(stands ? { proof: a.devices.proofOf(b.device, deviceText(String(b.deviceOnce ?? ""), who.mark, markOf(g.key()))) } : {}) }, { "cache-control": "no-store" });
         const got = a.devices.mintMember(who.mark, { machine: m.card?.id, from: nameOf(m), grants: MEMBER_GRANTS });
         if (!got.ok) return sendJson(r.res, 500, { error: got.why });

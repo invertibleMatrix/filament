@@ -440,6 +440,17 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       return { ok: true, token, device: told(d) };
     },
     /**
+     * An agents' device let in before its machine was one of the person's here, by a code or the desktop app, known as
+     * that machine's from now on: it proved by its key who it is, and by the token whose device it holds.
+     * @param {string} id @param {string} member  the machine's mark
+     */
+    knowMember(id, member) {
+      const d = devices.find((x) => x.id === id && x.scope === "agent" && x.revokedAt == null && !x.member);
+      if (!d) return;
+      d.member = member;
+      save();
+    },
+    /**
      * Every device of a machine that is the person's no more, or shut out here, revoked: those it was let in for by its
      * key, those its app or its command line paired by a code, and its agents'. → how many.
      * @param {string} member  its mark @param {readonly string[]} [ids]  the ids its Filament went by

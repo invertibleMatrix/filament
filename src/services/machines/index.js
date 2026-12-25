@@ -67,6 +67,11 @@ export function createMachines({ dataDir }) {
       const row = readRemotes(dataDir).find((r) => r.machine.id === m.machine.id && r.device.id === m.device.id);
       return !!row && !isSealed(row.token) && typeof proof === "string" && proof === proofByToken(row.token, text);
     },
+    /** This machine's proof that it holds that device's token, for the one that handed it out; "" where it cannot be read. @param {Machine} m @param {string} text */
+    proofOf: (m, text) => {
+      const row = readRemotes(dataDir).find((r) => r.machine.id === m.machine.id && r.device.id === m.device.id);
+      return row && !isSealed(row.token) ? proofByToken(row.token, text) : "";
+    },
     /**
      * Forget a machine: this device signs out there, then the store lets it go. One that does not answer goes all the
      * same, and `why` says what stopped the sign-out: the device stays listed there until it is revoked. An agents'

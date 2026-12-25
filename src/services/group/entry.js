@@ -29,7 +29,8 @@ const enterText = (e) => `filament-group ${GROUP_WIRE} enter\n${JSON.stringify([
 
 /**
  * What a machine that let another's agents in proves it by (devices.js `proofOf`): the once the asker chose, with both
- * their marks, so one that asks in between, for either of them, gets a proof that is good for no one.
+ * their marks, so one that asks in between, for either of them, gets a proof that is good for no one. The asker proves
+ * the same way that it holds the token, with the two marks the other way round: neither proof is the other's.
  * @param {string} asked @param {string} asker @param {string} answerer
  */
 export const deviceText = (asked, asker, answerer) => `filament-group ${GROUP_WIRE} device\n${JSON.stringify([asked, asker, answerer])}`;

@@ -46,6 +46,7 @@ const keeping = (here, there, answer, rows, clientOf = async () => ({}), more = 
     },
     forget: async (/** @type {any} */ row) => void rows.splice(rows.indexOf(row), 1),
     clientOf,
+    proofOf: (/** @type {any} */ row, /** @type {string} */ text) => `${row.token} ${text}`,
     provedBy: (/** @type {any} */ row, /** @type {string} */ text, /** @type {unknown} */ proof) => proof === `${row.token} ${text}`,
   };
   const keeper = createGroupKeeper({
@@ -185,6 +186,31 @@ test("a machine that enters twice in the same moment is let in both times, and b
   const enter = () => enterAt("https://mac.example", mac.key(), { group: pc, fetchImpl });
   assert.deepEqual(await Promise.all([enter(), enter()]), [{ mark: markOf(pc.key()) }, { mark: markOf(pc.key()) }]);
   assert.match(String(/** @type {any} */ (entry.prove(said[0])).why), /answered before/);
+});
+
+test("a machine that did not answer is asked again the moment it enters here, and one that answered is not", async () => {
+  const [pc, mac] = [machine("PC"), machine("Mac")];
+  add(pc, mac);
+  let up = false;
+  const it = keeping(pc, mac, () => {
+    if (!up) throw new TypeError("fetch failed");
+    return { agents: "" };
+  }, []);
+  try {
+    await it.keeper.run();
+    const before = it.entered.length;
+    assert.equal(it.keeper.standing(markOf(mac.key())).last?.answered, false);
+    up = true;
+    it.keeper.heard(markOf(mac.key()), {});
+    await until(() => it.keeper.standing(markOf(mac.key())).last?.answered, "the Mac asked again");
+    const asked = it.entered.length;
+    assert.ok(asked > before);
+    it.keeper.heard(markOf(mac.key()), {});
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(it.entered.length, asked, "and once it answers, what it says asks nothing");
+  } finally {
+    await it.keeper.stop();
+  }
 });
 
 test("a server past its end is kept no more, by the clock alone", async () => {
