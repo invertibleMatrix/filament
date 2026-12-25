@@ -3,7 +3,7 @@
 // any of them and is believed for its signature alone, never for who brought it:
 // - `member`: a person's key says a machine is theirs. `own` is one of their computers: it opens the others and may add
 //   and remove machines. `rented` is a server the others open, which opens none of them. `works`: its agents may work on
-//   the others. `until`: a rented one's end, where it has one.
+//   the others; a phone has none. `until`: a rented one's end, where it has one.
 // - `removal`: a person's key says a machine is theirs no more, for good. `stays` names every machine that stays, so what
 //   the removed one alone had vouched for is vouched for anew (`kept`) or goes with it; `gone`, the short names of every
 //   key removed before, so a machine that joins later knows them too; `id`, the id it went by, for what it was let in by

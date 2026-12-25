@@ -4,12 +4,14 @@
 // window is opened on any by a code its key got; one removed, or shut out, is let in nowhere, and what it held open ends.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { pairMachines, startMachine } from "./helpers/two-machines.js";
 import { until } from "./helpers/wait.js";
 import { readRemotes } from "../src/services/machines/remotes.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { makeKey, markOf, once, signText } from "../src/services/group/keys.js";
 import { ANSWER_MOST, deviceText, enterAt } from "../src/services/group/entry.js";
+import { bindOf, sayCard } from "../src/services/group/statements.js";
 
 /** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
 /** Machines of the person's, each knowing where it answers. @param {(string | { name: string, id: string })[]} names  `id`: one it says @returns {Promise<Machine[]>} */
@@ -148,6 +150,48 @@ test("a rented server is opened by all and opens none; shut out on one machine, 
     assert.equal(agentsAt(pc, mac), undefined);
   } finally {
     await Promise.all([pc, mac, server].map((m) => m.stop()));
+  }
+});
+
+// (fails before: yes — every machine added was let have agents at work on the others, a phone, which has none, too)
+test("a phone joins with one key for both and no address: it opens each machine with no code, no agents of it work on any, and removed it is let in nowhere", async () => {
+  const [pc, mac] = await start("PC", "Mac");
+  try {
+    await add(pc, mac);
+    await holds(mac, "PC");
+    const pair = makeKey();
+    const id = randomUUID();
+    const json = { "content-type": "application/json", "x-filament-ui": "1" };
+    /** @param {Machine} m @param {string} path @param {any} body @param {string} [token] */
+    const post = async (m, path, body, token) => {
+      const r = await pinnedFetch(m.lan.fingerprint)(`${m.far}/api${path}`, { method: "POST", headers: { ...json, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+      return { status: r.status, body: await r.json() };
+    };
+    const { code } = (await call(pc, "POST", "/remote/pair", { scope: "full" })).body;
+    const { token } = (await post(pc, "/remote/claim", { code, name: "Phone", machine: id })).body;
+    const me = await (await pinnedFetch(pc.lan.fingerprint)(`${pc.far}/api/remote/me`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.ok(me.desk.includes("group-phone"), "it hears first that a phone may join here");
+    const card = sayCard({ id, name: "Phone", kind: "phone", seq: 1, ways: [] }, pair);
+    const joined = await post(pc, "/group/join", { who: { key: pair.public, person: pair.public, bind: bindOf(pair, pair), card }, as: "own" }, token);
+    assert.equal(joined.status, 200, JSON.stringify(joined.body));
+    await Promise.all([holds(pc, "Mac Phone"), holds(mac, "PC Phone")]);
+    for (const m of [pc, mac]) assert.deepEqual((await list(m)).filter((/** @type {any} */ x) => x.name === "Phone").map((/** @type {any} */ x) => [x.kind, x.role, x.works, x.ways]), [["phone", "own", false, []]]);
+    // What enters is the phone, by the one key it has.
+    const group = /** @type {any} */ ({ key: () => pair.public, machineKey: () => pair, personKey: () => pair });
+    const enter = (/** @type {Machine} */ m, /** @type {"machine" | "window"} */ as, body = {}) => enterAt(m.far, m.app.group.key(), { group, as, body, fetchImpl: pinnedFetch(m.lan.fingerprint) });
+    assert.equal((await enter(mac, "machine", { agents: true })).agents, "", "no agents' device is made for it");
+    const window = await enter(mac, "window");
+    const there = await post(mac, "/remote/claim", { code: window.code, name: "Phone", machine: id });
+    assert.equal(there.body.device?.scope, "full", JSON.stringify(there.body));
+    const at = (await list(pc)).find((/** @type {any} */ x) => x.name === "Phone").mark;
+    assert.equal((await call(pc, "DELETE", `/group/machines/${at}`, { lost: true })).status, 200);
+    await Promise.all([holds(pc, "Mac"), holds(mac, "PC")]);
+    const no = await enter(mac, "window").then(() => null, (e) => e);
+    assert.equal(no?.body?.removed, true);
+    const gone = await pinnedFetch(mac.lan.fingerprint)(`${mac.far}/api/remote/me`, { headers: { authorization: `Bearer ${there.body.token}` } });
+    assert.deepEqual([gone.status, (await gone.json()).pair], [403, "/ui/pair.html"], "and its window there ended: whoever asks with it is asked to pair");
+  } finally {
+    await Promise.all([pc.stop(), mac.stop()]);
   }
 });
 

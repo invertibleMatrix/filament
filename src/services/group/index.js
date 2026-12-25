@@ -415,7 +415,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       if (stand().members.size >= MEMBERS_MOST - 1 && !was) throw new Error(`${MEMBERS_MOST} machines are the most: remove one first`);
       const unsaved = moved(() => {
         if (goes) said = [...said, sayRemoval({ key: goes.key, id: idOf(goes), lost: false, ...restWithout(known(), [goes.mark], now(), blocked) }, by)];
-        said = [...said, sayMember({ key: who.key, person: role === "own" ? who.person : null, bind: role === "own" ? who.bind : null, role, works: role === "own", until: role === "rented" ? until : null }, by)];
+        said = [...said, sayMember({ key: who.key, person: role === "own" ? who.person : null, bind: role === "own" ? who.bind : null, role, works: role === "own" && card.kind !== "phone", until: role === "rented" ? until : null }, by)];
         if (card.seq > (cards.get(mark)?.seq ?? 0)) keepCard(card, stand().members);
         blocked.delete(mark);
       }, { cards: true });

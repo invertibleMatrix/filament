@@ -95,7 +95,7 @@ test("the app's main process: the harness shows at the launch, waits with the ap
   assert.match(main, /void w\.loadURL\(waitPage\(waitWords\(state, port\), \{ dark, busy: underWay\(state\), bar, version: appVersion\(ROOT\) \}\)\)\.catch\(\(\) => \{\}\);/);
   // As Filament's state moves the waiting windows say it; at its answer each takes its page, at the route it was asked.
   // The windows' browser session first (src/services/owner.js), so the page they load calls with it.
-  assert.match(main, /if \(state === "up" \|\| taken\?\.kind === "attach"\) void ownerSession\(\)\.finally\(reload\);\n {4}else for \(const w of waiting\.keys\(\)\) paintWait\(w\);/);
+  assert.match(main, /if \(state === "up" \|\| taken\?\.kind === "attach"\) void ownerSession\(\)\.finally\(reload\)\.finally\(followGroup\);\n {4}else for \(const w of waiting\.keys\(\)\) paintWait\(w\);/);
   // (fails before: yes — the hunt on x45: a mint that got no answer stood as done, so no call asked again, and a window
   // that loaded with none sat at the pairing page however late the session came)
   assert.match(main, /const ownerSession = \(\) => \(minting \?\?= mint\(\)\.finally\(\(\) => \(minting = null\)\)\);/, "every asker shares the mint under way");

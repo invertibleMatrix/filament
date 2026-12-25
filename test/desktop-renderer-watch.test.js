@@ -266,7 +266,7 @@ describe("main watches its windows and its memory", () => {
     assert.match(main, /const sampling = setInterval\(\(\) => \{\n\s+if \(!sampler\.willWrite\(\)\) \{\s*try \{\s*sampler\.sample\(\);\s*\} catch \{\}\s*return;\s*\}[^]*?const finish = \(\) => \{\s*censusWait = null;\s*try \{\s*sampler\.sample\(\);\s*\} catch \{\}\s*\};[^]*?const cap = setTimeout\(done, 250\);[^]*?\}, SAMPLE_EVERY_MS\);\s*sampling\.unref\?\.\(\);/);
   });
   test("the server's census, posted over its port, is heard for the next line; its process is the fork's, and its end is written", () => {
-    assert.match(main, /c\.on\("message", \(\/\*\* @type \{any\} \*\/ m\) => \{\s*if \(m\?\.started\) sup\.heard\(\);\s*try \{\s*sampler\.heard\(m\?\.census\);/);
+    assert.match(main, /c\.on\("message", \(\/\*\* @type \{any\} \*\/ m\) => \{\s*if \(m\?\.started\) sup\.heard\(\);\n(?: +(?:\/\/|if)[^\n]*\n)*\s*try \{\s*sampler\.heard\(m\?\.census\);/);
     assert.match(main, /sampler\.serverStarted\(Number\(c\.pid\)\)/);
     assert.match(main, /c\.on\("exit", \(\/\*\* @type \{number\} \*\/ code\) => \{\s*try \{\s*sampler\.serverEnded\(code\);/);
   });

@@ -644,9 +644,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * from another machine, and from here to it, under a ticket of its own (move.js) — Continue on another machine. `load`:
  * it says how loaded it is (GET /machine/load). `chat-acts`: its page takes an item of a chat's menu by the chat's address
  * (ui/harness/lib/router.js `TASK_ACTS`), the desk's left bar's for a chat there. `group`: it is one of the person's
- * machines by its keys, added once for all of them (group.js).
+ * machines by its keys, added once for all of them (group.js). `group-phone`: so is a phone, which opens each of them and
+ * whose agents work on none, as it has none (a Filament from before let them).
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group", "group-phone"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";
