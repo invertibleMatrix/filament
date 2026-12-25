@@ -3,6 +3,7 @@
 // the stub document, Filament's answers played by the test.
 import { after, afterEach, before, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
+import { mockTimers } from "./helpers/clock.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
@@ -15,7 +16,7 @@ before(async () => {
   ({ createSeenLine } = await import("../src/ui/harness/conversation/seen-line.js"));
 });
 after(() => dom.restore());
-beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+beforeEach(() => mockTimers(mock.timers, { apis: ["setTimeout"] }));
 afterEach(() => mock.timers.reset());
 
 const artifact = (/** @type {string} */ name, /** @type {number} */ at, more = {}) => ({ kind: "artifact", key: `artifact:${name}`, name, title: name.toUpperCase(), icon: "doc", type: "doc", v: 1, at, turn: 1, call: "c", visual: null, helper: null, exchange: null, ...more });
