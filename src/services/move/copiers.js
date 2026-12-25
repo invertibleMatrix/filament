@@ -1,10 +1,10 @@
 // @ts-check
-// The copies under way, each in a process of its own (copier.js) at a low priority: started at its first call, ended
-// once nothing asked it for a while, started again as it was by the next call — after an end of its own, or
-// Filament's, too: what a copy is opened with is kept beside its journal, in `<dataDir>/moves/<transfer>/`.
+// The copies under way, each in a process of its own (copier.js): started at its first call, ended once nothing asked
+// it for a while, started again as it was by the next call — after an end of its own, or Filament's, too: what a copy is
+// opened with is kept beside its journal, in `<dataDir>/moves/<transfer>/`.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { constants, setPriority, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyFailure, failureHead, frameOf, frameReader, isTransfer } from "../../core/move-wire.js";
@@ -74,6 +74,8 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
 
   /** @param {string} transfer @param {Opened} opened @param {boolean} [anew]  asked for now, not gone on with @returns {Lane} */
   const start = (transfer, opened, anew = false) => {
+    // At the priority of everything else: on Windows one below it gets next to nothing while a build has every core, and
+    // a chat is moved off a machine as it is that busy. What holds a copy back is its pace (`run`, pump.js).
     const child = spawn(runtime.execPath, ["--no-warnings", CHILD], {
       cwd: folderOf(transfer),
       env: envOf(),
@@ -86,9 +88,6 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
     const lane = { child, pipe, ready: Promise.resolve(), asks: new Map(), idle: null, gone: Promise.resolve() };
     let words = "";
     child.stderr?.setEncoding("utf8").on("data", (d) => (words = (words + d).slice(-WORDS_MOST)));
-    try {
-      if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-    } catch {} // the system may not let it: the copy runs all the same
     lane.gone = new Promise((done) => {
       const end = (/** @type {any} */ why) => {
         if (lanes.get(transfer) === lane) lanes.delete(transfer);

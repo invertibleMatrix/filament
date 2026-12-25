@@ -4,7 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { getPriority } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { cloneWith } from "../src/adapters/git/move-repo.js";
 import { repoKeyOf } from "../src/app/agent/remote-agents.js";
@@ -48,6 +50,23 @@ async function send(t, copiers, transfer, from) {
   const { calls } = sourceCalls(s, { roots: Object.entries(from).map(([key, path]) => ({ key, path })) });
   return copy({ source: endOf(calls), landing: (h, b) => copiers.call(transfer, h, b ?? null), signal: new AbortController().signal });
 }
+
+test("a copy's process runs at the priority of everything else: one below it is starved on Windows while every core is busy", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-priority");
+  put(from, { "a.txt": "a" });
+  /** @type {import("node:child_process").ChildProcess[]} */
+  const started = [];
+  const seen = (/** @type {any} */ e) => void started.push(e.process);
+  subscribe("child_process", seen);
+  t.after(() => unsubscribe("child_process", seen));
+  const transfer = id();
+  await m.copiers.open(transfer, { role: "source", what: { roots: [{ key: "project", path: from }] } });
+  while (!(await m.copiers.call(transfer, { op: "scan", pass: "one", measure: true })).head.done);
+  // The copy's own stays for the next thing asked of it.
+  assert.ok(started[0]?.pid);
+  assert.equal(getPriority(started[0].pid), getPriority());
+});
 
 test("a project comes whole into a folder of its own, by one rename, and is nothing before", async (t) => {
   const m = machine(t);
