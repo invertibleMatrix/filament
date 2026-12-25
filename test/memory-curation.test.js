@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { KEY_PROMPT, MERGE_PROMPT, VERIFY_PROMPT, DOSSIER_PROMPT, mayMerge, survivorOrder, excerptOf } from "../src/services/memory/curator.js";
 import { confidenceOf, DOSSIER_SECTIONS, DOSSIER_UNUSED_SESSIONS } from "../src/services/memory/brain.js";
 import { memoryCommand } from "../src/app/commands/mem.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { world, memoryLines } from "./fixtures/memory-world.mjs";
 import { fileURLToPath } from "node:url";
 import { NODE } from "./helpers/runtime.js";
@@ -248,6 +249,34 @@ test("keyed as one of several values, a claim retires no other value in its slot
     assert.deepEqual([py, rs].map((x) => w.svc.archive.items.get(x.id).status), ["inferred", "inferred"], "both values stand");
   });
 });
+
+test("values two of the person's machines learned apart are settled where they meet, with no model: the newer stands, the user's word holds, once", () =>
+  inFolder(async (dir) => {
+    const mac = new Archive({ file: join(dir, "mac.db") });
+    try {
+      await world({ models: { summarizer: "judge" }, callModel: scripted({}) }, async (w) => {
+        const { projectId, learned } = await project(w);
+        const there = String(mac.ensureProject(dir, { name: "game" }).id);
+        /** @param {string} text @param {string} slot @param {string} value @param {string} [origin] */
+        const onMac = (text, slot, value, origin = "learner") => mac.items.add({ projectId: there, kind: "fact", text, origin, slot: { slot, value } });
+        onMac("the build uses bun", "project · package manager", "bun");
+        onMac("the api listens on port 9000", "api · port", "9000");
+        const pnpm = await learned("fact", "the build uses pnpm", { slot: { slot: "project · package manager", value: "pnpm", multi: false }, ageDays: 2 });
+        const users = await usersPort(w, projectId);
+        w.svc.brain.keyClaim(users, { slot: "api · port", value: "3000", multi: false }, { by: "curator" });
+        const page = mac.sync.page({ project: there, epoch: "", from: 0, me: "mac", root: null });
+        w.svc.archive.sync.take({ page: JSON.parse(JSON.stringify(page)), project: projectId, me: "pc", root: null });
+        const status = () => Object.fromEntries(w.svc.archive.items.list({ projectId, limit: 9 }).map((/** @type {any} */ i) => [i.slot_value ?? i.text, i.status]));
+        assert.deepEqual([status().pnpm, status().bun, status()["9000"]], ["inferred", "inferred", "inferred"], "as they came");
+        const r = await w.svc.curator.run(projectId);
+        assert.deepEqual([r.slotRetired, status().pnpm, status().bun, status()["9000"], w.svc.archive.items.get(users).status], [2, "superseded", "inferred", "dismissed", "confirmed"], JSON.stringify(r));
+        assert.match(w.svc.archive.items.get(pnpm.id).invalid_reason, /^a newer value in its slot \(project · package manager\): i\d+ says bun$/);
+        assert.deepEqual([...w.svc.archive.sync.met(projectId)], [], "settled once");
+      });
+    } finally {
+      mac.close();
+    }
+  }));
 
 // ---- M4-4: re-verify ----
 test("a claim whose file changed is checked against it: holds loses the label, wrong is retired, unsure is asked once per file state", () =>

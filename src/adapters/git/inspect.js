@@ -984,6 +984,18 @@ export function withoutCredentials(url) {
 }
 
 /**
+ * The commit a repository's HEAD leads back to by first parents: the same in every whole clone of it, whatever its folder is
+ * called; a shallow clone's is the commit its history is cut at. Null for one with no commit yet, undefined where git did not say.
+ * @param {string} repo @returns {Promise<string | null | undefined>}
+ */
+export async function firstCommit(repo) {
+  const r = await git(["rev-list", "--first-parent", "--max-parents=0", "HEAD"], { cwd: repo });
+  if (r.code === -1) return undefined;
+  const root = r.code === 0 ? r.out.trim().split("\n")[0].trim() : "";
+  return /^[0-9a-f]{40}$/.test(root) ? root : null;
+}
+
+/**
  * A folder's remote: `origin`, else the first its repository's own config names, with no credentials in its URL
  * (`withoutCredentials`). Null where the folder is in no repository, git refuses it, or it has no remote. Read from
  * the repository's config alone — a remote in the person's global config is no remote of this repository's.

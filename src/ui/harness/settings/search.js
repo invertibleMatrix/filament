@@ -261,7 +261,8 @@ let stopWatch = null;
 /**
  * The row a jump names, once its page has drawn it: a closed part around it opened, scrolled to the middle and lit
  * for two seconds. A page that draws after a read is watched until the row comes, or the page goes; one that draws
- * again while the row is lit has its new row lit, so the light lasts its two seconds.
+ * again while the row is lit has its new row lit, and brought back in sight where what came above it moved it, so the
+ * light lasts its two seconds.
  * @param {any} body @param {Jump} go @param {{ later?: (fn: () => void, ms: number) => any }} [io]
  */
 export function lightRow(body, go, io = {}) {
@@ -269,14 +270,24 @@ export function lightRow(body, go, io = {}) {
   stopWatch = null;
   if (!go.label && !go.selector) return;
   const later = io.later || ((fn, ms) => setTimeout(fn, ms));
-  /** The row lit now. @type {any} */
-  let lit = null;
+  /** The row lit now, and how far down the page it stood. @type {any} */
+  let lit = null, at = 0;
+  /** How far down the page a row stands, wherever the person scrolled to. @param {any} row */
+  const downOf = (row) => {
+    if (!row.getBoundingClientRect) return 0;
+    let down = row.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    for (let el = row.parentNode; el; el = el === body ? null : el.parentNode) down += el.scrollTop || 0;
+    return Math.round(down);
+  };
   const light = () => {
     const row = findRow(body, go);
-    if (!row || row === lit) return;
-    for (let part = row.closest?.("details"); part; part = part.parentNode?.closest?.("details")) part.open = true;
+    if (!row) return;
+    if (row !== lit) for (let part = row.closest?.("details"); part; part = part.parentNode?.closest?.("details")) part.open = true;
+    const was = at;
+    at = downOf(row);
+    if (!lit || at !== was) row.scrollIntoView?.({ block: "center" });
+    if (row === lit) return;
     if (!lit) {
-      row.scrollIntoView?.({ block: "center" });
       later(() => {
         lit.classList.remove("is-lit");
         stop();

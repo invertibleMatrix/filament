@@ -18,7 +18,7 @@ const WAKE_LOOK_MS = 1000;
 
 /** @typedef {{ dataDir: string, words: string[], flags: Record<string, string | true>, signal?: AbortSignal }} Run */
 /** How a list is said, as the other commands say theirs. @typedef {{ table: (rows: string[][]) => string, when: (at: number) => string, ago: (ms: number) => string }} Say */
-/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string }, asleep?: number, waking?: { at: number, failed?: true } }} Member */
+/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string }, asleep?: number, waking?: { at: number, failed?: true }, memories?: { at?: number, words?: string, off?: boolean, asking?: boolean, same?: boolean } }} Member */
 
 /** A Filament's API asked, a refusal answered as it came (services/group/introduce.js). @param {any} client @returns {import("../services/group/introduce.js").Ask} */
 const askOf = (client) => async (path, { method = "GET", body, ms } = {}) => {
@@ -67,7 +67,7 @@ async function list(r, { table, when, ago }) {
   const g = await groupHere(r);
   const kept = readRemotes(r.dataDir);
   /** @param {Member | undefined} m */
-  const said = (m) => (g ? { yours: m?.role ?? null, ...(m ? { mark: m.mark, shutOut: m.blocked, ...(m.last ? { last: m.last } : {}) } : {}) } : {});
+  const said = (m) => (g ? { yours: m?.role ?? null, ...(m ? { mark: m.mark, shutOut: m.blocked, ...(m.last ? { last: m.last } : {}), ...(m.memories ? { memories: m.memories } : {}) } : {}) } : {});
   const json = [
     ...kept.map((x) => ({ ...shownRemote(x), ...said(g?.machines.find((/** @type {Member} */ m) => m.id === x.machine.id)) })),
     ...(g?.machines ?? []).filter((/** @type {Member} */ m) => !kept.some((x) => x.machine.id === m.id)).map((/** @type {Member} */ m) => ({ name: m.name, url: "", machine: m.id, device: null, scope: null, connectedAt: null, ...said(m) })),
@@ -78,6 +78,7 @@ async function list(r, { table, when, ago }) {
   const lines = [table([["name", ...(g ? ["yours"] : []), "address", "as", "since"], ...json.map((m) => [m.name, ...(g ? [yours(m)] : []), m.url || "-", m.device ? `${m.device} (${m.scope})` : "not connected", m.connectedAt ? when(m.connectedAt) : "-"])])];
   for (const m of g?.machines ?? []) if (m.asleep && !m.blocked) lines.push(`${m.name} went to sleep ${ago(Date.now() - m.asleep)} ago: filament machines wake ${/\s/.test(m.name) ? `"${m.name}"` : m.name}`);
     else if (m.last && !m.last.answered && !m.blocked) lines.push(`${m.name} did not answer ${ago(Date.now() - m.last.at)} ago: ${m.last.words}`);
+  for (const m of g?.machines ?? []) if (m.memories?.words && !m.memories.off && !m.blocked && m.last?.answered !== false) lines.push(`${m.name}'s memories could not be read ${ago(Date.now() - (m.memories.at ?? 0))} ago: ${m.memories.words}`);
   if (g?.strange) lines.push("Your other machines do not know the key this one signs with now: add one of them again (filament machines add), and the others hear of it.");
   // A server the person rents is told no address of theirs, and opens none; and while the app runs, its window opens them.
   const open = g?.person === "app" ? null : (g?.machines ?? []).find((/** @type {Member} */ m) => m.ways.length && !m.blocked && !kept.some((x) => x.machine.id === m.id && x.device.scope !== "agent"));

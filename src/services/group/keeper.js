@@ -19,6 +19,8 @@ export const WAYS_EVERY_MS = 30_000;
 const LOST_MS = 60 * 60_000;
 /** How long after a change the others are told: several made at once go as one. */
 const SOON_MS = 50;
+/** How long a page of what another machine shares may take, by a slow line too. */
+const ASKS_MS = 30_000;
 /**
  * How long before this machine hears it was removed a code typed on another still stands: a machine that was off as it
  * went, on again and paired by the person anew, hears of its removal only then.
@@ -41,13 +43,14 @@ export const WAKE_MS = 90_000;
  *   log?: (level: string, msg: string) => void, now?: () => number, everyMs?: number, onMoved?: () => void,
  *   nets?: () => import("./wake.js").Net[], send?: typeof sendWake, wakeEveryMs?: number,
  *   link?: Pick<import("../link/index.js").Link, "said" | "wayTo" | "isWay" | "might" | "rest" | "line"> | null,
- *   git?: { said: (mark: string) => unknown[], heard: (mark: string, list: unknown) => void } | null }} o
+ *   shares?: Record<string, { said: (mark: string) => unknown, heard: (mark: string, said: unknown) => void }> }} o
  *   `ways`: where this machine answers now; `fetchFor`: a fetch pinned to a way's certificate, where it has one;
  *   `onMoved`: the page and the app hear that the list is another; `nets`, `send`: the networks this machine is on, and the packet that wakes one sent there;
- *   `link`: the lines to them from anywhere, tried where no address of theirs answers; `git`: whose git accounts this
- *   machine lends one of the person's own, and what one of them says it lends (app/git-lending.js)
+ *   `link`: the lines to them from anywhere, tried where no address of theirs answers; `shares`: what the
+ *   person's own machines tell one another beside, each by its name: whose git accounts one lends (`git`, app/git-lending.js),
+ *   where its memories stand (`memory`, app/memory-sync.js)
  */
-export function createGroupKeeper({ group, devices, machines, ways, fetchFor, log = () => {}, now = () => Date.now(), everyMs = KEEP_EVERY_MS, onMoved = () => {}, nets = netsHere, send = sendWake, wakeEveryMs = WAKE_EVERY_MS, link = null, git = null }) {
+export function createGroupKeeper({ group, devices, machines, ways, fetchFor, log = () => {}, now = () => Date.now(), everyMs = KEEP_EVERY_MS, onMoved = () => {}, nets = netsHere, send = sendWake, wakeEveryMs = WAKE_EVERY_MS, link = null, shares = {} }) {
   /** @type {Map<string, Last>} */
   const last = new Map();
   /** Since when each that said it goes to sleep does: till it is heard again. @type {Map<string, number>} */
@@ -60,6 +63,8 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** @type {Promise<void> | null} */
   let running = null;
   let again = false;
+  /** Whether what waits for a round is for the person's own machines alone. */
+  let dueOwn = true;
   /** Machines removed here that are still to hear it. @type {Map<string, GroupMember>} */
   const owed = new Map();
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -99,13 +104,14 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /**
    * A machine entered at the first of its addresses it answers at.
    * @param {GroupMember} m @param {import("./entry.js").As} as @param {Record<string, unknown>} body @param {string} [first]  the address tried before the others
+   * @param {number} [timeoutMs]  how long its answer may take
    */
-  const enter = async (m, as, body, first = "") => {
+  const enter = async (m, as, body, first = "", timeoutMs = undefined) => {
     /** @type {import("./entry.js").EntryError | null} */
     let failed = null;
     for (const way of waysTo(m).sort((a, b) => Number(b.url === first) - Number(a.url === first))) {
       try {
-        return { way, answer: await enterAt(way.url, m.key, { group, as, body, fetchImpl: fetchFor(way), signal: ends.signal }) };
+        return { way, answer: await enterAt(way.url, m.key, { group, as, body, fetchImpl: fetchFor(way), signal: ends.signal, ...(timeoutMs ? { timeoutMs } : {}) }) };
       } catch (/** @type {any} */ e) {
         failed = e;
         // A machine that answered, and said no, says it at every address.
@@ -118,7 +124,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** A machine of the person's heard now: it is awake, and says where it is. @param {string} mark @param {any} said */
   const heard = (mark, said) => {
     if (said && "nets" in said) group.hearNets(mark, said.nets);
-    if (said && "git" in said && group.member(mark)?.role === "own") git?.heard(mark, said.git);
+    if (said && group.member(mark)?.role === "own") for (const [name, share] of Object.entries(shares)) if (name in said) share1(name, () => share.heard(mark, said[name]));
     const moved = !!said && "link" in said && group.hearLink(mark, said.link);
     const was = moved || asleep.has(mark) || waking.has(mark);
     waking.delete(mark);
@@ -128,8 +134,18 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     // One that enters here, while it did not answer as it was last asked, is on again: asked at once, as what waits on it does.
     if (said?.asleep !== true && last.has(mark) && last.get(mark)?.answered !== true) soon();
   };
+  /** One share asked or told: what it fails for keeps the machines from hearing nothing else of each other. @template T @param {string} name @param {() => T} act @returns {T | undefined} */
+  const share1 = (name, act) => {
+    try {
+      return act();
+    } catch (/** @type {any} */ e) {
+      log("warn", `group: ${name}: ${e?.message || e}`);
+    }
+  };
+  /** What each share says to one of the person's own, by its name. @param {string} mark */
+  const sharesSay = (mark) => Object.fromEntries(Object.entries(shares).map(([name, share]) => [name, share1(name, () => share.said(mark))]).filter(([, said]) => said !== undefined));
   /** What this machine says of itself to one of the person's own, never to a server they rent. @param {GroupMember} m */
-  const mine = (m) => (m.role === "own" ? { nets: nets(), ...(link ? { link: link.said() } : {}), ...(git ? { git: git.said(m.mark) } : {}) } : {});
+  const mine = (m) => (m.role === "own" ? { nets: nets(), ...(link ? { link: link.said() } : {}), ...sharesSay(m.mark) } : {});
   /** The person's own machines that answered last and share a network with one: each may wake it from there. @param {GroupMember} m */
   const near = (m) => group.members().filter((x) => x.mark !== m.mark && x.role === "own" && !x.blocked && !asleep.has(x.mark) && last.get(x.mark)?.answered && shared(group.netsOf(x.mark), group.netsOf(m.mark)).length);
   /** Whether one that does not answer may be woken from here or from another of them. @param {GroupMember} m */
@@ -178,43 +194,48 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     }
   };
 
-  const round = async () => {
+  const round = async (own = false) => {
     // A server's end passed since is no change of the list's own.
     reckon();
     card();
     const told = [...owed.values()];
     owed.clear();
-    const all = group.members().filter((m) => !m.blocked && waysTo(m).length);
+    const all = group.members().filter((m) => !m.blocked && waysTo(m).length && (!own || m.role === "own"));
     await Promise.all([
       ...all.map(sync),
       // One removed hears it of the machine it was removed on, while it still takes that one's word.
       ...told.map((m) => enter(m, "machine", group.newsOfRemoval(m.mark)).catch(() => {})),
     ]);
   };
-  const run = () => {
+  /** @param {{ own?: boolean }} [o]  `own`: the person's own machines alone */
+  const run = ({ own = false } = {}) => {
     if (stopped) return Promise.resolve();
     if (running) {
       again = true;
+      dueOwn &&= own;
       return running;
     }
-    running = round()
+    running = round(own)
       .catch((e) => log("warn", `group: your other machines could not be asked: ${e?.message || e}`))
       .finally(() => {
         running = null;
         if (again && !stopped) {
           again = false;
-          soon();
+          soon({ own: dueOwn });
         }
       });
     return running;
   };
-  /** Every machine told and asked in a moment. @param {{ told?: GroupMember[] }} [o]  `told`: those removed just now, who hear it too */
-  const soon = ({ told = [] } = {}) => {
+  /** Every machine told and asked in a moment. @param {{ told?: GroupMember[], own?: boolean }} [o]  `told`: those removed just now, who hear it too; `own`: the person's own machines alone, a server they rent is not to see that something is shared */
+  const soon = ({ told = [], own = false } = {}) => {
     for (const m of told) if (waysTo(m).length) owed.set(m.mark, m);
+    dueOwn &&= own;
     if (stopped || due) return;
     due = setTimeout(() => {
       due = null;
-      void run();
+      const only = dueOwn;
+      dueOwn = true;
+      void run({ own: only });
     }, SOON_MS);
     due.unref?.();
   };
@@ -371,6 +392,15 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       const m = group.member(mark);
       if (m?.role !== "own" || m.blocked) throw new Error("it is none of your machines now");
       return (await enter(m, "machine", { gitLogin: ask }, last.get(mark)?.url)).answer.git;
+    },
+    /**
+     * One of the person's own machines asked for what it shares, by its name (`shares`), at the address it answered at last first.
+     * @param {string} mark @param {string} what @param {Record<string, unknown>} q @returns {Promise<any>}
+     */
+    async asks(mark, what, q) {
+      const m = group.member(mark);
+      if (m?.role !== "own" || m.blocked) throw new Error("it is none of your machines now");
+      return (await enter(m, "machine", { asks: what, q }, last.get(mark)?.url, ASKS_MS)).answer.says;
     },
     /** The packet sent from here for another of them. @param {string} by @param {unknown} mark @returns {Promise<boolean>} */
     wakeFor: async (by, mark) => {

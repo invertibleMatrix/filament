@@ -27,6 +27,7 @@ import { chatTagWords } from "../agent-cards.js";
 import { cryptLayer } from "../mcp-servers.js";
 import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten, visitorKeeps } from "../session-settings.js";
 import { createChatRefs } from "./chat-refs.js";
+import { CLAIM_SYNC, NEXT_ID, createClaimSync } from "./claim-sync.js";
 import { PACKING, openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
 import { breather } from "../../core/breather.js";
@@ -610,8 +611,12 @@ export class Archive {
    * then, and a turn it runs again from an earlier start reaches back to that start (`#dropGoneWrites`).
    */
   #opened = { rounds: 0, at: 0, reachBack: Infinity };
+  /** The memories kept the same on the person's machines (claim-sync.js). @type {ReturnType<typeof createClaimSync>} */
+  #sync;
   /** Told after each row the claims feed gets (HarnessV3-Memory M7-D32), inside the writer's transaction: the service relays it, deferred. @type {(() => void) | null} */
   onClaimChange = null;
+  /** Told when a project is met first here. @type {(() => void) | null} */
+  onProject = null;
   /** Told of the chats that came from another machine and are to be woken for what they are owed, as a turn begins in one of them (`beginTurn`). @type {((chains: string[]) => void) | null} */
   onArrivedGoOn = null;
   /**
@@ -729,6 +734,7 @@ export class Archive {
     }
     this.db.exec(MESSAGE_TOTALS);
     this.db.exec(CHAIN_BULK);
+    this.db.exec(CLAIM_SYNC);
     this.#moveBulkMeta();
     // Rounds' windows are compared by time, strictly: their clock goes on from the newest write held, a deleted chat's
     // kept one among them, each time it hands out after the last, whatever the system's clock does.
@@ -770,6 +776,23 @@ export class Archive {
     if (!Number.isFinite(this.schemaMetaGet("bySince"))) this.schemaMetaSet("bySince", this.now());
     /** The memory numbers of the chats that came from another machine. */
     this.refs = createChatRefs(this.db);
+    const sync = (this.#sync = createClaimSync(this.db, { now: () => this.now() }));
+    /** The memories as the person's other machines are told them, and hear of theirs (claim-sync.js). */
+    this.sync = {
+      ...sync,
+      /** @param {Parameters<typeof sync.page>[0]} o */
+      page: (o) => this.#tx(() => sync.page(o)),
+      /** @param {Parameters<typeof sync.take>[0]} o */
+      take: (o) => {
+        const r = this.#tx(() => sync.take(o));
+        if (r.changed) this.#claimChanged();
+        return r;
+      },
+      /** What went for good on another machine goes here. → how many. @param {[string, number][]} gone */
+      hearGone: (gone) => this.#tx(() => this.#dropIds(sync.hearGone(gone))),
+      /** What another machine moved out of a project, to one this machine has not, is let go here. → how many. @param {Parameters<typeof sync.leaves>} o */
+      leave: (...o) => this.#tx(() => this.#dropIds(sync.leaves(...o), { here: true })),
+    };
     this.items = {
       /** @param {ItemIn} o */
       add: (o) => this.#itemAdd(o),
@@ -887,7 +910,7 @@ export class Archive {
       changedSince: (projectId, since) =>
         !!this.#q(
           `SELECT 1 FROM items i WHERE i.project_id IS ? AND i.status NOT IN ('dismissed', 'superseded') AND (
-             (i.created_at > ? AND COALESCE(i.origin, '') <> 'curator')
+             (MAX(i.created_at, IFNULL((SELECT s.arrived FROM claim_sync s WHERE s.item_id = i.id), 0)) > ? AND COALESCE(i.origin, '') <> 'curator')
              OR EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = i.id AND e.action = 'evidence' AND e.at > ? AND e.undone_at IS NULL)
            ) LIMIT 1`,
         ).get(projectId, since, since),
@@ -926,7 +949,7 @@ export class Archive {
           `SELECT * FROM (SELECT *, (SELECT COUNT(*) FROM item_events e WHERE e.item_id = items.id AND e.action = 'evidence' AND e.undone_at IS NULL) AS evidence,
              (origin IN ('person', 'owner', 'correction', 'capture') OR status = 'confirmed') AS users,
              EXISTS (SELECT 1 FROM item_triggers t WHERE t.item_id = items.id) AS triggered
-           FROM items WHERE project_id = ? AND status NOT IN ('dismissed', 'superseded') AND kind IN ('fact', 'convention', 'decision', 'preference', 'rule', 'procedure', 'thread') AND created_at > ?)
+           FROM items WHERE project_id = ? AND status NOT IN ('dismissed', 'superseded') AND kind IN ('fact', 'convention', 'decision', 'preference', 'rule', 'procedure', 'thread') AND MAX(created_at, IFNULL((SELECT s.arrived FROM claim_sync s WHERE s.item_id = items.id), 0)) > ?)
            WHERE NOT (users AND kind IN ('rule', 'preference', 'convention')) AND (kind = 'thread' OR users OR evidence > 0)
            ${ids ? "AND id IN (SELECT value FROM json_each(?))" : ""}
            ORDER BY importance DESC, id DESC LIMIT ?`,
@@ -1100,6 +1123,8 @@ export class Archive {
       status: () => this.#outboxStatus(),
       forItem: (itemId) => this.#q("SELECT * FROM engine_outbox WHERE item_id = ? ORDER BY id").all(itemId).map(plain),
       prune: (before) => this.#q("DELETE FROM engine_outbox WHERE done_at IS NOT NULL AND done_at < ?").run(before).changes,
+      /** The copies of deleted claims the engine is still to forget, oldest first: one by its id there, or by the words it was stored with. @returns {{ id: number, item_id: number, args: { id?: string, text?: string } }[]} */
+      forgets: () => this.#q("SELECT id, item_id, args_json FROM engine_outbox WHERE op = 'forget' AND done_at IS NULL ORDER BY id").all().map((r) => ({ id: Number(r.id), item_id: Number(r.item_id), args: parseJson(r.args_json, {}) })),
     };
     // HarnessV3-Memory M3-3: the files and folders a claim names, as they were when it was anchored, and the state each
     // was last seen in (ok, changed, gone, symbol: a symbol the claim names gone from the file).
@@ -1838,12 +1863,24 @@ export class Archive {
   // Message rows are content-addressed and shared across chains, so they stay; orphaned rows are harmless.
   // An owner's delete takes a claim's whole record with it: its events, anchors, triggers and memory's questions about it
   // (HarnessV3-Memory M4-6) — a question left open about a claim nobody can read any more would be asked for ever, and
-  // would keep the deleted words. On the claims feed (M7-D32) a claim's earlier rows go with its record and `deleted`
+  // would keep the deleted words. Its names stay, so no other machine's copy brings it back (claim-sync.js), but where it
+  // goes from this machine alone (`here`); its copy in the engine goes by the engine's own queue, whenever that is up
+  // (outbox.js `forget`; one it may have stored without saying so by its words, which are kept till then). On the claims feed (M7-D32) a claim's earlier rows go with its record and `deleted`
   // says it went; each other claim an open question it was in named is told the question went (`decided`). → how many
   // items went.
-  #dropItems(where, arg) {
+  /** @param {string} where @param {string} arg @param {{ here?: boolean }} [o] @returns {number} */
+  #dropItems(where, arg, { here = false } = {}) {
     const sel = `SELECT id FROM items WHERE ${where}`;
     const gone = new Set(this.#q(sel).all(arg).map((r) => Number(r.id)));
+    const twins = this.#sync.twinsOf([...gone]).filter((id) => !gone.has(id));
+    if (here) this.#sync.forget([...gone]);
+    const words = here ? null : this.#sync.leaving([...gone, ...twins]);
+    this.#q(
+      `INSERT INTO engine_outbox (item_id, op, args_json, next_at, created_at)
+       SELECT id, 'forget', CASE WHEN memory_id IS NULL THEN json_object('text', text) ELSE json_object('id', memory_id) END, ?1, ?1 FROM items i WHERE ${where}
+       AND (memory_id IS NOT NULL OR EXISTS (SELECT 1 FROM engine_outbox o WHERE o.item_id = i.id AND o.done_at IS NULL AND o.op IN ('mirror', 'restore') AND o.attempts > 0))`,
+    ).run(this.now(), arg);
+    this.#q(`UPDATE engine_outbox SET done_at = ? WHERE done_at IS NULL AND op <> 'forget' AND item_id IN (${sel})`).run(this.now(), arg);
     const asked = this.#q(`SELECT * FROM inbox WHERE status = 'open' AND EXISTS (SELECT 1 FROM json_each(inbox.item_ids_json) j WHERE j.value IN (${sel}))`).all(arg).map(inboxRow);
     this.#q(`DELETE FROM item_events WHERE item_id IN (${sel})`).run(arg);
     this.#q(`DELETE FROM item_anchors WHERE item_id IN (${sel})`).run(arg);
@@ -1855,7 +1892,13 @@ export class Archive {
     for (const q of asked) for (const id of this.#questionClaims(q)) if (!gone.has(id)) this.#feedRow(id, "decided", { by: "owner" });
     if (gone.size) this.#claimChanged();
     this.#asking = null;
-    return this.#q(`DELETE FROM items WHERE ${where}`).run(arg).changes;
+    const n = Number(this.#q(`DELETE FROM items WHERE ${where}`).run(arg).changes) + this.#dropIds(twins, { here });
+    words?.();
+    return n;
+  }
+  /** These items, as `#dropItems` takes them. → how many went. @param {number[]} ids @param {{ here?: boolean }} [o] @returns {number} */
+  #dropIds(ids, o) {
+    return ids.length ? this.#dropItems(`id ${IN_LIST}`, listParam(ids), o) : 0;
   }
   /**
    * The chats a delete takes, kept by their ids (the footprint plan) with the helpers whose threads they kept
@@ -1882,16 +1925,17 @@ export class Archive {
       const ch = this.#q("SELECT * FROM chains WHERE id = ?").get(String(chainId));
       if (!ch) return null;
       this.#notOnItsWay([ch.id]);
-      const memoryIds = this.#q("SELECT memory_id FROM items WHERE chain_id = ? AND memory_id IS NOT NULL")
-        .all(ch.id)
-        .map((r) => r.memory_id);
+      // A chat that is another machine's now goes from here as the copy to read it was: what it taught stays memory's.
+      const copy = !!this.awayWhy(String(ch.id));
+      if (copy) this.#q("UPDATE items SET turn_id = NULL WHERE chain_id = ?").run(ch.id);
       this.#keepGoneWrites("c.chain_id = ?", ch.id);
       const out = {
         id: ch.id,
         key: ch.key ?? null,
         project: ch.project_id ?? null,
         title: ch.title || null,
-        items: this.#dropItems("chain_id = ?", ch.id),
+        // What another chat taught too, here or on another machine, stays (claim-sync.js).
+        items: copy ? 0 : this.#dropIds(this.#sync.chatGone(ch.id)),
         turns: this.#q("DELETE FROM turns WHERE chain_id = ?").run(ch.id).changes,
         compactions: this.#q("DELETE FROM compactions WHERE chain_id = ?").run(ch.id).changes,
         blocks: this.#q("DELETE FROM blocks WHERE chain_id = ?").run(ch.id).changes,
@@ -1912,7 +1956,6 @@ export class Archive {
       this.#chainFacts.delete(String(ch.id));
       this.#chainLayer.delete(String(ch.id));
       this.#shown.delete(String(ch.id));
-      out.memoryIds = memoryIds;
       return out;
     });
   }
@@ -1923,9 +1966,6 @@ export class Archive {
       const rows = this.#q("SELECT id, key FROM chains WHERE project_id = ?").all(p.id);
       const chains = rows.map((r) => r.id);
       this.#notOnItsWay(chains);
-      const memoryIds = this.#q("SELECT memory_id FROM items WHERE project_id = ? AND memory_id IS NOT NULL")
-        .all(p.id)
-        .map((r) => r.memory_id);
       const ids = listParam(chains); // an empty list matches nothing
       this.#keepGoneWrites(`c.chain_id ${IN_LIST}`, ids);
       const out = {
@@ -1935,7 +1975,8 @@ export class Archive {
         turns: this.#q(`DELETE FROM turns WHERE chain_id ${IN_LIST}`).run(ids).changes,
         compactions: this.#q(`DELETE FROM compactions WHERE chain_id ${IN_LIST}`).run(ids).changes,
         blocks: this.#q(`DELETE FROM blocks WHERE chain_id ${IN_LIST}`).run(ids).changes,
-        items: this.#dropItems("project_id = ?", p.id),
+        // Let go here: the person's other machines keep theirs (claim-sync.js).
+        items: this.#dropItems("project_id = ?", p.id, { here: true }),
         links: this.#q(`DELETE FROM links WHERE src ${IN_LIST} OR dst ${IN_LIST}`).run(ids, ids).changes,
       };
       this.#q(`DELETE FROM injections WHERE chain_id ${IN_LIST}`).run(ids);
@@ -1963,13 +2004,13 @@ export class Archive {
       for (const q of this.#q("SELECT * FROM inbox WHERE project_id = ? AND status = 'open'").all(p.id).map(inboxRow))
         for (const id of this.#questionClaims(q)) if (this.#q("SELECT 1 AS x FROM items WHERE id = ?").get(id)) this.#feedRow(id, "decided", { by: "owner" });
       this.#q("DELETE FROM inbox WHERE project_id = ?").run(p.id); // the open-question map was cleared by #dropItems above
+      this.#sync.unhear({ project: p.id });
       this.#q("DELETE FROM project_repositories WHERE project_id = ?").run(p.id);
       this.#q("DELETE FROM projects WHERE id = ?").run(p.id);
       this.#projectLayer.delete(String(p.id));
       // The project went (M7-D32): `deleted` with no claim, in it, so a page that lists it reads its scopes again, though
       // it held no claim and no dossier.
       this.#feedRow(null, "deleted", { projectId: p.id, by: "owner" });
-      out.memoryIds = memoryIds;
       out.keys = rows.map((r) => r.key);
       out.chainIds = chains;
       return out;
@@ -5671,7 +5712,8 @@ export class Archive {
   ensureProject(cwd, { name = null } = {}) {
     const c = String(cwd || "").trim().replace(/[\\/]+$/, "");
     if (!c) throw new Error("Archive: a folder is required to name a project");
-    return this.#tx(() => {
+    const fresh = !this.#q("SELECT 1 AS x FROM projects WHERE id = ?").get(projectIdOf(c));
+    const project = this.#tx(() => {
       const t = this.now();
       const id = projectIdOf(c);
       this.#q(
@@ -5679,6 +5721,8 @@ export class Archive {
       ).run(id, c, name || projectNameOf(c) || c, t, t);
       return this.getProject(id);
     });
+    if (fresh) this.onProject?.();
+    return project;
   }
   /**
    * A project's name changed (HarnessV4_SpacesPlugins_Plan A1: a Space of your own renamed): every list that names the
@@ -6415,7 +6459,7 @@ export class Archive {
       if (dup) return { id: dup.id, deduped: true };
       const t = this.now();
       const r = this.#q(
-        "INSERT INTO items (project_id, chain_id, turn_id, kind, text, text_norm, status, importance, memory_id, created_at, updated_at, origin, slot, slot_value, slot_multi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        `INSERT INTO items (id, project_id, chain_id, turn_id, kind, text, text_norm, status, importance, memory_id, created_at, updated_at, origin, slot, slot_value, slot_multi) VALUES (${NEXT_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(projectId, chainId, turnId, kind, String(text), norm, status, importance, memoryId, t, t, origin, slot?.slot ?? null, slot?.value ?? null, slot ? (slot.multi ? 1 : 0) : null);
       const id = Number(r.lastInsertRowid);
       // `quoted`: the person's words an agent quoted to file it as theirs (the memory plan's d1), and who filed it.
@@ -6564,10 +6608,11 @@ export class Archive {
   }
 
   // ---- engine outbox (HarnessV3-Memory M2-2) ------------------------------------------------------------------------
-  // What the engine still has to be told about an item: `mirror` (store its copy), `invalidate`, `restore`. A row is
+  // What the engine still has to be told about an item: `mirror` (store its copy), `invalidate`, `restore`, and of a
+  // deleted one `forget`. A row is
   // written beside the archive change it follows (`transaction`), and EngineOutbox sends the rows in order, item by item.
   #outboxAdd(itemId, op, args = {}) {
-    if (!["mirror", "invalidate", "restore"].includes(op)) throw new Error(`Archive: bad outbox op ${op}`);
+    if (!["mirror", "invalidate", "restore", "forget"].includes(op)) throw new Error(`Archive: bad outbox op ${op}`);
     const t = this.now();
     return Number(
       this.#q("INSERT INTO engine_outbox (item_id, op, args_json, next_at, created_at) VALUES (?, ?, ?, ?, ?)").run(
@@ -6594,7 +6639,7 @@ export class Archive {
       });
   }
   #outboxDone(id) {
-    this.#q("UPDATE engine_outbox SET done_at = ? WHERE id = ?").run(this.now(), id);
+    this.#q("UPDATE engine_outbox SET done_at = ?, args_json = CASE WHEN op = 'forget' THEN NULL ELSE args_json END WHERE id = ?").run(this.now(), id);
   }
   #outboxRetry(id, error, nextAt) {
     this.#q("UPDATE engine_outbox SET attempts = attempts + 1, last_error = ?, next_at = ? WHERE id = ?").run(String(error ?? "").slice(0, 300), nextAt, id);

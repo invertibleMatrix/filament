@@ -281,7 +281,8 @@ beside the list; on a narrow window they take its place, with **All machines** t
 machines with the links between them, and how loaded each is.
 
 - **This computer** holds how your other devices reach it (**On my network**, **Over Tailscale**; press a row for its
-  address, port and certificate), what programs here need, and which chats others may watch.
+  address, port and certificate), what is [the same on your machines](#the-same-memories-on-your-machines), what programs
+  here need, and which chats others may watch.
 - **Another machine** has two parts. *On Laptop, Studio may* is what that machine may do here, a switch each. *On
   Studio, Laptop may* is what this one may do there: press the line for its switches. What only that machine sets is
   said, with **Change there** to open its own Settings. A line at the top says what is wrong, with what mends it.
@@ -1444,6 +1445,38 @@ for one, as any program of yours can; a token limited to some repositories limit
 
 A login its host ended says so on the page, with **Sign in again…**. **Remove…** makes Filament forget it, here and on
 the machines it was lent to; a token itself you end at its host.
+
+### The same memories on your machines
+
+What one of your machines learns, your others know: your own rules and decisions, and what was learned in each project.
+Settings › Machines › **Memories**, under *The same on your machines*, is on, and says where they are the same and which
+machine is behind. They go straight from one machine to the other, over the way your machines prove themselves to each
+other: within half a minute while both are on, else when they next meet.
+
+> You tell a chat on your PC *never push on a Friday*. The next chat on your Mac knows it. A chat there finds out that
+> the crab game needs Unity 6, and your PC knows it too, in `H:\game`, where the same repository is.
+
+**A project is the same** by the address of its Git repository, wherever its folder is. One with no remote is known by its
+first commit, and one with no git by a chat you moved between the machines. A project the other machine does not have is
+not sent there; what was learned in it comes once you open its folder there.
+
+**When both have a word on one thing**, the later one stands, and yours stands before what Filament learned by itself.
+A memory both have is one from then on.
+
+**Deleting.** A memory you retire or correct is so on each of your machines, on one that is off as soon as it is back.
+Deleting a *chat* deletes what it taught on each of them, for good, but for what a chat of another machine taught as
+well. Deleting a whole *project* takes what was learned in it from this machine alone: the others keep theirs, and share
+it again if you open the folder here once more.
+
+**Putting a backup back.** The others tell this machine again what was learned, changed and deleted since. To have your
+memory as it was then, switch **Memories** off here first, and leave it off.
+
+**What does not go.** Your chats stay where they are: only what was learned from them goes. What a chat in no folder
+learned stays with it, and so does what was learned in a project whose folder is not there now. What you always allow
+stays, and memory's own settings and backups. A server you rent is told nothing: it gets a project's memories only with a
+chat that you continue there. A machine whose memory is off shares none, nor does one whose website's visitors use its
+memory (`server.embed.memory`). Switched off (`server.same.memories`, or `filament settings set server.same.memories false`), a
+machine keeps its own and hears none of the others'; what went over before stays where it is.
 
 ---
 
@@ -8710,7 +8743,8 @@ cut those out of your element (a `clip-path`) and give it `pointer-events: none`
 **What a visitor reaches.** Their own chats: what was said and done, live, their messages, their Stop. Never a setting, a
 key, a file, a terminal, your chats, or which model answers and what it costs. Their chats stay inside their agent's
 card (its level, tool switches and connectors: what the card goes without, the agent is not offered), start no chats of their own, send nothing to your other machines, and
-use no memory unless `server.embed.memory` is on.
+use no memory unless `server.embed.memory` is on; while it is, this machine keeps its memories from [your other
+machines](#the-same-memories-on-your-machines), and theirs from its visitors.
 
 A visitor may start 60 chats an hour, and a message may be 32 MB. Past what the door holds at once it answers 429.
 

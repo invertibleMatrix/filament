@@ -5,6 +5,7 @@
 import { PAIR_PAGE } from "../../lib/standing.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { deviceName } from "../../pair.js";
+import { listWords } from "../lib/agent-words.js";
 
 /** Settings search's words for this page (search.js, HS-D68): each row it draws, checked against its code by a test. `start`: what the page opens on to show it. */
 export const SEARCH_ROWS = Object.freeze([
@@ -18,6 +19,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "server.link.outsidePort", label: "Port outside", words: "router upnp port forward internet", start: "here:link" },
   { path: "server.link.name", label: "Name outside", words: "dynamic dns ddns duckdns hostname domain home address changes internet", start: "here:link" },
   { path: "server.link.port", label: "Port here", words: "link door listen port forward to", start: "here:link" },
+  { path: "server.same.memories", label: "Memories", words: "same on your machines sync synchronize share memory learned rules decisions all my computers", start: "here" },
   { label: "Programs on this computer", words: "server.loopbackTrust loopback trust owner key token legacy local programs scripts other accounts security calls without the owner key curl command line api", start: "here" },
   { label: "Chats others may watch", words: "thread views requests read-only watch remote threads approve deny end", start: "here" },
   { path: "server.awake", label: "Stay awake while chats work", words: "sleep asleep suspend standby hibernate power battery plugged in keep awake caffeinate lid energy", start: "here" },
@@ -105,6 +107,31 @@ export const awakeWords = (now, mode) =>
   : now?.state === "low" ? "Its battery is nearly empty, so it may sleep"
   : now?.state === "refused" ? "Its system does not let Filament hold it awake"
   : "Its screen still goes dark, and a closed lid still puts it to sleep";
+
+/**
+ * What of this machine's memories goes to the person's others (`server.same.memories`), in its switch's line: what that
+ * is, where it is the same, then each machine it is not yet, by its name and why (app/memory-sync.js `standing`).
+ * @param {string | null} kept  null for switched off; else why this machine keeps its own though it is on, "" for shared
+ * @param {any[]} machines  as GET /group lists them @param {string} it  this machine, as its page names it
+ */
+export function sameWords(kept, machines, it) {
+  const what = "Your rules and decisions, and what was learned in each project";
+  if (kept === null) return { words: `${what}. Off: ${it} keeps its own and hears none of the others'`, warn: false };
+  if (kept) return { words: `${what}. ${kept}`, warn: false };
+  /** @type {string[]} */
+  const same = [], rest = [];
+  let warn = false;
+  for (const { name, memories: m, last } of machines.filter((x) => x.memories && !x.blocked)) {
+    if (m.asking) rest.push(`taking in ${name}'s now`);
+    else if (m.off) rest.push(`${name} keeps its own`);
+    else if (m.same) same.push(name);
+    else if (last && !last.answered) rest.push(`${name} is not reached: it hears what is new once it answers`);
+    else if (m.words) rest.push(`${name}'s could not be read: ${m.words}`), (warn = true);
+    else if (m.at) rest.push(`${name} has yet to take in what is new here`);
+    else if (last) rest.push(`${name}'s Filament is older and shares none: update it`);
+  }
+  return { words: [what, same.length ? `the same on ${listWords(same)}` : "", ...rest].filter(Boolean).join(" · "), warn };
+}
 
 /** When a device lapses unused, as its row says it. @param {number} at */
 const lapsesOn = (at) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });

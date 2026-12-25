@@ -78,6 +78,7 @@ import { createMachines } from "./services/machines/index.js";
 import { createGroup } from "./services/group/index.js";
 import { createEntry } from "./services/group/entry.js";
 import { createGroupKeeper } from "./services/group/keeper.js";
+import { markOf } from "./services/group/keys.js";
 import { PERSON_KEY_MS, onPersonKey, sayGroupMoved, wantPersonKey } from "./services/group/person-port.js";
 import { pinnedFetch } from "./services/machines/pinned.js";
 import { appMachinesOf } from "./services/machines/app-machines.js";
@@ -229,6 +230,8 @@ import { createSpaceNews } from "./app/space-news.js";
 import { createSpaceLanes, placeFiles } from "./app/space-lanes.js";
 import { GITHUB_CLIENT_ID, dropLaid } from "./core/git-logins.js";
 import { createGitLending } from "./app/git-lending.js";
+import { createMemorySync } from "./app/memory-sync.js";
+import { createProjectNames } from "./app/project-names.js";
 import { createGitLogins } from "./app/git-logins.js";
 import { createGitAccountStore } from "./services/git-accounts.js";
 import { createGitHosts } from "./adapters/git/git-hosts.js";
@@ -508,14 +511,23 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return f;
     },
     log,
-    git: { said: (mark) => gitLogins.saidTo(mark), heard: (mark, list) => gitLending.heard(mark, list) },
+    shares: {
+      git: { said: (mark) => gitLogins.saidTo(mark), heard: (mark, list) => gitLending.heard(mark, list) },
+      memory: { said: (mark) => memorySync.said(mark), heard: (mark, said) => memorySync.heard(mark, said) },
+    },
     ...(overrides.groupMs ? { everyMs: overrides.groupMs } : {}),
     onMoved: () => {
       gitLending.look();
+      memorySync.look();
       events.publish("config", { type: "group" });
       sayGroupMoved();
     },
   });
+  /** The name of one of the person's own machines that may share with this one, by its mark; null for any other. @param {string} mark */
+  const ownMachine = (mark) => {
+    const m = group.member(mark);
+    return m?.role === "own" && !m.blocked ? m.card?.name || "one of your machines" : null;
+  };
   /** Whether the agents of the device `id` are another of the person's own machines' (devices.js `ownAgents`). @param {string | null | undefined} id */
   const ownDevice = (id) => ownAgents(devices, id, (mark) => group.member(mark));
   const gitAccounts = createGitAccountStore({ dataDir, encrypt: () => config.get().server?.encryptSecrets !== false, log });
@@ -528,6 +540,33 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     ask: (mark, ask) => groupKeeper.gitLogin(mark, ask),
     changed: () => void gitLogins.lentChanged().catch((/** @type {any} */ e) => log("warn", `git accounts: what your other machines lend could not be taken (${e?.message || e})`)),
   });
+  const projectNames = createProjectNames();
+  /** The same memories on the person's own machines (Settings › Machines, "The same on your machines"). */
+  const memorySync = createMemorySync({
+    archive: () => memory.archive ?? null,
+    kept: () => {
+      if (config.get().server?.same?.memories === false) return "switched off";
+      if (!memory.enabled()) return "Memory is off here.";
+      if (group.rentedHere()) return "This is a server you rent.";
+      if (embedNow.settings.enabled && embedNow.settings.memory) return "Visitors of your website use this machine's memory, so it shares none with your others.";
+      return "";
+    },
+    me: () => markOf(group.key()),
+    peer: ownMachine,
+    ask: (mark, q) => groupKeeper.asks(mark, "memory", q),
+    named: (projects) => projectNames.of(projects, (id) => memory.archive?.sync.projectNames(id) ?? []),
+    came: (moved) => memory.machineSaid(moved),
+    tell: () => groupKeeper.soon({ own: true }),
+    changed: () => events.publish("config", { type: "group" }),
+    ...(overrides.memorySyncMs ? { quietMs: overrides.memorySyncMs, tellMs: overrides.memorySyncMs } : {}),
+    log,
+  });
+  /** What another of the person's own machines asks of this one, by the name of what is shared (services/group/keeper.js `asks`). @param {string} mark @param {string} what @param {any} q */
+  const shared = async (mark, what, q) => {
+    const says = what === "memory" ? await memorySync.answer(q, mark) : { why: "its Filament is older and does not share that yet: update it" };
+    // One removed or shut out while it was read is told nothing.
+    return ownMachine(mark) ? says : { off: true, why: "it is none of your machines now" };
+  };
   // The person's git accounts (Settings › Git accounts), which git, gh and pull requests use in whatever Filament starts
   // (adapters/tools/git-login-env.js).
   // A Filament started in one of its own terminals has what the other lays in, whose door is not this one's.
@@ -1961,6 +2000,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Each page of claim changes rides the events feed too (`claims`, HarnessV3-Memory M7-D36): a page reads again only
   // what changed, on the stream it holds already.
   memory.onClaims = (msg) => events.publish("claims", msg);
+  memory.watchClaims(() => memorySync.moved());
+  memory.onProject = () => memorySync.look();
   // Where memory's engine stands rides the feed too (`engine`, AH-D2): the console's line and the harness's memory
   // widget follow an install as it goes. An install nobody pressed for that fails is an alert.
   memory.onEngine = (now) => events.publish("engine", { type: "engine", engine: now });
@@ -4803,6 +4844,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     devices,
     ownAgents: ownDevice,
     gitLogins,
+    shared,
+    memorySync,
     group,
     groupEntry,
     groupKeeper,
@@ -5411,6 +5454,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   config.onChange((c) => {
     embedNow = doorNow(c.server);
+    memorySync.turned();
     void awake.look();
     visits.sweep();
     if (!listening) return;
@@ -5470,6 +5514,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     let wentOver = false;
     try {
       wentOver = await (openingNow = openMemory());
+      memorySync.turned();
     } finally {
       opened = true;
       openedNow(wentOver);
@@ -5621,6 +5666,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     groupKeeper,
     link,
     gitLogins,
+    memorySync,
     // A watcher's guidance, for the same reason: a test sends one as a watcher's chat's agent will.
     get guidance() {
       return guidance;
@@ -5926,6 +5972,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           unhearPerson();
           await groupKeeper.stop();
           await link.stop();
+          await Promise.race([memorySync.stop(), new Promise((r) => setTimeout(r, 3000).unref())]);
           await gitLogins.close();
           clearInterval(spaceFilesSweep);
           if (copiesSweep) clearInterval(copiesSweep);

@@ -649,7 +649,11 @@ export function spaceRoutes(a) {
     ],
     // What of its Space goes with a project deleted (HarnessV4_SpacesPlugins_Plan A5): the delete dialog's line, empty
     // for a Space nobody used.
-    ["GET", "/space/:project/goes", guard((r) => sendJson(r.res, 200, { words: goneWords(store().get(projectOf(r).id)) }))],
+    ["GET", "/space/:project/goes", guard((r) => {
+      const { id } = projectOf(r);
+      // `kept`: of the project itself, where it is what goes; a Space alone takes no memory with it.
+      sendJson(r.res, 200, { words: goneWords(store().get(id)), kept: a.memorySync?.keeps(id) ? "Your other machines keep what they learned in it, and share it again if you open the folder here." : "" });
+    })],
     [
       // A task the person adds: `{ title, line?, column?, parked?, chain?, place? }`.
       "POST",

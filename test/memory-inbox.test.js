@@ -491,8 +491,8 @@ test("a claim is served marked in question while its question is open, and plain
     assert.match(await line3000(w, "C:\\other"), /in question/);
     await w.svc.deleteProject(project);
     await w.session("here2").remember("the api listens on port 3000 in this project too");
-    const reused = w.svc.archive.items.list({}).find((/** @type {any} */ it) => /in this project too/.test(it.text));
-    assert.equal(reused.id, old.id, "the new claim took the deleted claim's id");
+    const fresh = w.svc.archive.items.list({}).find((/** @type {any} */ it) => /in this project too/.test(it.text));
+    assert.ok(fresh.id > old.id, "a deleted claim's id is given to no other (claim-sync.js `NEXT_ID`): a chat that read it would take the new one for it");
     const after = await line3000(w);
     assert.ok(after && !after.includes("in question"), `its project deleted: ${after}`);
   });

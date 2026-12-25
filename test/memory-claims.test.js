@@ -318,6 +318,7 @@ function stubEngine() {
     remember: (a) => call("remember", a),
     invalidate: (id, replacement_id) => call("invalidate", { id, replacement_id }),
     restore: (id) => call("restore", { id }),
+    forget: (id) => call("forget", { id }),
   };
 }
 
@@ -377,6 +378,68 @@ test("M2-2: the outbox sends one item's writes in order; an engine that is down 
     assert.match(ob.status().lastError, /invalidate failed/);
     assert.equal(store.sent.at(-1).op, "restore", "and the item's next write went out after it");
     assert.equal(ob.status().waiting, 0);
+  }));
+
+// (fails before: a deleted chat's copies were forgotten once, by nobody's queue: with the engine down they stayed, and the
+// next start adopted them as memories again)
+test("a deleted chat's copies leave the engine whenever it is up again, one it stored without saying so too, and none is a memory meanwhile", () =>
+  folder("filament-outbox-forget-", async (dir, keep) => {
+    let t = 1_000_000;
+    const a = keep(new Archive({ file: join(dir, "a.db"), key: null, now: () => t }));
+    /** The engine's rows, one per text, as it keeps them. @type {Map<string, string>} */
+    const rows = new Map();
+    let down = "", made = 0;
+    const op = (does) => async (...args) => {
+      if (down === "all") throw new Error("the engine is down");
+      const r = does(...args);
+      if (down === "late") throw new Error("it did not answer in time");
+      return r;
+    };
+    const retired = [];
+    const store = {
+      remember: op(({ content }) => (rows.has(content) || rows.set(content, `m${++made}`), { id: rows.get(content) })),
+      forget: op((id) => { for (const [text, x] of rows) if (x === id) rows.delete(text); return { ok: true }; }),
+      invalidate: op((id) => (retired.push(id), { ok: true })),
+      restore: op(() => ({ ok: true })),
+    };
+    const ob = new EngineOutbox({ archive: a, getStore: () => store, now: () => t });
+    keep({ close: () => ob.stop() });
+    const chat = a.chainForKey("k", { cwd: "C:\\proj", client: "claude-code", model: "m" });
+    const add = (text, chainId = chat.id, projectId = chat.project_id) => {
+      const { id } = a.items.add({ projectId, chainId, kind: "fact", text, origin: "learner" });
+      ob.enqueue(id, "mirror");
+      return id;
+    };
+    add("stored and known");
+    add("both chats say it");
+    const other = add("both chats say it", null, "elsewhere");
+    add("retired elsewhere");
+    const old = add("retired elsewhere", null, "elsewhere");
+    await ob.drain();
+    a.items.setStatus(old, "dismissed", { by: "person" });
+    down = "late";
+    add("stored, but it never said so");
+    await ob.drain();
+    down = "all";
+    t += 700_000;
+    a.deleteChain(chat.id);
+    assert.deepEqual(await ob.forgetNow(), { went: 0, waits: 4, why: "the engine is down" });
+    await ob.drain();
+    assert.equal(rows.size, 4);
+    for (const [text, id] of rows) assert.equal(ob.leaves({ id, content: text }), /known|never/.test(text), text);
+    down = "";
+    t += 700_000;
+    await ob.drain();
+    assert.deepEqual([...rows.keys()].sort(), ["both chats say it", "retired elsewhere"], "what another memory says stays its copy");
+    assert.deepEqual([retired.includes(a.items.get(old).memory_id), retired.includes(a.items.get(other).memory_id)], [true, false]);
+    assert.equal(a.db.prepare("SELECT COUNT(*) AS n FROM engine_outbox WHERE op = 'forget' AND (done_at IS NULL OR args_json IS NOT NULL)").get().n, 0, "none of its words is kept");
+    // Deleted while the engine was storing it.
+    const chat2 = a.chainForKey("k2", { cwd: "C:\\proj", client: "claude-code", model: "m" });
+    const { remember } = store;
+    store.remember = async (o) => { const r = await remember(o); a.deleteChain(chat2.id); return r; };
+    add("deleted meanwhile", chat2.id);
+    await ob.drain();
+    assert.equal(rows.has("deleted meanwhile"), false, "its copy goes too");
   }));
 
 // (fails before: a write the engine answered after memory stopped was recorded into the closed archive, and the pass

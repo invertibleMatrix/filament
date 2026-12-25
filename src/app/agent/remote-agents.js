@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { remoteOf, cloneOf } from "../../adapters/git/inspect.js";
+import { cloneOf, firstCommit, remoteOf } from "../../adapters/git/inspect.js";
 import { git, repoOf } from "../../adapters/git/snapshot.js";
 import { BACK_PREFIX, bundlePrepared, bundleSnapshot, digestOf, importBack } from "../../adapters/git/send.js";
 import { keptLeft, transferSet } from "../../core/transfer-set.js";
@@ -249,9 +249,8 @@ export const takes = (client, what) => Array.isArray(client?.state?.takes) && cl
  * commit makes it another. → 40 hex digits. @param {string} repo  the repository's top folder
  */
 export const repoKeyOf = async (repo) => {
-  const r = await git(["rev-list", "--first-parent", "--max-parents=0", "HEAD"], { cwd: repo });
-  const root = r.code === 0 ? r.out.trim().split("\n")[0].trim() : "";
-  if (/^[0-9a-f]{40}$/.test(root)) return root;
+  const root = await firstCommit(repo);
+  if (root) return root;
   return createHash("sha256")
     .update(`folder:${process.platform === "win32" ? repo.toLowerCase() : repo}`)
     .digest("hex")

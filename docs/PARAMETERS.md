@@ -178,6 +178,14 @@ Listener and access control.
 | `server.logLevel` | enum (`error`, `warn`, `info`, `debug`) | `info` | Log verbosity in Filament's terminal window. | `debug` prints every rewrite decision. |
 | `server.encryptSecrets` | boolean | `true` | Store API keys, tokens and inbound keys encrypted in config.json. | AES-256-GCM with a random key in `secret.key` next to the config. Copy both files to move an installation; config.json alone reveals no secrets. Off writes them in plain text (only for debugging). |
 | `server.awake` | enum (`power`, `always`, `off`) | `power` | Keep this machine awake while chats work on it. | `power`: while it is plugged in; `always`: on battery too, down to 20%; `off`: it sleeps as its own settings say. Held from a turn's, a sub-agent's or a copy's start until 5 minutes after the last ends; a background command counts for its first 2 hours, your own terminals never, nor a chat that waits for you. The screen still goes dark and locks, and a closed lid still puts it to sleep. |
+
+### server.same
+
+
+
+| parameter | type | default | what it does | effect |
+|---|---|---|---|---|
+| `server.same.memories` | boolean | `true` | Keep the same memories on your machines. | Your own rules and decisions, and what was learned in each project, go between this machine and your other ones (Settings › Machines) as each is on: a project is the same by its repository's address, and what a deleted chat taught goes from every one. Never to a server you rent, nor while visitors of your website use this machine's memory. Off: this machine tells the others nothing and takes nothing; what it has stays. |
 | `server.pack` | string | `` | Folder of the pack Filament starts with: a team of agents, with the agent new chats open on. | Set it with `filament pack use <folder>`; it is loaded at the next start. `filament start --pack <folder>` (or the variable FILAMENT_PACK) names another for one start, and `--pack none` starts without. One kept here that cannot be read is said at the start, which goes on without it; one named for a start stops it. |
 | `server.advertiseEffortSuffixes` | array (`low`, `medium`, `high`, `xhigh`, `max`) | `[]` | Effort suffixes to add as extra entries on Filament's `/v1/models` for Claude models. | With `["xhigh","max"]`, an agent's model picker also shows `claude-opus-5-xhigh` and `claude-opus-5-max`, which pick effort without any agent setting. Empty keeps the list short. |
 

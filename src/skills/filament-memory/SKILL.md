@@ -115,6 +115,20 @@ description: Load it when the person asks what Filament remembers, why it did or
   question); its popover lists them with Confirm, Correct and Retire, what the turn taught, the questions, and the
   chat's switches.
 
+## The same on the person's machines
+
+- What one of the person's own machines learns, the others know within half a minute while both are on, else once they meet:
+  their rules and decisions, and what was learned in each project. Settings › Machines › **Memories** (`server.same.memories`, on)
+  says where they are the same, and which machine is behind and why. Off, a machine keeps its own and hears none.
+- A project is the same by its repository's address, wherever its folder is; with no remote by its first commit, with no
+  git by a chat that moved between the machines. One the other machine has not is asked for once its folder is opened there.
+- The later word on a memory stands, the person's before what was learned. **A chat deleted takes what it taught from
+  each of them**, for good, but for what a chat of another machine taught as well. A project deleted here goes from this machine alone: the others keep what they learned in it, and
+  share it again once its folder is opened here.
+- Chats do not go, only what was learned from them; what one in no folder learned stays with it. An always-allow stays
+  where it was given. A machine whose memory is off, or whose website's visitors use it, keeps its own. A server the person rents
+  gets none, but those of a project whose chat they continue there.
+
 ## Settings › Memory, row by row
 
 Under **Applies to**, *All chats* or a project (under All chats, **A project's memory** says to pick one for the three
@@ -175,7 +189,8 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
   (`--cancel` takes it back). No chat is lost. It needs free disk space of twice the size the archive will have.
 - **Restore one**: the console's Memory › Settings › Backups › **Restore** on its row. Its checksums are checked first;
   the live archive and database are replaced, the engine restarts, and anything remembered and any chat made since is
-  lost. A copy that drifted in cloud sync is refused.
+  lost. The person's other machines tell it again what was learned and deleted since: to have memory as it was then,
+  switch `server.same.memories` off here first. A copy that drifted in cloud sync is refused.
 - **Keep a project private**: Settings › Memory, pick the project under **Applies to**, switch on **Leave this project
   out of memory**. For one chat: `@mem off`.
 - **Bring chats from Claude Code, Codex or Cursor**: Settings › Import lists each agent with what it found. Switch on an

@@ -1242,6 +1242,14 @@ export const SERVER = group("Listener and access control.", {
     "`power`: while it is plugged in; `always`: on battery too, down to 20%; `off`: it sleeps as its own settings say. Held from a turn's, a sub-agent's or a copy's start until 5 minutes after the last ends; a background command counts for its first 2 hours, your own terminals never, nor a chat that waits for you. The screen still goes dark and locks, and a closed lid still puts it to sleep.",
     { options: ["power", "always", "off"] },
   ),
+  same: {
+    memories: p(
+      "boolean",
+      true,
+      "Keep the same memories on your machines.",
+      "Your own rules and decisions, and what was learned in each project, go between this machine and your other ones (Settings › Machines) as each is on: a project is the same by its repository's address, and what a deleted chat taught goes from every one. Never to a server you rent, nor while visitors of your website use this machine's memory. Off: this machine tells the others nothing and takes nothing; what it has stays.",
+    ),
+  },
   pack: p(
     "string",
     "",

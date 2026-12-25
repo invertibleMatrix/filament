@@ -354,6 +354,11 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       const { said: with_, news } = heardWith(known(), listOf(statements), now());
       return news && standing({ ...known(), said: with_ }, now()).members.has(markOf(key));
     },
+    /** Whether this machine is a server the person rents: the others' words of it, which it hears as it is added, say so, and none that it is theirs. */
+    rentedHere() {
+      const words = said.flatMap((s) => (s.type === "member" && s.key === own.public ? [s.role] : []));
+      return words.length > 0 && !words.includes("own");
+    },
     /** The ids a machine went by where it was removed: what it was let in by before its key was known goes by them. @param {string} key @returns {string[]} */
     idsRemoved: (key) => said.flatMap((s) => (s.type === "removal" && s.key === key && s.id ? [s.id] : [])),
     /** What was said of a machine's removal, for it to hear. @param {string} key @returns {Statement[]} */

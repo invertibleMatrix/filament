@@ -573,7 +573,8 @@ export class MemoryCurator {
   due(projectId) {
     const last = this.archive.curator.lastStart(projectId);
     const since = last || this.archive.items.firstStandingAt(projectId);
-    if (!since || this.now() - since < this.cfg().everyMs) return false;
+    // Another of the person's machines that tidied it since counts too: one of them at a time does.
+    if (!since || this.now() - Math.max(since, this.archive.sync.tidiedElsewhere(projectId)) < this.cfg().everyMs) return false;
     // A pass that owes its dossier — a step's last call moved what it is written from (the memory plan's f1) — is due
     // again however little was learned since.
     return this.archive.items.changedSince(projectId, last) || !!this.archive.curator.list({ projectId, limit: 1 })[0]?.detail?.dossierOwed;
@@ -865,10 +866,11 @@ export class MemoryCurator {
       return j && j.used === 0 && j.judged >= LAPSE_SHOWINGS && j.sessions >= LAPSE_SESSIONS;
     });
     const counts = this.archive.items.eventCounts(ripe.map((/** @type {any} */ it) => it.id));
+    const elsewhere = this.archive.sync.used(ripe.map((/** @type {any} */ it) => it.id));
     /** @type {Record<string, number>} */
     const tally = {};
     for (const it of ripe) {
-      if ((counts.get(it.id)?.evidence || 0) > 0) continue;
+      if ((counts.get(it.id)?.evidence || 0) > 0 || elsewhere.has(it.id)) continue;
       const j = judged.get(itemRef(it.id)) || { judged: 0, sessions: 0 };
       this.#count(tally, await this.#retire(ctx, it, { reason: `lapsed: ${j.sessions} sessions were shown it ${j.judged} times and none used it, and no other session said it`, key: `lapse:${it.id}`, errata: false }));
     }
@@ -894,10 +896,18 @@ export class MemoryCurator {
    * and then the slot is settled: in a single-valued slot the user's word holds, else the newer word wins (M2-5, M2-6).
    */
   async #key(/** @type {any} */ ctx) {
-    const todo = this.#standing(ctx).filter((/** @type {any} */ it) => KEYED.has(it.kind) && !it.slot && !this.#did(it.id, ["slot", "unkeyed"]));
+    const claims = this.#standing(ctx);
+    const todo = claims.filter((/** @type {any} */ it) => KEYED.has(it.kind) && !it.slot && !this.#did(it.id, ["slot", "unkeyed"]));
     let keyed = 0;
     /** @type {Record<string, number>} */
     const tally = {};
+    // One that another of the person's machines keyed met the values of its slot here as it came: settled as any is.
+    const met = this.archive.sync.met(ctx.projectId);
+    for (const it of claims) {
+      if (!met.has(it.id)) continue;
+      if (it.slot && it.slot_value) await this.#settleSlot(ctx, it, { slot: it.slot, value: it.slot_value, multi: !!it.slot_multi }, tally);
+      this.archive.sync.metSettled(it.id);
+    }
     for (let i = 0; i < todo.length && this.#room(ctx, "key"); i += KEY_BATCH) {
       const batch = todo.slice(i, i + KEY_BATCH);
       const got = parseJson(await this.#ask(ctx, "key", { system: KEY_PROMPT, user: this.#keyText(ctx, batch) }));
@@ -930,7 +940,7 @@ export class MemoryCurator {
     if (tally.retired) ctx.steps.slotRetired = tally.retired;
     if (tally.asked) ctx.steps.slotAsked = tally.asked;
   }
-  /** A newly keyed claim's slot, settled against the values already in it. */
+  /** The slot of a claim newly in it, settled against the values already there. */
   async #settleSlot(/** @type {any} */ ctx, /** @type {any} */ it, /** @type {{ slot: string, value: string, multi: boolean }} */ s, /** @type {Record<string, number>} */ tally) {
     if (s.multi) return;
     for (const r of this.archive.items.inSlot(it.project_id, s.slot)) {

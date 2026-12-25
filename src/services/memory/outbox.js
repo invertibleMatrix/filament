@@ -1,6 +1,6 @@
 // @ts-check
 // The engine outbox (HarnessV3-Memory M2-2): every write Filament makes to the engine about an item — store its copy,
-// invalidate it, restore it — is a row in the archive's engine_outbox, written beside the archive change it follows,
+// invalidate it, restore it, forget it once the item is deleted — is a row in the archive's engine_outbox, written beside the archive change it follows,
 // and sent from here: oldest first, one item's rows in order, retried with backoff when the engine is down or fails.
 // Nothing about an item is lost while the engine is away, and every copy carries the id of the item it mirrors.
 import { outsideTrace } from "./trace.js";
@@ -13,6 +13,9 @@ export const OUTBOX_BACKOFF_MS = [1_000, 5_000, 30_000, 120_000, 600_000];
 export const OUTBOX_MAX_ATTEMPTS = 8;
 const BATCH = 100;
 
+/** The words the engine is given of an item. @param {unknown} text */
+const wordsOf = (text) => String(text || "").slice(0, 500);
+
 /** The user's own word on an item: stated, corrected, their words quoted, added by the owner, or confirmed. @param {any} it */
 const usersWord = (it) => it.status === "confirmed" || ["person", "owner", "correction", "capture"].includes(it.origin);
 
@@ -24,7 +27,7 @@ const usersWord = (it) => it.status === "confirmed" || ["person", "owner", "corr
  */
 export function mirrorArgs(it, { via = "filament", client = "" } = {}) {
   return {
-    content: String(it.text || "").slice(0, 500),
+    content: wordsOf(it.text),
     source: `filament-${it.kind}`,
     importance: it.importance ?? 0.6,
     scope: "global",
@@ -75,9 +78,9 @@ export class EngineOutbox {
 
   /**
    * Queue one engine write about an item and start sending. Call inside `archive.transaction` beside the change it
-   * follows, so the two land together. @param {number} itemId @param {"mirror" | "invalidate" | "restore"} op
+   * follows, so the two land together. @param {number} itemId @param {"mirror" | "invalidate" | "restore" | "forget"} op
    * @param {Record<string, any>} [args]  mirror: `{ via, client }`; invalidate: `{ id?, replacement? }` (`id` names an
-   *   engine row other than the item's own copy); restore: none
+   *   engine row other than the item's own copy); restore: none; forget: `{ id }`, the engine's row, or `{ text }`, its words
    */
   enqueue(itemId, op, args = {}) {
     const id = this.archive.outbox.add(itemId, op, args);
@@ -100,6 +103,34 @@ export class EngineOutbox {
         this.#schedule();
       });
     return this.#draining;
+  }
+
+  /**
+   * The copies of what was deleted forgotten now, before anything else that waits; one the engine does not take stays
+   * queued. → how many went, how many wait, and why.
+   */
+  async forgetNow() {
+    const out = { went: 0, waits: 0, why: "" };
+    const store = this.getStore();
+    for (const row of this.archive?.outbox.forgets() ?? []) {
+      try {
+        if (!store || out.why) throw new Error(out.why || "the engine is not running");
+        await this.#forget(store, row);
+        if (this.#stopped) return out;
+        this.archive.outbox.done(row.id);
+        out.went++;
+      } catch (e) {
+        if (this.#stopped) return out;
+        out.waits++;
+        out.why ||= String(/** @type {any} */ (e)?.message || e).slice(0, 120);
+      }
+    }
+    if (out.waits) void this.drain();
+    return out;
+  }
+  /** Whether an engine row is the copy of a deleted item, still to be forgotten: it is nobody's. @param {{ id: string, content?: unknown }} row */
+  leaves(row) {
+    return this.archive.outbox.forgets().some(({ args }) => (args.id ? args.id === row.id : wordsOf(args.text).trim() === String(row.content ?? "").trim())) && !this.archive.items.byMemoryId(row.id).length;
   }
 
   /** What is waiting, retrying and set aside, and the last error, for the status page. */
@@ -145,8 +176,9 @@ export class EngineOutbox {
               this.#downUntil = next;
               return;
             }
-            if (kind === "args" || n >= OUTBOX_MAX_ATTEMPTS) {
-              // The engine refuses this write as malformed, or keeps raising on it: set it aside; the rest go on.
+            if (kind === "args" || (n >= OUTBOX_MAX_ATTEMPTS && row.op !== "forget")) {
+              // The engine refuses this write as malformed, or keeps raising on it: set it aside; the rest go on. What the
+              // person deleted is asked for till it is gone.
               this.archive.outbox.dead(row.id, msg);
               this.log("warn", `memory: the engine did not take a ${row.op} for i${row.item_id} (${msg.slice(0, 120)}); it stands without that write`);
               continue;
@@ -163,6 +195,7 @@ export class EngineOutbox {
   // The engine's answer to one row, read against the item as it is now: a mirror of an item retired meanwhile, or one
   // that already has its copy, has nothing to send; an invalidate of an item with no copy neither.
   async #send(store, row) {
+    if (row.op === "forget") return this.#forget(store, row);
     const it = this.archive.items.get(row.item_id);
     if (!it) return;
     if (row.op === "mirror") return this.#mirror(store, it, row.args);
@@ -183,7 +216,18 @@ export class EngineOutbox {
   async #mirror(store, it, args) {
     if (it.memory_id || isRetired(it.status)) return;
     const r = await store.remember(mirrorArgs(it, args));
-    if (r?.id) this.archive.items.setMemoryId(it.id, r.id);
+    // Deleted while the engine stored it: its copy goes too.
+    if (r?.id && !this.archive.items.setMemoryId(it.id, r.id)) this.enqueue(it.id, "forget", { id: r.id });
+  }
+
+  // A deleted item's copy: the engine keeps one row per text, so it stays another's that says the same, retired where
+  // none of them stands. One whose id was never heard is found by storing its words again.
+  async #forget(store, row) {
+    const id = row.args.id || (await store.remember({ content: wordsOf(row.args.text), source: "filament", scope: "global", extractEntities: false }))?.id;
+    if (!id) return;
+    const others = this.archive.items.byMemoryId(id);
+    if (!others.length) await store.forget(id);
+    else if (others.every((x) => isRetired(x.status))) await store.invalidate(id, null);
   }
 
   #schedule() {

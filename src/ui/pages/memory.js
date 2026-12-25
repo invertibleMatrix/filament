@@ -7,7 +7,7 @@ import { memoryModelsPanel } from "./memory-models.js";
 import { outcomesPanel } from "./memory-outcomes.js";
 import { metricsPanel } from "./memory-metrics.js";
 import { projectWords, sessionWords } from "../lib/format.js";
-import { learnsWith } from "../lib/claims.js";
+import { learnsWith, taughtElsewhere } from "../lib/claims.js";
 import { WITHOUT_ENGINE, OTHER_ENGINE_WORDS, RESTART_WORDS, installWords, otherEngine, restartEngine, stallWords, uninstallWords } from "../lib/engine.js";
 
 /**
@@ -233,7 +233,7 @@ export function projects() {
             h("button", { class: "sm ghost danger", title: "Delete this project and every session in it — no undo (your backups apart)", onclick: async () => {
               // Its Space goes with it, as the harness's dialog says (HarnessV4_SpacesPlugins_Plan A5; found by the Hunter
               // on A5: this one never said so).
-              const goes = p.id ? await api(`/space/${encodeURIComponent(p.id)}/goes`).then((/** @type {any} */ x) => String(x?.words || "")).catch(() => "") : "";
+              const goes = p.id ? await api(`/space/${encodeURIComponent(p.id)}/goes`).then((/** @type {any} */ x) => [x?.words, x?.kept].filter(Boolean).join(" ")).catch(() => "") : "";
               if (!confirm(`Delete the project "${p.name || p.id}" for good?\n\nAll ${fmt.n(p.chains)} session${p.chains === 1 ? "" : "s"} under it (${fmt.n(p.turns)} turns), its ${fmt.n(p.items)} memories, its dossier and memory's questions about it go with it.${goes ? ` ${goes}` : ""} The folder and its files stay. Move sessions you want to keep to another project first (Sessions → open one → move). There is no undo apart from your backups.`)) return; api(`/memory/projects/${encodeURIComponent(p.id)}/delete`, { method: "POST" }).then((r) => { toast(`Deleted ${r.name ?? p.id}: ${fmt.n(r.chains)} session${r.chains === 1 ? "" : "s"}, ${fmt.n(r.turns)} turns, ${fmt.n(r.items)} items${r.forgotten ? `, ${fmt.n(r.forgotten)} engine memories forgotten` : ""}`); if (state.memProj === p.id) { state.memProj = null; state.memProjName = null; } state.memProjects = null; draw(); }).catch((e) => toast(e.message, "err")); } }, "Delete project"),
             h("span", { class: "muted small" }, `project id ${p.id}`)));
       })));
@@ -376,7 +376,7 @@ export function sessions() {
                 const undo = d.projectMove ? h("button", { class: "sm", onclick: () => run(true) }, "Undo move") : null;
                 return h("span", { class: "row", style: "gap:6px" }, projSel, move, undo);
               })(),
-              h("button", { class: "sm ghost danger", title: "Delete this session, its turns and everything learned from it — no undo (your backups apart)", onclick: () => { if (!confirm(`Delete this session for good?\n\nIts ${fmt.n(ch.turns ?? 0)} turns, its learned items and its lineage links go with it; message bodies shared with other sessions stay. What the engine learned from it is forgotten there too. There is no undo apart from your backups.`)) return; api(`/memory/sessions/${encodeURIComponent(id)}/delete`, { method: "POST" }).then((r) => { toast(`Deleted: ${fmt.n(r.turns)} turns, ${fmt.n(r.items)} learned item${r.items === 1 ? "" : "s"}${r.forgotten ? `, ${fmt.n(r.forgotten)} engine memories forgotten` : ""}`); state.memSel = null; loadList(); }).catch((e) => toast(e.message, "err")); } }, "Delete")),
+              h("button", { class: "sm ghost danger", title: "Delete this session, its turns and everything learned from it — no undo (your backups apart)", onclick: async () => { const taught = taughtElsewhere(await api("/group").catch(() => null)); if (!confirm(`Delete this session for good?\n\nIts ${fmt.n(ch.turns ?? 0)} turns, its learned items and its lineage links go with it; message bodies shared with other sessions stay. What the engine learned from it is forgotten there too.${taught ? ` ${taught}` : ""} There is no undo apart from your backups.`)) return; api(`/memory/sessions/${encodeURIComponent(id)}/delete`, { method: "POST" }).then((r) => { toast(`Deleted: ${fmt.n(r.turns)} turns, ${fmt.n(r.items)} learned item${r.items === 1 ? "" : "s"}${r.forgotten ? `, ${fmt.n(r.forgotten)} engine memories forgotten` : ""}`); state.memSel = null; loadList(); }).catch((e) => toast(e.message, "err")); } }, "Delete")),
             h("div", { class: "kv small" }, .../** @type {any[]} */ (kvRows).flatMap(([k, v]) => [h("span", {}, k), v && v.nodeType ? v : h("span", {}, v == null || v === "" ? "–" : String(v))])),
             h("div", { class: "row", style: "margin:8px 0 0;align-items:center" }, panelSeg, h("span", { class: "muted small" }, "the transcript, or every setting this session runs under")),
             h("h4", { style: "margin:12px 0 4px" }, "Lineage"),

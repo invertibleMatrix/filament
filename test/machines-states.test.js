@@ -12,7 +12,7 @@ import { keepingFocus } from "../src/ui/harness/lib/keep-focus.js";
 const NOW = Date.UTC(2026, 11, 25, 12);
 const TAIL = "desktop-1.tail5e6f7a.ts.net";
 const leaf = { type: "boolean", default: false, description: "" };
-const SCHEMA = { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20343 } }, link: { enabled: leaf, port: { ...leaf, type: "number", default: 20348 }, outsidePort: { ...leaf, type: "number", default: 0 }, name: { ...leaf, type: "string", default: "" } }, tailscale: { serve: leaf, trustOwnLogin: leaf } } } };
+const SCHEMA = { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20343 } }, link: { enabled: leaf, port: { ...leaf, type: "number", default: 20348 }, outsidePort: { ...leaf, type: "number", default: 0 }, name: { ...leaf, type: "string", default: "" } }, tailscale: { serve: leaf, trustOwnLogin: leaf }, same: { memories: { ...leaf, default: true } } } } };
 const LAN = { on: true, port: 20343, listening: { port: 20343 }, error: null, hostOnly: null, fingerprint: "AB:CD", addresses: ["https://192.168.1.20:20343", "https://10.8.0.2:20343"], platform: "win32", firewall: { open: true, fix: false, words: "Windows Firewall lets the machines on this network reach port 20343." } };
 const TS = { installed: true, running: true, name: TAIL, login: "owner@example.com", tailnet: "example.com", address: `https://${TAIL}`, https: true, funnel: false, error: null, unread: null };
 
@@ -21,12 +21,12 @@ const LINK = { on: true, listening: 20348, pid: 1, outside: 28443, address: "203
 
 /**
  * The page over a server and an app as a test has them.
- * @param {{ lan?: any, tail?: any, link?: any, lanOn?: boolean, tailOn?: boolean, port?: number, devices?: any[], yours?: () => any[], app?: any, device?: any, confirm?: () => boolean, claimed?: () => any, start?: string, more?: any }} [o]
+ * @param {{ lan?: any, tail?: any, link?: any, lanOn?: boolean, tailOn?: boolean, port?: number, devices?: any[], yours?: () => any[], app?: any, device?: any, confirm?: () => boolean, claimed?: () => any, start?: string, more?: any, memories?: { kept: string, shared: boolean } }} [o]
  */
 const open = async (o = {}) => {
   /** @type {[string, string, any][]} */
   const calls = [];
-  const config = { server: { lan: { enabled: o.lanOn ?? !!o.lan, port: o.port ?? 20343 }, tailscale: { serve: o.tailOn ?? !!o.tail, trustOwnLogin: false }, link: { enabled: !!o.link, port: 20348, outsidePort: 0 } } };
+  const config = { server: { lan: { enabled: o.lanOn ?? !!o.lan, port: o.port ?? 20343 }, tailscale: { serve: o.tailOn ?? !!o.tail, trustOwnLogin: false }, link: { enabled: !!o.link, port: 20348, outsidePort: 0 }, same: { memories: true } } };
   let made = 0;
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
     calls.push([init.method || "GET", path, init.body]);
@@ -41,7 +41,7 @@ const open = async (o = {}) => {
     if (path === "/remote/link/firewall") return { ok: true, firewall: (o.link.firewall = LINK.firewall) };
     if (path.startsWith("/remote/link")) return structuredClone(o.link || { ...LINK, on: false, listening: 0, open: false, address: "", firewall: null });
     if (path === "/remote/devices") return { devices: [...(o.devices || []), ...(o.claimed?.() ?? [])], pending: [] };
-    if (path === "/group") return { machines: o.yours?.() ?? [] };
+    if (path === "/group") return { machines: o.yours?.() ?? [], memories: o.memories };
     if (path === "/remote/pair") return { id: `c${++made}`, code: `CODE-000${made}`, leftMs: 300_000, fingerprint: "AB:CD", links: (o.lan?.addresses ?? []).map((/** @type {string} */ a) => `${a}/ui/pair.html#code=CODE-000${made}&fp=ABCD`) };
     if (path.startsWith("/remote/pair?id=")) return { ok: true, closed: !o.claimed?.()?.length };
     if (path === "/upstreams") return { upstreams: o.app?.ups ?? [] };
@@ -122,6 +122,32 @@ test("this home's address stays hidden until it is shown, and its ports are set 
     if (words) assert.match(said, words);
     else assert.doesNotMatch(said, /leads/);
   }
+});
+
+test("what is the same on the person's machines is a switch of this one, and says each machine it is not the same on yet", async () => {
+  const mac = { mark: "m", id: "mac", name: "Mac", role: "own", by: [{ here: true }], brought: [], last: { at: NOW, answered: true, words: "" }, memories: { at: NOW, words: "", same: true } };
+  const studio = { ...mac, mark: "s", id: "studio", name: "Studio" };
+  const what = "Your rules and decisions, and what was learned in each project";
+  for (const [yours, words, warn] of /** @type {[any[], string, boolean][]} */ ([
+    [[mac, studio], `${what} · the same on Mac and Studio`, false],
+    [[mac, { ...studio, memories: { at: NOW, words: "it did not answer in time" } }], `${what} · the same on Mac · Studio's could not be read: it did not answer in time`, true],
+    [[{ ...mac, memories: { at: NOW, words: "its memories are kept to itself", off: true } }, { ...studio, memories: { asking: true } }], `${what} · Mac keeps its own · taking in Studio's now`, false],
+    [[{ ...mac, last: { at: NOW, answered: false, words: "no answer" }, memories: { at: NOW, words: "no answer" } }, { ...studio, memories: {} }], `${what} · Mac is not reached: it hears what is new once it answers · Studio's Filament is older and shares none: update it`, false],
+    [[{ ...mac, last: { at: NOW, answered: false, words: "no answer" } }, { ...studio, memories: { at: NOW, words: "" } }], `${what} · the same on Mac · Studio has yet to take in what is new here`, false],
+    [[mac, { ...studio, memories: undefined, role: "rented" }], `${what} · the same on Mac`, false],
+  ])) {
+    const p = await open({ yours: () => yours });
+    const row = rowAt(detailOf(p.body), "Memories");
+    assert.deepEqual([subOf(row), byClass(row, "is-warn").length > 0], [words, warn]);
+  }
+  const p = await open({ yours: () => [mac] });
+  await flip(p.body, "Memories");
+  assert.deepEqual(p.calls.filter(([m]) => m === "PATCH").map((c) => c[2].set), [{ "server.same.memories": false }]);
+  assert.equal(subOf(rowAt(detailOf(p.body), "Memories")), `${what}. Off: this computer keeps its own and hears none of the others'`);
+  const quiet = await open({ yours: () => [mac], memories: { kept: "Memory is off here.", shared: false } });
+  assert.equal(subOf(rowAt(detailOf(quiet.body), "Memories")), `${what}. Memory is off here.`);
+  // With no machine of theirs beside it, or none but a server they rent, there is nothing to be the same on.
+  for (const yours of [[], [{ ...mac, memories: undefined, role: "rented" }]]) assert.equal(rowAt(detailOf((await open({ yours: () => yours })).body), "Memories") ?? null, null);
 });
 
 test("a machine reached by a line says so beside how it is", async () => {

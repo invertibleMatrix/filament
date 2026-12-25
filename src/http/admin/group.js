@@ -55,6 +55,7 @@ export function groupRoutes(a) {
         by: m.by.map((x) => (x === SELF ? { here: true } : { mark: x, name: names.get(x) ?? "" })),
         brought: g.broughtBy(m.mark).map((x) => ({ mark: x, name: names.get(x) ?? "" })),
         ...(a.groupKeeper?.standing?.(m.mark) ?? {}),
+        ...(m.role === "own" && !g.rentedHere() && a.memorySync ? { memories: a.memorySync.standing(m.mark) } : {}),
       }))
       .sort((x, y) => x.name.localeCompare(y.name));
   };
@@ -105,6 +106,8 @@ export function groupRoutes(a) {
         if (who.as === "machine") a.groupKeeper?.heard?.(who.mark, b);
         if (who.as === "machine" && b.wake !== undefined) return sendJson(r.res, 200, { machine: here, woke: (await a.groupKeeper?.wakeFor?.(who.mark, b.wake)) === true });
         if (who.as === "machine" && b.gitLogin !== undefined) return sendJson(r.res, 200, { machine: here, git: m.role === "own" && a.gitLogins ? await a.gitLogins.lend(who.mark, b.gitLogin) : { why: "none is lent to a server you rent" } }, { "cache-control": "no-store" });
+        // What the person's own machines share, a page at a time (server.js `shared`); a server they rent is told nothing.
+        if (who.as === "machine" && typeof b.asks === "string") return sendJson(r.res, 200, { machine: here, says: m.role === "own" ? await a.shared?.(who.mark, b.asks, b.q) : { off: true, why: "nothing is shared with a server you rent" } }, { "cache-control": "no-store" });
         const answer = { machine: here, role: m.role, works: m.works, news: g.news(who.mark), ...a.groupKeeper?.self?.(who.mark) };
         if (who.as === "window") {
           if (m.role !== "own" || !m.persons.includes(who.person)) return sendJson(r.res, 403, { error: `${here?.name || "That machine"} does not know the key your Filament app keeps on ${nameOf(m)}: add ${nameOf(m)} again from another of your machines`, person: true });
@@ -135,7 +138,7 @@ export function groupRoutes(a) {
         const no = managers(r);
         if (no) return no;
         const { card } = g.introduction();
-        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), strange: g.personStrange(), unread: g.unread(), ways: card.ways, link: a.link?.state?.() ?? null, machines: said(), gone: g.gone() });
+        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), strange: g.personStrange(), unread: g.unread(), ways: card.ways, link: a.link?.state?.() ?? null, ...(a.memorySync && !g.rentedHere() ? { memories: a.memorySync.here() } : {}), machines: said(), gone: g.gone() });
       }),
     ],
     [

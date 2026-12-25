@@ -213,6 +213,9 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = { name: "",
   for (const p of prompts) rows.push(["prompt", { window: p.window, prompt: promptRows(p.prompt, places) }]);
   for (const r of all("SELECT * FROM learning_spans WHERE chain_id = ? ORDER BY through_n", id))
     rows.push(["span", { through_n: r.through_n, learned_n: r.learned_n, own: r.project_id != null && r.project_id === chain.project_id, cwd: r.cwd, model: r.model }]);
+  // What its project is called on every machine a chat of it goes to (claim-sync.js `projectNames`): there both are one.
+  const names = all("SELECT name FROM project_names WHERE project_id = ? ORDER BY name", String(chain.project_id ?? NO_PROJECT_ID)).map((r) => String(r.name));
+  if (names.length) rows.push(["project", { names }]);
   const first = (/** @type {string} */ what) => !once.has(what) && !!once.add(what);
   for (const r of letters) {
     if (!first(`letter ${r.id}`)) continue;
@@ -648,6 +651,7 @@ function writeRows(db, rows, { key, secretKey }, { projects, works = [], paths =
     });
     for (const [kind, r] of rows) {
       if (kind === "ref") continue;
+      else if (kind === "project") for (const name of r.names) insert("project_names", { project_id: project, name }, "OR IGNORE");
       else if (kind === "bulk") insert("chain_bulk", { chain_id: id, key: r.key, value: JSON.stringify(granted(r.key, bulkFolders(r.key, bulkRows(r.key, r.value, numbers), paths))) });
       else if (kind === "turn") {
         const { requests, work, meta: m, ...rest } = r;

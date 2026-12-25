@@ -75,8 +75,10 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
      * with `seal` (32 bytes, the transfer's own). Packed again there, only what changed is written.
      * @param {readonly string[]} ids @param {{ out: string, seal: Buffer, signal?: AbortSignal }} o @returns {Promise<Packed>}
      */
-    pack: (ids, { out, seal, signal }) =>
-      hand("pack", { ids, out, seal, machine: machine(), named: archive().tiedTo(ids).filter((id) => !apart(id)), models: modelsAway(ids), stores: storesOf(ids, [...new Set(ids.flatMap((id) => artifacts?.ofChat(id) ?? []))]) }, signal),
+    pack: (ids, { out, seal, signal }) => {
+      archive().sync.nameProjectsOf(ids);
+      return hand("pack", { ids, out, seal, machine: machine(), named: archive().tiedTo(ids).filter((id) => !apart(id)), models: modelsAway(ids), stores: storesOf(ids, [...new Set(ids.flatMap((id) => artifacts?.ofChat(id) ?? []))]) }, signal);
+    },
 
     /**
      * A package taken into an archive of its own in the folder `at`, which is made anew, and proven to read as the chats

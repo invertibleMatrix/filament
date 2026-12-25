@@ -144,6 +144,12 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
   computer changes it, and while the app runs only its window.
 - Without the key a program gets 403 from the admin API, and the harness sends a browser to the pairing page.
 
+## The same on the person's machines
+
+- **Memories** (`server.same.memories`, on): their rules and decisions, and what was learned in each project, go between
+  the person's own machines, straight and by their keys, never to a server they rent. The row says where they are the
+  same and which machine is behind: **filament-memory**.
+
 ## Staying awake
 
 - **Stay awake while chats work** (`server.awake`): a machine asleep runs nothing, so each holds itself awake while

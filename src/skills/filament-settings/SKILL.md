@@ -132,12 +132,13 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | Machines › **On my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Windows Firewall**, **Certificate** |
 | **Over Tailscale**, **My own login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
 | **From anywhere**, **Port outside**, **Name outside**, **Port here** | `server.link.enabled`, `server.link.outsidePort`, `server.link.name`, `server.link.port` |
-| **Programs on this computer** | `server.loopbackTrust`: what a program here needs; who called without the key |
-| **Chats others may watch** | Views of a remote thread: **filament-remote-access** |
+| **Programs on this computer** | `server.loopbackTrust`: what a program here needs |
+| **Chats others may watch** | **filament-remote-access** |
+| **Memories** (the same on your machines) | `server.same.memories` (on): **filament-memory** |
 | **Stay awake while chats work** | `server.awake`: `power` (plugged in), `always`, `off` |
-| **Say when a machine is overloaded** | `ui.desk.overload` (on): skill **filament-machines** |
-| **Leave your machines**, **This device** | Out of the person's machines; sign out: **filament-remote-access** |
-| Add › **A computer with Filament**, **A phone or a browser**, **A server without Filament** | Pairing: skill **filament-remote-access**; SSH setup: **filament-servers** |
+| **Say when a machine is overloaded** | `ui.desk.overload` (on): **filament-machines** |
+| **Leave your machines**, **This device** | Leave, sign out: **filament-remote-access** |
+| Add › **A computer with Filament**, **A phone or a browser**, **A server without Filament** | Pairing: **filament-remote-access**; SSH setup: **filament-servers** |
 | A machine › **Run its chats here**, **Run chats I send from it**, **Use my coding agents**, **Use my models and keys**, **Act without asking**, **Full control**, **Use my browser** | What it may do here: skill **filament-remote-agents** |
 | **List its chats in the left bar** | `ui.desk.hidden`: the machines it leaves out; `filament desk` |
 | **Browsers and command lines** | Each sign-in, with when it ends and **Sign it out…** |
@@ -189,7 +190,7 @@ outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Rou
    or `filament settings show --defaults` (`--chat <id>`, `--project <folder>`) for what a chat takes there.
 2. One chat: `/set <path> <value>` in it (or its sheet), or `filament set <path> <value> --chat <id>` from a shell
    (`filament chats` lists the ids; it takes at the chat's next turn, or with `--now` a model or effort reaches a turn
-   running there at its next step, as the card over the box asks: skill **filament-chats**). Every chat that chose
+   running there at its next step, as the card over the box asks: **filament-chats**). Every chat that chose
    nothing: the New chats page under All chats, or `filament set <path> <value> --defaults`. A project: the page with
    **Applies to** on it, or `--project <folder>`, which takes only the repository's own settings (`privacy.learn`,
    `privacy.index`) and says so for the rest. `--unset` in place of the value goes back to the layers below.

@@ -269,6 +269,8 @@ export class MemoryService {
   #archiveWith = null;
   /** Told each page of claim changes, or a reset (M7-D36): server.js publishes it on the events fan-out. @type {((msg: any) => void) | null} */
   onClaims = null;
+  /** Told when the archive meets a project first: server.js asks the person's other machines for what they know of it. @type {(() => void) | null} */
+  onProject = null;
   /** Told where the engine stands whenever that changes (AH-D2): server.js puts it on the events feed. @type {((now: any) => void) | null} */
   onEngine = null;
   /** Raises an alert in the console's banner and on the tray card: server.js hands in its own. @type {((kind: string, text: string, key: string) => void) | null} */
@@ -850,6 +852,7 @@ export class MemoryService {
     // The claims feed (M7-D32): told before anything below writes, so no change goes unheard. The archive is rebuilt on
     // every open; the service, stable, relays it.
     archive.onClaimChange = () => this.#claimsChanged();
+    archive.onProject = () => this.onProject?.();
     archive.onArrivedGoOn = (others) => this.onArrivedGoOn?.(others);
     // The Space above a project, relayed the same way: the archive is what every settings resolution is handed.
     archive.spaceOf = (id) => this.spaceOf(id);
@@ -1303,6 +1306,15 @@ export class MemoryService {
       this.log("warn", `memory: why it leaves a request out could not be read (${String(e?.message || e).slice(0, 120)})${ref ? "; the chat it names is asked" : ""}`);
       return ref ? this.chatLeftOut(String(ref)) : unread;
     }
+  }
+  /**
+   * What another of the person's machines changed of the memories here (claim-sync.js), as one is changed here: said to
+   * the chats that were shown it (`moved`), and the engine told. @param {number[]} moved
+   */
+  machineSaid(moved) {
+    if (!this.brain) return;
+    this.brain.standsAnew(moved);
+    void this.brain.outbox.drain();
   }
   /** A chat is here from another machine: its memories are said and copied as those made here (brain.js `chatArrived`). @param {string} chainId */
   chatArrived(chainId) {
@@ -2535,27 +2547,14 @@ export class MemoryService {
   chainIdFor(sit) {
     return this.chainFor(sit)?.id || null;
   }
-  // ---- cleanup: deleting removes the archive rows; engine twins of the deleted learned items are forgotten
-  // best-effort (the engine itself is untouched otherwise).
-  // A forget that fails must be said out loud: the person asked for something to be gone, and the returned count
-  // alone does not say that some of it is still in the engine, or why.
-  async #forgetAll(memoryIds) {
-    let forgotten = 0;
-    const failed = [];
-    for (const id of memoryIds || []) {
-      try {
-        await this.store?.forget?.(id);
-        forgotten++;
-      } catch (/** @type {any} */ e) {
-        failed.push(`${String(id).slice(0, 24)}: ${String(e?.message || e).slice(0, 80)}`);
-      }
-    }
-    if (failed.length)
-      this.log(
-        "warn",
-        `memory: ${failed.length} of ${(memoryIds || []).length} learned item(s) could not be forgotten in the engine — deleted from the archive, but they may still be recalled (${failed.slice(0, 3).join("; ")}${failed.length > 3 ? "; …" : ""})`,
-      );
-    return forgotten;
+  // ---- cleanup: deleting removes the archive rows; the engine's copies of the deleted learned items are forgotten by
+  // its outbox (outbox.js).
+  // One the engine does not take yet must be said out loud: the person asked for something to be gone, and the returned
+  // count alone does not say that some of it is still in the engine, or why.
+  async #forgetGone() {
+    const { went, waits, why } = await /** @type {MemoryBrain} */ (this.brain).outbox.forgetNow();
+    if (waits) this.log("warn", `memory: the engine still holds its copy of ${waits} deleted learned item(s) (${why}): no chat is shown one, and each goes once the engine takes it`);
+    return went;
   }
   async deleteSession(chainId, { rollback = false } = {}) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
@@ -2581,13 +2580,12 @@ export class MemoryService {
       gone.push(String(t.id));
       r.turns += t.turns;
       r.items += t.items;
-      r.memoryIds.push(...t.memoryIds);
     }
     // One an import made is remembered as removed: a Sync does not bring it back.
     noteRemoved(this.archive, [r.key]);
     this.#listMoved(gone);
     await this.#sessionsDeleted(gone, remote, leads);
-    const forgotten = await this.#forgetAll(r.memoryIds);
+    const forgotten = await this.#forgetGone();
     // Deleting a session is destructive and irreversible, so it gets a durable line: which session, and how much of it
     // went away. Counts and the id only — a session title is user text and ops.jsonl is kept for weeks.
     this.#archiveOp(`archived session ${r.id} deleted: ${r.turns} turn(s), ${r.items} item(s)`, {
@@ -2597,7 +2595,7 @@ export class MemoryService {
         chainId: r.id,
         turns: r.turns,
         items: r.items,
-        forgotten: Array.isArray(forgotten) ? forgotten.length : Number(forgotten) || 0,
+        forgotten,
         ...(beside.length ? { beside: beside.length } : {}),
       },
       ref: { chainId: r.id },
@@ -2672,7 +2670,7 @@ export class MemoryService {
     noteRemoved(this.archive, r.keys);
     this.#listMoved(null);
     await this.#sessionsDeleted((r.chainIds || []).map(String), remote, leads);
-    const forgotten = await this.#forgetAll(r.memoryIds);
+    const forgotten = await this.#forgetGone();
     // Deleting a project deletes every session under it — the most destructive archive operation there is.
     this.#archiveOp(`archived project deleted: ${r.chains} session(s), ${r.turns} turn(s)`, {
       sub: "delete-project",
@@ -2682,7 +2680,7 @@ export class MemoryService {
         chains: r.chains,
         turns: r.turns,
         items: r.items,
-        forgotten: Array.isArray(forgotten) ? forgotten.length : Number(forgotten) || 0,
+        forgotten,
       },
     });
     return {

@@ -4364,7 +4364,7 @@ export class MemoryBrain {
             underFloor++;
             continue;
           }
-          if (engineWritten(r)) {
+          if (engineWritten(r) || this.outbox.leaves(r)) {
             fenced++;
             continue;
           }
@@ -6922,7 +6922,7 @@ export class MemoryBrain {
     }
     const near = [];
     for (const row of rows) {
-      if (engineWritten(row) || overlap(row.content, text) < 0.8) continue;
+      if (engineWritten(row) || overlap(row.content, text) < 0.8 || this.outbox.leaves(row)) continue;
       const { item } = this.claimOfRow(row);
       if (item.project_id != null && item.project_id !== projectId) continue;
       if (EVIDENCE_KINDS.has(item.kind) || oldAbility(item.kind)) continue;
@@ -7229,7 +7229,7 @@ export class MemoryBrain {
       try {
         row = await this.store.get(ref.engineId);
       } catch {}
-    if (!row?.content) return { error: `no memory ${String(id).slice(0, 60)}` };
+    if (!row?.content || this.outbox.leaves({ ...row, id: ref.engineId })) return { error: `no memory ${String(id).slice(0, 60)}` };
     if (engineWritten(row)) return { error: "that row was written by the engine itself; Filament never serves it" };
     const { item } = this.claimOfRow({ ...row, id: ref.engineId });
     // A claim with an engine copy of its own: this row is another copy, retired alongside it, by its own id.
@@ -7254,6 +7254,7 @@ export class MemoryBrain {
             out.engineWritten++;
             continue;
           }
+          if (this.outbox.leaves(row)) continue;
           this.archive.transaction(() => {
             const { item, how } = this.claimOfRow(row);
             out[how === "copy" ? "copies" : how === "adopted" ? "adopted" : "matched"]++;
@@ -7861,28 +7862,36 @@ export class MemoryBrain {
    */
   chatArrived(chainId) {
     const arrived = this.archive.metaOf(chainId, ["arrived"])?.arrived;
-    /** Said to the chats shown a memory that is retired, unless it is a quiet change. @param {any} it @param {{ only?: string, except?: string[] }} whom */
-    const say = (it, whom) => {
-      const { by, reason, detail } = this.archive.items.events(it.id).filter((e) => e.action === "status").at(-1) ?? {};
-      if (!isQuiet(reason, detail)) this.queueErrata(it, { replacement: it.superseded_by, by, finder: detail?.finder ?? null, ...whom });
-      return by;
-    };
     const came = arrived?.moved ? this.archive.cameWith(arrived.transfer) : [];
-    for (const id of arrived?.moved || []) {
+    this.standsAnew(arrived?.moved || [], came);
+    for (const id of arrived?.stale || []) {
+      const it = this.archive.items.get(id);
+      if (it && isRetired(it.status)) this.#sayMoved(it, { only: chainId });
+    }
+    if (arrived?.moved || arrived?.stale) this.archive.mergeMeta(chainId, { arrived: { ...arrived, moved: undefined, stale: undefined } });
+    void this.outbox.drain();
+  }
+  /** Said to the chats shown a memory that is retired, unless it is a quiet change. @param {any} it @param {{ only?: string, except?: string[] }} whom */
+  #sayMoved(it, whom) {
+    const { by, reason, detail } = this.archive.items.events(it.id).filter((e) => e.action === "status").at(-1) ?? {};
+    if (!isQuiet(reason, detail)) this.queueErrata(it, { replacement: it.superseded_by, by, finder: detail?.finder ?? null, ...whom });
+    return by;
+  }
+  /**
+   * Memories another machine retired or brought back (chat-pack.js, claim-sync.js), as one is here: said to the chats
+   * they were shown to but `except`, and a question open about one it retired is asked no more.
+   * @param {number[]} ids @param {string[]} [except]
+   */
+  standsAnew(ids, except = []) {
+    for (const id of ids) {
       const it = this.archive.items.get(id);
       if (!it) continue;
       if (!isRetired(it.status)) this.archive.curator.forgetNear([id]);
       else {
-        const by = say(it, { except: came });
+        const by = this.#sayMoved(it, { except });
         for (const q of this.archive.inbox.about(id)) this.archive.inbox.decide(q.id, { status: "withdrawn", by, outcome: { why: `${itemRef(id)} was ${it.status} meanwhile` } });
       }
     }
-    for (const id of arrived?.stale || []) {
-      const it = this.archive.items.get(id);
-      if (it && isRetired(it.status)) say(it, { only: chainId });
-    }
-    if (arrived?.moved || arrived?.stale) this.archive.mergeMeta(chainId, { arrived: { ...arrived, moved: undefined, stale: undefined } });
-    void this.outbox.drain();
   }
 
   /**

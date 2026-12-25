@@ -45,6 +45,7 @@ import { holdersWhileSent, thereFact } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
 import { accountName, cap, limitsGlance, whenWords } from "../lib/accounts.js";
+import { taughtElsewhere } from "../lib/claims.js";
 import { barsSvg } from "./widgets/kit.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
@@ -3034,9 +3035,10 @@ export function createSidebar(host, cb, rail = null) {
   async function deleteChat(s) {
     // One another machine has now: what goes is the copy left here.
     const on = s.away?.standing === "given" ? String((moved.live.get(String(s.id))?.machine || s.away.to).name) : "";
+    const taught = on ? "" : taughtElsewhere(await api("/group").catch(() => null));
     const yes = await confirmDialog(on
       ? { title: "Delete the copy here?", description: `The chat goes on on ${on}, and stays there with all it holds. The copy kept here to read leaves; this cannot be undone.`, confirmLabel: "Delete the copy", destructive: true }
-      : { title: "Delete this chat?", description: "The session and its archive leave with it; this cannot be undone.", confirmLabel: "Delete", destructive: true });
+      : { title: "Delete this chat?", description: ["The session and its archive leave with it; this cannot be undone.", taught].filter(Boolean).join(" "), confirmLabel: "Delete", destructive: true });
     if (!yes) return;
     try {
       await api(`/memory/sessions/${encodeURIComponent(s.id)}/delete`, { method: "POST" });
@@ -3883,8 +3885,8 @@ export function createSidebar(host, cb, rail = null) {
         label: "Delete project", icon: "trash2", variant: "destructive",
         onClick: async () => {
           // Its Space goes with it, said before the press (HarnessV4_SpacesPlugins_Plan A5): nothing when nobody used it.
-          const goes = await api(`/space/${encodeURIComponent(g.id)}/goes`).then((/** @type {any} */ x) => String(x?.words || "")).catch(() => "");
-          const description = ["Every session under it, their turns, learned items and its dossier go with it.", goes, "The folder and its files stay. This cannot be undone."].filter(Boolean).join(" ");
+          const goes = await api(`/space/${encodeURIComponent(g.id)}/goes`).catch(() => null);
+          const description = ["Every session under it, their turns, learned items and its dossier go with it.", goes?.words, "The folder and its files stay.", goes?.kept, "This cannot be undone."].filter(Boolean).join(" ");
           const yes = await confirmDialog({ title: "Delete this project?", description, confirmLabel: "Delete", destructive: true });
           if (!yes) return;
           try {
