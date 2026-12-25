@@ -7,7 +7,7 @@
 // (fails before: yes — every test: there was no such CLI, and the adapter ran the one it came with)
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI_SHIPPED, CLI_SYSTEMS, CLI_VAR, SDK_PACKAGE, adapterCli, cliRelease, cliSystem, cliTarball, createClaudeCli, readCli, sha512Hex, treeSdk } from "../src/adapters/agents/claude-cli.js";
@@ -191,6 +191,18 @@ describe("Filament's CLI, installed and named to the adapter", () => {
     assert.equal(k.downloads.length, 2, "again once its while is past");
     assert.ok(k.own.installed());
     assert.equal(existsSync(join(k.dir, "2.1.300")), false, "an earlier version's folder goes");
+  });
+
+  // (fails before: yes — a program cut short as it unpacked, by a computer that went down, was taken as installed for good)
+  test("a download cut short as it unpacks is no install: the next start downloads it again", async () => {
+    const k = kept();
+    const half = join(k.dir, "2.1.354", "program", "package", "claude.exe");
+    mkdirSync(join(half, ".."), { recursive: true });
+    writeFileSync(half, "M");
+    assert.deepEqual([k.own.installed(), k.own.view()?.installed, k.own.envFor(adapterAt("2.1.353"), {})], [null, false, {}]);
+    await k.own.ready();
+    assert.equal(k.downloads.length, 1);
+    assert.equal(readFileSync(String(k.own.installed()?.command), "utf8"), "MZ");
   });
 
   test("a set that pins none: nothing installed, nothing named", async () => {

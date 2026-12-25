@@ -432,6 +432,13 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     }
     if (!existsSync(command)) throw new Error(`the download holds no ${program.cmd}, the command ACP's registry names`);
     if (!win) chmodSync(command, 0o755);
+    // On the disk before the install is kept: a computer that goes down then never leaves a program of zeros at its command.
+    const whole = await open(command, "r+");
+    try {
+      await whole.sync();
+    } finally {
+      await whole.close();
+    }
     say(`Installed: ${command}\r\n`);
   }
 

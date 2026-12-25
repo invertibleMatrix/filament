@@ -37,6 +37,10 @@ for (const name of [...AGENT_SET, ...AGENT_GIVEN, ...Object.keys(process.env).fi
 // child of Filament's own code a test starts is told them itself (helpers/runtime.js `selfEnv`).
 dropElectronVars(process.env);
 
+// No app a test starts looks for the agents' programs or downloads one by itself, as the runner sets it (scripts/test.mjs):
+// run by itself, a test file waited for the whole of Claude Code to come down before it ended.
+process.env.FILAMENT_AGENT_UPDATES = "0";
+
 /**
  * Each agent's own folder, the tests' own and empty (t-claude-home): what Filament and the fakes read of an agent's
  * account where no test names one — Claude Code's settings (whose `disableAllHooks` or `allowedHttpHookUrls` would keep

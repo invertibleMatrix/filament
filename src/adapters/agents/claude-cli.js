@@ -9,8 +9,8 @@
 // the adapter with CLAUDE_CODE_EXECUTABLE naming it — the adapter's own way to run another CLI, which it refuses only
 // where that CLI is older than it needs (claude-agent-acp dist/claude-cli.js) — unless the account names one of its own,
 // and never where the adapter's own is as new or its own is not known.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { removeTree } from "../../files/remove-tree.js";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { removeFileSync, removeTree } from "../../files/remove-tree.js";
 import { dirname, join } from "node:path";
 import { KNOWN_AGENTS } from "../../core/catalogues.js";
 import { newerVersion } from "../../core/util.js";
@@ -177,6 +177,8 @@ export function createClaudeCli({ dir, cli, adapter, download, log, onInstalled 
   const folderOf = (version) => join(dir, version);
   /** The CLI's command at a version. @param {string} version */
   const commandOf = (version) => join(folderOf(version), "program", ...cliFile(platform).split("/"));
+  /** Written once a version is unpacked whole: a program a stop cut short as it unpacked has its name, and runs nothing. @param {string} version */
+  const wholeOf = (version) => join(folderOf(version), "installed.json");
   /** The CLI the set pins, with its download for this computer; null where there is none. */
   const pinned = () => {
     try {
@@ -192,7 +194,7 @@ export function createClaudeCli({ dir, cli, adapter, download, log, onInstalled 
   /** The pinned CLI where it is installed here: its version and its command. */
   function installed() {
     const p = pinned();
-    return p && existsSync(commandOf(p.version)) ? { version: p.version, command: commandOf(p.version) } : null;
+    return p && existsSync(wholeOf(p.version)) && existsSync(commandOf(p.version)) ? { version: p.version, command: commandOf(p.version) } : null;
   }
 
   /**
@@ -209,7 +211,9 @@ export function createClaudeCli({ dir, cli, adapter, download, log, onInstalled 
     const done = (async () => {
       log("info", `agents: installing Claude Code ${p.version} for Claude Code's adapter, newer than the CLI it comes with`);
       try {
+        removeFileSync(wholeOf(p.version));
         await download({ id: "claude-code", folder: folderOf(p.version), program: { archive: p.url, cmd: cliFile(platform), args: [], env: {}, sha256: null, sha512: p.sha512, from: "npm's registry" } }, { say: () => {}, signal });
+        writeFileSync(wholeOf(p.version), JSON.stringify({ version: p.version, at: now() }), { flush: true });
         failed = null;
         log("info", `agents: Claude Code ${p.version} installed for Claude Code's adapter`);
         await dropOthers(p.version);
