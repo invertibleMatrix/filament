@@ -1,0 +1,62 @@
+{
+  "agent": "codex",
+  "version": "0.180.0",
+  "model": "its default",
+  "probedAt": "2026-12-25",
+  "traits": {
+    "compaction.channels": {
+      "value": {
+        "system": {
+          "before": [
+            "developer"
+          ],
+          "after": [
+            "developer"
+          ]
+        },
+        "prompt": {
+          "before": [
+            "user"
+          ],
+          "after": [
+            "user"
+          ],
+          "whole": true
+        },
+        "developer": {
+          "before": [
+            "developer"
+          ],
+          "after": []
+        },
+        "hook": {
+          "before": [
+            "developer"
+          ],
+          "after": []
+        },
+        "tool": {
+          "before": [
+            "custom_tool_call_output"
+          ],
+          "after": []
+        }
+      },
+      "probe": "retention",
+      "at": "2026-12-25"
+    },
+    "wake.emptyStart": {
+      "value": true,
+      "probe": "retention",
+      "seen": "A developer item reached the provider with turn/start input [].",
+      "at": "2026-12-25"
+    },
+    "wake.blankSteer": {
+      "value": true,
+      "probe": "retention",
+      "seen": "A second developer item arrived on the next sample after turn/steer with one empty text item.",
+      "at": "2026-12-25"
+    }
+  },
+  "partial": true
+}
