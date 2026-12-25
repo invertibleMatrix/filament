@@ -13,7 +13,7 @@ import { guard as guardWith } from "./guard.js";
 import { allowedFolderSoon } from "./folder.js";
 import { countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, pressRefusal, safeEq, whoIs } from "../guards.js";
 import { lowerHeaders } from "../../core/headers.js";
-import { artifactNameOfHost, isArtifactOrigin } from "../../core/artifacts.js";
+import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
 import { wsHandshake, wsTextFrame, wsCloseFrame, WsDecoder } from "../ws.js";
 
 /** The most words a terminal's program is given, and the longest of them: ssh's, a script for sh encoded in its last. */
@@ -119,7 +119,7 @@ export function terminalUpgrade(a) {
     };
     const h = lowerHeaders(req.headers);
     if (artifactNameOfHost(hostNameOf(req)) !== null) return refuse("no such websocket", 404);
-    if (isArtifactOrigin(h.origin)) return refuse("an artifact's page reaches nothing of Filament's", 403);
+    if (isArtifactOrigin(h.origin, nearOf(req))) return refuse("an artifact's page reaches nothing of Filament's", 403);
     if (!m) return refuse("no such websocket", 404);
     const server = config.get().server;
     if (!hostAllowed(req, server)) return refuse("host not allowed", 403);

@@ -1,15 +1,16 @@
 // @ts-check
 // The process that listens where anyone on the internet may knock (services/link/door.js starts it, 12-25). It ends TLS
 // and looks at the caller's key, and nothing else: one of the person's machines is handed on to Filament over the pipe
-// between the two, and anyone else is hung up on, having been told nothing but a certificate that names no one. What a
-// stranger can make fail or slow down here is this process alone, which Filament starts again: never Filament, its
-// chats, or a turn that runs. It holds no secret but the key it answers with, the door's alone,
-// and reads and writes no file.
-import { Socket } from "node:net";
+// between the two, and anyone else is hung up on, having been told nothing at all (knock.js). What a stranger can make
+// fail or slow down here is this process alone, which Filament starts again: never Filament, its chats, or a turn that
+// runs. It holds the door's own key and secret, nothing that speaks for this machine anywhere else, and reads and
+// writes no file.
+import { Socket, createServer } from "node:net";
 import { constants } from "node:crypto";
 import tls from "node:tls";
 import { createCarrier } from "./carrier.js";
 import { DOOR_LIMITS as L, keyOfPeer } from "./door-rules.js";
+import { answer } from "./knock.js";
 
 const pipe = new Socket({ fd: 4, readable: true, writable: true });
 // Filament is gone, or lets this one go: there is nothing to listen for.
@@ -19,40 +20,26 @@ const inner = createCarrier({ socket: pipe, dialled: false, take: () => "this en
 let keys = new Set();
 /** The connections let in, by their key. @type {Map<tls.TLSSocket, string>} */
 const held = new Map();
-/** Handshakes under way, in all and by address. */
-let under = 0;
-/** @type {Map<string, number>} */
-const underBy = new Map();
-/** How many more each address may begin now, and all of them, filled again with time. @type {Map<string, { left: number, at: number }>} */
-const allowed = new Map();
-const everyone = { left: L.all, at: Date.now() };
-/** What ends a handshake's count, by where it comes from. @type {Map<string, () => void>} */
-const counted = new Map();
+/** Those that have not shown they know the secret, the first to come first, with where each calls from. @type {Map<Socket, string>} */
+const strangers = new Map();
+/** Those that have, and shake hands, by where each calls from. @type {Map<string, Socket>} */
+const shaking = new Map();
+/** The calls answered. @type {Set<string>} */
+const heard = new Set();
 /** @param {{ remoteAddress?: string, remotePort?: number }} c */
 const from = (c) => `${c.remoteAddress} ${c.remotePort}`;
-/** @param {{ left: number, at: number }} a @param {number} most */
-const spend = (a, most) => {
-  const t = Date.now();
-  a.left = Math.min(most, a.left + ((t - a.at) / 60_000) * most);
-  a.at = t;
-  if (a.left < 1) return false;
-  a.left -= 1;
-  return true;
-};
-setInterval(() => {
-  const t = Date.now();
-  for (const [ip, a] of allowed) if (t - a.at > 60_000) allowed.delete(ip);
-}, 60_000).unref();
+/** A place made where so many are taken: the first to come goes, never the one that comes now. @template T @param {T[]} all @param {number} most @param {(first: T) => void} go */
+const placeIn = (all, most, go) => all.slice(0, Math.max(0, all.length - most + 1)).forEach(go);
 
 /** @param {Record<string, unknown>} m */
 const say = (m) => void process.send?.(m);
 
-/** @type {tls.Server | null} */
-let server = null;
+let listening = false;
 
-/** @param {{ key: string, cert: string, port: number, host: string }} o */
-function listen({ key, cert, port, host }) {
-  const s = tls.createServer({
+/** @param {{ key: string, cert: string, secret: string, port: number, host: string }} o */
+function listen({ key, cert, secret, port, host }) {
+  // It listens nowhere itself: a connection comes to it once its caller has shown it knows the secret.
+  const inside = tls.createServer({
     key,
     cert,
     minVersion: "TLSv1.3",
@@ -65,34 +52,13 @@ function listen({ key, cert, port, host }) {
     rejectUnauthorized: false,
     handshakeTimeout: L.handshakeMs,
   });
-  s.on("connection", (/** @type {Socket} */ c) => {
-    const ip = c.remoteAddress ?? "";
-    let by = allowed.get(ip);
-    if (!by) {
-      if (allowed.size >= L.addresses) return void c.destroy();
-      allowed.set(ip, (by = { left: L.each, at: Date.now() }));
-    }
-    if (under >= L.under || (underBy.get(ip) ?? 0) >= L.underEach || !spend(by, L.each) || !spend(everyone, L.all)) return void c.destroy();
-    under++;
-    underBy.set(ip, (underBy.get(ip) ?? 0) + 1);
-    const who = from(c);
-    const done = () => {
-      if (!counted.delete(who)) return;
-      under--;
-      const n = (underBy.get(ip) ?? 1) - 1;
-      if (n) underBy.set(ip, n);
-      else underBy.delete(ip);
-    };
-    counted.set(who, done);
-    c.once("close", done);
+  inside.on("tlsClientError", () => {});
+  inside.on("secureConnection", (c) => {
     c.on("error", () => {});
-  });
-  s.on("tlsClientError", () => {});
-  s.on("secureConnection", (c) => {
-    c.on("error", () => {});
-    counted.get(from(c))?.();
+    shaking.delete(from(c));
     const theirs = c.isSessionReused() || c.getProtocol() !== "TLSv1.3" ? "" : keyOfPeer(c);
-    if (!theirs || !keys.has(theirs) || held.size >= L.held) return void c.destroy();
+    if (!theirs || !keys.has(theirs)) return void c.destroy();
+    placeIn([...held].filter(([, k]) => k === theirs), L.held, ([first]) => void (held.delete(first), first.destroy()));
     held.set(c, theirs);
     c.once("close", () => held.delete(c));
     c.setNoDelay(true);
@@ -109,12 +75,35 @@ function listen({ key, cert, port, host }) {
     c.once("close", () => on.destroy());
     on.once("close", () => c.destroy());
   });
+  const s = createServer((c) => {
+    c.on("error", () => {});
+    const ip = c.remoteAddress ?? "";
+    const who = from(c);
+    /** @param {Socket} first */
+    const go = (first) => void (strangers.delete(first), first.destroy());
+    placeIn([...strangers].flatMap(([x, at]) => (at === ip ? [x] : [])), L.each, go);
+    placeIn([...strangers.keys()], L.strangers, go);
+    strangers.set(c, ip);
+    c.once("close", () => {
+      strangers.delete(c);
+      if (shaking.get(who) === c) shaking.delete(who);
+    });
+    void answer(c, secret, heard, L.knockMs).then((knows) => {
+      strangers.delete(c);
+      if (!knows || c.destroyed) return void c.destroy();
+      /** @param {[string, Socket]} first */
+      const drop = ([at, first]) => void (shaking.delete(at), first.destroy());
+      placeIn([...shaking].filter(([at]) => at.startsWith(`${ip} `)), L.shakingEach, drop);
+      placeIn([...shaking], L.shaking, drop);
+      shaking.set(who, c);
+      inside.emit("connection", c);
+    });
+  });
   s.once("error", (/** @type {any} */ e) => say({ failed: e?.code === "EADDRINUSE" ? "in use" : String(e?.code || e?.message || e) }));
   s.listen(port, host, () => {
     s.on("error", () => {});
     say({ listening: /** @type {import("node:net").AddressInfo} */ (s.address()).port });
   });
-  server = s;
 }
 
 process.on("message", (/** @type {any} */ m) => {
@@ -123,7 +112,10 @@ process.on("message", (/** @type {any} */ m) => {
     // One that is the person's no more is hung up on.
     for (const [c, k] of held) if (!keys.has(k)) c.destroy();
   }
-  if (m?.listen && !server) listen(m.listen);
+  if (m?.listen && !listening) {
+    listening = true;
+    listen(m.listen);
+  }
 });
 process.on("disconnect", () => process.exit(0));
 say({ ready: true });

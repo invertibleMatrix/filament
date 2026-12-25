@@ -207,6 +207,15 @@ export function artifactsOnNetwork(port, on) {
   else networkPorts.delete(port);
 }
 
+/** The port here each of the person's machines is opened at over a line (services/link), by the connection it came on. @type {WeakMap<object, number>} */
+const nears = new WeakMap();
+/** @param {object} socket @param {number} port */
+export const sayNear = (socket, port) => void nears.set(socket, port);
+/** That port on the machine a request came from, where it came over a line; 0 where it did not. @param {{ socket?: object | null } | null | undefined} req */
+export const nearOf = (req) => (req?.socket && nears.get(req.socket)) || 0;
+/** The port after another: an address's artifacts are served there. @param {number} port */
+export const portAfter = (port) => port + 1;
+
 /**
  * A path with each artifact's pass in it (`/~<pass>`, http/artifacts.js) said as `/~…`: a log line or an error read by
  * an agent never carries one, which opens that artifact or every one (the hunt on x41). @param {string} p
@@ -215,14 +224,14 @@ export const passHidden = (p) => String(p).replace(/\/~[A-Za-z0-9_-]+\.[A-Za-z0-
 
 /**
  * Whether a request's Origin is an artifact's page: code a model wrote — at its own address on this machine, or on the
- * network's artifacts address, while it listens.
- * @param {unknown} origin  the Origin header
+ * network's artifacts address, while it listens; for a request that came over a line, the port after its own there.
+ * @param {unknown} origin  the Origin header @param {number} [near]  the request's `nearOf`
  */
-export function isArtifactOrigin(origin) {
+export function isArtifactOrigin(origin, near = 0) {
   if (typeof origin !== "string" || !origin) return false;
   try {
     const u = new URL(origin);
-    return artifactNameOfHost(u.hostname) !== null || (u.protocol === "https:" && networkPorts.has(Number(u.port || 443)));
+    return artifactNameOfHost(u.hostname) !== null || (u.protocol === "https:" && (networkPorts.has(Number(u.port || 443)) || (near > 0 && u.hostname === "127.0.0.1" && Number(u.port) === portAfter(near))));
   } catch {
     return false;
   }
@@ -235,6 +244,10 @@ export const artifactAddress = (name, port) => `http://${name}.${ART_DOMAIN}:${p
 export const NAME_SLOT = "{name}";
 /** Whether a host reached Filament on this machine: a name under localhost, a loopback address. @param {string} h  lower-case */
 const isHereHost = (h) => h === "localhost" || h.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/.test(h) || h === "[::1]";
+/** Each artifact's address at an https one of its own. @param {string} host @param {number} port */
+const artifactsHttps = (host, port) => ({ page: `https://${host}:${port}/${NAME_SLOT}/`, still: `https://${host}:${port}/${STILL_PATH}/${NAME_SLOT}/` });
+/** Where a page opened over a line reads its artifacts: at the port after its own, on the machine it is open on. @param {number} near  `nearOf` */
+export const artifactsByLine = (near) => artifactsHttps("127.0.0.1", portAfter(near));
 /**
  * Where a page reads its artifacts (AFC-50; the owner's remote Filament of 11-06, Part 4), by the Host it reached
  * Filament at: by a name under localhost or a loopback address — this machine, or another's SSH tunnel to it — each at
@@ -263,7 +276,7 @@ export function artifactsAt(host, artPort, pass = () => "") {
     return { page: `http://${NAME_SLOT}.${ART_DOMAIN}${port}/${under}`, still: `http://${NAME_SLOT}.${STILL_LABEL}.${ART_DOMAIN}${port}/${under}` };
   }
   if (!h || !artPort) return null;
-  return { page: `https://${h}:${artPort}/${NAME_SLOT}/`, still: `https://${h}:${artPort}/${STILL_PATH}/${NAME_SLOT}/` };
+  return artifactsHttps(h, artPort);
 }
 
 /** The longest part of a name taken from its title, so the name and its four letters stay one label. */
@@ -635,9 +648,10 @@ export function lookSheet(sheets) {
  * too, by whichever name the page was reached at (the owner's remote Filament of 11-06, Part 4). At the door a website's
  * visitors come in by, the page is framed by that website, and frames nothing of an address (`framers`).
  * @param {number} port  the port Filament listens on @param {readonly string[]} [framers]
+ * @param {number} [near]  the request's `nearOf`: a page opened over a line frames the artifacts at the port after its own
  */
-export const pageFramePolicy = (port, framers = []) =>
-  framers.length ? `frame-src 'none'; frame-ancestors ${framers.join(" ")}` : `frame-src ${[`http://*.${ART_DOMAIN}:${port}`, ...[...networkPorts].map((p) => `https://*:${p}`)].join(" ")}; frame-ancestors 'self'`;
+export const pageFramePolicy = (port, framers = [], near = 0) =>
+  framers.length ? `frame-src 'none'; frame-ancestors ${framers.join(" ")}` : `frame-src ${[`http://*.${ART_DOMAIN}:${port}`, ...[...networkPorts].map((p) => `https://*:${p}`), ...(near ? [`https://127.0.0.1:${portAfter(near)}`] : [])].join(" ")}; frame-ancestors 'self'`;
 
 /**
  * The policy every answer from an artifact's address carries (AF-D2), written by Filament: scripts, styles and fonts

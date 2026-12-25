@@ -3,7 +3,7 @@
 // off (the way in from anywhere, 12-25). It is lent an hour at a time and asked for again at half of it, so a Filament
 // that is gone leaves none open for long; one a router lends for good alone is written down, and taken back at the next
 // start where the switch is off by then. The home's outside address is looked at with it, since a provider gives another
-// at any time. What cannot be done here is said in words: a router that opens no port by itself is set by hand, and the
+// at any time; a machine that holds that address itself needs no router. What cannot be done here is said in words: a router that opens no port by itself is set by hand, and the
 // address is told all the same, as the person may have done so.
 import { randomInt } from "node:crypto";
 import { lanIps } from "../lan-tls.js";
@@ -12,6 +12,8 @@ import { RouterError, findRouter, kindOfAddress, outsideAddress } from "./router
 /** How long a port is lent for, and when it is asked for again. */
 const LEASE_S = 3600;
 const RENEW_MS = (LEASE_S / 2) * 1000;
+/** A router that lends it for less is asked at half of that, never sooner than this. */
+const SOONEST_MS = 10_000;
 /** How soon it is tried again where it failed, longer each time. */
 const AGAIN_MS = Object.freeze([30_000, 120_000, 600_000]);
 /** How often this machine's own addresses are looked at: on another network, another router is asked. */
@@ -45,6 +47,8 @@ export function createOpenPort({ inside, chosen = () => 0, kept, keep, onMoved =
   let on = false;
   let failed = 0;
   let nets = "";
+  /** How long the router lent it for last, 0 for good. */
+  let lent = 0;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
   /** @type {ReturnType<typeof setInterval> | null} */
@@ -88,11 +92,18 @@ export function createOpenPort({ inside, chosen = () => 0, kept, keep, onMoved =
   const open = async (at) => {
     const set = chosen();
     let outside = set || kept.outside || own();
+    const was = held ?? kept.left;
+    // Another than the one meant goes first: a port that leads to where the door was, the router takes for another machine's.
+    if (was && (was.outside !== outside || was.inside !== inside())) {
+      await at.shut(was).catch(() => {});
+      held = null;
+    }
     for (let i = 1; ; i++)
       try {
         const got = await at.open({ outside, inside: inside(), seconds: LEASE_S });
         if (held && held.outside !== outside) await at.shut(held).catch(() => {});
         held = { outside, inside: inside() };
+        lent = got.seconds;
         if (kept.outside !== outside || !got.seconds !== !!kept.left) write({ outside, left: got.seconds ? undefined : held });
         return outside;
       } catch (e) {
@@ -107,9 +118,17 @@ export function createOpenPort({ inside, chosen = () => 0, kept, keep, onMoved =
     if (!nets) return void say({ open: false, address: "", behind: "", words: "this machine is on no network" });
     let words = "";
     let opened = false;
+    const seeing = seen().catch(() => "");
     try {
       router ??= await find();
       if (!on) return;
+      const direct = router ? "" : await seeing;
+      if (!on) return;
+      // The address the internet sees is this machine's own: nothing stands before it that hands a port on.
+      if (direct && here().includes(direct)) {
+        failed = 0;
+        return void say({ outside: inside(), address: direct, open: true, behind: "", words: "" });
+      }
       if (router) {
         await open(router);
         opened = true;
@@ -119,7 +138,7 @@ export function createOpenPort({ inside, chosen = () => 0, kept, keep, onMoved =
       // Asked anew the next time: it may be another by then.
       router = null;
     }
-    const [says, sees] = await Promise.all([router ? router.address().catch(() => "") : "", seen().catch(() => "")]);
+    const [says, sees] = await Promise.all([router ? router.address().catch(() => "") : "", seeing]);
     const kind = kindOfAddress(says);
     if (!on) return;
     const outside = held?.outside || chosen() || kept.outside || own();
@@ -136,7 +155,7 @@ export function createOpenPort({ inside, chosen = () => 0, kept, keep, onMoved =
       await step();
       if (!on) return;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(go, failed ? againMs[Math.min(failed, againMs.length) - 1] : renewMs);
+      timer = setTimeout(go, failed ? againMs[Math.min(failed, againMs.length) - 1] : lent ? Math.min(renewMs, Math.max(SOONEST_MS, lent * 500)) : renewMs);
       timer.unref?.();
     });
   };

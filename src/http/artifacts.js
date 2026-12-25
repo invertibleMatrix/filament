@@ -52,6 +52,7 @@ import {
   isTyped,
   lookSheet,
   mermaidInline,
+  portAfter,
   rootedUnder,
   runsItself,
   servedPage,
@@ -760,7 +761,7 @@ export function createArtifactsHandler({ store, server, port, feeds = null, dash
  */
 export function artifactsPort(lan) {
   const p = lanPortOf(lan);
-  return p === 0 ? 0 : p + 1;
+  return p === 0 ? 0 : portAfter(p);
 }
 
 /** What a data write is answered for a view-only device. */
@@ -1155,6 +1156,8 @@ export function artifactsListener({ dataDir, answer, server, devices = null, nam
     state: listener.state,
     port: listener.port,
     settled: listener.settled,
+    /** A connection by a line of one of the person's machines', answered on or off (services/lan-tls.js `take`). */
+    take: listener.take,
     /** Its certificate read again, as the network's listener made a new key (admin/remote.js `/remote/lan/new-key`). */
     reload: () => listener.reload().then(tell),
     /** Off for good, as Filament stops. */

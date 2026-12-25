@@ -12,7 +12,7 @@
 // person's ways are never touched. The sign-in at the way it was read by, which just let this window in, is given the
 // ways learned first (rail.js `giveSignIn`), before any page or look opens them; where it could not be, none is kept.
 // Plain Node (NA-D13).
-import { RANKS, isLearned, rankOf, routeOf } from "./machines.js";
+import { RANKS, isLearned, isLine, rankOf, routeOf } from "./machines.js";
 
 /** How often a machine's ways are read again while the desk's events stream of it stands. */
 export const LEARN_MS = 10 * 60_000;
@@ -103,22 +103,31 @@ export function createRouteLearner({ machines, keep, giveSignIn = async () => {}
         const [lan, tail] = await Promise.all([read("/remote/lan?firewall=0"), read("/remote/tailscale")]);
         const ways = waysOf(r.route, lan, tail);
         if (!ways.lan && !ways.tailnet) return false;
-        const kept = machines().find((x) => x.id === m.id && !x.local && !x.off);
-        if (!kept) return false;
-        const own = kept.routes.filter((x) => !isLearned(x));
-        const before = kept.routes.filter(isLearned);
-        const said = [...(ways.lan ?? before.filter((x) => x.kind === "lan")), ...(ways.tailnet ?? before.filter((x) => x.kind === "url"))];
-        // The way it was read by stays, said or not: it answered as the machine just now (a tailnet served anew says no address a moment).
-        const by = before.find((x) => x.url === r.route.url);
-        const next = [...said, ...(by && !said.some((x) => x.url === by.url) ? [by] : [])].filter((x) => !own.some((o) => o.url === x.url));
+        /** Its ways as they come to be, by what is kept of it now. */
+        const next = () => {
+          const kept = machines().find((x) => x.id === m.id && !x.local && !x.off);
+          if (!kept) return null;
+          const own = kept.routes.filter((x) => !isLearned(x));
+          const before = kept.routes.filter(isLearned);
+          // Its line is this computer's Filament's to say (lib/machine-group.js), never the machine's.
+          const said = [...(ways.lan ?? before.filter((x) => x.kind === "lan" && !isLine(x))), ...(ways.tailnet ?? before.filter((x) => x.kind === "url")), ...before.filter(isLine)];
+          // The way it was read by stays, said or not: it answered as the machine just now (a tailnet served anew says no address a moment).
+          const by = before.find((x) => x.url === r.route.url);
+          return { partition: kept.partition, routes: [...said, ...(by && !said.some((x) => x.url === by.url) ? [by] : [])].filter((x) => !own.some((o) => o.url === x.url)) };
+        };
+        const first = next();
+        if (!first) return false;
         // The sign-in first: a way kept is one a page or a look may open at once. One not given, none kept.
         try {
-          await giveSignIn(kept.partition, via, next);
+          await giveSignIn(first.partition, via, first.routes);
         } catch (/** @type {any} */ e) {
           log(`learn: machine ${m.id}'s ways not kept: its sign-in was not given them (${String(e?.message || e)})`);
           return false;
         }
-        const got = keep(m.id, next);
+        // Read again: its line may have come or gone meanwhile.
+        const then = next();
+        if (!then) return false;
+        const got = keep(m.id, then.routes);
         if (!got?.changed) return false;
         log(`learn: machine ${m.id}'s learned ways: ${got.machine.routes.filter(isLearned).map((x) => x.url).join(", ") || "none"}`);
         changed(got.machine);

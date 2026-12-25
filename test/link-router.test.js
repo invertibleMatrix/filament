@@ -100,6 +100,34 @@ describe("a router over UPnP", () => {
     await assert.rejects(/** @type {any} */ (no).open({ outside: 28443, inside: 20348, seconds: 3600 }), /your router said no: Action not authorized \(606\)/);
   });
 
+  test("a device that changes the protocol where it is asked what it is, is none", async () => {
+    const server = http.createServer(() => {});
+    server.on("connection", (s) => void s.on("error", () => {}).once("data", () => s.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n")));
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+    ends.push(() => server.close());
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    const ssdp = await udp((_m, say) => say(Buffer.from(`HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:${port}/root.xml\r\n\r\n`)));
+    assert.equal(await findRouter({ here: ["127.0.0.1"], ssdp: { address: "127.0.0.1", port: ssdp }, searchMs: 150, pmpPort: 9, hearMs: 5 }), null);
+  });
+
+  test("a neighbour that names a hundred places and fills them all with half-said services holds nothing up", async () => {
+    let read = 0;
+    const server = http.createServer((_req, res) => (read++, res.end("<service><serviceType ".repeat(2900))));
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+    ends.push(() => server.close());
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    const ssdp = await udp((_m, say) => {
+      for (let i = 0; i < 20; i++) say(Buffer.from(`HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:${port}/${i}.xml\r\n\r\n`));
+    });
+    /** The longest this process answered nothing. */
+    let [stuck, last] = [0, performance.now()];
+    const beat = setInterval(() => ((stuck = Math.max(stuck, performance.now() - last)), (last = performance.now())), 1);
+    assert.equal(await findRouter({ here: ["127.0.0.1"], ssdp: { address: "127.0.0.1", port: ssdp }, searchMs: 150, pmpPort: 9, hearMs: 5 }), null);
+    clearInterval(beat);
+    assert.equal(read, 3, "one device's places, a few");
+    assert.ok(stuck < 250, `stuck for ${Math.round(stuck)} ms`);
+  });
+
   test("a device that names another address than its own is not followed, there or where its calls go", async () => {
     const all = [{ location: () => "http://169.254.169.254/latest" }, { location: (/** @type {number} */ p) => `https://127.0.0.1:${p}/root.xml` }, { control: "http://10.0.0.9/ctl" }];
     assert.deepEqual(await Promise.all(all.map(async (o) => (await upnp(o)).find())), [null, null, null]);
@@ -215,6 +243,42 @@ describe("a port kept open", () => {
     await set.stop();
   });
 
+  test("switched off while the router is still looked for, it opens none; a door that listens elsewhere takes the port with it", async () => {
+    const { said, router } = stand();
+    /** @type {any} */
+    let found = null;
+    const slow = createOpenPort({ ...base, kept: {}, keep: () => {}, find: () => new Promise((r) => (found = r)) });
+    const starts = slow.start();
+    await until(() => found, "asked for");
+    const stops = slow.stop();
+    found(router);
+    await Promise.all([starts, stops]);
+    assert.deepEqual([said, slow.state().open], [[], false]);
+    let inside = 20348;
+    const p = createOpenPort({ ...base, inside: () => inside, kept: { outside: 25000 }, keep: () => {}, find: async () => router });
+    await p.start();
+    inside = 20400;
+    await p.start();
+    await p.stop();
+    assert.deepEqual(said, ["open 25000", "shut 25000", "open 25000", "shut 25000"]);
+  });
+
+  test("a router that lends for a short while is asked again before it ends", async () => {
+    const { said, router } = stand({ open: async (/** @type {any} */ o) => (said.push("open"), { outside: o.outside, seconds: 60 }) });
+    /** @type {number[]} */
+    const waits = [];
+    const real = globalThis.setTimeout;
+    globalThis.setTimeout = /** @type {any} */ ((/** @type {any} */ f, /** @type {number} */ ms, /** @type {any[]} */ ...a) => (waits.push(ms), real(f, ms, ...a)));
+    const p = createOpenPort({ ...base, kept: {}, keep: () => {}, find: async () => router });
+    try {
+      await p.start();
+    } finally {
+      globalThis.setTimeout = real;
+      await p.stop();
+    }
+    assert.deepEqual(waits, [30_000]);
+  });
+
   test("what stands in front of the router is said; with no router that helps, the address is told all the same", async () => {
     /** @param {string} says @param {any} [o] */
     const state = async (says, o = {}) => {
@@ -228,6 +292,7 @@ describe("a port kept open", () => {
     const none = await state("", { find: async () => null });
     assert.deepEqual([none.address, none.outside, none.open], ["81.2.69.142", 25000, false]);
     assert.match(none.words, /turn on UPnP in your router's settings, or forward a port to this machine's port 20348/);
+    assert.deepEqual(await state("", { find: async () => null, here: () => ["10.8.0.2", "81.2.69.142"] }), { outside: 20348, address: "81.2.69.142", open: true, behind: "", words: "" }, "a machine on the internet itself");
     assert.match((await state("", { seen: async () => "" })).words, /is this machine online/);
     assert.match((await state("", { here: () => [] })).words, /on no network/);
   });

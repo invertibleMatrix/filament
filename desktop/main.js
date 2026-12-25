@@ -44,7 +44,7 @@ import { POP_SIZE, popPlaceName, popTab, popUrl } from "./lib/pop-out.js";
 import { frameOf, overlayColors } from "./lib/frame.js";
 import { appVersion, buildWords, readBuild } from "./lib/build-info.js";
 import { underWay, waitPage, waitWords } from "./lib/waiting.js";
-import { LOCAL_ID, LOCAL_NAME, MACHINES_FILE, addMachine, colorOf, iconOf, pickRoute, readHere, readKept, readMachines, removeMachine, renameMachine, setLearnedRoutes, setMachineBrowser, setMachineLook, setMachineMember, setMachineOff } from "./lib/machines.js";
+import { LOCAL_ID, LOCAL_NAME, MACHINES_FILE, addMachine, colorOf, iconOf, isLearned, isLine, pickRoute, readHere, readKept, readMachines, removeMachine, renameMachine, setLearnedRoutes, setMachineBrowser, setMachineLook, setMachineMember, setMachineOff } from "./lib/machines.js";
 import { createMachineBrowsers, machineGuards, partitionFor, placeOnMachine } from "./lib/machine-browser.js";
 import { createRail, giveSignIn, showAsk, zoomRows } from "./lib/rail.js";
 import { watchDesktops } from "./lib/visibility.js";
@@ -1868,8 +1868,12 @@ async function run() {
   // ---- every machine's harness, watched every 10 s: the chats that come to need you, the turns that end, Your Space's new rows
   // This computer's tells after a restart what the restart cut, as it always has: no outage of its is quiet.
   const watch = createWatch({ call: (path, init = {}) => ask(`/api${path}`, init).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))), outageMs: Infinity });
-  /** The Cookie header a machine's partition sends an origin: its sign-in there, read by main alone. @param {string} partition @param {string} url */
-  const cookieOf = async (partition, url) => (await session.fromPartition(partition).cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join("; ");
+  /**
+   * The Cookie header a machine's partition sends an origin: its sign-in there, read by main alone. One an https address
+   * was given goes to no plain http one: a tunnel's end, on the same host as a line's.
+   * @param {string} partition @param {string} url
+   */
+  const cookieOf = async (partition, url) => (await session.fromPartition(partition).cookies.get({ url })).filter((c) => url.startsWith("https:") || !c.name.startsWith("__Host-")).map((c) => `${c.name}=${c.value}`).join("; ");
   /**
    * The sign-in a machine sent again on a call made here, kept in its partition (lib/watch.js `storeSignIn`): one this app
    * uses by its calls alone never runs out. @type {import("./lib/watch.js").KeepSignIn}
@@ -1915,6 +1919,17 @@ async function run() {
   const agentsThere = createMachineAgents({ machines: () => readKept(machinesFile), pick: pickHeld, cookieOf, keepSignIn, store: createMachines({ dataDir }), log: (line) => log.line(line), ownName, keysOut });
   // The person's machines in the window (lib/machine-group.js): one just paired made one of them, one added on another
   // of theirs paired here with no code typed, one removed gone — each through the window, so none while it is closed.
+  const learnedWays = {
+    /** @param {string} id @param {import("./lib/machines.js").Route[]} routes */
+    keep: (id, routes) => setLearnedRoutes(machinesFile, id, routes, { log: (line) => log.line(line) }),
+    /** @param {string} partition @param {string} url @param {import("./lib/machines.js").Route[]} routes */
+    giveSignIn: (partition, url, routes) => giveSignIn(session.fromPartition(partition), url, routes),
+    changed: () => {
+      if (quitting) return;
+      rail?.refresh();
+      machinesMoved();
+    },
+  };
   const machineGroup = createMachineGroup({
     machines: () => readKept(machinesFile),
     pick: pickHeld,
@@ -1927,6 +1942,16 @@ async function run() {
     tie: (id, mark) => keptAnew(() => setMachineMember(machinesFile, id, mark, { log: (line) => log.line(line) })),
     pair: async (o) => (rail ? rail.add({ op: "pair", link: o.url, code: o.code, fingerprint: o.fingerprint, expect: o.id, stay: true }) : { ok: false, words: "Filament's window is closed" }),
     drop: (id, why) => rail?.forget(id, why),
+    // Its line kept as a learned way, the sign-in this window has there given it first, from whichever address holds one.
+    line: async (id, route) => {
+      const m = readKept(machinesFile).find((x) => x.id === id);
+      if (!m) return;
+      for (const r of route ? m.routes : []) if (!isLine(r) && (await learnedWays.giveSignIn(m.partition, String(r.url), route ? [route] : [])).length) break;
+      // Read again: its other learned ways may be others by now.
+      const others = (readKept(machinesFile).find((x) => x.id === id)?.routes ?? []).filter((r) => isLearned(r) && !isLine(r));
+      const got = learnedWays.keep(id, [...others, ...(route ? [route] : [])]);
+      if (got?.changed) learnedWays.changed();
+    },
     log: (line) => log.line(line),
   });
   async function followGroup() {
@@ -2065,17 +2090,7 @@ async function run() {
   // there, to that page alone, and a turn, an ask or a stream (re)joined has that machine looked at again soon.
   // The ways each machine says it has — its network's, its tailnet's — learned as the desk reaches it (lib/learn-routes.js):
   // kept after the person's, the sign-in given them first, and the window and this Filament's agents reading them at once.
-  const learner = createRouteLearner({
-    machines: () => readKept(machinesFile),
-    keep: (id, routes) => setLearnedRoutes(machinesFile, id, routes, { log: (line) => log.line(line) }),
-    giveSignIn: (partition, url, routes) => giveSignIn(session.fromPartition(partition), url, routes),
-    changed: () => {
-      if (quitting) return;
-      rail?.refresh();
-      machinesMoved();
-    },
-    log: (line) => log.line(line),
-  });
+  const learner = createRouteLearner({ machines: () => readKept(machinesFile), ...learnedWays, log: (line) => log.line(line) });
   const desk = createDesk({
     machines: () => readKept(machinesFile),
     pick: pickHeld,

@@ -187,7 +187,7 @@ export function renderMachines(body, cb = {}, io = {}) {
     refresh: () => {
       const { local, view } = at();
       void read();
-      if (!view) void Promise.all([live.lan && live.readLan(true), live.tail && live.readTail()]).then(draw);
+      if (!view) void Promise.all([live.lan && live.readLan(true), live.tail && live.readTail(), live.link && live.readLink(true)]).then(draw);
       void (local ? live.check(true) : Promise.all([live.readDevices(), live.readGroup({ anew: true })]).then(draw));
     },
     watchers: () => void (io.watchers ? io.watchers() : manageThreadViews(call)),
@@ -215,10 +215,10 @@ export function renderMachines(body, cb = {}, io = {}) {
   const reached = () => {
     const { elsewhere, view } = at();
     if (!kit || elsewhere || view) return ["up", "Open here"];
-    const [lan, tail] = [net.onLan(kit), net.onTail(kit)];
-    if (lan.open || tail.open) return ["up", lan.open ? "Open on your network" : "Open on your tailnet"];
-    if (!lan.on && !tail.on) return ["off", "Open to nothing else"];
-    return lan.reading || tail.reading ? ["off", "Reading how it is reached…"] : ["warn", "Not reachable yet"];
+    const [lan, tail, far] = [net.onLan(kit), net.onTail(kit), net.onLink(kit)];
+    if (lan.open || tail.open || far.open) return ["up", lan.open ? "Open on your network" : tail.open ? "Open on your tailnet" : "Open to your machines"];
+    if (!lan.on && !tail.on && !far.on) return ["off", "Open to nothing else"];
+    return lan.reading || tail.reading || far.reading ? ["off", "Reading how it is reached…"] : ["warn", "Not reachable yet"];
   };
   /** The list's rows: this computer first, then each group under its name, by the filter's words. @param {ReturnType<typeof groups>} all */
   const listed = (all) => {
@@ -314,7 +314,8 @@ export function renderMachines(body, cb = {}, io = {}) {
   const unheardGroup = (io.bus || onBus)((/** @type {any} */ msg) => {
     if (msg?.type !== "group") return;
     if (body.isConnected === false) return void unheardGroup();
-    void Promise.all([live.readGroup(), live.readDevices()]).then(draw);
+    // Its own way in moves with them: a port opened, one of theirs that came in by it.
+    void Promise.all([live.readGroup(), live.readDevices(), live.link && live.readLink()]).then(draw);
   });
   // A browser link's state as it moves, said on its machine's switch: a press answers with it as it was then —
   // connecting — and the link is up a moment after (the owner's of 11-09).

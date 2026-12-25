@@ -39,7 +39,7 @@ import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
 import { agentsDevice, isLocalCaller, loopbackTrusted, onTailnetDoor } from "../guards.js";
 import { fullControl } from "../../services/devices.js";
 import { guestHears } from "./embed.js";
-import { artifactsAt } from "../../core/artifacts.js";
+import { artifactsAt, artifactsByLine, nearOf } from "../../core/artifacts.js";
 import { holderPass } from "../artifacts.js";
 import { tailnetDoor } from "../../services/tailscale.js";
 import { roomAt } from "../../adapters/git/folder-there.js";
@@ -237,7 +237,7 @@ export function systemRoutes(a) {
           // artifact where its programs need the owner key (http/artifacts.js `holderPass`): no frame carries a credential.
           ...(r.req?.headers?.host
             ? {
-                artifacts: artifactsAt(String(r.req.headers.host), onTailnetDoor(r.req) ? tailnetDoor()?.artPort ?? null : a.artifactsNet?.()?.state?.()?.listening?.port ?? null, () =>
+                artifacts: nearOf(r.req) ? artifactsByLine(nearOf(r.req)) : artifactsAt(String(r.req.headers.host), onTailnetDoor(r.req) ? tailnetDoor()?.artPort ?? null : a.artifactsNet?.()?.state?.()?.listening?.port ?? null, () =>
                   !loopbackTrusted(config.get().server) && r.who && a.artifactPasses ? holderPass(a.artifactPasses(), r.who, config.get().server) : "",
                 ),
               }

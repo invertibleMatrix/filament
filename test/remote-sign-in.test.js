@@ -62,8 +62,8 @@ const button = (/** @type {any} */ el, /** @type {string} */ words) => {
 
 describe("Codex's sign-in from another computer (ui/harness/sign-in.js)", () => {
   // (fails before: yes — there was no telling where the page is)
-  test("a page reached by a name or address of the network is on another computer; one at this computer's loopback, or with no address, is not", () => {
-    for (const h of [TAILNET, LAN, { hostname: "[fd7a:115c:a1e0::5]" }]) assert.equal(fromAnotherComputer(h), true, h.hostname);
+  test("a page reached by a name or address of the network, or by a line's https address here, is on another computer; one at this computer's loopback, or with no address, is not", () => {
+    for (const h of [TAILNET, LAN, { hostname: "[fd7a:115c:a1e0::5]" }, { protocol: "https:", hostname: "127.0.0.1" }]) assert.equal(fromAnotherComputer(h), true, h.hostname);
     for (const h of [HERE, TUNNEL, { hostname: "[::1]" }, { hostname: "app.localhost" }, { hostname: "127.0.0.2" }, {}, null]) assert.equal(fromAnotherComputer(h), false, JSON.stringify(h));
   });
 

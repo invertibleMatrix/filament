@@ -1,10 +1,11 @@
 // @ts-check
-// How this machine is reached, for Settings › Machines: the presses of its network listener and its tailnet's share —
-// Windows Firewall's Allow, a new key, Tailscale asked again —, what of the tailnet is said, and what keeps other
+// How this machine is reached, for Settings › Machines: the presses of its network listener, its tailnet's share and its
+// way in from anywhere — Windows Firewall's Allow, a new key, Tailscale asked again —, what of the tailnet is said, and what keeps other
 // machines from reaching it, each with the press that clears it.
-import { NEW_KEY_WORDS } from "./machine-words.js";
+import { NEW_KEY_WORDS, agoWords, sentence } from "./machine-words.js";
 
 /** @typedef {ReturnType<typeof createNet>} Net */
+/** What is pressed here. @typedef {"allow" | "allowFar" | "key" | "tail" | "share"} Press */
 /** How one way in stands: `on`, its setting; `open`, whether others get in by it now; the words, a warning where they are one. @typedef {{ on: boolean, open: boolean, reading?: boolean, warn: boolean, words: string }} Reach */
 
 /**
@@ -12,11 +13,13 @@ import { NEW_KEY_WORDS } from "./machine-words.js";
  *   toast: (msg: string, kind?: string) => void, said: (e: any) => string, draw: () => void }} io
  */
 export function createNet({ live, call, ask, toast, said, draw }) {
-  /** What was pressed and has no answer yet. @type {Set<"allow" | "key" | "tail" | "share">} */
+  /** What was pressed and has no answer yet. @type {Set<Press>} */
   const busy = new Set();
   /** The tailnet's names and addresses shown: hidden until the person asks, as a page may be on a shared screen. */
   let shown = false;
-  /** @param {"allow" | "key" | "tail" | "share"} what @param {() => Promise<unknown>} press @param {string} not  what a refusal says first */
+  /** This home's address from outside shown: hidden for the same. */
+  let homeShown = false;
+  /** @param {Press} what @param {() => Promise<unknown>} press @param {string} not  what a refusal says first */
   const once = async (what, press, not) => {
     if (busy.has(what)) return;
     busy.add(what);
@@ -43,6 +46,12 @@ export function createNet({ live, call, ask, toast, said, draw }) {
     const got = await call("/remote/lan/firewall", { method: "POST", body: {} });
     live.lan = { ...live.lan, firewall: got?.firewall ?? live.lan?.firewall };
     toast(got?.firewall?.open ? "Windows Firewall lets this network reach Filament" : "The rule is made");
+  }, "Not allowed");
+  /** And the one for the door the person's machines come in by from anywhere. */
+  const allowFar = () => once("allowFar", async () => {
+    const got = await call("/remote/link/firewall", { method: "POST", body: {} });
+    live.link = { ...live.link, firewall: got?.firewall ?? live.link?.firewall };
+    toast(got?.firewall?.open ? "Windows Firewall lets your machines through" : "The rule is made");
   }, "Not allowed");
   /**
    * New key: the network listener's key and certificate made anew (POST /remote/lan/new-key), once the person said so —
@@ -89,8 +98,27 @@ export function createNet({ live, call, ask, toast, said, draw }) {
     const words = [why ? hush(why) : "", funnel].filter(Boolean).join(". ") || (t.address && !t.https ? "HTTPS certificates are off for your tailnet" : "");
     return { on, open: !!t.address, warn: !!words, words: words || (t.address ? (shown ? String(t.address).replace(/^https:\/\//, "") : "On · its name on your tailnet is hidden") : "On") };
   };
+  /**
+   * And from anywhere, for the person's own machines (server.link): its router asked for a port, what stands before it,
+   * and whether one has come in from outside, which alone shows that all of it lets them through.
+   * @param {import("../lib/config-rows.js").ConfigKit} kit @param {string} [it] @param {number} [now] @returns {Reach}
+   */
+  const onLink = (kit, it = "this computer", now = Date.now()) => {
+    if (kit.cfg.server?.link?.enabled !== true) return { on: false, open: false, warn: false, words: `Off: turn on so your own machines reach ${it} from anywhere, through your router` };
+    const n = live.linkOf(kit);
+    /** @param {string} words @returns {Reach} */
+    const reading = (words) => ({ on: true, open: false, reading: true, warn: false, words });
+    if (!n) return reading("Reading how it stands…");
+    const why = n.unread ? `How it stands could not be read: ${n.unread}` : n.words ? sentence(n.words)
+      : n.behind === "shared" ? "Your provider shares one address between homes, so nothing gets in from outside: use Tailscale"
+        : n.listening && n.firewall && !n.firewall.open ? n.firewall.words : "";
+    if (why) return { on: true, open: false, warn: true, words: why };
+    if (!n.listening || !n.open) return reading("Asking your router for a port…");
+    return { on: true, open: true, warn: false, words: n.reachedAt ? `Open to your machines · one came in from outside ${agoWords(now - n.reachedAt)}` : "Open to your machines · none has come in from outside yet" };
+  };
   /** The firewall read again. */
   const lookAgain = () => void live.readLan(true).then(draw);
+  const lookAgainFar = () => void live.readLink(true).then(draw);
 
   /**
    * What keeps other machines from reaching this one, each with the press that clears it, for where a code is made:
@@ -117,9 +145,14 @@ export function createNet({ live, call, ask, toast, said, draw }) {
   };
 
   return {
-    allow, newKey, retry, lookAgain, steps, hush, onLan, onTail,
-    /** @param {"allow" | "key" | "tail" | "share"} what */
+    allow, allowFar, newKey, retry, lookAgain, lookAgainFar, steps, hush, onLan, onTail, onLink,
+    /** @param {Press} what */
     busy: (what) => busy.has(what),
+    homeShown: () => homeShown,
+    showHome: () => {
+      homeShown = !homeShown;
+      draw();
+    },
     shown: () => shown,
     show: () => {
       shown = !shown;

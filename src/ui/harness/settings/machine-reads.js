@@ -38,6 +38,11 @@ export function createReads({ call, app, now, every, said, draw, body }) {
      */
     tail: null,
     /**
+     * The way in from anywhere as last read (GET /remote/link): the door's port here, the one its home's router hands on,
+     * the home's address, when one of the person's machines last came in by it, the firewall; as above. @type {any}
+     */
+    link: null,
+    /**
      * The app's other machines as it last read them (desktop/lib/machine-agents.js `AgentsRow`): whether this Filament's
      * agents may work on each, as that machine says; null before the first read, or where no app is here. @type {any[] | null}
      */
@@ -60,7 +65,7 @@ export function createReads({ call, app, now, every, said, draw, body }) {
 
     /** The person's machines. @returns {any[]} */
     yours: () => live.group?.machines || [],
-    readDevices, keptGrants, readGroup, readLan, readTail, tailOf, lanOf, retakeTail, readUps, tookThere, upOf, readApp, check, watchLoads,
+    readDevices, keptGrants, readGroup, readLan, readTail, readLink, tailOf, lanOf, linkOf, retakeTail, readUps, tookThere, upOf, readApp, check, watchLoads,
   };
 
   /** Reads of the list asked for, and the newest whose answer landed: an older one landing after it stands for nothing. */
@@ -153,6 +158,25 @@ export function createReads({ call, app, now, every, said, draw, body }) {
       void readLan().then(draw);
     }
     return live.lan;
+  }
+
+  let linkReads = 0;
+  let linkFor = "";
+  /** @param {boolean} [fresh]  the firewall read again */
+  async function readLink(fresh = false) {
+    const mine = ++linkReads;
+    const got = await call(`/remote/link${fresh ? "?fresh=1" : ""}`).catch((/** @type {any} */ e) => ({ unread: said(e) }));
+    if (mine === linkReads) live.link = got;
+  }
+  /** The way in from anywhere here, read again as its setting moves; null while it is read. @param {import("../lib/config-rows.js").ConfigKit} kit */
+  function linkOf(kit) {
+    const asked = JSON.stringify(kit.cfg.server?.link ?? null);
+    if (asked !== linkFor) {
+      linkFor = asked;
+      live.link = null;
+      void readLink().then(draw);
+    }
+    return live.link;
   }
 
   let tailReads = 0;

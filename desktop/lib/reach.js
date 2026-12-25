@@ -4,7 +4,7 @@
 // the machine's own id answers, its certificate pinned on the network (`pickRoute`, watch.js `routeFetch`); each call
 // sends the cookie its partition holds (lib/rail.js's pairing put it there), and /remote/me says who the machine takes
 // this window for. The page hears what came of it alone, never a token. Plain Node (NA-D13).
-import { RANKS, isLearned, pickRoute, rankOf } from "./machines.js";
+import { RANKS, isLearned, isLine, pickRoute, rankOf } from "./machines.js";
 import { deskFlagsOf, keepSentSignIn, routeFetch } from "./watch.js";
 import { bodyText } from "../../src/services/machines/client.js";
 import { ROUTES_MOST, onThisMachine } from "../../src/services/machines/remotes.js";
@@ -59,13 +59,13 @@ export const held = (x) => x.kind === "ssh" || String(x.url).startsWith("http:")
  * The ways this Filament falls back to where a machine's address does not answer (services/machines remotes.js
  * `waysOf`): every other way this window has to it, the ones it said it has among them, by where each is (`rankOf`), the
  * home network's it said after the rest — gone once you are away, each would be waited on —, one held on this computer
- * last: an SSH tunnel stands while this app holds it, and it holds it while a pick takes it, which it does where no
- * better way answers. Each once, none at `url`, `ROUTES_MOST` at most, as the store keeps them.
+ * after those: an SSH tunnel stands while this app holds it, and it holds it while a pick takes it, which it does where
+ * no better way answers. Last its line, which its Filament here dials. Each once, none at `url`, `ROUTES_MOST` at most, as the store keeps them.
  * @param {Machine} m @param {string} url  its address @returns {import("../../src/services/machines/remotes.js").Way[]}
  */
 export function othersOf(m, url) {
   /** @param {Route} x */
-  const late = (x) => (held(x) ? 2 : homeLearned(x) ? 1 : 0);
+  const late = (x) => (isLine(x) ? 3 : held(x) ? 2 : homeLearned(x) ? 1 : 0);
   /** @type {import("../../src/services/machines/remotes.js").Way[]} */
   const out = [];
   for (const x of m.routes.filter((x) => x.kind === "url" || x.kind === "lan" || x.kind === "ssh").sort((a, b) => late(a) - late(b) || rankOf(a) - rankOf(b))) {

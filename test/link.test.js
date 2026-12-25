@@ -4,7 +4,8 @@
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:net";
+import net, { createServer } from "node:net";
+import { Duplex, duplexPair } from "node:stream";
 import tls from "node:tls";
 import { validateConfig } from "../src/services/config/store.js";
 import { createGroup } from "../src/services/group/index.js";
@@ -14,6 +15,7 @@ import { createCarrier } from "../src/services/link/carrier.js";
 import { createDoor } from "../src/services/link/door.js";
 import { linkIdentity } from "../src/services/link/door-rules.js";
 import { createLink } from "../src/services/link/index.js";
+import { answer, knock, makeSecret } from "../src/services/link/knock.js";
 import { readTold } from "../src/services/link/told.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { dialSocket } from "../desktop/lib/pinned-socket.js";
@@ -73,7 +75,7 @@ const machine = async (name, { address = "", dir = scratchDir("filament-link-"),
     onLost: (mark) => lost.push(mark),
     door: (o) => createDoor({ ...o, host: "127.0.0.1", againMs: [20] }),
     openPort: () => ({ state: () => ({ outside: 28443, address: settings.enabled ? address : "", open: settings.enabled, behind: "", words: "" }), start: async () => {}, stop: async () => {} }),
-    dial: (o) => tls.connect({ ...o, host: "127.0.0.1", port: internet.get(String(o.host)) ?? 9 }),
+    dial: (at) => net.connect({ host: "127.0.0.1", port: internet.get(at.host) ?? 9 }),
   });
   stops.push(() => link.stop(), () => lan.close());
   await link.start();
@@ -173,6 +175,17 @@ test("two that cannot dial each other go by a third that both can, which reads n
   assert.equal(sha(new Uint8Array(await (await mac.call(mini, "/big")).arrayBuffer())), sha(BODY));
   assert.deepEqual(pc.from.length, 1, "the one between answered nothing itself");
   assert.equal(mac.link.line(mini.mark), null);
+  // Shut out where it is read, it is cut off there though the one between still lets it in.
+  /** @type {(why: unknown) => void} */
+  let over = () => {};
+  const cut = new Promise((r) => (over = r));
+  const way = /** @type {any} */ (mac.link.wayTo(mini.mark));
+  const held = tls.connect({ host: "127.0.0.1", port: Number(new URL(way.url).port), rejectUnauthorized: false }).on("error", () => {}).once("close", over);
+  await new Promise((r) => held.once("secureConnect", () => r(undefined)));
+  mini.group.remove(mac.mark, { lost: true });
+  await cut;
+  await assert.rejects(mac.call(mini, "/again"));
+  assert.ok(mac.link.line(pc.mark) && !mini.from.includes("/again"));
   // To one that is on no line, and lets no one in, there is no way.
   const away = await machine("away");
   together(pc, away);
@@ -181,37 +194,193 @@ test("two that cannot dial each other go by a third that both can, which reads n
   await assert.rejects(mac.call(away, "/x"));
 });
 
-test("a stranger is hung up on: another key, none, or an older TLS; and one address cannot take every handshake", async () => {
+/** A connection to a door, past its knock where the secret is given. @param {number} port @param {string} [secret] */
+const reach = async (port, secret) => {
+  const c = net.connect(port, "127.0.0.1").on("error", () => {});
+  if (secret) await knock(c, secret);
+  return c;
+};
+
+test("a stranger is told nothing: no certificate, no word, whatever they say; one who knows the secret, and not a machine's key, is hung up on", async () => {
   const pc = await machine("pc", { address: "81.2.71.1" });
-  const port = pc.link.state().listening;
-  /** @param {tls.ConnectionOptions} o */
-  const knock = (o) =>
-    new Promise((resolve) => {
-      const c = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false, ...o }, () => {
-        const line = createCarrier({ socket: c, dialled: true, take: () => "no" });
-        line.ready.then(() => resolve("let in"), () => resolve("hung up on"));
-      });
+  const [port, { secret, door }] = [pc.link.state().listening, pc.link.said()];
+  /** What the door says to one that says this, and whether it hangs up. @param {string | Buffer} words */
+  const say = async (words) => {
+    const c = await reach(port);
+    let got = 0;
+    c.on("data", (b) => (got += b.length));
+    c.write(words);
+    await new Promise((r) => c.once("close", r));
+    return got;
+  };
+  assert.deepEqual(await Promise.all([say(randomBytes(48)), say(randomBytes(2000)), say(`GET / HTTP/1.1\r\nhost: a\r\n${"x".repeat(60)}\r\n\r\n`)]), [0, 0, 0]);
+  const hello = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false });
+  assert.match(String(await new Promise((r) => hello.once("error", r).once("secureConnect", () => r("a handshake")))), /ECONNRESET|disconnected/);
+  await assert.rejects(reach(port, makeSecret()), /hung up/);
+  /** One that knows it, and shakes hands so. @param {tls.ConnectionOptions} o */
+  const shake = async (o) => {
+    const c = tls.connect({ socket: await reach(port, secret), rejectUnauthorized: false, ...o });
+    return new Promise((resolve) => {
+      c.once("secureConnect", () => createCarrier({ socket: c, dialled: true, take: () => "no" }).ready.then(() => resolve("let in"), () => resolve("hung up on")));
       c.on("error", () => resolve("hung up on"));
     });
-  assert.deepEqual(await Promise.all([knock(linkIdentity(makeKey())), knock({}), knock({ ...linkIdentity(makeKey()), minVersion: "TLSv1.2", maxVersion: "TLSv1.2" })]), Array(3).fill("hung up on"));
-  // What it shows a stranger names no one, and its key is the door's own: the group's never reaches that process.
-  const seen = await new Promise((resolve) => {
-    const c = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false }, () => {
-      const x = c.getPeerX509Certificate();
-      c.destroy();
-      resolve([`${x?.subject} ${x?.subjectAltName}`, x?.publicKey.export({ type: "spki", format: "der" }).toString("base64url")]);
-    });
+  };
+  assert.deepEqual(await Promise.all([shake(linkIdentity(makeKey())), shake({}), shake({ ...linkIdentity(makeKey()), minVersion: "TLSv1.2", maxVersion: "TLSv1.2" })]), Array(3).fill("hung up on"));
+  // The key it answers with is the door's own: the group's never reaches that process.
+  const seen = await reach(port, secret).then((socket) => new Promise((resolve) => {
+    const c = tls.connect({ socket, rejectUnauthorized: false }, () => (resolve(c.getPeerX509Certificate()?.publicKey.export({ type: "spki", format: "der" }).toString("base64url")), c.destroy()));
     c.on("error", () => {});
-  });
-  assert.deepEqual(seen, ["CN=localhost DNS:localhost", pc.link.said().door]);
-  assert.notEqual(pc.link.said().door, pc.group.key());
-  // Connections that say nothing: past a few at once from one address, the rest are closed at the door.
-  const { connect } = await import("node:net");
-  let closed = 0;
-  const idle = Array.from({ length: 30 }, () => connect(port, "127.0.0.1").on("close", () => closed++).on("error", () => {}));
-  await until(() => closed >= 24, "all but a few closed");
-  idle.forEach((c) => c.destroy());
+  }));
+  assert.equal(seen, door);
+  assert.notEqual(door, pc.group.key());
   assert.equal(pc.from.length, 0);
+});
+
+test("strangers who fill the door keep no machine of the person's out, and a call said again is none", async () => {
+  const [pc, mac] = await Promise.all([machine("pc", { address: "81.2.71.2" }), machine("mac")]);
+  together(pc, mac);
+  let closed = 0;
+  const idle = Array.from({ length: 300 }, () => net.connect(pc.link.state().listening, "127.0.0.1").on("close", () => closed++).on("error", () => {}));
+  await until(() => closed >= 200, "the first to come let go for the next");
+  assert.equal(await (await mac.call(pc, "/a")).text(), "pc /a 0");
+  idle.forEach((c) => c.destroy());
+  // What whoever watched the way wrote down, said to the door again.
+  const secret = makeSecret();
+  /** @type {Buffer[]} */
+  const wire = [];
+  /** @type {Set<string>} */
+  const heard = new Set();
+  /** @type {boolean[]} */
+  const knows = [];
+  const door = createServer((c) => void (c.on("error", () => {}), answer(c, secret, heard, 2000).then((is) => (knows.push(is), c.end()))));
+  await new Promise((r) => door.listen(0, "127.0.0.1", () => r(undefined)));
+  stops.push(() => door.close());
+  const at = /** @type {net.AddressInfo} */ (door.address()).port;
+  const first = net.connect(at, "127.0.0.1").on("error", () => {});
+  const write = first.write.bind(first);
+  first.write = /** @type {any} */ ((/** @type {Buffer} */ b) => (wire.push(b), write(b)));
+  await knock(first, secret);
+  net.connect(at, "127.0.0.1").on("error", () => {}).write(wire[0]);
+  await until(() => knows.length === 2, "both heard");
+  assert.deepEqual(knows, [true, false]);
+});
+
+test("a machine holds a few connections at the door, the newest: one that takes more loses its first", async () => {
+  const [pc, mac] = await Promise.all([machine("pc", { address: "81.2.71.3" }), machine("mac")]);
+  together(pc, mac);
+  /** @type {boolean[]} */
+  const over = [];
+  for (let i = 0; i < 6; i++) {
+    const c = tls.connect({ socket: await reach(pc.link.state().listening, pc.link.said().secret), ...linkIdentity(mac.group.machineKey()), rejectUnauthorized: false });
+    c.on("error", () => {}).once("close", () => (over[i] = true));
+    const line = createCarrier({ socket: c, dialled: true, take: () => "no" });
+    stops.push(() => line.close("done"));
+    await line.ready;
+  }
+  await until(() => over[0] && over[1], "the first two let go");
+  assert.deepEqual([2, 3, 4, 5].map((i) => !!over[i]), [false, false, false, false]);
+});
+
+test("a port forwarded by hand is open once a machine came in by it from outside, whatever the router says, and until another is set", async () => {
+  /** @type {any} */
+  let caller;
+  let outside = 28443;
+  const group = createGroup({ machine: () => ({ id: "id-pc", name: "pc" }) });
+  const mac = createGroup({ machine: () => ({ id: "id-mac", name: "mac" }) });
+  for (const g of [group, mac]) (g.takePerson(makeKey().private), g.card([]));
+  group.add(mac.introduction(), { role: "own", until: null });
+  const link = createLink({
+    group,
+    settings: () => ({ enabled: true }),
+    take: () => {},
+    print: () => "",
+    door: (o) => ((caller = o.onCaller), /** @type {any} */ ({ state: () => ({ port: 20348, error: "", refused: false, pid: 1 }), admit() {}, open: async () => {}, close: async () => {} })),
+    openPort: () => ({ state: () => ({ outside, address: "81.2.71.9", open: false, behind: "", words: "no router here opens a port by itself" }), start: async () => {}, stop: async () => {} }),
+  });
+  stops.push(() => link.stop());
+  await link.start();
+  const come = (/** @type {string} */ address) => caller({ key: mac.key(), address, port: 5000, stream: new Duplex({ read() {}, write: (_b, _e, done) => done() }) });
+  const is = () => [link.state().open, link.state().words];
+  come("192.168.0.4");
+  come("81.2.71.9");
+  assert.deepEqual(is(), [false, "no router here opens a port by itself"], "from this home, by its network or its router");
+  come("81.2.99.1");
+  assert.deepEqual(is(), [true, ""]);
+  outside = 9000;
+  assert.deepEqual(is(), [false, "no router here opens a port by itself"]);
+});
+
+test("a connection by a line that asks nothing is ended; one that asked is waited for", async () => {
+  const lan = createLanListener({ dataDir: scratchDir("filament-link-"), nets: () => ({}), handler: (_q, res) => void setTimeout(() => res.end("late"), 400), upgrade: () => {}, firstMs: 150 });
+  stops.push(() => lan.close());
+  const open = async () => {
+    const [near, far] = duplexPair();
+    lan.take(/** @type {any} */ (far), { address: "81.2.71.4", port: 5000 });
+    const c = tls.connect({ socket: near, rejectUnauthorized: false });
+    await new Promise((r) => c.once("secureConnect", () => r(undefined)));
+    return { c, over: new Promise((r) => far.once("close", r)) };
+  };
+  const [silent, asks] = await Promise.all([open(), open()]);
+  let said = "";
+  asks.c.on("data", (d) => (said += d)).write("GET / HTTP/1.1\r\nhost: a\r\n\r\n");
+  await silent.over;
+  assert.equal(said, "", "ended before the other's answer");
+  await until(() => said.endsWith("late"), "the answer");
+});
+
+test("saved again and again, one door listens, at the port asked for last; another port outside is asked for at once, and none once it is off", async () => {
+  /** @type {any} */
+  const settings = { enabled: true, port: await freePort() };
+  /** @type {string[]} */
+  const asked = [];
+  const link = createLink({
+    group: createGroup({ machine: () => ({ id: "id-pc", name: "pc" }) }),
+    settings: () => settings,
+    take: () => {},
+    print: () => "",
+    door: (o) => createDoor({ ...o, host: "127.0.0.1", againMs: [30_000] }),
+    openPort: () => ({ state: () => ({ outside: 0, address: "", open: false, behind: "", words: "" }), start: async () => void asked.push(`open ${settings.outsidePort ?? 0}`), stop: async () => void asked.push("shut") }),
+  });
+  stops.push(() => link.stop());
+  await link.start();
+  const saves = [];
+  for (let i = 0; i < 3; i++) {
+    settings.port = await freePort();
+    saves.push(link.apply());
+  }
+  await Promise.all(saves);
+  await until(() => link.state().listening === settings.port, "the last port listened at");
+  assert.equal(link.state().words, "");
+  settings.outsidePort = 8443;
+  await link.apply();
+  assert.equal(asked.at(-1), "open 8443");
+  settings.enabled = false;
+  await link.apply();
+  assert.deepEqual([asked.at(-1), link.state().listening, link.state().pid], ["shut", 0, 0]);
+});
+
+test("the router's port follows the door: none while another program has the port here, one once it is free", async () => {
+  const taken = createServer();
+  const port = await new Promise((/** @type {(port: number) => void} */ r) => taken.listen(0, "127.0.0.1", () => r(/** @type {net.AddressInfo} */ (taken.address()).port)));
+  /** @type {string[]} */
+  const asked = [];
+  let open = false;
+  const group = createGroup({ machine: () => ({ id: "id-pc", name: "pc" }) });
+  const link = createLink({
+    group,
+    settings: () => ({ enabled: true, port }),
+    take: () => {},
+    print: () => "",
+    door: (o) => createDoor({ ...o, host: "127.0.0.1", againMs: [20, 60] }),
+    openPort: () => ({ state: () => ({ outside: 28443, address: "81.2.71.9", open, behind: "", words: "" }), start: async () => void ((open = true), asked.push("open")), stop: async () => void ((open = false), asked.push("shut")) }),
+  });
+  stops.push(() => link.stop(), () => taken.close());
+  await link.start();
+  await until(() => /another program/.test(link.state().words), "the port taken");
+  assert.ok(!asked.includes("open") && !link.said().port);
+  taken.close();
+  await until(() => link.state().listening === port, "the port had once it is free");
+  assert.equal(asked.at(-1), "open");
 });
 
 test("another door at the address home had is told nothing: its key is not the one home said", async () => {
@@ -246,10 +415,11 @@ test("a machine's port here is the same at the next start, and another where a p
 
 test("what another machine says of where it is let in is read, and an address of a home's own network is none", () => {
   const print = Array(32).fill("AB").join(":");
-  const door = makeKey().public;
-  assert.deepEqual(readTold({ address: "81.2.69.142", port: 28443, door, print }), { address: "81.2.69.142", port: 28443, door, print });
-  assert.deepEqual(readTold({ address: "81.2.69.142", port: 28443, door: "x", print }), { address: "", port: 0, door: "", print });
-  for (const said of [{ address: "192.168.1.1", port: 28443 }, { address: "127.0.0.1", port: 20300 }, { address: "81.2.69.142", port: 0 }, { address: "evil.example", port: 1 }, {}]) assert.deepEqual(readTold({ door, ...said, print }), { address: "", port: 0, door: "", print });
+  const [door, secret] = [makeKey().public, makeSecret()];
+  const none = { address: "", port: 0, door: "", secret: "", print };
+  assert.deepEqual(readTold({ address: "81.2.69.142", port: 28443, door, secret, print }), { address: "81.2.69.142", port: 28443, door, secret, print });
+  for (const half of [{ door: "x", secret }, { door, secret: "x" }, { door }]) assert.deepEqual(readTold({ address: "81.2.69.142", port: 28443, ...half, print }), none);
+  for (const said of [{ address: "192.168.1.1", port: 28443 }, { address: "127.0.0.1", port: 20300 }, { address: "81.2.69.142", port: 0 }, { address: "evil.example", port: 1 }, {}]) assert.deepEqual(readTold({ door, secret, ...said, print }), none);
   assert.deepEqual([readTold(null), readTold({ address: "81.2.69.142", port: 1 }), readTold("x")], [null, null, null]);
 });
 

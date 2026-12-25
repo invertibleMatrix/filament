@@ -10,7 +10,7 @@ import https from "node:https";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { COLOR_HEX, ICON_WORDS, LOCAL_ID, LOCAL_NAME, MACHINES_FILE, MACHINE_COLORS, MACHINE_ICONS, RANKS, RECONNECT_MS, addMachine, colorOf, iconOf, machineInSlot, machineWatch, partitionGen, partitionOf, pickRoute, pinsFor, rankOf, readHere, readKept, readMachines, removeMachine, renameMachine, routeOf, setMachineBrowser, setMachineLook, setMachineOff, slotOfInput } from "../desktop/lib/machines.js";
+import { COLOR_HEX, ICON_WORDS, LOCAL_ID, LOCAL_NAME, MACHINES_FILE, MACHINE_COLORS, MACHINE_ICONS, RANKS, RECONNECT_MS, addMachine, colorOf, iconOf, isLine, lineRoute, machineInSlot, machineWatch, partitionGen, partitionOf, pickRoute, pinsFor, rankOf, readHere, readKept, readMachines, removeMachine, renameMachine, routeOf, setMachineBrowser, setMachineLook, setMachineOff, slotOfInput } from "../desktop/lib/machines.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { lanIdentity } from "../src/services/lan-tls.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -308,6 +308,29 @@ describe("which route a view loads", () => {
       ],
       [RANKS.here, RANKS.lan, RANKS.tailnet, RANKS.tailnet, RANKS.tailnet, RANKS.ssh, RANKS.internet, RANKS.internet, RANKS.unknown],
     );
+  });
+  test("the line this computer dials is the last way asked, taken where no other answers, and one that fails is said as the machine's", async () => {
+    const line = { kind: "lan", url: "https://127.0.0.1:50123", fingerprint: PRINT, learned: true };
+    assert.deepEqual([isLine(line), isLine({ kind: "lan", url: "https://192.168.1.20:20343", fingerprint: PRINT }), isLine({ kind: "url", url: "https://127.0.0.1:20300" }), rankOf(line)], [true, false, false, RANKS.line]);
+    assert.deepEqual([lineRoute({ url: line.url, fingerprint: PRINT }), lineRoute(null), lineRoute({ url: "https://192.168.1.20:20343", fingerprint: PRINT }), lineRoute({ url: line.url })], [line, null, null, null]);
+    const m = /** @type {any} */ ({ id: "m-box", name: "Box", partition: "", addedAt: 1, routes: [line, { kind: "lan", url: "https://192.168.1.20:20343", fingerprint: PRINT }, { kind: "url", url: "https://box.tail1234.ts.net" }] });
+    /** @type {string[]} */
+    const asked = [];
+    /** @param {(url: string) => boolean} up */
+    const pick = (up) =>
+      pickRoute(m, {
+        headStartMs: 60_000,
+        ask: async (route) => {
+          asked.push(String(route.url));
+          if (!up(String(route.url))) throw new Error("gone");
+          return { status: 200, json: { id: "m-box", name: "Box" } };
+        },
+      });
+    assert.equal((await pick(() => true)).route?.url, "https://192.168.1.20:20343");
+    assert.ok(!asked.includes(line.url), "never dialled while another way answers");
+    assert.equal((await pick((url) => url === line.url)).route?.url, line.url);
+    const none = await pick(() => false);
+    assert.equal(none.tried.find((t) => t.url === line.url)?.why, "it does not answer from anywhere either: it is off or asleep, or its home's address is another now");
   });
   // (fails before: yes — the review of s4a: every network listener's route ranked as the home network's, one kept at a
   // tailnet or public address too, and a typed address on the home network as the internet's)

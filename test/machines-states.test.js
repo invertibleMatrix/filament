@@ -12,18 +12,21 @@ import { keepingFocus } from "../src/ui/harness/lib/keep-focus.js";
 const NOW = Date.UTC(2026, 11, 25, 12);
 const TAIL = "desktop-1.tail5e6f7a.ts.net";
 const leaf = { type: "boolean", default: false, description: "" };
-const SCHEMA = { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20343 } }, tailscale: { serve: leaf, trustOwnLogin: leaf } } } };
+const SCHEMA = { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20343 } }, link: { enabled: leaf, port: { ...leaf, type: "number", default: 20348 }, outsidePort: { ...leaf, type: "number", default: 0 } }, tailscale: { serve: leaf, trustOwnLogin: leaf } } } };
 const LAN = { on: true, port: 20343, listening: { port: 20343 }, error: null, hostOnly: null, fingerprint: "AB:CD", addresses: ["https://192.168.1.20:20343", "https://10.8.0.2:20343"], platform: "win32", firewall: { open: true, fix: false, words: "Windows Firewall lets the machines on this network reach port 20343." } };
 const TS = { installed: true, running: true, name: TAIL, login: "owner@example.com", tailnet: "example.com", address: `https://${TAIL}`, https: true, funnel: false, error: null, unread: null };
 
+/** The way in from anywhere, open at a home's router; its address is one of those kept for examples. */
+const LINK = { on: true, listening: 20348, pid: 1, outside: 28443, address: "203.0.113.9", open: true, behind: "", words: "", reachedAt: 0, platform: "win32", firewall: { open: true, fix: false, words: "Windows Firewall lets your machines through to port 20348." } };
+
 /**
  * The page over a server and an app as a test has them.
- * @param {{ lan?: any, tail?: any, lanOn?: boolean, tailOn?: boolean, port?: number, devices?: any[], yours?: () => any[], app?: any, device?: any, confirm?: () => boolean, claimed?: () => any, start?: string, more?: any }} [o]
+ * @param {{ lan?: any, tail?: any, link?: any, lanOn?: boolean, tailOn?: boolean, port?: number, devices?: any[], yours?: () => any[], app?: any, device?: any, confirm?: () => boolean, claimed?: () => any, start?: string, more?: any }} [o]
  */
 const open = async (o = {}) => {
   /** @type {[string, string, any][]} */
   const calls = [];
-  const config = { server: { lan: { enabled: o.lanOn ?? !!o.lan, port: o.port ?? 20343 }, tailscale: { serve: o.tailOn ?? !!o.tail, trustOwnLogin: false } } };
+  const config = { server: { lan: { enabled: o.lanOn ?? !!o.lan, port: o.port ?? 20343 }, tailscale: { serve: o.tailOn ?? !!o.tail, trustOwnLogin: false }, link: { enabled: !!o.link, port: 20348, outsidePort: 0 } } };
   let made = 0;
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
     calls.push([init.method || "GET", path, init.body]);
@@ -35,6 +38,8 @@ const open = async (o = {}) => {
     }
     if (path.startsWith("/remote/lan")) return o.lan || { ...LAN, on: false, listening: null, addresses: [], firewall: null };
     if (path === "/remote/tailscale") return o.tail || { installed: false };
+    if (path === "/remote/link/firewall") return { ok: true, firewall: (o.link.firewall = LINK.firewall) };
+    if (path.startsWith("/remote/link")) return structuredClone(o.link || { ...LINK, on: false, listening: 0, open: false, address: "", firewall: null });
     if (path === "/remote/devices") return { devices: [...(o.devices || []), ...(o.claimed?.() ?? [])], pending: [] };
     if (path === "/group") return { machines: o.yours?.() ?? [] };
     if (path === "/remote/pair") return { id: `c${++made}`, code: `CODE-000${made}`, leftMs: 300_000, fingerprint: "AB:CD", links: (o.lan?.addresses ?? []).map((/** @type {string} */ a) => `${a}/ui/pair.html#code=CODE-000${made}&fp=ABCD`) };
@@ -76,6 +81,43 @@ test("a network that is on and lets nobody in is never said as reached: a Public
 test("Funnel stays said beside an error of Tailscale's: anyone on the internet still reaches the address", async () => {
   const p = await open({ tail: { ...TS, funnel: true, error: "port 8443 is taken" } });
   assert.equal(subOf(rowAt(detailOf(p.body), "Over Tailscale")), "port 8443 is taken. Funnel is on: anyone on the internet reaches its address, and still pairs with a code");
+});
+
+test("from anywhere is said as it is: off, asking the router, what is in the way, open with none in yet, and one that came in from outside", async () => {
+  const shut = { open: false, fix: true, words: "Windows Firewall lets nothing reach port 20348 yet." };
+  for (const [link, list, words] of /** @type {[any, any[], string][]} */ ([
+    [null, ["Open to nothing else", "off"], "Off: turn on so your own machines reach this computer from anywhere, through your router"],
+    [{ ...LINK, listening: 0, open: false, outside: 0, firewall: null }, ["Reading how it is reached…", "off"], "Asking your router for a port…"],
+    [{ ...LINK, open: false, words: "no router here opens a port by itself" }, ["Not reachable yet", "warn"], "No router here opens a port by itself"],
+    [{ ...LINK, behind: "shared" }, ["Not reachable yet", "warn"], "Your provider shares one address between homes, so nothing gets in from outside: use Tailscale"],
+    [{ ...LINK, firewall: shut }, ["Not reachable yet", "warn"], shut.words],
+    [LINK, ["Open to your machines", "up"], "Open to your machines · none has come in from outside yet"],
+    [{ ...LINK, reachedAt: NOW - 2 * 3_600_000 }, ["Open to your machines", "up"], "Open to your machines · one came in from outside 2 h ago"],
+  ])) {
+    const p = await open({ link });
+    assert.deepEqual([stateIn(p.body, "Workstation"), subOf(rowAt(detailOf(p.body), "From anywhere"))], [list, words]);
+  }
+  const p = await open({ link: { ...LINK, firewall: shut } });
+  await press(rowAt(detailOf(p.body), "From anywhere"), "Allow");
+  assert.equal(subOf(rowAt(detailOf(p.body), "From anywhere")), "Open to your machines · none has come in from outside yet");
+});
+
+test("this home's address stays hidden until it is shown, and its ports are set where it opens", async () => {
+  const p = await open({ link: { ...LINK, behind: "router" } });
+  await unfold(p.body, "From anywhere");
+  const text = () => textOf(detailOf(p.body));
+  assert.ok(text().includes("Hidden") && !text().includes(LINK.address), text());
+  assert.match(text(), /forward port 28443 on that one to yours/);
+  await press(detailOf(p.body), "Show");
+  assert.ok(text().includes(`${LINK.address}:28443`));
+});
+
+test("a machine reached by a line says so beside how it is", async () => {
+  const at = { mark: "m", id: "mac", name: "Mac", role: "own", by: [{ here: true }], brought: [], last: { at: NOW, answered: true, words: "" } };
+  const p = await open({ yours: () => [{ ...at, line: { address: "", since: NOW } }] });
+  assert.deepEqual(stateIn(p.body, "Mac"), ["Online · from anywhere", "up"]);
+  const home = await open({ yours: () => [at] });
+  assert.deepEqual(stateIn(home.body, "Mac"), ["Online", "up"]);
 });
 
 test("a machine's name on the tailnet stays hidden in its own words too, until it is shown", async () => {

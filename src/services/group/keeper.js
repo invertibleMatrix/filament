@@ -89,8 +89,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   };
   /** What is kept of a machine that let this one's agents in: never the line first where it has an address. @param {GroupMember} m @param {CardWay} way */
   const placeOf = (m, way) => {
-    const line = link?.wayTo(m.mark);
-    const all = [...(m.card?.ways ?? []), ...(line ? [line] : [])];
+    const all = waysTo(m);
     const first = link?.isWay(way.url) ? (all[0] ?? way) : way;
     return { url: first.url, ...(first.fingerprint ? { fingerprint: first.fingerprint } : {}), routes: all.filter((w) => w.url !== first.url), machine: { id: String(m.card?.id), name: m.card?.name }, member: m.mark };
   };
@@ -117,8 +116,8 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** A machine of the person's heard now: it is awake, and says where it is. @param {string} mark @param {any} said */
   const heard = (mark, said) => {
     if (said && "nets" in said) group.hearNets(mark, said.nets);
-    if (said && "link" in said) group.hearLink(mark, said.link);
-    const was = asleep.has(mark) || waking.has(mark);
+    const moved = !!said && "link" in said && group.hearLink(mark, said.link);
+    const was = moved || asleep.has(mark) || waking.has(mark);
     waking.delete(mark);
     if (said?.asleep === true) asleep.set(mark, now());
     else asleep.delete(mark);
@@ -267,6 +266,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   const saying = () => JSON.stringify([card().ways, link?.said() ?? null]);
   /** Its addresses read again, and the others told where they moved, or that it is awake: a look this late slept through those before it. */
   const look = () => {
+    if (!timers.length) return;
     for (const [mark, since] of lost) if (now() - since > LOST_MS) lost.delete(mark);
     if (lost.size || now() - lookedAt > 3 * WAYS_EVERY_MS) soon();
     lookedAt = now();
@@ -310,6 +310,8 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
         ...(l ? { last: { at: l.at, answered: l.answered, words: l.words } } : {}),
         ...(asleep.has(mark) ? { asleep: asleep.get(mark) } : {}),
         ...(link?.line(mark) ? { line: link.line(mark) } : {}),
+        // Its port here, where a line to it could stand: the app's windows open it there too (desktop/lib/line-ways.js).
+        ...(m && link?.might(mark) && link.wayTo(mark) ? { near: link.wayTo(mark) } : {}),
         ...(m && wakes(m) ? { wakes: true } : {}),
         ...(w ? { waking: w } : {}),
       };

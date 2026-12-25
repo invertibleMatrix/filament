@@ -23,7 +23,10 @@ const CALL_MS = 5000;
 /** How long one question over UDP waits for its answer at first, twice as long each time it is asked again. */
 const HEAR_MS = 250;
 /** The most read of what a router says of itself. */
-const SAID_MOST = 512 * 1024;
+const SAID_MOST = 64 * 1024;
+/** How many places are read where a router may say what it is, and how many one device may name. */
+const URLS_MOST = 24;
+const URLS_EACH = 3;
 const PMP_PORT = 5351;
 /** The server asked what address this home has from outside: Cloudflare's, free for anyone's use. */
 const STUN = Object.freeze({ host: "stun.cloudflare.com", port: 3478 });
@@ -66,8 +69,39 @@ export function kindOfAddress(ip) {
 
 /** Text as an XML element holds it. @param {string | number} s */
 const xml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-/** The first element of a name in what a router said, its text; "" where there is none. @param {string} text @param {string} name */
-const inside = (text, name) => new RegExp(`<(?:[\\w.-]+:)?${name}(?:\\s[^>]*)?>([^<]*)</`, "i").exec(text)?.[1].trim() ?? "";
+/**
+ * The tags of what a router said, in turn: each one's name in small letters and without its prefix, "/" before an end's,
+ * and the text after it. Read once through, whatever it holds: anything on the network may answer as a router.
+ * @param {string} text
+ */
+function* tags(text) {
+  for (let at = text.indexOf("<"), next = 0; at >= 0; at = next) {
+    next = text.indexOf("<", at + 1);
+    const piece = text.slice(at + 1, next < 0 ? undefined : next);
+    const end = piece.indexOf(">");
+    if (end < 0) continue;
+    const name = piece.slice(0, end).split(/[\s/]+/).find(Boolean) ?? "";
+    yield { name: (piece[0] === "/" ? "/" : "") + name.slice(name.lastIndexOf(":") + 1).toLowerCase(), text: piece.slice(end + 1).trim() };
+  }
+}
+/** The first element of a name, its text; "" where there is none. @param {string} text @param {string} name */
+const inside = (text, name) => {
+  for (const t of tags(text)) if (t.name === name.toLowerCase()) return t.text;
+  return "";
+};
+/** The services a device says it has. @param {string} text */
+const servicesOf = (text) => {
+  /** @type {{ type: string, control: string }[]} */
+  const all = [];
+  let open = false;
+  for (const { name, text: said } of tags(text)) {
+    if (name === "service") open = !!all.push({ type: "", control: "" });
+    else if (name === "/service") open = false;
+    else if (open && name === "servicetype") all[all.length - 1].type ||= said;
+    else if (open && name === "controlurl") all[all.length - 1].control ||= said;
+  }
+  return all;
+};
 
 /**
  * One call to a router, from this machine's address on its network. @param {string} url
@@ -88,6 +122,8 @@ const ask = (url, { here, method = "GET", headers = {}, body, ms = CALL_MS }) =>
       res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(parts).toString("utf8") }));
       res.on("error", reject);
     });
+    // One that changes the protocol says no more as a router, and Node says so of it by this alone.
+    req.on("upgrade", (_res, socket) => (socket.destroy(), reject(new Error("it does not answer as a router does"))));
     req.on("error", reject);
     req.end(body);
   });
@@ -95,15 +131,15 @@ const ask = (url, { here, method = "GET", headers = {}, body, ms = CALL_MS }) =>
 /** The devices on one of this machine's networks that say they hand ports on: where each says what it is. @param {string} here @param {{ to: { address: string, port: number }, ms: number }} o @returns {Promise<string[]>} */
 const search = (here, { to, ms }) =>
   new Promise((resolve) => {
-    /** @type {Set<string>} */
-    const found = new Set();
+    /** Whose each is, by its address: where one is read, each device gives a few and no more. @type {Map<string, string>} */
+    const found = new Map();
     const s = createSocket("udp4");
     const end = () => {
       clearTimeout(timer);
       try {
         s.close();
       } catch {}
-      resolve([...found]);
+      resolve([...found.keys()]);
     };
     const timer = setTimeout(end, ms);
     s.once("error", end);
@@ -112,7 +148,7 @@ const search = (here, { to, ms }) =>
       try {
         const u = new URL(String(at));
         // It speaks for itself alone, at the address it answered from.
-        if (u.protocol === "http:" && u.hostname === from.address && kindOfAddress(from.address) === "home") found.add(u.href);
+        if (u.protocol === "http:" && u.hostname === from.address && kindOfAddress(from.address) === "home" && found.size < URLS_MOST && [...found.values()].filter((ip) => ip === from.address).length < URLS_EACH) found.set(u.href, from.address);
       } catch {}
     });
     s.bind(0, here, () => {
@@ -128,7 +164,7 @@ const search = (here, { to, ms }) =>
 async function upnpAt(url, here) {
   const { status, text } = await ask(url, { here });
   if (status !== 200) return null;
-  const all = [...text.matchAll(/<service>([\s\S]*?)<\/service>/gi)].map(([, s]) => ({ type: inside(s, "serviceType"), control: inside(s, "controlURL") }));
+  const all = servicesOf(text);
   const service = SERVICES.map((t) => all.find((s) => s.type === t && s.control)).find(Boolean);
   if (!service) return null;
   const control = new URL(service.control.replaceAll("&amp;", "&"), url);

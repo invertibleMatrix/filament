@@ -385,13 +385,14 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     },
     /** Where a machine that counts said it is let in from anywhere; null where it has said nothing of it. @param {string} mark @returns {import("../link/told.js").Told | null} */
     linkOf: (mark) => links.get(mark) ?? null,
-    /** What it says of that now, kept: no other way may be left to ask it. @param {string} mark @param {unknown} said */
+    /** What it says of that now, kept: no other way may be left to ask it. → whether it is another @param {string} mark @param {unknown} said */
     hearLink(mark, said) {
       const is = readTold(said);
-      if (!this.member(mark) || JSON.stringify(is) === JSON.stringify(links.get(mark) ?? null)) return;
+      if (!this.member(mark) || JSON.stringify(is) === JSON.stringify(links.get(mark) ?? null)) return false;
       if (is) links.set(mark, is);
       else links.delete(mark);
       save();
+      return true;
     },
     /** For a machine removed here, which counts no more: who belongs, its own removal among it. @param {string} mark */
     newsOfRemoval: (mark) => (stand().gone.has(mark) ? { statements: said } : {}),

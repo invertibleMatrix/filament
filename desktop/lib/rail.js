@@ -17,7 +17,7 @@ import { samePrint } from "../../src/core/x509.js";
 import { pinHolds, sameKey } from "../../src/services/machines/key-pins.js";
 import { esc, markTile } from "./card.js";
 import { BAR_H, overlayColors } from "./frame.js";
-import { COLOR_HEX, ICON_WORDS, LOCAL_ID, LOCAL_NAME, MACHINE_COLORS, MACHINE_ICONS, MAX_MACHINES, colorOf, iconOf, idOf, machineInSlot, machineWatch, partitionGen, partitionOf, pickRoute, pinsFor, RANKS, rankOf, slotOfInput } from "./machines.js";
+import { COLOR_HEX, ICON_WORDS, LOCAL_ID, LOCAL_NAME, MACHINE_COLORS, MACHINE_ICONS, MAX_MACHINES, colorOf, iconOf, idOf, machineInSlot, machineWatch, partitionGen, partitionOf, pickRoute, isLine, pinsFor, RANKS, rankOf, slotOfInput } from "./machines.js";
 import { glyphOf } from "../../src/ui/harness/lib/icons.js";
 import { CLAIM_FROM, checkMachine, claimOutcome, claimScript, deviceNameHere, pairOverSsh } from "./add-machine.js";
 import { cleanName } from "../../src/services/machine.js";
@@ -457,12 +457,15 @@ export const READ_PAGE = "dispatchEvent(new Event('filament:keep')); JSON.string
 const SIGN_IN = /^(__Host-)?filament_device$/;
 const SIGN_IN_HTTPS = "__Host-filament_device";
 const SIGN_IN_PLAIN = "filament_device";
+/** How much later than another address's a sign-in may end before that one is given its days too, in seconds. */
+const SIGN_IN_LAG_S = 7 * 86_400;
 /** A partition's sign-in at an address, as its cookie: null where it holds none. @param {any} ses @param {string} url */
 const signInAt = async (ses, url) => /** @type {any[]} */ ((await ses.cookies?.get({ url })) || []).find((k) => SIGN_IN.test(String(k?.name))) ?? null;
 /**
  * A machine's sign-in made at one of its addresses, given its other https addresses in its partition (`ses`, its
  * session): the way it is reached is the best that answers, not the one paired at (machines.js `rankOf`), and each
- * holds the sign-in standing now — never one a claim ended, or one this partition never had. An address on the
+ * holds the sign-in standing now — never one a claim ended, or one this partition never had. Its line's is this
+ * computer's own port, whose other end is pinned. An address on the
  * internet, whose answer as the machine proves less than a pinned certificate or the tailnet's, gets it only where a
  * sign-in stood already. Nothing is sent: a cookie goes out only where a page or the watch opens that address, once the
  * machine answered there as itself. Plain http gets none — an SSH tunnel's end on this computer, whose every port a
@@ -480,8 +483,9 @@ export async function giveSignIn(ses, url, routes) {
     const at = originOfRoute(r);
     if (!at || at === from || !at.startsWith("https:") || gave.includes(at)) continue;
     const had = await signInAt(ses, at);
-    if (rankOf(r) > RANKS.tailnet && !had) continue;
-    if (had?.value === got.value) continue;
+    if (rankOf(r) > RANKS.tailnet && !isLine(r) && !had) continue;
+    // One that would end sooner than the sign-in it is of is given its days: an address little used renews none itself.
+    if (had?.value === got.value && !(got.expirationDate > (had.expirationDate || Infinity) + SIGN_IN_LAG_S)) continue;
     await ses.cookies.set({ url: at, name: SIGN_IN_HTTPS, value: got.value, path: "/", secure: true, httpOnly: true, sameSite: "strict", ...(got.expirationDate ? { expirationDate: got.expirationDate } : {}) });
     gave.push(at);
   }

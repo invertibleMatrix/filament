@@ -18,6 +18,7 @@ import { X509Certificate, createPrivateKey, createPublicKey, generateKeyPairSync
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
+import { sayNear } from "../core/artifacts.js";
 import { keyPrintOf, selfSigned } from "../core/x509.js";
 import { isList } from "../core/lists.js";
 import { RUNTIME } from "../core/runtime.js";
@@ -48,6 +49,8 @@ const RENEW_LOOK_MS = 86_400_000;
 const MIN_TLS = "TLSv1.2";
 /** A handshake no one finishes holds a connection no longer than this (Node's own wait is two minutes). */
 const HANDSHAKE_MS = 15_000;
+/** How long one of the person's machines' connections stands with no request: a browser opens one before it asks. */
+const FIRST_MS = 60_000;
 
 /** 100.64.0.0/10: a tailnet's addresses (and a carrier's NAT), never the network the person's machines share. @param {string} ip */
 const tailnet = (ip) => {
@@ -244,8 +247,9 @@ const listenWords = (e, port) =>
  * @param {() => boolean} [o.hostOnly]  whether its addresses open from this computer alone (`behindWslNat`)
  * @param {() => number} [o.clock]  the time a certificate is judged and made at (tests)
  * @param {number} [o.lookEvery]  how often, while it listens, it looks whether its certificate is due (RENEW_LOOK_MS)
+ * @param {number} [o.firstMs]  how long a connection `take` was given stands with no request (tests)
  */
-export function createLanListener({ dataDir, handler, upgrade, name = () => hostname(), log = () => {}, nets = () => networkInterfaces(), host = "0.0.0.0", portOf = lanPortOf, hostOnly = behindWslNat, clock = () => Date.now(), lookEvery = RENEW_LOOK_MS }) {
+export function createLanListener({ dataDir, handler, upgrade, name = () => hostname(), log = () => {}, nets = () => networkInterfaces(), host = "0.0.0.0", portOf = lanPortOf, hostOnly = behindWslNat, clock = () => Date.now(), lookEvery = RENEW_LOOK_MS, firstMs = FIRST_MS }) {
   /** @type {https.Server | null} */
   let server = null;
   /** @type {{ port: number } | null} */
@@ -265,8 +269,10 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
   let twin = null;
   /** The connections it was given, whether or not the listener is on. @type {Set<import("node:stream").Duplex>} */
   const taken = new Set();
-  /** The key and certificate, read or made now where it never listened. */
-  const own = () => (identity ??= lanIdentity(dataDir, { name: name(), nets: nets(), now: clock() }));
+  /** What ends each of those whose first request does not come: a server that listens nowhere waits for one for good. @type {WeakMap<object, ReturnType<typeof setTimeout>>} */
+  const waits = new WeakMap();
+  /** The key and certificate: read or made now where it never listened, and renewed as it falls due, as a listener's is (`renew`). */
+  const own = () => (identity && (server || identity.notAfter - clock() > RENEW_MS) ? identity : (identity = lanIdentity(dataDir, { name: name(), nets: nets(), now: clock(), held: identity?.key || "" })));
   /** One change after the one before it; one that throws is said, and the next still runs. @param {() => Promise<unknown>} step */
   const then = (step) =>
     (chain = chain.then(step).then(
@@ -390,28 +396,40 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
      * A connection that came another way than the network (services/link: one of the person's machines, over their line),
      * answered as one from the network is: the same certificate, the same door, and a caller at `address`, which is never
      * this computer's own, whatever it says. On or off, as its key was looked at before it came here.
-     * @param {import("node:stream").Duplex} stream @param {{ address: string, port: number }} from
+     * @param {import("node:stream").Duplex} stream @param {{ address: string, port: number, near?: number }} from  `near`: the
+     *   port on that machine's own loopback its pages are opened at (core/artifacts.js `nearOf`)
      */
-    take(stream, { address, port }) {
+    take(stream, { address, port, near = 0 }) {
       if (closed) return void stream.destroy();
       const { key, cert } = own();
       const c = new tls.TLSSocket(stream, { isServer: true, secureContext: tls.createSecureContext({ key, cert, minVersion: MIN_TLS }) });
       const here = !address || /^(?:::1$|127\.|::ffff:127\.)/.test(address);
       for (const [k, value] of Object.entries({ remoteAddress: here ? "0.0.0.0" : address, remotePort: port, remoteFamily: address.includes(":") ? "IPv6" : "IPv4" })) Object.defineProperty(c, k, { value });
-      const late = setTimeout(() => c.destroy(), HANDSHAKE_MS);
+      if (near) sayNear(c, near);
+      const late = (/** @type {number} */ ms) => {
+        clearTimeout(waits.get(c));
+        waits.set(c, setTimeout(() => c.destroy(), ms));
+      };
+      late(HANDSHAKE_MS);
       taken.add(c);
       c.once("close", () => {
-        clearTimeout(late);
+        clearTimeout(waits.get(c));
         taken.delete(c);
         stream.destroy();
       });
       stream.once("close", () => c.destroy());
       c.on("error", () => {});
       c.once("secure", () => {
-        clearTimeout(late);
+        late(firstMs);
         if (!twin) {
-          twin = http.createServer(handler);
-          twin.on("upgrade", upgrade);
+          twin = http.createServer((req, res) => {
+            clearTimeout(waits.get(req.socket));
+            return handler(req, res);
+          });
+          twin.on("upgrade", (req, socket, head) => {
+            clearTimeout(waits.get(req.socket));
+            upgrade(req, socket, head);
+          });
         }
         twin.emit("connection", c);
       });
@@ -447,7 +465,11 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
      * The key and certificate read again from their files and listened with at once, on the port it has: another
      * listener on them — the network's, for its artifacts' (http/artifacts.js) — made a new key (the review of s4g).
      */
-    reload: () => then(again),
+    reload: () =>
+      then(async () => {
+        if (!server) identity = null;
+        await again();
+      }),
     /** Off for good, as Filament stops. */
     close() {
       closed = true;
@@ -461,6 +483,10 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
 
 /** The Windows Firewall rule Filament makes for its port, by its name. */
 export const FIREWALL_RULE = "Filament on the network";
+/** And the one for the door the person's machines come in by from anywhere (services/link), whose callers are on no network of its own. */
+export const FIREWALL_RULE_ANYWHERE = "Filament from anywhere";
+/** @param {boolean | undefined} anywhere */
+const ruleOf = (anywhere) => (anywhere ? FIREWALL_RULE_ANYWHERE : FIREWALL_RULE);
 
 /**
  * Runs a PowerShell script and answers its output; throws with its first line of words where it fails. Injected in
@@ -487,15 +513,15 @@ export const quoted = (s) => `'${String(s).replace(/['‘’‚‛]/g, (q) => q 
  * machine is on, the ports Filament's own rule opens, and the inbound rules on this program — Windows makes them when
  * it asks whether a program may use the network: Allow, or Block where the person said no.
  * @typedef {{ networks: string[], ownPorts: string[], app: { action: string, profile: string }[] }} FirewallRead
- * @param {{ exe?: string, run?: PowerShell }} [o]
+ * @param {{ exe?: string, run?: PowerShell, anywhere?: boolean }} [o]  `anywhere`: the ports the door's rule opens
  * @returns {Promise<FirewallRead>}
  */
-export async function readFirewall({ exe = RUNTIME.execPath, run = powershell } = {}) {
+export async function readFirewall({ exe = RUNTIME.execPath, run = powershell, anywhere } = {}) {
   const out = await run(
     [
       "$ErrorActionPreference = 'SilentlyContinue'",
       "$networks = @(Get-NetConnectionProfile | ForEach-Object { [string]$_.NetworkCategory })",
-      `$own = @(Get-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} | Where-Object { [string]$_.Enabled -eq 'True' } | Get-NetFirewallPortFilter | ForEach-Object { [string]$_.LocalPort })`,
+      `$own = @(Get-NetFirewallRule -DisplayName ${quoted(ruleOf(anywhere))} | Where-Object { [string]$_.Enabled -eq 'True' } | Get-NetFirewallPortFilter | ForEach-Object { [string]$_.LocalPort })`,
       `$app = @(Get-NetFirewallApplicationFilter -Program ${quoted(exe)} | Get-NetFirewallRule | Where-Object { [string]$_.Enabled -eq 'True' -and [string]$_.Direction -eq 'Inbound' } | ForEach-Object { @{ action = [string]$_.Action; profile = [string]$_.Profile } })`,
       "@{ networks = $networks; ownPorts = $own; app = $app } | ConvertTo-Json -Compress -Depth 4",
     ].join("\n"),
@@ -519,10 +545,11 @@ const portWords = (ports) => (ports.length === 1 ? `port ${ports[0]}` : `ports $
  * every port and Windows calls it Private or Domain. One network let in, its machines reach Filament; none, Allow
  * (`allowThroughFirewall`) is offered only where what it leaves opens one: a block on a Public network alone it neither
  * turns off nor opens past.
- * @param {FirewallRead} f @param {number | readonly number[]} port
+ * @param {FirewallRead} f @param {number | readonly number[]} port @param {{ anywhere?: boolean }} [o]  `anywhere`: the
+ *   door's port, whose callers come from anywhere
  * @returns {{ open: boolean, fix: boolean, words: string }}
  */
-export function firewallVerdict(f, port) {
+export function firewallVerdict(f, port, { anywhere } = {}) {
   const ports = isList(port) ? [...port] : [port];
   const networks = f.networks.length ? f.networks : ["Public"];
   // A rule of several ports says them in one, "20343 20344" or "20343,20344".
@@ -534,12 +561,12 @@ export function firewallVerdict(f, port) {
   const lets = (app, rule, n) => !ruled(app, "block", n) && (ruled(app, "allow", n) || (rule && !/^public$/i.test(n)));
   // What Allow leaves: Filament's rule, and none of the blocks on this program whose profiles name Any, Private or Domain.
   const left = f.app.filter((a) => !(/^block$/i.test(a.action) && /any|private|domain/i.test(a.profile)));
-  if (networks.some((n) => lets(f.app, ruleOpens, n))) return { open: true, fix: false, words: `Windows Firewall lets the machines on this network reach ${portWords(ports)}.` };
+  if (networks.some((n) => lets(f.app, ruleOpens, n))) return { open: true, fix: false, words: anywhere ? `Windows Firewall lets your machines through to ${portWords(ports)}.` : `Windows Firewall lets the machines on this network reach ${portWords(ports)}.` };
   const fixes = networks.filter((n) => lets(left, true, n));
   if (fixes.some((n) => ruled(f.app, "block", n)))
     return { open: false, fix: true, words: "Windows Firewall blocks Filament on this network: someone said no when Windows asked whether it may use the network. Allow it here — Windows asks you to confirm — and that block is turned off." };
   if (fixes.length)
-    return { open: false, fix: true, words: `Windows Firewall lets no other machine reach ${portWords(ports)} yet. Allow it here — Windows asks you to confirm — and a rule opens ${ports.length === 1 ? "the port" : "the ports"} to your Private network alone; or answer Allow when Windows asks.` };
+    return { open: false, fix: true, words: `Windows Firewall lets no other machine reach ${portWords(ports)} yet. Allow it here — Windows asks you to confirm — and a rule opens ${ports.length === 1 ? "the port" : "the ports"} ${anywhere ? "on your Private network to callers from anywhere" : "to your Private network alone"}; or answer Allow when Windows asks.` };
   // Shut, and Allow opens none: every one of them is Public (Allow opens every Private and Domain network).
   return { open: false, fix: false, words: `Windows calls this network Public, so it lets no other machine reach ${portWords(ports)}. If it is your home or office network, make it Private (Windows Settings › Network & internet › your network › Private network), then allow Filament here.` };
 }
@@ -550,15 +577,16 @@ export function firewallVerdict(f, port) {
  * Private and Domain networks, from the local subnet alone. A rule of the same name goes first, and the inbound rules
  * that block this program on a Private or Domain network are turned off, not removed. Throws in words where the
  * person said no.
- * @param {{ port: number, also?: readonly number[], exe?: string, run?: PowerShell }} o
+ * @param {{ port: number, also?: readonly number[], exe?: string, run?: PowerShell, anywhere?: boolean }} o  `anywhere`: the
+ *   door's rule, whose callers are on no subnet of this machine's
  */
-export async function allowThroughFirewall({ port, also = [], exe = RUNTIME.execPath, run = elevated }) {
+export async function allowThroughFirewall({ port, also = [], exe = RUNTIME.execPath, run = elevated, anywhere }) {
   const ports = [...new Set([port, ...also])];
   for (const p of ports) if (!Number.isInteger(p) || p < 1 || p > 65535) throw new Error(`no port to open: ${p}`);
   const inner = [
     "$ErrorActionPreference = 'Stop'",
-    `Get-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`,
-    `New-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -Description ${quoted("Filament's https listener, for the devices paired with it (Settings › Machines)")} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${ports.join(",")} -Profile Private,Domain -RemoteAddress LocalSubnet | Out-Null`,
+    `Get-NetFirewallRule -DisplayName ${quoted(ruleOf(anywhere))} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`,
+    `New-NetFirewallRule -DisplayName ${quoted(ruleOf(anywhere))} -Description ${quoted(anywhere ? "Filament's door for your own machines from anywhere (Settings › Machines)" : "Filament's https listener, for the devices paired with it (Settings › Machines)")} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${ports.join(",")} -Profile Private,Domain -RemoteAddress ${anywhere ? "Any" : "LocalSubnet"} | Out-Null`,
     `Get-NetFirewallApplicationFilter -Program ${quoted(exe)} -ErrorAction SilentlyContinue | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and [string]$_.Enabled -eq 'True' -and [string]$_.Profile -match 'Any|Private|Domain' } | Disable-NetFirewallRule`,
   ].join("\n");
   const encoded = Buffer.from(inner, "utf16le").toString("base64");

@@ -13,7 +13,7 @@ import { sendJson } from "../../app/pipeline/respond.js";
 import { guard as guardWith } from "./guard.js";
 import { countOwnerless, deviceCaller, deviceTokenOf, endsWithDevice, hostAllowed, hostNameOf, isLocalCaller, loopbackTrusted, safeEq, whoIs } from "../guards.js";
 import { lowerHeaders } from "../../core/headers.js";
-import { artifactNameOfHost, isArtifactOrigin } from "../../core/artifacts.js";
+import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
 import { HEADLESS, HERE, deviceHost } from "../../app/browser/host.js";
 import { wsHandshake, wsTextFrame, wsBinaryFrame, wsCloseFrame, wsPingFrame, WsDecoder } from "../ws.js";
 
@@ -161,7 +161,7 @@ export function browserUpgrade(a) {
     };
     const h = lowerHeaders(req.headers);
     if (artifactNameOfHost(hostNameOf(req)) !== null) return refuse("no such websocket", 404);
-    if (isArtifactOrigin(h.origin)) return refuse("an artifact's page reaches nothing of Filament's", 403);
+    if (isArtifactOrigin(h.origin, nearOf(req))) return refuse("an artifact's page reaches nothing of Filament's", 403);
     // A page in a browser always sends Origin on a socket; an app's main process sends none.
     if (h.origin) return refuse("the browser's host is a desktop app, not a page", 403);
     const server = config.get().server;

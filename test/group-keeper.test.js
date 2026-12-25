@@ -9,6 +9,7 @@ import { createEntry, deviceText, enterAt } from "../src/services/group/entry.js
 import { createGroupKeeper } from "../src/services/group/keeper.js";
 import { createDevices } from "../src/services/devices.js";
 import { makeKey, markOf } from "../src/services/group/keys.js";
+import { makeSecret } from "../src/services/link/knock.js";
 import { hearPersonKey, onPersonKey, wantPersonKey } from "../src/services/group/person-port.js";
 import { until } from "./helpers/wait.js";
 
@@ -220,16 +221,18 @@ test("the line from anywhere: tried where no address answers, kept as the last w
   add(laptop, home);
   const mark = markOf(home.key());
   const line = { url: "https://127.0.0.1:50123", fingerprint: printOf("Home") };
-  const mine = { address: "", port: 0, door: "", print: printOf("Laptop") };
-  const theirs = { address: "81.2.69.142", port: 28443, door: makeKey().public, print: printOf("Home") };
+  const mine = { address: "", port: 0, door: "", secret: "", print: printOf("Laptop") };
+  const theirs = { address: "81.2.69.142", port: 28443, door: makeKey().public, secret: makeSecret(), print: printOf("Home") };
   const address = laptop.member(mark)?.card?.ways[0].url;
   /** @type {[string[], string[]]} */
   const [tried, rested] = [[], []];
   let atHome = false;
+  let moved = 0;
   const entry = createEntry({ group: home });
   /** @type {any[]} */
   const rows = [];
   const { keeper } = keeping(laptop, home, () => ({}), rows, undefined, {
+    onMoved: () => void moved++,
     link: { said: () => mine, wayTo: () => line, isWay: (/** @type {string} */ u) => u === line.url, might: () => true, rest: (/** @type {string} */ m) => rested.push(m), line: () => null },
     fetchFor: () => async (/** @type {string} */ url, /** @type {any} */ init) => {
       const b = JSON.parse(String(init?.body));
@@ -251,6 +254,13 @@ test("the line from anywhere: tried where no address answers, kept as the last w
   tried.length = 0;
   await keeper.run();
   assert.deepEqual([new Set(tried), rested], [new Set([address]), [mark]]);
+  // Another port from outside is told on at once, as a window goes by it; the same again is no news.
+  const was = moved;
+  await keeper.run();
+  assert.equal(moved, was);
+  theirs.port = 28444;
+  await keeper.run();
+  assert.deepEqual([moved, laptop.linkOf(mark)?.port], [was + 1, 28444]);
   // Its line ended by itself: it is looked for at once, and at each look till it answers.
   atHome = false;
   tried.length = 0;

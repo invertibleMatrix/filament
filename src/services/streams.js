@@ -235,6 +235,7 @@ export function createMux({ send, window = WINDOW, maxStreams = MAX_STREAMS, onO
       const s = streams.get(id);
       if (kind === OPEN) {
         if (s) return void s.destroy(tunnelError(FAILED, "a stream was opened twice"));
+        if (step > 1 && id % step === first % step) return mux.refuse(id, REFUSED, "that number is this end's to give");
         if (!onOpen) return mux.refuse(id, REFUSED, "this end opens no stream for the other");
         if (streams.size >= maxStreams) return mux.refuse(id, REFUSED, `${maxStreams} streams are open on this link already: another opens as one closes`);
         return onOpen(id, body);

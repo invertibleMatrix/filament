@@ -86,7 +86,7 @@ export function machineMap(m, io) {
 }
 
 /** @type {Record<string, string>} */
-const ROUTES = { here: "Loopback", lan: "LAN", ssh: "SSH", tailnet: "Tailnet", internet: "Internet" };
+const ROUTES = { here: "Loopback", lan: "LAN", ssh: "SSH", tailnet: "Tailnet", internet: "Internet", line: "From anywhere" };
 /** @type {Record<string, string>} */
 const SYSTEMS = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 

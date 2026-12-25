@@ -134,3 +134,29 @@ test("bytes that are no frames, or speak before their hello, end it; an end that
   b.destroy();
   await assert.rejects(c.ready, /closed|ECONNRESET/);
 });
+
+test("an end that asks for stream after stream and reads no answer is let go, and one that takes the other's numbers is refused", async () => {
+  /** @type {string[]} */
+  const why = [];
+  const { far, sockets } = await line({ far: { take: () => "no".repeat(400), onGone: (/** @type {string} */ w) => why.push(w) } });
+  /** A frame as the dialling end writes one. @param {number} kind @param {number} id @param {string} body */
+  const frame = (kind, id, body) => {
+    const b = Buffer.alloc(9 + body.length);
+    b.writeUInt32BE(5 + body.length, 0);
+    b[4] = kind;
+    b.writeUInt32BE(id, 5);
+    b.write(body, 9);
+    return b;
+  };
+  /** What the far end says back to the near one. */
+  let back = Buffer.alloc(0);
+  sockets[0].removeAllListeners("data").on("data", (b) => (back = Buffer.concat([back, b])));
+  sockets[0].write(frame(1, 2, "{}"));
+  await until(() => back.includes("that number is this end's to give"), "refused");
+  sockets[0].removeAllListeners("data").pause();
+  const many = Buffer.concat(Array.from({ length: 2000 }, (_, i) => frame(1, 2 * i + 101, "{}")));
+  const flood = setInterval(() => sockets[0].write(many), 1);
+  await until(() => far.over, "let go");
+  clearInterval(flood);
+  assert.deepEqual(why, ["the other end reads nothing of what it asks for"]);
+});

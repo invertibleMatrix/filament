@@ -131,9 +131,10 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | Advanced | `server.allowedHosts`, `server.advertiseEffortSuffixes` |
 | Machines › **On my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Windows Firewall**, **Certificate** |
 | **Over Tailscale**, **My own login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
+| **From anywhere**, **Port outside**, **Port here** | `server.link.enabled`, `server.link.outsidePort`, `server.link.port` |
 | **Programs on this computer** | `server.loopbackTrust`: what a program here needs, and who called without the key |
 | **Chats others may watch** | Read-only views of a remote thread here: **filament-remote-access** |
-| **Stay awake while chats work** | `server.awake`: `power` (plugged in), `always`, `off`: **filament-remote-access** |
+| **Stay awake while chats work** | `server.awake`: `power` (plugged in), `always`, `off` |
 | **Say when a machine is overloaded** | `ui.desk.overload` (on): skill **filament-machines** |
 | **Leave your machines**, **This device** | Out of the person's machines; sign out: **filament-remote-access** |
 | Add › **A computer with Filament**, **A phone or a browser**, **A server without Filament** | Pairing: skill **filament-remote-access**; SSH setup: **filament-servers** |
@@ -143,11 +144,11 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | Agent loop › **Roots** | `agentLoop.roots`: the folders it may work in |
 | **Reader model** | `agentLoop.readerModel`: who reads for `delegate_read` |
 | Result cap, tree snapshots | `agentLoop.resultCapChars`, `agentLoop.treeSnapshots` |
-| **Steps before it says where things stand** | `agentLoop.quietSteps`: replies in a row with no words to the person before Filament asks the agent where things stand (5; 0 never) |
+| **Steps before it says where things stand** | `agentLoop.quietSteps`: replies with no words to the person before some are asked for (5; 0 never) |
 | **Variables passed to commands** | `agentLoop.envPass`: the names; each row says where its value comes from, **Set value…** seals one (`PUT /api/env-pass/<name>`), **Forget value** drops it |
 | **Where they edit** | `agentLoop.subagents.workspace`: Auto, Patch, Worktree, Session folder |
 | **How soon they compact** | Set in Library › Agents, under **Every sub-agent** |
-| Library › Agents › **Sub-agents compact by** | `agentLoop.subagents.lineMost`: the most a sub-agent's context holds before it compacts, in thousands of tokens (400K; 20K or more; **No ceiling**, 0: 85% of its window alone). A change holds for those started after it |
+| Library › Agents › **Sub-agents compact by** | `agentLoop.subagents.lineMost`: where a sub-agent's context compacts, in tokens (400K; 20K or more; **No ceiling**, 0: 85% of its window). For those started after |
 | Library › Agents › **Sub-agents keep their cache** | `agentLoop.subagents.cache`: `5m` (default) or `1h`, on Claude and Claude Code; a card can choose its own |
 | The web hands | `agentLoop.web.searchProvider`, `agentLoop.web.searchApiKey` (sealed), `agentLoop.web.searchEndpoint`, `agentLoop.web.allowPrivate` |
 | **Go on after a restart** | `sessions.resumeAfterRestart` |

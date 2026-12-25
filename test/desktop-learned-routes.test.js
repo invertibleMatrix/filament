@@ -121,6 +121,18 @@ test("the sign-in at the way it was read by, given the network's and the tailnet
   assert.deepEqual(await giveSignIn(sessionWith(), `${TAIL}/`, routes), [], "none there: none given");
 });
 
+test("its line is given the sign-in as its other addresses are, and its days again as they run out", async () => {
+  const DAY = 86_400;
+  const line = /** @type {any} */ ({ kind: "lan", url: "https://127.0.0.1:50123", fingerprint: PRINT, learned: true });
+  const ses = sessionWith({ [TAIL]: [{ name: "__Host-filament_device", value: "tok", expirationDate: 100 * DAY }] });
+  assert.deepEqual(await giveSignIn(ses, TAIL, [line]), [line.url]);
+  ses.jar[TAIL][0].expirationDate = 103 * DAY;
+  assert.deepEqual(await giveSignIn(ses, TAIL, [line]), [], "a few days are nothing");
+  ses.jar[TAIL][0].expirationDate = 130 * DAY;
+  assert.deepEqual(await giveSignIn(ses, TAIL, [line]), [line.url]);
+  assert.equal(ses.jar[line.url][0].expirationDate, 130 * DAY);
+});
+
 /**
  * A learner over a machines file, its machine reached as `who` by `via`, its answers `said` (a path → its answer, or a
  * throw); `give`: the sign-in's giving, recorded unless said.
@@ -274,6 +286,16 @@ test("a sign-in not given: none of the ways kept", async () => {
   const l = learnerOver(file, { said: { [LAN_PATH]: lanSaid() }, give: async () => Promise.reject(new Error("the partition is gone")) });
   assert.equal(await l.learner.learn(readKept(file)[0], l.reached()), false);
   assert.deepEqual(readKept(file)[0].routes, [{ kind: "url", url: TAIL }]);
+});
+
+test("a line that came or went while its other ways were given the sign-in is kept as it is by then", async () => {
+  const file = fresh();
+  addMachine(file, { id: "m-box", name: "Box", routes: [{ kind: "url", url: TAIL }] }, { now: 1 });
+  const lineAt = (/** @type {number} */ port) => /** @type {any} */ ({ kind: "lan", url: `https://127.0.0.1:${port}`, fingerprint: PRINT, learned: true });
+  setLearnedRoutes(file, "m-box", [lineAt(50123)]);
+  const l = learnerOver(file, { said: { [LAN_PATH]: lanSaid(), [TAIL_PATH]: tailSaid() }, give: async () => void setLearnedRoutes(file, "m-box", [lineAt(50200)]) });
+  assert.equal(await l.learner.learn(readKept(file)[0], l.reached()), true);
+  assert.deepEqual(readKept(file)[0].routes.map((r) => r.url), [TAIL, HOME, "https://127.0.0.1:50200"]);
 });
 
 test("reach: a learned way where this window is no device — its sign-in there ended, or none —: the ways the person added asked instead; none of them answering, what the learned way said stands", async () => {

@@ -21,7 +21,7 @@ import { isHouseCall } from "../services/house.js";
 import { lendModels, modelsLentTo } from "../services/devices.js";
 import { selfAddress } from "../services/config/store.js";
 import { serveStatic, serveDoc } from "./static.js";
-import { artifactNameOfHost, isArtifactOrigin, passHidden, stillNameOfHost } from "../core/artifacts.js";
+import { artifactNameOfHost, isArtifactOrigin, nearOf, passHidden, stillNameOfHost } from "../core/artifacts.js";
 import { MACHINE_PROTOCOL, MACHINE_PROTOCOL_LOWEST } from "../services/machine.js";
 import { CONVERSATION_HEADERS } from "../core/conversation.js";
 import { GROK_ASK_PATH } from "../adapters/agents/acp/grok-ask.js";
@@ -388,7 +388,7 @@ export function createFrontDoor({
     // A request an artifact's page sends elsewhere — to Filament's own address — is refused too, whatever its path: the
     // page's policy allows no such request, and this holds where a browser would send one all the same.
     const origin = lowerHeaders(req.headers).origin;
-    if (isArtifactOrigin(origin)) {
+    if (isArtifactOrigin(origin, nearOf(req))) {
       log("warn", `blocked ${req.method} ${pathShown(url.pathname)} from an artifact's page (${origin})`);
       return sendJson(res, 403, { error: "an artifact's page reaches nothing of Filament's" });
     }

@@ -16,6 +16,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isLine } from "./machines.js";
 import { FILAMENT_PORT, sshHostOf } from "./ssh-route.js";
 import { jsonIn, probeSsh, psQuote, runSsh, shQuote, sshTerminal } from "./ssh-exec.js";
 import { PAIR_MS, PAIR_PS, PAIR_SCRIPT } from "./add-machine.js";
@@ -713,7 +714,7 @@ export function createSetupOverSsh({ ssh = runSsh, probe = (a) => probeSsh(a), c
       const r = await ssh(a, kit.read(`${st.dataDir}${kit.shell === "powershell" ? "\\" : "/"}machine.json`), { timeoutMs: LOOK_MS });
       const id = String(jsonIn(r.stdout, "{")?.id || "").toLowerCase();
       const kept = id ? machines().find((m) => m.id === id) : null;
-      if (kept && kept.routes.some((x) => x.kind === "lan" || (x.kind === "url" && String(x.url).startsWith("https:")))) {
+      if (kept && kept.routes.some((x) => (x.kind === "lan" && !isLine(x)) || (x.kind === "url" && String(x.url).startsWith("https:")))) {
         await sshWay(kept.id);
         return { step: "pair", state: "skipped", words: `${kept.name} is in this window already, reached over https.`, machine: { id: kept.id, name: kept.name } };
       }

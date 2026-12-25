@@ -18,7 +18,7 @@
 // not answer — the ones the machine said it has kept anew as they are learned (`keepWays`). The new-chat menu's
 // part per machine (pk-list) reads its projects the same way, as a full device or by the person's tailnet login. The
 // machine is reached as lib/reach.js reaches it. Plain Node (NA-D13).
-import { pickRoute, rankOf } from "./machines.js";
+import { isLine, pickRoute, rankOf } from "./machines.js";
 import { routeFetch } from "./watch.js";
 import { FOR, createReach, held, homeLearned, othersOf } from "./reach.js";
 import { NAME_MAX } from "../../src/services/machine.js";
@@ -141,15 +141,15 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
    * The way the agents' device kept here reaches a machine by: its address, and its certificate's pin on the network —
    * the way this window reached it by; where that is one the machine said it has on its home network, the best of its
    * others by where it is (`rankOf`, then their order), a way held on this computer last: the home network's would be
-   * waited on first away from home. Its others after it (`othersOf`), the machine's ways as the window keeps them now —
+   * waited on first away from home; nor its line, which stands behind every other. Its others after it (`othersOf`), the machine's ways as the window keeps them now —
    * read again where they changed while the machine was asked (the review of s4d).
    * @param {Machine} was @param {{ route: Route, origin: string }} r
    */
   const wayOf = (was, r) => {
     const m = machineOf(was.id) ?? was;
-    const others = m.routes.filter((x) => !homeLearned(x) && (x.kind === "url" || x.kind === "lan" || x.kind === "ssh"));
+    const others = m.routes.filter((x) => !homeLearned(x) && !isLine(x) && (x.kind === "url" || x.kind === "lan" || x.kind === "ssh"));
     const best = others.slice().sort((a, b) => Number(held(a)) - Number(held(b)) || rankOf(a) - rankOf(b))[0];
-    const route = homeLearned(r.route) && best ? best : r.route;
+    const route = (homeLearned(r.route) || isLine(r.route)) && best ? best : r.route;
     const url = route === r.route ? r.origin : new URL(String(route.url)).origin;
     const fingerprint = route.kind === "lan" ? String(/** @type {any} */ (route).fingerprint) : "";
     return { url, ...(fingerprint ? { fingerprint } : {}), routes: othersOf(m, url) };

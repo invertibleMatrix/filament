@@ -1,6 +1,6 @@
 // @ts-check
 // This computer, as Settings › Machines shows it: how the person's other devices reach it — on the network, over
-// Tailscale, each a switch that opens for its address, its port, the firewall and the certificate —, what a program here
+// Tailscale, from anywhere, each a switch that opens for its address, its port, the firewall and the certificate —, what a program here
 // needs, the chats others may watch, whether it stays awake while chats work, and leaving the person's machines. Read from another machine, that machine's.
 import { keptField } from "../lib/fields.js";
 import { pill, segments, toggle } from "../lib/parts.js";
@@ -17,7 +17,8 @@ export function hereDetail(p, kit) {
   const { name, elsewhere, view } = p.at();
   const lan = view ? null : network(p, kit);
   const tail = view ? null : tailnet(p, kit);
-  const ways = [lan?.reach, tail?.reach].filter((x) => x?.on);
+  const far = view ? null : anywhere(p, kit);
+  const ways = [lan?.reach, tail?.reach, far?.reach].filter((x) => x?.on);
   const open = ways.some((x) => x?.open);
   const reached = open ? "your other devices can reach it" : ways.some((x) => x?.reading) ? "reading how it is reached" : ways.length ? "nothing else can reach it yet" : "nothing else can reach it";
   const what = elsewhere ? "The machine you view" : "This computer";
@@ -31,7 +32,7 @@ export function hereDetail(p, kit) {
     live.group?.strange && !view ? banner(m, `Your other machines do not know the key ${it} signs with now: the one it had could not be opened. Add one of them here again, and the others hear of it. Until then none is removed from here.`) : null,
     live.group?.unread && !view ? banner(m, `The list of your machines on ${it} could not be read, so it knows none of them now. Add one of them here again: the rest come with it.`) : null,
     s.device ? [sec(m, "This device"), card(m, row(m, { label: "This device", sub: `You reach ${name} as ${s.device.name}. ${s.device.scope === "view" ? "It only looks." : "It does everything you can."}`, end: press(m, "Sign out…", () => void acts.signOut(), { red: true }) }))] : null,
-    lan || tail ? [sec(m, "How your other devices reach it"), card(m, lan?.rows ?? null, tail?.rows ?? null)] : null,
+    lan || tail || far ? [sec(m, "How your other devices reach it"), card(m, lan?.rows ?? null, tail?.rows ?? null, far?.rows ?? null)] : null,
     s.ownerless || (!s.device && !elsewhere) ? [sec(m, "Safety"), card(m,
       s.ownerless ? row(m, { label: "Programs on this computer", title: `${chosen.title} ${ownerlessWords(s.ownerless)}`,
         sub: `${chosen.says}${calls ? ` · ${calls} call${calls === 1 ? "" : "s"} without it ${s.ownerless.refused ? "refused" : "answered"}` : ""}`, warn: trust === "legacy",
@@ -130,5 +131,48 @@ function tailnet(p, kit) {
     reach,
     rows: fold(m, { icon: "network", label: "Over Tailscale", path: "server.tailscale.serve", sub: reach.words, warn: reach.warn, open: p.open("tail"), toggle: () => p.toggle("tail"), more,
       end: [again, toggle(m, { label: "Over Tailscale", on, onChange: (v) => void set(p, kit, "server.tailscale.serve", v, !v) })] }),
+  };
+}
+
+/**
+ * From anywhere: the switch, and how it stands with the router that hands a port on to it; opened, this home's address
+ * once shown, both ports, the firewall, and who gets in.
+ * @param {Page} p @param {ConfigKit} kit @returns {{ reach: import("./machine-net.js").Reach, rows: any[] } | null}
+ */
+function anywhere(p, kit) {
+  const { m, live, net, copy } = p;
+  if (!kit.leaf("server.link.enabled")) return null;
+  const { name, elsewhere } = p.at();
+  const reach = net.onLink(kit, elsewhere ? name : "this computer", p.now());
+  const n = live.linkOf(kit);
+  const fw = n?.firewall;
+  const allow = fw?.fix && !elsewhere ? pill(m, net.busy("allowFar") ? "Allowing…" : "Allow", () => void net.allowFar(), { class: "is-blue", disabled: net.busy("allowFar") }) : null;
+  const usual = kit.leaf("server.link.port")?.default;
+  const port = String(kit.value("server.link.port") ?? "");
+  const outside = Number(kit.value("server.link.outsidePort")) || 0;
+  const at = n?.address ? `${n.address}:${n.outside}` : "";
+  /** @param {string} path @param {string} label @param {string} value @param {string} [placeholder]  what an empty one means */
+  const portField = (path, label, value, placeholder) =>
+    p.field(path, value || placeholder || "", () => keptField(m, value, async (v) => {
+      const to = Number(v || 0);
+      if ((v !== "" || placeholder) && Number.isFinite(to)) return set(p, kit, path, to);
+      p.toast("Port is a number", "err");
+      return false;
+    }, { class: "zc-input mch-num", inputmode: "decimal", "aria-label": label, ...(placeholder ? { placeholder } : {}) }));
+  const more = () => [
+    at ? kv(m, "Address", net.homeShown() ? copyable(m, at, "the address", copy) : m("span", { class: "pt-d" }, "Hidden"), { title: "This home's address from outside, and the port its router hands on. Your machines are told it by themselves.",
+      end: pill(m, net.homeShown() ? "Hide" : "Show", net.showHome, { class: "is-ghost", label: net.homeShown() ? "Hide this home's address" : "Show this home's address", attrs: { "aria-expanded": String(net.homeShown()) } }) }) : null,
+    kv(m, "Port outside", portField("server.link.outsidePort", "Port outside", outside ? String(outside) : "", n?.outside ? String(n.outside) : "any"), { path: "server.link.outsidePort", title: "Empty: Filament picks one and keeps it." }),
+    kv(m, "Port here", portField("server.link.port", "Port here", port), { path: "server.link.port", title: "Where Filament listens on this computer for it.",
+      end: typeof usual === "number" && port !== String(usual) ? pill(m, `Back to ${usual}`, () => void set(p, kit, "server.link.port", usual), { class: "is-ghost" }) : null }),
+    // Read only while it listens (http/admin/remote.js `firewallNow`).
+    n?.platform === "win32" && fw ? kv(m, "Windows Firewall", `${fw.words}${fw.fix && elsewhere ? ` Allow it on ${name} itself: Windows asks the person there to confirm.` : ""}`, { end: fw.fix && !elsewhere ? null : pill(m, "Look again", net.lookAgainFar, { class: "is-ghost" }) }) : null,
+    n?.behind === "router" && !n.reachedAt ? m("p", { class: "pt-d" }, `Your router stands behind another one. If your machines do not get in, forward port ${n.outside} on that one to yours.`) : null,
+    m("p", { class: "pt-d" }, "Only your own machines get in, each by its key, with no server of anyone's between. Turn it on where a machine stays at home: the one you take along needs nothing."),
+  ];
+  return {
+    reach,
+    rows: fold(m, { icon: "globe", label: "From anywhere", path: "server.link.enabled", sub: reach.words, warn: reach.warn, open: p.open("link"), toggle: () => p.toggle("link"), more,
+      end: [allow, toggle(m, { label: "From anywhere", on: reach.on, onChange: (v) => void set(p, kit, "server.link.enabled", v, !v) })] }),
   };
 }

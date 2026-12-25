@@ -14,7 +14,7 @@ import { join, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { sendJson } from "../app/pipeline/respond.js";
-import { pageFramePolicy } from "../core/artifacts.js";
+import { nearOf, pageFramePolicy } from "../core/artifacts.js";
 
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "ui");
 const MIME = {
@@ -297,7 +297,7 @@ export async function serveStatic(res, pathname, port, { stranger = "", req = nu
       etag,
       "cache-control": cacheControl,
       ...(compressible ? { vary: "Accept-Encoding" } : {}),
-      ...(page ? { "content-security-policy": pageFramePolicy(port, framers) } : {}),
+      ...(page ? { "content-security-policy": pageFramePolicy(port, framers, nearOf(req)) } : {}),
     });
     return void res.end();
   }
@@ -318,7 +318,7 @@ export async function serveStatic(res, pathname, port, { stranger = "", req = nu
     etag,
     "content-length": String(body.length),
     ...(enc ? { "content-encoding": enc, vary: "Accept-Encoding" } : {}),
-    ...(page ? { "content-security-policy": pageFramePolicy(port, framers) } : {}),
+    ...(page ? { "content-security-policy": pageFramePolicy(port, framers, nearOf(req)) } : {}),
   });
   res.end(body);
 }

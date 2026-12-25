@@ -7,7 +7,7 @@
 // says so itself where it was paired and is shown to be that one (`isThat`), never by the id another says: that one is
 // left as it is. Plain Node (NA-D13).
 import { FOR, createReach } from "./reach.js";
-import { isLearned } from "./machines.js";
+import { isLearned, isLine, lineRoute } from "./machines.js";
 import { isMachine } from "../../src/services/group/entry.js";
 import { JOIN_MS, introduce, refusal } from "../../src/services/group/introduce.js";
 import { samePrint } from "../../src/core/x509.js";
@@ -39,12 +39,12 @@ const threw = (e) => ({ status: 0, json: { error: String(e?.message || e) } });
  * @param {{ machines: () => Machine[], cookieOf: (partition: string, origin: string) => Promise<string>, keepSignIn?: import("./watch.js").KeepSignIn,
  *   pick?: typeof import("./machines.js").pickRoute, fetchOf?: (route: import("./machines.js").Route) => typeof fetch, here: Here,
  *   tie: (id: string, mark: string) => unknown, pair: (o: Opened) => Promise<{ ok: boolean, words?: string }>, drop: (id: string, why: string) => unknown,
- *   log?: (line: string) => void, platform?: string }} o
+ *   line?: (id: string, route: import("./machines.js").Route | null) => unknown, log?: (line: string) => void, platform?: string }} o
  *   `tie`: a machine of the window's kept as that one of the person's; `pair`: one paired with the code got, the window
  *   left where it is; `drop`: one gone from the window, once its sign-in here is gone too, and why where the person did
- *   not say so here
+ *   not say so here; `line`: a machine's line from here, as its Filament here says it now, kept among its ways — null for none
  */
-export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetchOf, here, tie, pair, drop, log = () => {}, platform = process.platform }) {
+export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetchOf, here, tie, pair, drop, line = () => {}, log = () => {}, platform = process.platform }) {
   const reachThere = createReach({ cookieOf, keepSignIn, ...(pick ? { pick } : {}), ...(fetchOf ? { fetchOf } : {}) });
   /** @param {string} id */
   const machineOf = (id) => machines().find((m) => !m.local && m.id === String(id).toLowerCase()) ?? null;
@@ -217,9 +217,16 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
     await Promise.all(
       [...theirs.values()].map(async (x) => {
         if (!x.id || x.blocked) return;
+        const had = machineOf(x.id);
+        if (!had) return openOne(x);
+        // Its line first: away from home it is the one way left.
+        if (had.member === x.mark) {
+          const near = lineRoute(x.near);
+          const is = had.routes.find((r) => isLine(r) && (isLearned(r) || r.url === near?.url));
+          if (is?.url !== near?.url || (near && is && !samePrint(String(/** @type {any} */ (is).fingerprint), String(/** @type {any} */ (near).fingerprint)))) await line(had.id, near);
+        }
         const m = machineOf(x.id);
-        if (!m) return openOne(x);
-        if (m.off) return;
+        if (!m || m.off) return;
         const r = await reachThere(m, FOR.switch);
         // Its sign-in here ran out, or was one of a pairing since undone: this window is let in anew, as at first.
         if ("words" in r) return m.member === x.mark && r.refused ? openOne(x) : undefined;

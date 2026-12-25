@@ -39,13 +39,14 @@ export const ANOTHER_COMPUTER_NOTE = "You reach Filament from another computer: 
 
 /**
  * Whether this page reaches Filament from another computer: its address names no loopback of this one — tailscale
- * serve's name, the network listener's address. An SSH tunnel's localhost is not told from Filament's own computer,
- * as the server does not tell it either (guards.js `isLocalCaller`).
- * @param {{ hostname?: string } | null | undefined} here  the page's `location`
+ * serve's name, the network listener's address —, or is https on a loopback: a line to another of the person's
+ * machines (services/link). An SSH tunnel's localhost is not told from Filament's own computer, as the
+ * server does not tell it either (guards.js `isLocalCaller`).
+ * @param {{ hostname?: string, protocol?: string } | null | undefined} here  the page's `location`
  */
 export function fromAnotherComputer(here) {
   const n = String(here?.hostname || "").replace(/^\[|\]$/g, "").toLowerCase();
-  return !!n && n !== "localhost" && !n.endsWith(".localhost") && n !== "::1" && !/^127\./.test(n);
+  return !!n && (here?.protocol === "https:" || (n !== "localhost" && !n.endsWith(".localhost") && n !== "::1" && !/^127\./.test(n)));
 }
 
 /**

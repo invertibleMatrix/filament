@@ -20,6 +20,8 @@ const STREAMS_MOST = 256;
 /** The most of a frame: a piece and its head, or a stream's words. */
 const FRAME_MOST = PIECE + 1024;
 const SAID_MOST = 1024;
+/** What may wait to be written: far more than a slow way ever holds up, as a stream's pieces wait for room. Past it, the other end asks and asks and reads nothing. */
+const WAITS_MOST = 4 * 1024 * 1024;
 
 /** What a stream says of itself as it opens. @typedef {Record<string, string | number>} Said */
 /** @typedef {import("../streams.js").TunnelStream} Stream */
@@ -67,6 +69,7 @@ export function createCarrier({ socket, dialled, take, onGone = () => {}, pingMs
     socket.write(head);
     socket.write(frame);
     socket.uncork();
+    if (socket.writableLength > WAITS_MOST) end("the other end reads nothing of what it asks for");
   };
   /** @param {string} why */
   const end = (why) => {
@@ -94,7 +97,11 @@ export function createCarrier({ socket, dialled, take, onGone = () => {}, pingMs
       s.opened = true;
       s.joined = true;
       write(frameOf(OPENED, id));
-      by(s);
+      try {
+        by(s);
+      } catch (/** @type {any} */ e) {
+        s.destroy(tunnelError(FAILED, String(e?.message || e)));
+      }
     },
   });
 

@@ -118,7 +118,7 @@ export function stateOf(c, asked, now) {
   const said = ([dot, words]) => {
     if (dot === "up") {
       const a = asked?.activity;
-      return [dot, [words, a?.needs ? `${a.needs} need${a.needs === 1 ? "s" : ""} you` : a?.works ? `${a.works} running` : ""].filter(Boolean).join(" · ")];
+      return [dot, [words, y?.line ? "from anywhere" : "", a?.needs ? `${a.needs} need${a.needs === 1 ? "s" : ""} you` : a?.works ? `${a.works} running` : ""].filter(Boolean).join(" · ")];
     }
     return [dot, words === "No answer" && ago ? `${words} · ${ago}` : words];
   };
@@ -129,7 +129,7 @@ export function stateOf(c, asked, now) {
   if (x?.away === "off") return said(ASKED.disconnected);
   // One that answers and says why not: it refuses this one, or something stands between the two.
   if (y?.last?.answered && y.last.words) return ["warn", "Needs a look"];
-  if (y?.last) return y.last.answered ? ["up", now - y.last.at < 60_000 ? "Online" : `Answered ${agoWords(now - y.last.at)}`] : ["warn", ago ? `No answer · ${ago}` : "No answer"];
+  if (y?.last) return y.last.answered ? said(["up", now - y.last.at < 60_000 ? "Online" : `Answered ${agoWords(now - y.last.at)}`]) : ["warn", ago ? `No answer · ${ago}` : "No answer"];
   if (c.app?.revokedAt != null) return ["off", `Unlinked ${agoWords(now - c.app.revokedAt)}`];
   if (x?.words) return ["warn", "Not ready"];
   return ["off", ago ? sentence(ago) : x ? "Not checked yet" : "Not seen yet"];

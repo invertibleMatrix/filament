@@ -50,7 +50,7 @@
 // calls under way among them; one whose queue goes past the cap even so is cut off, and all it followed resumes on its
 // next socket.
 import { lowerHeaders } from "../../core/headers.js";
-import { artifactNameOfHost, isArtifactOrigin } from "../../core/artifacts.js";
+import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
 import { agentsDevice, atVisitorsDoor, countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, safeEq, whoIs } from "../guards.js";
 import { wsHandshake, wsTextFrame, wsCloseFrame, wsPingFrame, wsPongFrame, WsDecoder } from "../ws.js";
 import { BACKLOG_BYTES, drainedOrGone, writeHeld } from "../events.js";
@@ -117,7 +117,7 @@ export function runSocketUpgrade(a) {
     };
     const h = lowerHeaders(req.headers);
     if (artifactNameOfHost(hostNameOf(req)) !== null) return refuse("no such websocket", 404);
-    if (isArtifactOrigin(h.origin)) return refuse("an artifact's page reaches nothing of Filament's", 403);
+    if (isArtifactOrigin(h.origin, nearOf(req))) return refuse("an artifact's page reaches nothing of Filament's", 403);
     const server = config.get().server;
     if (!hostAllowed(req, server)) return refuse("host not allowed", 403);
     const token = url.searchParams.get("token") || (h["authorization"] || "").replace(/^bearer\s+/i, "") || h["x-filament-admin"] || "";

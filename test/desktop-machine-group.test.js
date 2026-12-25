@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMachineGroup } from "../desktop/lib/machine-group.js";
 import { createPersonKey } from "../desktop/lib/person-key.js";
-import { addMachine, pickRoute, readKept, removeMachine, setMachineMember, setMachineOff } from "../desktop/lib/machines.js";
+import { addMachine, isLearned, isLine, pickRoute, readKept, removeMachine, setLearnedRoutes, setMachineMember, setMachineOff } from "../desktop/lib/machines.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createEntry } from "../src/services/group/entry.js";
 import { createGroup } from "../src/services/group/index.js";
@@ -31,13 +31,15 @@ const start = (...names) =>
     }),
   );
 
-/** The window of the app on `m`, with nothing drawn: what it keeps, and its sign-in at each machine. @param {Machine} m @param {{ platform?: string }} [o] */
-const windowOn = (m, { platform = "linux" } = {}) => {
+/** The window of the app on `m`, with nothing drawn: what it keeps, and its sign-in at each machine. @param {Machine} m @param {{ platform?: string, near?: () => any }} [o]  `near`: each machine's port here over a line, as its Filament says it */
+const windowOn = (m, { platform = "linux", near = () => null } = {}) => {
   const file = join(scratchDir("window-"), "machines.json");
   /** @type {Map<string, string>} */
   const signIns = new Map();
   /** @type {any[]} */
   const calls = [];
+  /** @type {string[]} */
+  const lines = [];
   /** @param {{ url: string, fingerprint: string, code: string, id: string, name: string }} o */
   const pair = async ({ url, fingerprint, code, id, name }) => {
     const r = await pinnedFetch(fingerprint)(`${url}/api/remote/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, name: `Filament app on ${m.machine.name}`, machine: m.machine.id }) });
@@ -54,7 +56,14 @@ const windowOn = (m, { platform = "linux" } = {}) => {
     here: async (path, { method = "GET", body } = {}) => {
       calls.push(`${method} ${path}`);
       const r = await m.api(`/api${path}`, { method, ...(body === undefined ? {} : { body }) });
-      return { status: r.status, json: await r.json().catch(() => null) };
+      const json = await r.json().catch(() => null);
+      if (path === "/group" && near()) for (const x of json.machines) x.near = near();
+      return { status: r.status, json };
+    },
+    line: (id, route) => {
+      const was = readKept(file).find((x) => x.id === id)?.routes.filter((x) => isLearned(x) && !isLine(x)) ?? [];
+      lines.push(String(route?.url ?? ""));
+      setLearnedRoutes(file, id, [...was, ...(route ? [route] : [])]);
     },
     tie: (id, mark) => setMachineMember(file, id, mark),
     pair,
@@ -69,6 +78,7 @@ const windowOn = (m, { platform = "linux" } = {}) => {
     ...group,
     file,
     calls,
+    lines,
     names: () => readKept(file).map((x) => `${x.name}${x.member ? "" : " (alone)"}`).sort().join(", "),
     /** Paired by its code, as the Add sheet's Pair does. @param {Machine} there */
     async add(there) {
@@ -143,6 +153,32 @@ test("a machine added in one window is in every other's by itself, those it brin
     await until(async () => (await atMac.follow(), atMac.names() === ""), "the Mac's window keeps none of them");
   } finally {
     await Promise.all([pc, mac, laptop].map((m) => m.stop()));
+  }
+});
+
+test("a machine's line from here is one of its ways while its Filament here says it, and follows it", async () => {
+  const [pc, mac] = await start("PC", "Mac");
+  try {
+    /** @type {any} */
+    let near = null;
+    const atPc = windowOn(pc, { near: () => near });
+    await atPc.add(mac);
+    assert.deepEqual(await atPc.join(mac.machine.id, "own"), { ok: true, name: "Mac" });
+    const ways = () => readKept(atPc.file)[0].routes.map((r) => r.url);
+    await atPc.follow();
+    assert.deepEqual([ways(), atPc.lines], [[mac.far], []]);
+    near = { url: "https://127.0.0.1:50123", fingerprint: mac.lan.fingerprint };
+    await atPc.follow();
+    await atPc.follow();
+    assert.deepEqual([ways(), atPc.lines], [[mac.far, near.url], [near.url]], "kept once");
+    near = { url: "https://127.0.0.1:50200", fingerprint: mac.lan.fingerprint };
+    await atPc.follow();
+    assert.deepEqual(ways(), [mac.far, near.url]);
+    near = null;
+    await atPc.follow();
+    assert.deepEqual(ways(), [mac.far], "off there: none");
+  } finally {
+    await Promise.all([pc.stop(), mac.stop()]);
   }
 });
 

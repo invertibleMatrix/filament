@@ -474,11 +474,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     group,
     settings: () => config.get().server.link,
     take: (stream, from) => lan.take(stream, from),
+    takeArt: (stream, from) => artLan.take(stream, from),
     print: () => lan.print(),
     dataDir,
     log,
     onMoved: () => {
       events.publish("config", { type: "group" });
+      sayGroupMoved();
       groupKeeper.look();
     },
     onLost: (mark) => groupKeeper.lost(mark),
@@ -5514,10 +5516,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       void Promise.all([cardsWatched, routinesBegun]).then(() => (goingOn = false));
       spaceMachines.start();
       // Where this machine answers is known once its network's listener settled.
-      void Promise.resolve(lan.settled?.()).then(() => {
-        void link.start();
-        groupKeeper.start();
-      });
+      void Promise.resolve(lan.settled?.()).then(() => groupKeeper.start());
       // Only the process that owns the port installs memory's engine: one that could not listen never does.
       if (autoInstall) memory.armAutoInstall();
       // The copies a crash or the last stop left are put right now, in the background (the owner's of 11-09), not at the
@@ -5690,6 +5689,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // The network's listener, where server.lan asks for it: a port it cannot have is said on its row, never a
           // start that fails.
           const lanUp = Promise.all([lan.apply(config.get().server?.lan), artLan.apply(config.get().server?.lan)]);
+          // The lines before anyone may ask which machines there are: a window away from home has no other way to one.
+          void lanUp.then(() => link.start());
           // The tailnet, where server.tailscale asks for it: Tailscale's command line may take its while, which the start
           // never waits on — Settings › Machines says how it went.
           void tailnet.apply(config.get().server?.tailscale);

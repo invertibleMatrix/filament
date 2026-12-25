@@ -28,6 +28,7 @@ import {
   isTyped,
   keptPage,
   keptTitle,
+  nearOf,
   pageAlone,
   typeShell,
 } from "../../core/artifacts.js";
@@ -270,7 +271,7 @@ export function artifactRoutes(a) {
         const still = ((await r.json()) || {}).still === true;
         const server = a.config.get().server;
         const pass = () => (!loopbackTrusted(server) && r.who && a.artifactPasses ? ownPass(a.artifactPasses(), it.name, r.who, server, still) : "");
-        const at = artifactsAt(String(r.req?.headers?.host || ""), null, pass);
+        const at = nearOf(r.req) ? null : artifactsAt(String(r.req?.headers?.host || ""), null, pass);
         return sendJson(r.res, 200, { address: at && !at.page.startsWith("https://") ? (still ? at.still : at.page).replace(NAME_SLOT, it.name) : "" });
       }),
     ],

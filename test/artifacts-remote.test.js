@@ -116,6 +116,10 @@ describe("the network's artifacts address, as pure words", () => {
     }
     assert.equal(pageFramePolicy(20300), before);
     assert.equal(isArtifactOrigin("https://192.168.1.20:20344"), false);
+    // One read over a line is at the loopback of the machine that asks, for what that machine asks alone.
+    assert.equal(pageFramePolicy(20300, [], 50122), "frame-src http://*.art.localhost:20300 https://127.0.0.1:50123; frame-ancestors 'self'");
+    assert.deepEqual(["https://127.0.0.1:50123", "https://192.168.1.20:50123", "http://127.0.0.1:50123"].map((o) => isArtifactOrigin(o, 50122)), [true, false, false]);
+    assert.equal(isArtifactOrigin("https://127.0.0.1:50123"), false);
     const framers = harnessOrigins(20300, { host: "127.0.0.1" }, { host: "192.168.1.20" });
     assert.deepEqual(framers, ["http://127.0.0.1:20300", "http://localhost:20300", "https://192.168.1.20:*"]);
     assert.ok(artifactPolicy(framers).endsWith("frame-ancestors http://127.0.0.1:20300 http://localhost:20300 https://192.168.1.20:*"));

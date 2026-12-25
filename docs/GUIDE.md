@@ -334,6 +334,27 @@ panes and views. A tablet shows the list beside the chat where both fit.
   on to Filament over https, at `https://<machine>.<tailnet>.ts.net`, while Filament keeps listening on this machine
   alone. **My own login**, under it, lets in your own machines on the tailnet without pairing; while the desktop
   app runs, a browser let in so answers no ask until it is paired once ([Security](#15-security)).
+- **From anywhere, for your own machines.** Turn on Settings › Machines › **From anywhere** (`server.link.enabled`) on a
+  computer that stays at home, and your machines (*Your machines, added once*, below) reach it wherever they are, with no
+  account, no other program and no server between: Filament asks your router to hand one port on to this computer (UPnP
+  or NAT-PMP), as game streaming does, and takes it back when you turn this off. The machine you take along needs
+  nothing turned on, and home reaches it back over the same line.
+  - *Who gets in:* your own machines alone. The port is one Filament picks and keeps (**Port outside** sets it), and
+    what listens there is a process of its own. It says nothing to a caller that does not first prove a secret only
+    your machines were told, so whoever scans the internet learns nothing of what stands there; then, over TLS 1.3, it
+    hangs up on every one that does not prove the key of one of your machines. One let in still needs its sign-in here,
+    as on your network. A machine you remove is cut off at once.
+  - *When it is used:* last, where neither the home network, the tailnet nor another way answers. A machine reached so
+    says **from anywhere** beside its name. Your machines hear this home's address and port from this one by themselves,
+    so let each of them meet it once after you turn this on; where your provider gives you another address while a
+    machine is away, that machine finds home again once the two have met by another way.
+  - *What the row says:* **none has come in from outside yet** until one of your machines did, which alone shows that
+    everything between lets them through. A router that opens no port by itself is set by hand: forward a port there to
+    **Port here** (`server.link.port`, 20348) on this computer, and set **Port outside** to the same; the row says it is
+    open once one of your machines came in by it. Where your router stands behind another, the port may have to be
+    forwarded there too. Where your provider shares one address between homes, nothing gets in from outside, and
+    Tailscale does.
+  - *Windows Firewall:* **Allow** makes a rule for that port, on Private and Domain networks, after Windows asks you.
 - **An SSH tunnel.** `ssh -L 20300:127.0.0.1:20300 you@this-machine` on the other machine, then
   `http://127.0.0.1:20300` there. A tunnel's port is open to every program on that machine, and a request through it
   is a program on this computer as Filament sees it: one with no pairing, owner key or session is no one's, and its
@@ -604,9 +625,9 @@ the new version is installed, and asking again once the turn ends restarts it on
 `filament update`.
 
 A machine reached more than one way is reached by the best that answers, by where its address is: this computer
-itself first (another Filament here, a tunnel you hold), then the home network, the tailnet, an SSH tunnel, and an
-address on the internet. All are asked at once; an SSH tunnel and an internet address only once nothing better
-answered within a second and a half, or every better way failed. When a better way comes back — the home network after
+itself first (another Filament here, a tunnel you hold), then the home network, the tailnet, an SSH tunnel, an
+address on the internet, and last the line **From anywhere** opens to one of your machines. All are asked at once; the last
+three only once nothing better answered within a second and a half, or every better way failed. When a better way comes back — the home network after
 a day on the tailnet — the machine's page moves there by itself once nothing is lost by it: no turn at work on that
 machine, no files attached in its box and not sent, no window of its page open, and nothing typed, pressed or scrolled
 in its page for half a minute, or its page out of sight. What the page kept for its tab — a draft, messages queued — goes with it, as it does

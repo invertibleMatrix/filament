@@ -328,6 +328,16 @@ export function addMachine(file, m, o = {}) {
 
 /** Whether a way is one its machine said it has (`setLearnedRoutes`), not one the person added. @param {Route} r */
 export const isLearned = (r) => /** @type {any} */ (r).learned === true;
+/**
+ * Whether a way is this computer's own port to the machine over a line (src/services/link): its Filament here dials it
+ * from wherever this computer is, as a connection to that port comes. @param {Route} r
+ */
+export const isLine = (r) => r?.kind === "lan" && String(r.url).startsWith("https://127.0.0.1:");
+/** A machine's line as this window's Filament says it (GET /group `near`), as a learned way. @param {any} near @returns {Route | null} */
+export const lineRoute = (near) => {
+  const r = near ? routeOf({ kind: "lan", url: near.url, fingerprint: near.fingerprint, learned: true }) : null;
+  return r && isLine(r) ? r : null;
+};
 
 /**
  * The ways a machine said it has (lib/learn-routes.js), kept after the ways the person added, in the place of those it
@@ -500,6 +510,8 @@ export const askRoute = async (route, path, { timeoutMs, signal }) => {
 function failWords(e, route, timeoutMs) {
   for (let x = e, n = 0; x && n < 5; x = x.cause, n++) {
     if (x.code === "FILAMENT_PIN") return `${route.url} answered with another certificate than the one paired: nothing was sent`;
+    // The port is this computer's: what does not answer is the machine, wherever it is.
+    if (n === 0 && isLine(route)) return "it does not answer from anywhere either: it is off or asleep, or its home's address is another now";
     if (x.code === "ECONNREFUSED") return `nothing listens at ${route.url}`;
     if (x.name === "TimeoutError") return `no answer from ${route.url} in ${Math.round(timeoutMs / 1000)} s`;
     if (x.code === "ENOTFOUND" || x.code === "EAI_AGAIN") return `${new URL(String(route.url)).hostname} is not found`;
@@ -525,8 +537,8 @@ const onTailnet = (h) => {
 };
 
 /** What a route is ranked as, the best first (`rankOf`). */
-export const RANKS = Object.freeze({ here: 0, lan: 1, tailnet: 2, ssh: 3, internet: 4, unknown: 5 });
-/** The rank from which a way costs more — an SSH tunnel to bring up, someone else's servers on the way —: given a head start. */
+export const RANKS = Object.freeze({ here: 0, lan: 1, tailnet: 2, ssh: 3, internet: 4, line: 5, unknown: 6 });
+/** The rank from which a way costs more — an SSH tunnel to bring up, someone else's servers on the way, a line to dial —: given a head start. */
 const DEAR = RANKS.ssh;
 
 /** Whether a host is an address of a network of one's own: a private, link-local or loopback IPv4 or IPv6 address. @param {string} h */
@@ -545,13 +557,15 @@ const isAddress = (h) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":");
  * How good a way to a machine a route is, the best first, by where its address is: this computer itself (plain http,
  * which a route holds on its loopback alone — another Filament here, a tunnel held by hand), the home network (a
  * private address, or the network listener's at a name), the tailnet (a *.ts.net name or a Tailscale address), an SSH
- * tunnel this app holds, the internet (any other address, through whoever serves it), a kind this app does not know.
+ * tunnel this app holds, the internet (any other address, through whoever serves it), a line dialled from here
+ * (`isLine`), a kind this app does not know.
  * The network listener's route goes by its address as any other: one kept at the machine's tailnet address is the
  * tailnet's. @param {Route} route @returns {number}
  */
 export function rankOf(route) {
   if (route?.kind === "ssh") return RANKS.ssh;
   if (route?.kind !== "url" && route?.kind !== "lan") return RANKS.unknown;
+  if (isLine(route)) return RANKS.line;
   try {
     const u = new URL(String(route.url));
     if (u.protocol === "http:") return RANKS.here;

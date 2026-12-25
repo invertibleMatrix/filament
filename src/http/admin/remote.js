@@ -764,25 +764,29 @@ export function remoteRoutes(a) {
   };
   /** Windows Firewall, read and changed by PowerShell (tests inject their own). */
   const firewall = a.firewall ?? { platform: process.platform, read: readFirewall, allow: allowThroughFirewall };
-  /** The last read of it, for the ports it was read for, and when. @type {{ port: string, at: number, read: Promise<any> } | null} */
-  let fwRead = null;
+  /** The last read of it for the network's listener and for the door's, each with the ports it was read for, and when. @type {Map<boolean, { port: string, at: number, read: Promise<any> }>} */
+  const fwReads = new Map();
   /**
    * What Windows Firewall lets through to the listener's port and its artifacts', in words (lan-tls.js `firewallVerdict`); read again
-   * past FIREWALL_READ_MS or when asked. Off Windows, null: the page says what to look at there.
-   * @param {number} port @param {boolean} fresh
+   * past FIREWALL_READ_MS or when asked. Off Windows, null: the page says what to look at there. `anywhere`: the port of
+   * the door the person's machines come in by from anywhere (services/link).
+   * @param {number} port @param {boolean} fresh @param {boolean} [anywhere]
    */
-  const firewallNow = (port, fresh) => {
+  const firewallNow = (port, fresh, anywhere = false) => {
     if (firewall.platform !== "win32") return Promise.resolve(null);
-    const ports = [port, ...artPorts()];
-    if (fresh || !fwRead || fwRead.port !== ports.join(",") || Date.now() - fwRead.at > FIREWALL_READ_MS)
+    const ports = [port, ...(anywhere ? [] : artPorts())];
+    let fwRead = fwReads.get(anywhere);
+    if (fresh || !fwRead || fwRead.port !== ports.join(",") || Date.now() - fwRead.at > FIREWALL_READ_MS) {
       fwRead = {
         port: ports.join(","),
         at: Date.now(),
-        read: firewall.read().then(
-          (/** @type {any} */ f) => firewallVerdict(f, ports),
+        read: firewall.read({ anywhere }).then(
+          (/** @type {any} */ f) => firewallVerdict(f, ports, { anywhere }),
           (/** @type {any} */ e) => ({ open: false, fix: true, words: `Windows Firewall could not be read (${e?.message || e}): if another machine cannot reach the port, allow Filament here.` }),
         ),
       };
+      fwReads.set(anywhere, fwRead);
+    }
     return fwRead.read;
   };
   return [
@@ -993,6 +997,39 @@ export function remoteRoutes(a) {
         }
         a.log?.("info", `remote: Windows Firewall opens port ${[n.listening.port, ...artPorts()].join(" and ")} to the Private network`);
         return sendJson(r.res, 200, { ok: true, firewall: await firewallNow(n.listening.port, true) });
+      }),
+    ],
+    [
+      // The door the person's machines come in by from anywhere (Settings › Machines › From anywhere; services/link):
+      // whether it is on, the port it listens at and the one its home's router hands on, the home's address from outside,
+      // when one last came in by it, what is wrong, and what Windows Firewall lets through to it.
+      "GET",
+      "/remote/link",
+      guard(async (r) => {
+        const no = managers(r);
+        if (no) return no;
+        const n = a.link?.state?.();
+        if (!n) return sendJson(r.res, 503, { error: "this Filament has no way in from anywhere" });
+        const fw = n.listening && r.url.searchParams.get("firewall") !== "0" ? await firewallNow(n.listening, r.url.searchParams.get("fresh") === "1", true) : null;
+        return sendJson(r.res, 200, { ...n, platform: firewall.platform, firewall: fw });
+      }),
+    ],
+    [
+      // Its Windows Firewall rule: Windows asks the person at this machine to confirm.
+      "POST",
+      "/remote/link/firewall",
+      guard(async (r) => {
+        if (r.who?.kind !== "local") return sendJson(r.res, 403, { error: "Windows asks the person at the machine Filament runs on to confirm: allow it there" });
+        const port = a.link?.state?.().listening;
+        if (firewall.platform !== "win32") return sendJson(r.res, 400, { error: "Windows Firewall is Windows's: nothing to allow here" });
+        if (!port) return sendJson(r.res, 409, { error: "the way in from anywhere is off: turn it on first" });
+        try {
+          await firewall.allow({ port, anywhere: true });
+        } catch (/** @type {any} */ e) {
+          return sendJson(r.res, 409, { error: String(e?.message || e) });
+        }
+        a.log?.("info", `remote: Windows Firewall opens port ${port} to your machines from anywhere`);
+        return sendJson(r.res, 200, { ok: true, firewall: await firewallNow(port, true, true) });
       }),
     ],
     [
