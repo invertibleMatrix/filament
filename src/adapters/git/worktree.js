@@ -29,7 +29,7 @@ import { lstat, readFile, readdir, realpath, rm, stat, unlink } from "node:fs/pr
 import { availableParallelism, homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { buildCaches, cowSupport, makeClone } from "./cow.js";
-import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, repoOf, repoPlaceOf, snapshotTree } from "./snapshot.js";
+import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, pastOthers, repoOf, repoPlaceOf, snapshotTree } from "./snapshot.js";
 import { SPARSE_CONFIG, bigRepo, checkoutSparse, coneOf, coneTooWide, narrowest, readCone, repoPath, typesIn, widenCone, writeCone } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
@@ -245,7 +245,9 @@ const NO_INPUT = new Uint8Array(0);
  * @param {string[]} args @param {{ cwd: string, input?: Buffer | null, env?: Record<string, string>, signal?: AbortSignal | null, maxBuffer?: number }} o
  * @returns {Promise<{ code: number, out: Buffer, err: string, cut?: boolean }>}
  */
-export async function gitBytes(args, { cwd, input = null, env = {}, signal = null, maxBuffer = 256 * 1024 * 1024 }) {
+export const gitBytes = (args, o) => pastOthers(args, (a) => bytesOnce(a, o), (r) => r.err);
+/** One run of it (`gitBytes`). @param {string[]} args @param {Parameters<typeof gitBytes>[1]} o @returns {ReturnType<typeof gitBytes>} */
+async function bytesOnce(args, { cwd, input = null, env = {}, signal = null, maxBuffer = 256 * 1024 * 1024 }) {
   const program = await gitProgramUnless(signal);
   // Stopped while git was being looked for: answered as a git its stop ended is.
   if (!program) return { code: -1, out: Buffer.alloc(0), err: "" };

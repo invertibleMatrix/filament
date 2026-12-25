@@ -256,12 +256,44 @@ export const firstLine = (s) => {
 };
 /** Git's words on what it is doing, which it says on its error stream before any failure: a worktree's add, a checkout's. */
 const PROGRESS = /^(Preparing worktree \(|Updating files: |HEAD is now at )/;
-/** The command an invocation runs, for its words: the first argument past any `-c name=value`. @param {string[]} args */
-const commandOf = (args) => {
+/** Where the command an invocation runs stands: past any `-c name=value` and git's own options. @param {string[]} args */
+const commandAt = (args) => {
   let i = 0;
-  while (args[i] === "-c") i += 2;
-  return args[i] ?? "";
+  while (args[i]?.startsWith("-")) i += args[i] === "-c" ? 2 : 1;
+  return i;
 };
+/** The command an invocation runs, for its words. @param {string[]} args */
+const commandOf = (args) => args[commandAt(args)] ?? "";
+
+/** The commands that only put objects in place, the add's index beside them: run again, one does the same. */
+const PUTS_OBJECTS = new Set(["add", "write-tree", "commit-tree", "hash-object"]);
+/** The file of an object git names where it could not put it in place, in whatever language its words are. */
+const OBJECT_FILE = /objects[\\/]([0-9a-f]{2})[\\/]([0-9a-f]{38,62})\b/;
+/** How often such a command is run again: each run gets past the object the one before stopped at. */
+const PUT_TRIES = 200;
+/**
+ * A git command run until no other git stands in its way. On Windows git cannot put an object in place while another
+ * git writes the very same one, and stops there ("unable to write file .git/objects/…: Permission denied"): two copies
+ * of one folder taken at the same moment, as sub-agents launched together have, met on their first changed file. The
+ * object stands by then, written by the other, so the command is run again and goes on past it. Where the object it
+ * names is not there, the folder will not take it, and that is the answer.
+ * @template {{ code: number }} R
+ * @param {string[]} args
+ * @param {(args: string[]) => Promise<R>} once  runs git, as the caller does
+ * @param {(r: R) => string} saidBy  what git said on its error stream
+ * @returns {Promise<R>}
+ */
+export async function pastOthers(args, once, saidBy) {
+  let r = await once(args);
+  const at = commandAt(args);
+  if (!PUTS_OBJECTS.has(args[at])) return r;
+  for (let i = 0; r.code > 0 && i < PUT_TRIES; i++) {
+    const [, head, rest] = OBJECT_FILE.exec(saidBy(r)) || [];
+    if (!head || (await once([...args.slice(0, at), "cat-file", "-e", `${head}${rest}`])).code !== 0) return r;
+    r = await once(args);
+  }
+  return r;
+}
 
 /**
  * @typedef {object} SnapshotResult
@@ -347,7 +379,13 @@ function execFileHere(file, args, options, { signal, input }) {
  * @param {{ cwd: string, env?: Record<string, string>, timeoutMs?: number, signal?: AbortSignal | null, input?: string | import("node:stream").Readable | null }} opts
  * @returns {Promise<{ code: number, out: string, err: string, error: string | null, cut?: boolean, timedOut?: boolean }>}
  */
-export async function git(args, { cwd, env = {}, timeoutMs = GIT_TIMEOUT_MS, signal = null, input = null }) {
+export async function git(args, opts) {
+  // A stream is read once, so a git fed by one is run once.
+  if (opts.input && typeof opts.input !== "string") return gitOnce(args, opts);
+  return pastOthers(args, (a) => gitOnce(a, opts), (r) => r.err);
+}
+/** One run of it (`git`). @param {string[]} args @param {Parameters<typeof git>[1]} opts @returns {ReturnType<typeof git>} */
+async function gitOnce(args, { cwd, env = {}, timeoutMs = GIT_TIMEOUT_MS, signal = null, input = null }) {
   const argv = [...OWN_CONFIG, ...args];
   const program = await gitProgramUnless(signal);
   if (!program) {
