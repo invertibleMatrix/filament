@@ -248,8 +248,11 @@ test("a part sent again while the drive still writes it, or once it is there, is
       const [first, second] = await Promise.all([end(head, body), end(head, other)]);
       assert.deepEqual([second.head, first.head.failed], [first.head, []]);
       const inode = () => ["a.txt", "b.txt", "big.bin"].map((n) => lstatSync(join(b.to, n), { bigint: true, throwIfNoEntry: false })?.ino);
+      // What stands is written no more; another part of the copy may land meanwhile.
       const had = inode();
-      assert.deepEqual([(await end(head, other)).head, inode()], [first.head, had]);
+      assert.deepEqual((await end(head, other)).head, first.head);
+      const now = inode();
+      assert.deepEqual(had.map((ino, i) => ino && now[i]), had);
       return first;
     },
   });
