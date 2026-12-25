@@ -928,9 +928,10 @@ there; the one that suits best is marked **Recommended**. Pick one and read what
   there starts that branch from where yours stands, your uncommitted work with it. Your own branch stays as it is, on
   both machines. When the chat comes home, its branch comes too, and the project here is then on it.
 - **Goes**: the conversation with all its child threads, the copy of the project with your uncommitted work, the chat's
-  goal, task graph and memories exactly as they are, and its model and permission mode.
+  goal and task graph, the memories of its project and those the chat wrote or was shown, exactly as they are, and its
+  model and permission mode.
 - **Stays here**: the project itself, of which nothing is moved or deleted; your sign-ins and keys; what you always
-  allow, which the other machine asks again; your memories that are not about this chat.
+  allow, which the other machine asks again; your memories of other projects.
 - **Left out, as they are made again there**: what the project's own program makes, each with its size and why. That is
   Unity's `Library`, Unreal's `DerivedDataCache` and `Intermediate`, `node_modules`, Rust's `target` and the like.
 - **Left out, and not made again there**: files that hold secrets, such as `.env`, and worktrees inside the project that
