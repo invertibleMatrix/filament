@@ -199,6 +199,7 @@ From anywhere (Settings › Machines): a door of its own that your other machine
 | `server.link.enabled` | boolean | `false` | Let your machines reach this one from anywhere. | On: Filament listens at `port` in a process of its own, asks your home's router to hand one outside port on to it (UPnP, else NAT-PMP), and tells your other machines where that is. Only machines you added as yours get in, each by its key; anyone else is hung up on before Filament reads a word of theirs. Off: the port is taken back at the router. A router that opens no port by itself, or that stands behind another, is set by hand: Settings › Machines says what to forward. Takes effect at once. |
 | `server.link.port` | number | `20348` | Port the door listens at on this machine. | Its own port, never another of Filament's listeners'. |
 | `server.link.outsidePort` | number | `0` | Port at your router. | 0: one Filament picks between 20000 and 31999, and keeps. Name one where you forwarded it by hand, or 443 for a network elsewhere that lets nothing else out, where your provider lets it in. |
+| `server.link.name` | string | `` | A name that leads to this home. | Dynamic DNS, from your router or a service such as DuckDNS, which follows your home's address as your provider changes it. Your other machines are told it and look there where the address they were told last does not answer. Empty: none. |
 
 ### server.tailscale
 

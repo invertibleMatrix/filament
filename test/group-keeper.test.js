@@ -221,8 +221,8 @@ test("the line from anywhere: tried where no address answers, kept as the last w
   add(laptop, home);
   const mark = markOf(home.key());
   const line = { url: "https://127.0.0.1:50123", fingerprint: printOf("Home") };
-  const mine = { address: "", port: 0, door: "", secret: "", print: printOf("Laptop") };
-  const theirs = { address: "81.2.69.142", port: 28443, door: makeKey().public, secret: makeSecret(), print: printOf("Home") };
+  const mine = { address: "", name: "", port: 0, door: "", secret: "", print: printOf("Laptop") };
+  const theirs = { address: "81.2.69.142", name: "", port: 28443, door: makeKey().public, secret: makeSecret(), print: printOf("Home") };
   const address = laptop.member(mark)?.card?.ways[0].url;
   /** @type {[string[], string[]]} */
   const [tried, rested] = [[], []];

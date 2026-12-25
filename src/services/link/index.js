@@ -12,6 +12,7 @@
 // Here, each of them is a port on this computer's own loopback (`wayTo`), an https address like its others, so nothing
 // that calls another machine needs to know of lines: a connection to it dials, where no line stands. The port after it
 // is its artifacts', as on its network.
+import { lookup } from "node:dns/promises";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { join as joined } from "node:path";
@@ -26,12 +27,15 @@ import { keyOfPeer, linkIdentity } from "./door-rules.js";
 import { isSecret, knock, makeSecret } from "./knock.js";
 import { createOpenPort } from "./open-port.js";
 import { kindOfAddress } from "./router.js";
-import { LINK_PORT } from "./told.js";
+import { LINK_PORT, isHomeName } from "./told.js";
 
 export const LINK_FILE = "link.json";
 /** How long a line may take to stand, and how long one that failed is not dialled again. */
 const DIAL_MS = 10_000;
 const PAUSE_MS = 3000;
+/** How long the address a machine said last may take before its home's name is asked too, and how long this one waits to hear where its own leads. */
+const NAME_AFTER_MS = 1500;
+const NAME_MS = 3000;
 /** How long after its last stream a line that is needed no more is let go. */
 const REST_MS = 60_000;
 /** How long the router is waited for as Filament stops: what it does not hear ends with the hour it was lent for. */
@@ -42,7 +46,7 @@ const PAIRS = 20;
 const NEAR_MAX = 65_534;
 
 /** @typedef {import("./told.js").Told} Told */
-/** What a door's settings come to. @typedef {{ enabled?: boolean, port?: number, outsidePort?: number }} LinkSettings */
+/** What a door's settings come to. @typedef {{ enabled?: boolean, port?: number, outsidePort?: number, name?: string }} LinkSettings */
 /**
  * How this machine is reached from anywhere. `on`: asked for; `listening`: the door's port here, 0 for none; `reachedAt`:
  * when one of the person's machines last came in from outside this home; `words`: what is wrong, "" for nothing.
@@ -54,12 +58,13 @@ const NEAR_MAX = 65_534;
  * @param {{ group: import("../group/index.js").Group, settings: () => LinkSettings | undefined,
  *   take: Take, takeArt?: Take, print: () => string,
  *   dataDir?: string, log?: (level: string, msg: string) => void, onMoved?: () => void, onLost?: (mark: string) => void, now?: () => number,
- *   door?: typeof createDoor, openPort?: typeof createOpenPort, dial?: (at: { host: string, port: number }) => net.Socket, restMs?: number }} o
+ *   door?: typeof createDoor, openPort?: typeof createOpenPort, dial?: (at: { host: string, port: number }) => net.Socket,
+ *   resolve?: (name: string) => Promise<string[]>, restMs?: number }} o
  *   `take`: a stream of another machine's answered as a connection from the network is (lan-tls.js), `takeArt` as one to
  *   its artifacts' address; `print`: this machine's own certificate's fingerprint; `onMoved`: where it is reached, or who is on a line, is another; `onLost`:
  *   the last line with one of them is over, by its other end or the way between
  */
-export function createLink({ group, settings, take, takeArt = (s) => void s.destroy(), print, dataDir, log = () => {}, onMoved = () => {}, onLost = () => {}, now = () => Date.now(), door: makeDoor = createDoor, openPort = createOpenPort, dial = (at) => net.connect(at), restMs = REST_MS }) {
+export function createLink({ group, settings, take, takeArt = (s) => void s.destroy(), print, dataDir, log = () => {}, onMoved = () => {}, onLost = () => {}, now = () => Date.now(), door: makeDoor = createDoor, openPort = createOpenPort, dial = (at) => net.connect(at), resolve = (name) => lookup(name, { all: true, family: 4 }).then((all) => all.map((a) => a.address)), restMs = REST_MS }) {
   const file = dataDir ? joined(dataDir, LINK_FILE) : "";
   /** Kept between starts: the door's own key and secret, made as it first opens, the outside port, the port here each machine is reached at, when one last came in from outside, and by which port the router said it had not opened. @type {{ door: string, secret: string, port: import("./open-port.js").Kept, near: Record<string, number>, reachedAt: number, byHand: number }} */
   const kept = { door: "", secret: "", port: {}, near: {}, reachedAt: 0, byHand: 0 };
@@ -173,15 +178,11 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
     return line;
   };
 
-  /** The dials under way, and those that failed a moment ago. @type {Map<string, Promise<Line>>} */
-  const dials = new Map();
-  /** A line dialled to one of them where it says it is let in. @param {string} mark @returns {Promise<Line>} */
-  const dialTo = async (mark) => {
-    const m = own(mark);
-    const told = group.linkOf(mark);
-    if (!m) throw new Error("that machine is not one of yours");
-    if (!told?.port) throw new Error(`${nameOf(mark)} is not let in from anywhere: that is off there, or it has not said where it is`);
-    const raw = dial({ host: told.address, port: told.port });
+  /** Where a home's name leads now, "" for nowhere outside. @param {string} name */
+  const homeAt = async (name) => (await resolve(name).catch(() => [])).find((ip) => kindOfAddress(ip) === "outside") ?? "";
+  /** A connection to one of them at an address, each end known to the other. @param {Told} told @param {string} address @returns {Promise<{ c: tls.TLSSocket, address: string }>} */
+  const connect = async (told, address) => {
+    const raw = dial({ host: address, port: told.port });
     raw.on("error", () => {});
     raw.setNoDelay(true);
     raw.setKeepAlive(true, 30_000);
@@ -196,12 +197,45 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
         c.once("close", () => reject(new Error("it hung up")));
       });
       if (keyOfPeer(c) !== told.door) throw new Error("another machine answers there now");
-      return await hold(mark, c, true, { address: told.address, port: told.port });
+      return { c, address };
     } catch (e) {
       raw.destroy();
       throw e;
     } finally {
       clearTimeout(late);
+    }
+  };
+  /** The same, at the address it said last, else where its home's name leads by now: asked as that one fails, or is slow. @param {Told} told */
+  const reach = async (told) => {
+    const last = told.address ? connect(told, told.address) : Promise.reject(new Error("its home's name leads nowhere now"));
+    if (!told.name) return last;
+    let got = false;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const named = Promise.race([last.then(() => {}, () => {}), new Promise((r) => (timer = setTimeout(r, NAME_AFTER_MS)))]).then(async () => {
+      clearTimeout(timer);
+      const at = got ? "" : await homeAt(told.name);
+      return !at || at === told.address ? last : connect(told, at);
+    });
+    for (const p of [last, named]) p.then(() => (got = true), () => {});
+    const first = await Promise.any([last, named]).catch((e) => Promise.reject(e.errors[1]));
+    // The other may come yet: one line is enough.
+    for (const p of [last, named]) p.then((x) => void (x !== first && x.c.destroy()), () => {});
+    return first;
+  };
+  /** The dials under way, and those that failed a moment ago. @type {Map<string, Promise<Line>>} */
+  const dials = new Map();
+  /** A line dialled to one of them where it says it is let in. @param {string} mark @returns {Promise<Line>} */
+  const dialTo = async (mark) => {
+    const told = group.linkOf(mark);
+    if (!own(mark)) throw new Error("that machine is not one of yours");
+    if (!told?.port) throw new Error(`${nameOf(mark)} is not let in from anywhere: that is off there, or it has not said where it is`);
+    const { c, address } = await reach(told);
+    try {
+      return await hold(mark, c, true, { address, port: told.port });
+    } catch (e) {
+      c.destroy();
+      throw e;
     }
   };
   /** The line that stands with one of them, else one dialled. @param {string} mark @returns {Promise<Line>} */
@@ -368,14 +402,15 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
   const apply = async () => {
     if (!started || stopped) return;
     const s = settings();
-    const is = JSON.stringify([s?.enabled === true, inside(), Number(s?.outsidePort) || 0]);
+    const is = JSON.stringify([s?.enabled === true, inside(), Number(s?.outsidePort) || 0, s?.name || ""]);
     if (is === asked) return;
     asked = is;
     if (s?.enabled === true) {
       const { secret, ...key } = doorKey();
       await door.open({ port: inside(), secret, ...linkIdentity(key) });
-      // The door may be as it was, and the port outside another.
+      // The door may be as it was, and the port outside another, or its name.
       lead();
+      onMoved();
     } else await Promise.all([door.close(), ports.stop()]);
   };
   const unhear = group.onChange(reckon);
@@ -393,9 +428,10 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
     /** What this machine says of itself to one of the person's own. @returns {Told} */
     said: () => {
       const { address, outside } = ports.state();
-      const at = !!door.state().port && !!address && !!outside;
+      const name = isHomeName(settings()?.name) ? String(settings()?.name) : "";
+      const at = !!door.state().port && !!(address || name) && !!outside;
       const key = at ? doorKey() : null;
-      return { address: at ? address : "", port: at ? outside : 0, door: key?.public ?? "", secret: key?.secret ?? "", print: print() };
+      return { address: at ? address : "", name: at ? name : "", port: at ? outside : 0, door: key?.public ?? "", secret: key?.secret ?? "", print: print() };
     },
     /** One of them as an address here, tried after its others; null where it has not said how it is known. @param {string} mark @returns {import("../group/statements.js").CardWay | null} */
     wayTo(mark) {
@@ -428,6 +464,14 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
       // A port the person forwards by hand: the router says nothing of it, and one of their machines came in by it.
       const byHand = !p.open && !!d.port && !!p.address && !!p.outside && kept.byHand === p.outside;
       return { ...p, open: p.open || byHand, on: settings()?.enabled === true, listening: d.port, pid: d.pid, reachedAt: kept.reachedAt, words: d.error || (byHand ? "" : p.words) };
+    },
+    /** Where the name given this home leads now, and whether that is here; null where it has none. @returns {Promise<{ name: string, address: string, here: boolean } | null>} */
+    async named() {
+      const { enabled, name } = settings() ?? {};
+      if (enabled !== true || !isHomeName(name)) return null;
+      const address = await Promise.race([homeAt(name), new Promise((/** @type {(ip: string) => void} */ r) => void setTimeout(r, NAME_MS, "").unref?.())]);
+      const mine = ports.state().address;
+      return { name, address, here: !!address && (!mine || address === mine) };
     },
     /** The ports here that lead to another machine: nothing of a page's may open them. */
     ports: () => Object.values(kept.near).flatMap((p) => [p, portAfter(p)]),

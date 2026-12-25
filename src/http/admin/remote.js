@@ -1002,7 +1002,7 @@ export function remoteRoutes(a) {
     [
       // The door the person's machines come in by from anywhere (Settings › Machines › From anywhere; services/link):
       // whether it is on, the port it listens at and the one its home's router hands on, the home's address from outside,
-      // when one last came in by it, what is wrong, and what Windows Firewall lets through to it.
+      // when one last came in by it, what is wrong, where its name leads, and what Windows Firewall lets through.
       "GET",
       "/remote/link",
       guard(async (r) => {
@@ -1011,7 +1011,7 @@ export function remoteRoutes(a) {
         const n = a.link?.state?.();
         if (!n) return sendJson(r.res, 503, { error: "this Filament has no way in from anywhere" });
         const fw = n.listening && r.url.searchParams.get("firewall") !== "0" ? await firewallNow(n.listening, r.url.searchParams.get("fresh") === "1", true) : null;
-        return sendJson(r.res, 200, { ...n, platform: firewall.platform, firewall: fw });
+        return sendJson(r.res, 200, { ...n, named: await a.link?.named?.(), platform: firewall.platform, firewall: fw });
       }),
     ],
     [

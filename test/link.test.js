@@ -27,6 +27,8 @@ const BODY = randomBytes(24 * 1024 * 1024);
 const sha = (/** @type {Uint8Array} */ b) => createHash("sha256").update(b).digest("hex");
 /** Each home's address from outside, and the door it leads to: the internet. @type {Map<string, number>} */
 const internet = new Map();
+/** Where names lead. @type {Map<string, string[]>} */
+const names = new Map();
 const freePort = () =>
   new Promise((/** @type {(port: number) => void} */ resolve) => {
     const s = createServer().listen(0, "127.0.0.1", () => {
@@ -38,9 +40,9 @@ const stops = /** @type {(() => unknown)[]} */ ([]);
 after(() => Promise.all(stops.map((stop) => stop())));
 
 /**
- * A machine, with its door on where it is given an address. @param {string} name @param {{ address?: string, dir?: string, group?: any }} [o]
+ * A machine, with its door on where it is given an address. @param {string} name @param {{ address?: string, called?: string, dir?: string, group?: any }} [o]
  */
-const machine = async (name, { address = "", dir = scratchDir("filament-link-"), group = null } = {}) => {
+const machine = async (name, { address = "", called = "", dir = scratchDir("filament-link-"), group = null } = {}) => {
   group ??= createGroup({ machine: () => ({ id: `id-${name}`, name }) });
   group.takePerson(makeKey().private);
   group.card([]);
@@ -62,9 +64,9 @@ const machine = async (name, { address = "", dir = scratchDir("filament-link-"),
       socket.write(Buffer.from([0x81, name.length, ...Buffer.from(name)]));
     },
   });
-  const settings = { enabled: !!address, port: address ? await freePort() : 20348 };
-  /** @type {string[]} */
-  const lost = [];
+  const settings = { enabled: !!address, port: address ? await freePort() : 20348, name: called };
+  /** @type {[string[], string[]]} */
+  const [lost, dialled] = [[], []];
   const link = createLink({
     group,
     settings: () => settings,
@@ -75,7 +77,11 @@ const machine = async (name, { address = "", dir = scratchDir("filament-link-"),
     onLost: (mark) => lost.push(mark),
     door: (o) => createDoor({ ...o, host: "127.0.0.1", againMs: [20] }),
     openPort: () => ({ state: () => ({ outside: 28443, address: settings.enabled ? address : "", open: settings.enabled, behind: "", words: "" }), start: async () => {}, stop: async () => {} }),
-    dial: (at) => net.connect({ host: "127.0.0.1", port: internet.get(at.host) ?? 9 }),
+    dial: (at) => {
+      dialled.push(at.host);
+      return net.connect({ host: "127.0.0.1", port: internet.get(at.host) ?? 9 });
+    },
+    resolve: async (name) => names.get(name) ?? Promise.reject(new Error("no such name")),
   });
   stops.push(() => link.stop(), () => lan.close());
   await link.start();
@@ -90,7 +96,7 @@ const machine = async (name, { address = "", dir = scratchDir("filament-link-"),
     const way = /** @type {any} */ (link.wayTo(to.mark));
     return pinnedFetch(way.fingerprint)(way.url + path, init);
   };
-  return { name, mark, group, lan, link, from, lost, call, settings, dir };
+  return { name, mark, group, lan, link, from, lost, dialled, call, settings, dir };
 };
 /** Added as the person's own on both, each told where the other is let in. @param {any} a @param {any} b */
 const together = (a, b) => {
@@ -383,6 +389,30 @@ test("the router's port follows the door: none while another program has the por
   assert.equal(asked.at(-1), "open");
 });
 
+test("a home whose address changed while the laptop was away is found by its name, and what stands at the old one hears nothing", async () => {
+  const [pc, mac] = await Promise.all([machine("pc", { address: "81.2.74.1", called: "home.example.com" }), machine("mac")]);
+  names.set("home.example.com", ["81.2.74.1"]);
+  together(pc, mac);
+  assert.deepEqual(await pc.link.named(), { name: "home.example.com", address: "81.2.74.1", here: true });
+  assert.equal(await (await mac.call(pc, "/a")).text(), "pc /a 0");
+  assert.deepEqual(mac.dialled, ["81.2.74.1"], "its name is not asked while its address answers");
+  // Another home has the address now, and takes connections and says nothing.
+  mac.link.rest(pc.mark);
+  await until(() => (mac.link.rest(pc.mark), !mac.link.line(pc.mark)), "the line let go");
+  let heard = 0;
+  const silent = createServer((c) => void c.on("error", () => {}).on("data", (b) => (heard += b.length)));
+  await new Promise((r) => silent.listen(0, "127.0.0.1", () => r(undefined)));
+  stops.push(() => silent.close());
+  internet.set("81.2.74.2", pc.link.state().listening).set("81.2.74.1", /** @type {net.AddressInfo} */ (silent.address()).port);
+  names.set("home.example.com", ["192.168.0.4", "81.2.74.2"]);
+  assert.equal(await (await mac.call(pc, "/b")).text(), "pc /b 0");
+  assert.deepEqual([mac.dialled, heard, mac.link.line(pc.mark)?.address], [["81.2.74.1", "81.2.74.1", "81.2.74.2"], 48, "81.2.74.2"]);
+  // The name is behind: said where it is set, and a name that leads into a network is none.
+  assert.equal((await pc.link.named())?.here, false);
+  names.set("home.example.com", ["192.168.0.4"]);
+  assert.deepEqual(await pc.link.named(), { name: "home.example.com", address: "", here: false });
+});
+
 test("another door at the address home had is told nothing: its key is not the one home said", async () => {
   const [pc, mac] = await Promise.all([machine("pc", { address: "81.2.73.1" }), machine("mac")]);
   together(pc, mac);
@@ -416,8 +446,11 @@ test("a machine's port here is the same at the next start, and another where a p
 test("what another machine says of where it is let in is read, and an address of a home's own network is none", () => {
   const print = Array(32).fill("AB").join(":");
   const [door, secret] = [makeKey().public, makeSecret()];
-  const none = { address: "", port: 0, door: "", secret: "", print };
-  assert.deepEqual(readTold({ address: "81.2.69.142", port: 28443, door, secret, print }), { address: "81.2.69.142", port: 28443, door, secret, print });
+  const none = { address: "", name: "", port: 0, door: "", secret: "", print };
+  assert.deepEqual(readTold({ address: "81.2.69.142", port: 28443, door, secret, print }), { address: "81.2.69.142", name: "", port: 28443, door, secret, print });
+  // By its name alone too; a name is a host's, never an address.
+  assert.deepEqual(readTold({ name: "home.example.com", port: 28443, door, secret, print }), { address: "", name: "home.example.com", port: 28443, door, secret, print });
+  for (const name of ["127.0.0.1", "localhost", "a b.example", "home.example.com:80", "-a.example"]) assert.deepEqual(readTold({ name, port: 28443, door, secret, print }), none, name);
   for (const half of [{ door: "x", secret }, { door, secret: "x" }, { door }]) assert.deepEqual(readTold({ address: "81.2.69.142", port: 28443, ...half, print }), none);
   for (const said of [{ address: "192.168.1.1", port: 28443 }, { address: "127.0.0.1", port: 20300 }, { address: "81.2.69.142", port: 0 }, { address: "evil.example", port: 1 }, {}]) assert.deepEqual(readTold({ door, secret, ...said, print }), none);
   assert.deepEqual([readTold(null), readTold({ address: "81.2.69.142", port: 1 }), readTold("x")], [null, null, null]);
@@ -431,4 +464,6 @@ test("the door's port is none of Filament's others'", () => {
   assert.match(errors({ enabled: true, port: 20344 }, { lan: { enabled: true } })[0], /another of Filament's listeners/);
   assert.match(errors({ port: 0 })[0], /from 1 to 65535/);
   assert.match(errors({ outsidePort: 70000 })[0], /from 0 to 65535/);
+  assert.deepEqual([errors({ name: "" }), errors({ name: "home.duckdns.org" })], [[], []]);
+  for (const name of ["https://home.example.com", "home.example.com:443", "81.2.69.142", 5]) assert.match(errors({ name })[0], /a name such as home\.example\.com/);
 });

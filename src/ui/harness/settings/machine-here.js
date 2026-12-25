@@ -151,6 +151,7 @@ function anywhere(p, kit) {
   const port = String(kit.value("server.link.port") ?? "");
   const outside = Number(kit.value("server.link.outsidePort")) || 0;
   const at = n?.address ? `${n.address}:${n.outside}` : "";
+  const called = String(kit.value("server.link.name") ?? "");
   /** @param {string} path @param {string} label @param {string} value @param {string} [placeholder]  what an empty one means */
   const portField = (path, label, value, placeholder) =>
     p.field(path, value || placeholder || "", () => keptField(m, value, async (v) => {
@@ -163,6 +164,8 @@ function anywhere(p, kit) {
     at ? kv(m, "Address", net.homeShown() ? copyable(m, at, "the address", copy) : m("span", { class: "pt-d" }, "Hidden"), { title: "This home's address from outside, and the port its router hands on. Your machines are told it by themselves.",
       end: pill(m, net.homeShown() ? "Hide" : "Show", net.showHome, { class: "is-ghost", label: net.homeShown() ? "Hide this home's address" : "Show this home's address", attrs: { "aria-expanded": String(net.homeShown()) } }) }) : null,
     kv(m, "Port outside", portField("server.link.outsidePort", "Port outside", outside ? String(outside) : "", n?.outside ? String(n.outside) : "any"), { path: "server.link.outsidePort", title: "Empty: Filament picks one and keeps it." }),
+    kv(m, "Name outside", p.field("server.link.name", called || "none", () => keptField(m, called, (v) => set(p, kit, "server.link.name", v.trim().replace(/^https?:\/\//i, "").replace(/[/:].*$/, "")), { class: "zc-input mch-host", "aria-label": "Name outside", placeholder: "none", spellcheck: "false", autocomplete: "off" })), { path: "server.link.name", title: "Dynamic DNS from your router, or a service such as DuckDNS. Your machines find this home by it after your provider changes its address." }),
+    n?.named && !n.named.here ? note(m, n.named.address ? `${n.named.name} leads to another address now, not to this home: whatever keeps it up to date is behind.` : `${n.named.name} leads nowhere now: check the name.`, null, "is-warn") : null,
     kv(m, "Port here", portField("server.link.port", "Port here", port), { path: "server.link.port", title: "Where Filament listens on this computer for it.",
       end: typeof usual === "number" && port !== String(usual) ? pill(m, `Back to ${usual}`, () => void set(p, kit, "server.link.port", usual), { class: "is-ghost" }) : null }),
     // Read only while it listens (http/admin/remote.js `firewallNow`).

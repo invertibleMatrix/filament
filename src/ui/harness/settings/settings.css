@@ -952,6 +952,7 @@ button.mch-r { border: 0; }
 .mch-more > p.pt-d { padding: 8px 0; }
 .mch-k { flex: none; width: 112px; color: var(--aq-label-2); font-weight: 400; }
 .mch-num { width: 84px; }
+.mch-host { width: 100%; max-width: 220px; }
 .mch-kv > .pt-grow:has(> .mch-num) { min-width: 84px; }
 .mch-copy { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .mch-copy .cset-code { min-width: 0; overflow: hidden; background: none; padding-inline: 0; text-overflow: ellipsis; white-space: nowrap; }

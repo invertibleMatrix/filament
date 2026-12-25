@@ -33,7 +33,7 @@ description: Load it when the person asks where a setting is, what a row in Sett
 | Page › Row | What it does |
 | --- | --- |
 | General › **Welcome tour** | Opens Filament's first steps again |
-| General › **New chats start on** | The model a new chat starts with: the last used, or one picked. Not this browser's: kept for the data folder (`ui.newChatModel`), so every device and `filament chat` start on it |
+| General › **New chats start on** | The model a new chat starts with: the last used, or one picked. Kept for the data folder (`ui.newChatModel`), so every device and `filament chat` start on it |
 | General › **When a chat finishes**, **When a chat fails**, **When a chat needs your answer**, **Notification sound** | Notifications while the tab is out of sight; in the desktop app, its own **Notifications** switch (the tray's) |
 | General › **Send with** | Enter, or Ctrl+Enter (⌘+Enter) |
 | General › **A message while the agent works** | Steer it now (into the running turn) or wait for the turn's end (the queue) |
@@ -131,7 +131,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | Advanced | `server.allowedHosts`, `server.advertiseEffortSuffixes` |
 | Machines › **On my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Windows Firewall**, **Certificate** |
 | **Over Tailscale**, **My own login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
-| **From anywhere**, **Port outside**, **Port here** | `server.link.enabled`, `server.link.outsidePort`, `server.link.port` |
+| **From anywhere**, **Port outside**, **Name outside**, **Port here** | `server.link.enabled`, `server.link.outsidePort`, `server.link.name`, `server.link.port` |
 | **Programs on this computer** | `server.loopbackTrust`: what a program here needs, and who called without the key |
 | **Chats others may watch** | Read-only views of a remote thread here: **filament-remote-access** |
 | **Stay awake while chats work** | `server.awake`: `power` (plugged in), `always`, `off` |
@@ -161,7 +161,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Keep runs for**, **Room for pictures** | `observability.runEvents.retentionDays`, `observability.runEvents.imagesMaxMB` |
 | **Data folder**, **Configuration file** | Where they are, with Copy |
 | Alerts | `alerts.failover`, `alerts.degraded`, **A day's spend** `alerts.dailyCostUsd` (it only tells) |
-| **Anonymous usage statistics**, **What's sent** | `telemetry.enabled`: on in official builds, off in builds made elsewhere until turned on (or `FILAMENT_TELEMETRY=1`); `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` keep it off, and the switch can't turn it back on. No notice at start; the Windows installer asks on a first install |
+| **Anonymous usage statistics**, **What's sent** | `telemetry.enabled`: on in official builds, off in others until turned on (or `FILAMENT_TELEMETRY=1`); `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` keep it off, and the switch can't turn it back on. No notice at start; the Windows installer asks on a first install |
 | Usage stats | A range's calls, money, by account and by model; **Export CSV** |
 | Import | Chats from other coding agents, only read |
 | Feature board | Each feature's switch and its number |

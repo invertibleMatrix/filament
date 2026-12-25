@@ -12,7 +12,7 @@ import { keepingFocus } from "../src/ui/harness/lib/keep-focus.js";
 const NOW = Date.UTC(2026, 11, 25, 12);
 const TAIL = "desktop-1.tail5e6f7a.ts.net";
 const leaf = { type: "boolean", default: false, description: "" };
-const SCHEMA = { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20343 } }, link: { enabled: leaf, port: { ...leaf, type: "number", default: 20348 }, outsidePort: { ...leaf, type: "number", default: 0 } }, tailscale: { serve: leaf, trustOwnLogin: leaf } } } };
+const SCHEMA = { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20343 } }, link: { enabled: leaf, port: { ...leaf, type: "number", default: 20348 }, outsidePort: { ...leaf, type: "number", default: 0 }, name: { ...leaf, type: "string", default: "" } }, tailscale: { serve: leaf, trustOwnLogin: leaf } } } };
 const LAN = { on: true, port: 20343, listening: { port: 20343 }, error: null, hostOnly: null, fingerprint: "AB:CD", addresses: ["https://192.168.1.20:20343", "https://10.8.0.2:20343"], platform: "win32", firewall: { open: true, fix: false, words: "Windows Firewall lets the machines on this network reach port 20343." } };
 const TS = { installed: true, running: true, name: TAIL, login: "owner@example.com", tailnet: "example.com", address: `https://${TAIL}`, https: true, funnel: false, error: null, unread: null };
 
@@ -110,6 +110,18 @@ test("this home's address stays hidden until it is shown, and its ports are set 
   assert.match(text(), /forward port 28443 on that one to yours/);
   await press(detailOf(p.body), "Show");
   assert.ok(text().includes(`${LINK.address}:28443`));
+  // The name that leads here is said to be behind where it leads elsewhere, and nothing where it is right.
+  for (const [named, words] of /** @type {[any, RegExp | null][]} */ ([
+    [{ name: "home.example.com", address: LINK.address, here: true }, null],
+    [{ name: "home.example.com", address: "81.2.70.9", here: false }, /home\.example\.com leads to another address now, not to this home/],
+    [{ name: "home.example.com", address: "", here: false }, /home\.example\.com leads nowhere now: check the name/],
+  ])) {
+    const q = await open({ link: { ...LINK, named } });
+    await unfold(q.body, "From anywhere");
+    const said = textOf(detailOf(q.body));
+    if (words) assert.match(said, words);
+    else assert.doesNotMatch(said, /leads/);
+  }
 });
 
 test("a machine reached by a line says so beside how it is", async () => {

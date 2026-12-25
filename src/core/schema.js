@@ -1274,6 +1274,7 @@ export const SERVER = group("Listener and access control.", {
     ),
     port: p("number", 20348, "Port the door listens at on this machine.", "Its own port, never another of Filament's listeners'."),
     outsidePort: p("number", 0, "Port at your router.", "0: one Filament picks between 20000 and 31999, and keeps. Name one where you forwarded it by hand, or 443 for a network elsewhere that lets nothing else out, where your provider lets it in."),
+    name: p("string", "", "A name that leads to this home.", "Dynamic DNS, from your router or a service such as DuckDNS, which follows your home's address as your provider changes it. Your other machines are told it and look there where the address they were told last does not answer. Empty: none."),
   }),
   tailscale: group("Over Tailscale (Settings › Machines): `tailscale serve` gives this Filament an https address on your tailnet.", {
     serve: p(

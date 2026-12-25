@@ -76,7 +76,7 @@ stay there whatever is switched on.
 | --- | --- | --- |
 | Local network | **On my network** · `server.lan.enabled` (**Port** `server.lan.port`, 20343) | Windows: the **Windows Firewall** row's **Allow** (an administrator prompt; a Public network made Private first). Mac: Allow at macOS's prompt. Linux: open the TCP port (ufw, firewalld). |
 | Tailscale | **Over Tailscale** · `server.tailscale.serve`; **My own login** · `server.tailscale.trustOwnLogin` | Tailscale installed and signed in, MagicDNS and HTTPS on in the tailnet's DNS page; on Linux maybe `sudo tailscale set --operator=$USER`. Trusted login lets the person's own tailnet login in unpaired; others still pair. |
-| From anywhere | **From anywhere** · `server.link.enabled` (**Port outside** `server.link.outsidePort`, 0 for one Filament picks; **Port here** `server.link.port`, 20348) | On the machine that stays at home alone, for the person's **own machines** only (never a browser, a phone or a rented server). A router that opens ports by itself (UPnP), or a port forwarded by hand to **Port here**; Windows: the row's **Allow**. |
+| From anywhere | **From anywhere** · `server.link.enabled` (**Port outside** `server.link.outsidePort`, 0 for one Filament picks; **Port here** `server.link.port`, 20348; **Name outside** `server.link.name`) | On the machine that stays at home alone, for the person's **own machines** only (never a browser, a phone or a rented server). A router that opens ports by itself (UPnP), or a port forwarded by hand to **Port here**; Windows: the row's **Allow**. |
 | SSH tunnel | nothing to switch | `ssh -L 20300:127.0.0.1:20300 you@machine`, then `http://127.0.0.1:20300` (pair with `filament open --no-open` there). Every program on the client can use the tunnel's port. |
 
 - The network certificate (**Certificate**, with its fingerprint and addresses) is self-signed, lasts 825 days and
@@ -85,11 +85,13 @@ stay there whatever is switched on.
 - The desk tries this computer, then the home network, then the tailnet, then an SSH tunnel, then an internet address,
   then the line from anywhere, and moves back to a better way after 30 s idle.
 - **From anywhere** opens one port on the home's router, handed to a process that says nothing to any caller but the
-  person's own machines, each known by a secret and its key; no server of anyone's is between. Its row says what is wrong: no router
-  that opens ports, a second router in front, an address the provider shares between homes (then: Tailscale). "None has
-  come in from outside yet" means it was not tried from outside so far. A home whose address changed while a machine
-  is away is found again only once the two meet by another way: with Tailscale on too, that is by itself. Turning it on
-  is the person's press: say where the switch is.
+  person's own machines, each known by a secret and its key; no server of anyone's is between. Its row says what is
+  wrong: no router that opens ports, a second router in front, an address the provider shares between homes (then:
+  Tailscale). "None has come in from outside yet" means it was not tried from outside so far. Turning it on is the
+  person's press: say where the switch is.
+- A home whose address changed while a machine is away is found by its **Name outside**: a dynamic DNS name the router
+  (ASUS, TP-Link and others give one free) or a service such as DuckDNS keeps up to date; the row says where the name
+  leads when that is not this home. With none, the two meet again by another way first: with Tailscale on, by itself.
 - `filament settings get server.lan.enabled` reads a switch; `filament status --json` says `network`, `tailnet` and `anywhere`.
   Setting one from a shell is refused while the app runs: tell the person the switch's place.
 - A new machine with nothing installed: Settings › Machines › **Add** › **A server without Filament** (skill **filament-servers**).

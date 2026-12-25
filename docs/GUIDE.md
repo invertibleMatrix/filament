@@ -346,8 +346,12 @@ panes and views. A tablet shows the list beside the chat where both fit.
     as on your network. A machine you remove is cut off at once.
   - *When it is used:* last, where neither the home network, the tailnet nor another way answers. A machine reached so
     says **from anywhere** beside its name. Your machines hear this home's address and port from this one by themselves,
-    so let each of them meet it once after you turn this on; where your provider gives you another address while a
-    machine is away, that machine finds home again once the two have met by another way.
+    so let each of them meet it once after you turn this on.
+  - *When your provider changes this home's address* while a machine is away, that machine finds home by **Name outside**
+    (`server.link.name`), if you gave it one: a dynamic DNS name, which your router keeps up to date (ASUS, TP-Link and
+    others give one free) or a service such as DuckDNS does. It is asked only where the address told last does not
+    answer, and the row says so when the name leads elsewhere than here. With none, the two find each other again once
+    they have met by another way, as Tailscale does by itself.
   - *What the row says:* **none has come in from outside yet** until one of your machines did, which alone shows that
     everything between lets them through. A router that opens no port by itself is set by hand: forward a port there to
     **Port here** (`server.link.port`, 20348) on this computer, and set **Port outside** to the same; the row says it is

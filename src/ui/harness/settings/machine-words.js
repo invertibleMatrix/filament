@@ -16,6 +16,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "server.tailscale.trustOwnLogin", label: "My own login", words: "tailscale tailnet login sign in trust without a code pairing", start: "here:tail" },
   { path: "server.link.enabled", label: "From anywhere", words: "remote access reach home away internet outside wan router upnp port forward direct line hotel travel", start: "here" },
   { path: "server.link.outsidePort", label: "Port outside", words: "router upnp port forward internet", start: "here:link" },
+  { path: "server.link.name", label: "Name outside", words: "dynamic dns ddns duckdns hostname domain home address changes internet", start: "here:link" },
   { path: "server.link.port", label: "Port here", words: "link door listen port forward to", start: "here:link" },
   { label: "Programs on this computer", words: "server.loopbackTrust loopback trust owner key token legacy local programs scripts other accounts security calls without the owner key curl command line api", start: "here" },
   { label: "Chats others may watch", words: "thread views requests read-only watch remote threads approve deny end", start: "here" },

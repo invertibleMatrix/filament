@@ -25,7 +25,7 @@ import { withoutUpstreams } from "../../core/routing.js";
 import { PACK_LAYER } from "../../core/pack.js";
 import { dataFileRefusal } from "../../core/data-file.js";
 import { LAN_PORT_MAX, lanPortOf } from "../lan-tls.js";
-import { LINK_PORT } from "../link/told.js";
+import { LINK_PORT, isHomeName } from "../link/told.js";
 import { TAILNET_PORT_MAX, tailnetPortOf } from "../tailscale.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
@@ -337,6 +337,7 @@ export function validateConfig(cfg) {
         errors.push(`server.link.port ${link.port ?? LINK_PORT} is another of Filament's listeners': the door for your machines from anywhere takes a port of its own — choose another`);
     }
     if (!whole(link.outsidePort, 0)) errors.push("server.link.outsidePort must be a whole number from 0 to 65535 (0: one Filament picks)");
+    if (link.name !== undefined && link.name !== "" && !isHomeName(link.name)) errors.push("server.link.name must be a name such as home.example.com, with no https:// before it and no port after it");
   }
   for (const [i, u] of (cfg.upstreams || []).entries()) {
     const at = `upstreams[${i}]`;
