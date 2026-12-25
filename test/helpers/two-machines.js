@@ -54,7 +54,8 @@ const farUsable = () =>
  * The network to a listener on loopback: each connection taken at a port of its own on 127.0.0.1 is handed on, byte for
  * byte, from FAR_ADDRESS — the TLS is the listener's own, end to end, so its certificate is the one a pin reads.
  * `connections`: how many it has taken so far; `cutAfter`: the network goes once that many bytes more have passed it,
- * every connection with it, and is there again for the next one (`whole`: it is to go no more).
+ * every connection with it, and is there again for the next one (`whole`: it is to go no more); `down`: it takes no
+ * connection, as to a machine that is off, till it is up again.
  * @param {() => number} port  the listener's, as it is now
  */
 async function relayTo(port) {
@@ -62,6 +63,7 @@ async function relayTo(port) {
   const held = new Set();
   let taken = 0;
   let passed = 0, cut = Infinity;
+  let off = false;
   const count = (/** @type {Buffer} */ b) => {
     passed += b.length;
     if (passed < cut) return;
@@ -69,6 +71,7 @@ async function relayTo(port) {
     for (const s of held) s.destroy();
   };
   const server = net.createServer((inbound) => {
+    if (off) return void inbound.destroy();
     taken++;
     const out = net.connect({ host: "127.0.0.1", port: port(), localAddress: FAR_ADDRESS });
     for (const s of [inbound, out]) held.add(s);
@@ -88,6 +91,10 @@ async function relayTo(port) {
     passed: () => passed,
     cutAfter: (/** @type {number} */ bytes) => void (cut = passed + bytes),
     whole: () => cut === Infinity,
+    down: (/** @type {boolean} */ is) => {
+      off = is;
+      if (is) for (const s of held) s.destroy();
+    },
     close: () =>
       new Promise((r) => {
         server.close(() => r(undefined));

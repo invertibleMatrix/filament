@@ -781,7 +781,7 @@ export function sessionRoutes(a) {
           // Its title is kept as another machine's name is (`cleanName`): Filament's notices to the thread's agent say it.
           // Their Filament's id is the one their app said as it paired (the device that minted theirs), else the lead's
           // own word. What that chat keeps it to is kept apart (`leadKeeps`): a list reads `agentLead` for every row.
-          const paired = r.who.device.of ? machineIdOf(a.devices?.get?.(r.who.device.of)?.machine) : "";
+          const paired = machineIdOf(a.devices?.machineOf?.(r.who.device.id));
           const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
           // The start's key, where their machine sent one: what it made is archived by it where they never heard its
           // answer (`startArchive`).

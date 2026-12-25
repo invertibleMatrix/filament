@@ -6,6 +6,8 @@
 // machine's token never leaves it: `list` and `find` say each machine without it, and `clientOf` gives a client of that
 // machine's admin API that sends it on each call — over https pinned to the machine's certificate, once the machine at
 // the address says it is the one paired.
+import { isSealed } from "../config/secrets.js";
+import { proofByToken } from "../devices.js";
 import { connectRemote, connectTo, disconnect, keepRemote, modelsWayOf, readRemotes, remoteNamed, withoutToken } from "./remotes.js";
 
 /** @typedef {import("./remotes.js").Machine} Machine */
@@ -57,6 +59,14 @@ export function createMachines({ dataDir }) {
      * @param {Parameters<typeof keepRemote>[1]} given @returns {Machine}
      */
     keep: (given) => withoutToken(keepRemote(dataDir, given)),
+    /**
+     * Whether a machine that says it handed out the device kept here proves it (devices.js `proofOf`): an id is said
+     * unasked, and the token kept goes to no address another machine gives. @param {Machine} m @param {string} text @param {unknown} proof
+     */
+    provedBy: (m, text, proof) => {
+      const row = readRemotes(dataDir).find((r) => r.machine.id === m.machine.id && r.device.id === m.device.id);
+      return !!row && !isSealed(row.token) && typeof proof === "string" && proof === proofByToken(row.token, text);
+    },
     /**
      * Forget a machine: this device signs out there, then the store lets it go. One that does not answer goes all the
      * same, and `why` says what stopped the sign-out: the device stays listed there until it is revoked. An agents'

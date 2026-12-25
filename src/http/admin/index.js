@@ -49,6 +49,7 @@ import { communityRoutes } from "./community.js";
 import { ownerRoutes } from "./owner.js";
 import { keysCopyRoutes } from "./keys-copy.js";
 import { remoteWorkRoutes } from "./remote-work.js";
+import { GROUP_OPEN_PATHS, groupRoutes } from "./group.js";
 import { updateRoutes } from "./update.js";
 import { pressClass } from "./press.js";
 import { GUEST_BODY_BYTES, answerGuest, guestRequest } from "./embed.js";
@@ -105,6 +106,7 @@ export function createAdminHandler(a) {
     ...remoteWorkRoutes(a),
     ...updateRoutes(a),
     ...remoteRoutes(a),
+    ...groupRoutes(a),
   ]);
   return async function handleAdmin(req, res, url) {
     const path = url.pathname.replace(/^\/api/, "");
@@ -112,14 +114,15 @@ export function createAdminHandler(a) {
     // A copy another machine drives here: its ticket is the whole of who calls, and opens nothing below (move.js).
     if (path.startsWith(WIRE_PATH)) return answerWire(a, req, res, path);
     // Who calls (guards.js whoIs): this computer, the admin token, or a paired device (the owner's remote Filament of
-    // 11-06). A pairing's claim is the one write answered before any is known — its code is what it proves — and it
-    // passes the Origin and JSON checks below as every write does; an MCP server's sign-in coming back (`back`) is the one
+    // 11-06). A pairing's claim is the one write answered before any is known — its code is what it proves — with
+    // one of the person's machines' hello and enter (group.js), which its keys prove, and they
+    // pass the Origin and JSON checks below as every write does; an MCP server's sign-in coming back (`back`) is the one
     // read. A caller it does not know is told where a browser pairs: the harness or console of a device revoked meanwhile
     // goes there (ui/lib/standing.js).
     const who = whoIs(req, a.config.get().server, a.devices || null);
     // Read once, and taken out of the request whatever the row: the desktop app's key (guards.js `pressRefusal`).
     const pressNo = pressRefusal(req, who, a.devices || null);
-    const claim = method === "POST" && path === CLAIM_PATH;
+    const claim = method === "POST" && (path === CLAIM_PATH || GROUP_OPEN_PATHS.includes(path));
     // A sign-in to an MCP server coming back to this computer's browser, from the server's page (its `state` proves it):
     // a browser here at 127.0.0.1, which no key or pairing names (`server.loopbackTrust` "token").
     const back = method === "GET" && url.pathname === BACK_PATH && isLocalCaller(req);

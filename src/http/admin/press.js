@@ -155,6 +155,19 @@ export const PRESS_TABLE = [
   ["POST /remote/devices/:id/copies/clear", NARROWS],
   ["PATCH /remote/devices/:id", door((b) => b?.grants !== undefined)],
   ["DELETE /remote/devices/:id", NARROWS],
+  // group.js: who is the person's is said by a press alone, and one of theirs opened by it; hello and enter prove
+  // themselves by their keys. To shut one out here is to narrow; to remove one says so on every machine: a press.
+  ["POST /group/hello", PROOF],
+  ["POST /group/enter", PROOF],
+  ["GET /group", READS],
+  ["POST /group/introduction", DOOR],
+  ["POST /group/join", DOOR],
+  ["POST /group/machines", DOOR],
+  ["DELETE /group/machines/:mark", DOOR],
+  ["POST /group/machines/:mark/block", door((b) => b?.on !== true)],
+  ["POST /group/machines/:mark/open", DOOR],
+  ["POST /group/sync", SETTING],
+  ["POST /group/leave", DOOR],
   // system.js
   ["GET /state", READS],
   ["GET /start", READS],

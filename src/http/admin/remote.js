@@ -22,6 +22,7 @@ import { isWorkerSpeed } from "../../core/routing.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { PERMISSION_MODES } from "../../app/agent/prompt.js";
 import { GRANTS, heldGrant, machineIdOf } from "../../services/devices.js";
+import { CARD_WAYS_MOST } from "../../services/group/statements.js";
 import { THREAD_LIMITS } from "../../core/threads.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf } from "../../core/secret-files.js";
@@ -642,9 +643,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * `whoIs`), so a machine reached by SSH alone pairs the desk a device there. `move`: a project is copied here
  * from another machine, and from here to it, under a ticket of its own (move.js) — Continue on another machine. `load`:
  * it says how loaded it is (GET /machine/load). `chat-acts`: its page takes an item of a chat's menu by the chat's address
- * (ui/harness/lib/router.js `TASK_ACTS`), the desk's left bar's for a chat there.
+ * (ui/harness/lib/router.js `TASK_ACTS`), the desk's left bar's for a chat there. `group`: it is one of the person's
+ * machines by its keys, added once for all of them (group.js).
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";
@@ -669,6 +671,18 @@ export function pairLinks(net, code) {
  * @param {{ address: string | null } | null | undefined} ts  the tailnet's state @param {string} code
  */
 export const tailnetLink = (ts, code) => (ts?.address ? `${ts.address}${PAIR_PAGE}#code=${encodeURIComponent(code)}` : null);
+
+/**
+ * Where this machine's others reach it, as its card says (services/group): each address its network listener answers at,
+ * its certificate's fingerprint beside it, and its own on the tailnet.
+ * @param {{ listening?: unknown, fingerprint?: string | null, addresses?: string[] } | null} net @param {{ address?: string | null } | null | undefined} ts
+ * @returns {import("../../services/group/statements.js").CardWay[]}
+ */
+export function cardWays(net, ts) {
+  const fingerprint = net?.listening && net.fingerprint ? printOf(net.fingerprint) : "";
+  const ways = (fingerprint ? net?.addresses ?? [] : []).map((url) => ({ url: new URL(url).origin, fingerprint }));
+  return [...ways, ...(ts?.address ? [{ url: new URL(ts.address).origin }] : [])].slice(0, CARD_WAYS_MOST);
+}
 
 /** How long a read of Windows Firewall stands before the next is asked for: a few seconds of PowerShell each. */
 const FIREWALL_READ_MS = 15_000;
@@ -1133,6 +1147,8 @@ export function remoteRoutes(a) {
         const d = devices.revoke(id);
         if (!d) return sendJson(r.res, 404, { error: "no such device" });
         a.log?.("info", `remote: ${d.name} revoked`);
+        // One of the person's machines', let in for its key: it would let itself in again, so it is shut out here.
+        if (d.member) a.group?.block(d.member, true);
         // Revoked now, but not kept: the owner hears that a restart would let it in again until a save keeps it.
         if (d.unsaved) return sendJson(r.res, 500, { error: `${d.name} is revoked until Filament restarts: the device list could not be saved (${d.unsaved}). Revoke it again once the data folder can be written.`, device: d });
         return sendJson(r.res, 200, { device: d });

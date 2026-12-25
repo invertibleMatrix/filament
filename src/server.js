@@ -75,6 +75,11 @@ import { createMoves } from "./services/move/index.js";
 import { createMoveRecords } from "./services/move/records.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
 import { createMachines } from "./services/machines/index.js";
+import { createGroup } from "./services/group/index.js";
+import { createEntry } from "./services/group/entry.js";
+import { createGroupKeeper } from "./services/group/keeper.js";
+import { onPersonKey, wantPersonKey } from "./services/group/person-port.js";
+import { pinnedFetch } from "./services/machines/pinned.js";
 import { appMachinesOf } from "./services/machines/app-machines.js";
 import { machineMap } from "./services/machines/map.js";
 import { createLanListener, lanNames } from "./services/lan-tls.js";
@@ -173,7 +178,7 @@ import { createAgentTurns } from "./app/agent-inbox.js";
 import { createToolTails } from "./app/agent/tool-tail.js";
 import { createAdminHandler } from "./http/admin/index.js";
 import { createMadeList } from "./app/sessions/made-list.js";
-import { agentFileRefusal, agentFolderRefusal } from "./http/admin/remote.js";
+import { agentFileRefusal, agentFolderRefusal, cardWays } from "./http/admin/remote.js";
 import { testUpstream } from "./app/upstream-test.js";
 import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
@@ -283,7 +288,7 @@ import { createWorktreeCopies } from "./app/sessions/copies.js";
 import { captureEnvironment, cachedCapture, clockOf, cliCommand, systemOf } from "./app/agent/environment.js";
 import { initTokenCalib, disposeTokenCalib } from "./services/token-calib.js";
 import { teamsSpendOf, usageOf } from "./services/spend.js";
-import { readBody, checkInboundAuth, loopbackTrusted, readsEverySession } from "./http/guards.js";
+import { readBody, checkInboundAuth, loopbackTrusted, pressHeld, readsEverySession } from "./http/guards.js";
 import { createTelemetry, installKindOf, officialBuild, takeInstallChoice } from "./services/telemetry.js";
 import { changeFields } from "./app/config-fields.js";
 import { PAST_TEAM_WORDS } from "./core/legacy-teams.js";
@@ -454,6 +459,27 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
   // The machines it is paired with as a device, where its agents send work (services/machines, the remote-agents plan).
   const machines = createMachines({ dataDir });
+  // The person's machines as one group (services/group): who they are by their keys, how each enters another, and what
+  // keeps this one up with them once Filament listens. The person's key is the app's to keep, where it runs this one.
+  const group = createGroup({ dataDir, machine: () => machine.get(), kind: () => (pressHeld() ? "desktop" : "server"), log });
+  const groupEntry = createEntry({ group });
+  /** A fetch for each certificate pinned, its connections kept. @type {Map<string, typeof fetch>} */
+  const pinnedFor = new Map();
+  const groupKeeper = createGroupKeeper({
+    group,
+    devices,
+    machines,
+    ways: () => overrides.groupWays?.() ?? cardWays(lan.state(), tailnet.state()),
+    fetchFor: ({ fingerprint }) => {
+      if (!fingerprint) return fetch;
+      const f = pinnedFor.get(fingerprint) ?? pinnedFetch(fingerprint, { connectMs: 4000 });
+      pinnedFor.set(fingerprint, f);
+      return f;
+    },
+    log,
+    ...(overrides.groupMs ? { everyMs: overrides.groupMs } : {}),
+    onMoved: () => events.publish("config", { type: "group" }),
+  });
   const movePlaces = createMovePlaces({ machines, own: () => machine.get() });
   // This Filament updated on the person's word from another machine's desktop app (the remote desk's s3d): where it is a
   // server build systemd runs, `filament update --wait` in a unit of systemd's own (cli/update.js).
@@ -532,6 +558,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // catalogue without a page load, and an open dashboard re-reads its draft or says it is stale (HS-D3). A change
   // written in place (a sign-in's tokens) reaches them too: it is told at its save.
   config.onSaved((version) => events.publish("config", { type: "config-changed", version }));
+  // The person's key from the app that runs this Filament; another asked of it where the others know that one as a
+  // removed machine's. And where this machine answers told again once a save moved it.
+  const unhearPerson = onPersonKey((key) => void (group.takePerson(key) || wantPersonKey()));
+  group.onChange((c) => void (c.out && wantPersonKey()));
+  config.onSaved(() => void Promise.resolve(lan.settled?.()).then(() => groupKeeper.look()));
   for (const prob of config.loaded.secretProblems)
     log("warn", `secret could not be read: ${prob}. Re-enter it on the Upstreams or Settings page.`);
   const bridge = new AcpBridge({
@@ -4681,6 +4712,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     supervisor,
     machine,
     devices,
+    group,
+    groupEntry,
+    groupKeeper,
     owner,
     remoteCopies,
     transfers,
@@ -5422,6 +5456,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         .catch((/** @type {any} */ e) => log("warn", `guidance: could not start (${e?.message || e})`));
       void Promise.all([cardsWatched, routinesBegun]).then(() => (goingOn = false));
       spaceMachines.start();
+      // Where this machine answers is known once its network's listener settled.
+      void Promise.resolve(lan.settled?.()).then(() => groupKeeper.start());
       // Only the process that owns the port installs memory's engine: one that could not listen never does.
       if (autoInstall) memory.armAutoInstall();
       // The copies a crash or the last stop left are put right now, in the background (the owner's of 11-09), not at the
@@ -5473,6 +5509,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // dashboard's watch does, and pulls the feeds now instead of waiting on the clock.
     spaces: spaceStore,
     spaceMachines,
+    group,
+    groupKeeper,
     // A watcher's guidance, for the same reason: a test sends one as a watcher's chat's agent will.
     get guidance() {
       return guidance;
@@ -5769,6 +5807,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           loopHealth.stop();
           spaceStore.stop();
           spaceMachines.stop();
+          unhearPerson();
+          await groupKeeper.stop();
           clearInterval(spaceFilesSweep);
           if (copiesSweep) clearInterval(copiesSweep);
           if (marksSweep) clearInterval(marksSweep);

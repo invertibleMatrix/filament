@@ -1,0 +1,276 @@
+// @ts-check
+// The admin API's group area, `groupRoutes` (one group of machines, 12-25): the person's machines let each other in for
+// their keys (services/group), so one added on any of them is every other's.
+//   Before any caller is known, over a way no one reads (guards.js `sealedWay`):
+//     POST /group/hello   this machine proves which one it is; nothing is told.
+//     POST /group/enter   one of the person's machines proves itself: told the news, its agents given a device, or — by
+//                         its person's key — a window given a code. A stranger's proof opens nothing.
+//   A person's press, here or on a full device's window of this machine (press.js, the door's rows):
+//     POST /group/join    the other half of an Add: the machine that adds introduces itself, and this one takes it.
+//     POST /group/machines, DELETE /group/machines/:mark, …/block, POST /group/leave, POST /group/machines/:mark/open
+//   GET /group            who is the person's, for the page, the app and the command line.
+import { sendJson } from "../../app/pipeline/respond.js";
+import { drives, pressHeld, sealedWay } from "../guards.js";
+import { guard } from "./guard.js";
+import { MEMBER_GRANTS } from "../../services/group/grants.js";
+import { isMark, markOf } from "../../services/group/keys.js";
+import { SELF } from "../../services/group/table.js";
+
+/** The rows answered before any caller is known (index.js), as a pairing's claim is: each proves itself. */
+export const GROUP_OPEN_PATHS = Object.freeze(["/group/hello", "/group/enter"]);
+
+/**
+ * @param {any} a  the admin context
+ * @returns {import("../router.js").RouteRow[]}
+ */
+export function groupRoutes(a) {
+  /** @returns {import("../../services/group/index.js").Group | null} */
+  const group = () => a.group ?? null;
+  const machine = () => a.machine?.get?.() ?? null;
+  /** @param {any} r */
+  const none = (r) => sendJson(r.res, 503, { error: "this Filament keeps no group of machines" });
+  /** @param {any} r */
+  const localOnly = (r) => (r.who?.kind === "local" ? null : sendJson(r.res, 403, { error: "this is asked on the machine itself: open Filament there" }));
+  /** @param {any} r */
+  const managers = (r) => (drives(r.who) ? null : sendJson(r.res, 403, { error: "only this computer, or a device that drives it, sees and changes your machines" }));
+  /** A key of the person's is made here where no app keeps one (services/group `filePerson`). */
+  const personHere = () => {
+    if (!pressHeld()) group()?.filePerson();
+  };
+  /** @param {import("../../services/group/index.js").GroupMember} m */
+  const nameOf = (m) => m.card?.name || "A machine";
+  /** The machines as said to the person: names, never keys. */
+  const said = () => {
+    const g = /** @type {import("../../services/group/index.js").Group} */ (group());
+    const all = g.members();
+    const names = new Map(all.map((m) => [m.mark, nameOf(m)]));
+    return all
+      .map((m) => ({
+        mark: m.mark, id: m.card?.id ?? "", name: nameOf(m), kind: m.card?.kind ?? "", role: m.role, works: m.works, until: m.until, blocked: m.blocked, ways: m.card?.ways.length ?? 0,
+        by: m.by.map((x) => (x === SELF ? { here: true } : { mark: x, name: names.get(x) ?? "" })),
+        ...(a.groupKeeper?.standing?.(m.mark) ?? {}),
+      }))
+      .sort((x, y) => x.name.localeCompare(y.name));
+  };
+  /** The machine a row names. @param {any} r */
+  const named = (r) => group()?.member(decodeURIComponent(r.params.mark)) ?? null;
+  /** What a service throws in words, answered. @param {any} r @param {() => unknown} act */
+  const tried = async (r, act) => {
+    try {
+      await act();
+      return null;
+    } catch (/** @type {any} */ e) {
+      return sendJson(r.res, 409, { error: String(e?.message || e), ...(e?.gone ? { gone: true } : {}) });
+    }
+  };
+  return [
+    [
+      "POST",
+      "/group/hello",
+      guard(async (r) => {
+        if (!a.groupEntry) return none(r);
+        const got = a.groupEntry.hello(await r.json());
+        return got ? sendJson(r.res, 200, got, { "cache-control": "no-store" }) : sendJson(r.res, 400, { error: "a hello names its machine's key and a once" });
+      }),
+    ],
+    [
+      // `{ key, person, once, as, sig, statements?, cards?, device?, agents? }` (services/group/entry.js). → what this
+      // machine heard of the person's machines (`news`), and `agents` or `code`. `agents`: how the caller's agents stand
+      // here by the device it keeps (`device`): `known`, `ask` where it has none that stands and may have one, "" where it
+      // may not; `proof`, that this machine handed that one out (devices.js `proofOf`); asked for (`agents: true`), the device made, its token this once. `code`: a window's.
+      // One this machine does not know yet comes in by what it brings: a word signed by one it holds.
+      "POST",
+      "/group/enter",
+      guard(async (r) => {
+        const g = group();
+        if (!g || !a.groupEntry || !a.devices) return none(r);
+        if (!sealedWay(r.req)) return sendJson(r.res, 403, { error: "your machines let each other in over https" });
+        const b = await r.json();
+        const who = a.groupEntry.prove(b);
+        if ("why" in who) return sendJson(r.res, 403, { error: who.why });
+        const here = machine();
+        if (!g.member(who.mark) && !g.knownBy(b.statements, who.key))
+          return sendJson(r.res, 403, g.isGone(who.key) ? { error: `${here?.name || "This machine"} heard that machine was removed from yours`, removed: true, statements: g.removalOf(who.key) } : { error: "that machine is none of yours here", unknown: true });
+        g.hear(b);
+        const m = g.member(who.mark);
+        if (!m) return sendJson(r.res, 403, { error: "that machine is none of yours here", unknown: true });
+        if (m.blocked) return sendJson(r.res, 403, { error: `${nameOf(m)} is shut out on ${here?.name || "that machine"}: let it in again in Settings › Remote access there`, blocked: true });
+        const answer = { machine: here, role: m.role, works: m.works, news: g.news(who.mark) };
+        if (who.as === "window") {
+          if (m.role !== "own" || !m.persons.includes(who.person)) return sendJson(r.res, 403, { error: `${here?.name || "That machine"} does not know the key your Filament app keeps on ${nameOf(m)}: add ${nameOf(m)} again from another of your machines`, person: true });
+          const open = a.devices.startPairing({ scope: "full", member: who.mark });
+          a.log?.("info", `group: a window of ${nameOf(m)} was given a code`);
+          return sendJson(r.res, 200, { ...answer, code: open.code, leftMs: open.leftMs }, { "cache-control": "no-store" });
+        }
+        const may = m.role === "own" && m.works;
+        const has = typeof b.device === "string" && b.device ? a.devices.get(b.device) : null;
+        const stands = has?.scope === "agent" && has.revokedAt == null && (has.member === who.mark || a.devices.machineOf(has.id) === m.card?.id);
+        if (!may || b.agents !== true) return sendJson(r.res, 200, { ...answer, agents: stands ? "known" : may ? "ask" : "", ...(stands ? { proof: a.devices.proofOf(b.device, String(b.deviceOnce ?? "")) } : {}) }, { "cache-control": "no-store" });
+        const got = a.devices.mintMember(who.mark, { machine: m.card?.id, from: nameOf(m), grants: MEMBER_GRANTS });
+        if (!got.ok) return sendJson(r.res, 500, { error: got.why });
+        a.log?.("info", `group: ${got.device.name} let in`);
+        return sendJson(r.res, 200, { ...answer, agents: { device: got.device, token: got.token } }, { "cache-control": "no-store" });
+      }),
+    ],
+    [
+      // `person`: where the key of the person's is that signs here ("app", "file", "" for none at hand); `me`: this
+      // machine as the others know it, by its mark; `machines`: the person's others.
+      "GET",
+      "/group",
+      guard((r) => {
+        const g = group();
+        if (!g) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        const { card } = g.introduction();
+        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), ways: card.ways, machines: said() });
+      }),
+    ],
+    [
+      // This machine's introduction, for the app or the command line that adds a machine from here; `to`: the mark of a
+      // server the person's machines open and that opens none, which learns this one's name and no address.
+      "POST",
+      "/group/introduction",
+      guard(async (r) => {
+        const g = group();
+        if (!g) return none(r);
+        const no = localOnly(r);
+        if (no) return no;
+        const b = await r.json();
+        personHere();
+        await a.groupKeeper?.card?.();
+        return sendJson(r.res, 200, g.introduction({ to: isMark(b?.to) ? b.to : "" }), { "cache-control": "no-store" });
+      }),
+    ],
+    [
+      // The other half of an Add, asked by the machine that adds, whose window is a full device here: `{ who, as,
+      // renew? }`. `who`: its introduction, taken as one of the person's own; `as`: what this machine is to be to it.
+      // `renew`: this machine's keys are ones that were removed before, and it takes new ones first. → this machine's
+      // introduction, and the others it brings.
+      "POST",
+      "/group/join",
+      guard(async (r) => {
+        const g = group();
+        if (!g) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        const b = await r.json();
+        if (b?.as !== "own" && b?.as !== "rented") return sendJson(r.res, 400, { error: `as is "own" or "rented", not ${JSON.stringify(b?.as ?? null)}` });
+        if (b.renew === true) g.renew();
+        if (b.as === "own") personHere();
+        await a.groupKeeper?.card?.();
+        const bad = await tried(r, () => g.add(b.who, { role: "own" }));
+        if (bad) return bad;
+        const who = g.members().find((m) => m.key === b.who.key);
+        a.log?.("info", `group: ${who ? nameOf(who) : "a machine"} is one of your machines`);
+        a.groupKeeper?.soon?.();
+        return sendJson(r.res, 200, { who: g.introduction(), machines: said() }, { "cache-control": "no-store" });
+      }),
+    ],
+    [
+      // A machine added from here: `{ who, role, until? }`, its introduction as it answered `/group/join`.
+      "POST",
+      "/group/machines",
+      guard(async (r) => {
+        const g = group();
+        if (!g) return none(r);
+        const no = localOnly(r);
+        if (no) return no;
+        const b = await r.json();
+        const role = b?.role === "rented" ? "rented" : b?.role === "own" ? "own" : null;
+        if (!role) return sendJson(r.res, 400, { error: `role is "own" or "rented", not ${JSON.stringify(b?.role ?? null)}` });
+        personHere();
+        const bad = await tried(r, () => g.add(b.who, { role, until: Number.isSafeInteger(b.until) ? b.until : null }));
+        if (bad) return bad;
+        a.groupKeeper?.soon?.();
+        return sendJson(r.res, 200, { machines: said() });
+      }),
+    ],
+    [
+      // Removed from the person's machines, for good and on all of them: `{ lost?, also? }`. `also`: the marks of those
+      // it alone brought that go with it.
+      "DELETE",
+      "/group/machines/:mark",
+      guard(async (r) => {
+        const g = group();
+        if (!g) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        const m = named(r);
+        if (!m) return sendJson(r.res, 404, { error: "none of your machines is that one" });
+        const b = await r.json().catch(() => null);
+        personHere();
+        const bad = await tried(r, async () => {
+          // Told while it still counts: a machine that hears of it lets no one of yours in from then on.
+          g.remove(m.mark, { lost: b?.lost === true, also: Array.isArray(b?.also) ? b.also.filter((/** @type {unknown} */ x) => typeof x === "string") : [] });
+        });
+        if (bad) return bad;
+        a.log?.("info", `group: ${nameOf(m)} was removed from your machines${b?.lost === true ? ", as lost" : ""}`);
+        a.groupKeeper?.soon?.({ told: [m] });
+        return sendJson(r.res, 200, { machines: said() });
+      }),
+    ],
+    [
+      // Shut out here alone, whatever the others say of it, or let in again: `{ on }`.
+      "POST",
+      "/group/machines/:mark/block",
+      guard(async (r) => {
+        const g = group();
+        if (!g) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        const m = named(r);
+        if (!m) return sendJson(r.res, 404, { error: "none of your machines is that one" });
+        const b = await r.json();
+        if (typeof b?.on !== "boolean") return sendJson(r.res, 400, { error: "on is true, to shut it out here, or false, to let it in again" });
+        g.block(m.mark, b.on);
+        a.log?.("info", `group: ${nameOf(m)} is ${b.on ? "shut out" : "let in"} here`);
+        if (!b.on) a.groupKeeper?.soon?.();
+        return sendJson(r.res, 200, { machines: said() });
+      }),
+    ],
+    [
+      // A window of this computer's app opened on one of the person's machines with no code typed: this machine enters it
+      // by the person's key, and hands the app the one-use code it got, with the address it answered at.
+      "POST",
+      "/group/machines/:mark/open",
+      guard(async (r) => {
+        const g = group();
+        if (!g || !a.groupKeeper) return none(r);
+        const no = localOnly(r);
+        if (no) return no;
+        const m = named(r);
+        if (!m) return sendJson(r.res, 404, { error: "none of your machines is that one" });
+        /** @type {any} */
+        let got = null;
+        const bad = await tried(r, async () => void (got = await a.groupKeeper.open(m.mark)));
+        return bad ?? sendJson(r.res, 200, got, { "cache-control": "no-store" });
+      }),
+    ],
+    [
+      // Told and asked again now, as a machine comes back or the page asks.
+      "POST",
+      "/group/sync",
+      guard((r) => {
+        const no = managers(r);
+        if (no) return no;
+        a.groupKeeper?.soon?.();
+        return sendJson(r.res, 200, { ok: true });
+      }),
+    ],
+    [
+      // This machine leaves the person's machines: the others hear it, and it goes on with new keys, knowing no one.
+      "POST",
+      "/group/leave",
+      guard(async (r) => {
+        const g = group();
+        if (!g) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        await (a.groupKeeper ? a.groupKeeper.leave() : g.leave());
+        a.log?.("info", "group: this machine left your machines");
+        return sendJson(r.res, 200, { machines: said() });
+      }),
+    ],
+  ];
+}

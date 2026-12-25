@@ -154,7 +154,7 @@ function firstWay(ways, check, headMs = WAY_HEAD_MS) {
  * Whether the data folder seals its secrets on disk: its config's `server.encryptSecrets`, read, never written — on where
  * there is no config, as a new one has it. @param {string} dataDir
  */
-function sealsSecrets(dataDir) {
+export function sealsSecrets(dataDir) {
   try {
     return JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))?.server?.encryptSecrets !== false;
   } catch {

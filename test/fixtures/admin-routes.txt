@@ -6,6 +6,7 @@ DELETE /api/artifacts/*
 DELETE /api/coding-agents/*
 DELETE /api/env-pass/*
 DELETE /api/flows/saved/*
+DELETE /api/group/machines/*
 DELETE /api/mcp-events/*
 DELETE /api/mcp-servers/*
 DELETE /api/mcp-servers/*/*
@@ -83,6 +84,7 @@ GET /api/git/repositories
 GET /api/git/status
 GET /api/git/where
 GET /api/git/worktree-sets
+GET /api/group
 GET /api/instructions/your-files
 GET /api/jobs
 GET /api/keys
@@ -337,6 +339,15 @@ POST /api/git/places/template
 POST /api/git/repositories
 POST /api/git/repositories/preview
 POST /api/git/worktree-sets
+POST /api/group/enter
+POST /api/group/hello
+POST /api/group/introduction
+POST /api/group/join
+POST /api/group/leave
+POST /api/group/machines
+POST /api/group/machines/*/block
+POST /api/group/machines/*/open
+POST /api/group/sync
 POST /api/health/*/reset
 POST /api/key-copies
 POST /api/keys/rotate
