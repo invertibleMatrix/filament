@@ -14,6 +14,11 @@ export const KEEP_EVERY_MS = 5 * 60_000;
 export const WAYS_EVERY_MS = 30_000;
 /** How long after a change the others are told: several made at once go as one. */
 const SOON_MS = 50;
+/**
+ * How long before this machine hears it was removed a code typed on another still stands: a machine that was off as it
+ * went, on again and paired by the person anew, hears of its removal only then.
+ */
+const AGAIN_MS = 10 * 60_000;
 
 /** @typedef {import("./index.js").Group} Group */
 /** @typedef {import("./index.js").GroupMember} GroupMember */
@@ -129,9 +134,9 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     due.unref?.();
   };
 
-  /** A machine that is the person's no more, or shut out here: nothing of it stays open or kept, but a device the person asks by now. @param {GroupMember} m @param {string} [spare] */
-  const shut = (m, spare = "") => {
-    const n = devices.revokeMember(m.mark, m.card?.id, spare);
+  /** A machine that is the person's no more, or shut out here: nothing of it stays open or kept, but a device the person asks by now, or, where this machine is the one removed (`out`), one they let in by a code since. @param {GroupMember} m @param {{ spare?: string, out?: unknown }} [c] */
+  const shut = (m, { spare, out } = {}) => {
+    const n = devices.revokeMember(m.mark, m.card?.id, { spare, ...(out ? { codeSince: now() - AGAIN_MS } : {}) });
     const row = kept(m);
     if (row) void machines.forget(row, { agents: true }).catch(() => {});
     last.delete(m.mark);
@@ -140,7 +145,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** @type {Set<string>} */
   let blocked = new Set(group.members().filter((m) => m.blocked).map((m) => m.mark));
   const unhear = group.onChange((c) => {
-    for (const m of c.left) shut(m, c.spare);
+    for (const m of c.left) shut(m, c);
     const now2 = group.members().filter((m) => m.blocked);
     for (const m of now2) if (!blocked.has(m.mark)) shut(m);
     blocked = new Set(now2.map((m) => m.mark));

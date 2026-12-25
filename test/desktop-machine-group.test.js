@@ -184,7 +184,12 @@ test("a machine removed before comes back with keys of its own made anew, and on
     await atPc.remove(String(goes?.mark), {});
     assert.equal(atPc.names(), "");
     mac.relay.down(false);
+    // On again and paired by a code before it heard: the device just let in stays as it does.
+    const before = mac.app.group.key();
     await atPc.add(mac);
+    await mac.app.groupKeeper.run();
+    assert.notEqual(mac.app.group.key(), before, "it heard it was removed");
+    assert.equal(await atPc.opens(mac), true);
     assert.deepEqual(await atPc.join(mac.machine.id, "own"), { ok: true, name: "Mac" });
     assert.equal(atPc.names(), "Mac");
     const [there] = pc.app.group.members();
