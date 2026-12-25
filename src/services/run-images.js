@@ -250,6 +250,14 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
       return null;
     }
   };
+  /** Which of the pictures named are kept still: on the disk, or on their way to it. @param {readonly string[]} refs */
+  const kept = async (refs) => {
+    if (!index) {
+      const read = await folderRead();
+      if (!index) indexed(read);
+    }
+    return new Set(refs.filter((r) => due.has(r) || index?.has(join(dir, r))));
+  };
   /** → once the pictures named are on disk, or failed; null where none of them is on its way. @param {string[]} refs */
   const landed = (refs) => {
     const ways = refs.flatMap((r) => due.get(r)?.landed || []);
@@ -313,5 +321,5 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
     }
   };
 
-  return { keep, fileOf, bytesOf, landed, settled, sweep, typeOf: (/** @type {string} */ ref) => TYPE_OF[String(ref).split(".").pop() || ""] || null };
+  return { keep, kept, fileOf, bytesOf, landed, settled, sweep, typeOf: (/** @type {string} */ ref) => TYPE_OF[String(ref).split(".").pop() || ""] || null };
 }

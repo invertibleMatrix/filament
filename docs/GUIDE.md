@@ -184,6 +184,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament memory questions` · `memory answer <id> yes\|no` | What memory asks you, such as whether a thing learned about you in two projects holds in every one, and your answer. |
 | `filament memory archive` · `memory archive shrink [--cancel]` | Show the size of your chat history's file and how much of it is empty, or give the empty room back to the disk when Filament next starts. No chat is lost. |
 | `filament chats projects` · `filament chats show <id>` | Find a project by name, id and folder. Check a particular active chat’s project, working folder and whether it has an Undo receipt, even when it’s outside the newest 20. Both accept `--json`. |
+| `filament chats made <id> --json` | List what a chat made, its artifacts and drawings, and how many pictures its agent looked at in each turn. |
 | `filament chats tools <id> [turn] --json` | List saved tool names, statuses, error flags and known exit codes for an active chat. Omit the turn number for the latest turn. A busy chat may have more results coming. |
 | `filament chats changes <id> [turn] [--json]` | See the files changed by a turn and edits of uncertain origin, without their contents. Defaults to the latest turn. |
 | `filament chats cache <id> [--json]` | Inspect cache counts and reasoning refusals from the latest turn without sending a message. |
@@ -6976,13 +6977,23 @@ but its screenshots are files in the temp folder, outside the project, which the
   open** — a row each that opens its thread —, the changes and the terminals,
   with **Open Agents** at its foot. **Appearance › Chat
   status** can float the status over the chat instead; the capsule then stays away.
+- **What the chat made and looked at** is one quiet line over the message box, *Made 4 · Looked at 12*, for the whole
+  chat; it is not there while there is neither, and nothing opens by itself. A blue dot says something was made since
+  you last looked. Press **Made** and a list opens above the line, a press again folds it: every artifact and drawing
+  of the chat, its helpers' too, the newest change first, with its type, version and age. A press opens an artifact
+  beside the chat or a drawing whole; under the pointer, **Show in chat** brings the chat to where it was made, however
+  far up. **Looked at** has the pictures its agent saw, a read image or a screenshot, under the message each was looked
+  at for: the newest message's stand open, one message's at a time, and a press on a picture opens it whole, ← and →
+  stepping through. A picture is kept as long as its run's log, seven days, and while all the pictures kept stay
+  within 500 MB, unless you change either; one no longer kept leaves the count. The **×** takes a thing off the list,
+  never out of the chat: **Undo** stands beside it, **Show closed** lists what you closed with **Put back**, **Close
+  all** clears the list, and an artifact published again comes back by itself. What you closed is kept with the chat, in every window and on the machine it moves to. From a
+  terminal: `filament chats made <id>`.
 - **The live line** stands under the running turn and says what it does now: *Working · running 2 tool calls · 17m 23s*,
   the one place the turn's clock ticks,
   and for a coding agent *· the turn reached Claude Code 17m ago* once its run says your message got there; before
   that, the step it is on ("starting Claude Code"). It turns orange, *Waiting · for your answer*, while the turn asks
-  you. What the turn has made so far is a **Made** chip at the line's end, the footer's own: each artifact and
-  picture stands where it was made and goes up the page with the work, and a press lists them. Nothing is added to
-  the transcript, which streams as it does.
+  you.
   The chat's name in the header opens its menu, the same as its row's right-click in the left bar (see *A task, a
   session*); a double-click renames it.
 - **Overview** (Alt+2, or the dashboard icon under the box) is everything about the chat on one page, in three

@@ -2,9 +2,10 @@
 // What a turn made, folded into one chip (the owner's of 12-08: "in sessions that users are not watching these things
 // could be important and when those will move up in a running session this is highly likely user will just miss
 // those"; "make it such that those are folded and user can expand and see maybe? the streaming transcript in a full page
-// is important the way it currently happens"). "Made 2" rides in the live line under the running turn and at the far
-// end of a settled turn's footer; pressed, it lists the artifacts and pictures: an artifact opens beside the chat, a
-// picture comes into view, lit. The real timeline is drawn here, on the stub document.
+// is important the way it currently happens"). "Made 2" stands at the far end of a settled turn's footer; pressed, it
+// lists the artifacts and pictures: an artifact opens beside the chat, a picture comes into view, lit. What a running
+// turn made is on the line over the box (test/seen-line.test.js), which brings a thing into view by `showMade`. The real
+// timeline is drawn here, on the stub document.
 import { test, describe, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -180,54 +181,30 @@ const scrolled = (run) => {
   return seen;
 };
 
-// (fails before: yes — the live line said the turn's state and clocks alone; a page it made went up the page unsaid)
-test("a running turn: the live line's chip says what it made so far, and grows with it; an artifact picked opens beside the chat, a picture comes into view, lit", () => {
+// (fails before: yes — its live line held a chip of its own; the timeline had no way to a thing made but a chip's list)
+test("a running turn: no chip of its own; what it made is brought into view, lit, by its line over the box: a picture, an artifact's card", async () => {
   const turn = /** @type {any} */ ({ n: 1, status: "streaming", past: false, blocks: [], steers: [], segments: [], runId: "r1", startedAt: Date.now() });
-  turn.aligned = labels.alignEvents(eventsOf(false));
+  turn.aligned = labels.alignEvents(eventsOf(true));
   const live = /** @type {any} */ ({ turn, reply: { blocks: [{ type: "text", text: "Publishing the board." }], tailClosed: false }, blockHandles: [] });
   const chat = /** @type {any} */ ({ turns: [turn], live, following: true });
   live.chat = chat;
   tl.render(chat);
   tl.placeCards(turn);
-  const chip = chipIn(".turn-live");
-  assert.ok(chip, "the live line holds the chip");
-  assert.equal(chip.classList.contains("hidden"), false);
-  assert.equal(chip.querySelector(".made-chip-words").textContent, "Made 1");
-  // It draws a picture: the chip that stood says so.
-  tl.placeCards(turn, labels.alignEvents(eventsOf(true)));
-  assert.equal(chipIn(".turn-live"), chip, "the chip that stood");
-  assert.equal(chip.querySelector(".made-chip-words").textContent, "Made 2");
-  assert.equal(chip.getAttribute("title"), "This turn made 1 artifact and 1 picture: press to list them");
-  // Pressed: the list, the artifact named by the type its run said; picked, it opens beside the chat.
-  chip.dispatch("click");
-  assert.deepEqual(listed(), ["artifact:board-k3f9", "picture:v1"]);
-  assert.match(body().querySelector('.zc-menu-item[data-key="artifact:board-k3f9"]').textContent, /Dashboard: opens beside the chat/);
-  pick("artifact:board-k3f9");
-  assert.deepEqual(opened.splice(0), ["board-k3f9"]);
-  assert.deepEqual(listed(), [], "picking closed the list");
-  // The picture picked: its card comes into view, lit, and the page no longer follows the newest words under it.
-  chip.dispatch("click");
+  assert.equal(chipIn(".turn-live"), null, "the line over the box says what it made");
   const card = host.querySelector('.visual-card[data-visual="v1"]');
-  assert.deepEqual(scrolled(() => pick("picture:v1")), [card]);
+  /** @type {any} */
+  let shown;
+  assert.deepEqual(scrolled(() => (shown = tl.showMade({ kind: "picture", id: "v1", turn: 1, helper: null, exchange: null }))), [card]);
+  assert.equal(await shown, true);
   assert.equal(card.classList.contains("made-lit"), true);
-  assert.equal(chat.following, false);
-  // The list opened again, the turn ends: the live line goes, and its chip says nothing more; the list opened for the
-  // turn still picks for it.
-  chip.dispatch("click");
-  turn.status = "done";
-  turn.endedAt = Date.now();
-  chat.live = null;
-  tl.render(chat);
-  assert.equal(host.querySelector(".turn-live").classList.contains("hidden"), true);
-  assert.equal(chip.classList.contains("hidden"), true);
-  // The turn drawn anew at its end drew its card anew: the one on the page now comes into view.
-  const now = host.querySelector('.visual-card[data-visual="v1"]');
-  assert.ok(now?.isConnected);
-  assert.deepEqual(scrolled(() => pick("picture:v1")), [now], "picked after the turn ended");
+  assert.equal(chat.following, false, "the page no longer follows the newest words under it");
+  const board = host.querySelector('[data-artifact="board-k3f9"]');
+  assert.deepEqual(scrolled(() => void tl.showMade({ kind: "artifact", name: "board-k3f9", call: board.getAttribute("data-call"), turn: 1, helper: null, exchange: null })), [board]);
+  assert.equal(await tl.showMade({ kind: "picture", id: "v1", turn: 7, helper: null, exchange: null }), false, "a turn the chat does not hold");
 });
 
 // (fails before: yes — a helper's picture had no way back to it but the card that launched the helper, up the page)
-test("a helper's picture picked while the reader had closed the running turn's work: the work opens on the helper's card, held so", () => {
+test("a helper's picture asked for while the reader had closed the running turn's work: the work opens on the helper's card, held so", () => {
   const restore = helperSaid();
   try {
     const turn = /** @type {any} */ ({ n: 2, status: "streaming", past: false, blocks: [], steers: [], segments: [], runId: "r2", startedAt: Date.now() });
@@ -246,15 +223,11 @@ test("a helper's picture picked while the reader had closed the running turn's w
     const fold = host.querySelector("section[data-turn='2'] details.work-fold");
     const helper = host.querySelector('.sub-drew[data-agent="sa_1:2"]');
     assert.ok(fold && helper && fold.contains(helper), "the helper's card in the work");
-    const chip = chipIn(".turn-live");
-    assert.equal(chip.querySelector(".made-chip-words").textContent, "Made 2", "its picture and its artifact");
-    // The reader closes the work, then picks the helper's picture.
+    // The reader closes the work, then asks where the helper's picture was drawn.
     fold.querySelector("summary").dispatch("click");
     fold.open = false;
     fold.dispatch("toggle");
-    chip.dispatch("click");
-    assert.deepEqual(listed(), ["picture:sa_1:2:hv1", "artifact:notes-x1"]);
-    assert.deepEqual(scrolled(() => pick("picture:sa_1:2:hv1")), [helper]);
+    assert.deepEqual(scrolled(() => void tl.showMade({ kind: "picture", id: "hv1", turn: 2, helper: "sa_1", exchange: 2 })), [helper]);
     assert.equal(fold.open, true, "the work opened on it");
     assert.deepEqual([turn.foldHeld, turn.foldOpen], [true, true], "held open, as a press on its header holds it");
     assert.equal(helper.classList.contains("made-lit"), true);

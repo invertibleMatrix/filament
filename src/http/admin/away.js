@@ -26,6 +26,7 @@ export const AWAY_TAKES = Object.freeze({
   "POST /sessions/:id/archive": {},
   "POST /memory/sessions/:id/delete": {},
   "POST /sessions/:id/page": {},
+  "POST /sessions/:id/made": {},
   // A chat of its own, made from its history here.
   "POST /sessions/:id/fork": {},
   "POST /sessions/:id/lines/:line/fork": {},

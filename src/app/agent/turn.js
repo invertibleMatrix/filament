@@ -1057,13 +1057,15 @@ export function createAgentLoopTurn(deps) {
     if (readerProblem)
       (rec.changes ||= []).push(`agent: delegate_read not offered — the reader model "${readerProblem.reader}" is refused (${readerProblem.why})`);
     const artifactChain = sessionChain;
+    // The turn a version it publishes is made in: a helper's, the one that launched it.
+    const publishedIn = archiveOf?.turnNumber?.((host ? memState?.prep?.launchTurn : memState?.prep?.turn) || null) ?? null;
     const artifactsHere =
       offered.artifacts && deps.artifacts && artifactChain
         ? {
             store: deps.artifacts,
             at: {
               who: host ? `${artifactChain}/${host.id}` : artifactChain,
-              by: { chain: artifactChain, model: String(model), folder: root, helper: host ? host.id : null, ...(host ? { exchange: host.brief.exchange } : {}) },
+              by: { chain: artifactChain, model: String(model), folder: root, helper: host ? host.id : null, ...(publishedIn ? { turn: publishedIn } : {}), ...(host ? { exchange: host.brief.exchange } : {}) },
               within: [root, ...added.folders],
               port: deps.selfPort ? deps.selfPort() : cfg.server.port,
               maxBytes: cfg.server.maxBodyBytes,

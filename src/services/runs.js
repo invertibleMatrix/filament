@@ -21,6 +21,7 @@ import { mkdir, open, readdir, stat, writeFile } from "node:fs/promises";
 import { fewAtOnce } from "../core/at-once.js";
 import { redactSecrets } from "../core/redact.js";
 import { createRunImages } from "./run-images.js";
+import { createRunSeen } from "./run-seen.js";
 import { join } from "node:path";
 
 /** @typedef {import("../core/ports.js").EventBus} EventBus */
@@ -226,6 +227,9 @@ import { join } from "node:path";
  * @property {(pictures: ({ data: string } | { path: string })[]) => { images: import("./run-images.js").KeptImage[], notKept: import("./run-images.js").NotKept | null }} keepImages
  *   a call's pictures (core/media.js `picturesIn`) kept beside the run files (HarnessV4_Tasks U9): what its tool-end
  *   names, never the bytes
+ * @property {(runId: string) => Promise<import("./run-seen.js").Seen[]>} seenIn  the pictures a run's calls handed their
+ *   model, in order, as its log names them (services/run-seen.js)
+ * @property {(refs: readonly string[]) => Promise<Set<string>>} imagesKept  which of the pictures named are kept still
  * @property {(ref: string) => Buffer | null} imageBytes  a kept picture's bytes, or null: the route serves them
  * @property {(ref: string) => string | null} imageType  a kept picture's type, by its name
  * @property {() => Promise<number>} sweep  the run files past their retention removed, then the pictures beside them: how
@@ -1036,6 +1040,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   };
   /** → once what was asked of the run's file so far is written, or failed. @param {string} id */
   const writtenOf = (id) => writers.get(id)?.pump ?? Promise.resolve();
+  /** The pictures a run's calls handed their model (services/run-seen.js), read once its log holds what was said so far. */
+  const seenIn = createRunSeen({ fileOf, written: (id) => (writers.has(id) ? new Promise((resolve) => toFile(id, { reached: () => resolve(null) })) : null) });
   /** A writer's jobs, in order, until none waits: each its own failure's. @param {string} id @param {RunWriter} w */
   const pumpFile = async (id, w) => {
     while (w.head < w.jobs.length) {
@@ -2708,6 +2714,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       };
     },
     keepImages: (pictures) => images.keep(pictures),
+    // A run whose first lines are on their way to its file has one soon; any other with none is asked no disk for.
+    seenIn: (runId) => (files.has(runId) || writers.has(runId) ? seenIn(runId) : Promise.resolve([])),
+    imagesKept: (refs) => images.kept(refs),
     imageBytes: (ref) => images.bytesOf(ref),
     imageType: (ref) => images.typeOf(ref),
     sweep,

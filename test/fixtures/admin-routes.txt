@@ -195,6 +195,7 @@ GET /api/sessions/*/held-launches
 GET /api/sessions/*/instructions
 GET /api/sessions/*/letters
 GET /api/sessions/*/live-state
+GET /api/sessions/*/made
 GET /api/sessions/*/move
 GET /api/sessions/*/requests
 GET /api/sessions/*/rewind
@@ -469,6 +470,7 @@ POST /api/sessions/*/graph/tasks/*/start
 POST /api/sessions/*/held-launches/*
 POST /api/sessions/*/letters
 POST /api/sessions/*/lines/*/fork
+POST /api/sessions/*/made
 POST /api/sessions/*/move
 POST /api/sessions/*/move/back
 POST /api/sessions/*/open/undismiss

@@ -5177,6 +5177,10 @@ export class Archive {
   getTurn(turnId) {
     return this.#turnRow(plain(this.#q("SELECT * FROM turns WHERE id = ?").get(turnId)));
   }
+  /** A turn's number in its chat, null for one that is not there. @param {number | null | undefined} turnId @returns {number | null} */
+  turnNumber(turnId) {
+    return Number(this.#q("SELECT n FROM turns WHERE id = ?").get(Number(turnId) || 0)?.n) || null;
+  }
   /** The last completed exchange visible in the chat. Leave messages and tool results on disk.
    * @param {string} chainId */
   lastReplyReceipts(chainId) {
@@ -5285,6 +5289,33 @@ export class Archive {
       .all(String(chainId), Math.max(1, Math.floor(Number(last) || 1)))
       .filter((/** @type {any} */ r) => !marks.some((k) => on(r[`m_${k}`])))
       .map((/** @type {any} */ r) => ({ id: Number(r.id), n: Number(r.n), startedAt: Number(r.started_at) || 0, userHash: String(r.user_hash) }));
+  }
+  /**
+   * A chain's turns as the list of what it made and looked at is put together (app/sessions/made-list.js), oldest first:
+   * each its number and start, the runs that answered it, the pictures drawn in it — their ids, titles and times, never
+   * their code —, whether the person began it (`personTurns`' marks) and whether it is on a rewound line. Read by SQLite
+   * out of the meta: no meta parsed whole.
+   * @param {string} chainId
+   * @returns {{ n: number, startedAt: number, runs: string[], visuals: any[], person: boolean, rewound: boolean }[]}
+   */
+  turnsMade(chainId) {
+    const marks = ["apart", "own", "brief", "by"];
+    const sql = `SELECT n, started_at,
+        CASE WHEN json_valid(request_ids_json) AND json_type(request_ids_json) = 'array' THEN request_ids_json END AS runs,
+        CASE WHEN json_valid(meta_json) THEN meta_json -> '$.visuals' END AS visuals,
+        CASE WHEN json_valid(meta_json) THEN json_type(meta_json, '$.rewound') END AS rewound,
+        ${marks.map((k) => `CASE WHEN json_valid(meta_json) THEN meta_json -> '$.${k}' END AS m_${k}`).join(", ")}
+      FROM turns WHERE chain_id = ? ORDER BY n`;
+    const val = (/** @type {any} */ v) => (v == null ? null : JSON.parse(String(v)));
+    const list = (/** @type {any} */ v) => (Array.isArray(v) ? v : []);
+    return this.#q(sql).all(String(chainId)).map((/** @type {any} */ r) => ({
+      n: Number(r.n),
+      startedAt: Number(r.started_at) || 0,
+      runs: list(val(r.runs)).map(String),
+      visuals: list(val(r.visuals)),
+      person: !marks.some((k) => !!val(r[`m_${k}`])),
+      rewound: r.rewound != null && r.rewound !== "null" && r.rewound !== "false",
+    }));
   }
   turnOutline(chainId) {
     const chain = this.#q("SELECT key FROM chains WHERE id = ?").get(chainId);

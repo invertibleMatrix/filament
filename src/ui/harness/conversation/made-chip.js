@@ -2,9 +2,9 @@
 // What a turn made, folded into one chip (the owner's of 12-08: "make it such that those are folded and user can expand
 // and see"; "the streaming transcript in a full page is important the way it currently happens"). The artifacts its
 // agent and its helpers published and the pictures they drew stand where each was made, and go up the page as the
-// work goes on: in a turn the person did not watch, out of sight. "Made 2" rides in the live line under the running
-// turn and, once the turn settles, at the far end of its footer; pressed, it lists them: an artifact opens beside the
-// chat, a picture comes into view, lit. Nothing is added to the transcript.
+// work goes on: in a turn the person did not watch, out of sight. "Made 2" stands at the far end of a settled turn's
+// footer; pressed, it lists them: an artifact opens beside the chat, a picture comes into view, lit. Nothing is added to
+// the transcript. What the whole chat made, its running turn too, is the line's over the box (seen-line.js).
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
@@ -98,7 +98,7 @@ export function madeChip(open) {
   const el = h("button", {
     class: "made-chip hidden", type: "button", "data-key": "made", "aria-haspopup": "menu",
     onclick: (/** @type {MouseEvent} */ e) => {
-      // In a footer or the live line: the press opens the list and nothing under it.
+      // In a footer: the press opens the list and nothing under it.
       e.preventDefault();
       e.stopPropagation();
       const { items, pick } = open();

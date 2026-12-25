@@ -170,6 +170,7 @@ import { FOLDER_PARTS, MORE_KEPT_MS, changesOf, createStillOpen, moreOf } from "
 import { createAgentTurns } from "./app/agent-inbox.js";
 import { createToolTails } from "./app/agent/tool-tail.js";
 import { createAdminHandler } from "./http/admin/index.js";
+import { createMadeList } from "./app/sessions/made-list.js";
 import { agentFileRefusal, agentFolderRefusal } from "./http/admin/remote.js";
 import { testUpstream } from "./app/upstream-test.js";
 import { createResponsesFrontDoor } from "./http/responses.js";
@@ -613,7 +614,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const artifactStore = createArtifactStore({
     dataDir,
     log,
-    onPublished: (a, v) => events.publish("artifacts", { type: "artifact", name: a.name, v: v.v, title: a.title }),
+    onPublished: (a, v) => events.publish("artifacts", { type: "artifact", name: a.name, v: v.v, title: a.title, ...(v.by.chain ? { chainId: v.by.chain } : {}) }),
     onChanged: (name, change) => {
       if (change === "deleted") {
         for (const [what, store] of /** @type {const} */ ([["secrets", appSecrets], ["hooks", appHooks]]))
@@ -4638,7 +4639,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A plugin that brings connectors alone stands for them under Connectors: off at a place, its row stays there, off.
     pluginsOff: (p) => plugins.serversOff(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd, model: p.model }).map((s) => ({ ...s, offHere: pluginPlaces.at(s.plugin, p.scope).here })) });
   threadViews = createThreadViews({ memory, devices, machines, self: () => machine.get().id, quiet: wordsOwn, sessions, runs, liveWords });
+  const madeList = createMadeList({ archive: () => memory.archive, artifacts: artifactStore, runs, told: (chainId) => events.publish("settings", { type: "made", chainId }) });
   const handleAdmin = createAdminHandler({
+    madeList,
     config,
     log,
     usage,

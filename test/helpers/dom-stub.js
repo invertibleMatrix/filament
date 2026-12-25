@@ -306,6 +306,8 @@ class StubElement {
   }
   /** @param {string} sel */
   matches(sel) {
+    // The keyboard's place, where the test has one (`stubFocus`).
+    if (sel === ":focus-visible") return this === /** @type {any} */ (stubDoc).activeElement;
     return sel.split(",").some((one) => {
       const chain = compounds(one);
       if (!chain.length || !this.#fits(chain[chain.length - 1])) return false;

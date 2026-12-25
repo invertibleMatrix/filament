@@ -538,9 +538,10 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       // it is found, as a visual is.
       if (name === ARTIFACT_DEF.name) {
         if (!ctx.artifacts || !ctx.chain || !artifacts) return { text: ARTIFACTS_OFF, isError: true };
+        const turn = memory?.archive?.turnNumber?.(Number(ctx.turn) || null) ?? null;
         const at = {
           who: ctx.by ? `${ctx.chain}/${ctx.by.id}` : ctx.chain,
-          by: { chain: ctx.chain, model: ctx.model || ctx.upstream, folder: ctx.cwd, helper: ctx.by?.id ?? null, ...(ctx.by ? { exchange: ctx.by.exchange } : {}) },
+          by: { chain: ctx.chain, model: ctx.model || ctx.upstream, folder: ctx.cwd, helper: ctx.by?.id ?? null, ...(turn ? { turn } : {}), ...(ctx.by ? { exchange: ctx.by.exchange } : {}) },
           within: [ctx.cwd, ...(ctx.dirs || [])],
           port: port(),
           maxBytes: maxBytes(),

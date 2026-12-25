@@ -491,6 +491,8 @@ export const PRESS_TABLE = [
   ["POST /sessions/:id/switch", CHAT],
   ["POST /sessions/:id/wait/skip", CHAT],
   ["POST /sessions/:id/page", CHAT],
+  ["GET /sessions/:id/made", READS],
+  ["POST /sessions/:id/made", CHAT],
   ["POST /sessions/:id/lines/:line/fork", CHAT],
   // slots.js
   ["GET /subagents/slots", READS],

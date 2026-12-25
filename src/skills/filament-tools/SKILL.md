@@ -198,10 +198,10 @@ library connectors` and `filament library plugins`: the skill **filament-connect
   delete). **Ask for a change** writes the person's words into the box of the chat that made it. A picture the agent
   drew becomes one with **Keep as artifact** in the picture's **Save** menu. Pages load libraries from Filament's own
   shelf (`/_filament/lib/`: Preact with htm, Chart.js, d3, three.js, marked, DOMPurify) with no network.
-- What a turn made, its artifacts and pictures (its helpers' too), is one **Made** chip (*Made 2*) in the live line
-  under the running turn and at the far end of the turn's footer once it ends; pressed, it lists them, and picking
-  one opens an artifact beside the chat or brings a picture into view (a helper's, on the helper's card). A person
-  who missed a card that went up the page, or comes back to a chat they did not watch, finds it there.
+- What a turn made (artifacts and drawings, its helpers' too) is a **Made** chip at its footer's end. One line over
+  the message box sums up the whole chat, *Made 4 · Looked at 12*: **Made** lists it all, newest change first (open
+  it, or **Show in chat**), **Looked at** the pictures the agent saw, under each message. × takes a thing off the
+  list alone (**Undo**, **Show closed**). CLI: `filament chats made <id> --json`.
 - **The browser**: `browser` with `action` (navigate, back, forward, reload, snapshot, click, type, press, select,
   hover, scroll, screenshot, text, console, network, evaluate, wait, tabs, resize, batch; 8 tabs, 20 steps a batch).
   Looking runs; acting (click, type, press, select, evaluate) asks once per site in Edit automatically and in Ask

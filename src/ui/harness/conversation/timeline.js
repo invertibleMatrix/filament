@@ -1096,8 +1096,7 @@ export function createTimeline(host, cb) {
   });
   // After the last turn, where the eye is: the live line under the running turn (proposal_ux §4.3), and the Compacting
   // row's place while a compaction runs (HarnessV4_Tasks U3-5).
-  // Its Made chip lists what the running turn made so far, as its lay-out last read it (`paintMade`).
-  const liveLine = createLiveLine({ made: (turn) => view.get(turn)?.madeItems || [], onMade: (turn, item) => toMade(turn, item) });
+  const liveLine = createLiveLine();
   const compactSlot = h("div", { class: "transcript-compacting" });
   // …and, once the turn is over, what its work still runs on (waiting-on.js): the chat is not done.
   const waitSlot = h("div", { class: "transcript-waiting" });
@@ -1158,7 +1157,8 @@ export function createTimeline(host, cb) {
     pill.style.setProperty("--tail-gap", `${gaps.tail}px`);
     nav.place(gaps.head, gaps.tail, scroller.offsetHeight);
   };
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeOver).observe(scroller);
+  // What stands over the box grows into the scroller's room (seen-line.js): a reader at the newest words stays at them.
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { placeOver(); follow(); }).observe(scroller);
   globalThis.window?.addEventListener?.("resize", () => { hostRect = null; });
   // A markdown image shimmers until it loads (the class is the CSS's signal): heard over the shelf too, where one that
   // loads while its chat is set aside lands.
@@ -1730,11 +1730,11 @@ export function createTimeline(host, cb) {
       .filter((/** @type {any} */ t) => t?.sub?.agentId);
 
   /**
-   * What the turn made (made-chip.js), said by the Made chip at its footer's far end and, while it runs, the live line's;
-   * a chip drawn after reads it as it is. Read anew only where it may have moved: its pictures and artifacts come into
-   * its segments only as they are laid anew, a new list each time (`placeCards`, `archiveCards`), while words that stream
-   * join the list that stands; and what its helpers drew and published is the sub-agents' store's, heard while its row
-   * stands (`followStore`). A lay-out for words as they stream reads nothing again.
+   * What the turn made (made-chip.js), said by the Made chip at its footer's far end; a chip drawn after reads it as it
+   * is. Read anew only where it may have moved: its pictures and artifacts come into its segments only as they are laid
+   * anew, a new list each time (`placeCards`, `archiveCards`), while words that stream join the list that stands; and
+   * what its helpers drew and published is the sub-agents' store's, heard while its row stands (`followStore`). A lay-out
+   * for words as they stream reads nothing again.
    * @param {any} turn @param {any} v
    */
   function paintMade(turn, v) {
@@ -1755,7 +1755,6 @@ export function createTimeline(host, cb) {
     v.madeKey = key;
     const chip = v.foot?.querySelector(".made-chip");
     if (chip) paintMadeChip(chip, items);
-    if (chat?.live?.turn === turn) paintLive();
   }
 
   /**
@@ -1767,17 +1766,27 @@ export function createTimeline(host, cb) {
    */
   function toMade(turn, item) {
     if (item.kind === "artifact") return void cb.onOpenArtifact?.(item.name);
+    if (!bringMade(turn, item)) cb.onToast?.(item.agent ? "The card of the agent that drew it is not in the chat now." : "That picture is not in the chat now.");
+  }
+  /**
+   * The card of a thing a turn made brought into view, lit. → whether it stands in the chat now.
+   * @param {any} turn @param {{ kind: "artifact", name: string, call: string | null, agent: string | null } | { kind: "picture", id: string, agent: string | null }} item
+   */
+  function bringMade(turn, item) {
     const v = view.get(turn);
     const agent = item.agent;
     // A helper's row in work its closed folds let go is drawn again first (`letFoldedGo`).
     if (agent && v?.folded) drawFolded(turn, v, { whole: true });
     // Its card as the turn stands drawn now (a turn drawn anew, at its end, drew its cards anew): the agent's own by its
     // call's id (`pictureOf`); a helper's, what its exchange drew, under its launch (`data-helper`).
-    const el = !v ? null : agent ? [...v.root.querySelectorAll("[data-helper]")].find((x) => x.getAttribute("data-helper") === agent) : v.pictures.get(item.id)?.el;
+    const el = !v ? null
+      : agent ? [...v.root.querySelectorAll("[data-helper]")].find((x) => x.getAttribute("data-helper") === agent)
+      : item.kind === "artifact" ? [...v.root.querySelectorAll("[data-artifact]")].findLast((x) => x.getAttribute("data-artifact") === item.name && (!item.call || x.getAttribute("data-call") === item.call))
+      : v.pictures.get(item.id)?.el;
     if (!v || !el?.isConnected) {
       // What it drew again for the look stands in closed folds: let go again.
       if (v) letFoldedGo(turn, v);
-      return void cb.onToast?.(agent ? "The card of the agent that drew it is not in the chat now." : "That picture is not in the chat now.");
+      return false;
     }
     const works = new Set([v.fold?.el, ...(v.parts || []).map((/** @type {any} */ p) => p?.el)].filter(Boolean));
     let work = false;
@@ -1800,6 +1809,7 @@ export function createTimeline(host, cb) {
     void (/** @type {HTMLElement} */ (el)).offsetWidth;
     el.classList.add("made-lit");
     madeLit.set(el, setTimeout(() => el.classList.remove("made-lit"), 1200));
+    return true;
   }
   /** The light on each card a Made chip's pick brought into view, by the card: its timer. @type {WeakMap<Element, any>} */
   const madeLit = new WeakMap();
@@ -3500,6 +3510,30 @@ export function createTimeline(host, cb) {
       v.root.classList.add("turn-hl");
       setTimeout(() => v.root.classList.remove("turn-hl"), 1200);
       return true;
+    },
+
+    /** A thing the chat made brought into view where it was made, lit, however far up: its turn is drawn and its work
+     *  read first where they are not yet. → whether its card was found there; true too where the reader has gone
+     *  elsewhere meanwhile.
+     *  @param {import("./seen-line.js").MadeArtifact | import("./seen-line.js").MadePicture} x */
+    async showMade(x) {
+      const c = chat;
+      const turn = (c?.turns || []).find((/** @type {any} */ t) => !unsent(t) && Number(t.n) === x.turn);
+      const agent = x.helper ? `${x.helper}:${x.exchange || 0}` : null;
+      // One kept from a drawing is that drawing's card.
+      /** @type {Parameters<typeof bringMade>[1]} */
+      const item = x.kind === "picture" ? { kind: "picture", id: x.id, agent } : x.visual ? { kind: "picture", id: x.visual, agent } : { kind: "artifact", name: x.name, call: x.call, agent };
+      if (turn && bringMade(turn, item)) return true;
+      if (!turn || !api_.scrollToTurn(turn.n)) return false;
+      if (turn.runId) await api_.loadRun(turn);
+      for (;;) {
+        // Another chat shown meanwhile, or the reader gone back to the newest words: neither is moved.
+        if (chat !== c || c.following !== false || bringMade(turn, item)) return true;
+        const from = turn.held?.next;
+        if (from == null) return false;
+        await heldWork(c, turn);
+        if (turn.held?.next === from) return false;
+      }
     },
 
     offersAgain,

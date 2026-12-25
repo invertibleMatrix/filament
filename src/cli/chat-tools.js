@@ -45,6 +45,27 @@ export async function savedTurn(client, id, args, kind) {
   return asked ? Number(asked) : (await client.get(base + "/transcript?limit=1&work=0")).turns.at(-1)?.n ?? null;
 }
 
+/**
+ * What a chat made, and how many pictures its agent looked at under each message: their names stay in the chat, as a
+ * saved call's inputs do. @param {any} client @param {string} id
+ */
+export async function madeOf(client, id) {
+  const { made, looked } = await client.get("/sessions/" + encodeURIComponent(id) + "/made");
+  return { made, looked: looked.map((/** @type {any} */ { key: _key, pictures, ...g }) => ({ ...g, pictures: pictures.length })) };
+}
+
+/** @param {Awaited<ReturnType<typeof madeOf>>} got */
+export function madeLines({ made, looked }) {
+  const by = (/** @type {any} */ x) => `${x.turn == null ? "" : ` · turn ${x.turn}`}${x.closed ? " · closed" : ""}`;
+  const pictures = (/** @type {number} */ n) => `${n} picture${n === 1 ? "" : "s"}`;
+  return [
+    made.length ? `Made ${made.length}` : "Nothing made.",
+    ...made.map((/** @type {any} */ x) => `  ${x.title} · ${x.kind === "artifact" ? `${x.type} · v${x.v} · ${x.name}` : "drawing"}${by(x)}`),
+    looked.length ? `Looked at ${pictures(looked.reduce((/** @type {number} */ n, /** @type {any} */ g) => n + g.pictures, 0))}` : "No pictures looked at that Filament still keeps.",
+    ...looked.map((/** @type {any} */ g) => `  turn ${g.turn} · ${pictures(g.pictures)}${g.gone ? ` · ${g.gone} more no longer kept` : ""}${g.closed ? " · closed" : ""}`),
+  ];
+}
+
 /** @param {any} client @param {string} id @param {string[]} args */
 export async function savedTools(client, id, args) {
   const turn = await savedTurn(client, id, args, "tools");

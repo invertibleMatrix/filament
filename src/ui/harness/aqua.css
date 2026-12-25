@@ -1189,8 +1189,8 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .a-reviewed-ic { display: inline-flex; }
 .a-reviewed-ic svg { width: 12px; height: 12px; }
 /* What a turn made, folded (conversation/made-chip.js): "Made 2" in the same quiet outline, at the footer's far end
-   before the Reviewed chip and at the live line's end, a press listing each artifact and picture. What it picks comes
-   into view lit with a ring that fades. */
+   before the Reviewed chip, a press listing each artifact and picture. What it picks comes into view lit with a ring
+   that fades. */
 .made-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 5px 0 7px; background: none; font: inherit; font-size: var(--text-ui-sm); color: var(--aq-label-2); border: 1px solid var(--aq-hairline); border-radius: 10px; white-space: nowrap; cursor: pointer; }
 .made-chip:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 .made-chip:active { background: var(--aq-control-press); }
@@ -1200,7 +1200,6 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .made-chip svg { width: 12px; height: 12px; }
 .a-row > .made-chip { margin-left: auto; }
 .a-row > .made-chip:not(.hidden) ~ .a-reviewed { margin-left: 0; }
-.turn-live > .made-chip { margin-left: 6px; }
 .made-lit { animation: made-lit 1200ms var(--ease); }
 @keyframes made-lit {
   0%, 40% { box-shadow: 0 0 0 3px color-mix(in oklab, var(--aq-accent) 45%, transparent); }
@@ -1208,6 +1207,80 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 }
 [data-motion="reduced"] .made-lit { animation: none; }
 @media (prefers-reduced-motion: reduce) { .made-lit { animation: none; } }
+/* What the whole chat made and looked at (conversation/seen-line.js): one quiet line over the box, "Made 4 · Looked at
+   12", its list opening above it in one card with it. A row's actions take its age's place under the pointer. */
+.seen-line { box-sizing: border-box; margin: 0 0 8px; border: 1px solid transparent; border-radius: 14px; overflow: hidden; color: var(--aq-label); }
+.seen-line.is-open { border-color: var(--aq-hairline-strong); background: var(--aq-raised); box-shadow: var(--aq-lift); }
+.conv-frame.view-browser > .dock .seen-line { display: none; }
+.seen-bar { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 30px; padding: 0 6px; }
+.seen-line.is-open .seen-bar { min-height: 38px; border-top: 1px solid var(--aq-hairline); }
+.seen-tab { display: inline-flex; align-items: center; gap: 7px; flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--aq-label-2); font: inherit; font-size: var(--text-ui-caption); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.seen-tab:hover { background: var(--aq-control); color: var(--aq-label); }
+.seen-tab.is-on { background: var(--aq-control-hover); color: var(--aq-label); }
+.seen-tab b { font-weight: 600; color: var(--aq-label); }
+.seen-ic { display: inline-flex; color: var(--color-sys-purple-text); }
+.seen-ic svg { width: 14px; height: 14px; }
+.seen-new { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-blue); }
+.seen-stack { display: inline-flex; flex: none; padding-left: 8px; }
+.seen-stack:empty { display: none; }
+.seen-stack img { width: 28px; height: 17px; margin-left: -8px; border-radius: 4px; object-fit: cover; background: var(--color-surface); box-shadow: 0 0 0 1.5px var(--color-background); outline: 1px solid var(--aq-hairline-strong); outline-offset: -1px; }
+.seen-line.is-open .seen-stack img { box-shadow: 0 0 0 1.5px var(--aq-panel-solid); }
+.seen-end { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.seen-undo { display: flex; align-items: center; min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.seen-undo-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seen-act { flex: none; height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: none; color: var(--aq-label-2); font: inherit; font-size: var(--text-ui-sm); white-space: nowrap; cursor: pointer; }
+.seen-act:hover { background: var(--aq-control-hover); color: var(--aq-label); }
+.seen-act.is-link { color: var(--color-sys-blue-text); font-weight: 550; }
+.seen-list { max-height: min(348px, 42vh); overflow-y: auto; padding: 6px; }
+.seen-row { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-bottom: 1px; padding: 4px 6px 4px 8px; border-radius: 9px; cursor: pointer; }
+.seen-row:hover, .seen-row:focus-within { background: var(--aq-control); }
+.seen-row .artifact-tile { width: 32px; height: 32px; border-radius: 8px; }
+.seen-row .artifact-tile svg { width: 17px; height: 17px; }
+.seen-drawn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--aq-control-hover); color: var(--color-sys-blue-text); }
+.seen-drawn svg { width: 17px; height: 17px; }
+.seen-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.seen-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.seen-name, .seen-group-name { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.seen-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.seen-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.seen-ago { flex: none; font-size: var(--text-ui-sm); color: var(--aq-label-3); font-variant-numeric: tabular-nums; }
+.seen-acts { display: none; flex: none; align-items: center; gap: 4px; }
+.seen-row:hover .seen-acts, .seen-row:focus-within .seen-acts { display: flex; }
+.seen-row:hover .seen-ago, .seen-row:focus-within .seen-ago { display: none; }
+.seen-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--aq-label-3); cursor: pointer; }
+.seen-x:hover { background: var(--aq-control-hover); color: var(--aq-label); }
+.seen-x svg { width: 14px; height: 14px; }
+.seen-empty { padding: 18px 10px; text-align: center; font-size: var(--text-ui-caption); color: var(--aq-label-2); }
+.seen-cap { padding: 10px 8px 4px; font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label-3); }
+.seen-row.is-closed :is(.artifact-tile, .seen-drawn), .seen-group.is-closed :is(.seen-stack, .seen-strip) { filter: grayscale(1); opacity: 0.6; }
+.seen-row.is-closed .seen-title, .seen-group.is-closed .seen-group-words { color: var(--aq-label-2); }
+.seen-group-head { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 6px 0 8px; border-radius: 9px; cursor: pointer; }
+.seen-group-head:hover { background: var(--aq-control); }
+.seen-group-name { flex: 1; display: flex; align-items: center; gap: 10px; }
+.seen-group-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seen-chev { flex: none; display: inline-flex; color: var(--aq-label-3); transition: transform 150ms var(--ease); }
+.seen-chev svg { width: 14px; height: 14px; }
+.seen-group.is-open .seen-chev { transform: rotate(90deg); }
+.seen-count { flex: none; font-size: var(--text-ui-sm); color: var(--aq-label-2); font-variant-numeric: tabular-nums; }
+.seen-strip { display: flex; gap: 8px; padding: 2px 8px 10px 32px; overflow-x: auto; scrollbar-width: thin; }
+.seen-strip .tool-shot { flex: none; width: 149px; height: 84px; object-fit: cover; background: var(--color-surface); }
+@media (hover: none) {
+  .seen-acts { display: flex; }
+  .seen-acts > .zc-btn { display: none; }
+}
+@container composer (max-width: 620px) {
+  .seen-bar { flex-wrap: wrap; }
+  .seen-line.is-open .seen-bar { padding-top: 5px; }
+  .seen-end { flex-basis: 100%; padding-bottom: 6px; }
+  .seen-group .seen-stack { display: none; }
+}
+/* A drawing seen whole, from the list: its card in a dialog that says its name. */
+.zc-dialog.is-drawn { width: min(1040px, calc(100vw - 32px)); max-width: none; }
+.zc-dialog.is-drawn .visual-card { margin: 0; }
+.zc-dialog.is-drawn .visual-head > :is(.visual-ic, .visual-kind, .visual-title) { display: none; }
+.zc-dialog.is-drawn .visual-acts { margin-left: auto; }
+[data-motion="reduced"] .seen-chev { transition: none; }
+@media (prefers-reduced-motion: reduce) { .seen-chev { transition: none; } }
 /* The side-by-side card (Phase 5, conversation/side-offer.js): the tasks that can run at once, Accept and Ignore. */
 .boundary-row.is-side { justify-content: stretch; }
 .so-card { display: flex; align-items: flex-start; gap: 10px; width: 100%; max-width: 680px; margin: 0 auto; padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); color: var(--aq-label); }

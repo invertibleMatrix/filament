@@ -65,6 +65,7 @@ chat leftOpenTold: as it is
 chat letters: as it is
 chat loopPrefix: names rows
 chat machines: names folders
+chat madeList: as it is
 chat mark: as it is
 chat mcp: as it is
 chat mcpSeen: as it is

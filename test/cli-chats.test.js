@@ -224,6 +224,24 @@ describe("filament chats, against a running Filament", () => {
     assert.doesNotMatch(json.text + plain.text, /violet/);
   });
 
+  test("chats made lists what a chat made and how many pictures it looked at, never what they were", async () => {
+    const { id } = chat("Made");
+    assert.match((await run(["chats", "made", id])).text, /^Nothing made\.\nNo pictures looked at that Filament still keeps\.$/);
+    const app = /** @type {any} */ (shim.app);
+    const { turnId } = app.memory.archive.beginTurn(id, { userMessage: { role: "user", content: "violet" }, requestId: "run-made" });
+    app.memory.archive.addTurnVisual(turnId, { id: "v1", title: "curve", code: "<svg></svg>", loading: [] });
+    app.runs.startRun({ id: "run-made", kind: "agent" });
+    const kept = app.runs.keepImages([{ data: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 3)]).toString("base64") }]);
+    app.events.publish("run:run-made", { type: "tool-end", round: 1, id: "t1", name: "read", ok: true, card: { kind: "read", title: "Read", subject: "violet.png" }, images: kept.images });
+    app.runs.endRun("run-made");
+    const said = await run(["chats", "made", id]);
+    assert.deepEqual(said.out.join("\n").split("\n"), ["Made 1", "  curve · drawing · turn 1", "Looked at 1 picture", "  turn 1 · 1 picture"]);
+    const got = JSON.parse((await run(["chats", "made", id, "--json"])).out.join("\n"));
+    assert.deepEqual([got.id, got.made[0].title, got.looked[0].turn, got.looked[0].pictures], [id, "curve", 1, 1]);
+    assert.doesNotMatch(JSON.stringify(got), /violet/);
+    assert.equal((await run(["chats", "made", id, "extra"])).code, EXIT.usage);
+  });
+
   test("chats tools reports a saved turn without disclosing arguments, replies or results", async () => {
     const { id } = chat("Tools");
     const command = ["chats", "tools", id];

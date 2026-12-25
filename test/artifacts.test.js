@@ -1573,7 +1573,7 @@ describe("through the app", () => {
       await until(() => heard.some((m) => m.type === "artifact"), "the version heard on the stream");
       const told = heard.find((m) => m.type === "artifact");
       const name = told.name;
-      assert.deepEqual(told, { type: "artifact", name, v: 1, title: "Board" });
+      assert.deepEqual(told, { type: "artifact", name, v: 1, title: "Board", chainId: id });
       const listed = (await (await shim.api("/api/artifacts")).json()).artifacts;
       const one = listed.find((/** @type {any} */ a) => a.name === name);
       assert.deepEqual([one.title, one.icon, one.address, one.versions.map((/** @type {any} */ v) => [v.v, v.chain, v.helper, v.call, v.files])], ["Board", "chart", `http://${name}.art.localhost:${shim.port}/`, [[1, id, null, "b1", 3]]]);

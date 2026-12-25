@@ -205,6 +205,11 @@ export function sessionRoutes(a) {
       return false;
     }
   };
+  /** @returns {ReturnType<typeof import("../../app/sessions/made-list.js").createMadeList>} */
+  const madeOf = () => {
+    if (!a.madeList || !memory.archive) throw new Error("no archive: native sessions are not wired");
+    return a.madeList;
+  };
   /** @returns {import("../../app/agent/subagents.js").SubagentRegistry} */
   const subagentsOn = () => {
     if (!subagents) throw Object.assign(new Error("sub-agents are not wired in this Filament"), { status: 503 });
@@ -2530,6 +2535,19 @@ export function sessionRoutes(a) {
         const b = await r.json();
         if (!Array.isArray(b?.lines)) return sendJson(r.res, 400, { error: "a JSON object is required: { lines: [{ at, kind, text }] }" });
         return sendJson(r.res, 200, native().pageSaid(String(r.params.id || ""), b.lines));
+      }),
+    ],
+    // What the chat made and what its agent looked at, over all of its turns (app/sessions/made-list.js): the line over
+    // the message box and its two lists. What the person closed, put back or has seen of them is the chat's own, not a
+    // write to its conversation: a tab that follows it read-only marks it too.
+    ["GET", "/sessions/:id/made", guard(async (r) => sendJson(r.res, 200, await madeOf().read(String(r.params.id || ""))))],
+    [
+      "POST",
+      "/sessions/:id/made",
+      guard(async (r) => {
+        const b = await r.json();
+        if (!b || typeof b !== "object" || Array.isArray(b)) return sendJson(r.res, 400, { error: "a JSON object is required: { close?: [{ key, at }], open?: [key], seen?: at }" });
+        return sendJson(r.res, 200, await madeOf().mark(String(r.params.id || ""), b));
       }),
     ],
     // Open a rewound line as its own session (Step 3 D11): the live turns before it plus the line, the line live.

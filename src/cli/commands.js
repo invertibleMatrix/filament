@@ -8,7 +8,7 @@ import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
 import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, limitsOf, named, openPage, projectFlag, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
-import { savedTools, savedTurn, toolLine, toolSummary } from "./chat-tools.js";
+import { madeLines, madeOf, savedTools, savedTurn, toolLine, toolSummary } from "./chat-tools.js";
 import { cacheLine, savedCache } from "./chat-cache.js";
 import { accountOrder } from "./account-order.js";
 import { runAgentModels } from "./agent-models.js";
@@ -1019,7 +1019,7 @@ export const COMMANDS = [
   },
   {
     name: "chats",
-    usage: "chats [archived] | chats search <words> | chats show <id> | chats recovery <id> | chats changes <id> [turn] | chats tools <id> [turn] | chats cache <id> | chats context <id> [retry] | chats projects | chats stop|reset|archive|unarchive|detach|pin|unpin <id> | chats attach <id> --to <lead> | chats rename <id> <title> | chats move <id> … | chats continue <id> … | chats bring <id> … | chats workers <id> …",
+    usage: "chats [archived] | chats search <words> | chats show <id> | chats recovery <id> | chats changes <id> [turn] | chats tools <id> [turn] | chats made <id> | chats cache <id> | chats context <id> [retry] | chats projects | chats stop|reset|archive|unarchive|detach|pin|unpin <id> | chats attach <id> --to <lead> | chats rename <id> <title> | chats move <id> … | chats continue <id> … | chats bring <id> … | chats workers <id> …",
     summary: "Find chats and projects, inspect a chat, move it to another project, continue it on another machine, stop, archive, pin, rename, detach or attach it",
     more: [
       "filament chats                     the newest 20, pinned ones and threads marked; chats archived lists the archived ones",
@@ -1027,6 +1027,7 @@ export const COMMANDS = [
       "filament chats show <id>           show who is running a turn, its model and start time, the check Filament runs, the project, folder and move receipt",
       "filament chats changes <id> [turn]   list a turn’s saved changes and files with uncertain authorship",
       "filament chats tools <id> [turn]   inspect saved tool outcomes in a turn (latest by default), without inputs or output",
+      "filament chats made <id>           list what the chat made, artifacts and drawings, and how many pictures its agent looked at in each turn, as the line over the message box does; what you closed there is marked",
       "filament chats cache <id>          inspect the latest turn’s cache counts, rewrites and reasoning refusals",
       "filament chats context <id> [retry]  show the count after compaction, the turns the active window holds after an agent's own compaction, writer, calls and price, or let the same model try again at the next compaction",
       "  In Codex a blank message or “Continue.” can wake the agent for a report. Request details explain any fallback to the user role.",
@@ -1150,6 +1151,15 @@ export const COMMANDS = [
         for (const f of outside) r.out("Outside Git  " + pathOf(f));
         for (const e of errors) r.out("Could not read " + JSON.stringify(e.place) + " · " + JSON.stringify(e.error));
         if (note) r.out(note);
+        return;
+      }
+      if (sub === "made") {
+        const usage = "chats made <id>";
+        if (rest.length) throw new CliError(usage, EXIT.usage);
+        await chatRow(client, need(id, usage));
+        const got = await madeOf(client, id);
+        if (json(r, { id, ...got })) return;
+        for (const line of madeLines(got)) r.out(line);
         return;
       }
       if (sub === "tools") {

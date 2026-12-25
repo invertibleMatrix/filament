@@ -109,7 +109,7 @@ import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
 import { standInWords, threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
-import { branchWords, isReceipt, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
+import { branchWords, chatTagWords, isReceipt, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { moveOnSheet } from "./move-on-sheet.js";
 import { moveLook } from "./lib/move-look.js";
@@ -118,6 +118,9 @@ import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { clockWords } from "./lib/space-dashboards.js";
 import { awayHint, awayWords, cameFromWords, comingOf, comingWords, endsOf, isUnderWay, moveCalls, moveCardOf, onwardWords, refusedWords, silentWords } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
+import { createSeenLine, madeName } from "./conversation/seen-line.js";
+import { visualCard } from "./conversation/visual.js";
+import { firstLine } from "./conversation/agent-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
 import { keepPageSaid, pageSaid, toastSaid } from "./lib/page-said.js";
@@ -7446,6 +7449,7 @@ function followLiveTurn(chat, liveInfo, mine = false) {
   const runDraw = createRunDraw((landed) => {
     transcript.applyEvents(turn, live.events);
     for (const e of landed) agentUnheard(chat, live, e);
+    seenIn(chat, landed);
     nowIn(chat);
     // The panes and the views are the shown chat's: a turn running in a chat not shown leaves them as they are (a
     // switch draws them).
@@ -8035,6 +8039,52 @@ const moveFollow = createMoveFollow({
   openHere: (chain) => void openSession((state.sessions || []).find((/** @type {any} */ s) => s.id === chain) || { id: chain, title: "", cwd: "" }, { push: true, view: "chat" }),
 });
 composer.asks.append(moveCard.el);
+// What the chat made and what its agent looked at, over all of its turns (conversation/seen-line.js): the last line over
+// the box, its lists opening above it. Asked of Filament as the chat is shown, and again as something is made or looked
+// at, as a turn ends, and as another window marks it.
+const seenLine = createSeenLine({
+  ask: (chain) => api(`/sessions/${encodeURIComponent(chain)}/made`),
+  send: (chain, change) => api(`/sessions/${encodeURIComponent(chain)}/made`, { method: "POST", body: change }),
+  words: (n) => {
+    const t = chatOf(state.currentId)?.turns?.find((/** @type {any} */ x) => x.n === n);
+    return firstLine(chatTagWords(t?.brief ? String(t.brief.text || "") : t?.userText || ""));
+  },
+  onOpen: (name) => rail.openArtifactTab(name),
+  onView: (x) => viewDrawn(x),
+  onShow: (x) => {
+    views.show("chat");
+    void transcript.showMade(x).then((there) => { if (!there) toast("Where it was made is not in the chat now."); });
+  },
+  onError: (e) => toast(errText(e), "err"),
+});
+// A visitor's page has no list: what a chat made is told to the person whose chat it is.
+if (!GUEST) composer.asks.append(seenLine.el);
+/** The chat shown's line, or something of it moved: `chainId`, the chat it moved in. @param {string} chainId */
+function seenMoved(chainId) {
+  const shown = chatOf(state.currentId)?.chainId;
+  if (GUEST || !shown || String(shown) !== chainId) return;
+  seenLine.show(String(shown));
+  seenLine.soon();
+}
+/** What a run said, heard for the line: a call that handed the agent pictures, a picture drawn, an artifact. @param {any} chat @param {any[]} landed */
+function seenIn(chat, landed) {
+  if (chat?.chainId && landed.some((e) => e.type === "visual" || (e.images?.length && (e.type === "tool-end" || e.type === "subagent-tool-end")))) seenMoved(String(chat.chainId));
+}
+onBus((msg) => {
+  if (msg?.chainId && (msg.type === "made" || msg.type === "artifact" || (msg.type === "turn" && !msg.holder))) seenMoved(String(msg.chainId));
+  // One another chat or the person published again, renamed, deleted or brought back is on this chat's list by its name.
+  if (msg?.type === "hello" || (msg?.type === "artifact" && msg.change !== "data" && seenLine.has(String(msg.name)))) seenLine.soon();
+});
+/** A picture an agent drew, whole over the page: its card, as the chat draws it. @param {import("./conversation/seen-line.js").MadePicture} x */
+function viewDrawn(x) {
+  const say = (/** @type {string} */ text) => {
+    d.close();
+    void intoBox(text);
+  };
+  const card = visualCard({ id: x.id, title: x.title }, { onAsk: say, onTell: say });
+  const d = dialog({ title: madeName(x), body: card.el, wide: true, cls: "is-drawn" });
+  card.show({ chain: chatOf(state.currentId)?.chainId || null, n: x.turn, session: x.own, title: x.title });
+}
 /** The newest move the chat goes with, its own or its lead's. @param {any} chat */
 const moveWith = (chat) => [...movesNow.values()].filter((m) => m.chats?.includes(String(chat?.chainId))).sort((a, b) => b.at - a.at)[0] ?? null;
 /** @param {any} chat */
@@ -8581,6 +8631,7 @@ function selectChat(id, opts = {}) {
   paintCrafterLine();
   paintBrowserLine();
   paintWatchLine();
+  if (!GUEST) seenLine.show(chat.chainId ? String(chat.chainId) : null);
   // The composer is the SELECTED chat's own: switching chats resets its live face to this chat's state — a run in
   // another chat must not leave its Stop button stuck here. Events since the switch (this chat's own send, a turn of
   // the harness's taking its session) set it again as they happen. Its queue is the chat's own too (HarnessV3-Views
@@ -9659,6 +9710,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   const drawRun = (landed) => {
     transcript.applyEvents(turn, live.events);
     for (const e of landed) agentUnheard(chat, live, e);
+    seenIn(chat, landed);
     letGoOfRun(); // a run that outlived its reply ends here
     nowIn(chat);
     const shown = chatOf(state.currentId) === chat;
@@ -10748,6 +10800,7 @@ function rewindConfirm(chat, turn, opts = {}) {
         composer.setDraft(typed.trim() ? `${text}\n\n${typed}` : text);
         chat.rewindDraft = { put: composer.draft(), was: typed };
       }
+      seenMoved(String(chainId));
       chat.rewind = { turn: n, what, line: r.line || null, from: r.from, to: r.to ?? null, files: Number(r.files) || 0 };
       await hydrate(chat);
     } catch (/** @type {any} */ e) {
@@ -10777,6 +10830,7 @@ async function undoRewindIn(chat) {
     const put = chat.rewindDraft;
     if (put && chat.id === state.currentId && composer.draft() === put.put) composer.setDraft(put.was || "");
     chat.rewindDraft = null;
+    seenMoved(String(chat.chainId));
     chat.rewind = undone.standing || null;
     await hydrate(chat);
   } catch (e) {

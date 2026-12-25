@@ -25,10 +25,11 @@ const RECORD_VERSION = 1;
 
 /**
  * @typedef {{ chain: string | null, model: string, folder: string, helper: string | null, call: string | null,
- *   exchange?: number, from?: number, visual?: string, edited?: number, dir?: string, project?: string }} Maker
+ *   turn?: number, exchange?: number, from?: number, visual?: string, edited?: number, dir?: string, project?: string }} Maker
  *   who made a version: the session (its chain), the model, the project folder it worked in, the helper of the
  *   session's that did, and the call that published it — which a chat read again finds its card by (AF-D38).
- *   `exchange`: which of the helper's exchanges, whose card names it (AFC-100); `from`: the developer made that version
+ *   `turn`: the number of the chat's turn it was published in, for a helper's the one that launched it, none where no
+ *   turn did; `exchange`: which of the helper's exchanges, whose card names it (AFC-100); `from`: the developer made that version
  *   the newest again (AFC-79), and no session made this one; `visual`: the developer kept that visual of the chat as
  *   this version (AFC-101), and no model made it; `edited`: the developer edited that version's Markdown into this one
  *   (AFC-115); `dir`: the folder it was published from, as it really is on the disk (Import app…, 10-29); `project`:
@@ -116,6 +117,18 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
     const a = fromDisk(name);
     if (a && a !== "broken") records.set(name, a);
     return a;
+  };
+  /** Every record that reads, as the store keeps it: never handed out. @returns {Artifact[]} */
+  const standing = () => {
+    /** @type {Artifact[]} */
+    const out = [];
+    for (const n of listNames()) {
+      if (goneNames.has(n)) continue;
+      const a = kept(n);
+      if (a && a !== "broken") out.push(a);
+      else if (a === null) goneNames.add(n);
+    }
+    return out;
   };
   /** An artifact's record, null where there is none, or "broken" where it does not read: a copy, the caller's to change. @param {string} name @returns {Artifact | null | "broken"} */
   const record = (name) => {
@@ -247,16 +260,20 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
     broken: (name) => kept(name) === "broken",
     /** Every artifact that reads, the most recently changed first. @returns {Artifact[]} */
     list() {
-      const names = listNames();
-      /** @type {Artifact[]} */
-      const out = [];
-      for (const n of names) {
-        if (goneNames.has(n)) continue;
-        const a = record(n);
-        if (a && a !== "broken") out.push(a);
-        else if (a === null) goneNames.add(n);
-      }
-      return out.sort((x, y) => y.updatedAt - x.updatedAt || x.name.localeCompare(y.name));
+      return standing().map((a) => structuredClone(a)).sort((x, y) => y.updatedAt - x.updatedAt || x.name.localeCompare(y.name));
+    },
+    /**
+     * What a chat's own agent and its helpers made: each artifact with its newest version's number, whoever made that,
+     * and the versions they made or the person kept from a visual of the chat's (`visual`), the oldest first. Those
+     * alone are copied: a chat's list of what it made asks this again and again, of a store with every chat's.
+     * @param {string} chain
+     * @returns {{ name: string, title: string, icon: string, type: string, v: number, made: Version[] }[]}
+     */
+    madeBy(chain) {
+      return standing().flatMap((a) => {
+        const made = a.versions.filter((v) => v.by?.chain === chain && v.by.from === undefined && v.by.edited === undefined);
+        return made.length ? [{ name: a.name, title: a.title, icon: a.icon, type: a.type, v: /** @type {Version} */ (a.versions.at(-1)).v, made: structuredClone(made) }] : [];
+      });
     },
     /** The artifacts a chat made, or read or published last, itself or a helper of it. @param {string} chain @returns {string[]} */
     ofChat: (chain) =>
