@@ -55,3 +55,17 @@ export function leftOutOf(up) {
 export function leaveOut(up, hiddenModels, listed) {
   return { hiddenModels, knownModels: hiddenModels.length ? [...new Set([...(up?.knownModels || []), ...(listed || [])].map(String))] : [] };
 }
+
+/**
+ * What an account's list held (`knownModels`) once the person takes names they typed off it: one its agent lists itself is
+ * no new model by that, it stays as they had it.
+ * @param {any} up  as it was @param {readonly string[]} models  the typed names that are left @param {readonly string[] | null | undefined} listed
+ * @returns {string[]}
+ */
+export function knownWithout(up, models, listed) {
+  const known = up?.knownModels || [];
+  if (!known.length) return known;
+  const left = new Set(models.map(low));
+  const off = new Set((up.models || []).map(low).filter((/** @type {string} */ n) => !left.has(n)));
+  return [...new Set([...known, ...(listed || []).filter((n) => off.has(low(n)))])];
+}

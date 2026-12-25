@@ -389,13 +389,13 @@ const sdkPanel = (u) => {
       const draw = () => { const seq = ++drawSeq; return Promise.all([models(), usage30(), loadCaps(u)]).then(([m, use, cr]) => {
         if (seq !== drawSeq) return;
         const info = m.upstreams?.[u.id] || {};
-        // A coding agent's models that came since its list was last changed are out too, until ticked (app/models.js
-        // `newModels`): a change here knows every model it lists by now.
+        // A coding agent's models held back — the ones that came since its list was last changed, a new level of one that
+        // is out (app/models.js `heldModels`) — are out too, until ticked: a change here knows every model it lists by now.
         const known = new Set((u.knownModels || []).map((x) => String(x).toLowerCase()));
-        const outNow = [...(u.hiddenModels || []), ...(info.newModels || []).filter((x) => !known.has(String(x).toLowerCase()))];
+        const outNow = [...(u.hiddenModels || []), ...(info.heldModels || []).filter((x) => !known.has(String(x).toLowerCase()))];
         const leaveOut = (names) => {
           u.hiddenModels = names;
-          if (agentUp) u.knownModels = names.length ? [...new Set([...(u.knownModels || []), ...(info.all || []), ...Object.keys(info.sameAs || {}), ...(info.newModels || [])])] : [];
+          if (agentUp) u.knownModels = names.length ? [...new Set([...(u.knownModels || []), ...(info.all || []), ...Object.keys(info.sameAs || {}), ...(info.heldModels || [])])] : [];
         };
         const hiddenSet = new Set(outNow.map((x) => String(x).toLowerCase()));
         // advertised names (the server already drops saved hidden ones) minus names hidden in the unsaved draft

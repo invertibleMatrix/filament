@@ -17,7 +17,7 @@ import { providerById, planOf, placeholdersOf, fillBaseUrl, providerForBaseUrl, 
 import { UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { cleanName } from "../services/machine.js";
 import { withoutUpstreams } from "../core/routing.js";
-import { leaveOut } from "../core/shown-models.js";
+import { knownWithout, leaveOut } from "../core/shown-models.js";
 import { redactConfig } from "../services/config/store.js";
 import { changeConfig, changedSince, changeLines, failure } from "./config-change.js";
 
@@ -118,14 +118,15 @@ const prefixOfName = (name) =>
 /**
  * @param {{ config: import("../core/ports.js").ConfigStore, usage?: any, now?: () => number,
  *   machines?: import("../services/machines/index.js").Machines | null,
- *   listedNames?: (id: string) => string[] | null, newModels?: (id: string) => string[],
+ *   listedNames?: (id: string) => string[] | null, newModels?: (id: string) => string[], heldModels?: (id: string) => string[],
  *   modelCounts?: (id: string) => { shown: number, total: number } | null }} deps
  *   `machines`: the machines this Filament keeps (services/machines), whose models an upstream of type `filament` offers;
  *   `listedNames`: every name a coding agent's account lists by now, null before it was asked; `newModels`: those among
- *   them that came since the person last changed its list; `modelCounts`: how many models it has and how many the
+ *   them that came since the person last changed its list; `heldModels`: those the pickers leave out though nobody took out
+ *   those very names, the new ones among them; `modelCounts`: how many models it has and how many the
  *   pickers show (app/models.js)
  */
-export function createProviders({ config, usage = null, now = Date.now, machines = null, listedNames = () => null, newModels = () => [], modelCounts = () => null }) {
+export function createProviders({ config, usage = null, now = Date.now, machines = null, listedNames = () => null, newModels = () => [], heldModels = () => [], modelCounts = () => null }) {
   /** The last test of each upstream since Filament started: its answer and when (the list's dot). @type {Map<string, any>} */
   const tests = new Map();
 
@@ -191,8 +192,8 @@ export function createProviders({ config, usage = null, now = Date.now, machines
         : null,
       prefix: pr ? String(pr.match).slice(0, -2) : null,
       routes,
-      // What the pickers leave out: the ones taken out, and an account's models that came since.
-      hiddenModels: [...(u.hiddenModels || []), ...came],
+      // What the pickers leave out, every name of it: the ones taken out, and an account's that are held back.
+      hiddenModels: [...(u.hiddenModels || []), ...heldModels(u.id)],
       ...(came.length ? { newModels: came } : {}),
       ...(counts ? { modelCounts: counts } : {}),
       models: u.models || [],
@@ -438,7 +439,11 @@ export function createProviders({ config, usage = null, now = Date.now, machines
         if (agent) Object.assign(nu, leaveOut(nu, names, listedNames(id)));
         else nu.hiddenModels = names;
       }
-      if ("models" in p) nu.models = namesOf(p.models, "models");
+      if ("models" in p) {
+        const models = namesOf(p.models, "models");
+        if (agent && nu.knownModels?.length) nu.knownModels = knownWithout(nu, models, listedNames(id));
+        nu.models = models;
+      }
       // One model's row, as a Tune sheet saves it: the row whole, or null to take it away.
       if ("pricingRow" in p) {
         const key = String(p.pricingRow?.key ?? "").trim();

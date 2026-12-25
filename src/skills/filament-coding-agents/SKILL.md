@@ -66,31 +66,34 @@ Use the `filament` command from your Environment or connection instructions.
 | Install one, in Filament's terminal | `filament agents install <id>` (`claude-code`, `codex`, `cursor`, `antigravity-acp`…) | no |
 | Let Filament run it, or stop that | `filament agents connect <id>`, `agents off <id>` | no |
 | Sign it in, read it again, sign it out | `filament agents sign-in <id> [--account <name>] [--way <id>] [--from <provider id>] [--no-open]`, `agents check <id>`, `agents sign-out <id>` | no |
+| Which models an account shows in the pickers | `filament agents models <id>`; `agents models <id> show\|hide <model>,…\|all` and `agents models <id> copy <account>` change it | yes |
 | An account added beside its Default, renamed, turned off or on, removed | `filament agents account add <id> <name>`, `agents account rename\|on\|off\|remove <id> --account <name>` | no |
 | Every agent checked, one real word each (costs a little) | `filament doctor --turn`, or `--agent <id>` for one | yes |
 
-The forms that change nothing take only `--json` and `--help`. `--account <name>` picks one of an agent's accounts for `sign-in`, `check` and
-`sign-out`; `check` alone reads each that is on. `account remove` asks (`--yes` asks nothing); the Default keeps its
-name and stays: `agents off <id>` turns it off.
+The forms that change nothing take only `--json` and `--help`. `--account <name>` picks one of an agent's accounts for
+`sign-in`, `check`, `sign-out` and `models`; `check` alone reads each that is on. `account remove` asks (`--yes` asks
+nothing); the Default keeps its name and stays: `agents off <id>` turns it off.
 
 ## Settings › Coding agents, step by step
 
 1. **Add a coding agent** lists the ones Filament knows, then ACP's registry's by name (a search field): each with
    **Connect**, **Install…**, or the page to get its installer.
-2. A connected agent's card: what it does in a chat (a chip per capability), its models (**Refresh**; each with
-   **Agents at once**), and its accounts. An account's row: who it runs as, a meter per plan window and when it was
-   heard, **Sign in**, **Sign out**, **Use a reset credit** where its plan is spent and it holds one, **Check now**, and
-   in its menu **Sign in again**, **Rename**, **Remove**, **Turn off** (the Default keeps its name and stays).
-3. **Add account** names one and signs it in at once. A sign-in by key offers **Use <provider>'s key** where Filament
+2. A connected agent's card: what it does in a chat (a chip each), its models' count (↻ asks again) and its
+   accounts. An account's row: who it runs as, a meter per plan window, **3 of 15 models**, **Sign in**, **Use a reset
+   credit** where its plan is spent and it holds one, ↻ (**Check now**) and ⋯ (**Sign in again**, **Sign out**,
+   **Rename**, **Remove**, **Turn off**).
+3. *3 of 15 models* opens what an account shows in the picker, a tick a model; one that came since you changed the
+   list is unticked, marked **New**. **Copy from** takes another account's choice once. Behind the arrow:
+   **Agents at once**, **Test**, **Tune…**.
+4. **Add account** names one and signs it in at once. A sign-in by key offers **Use <provider>'s key** where Filament
    keeps one for that provider, sent without being shown (`--from <provider id>` at a terminal).
-4. The card's menu says its version and the one this Filament was tested with, updates it, turns the agent off
-   (accounts kept; **Turn on** brings it back), links its docs, and removes one Filament installed.
-5. **Keep coding agents up to date** (`codingAgents.autoUpdate`, on): Filament puts the versions of Claude Code's
+5. The card's menu says its version and the one this Filament was tested with, updates it, turns the agent off
+   (accounts kept), links its docs, removes one Filament installed.
+6. **Keep coding agents up to date** (`codingAgents.autoUpdate`, on): Filament puts the versions of Claude Code's
    adapter, Codex and Antigravity this Filament release was tested with (for npm's, the whole tested tree) in its own
    folder at once, checks each offline, and moves the agent once nobody has used it for an hour, never back to an
    older version; newer releases only with **Also take newer releases** (`codingAgents.newest`) on, two days after
-   they come. Filament's own update
-   hands the next release's list to the Filament that runs as it downloads: those install beside it, wait for that
+   they come. Filament's own update hands the next release's list to the Filament that runs as it downloads: those install beside it, wait for that
    release apart from what the one that runs moves to (the card says so), and that release takes them as its own,
    installed and checked already. At a release's first start each agent moves to its tested program (installed and
    checked then where it wasn't) before its chats go on: a turn on it waits, its chat and card saying so, and **Send
@@ -98,7 +101,7 @@ name and stays: `agents off <id>` turns it off.
    goes, with **Put back**, and a version that fails to start twice goes back by itself. **Update** takes the newest
    at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off. A first **Install** takes the tested
    version too, switch or not: npm's for the whole computer at it, Antigravity's tested download.
-6. Claude Code's adapter trails Claude Code by days: where a release pins a newer Claude Code CLI, Filament installs it
+7. Claude Code's adapter trails Claude Code by days: where a release pins a newer Claude Code CLI, Filament installs it
    (`agents/claude-code-cli/<version>`) and starts the adapter with `CLAUDE_CODE_EXECUTABLE` naming it, unless the
    account names its own. The card's menu and `filament agents` say which CLI runs.
 

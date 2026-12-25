@@ -141,13 +141,14 @@ export function thingHits(r) {
     const row = u.type === "qoder" ? "Account" : "Key";
     out.push({ label: row, where: `Providers › ${name}`, desc: "", words: `${name} ${u.id}`, go: { section: "providers", start, label: row } });
   }
-  // A model opens its provider's page at its row (the owner's settings cleanup of 11-09); a coding agent's, Coding agents.
+  // A model opens its provider's page at its row (the owner's settings cleanup of 11-09); a coding agent's, its account's
+  // list on Coding agents, at its line.
   for (const x of r.models?.models || []) {
     const up = x.upstream || {};
     const members = (Array.isArray(x.members) ? x.members : []).map((/** @type {any} */ y) => (typeof y === "string" ? y : y?.id || ""));
     const words = [x.id, x.lead, ...members].join(" ");
     const label = String(x.label || x.id);
-    if (up.agent) out.push({ label, where: `Coding agents › ${up.name || up.id || ""}`, desc: "", words, go: { section: "agents" } });
+    if (up.agent) out.push({ label, where: `Coding agents › ${up.name || up.id || ""}`, desc: "", words, go: { section: "agents", start: `models:${up.id}`, selector: `[data-model=${quoted(x.id)}]` } });
     else out.push({ label, where: `Providers › ${up.name || up.id || ""}`, desc: "", words, go: { section: "providers", start: `provider:${up.id}`, selector: `[data-family=${quoted(x.id)}]` } });
   }
   for (const s of r.mcp?.servers || []) {

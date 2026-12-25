@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { leaveOut, leftOutOf } from "../src/core/shown-models.js";
+import { knownWithout, leaveOut, leftOutOf } from "../src/core/shown-models.js";
 import { aggregateModels, agentRowOf, isLeftOut } from "../src/core/routing.js";
 import { createModelCache } from "../src/app/models.js";
 import { createProviders } from "../src/app/providers.js";
@@ -22,6 +22,15 @@ describe("what the pickers leave out", () => {
 
   test("a model that came since the person last changed the list is new; one they took out is hidden; the rest show", () => {
     assert.deepEqual(says(agent, ["gpt-6-luna", "gpt-6-sol", "GPT-6-SOL", "gpt-7-sol", "my-typed"]), { "gpt-6-luna": "hidden", "gpt-6-sol": null, "GPT-6-SOL": null, "gpt-7-sol": "new", "my-typed": null });
+  });
+
+  // (fails before: yes — the name taken off counted as one that came since, and left the picker)
+  test("a typed name the agent lists by now is no new model once it is taken off the names typed", () => {
+    const up = { ...agent, hiddenModels: ["sonnet"], knownModels: ["opus", "sonnet"], models: ["claude-nova-6", "mine"] };
+    const known = knownWithout(up, ["mine"], ["opus", "sonnet", "Claude-Nova-6", "haiku"]);
+    assert.deepEqual(known, ["opus", "sonnet", "Claude-Nova-6"]);
+    assert.deepEqual(says({ ...up, models: ["mine"], knownModels: known }, ["claude-nova-6", "haiku"]), { "claude-nova-6": null, haiku: "new" });
+    assert.deepEqual([knownWithout(up, ["mine"], null), knownWithout({ ...up, knownModels: [] }, [], ["claude-nova-6"])], [["opus", "sonnet"], []]);
   });
 
   test("a new level of a model the list held goes as that model does; a new model whose name ends like a level is a model", () => {
@@ -55,7 +64,7 @@ describe("a coding agent's accounts, each with its own list", () => {
     config = { get: () => cfg, set: (/** @type {any} */ c) => { cfg = c; }, save: () => { version += 1; }, version: () => version, at: () => null, unreadable: () => [] };
     writeFileSync(join(dir, "models-cache.json"), JSON.stringify({ local: Object.fromEntries(Object.entries(kept).map(([id, v]) => [id, { at: 1, ...v }])), agentWindows: kept.windows || {} }));
     cache = createModelCache({ dataDir: dir, config, log: () => {}, destinationFor: () => ({ listModels: async () => answer }) });
-    providers = createProviders({ config, listedNames: cache.listedNames, newModels: cache.newModels, modelCounts: cache.modelCounts });
+    providers = createProviders({ config, listedNames: cache.listedNames, newModels: cache.newModels, heldModels: cache.heldModels, modelCounts: cache.modelCounts });
     return version;
   };
   /** What the pickers offer of an account, by the agent's names. */
@@ -94,6 +103,16 @@ describe("a coding agent's accounts, each with its own list", () => {
     answer = { names: [...answer.names, "claude-nova-8"] };
     await cache.askAgent("mine");
     assert.equal((await offered("mine")).length, 7);
+  });
+
+  // (fails before: yes — the page's list said the new level's model was in the picker, and its next change put it there)
+  test("a new level of a model that is out is out too, and stays so when its page changes the list", async () => {
+    const gpt = ["gpt-6-sol", "gpt-6-luna-low", "gpt-6-luna-high"];
+    start([{ id: "cx", name: "cx", type: "codex", enabled: true, hiddenModels: ["gpt-6-luna-low", "gpt-6-luna-high"], knownModels: gpt }], { cx: { names: [...gpt, "gpt-6-luna-max", "gpt-6-terra"] } });
+    const view = providers.list().upstreams[0];
+    assert.deepEqual([view.hiddenModels, view.newModels], [["gpt-6-luna-low", "gpt-6-luna-high", "gpt-6-luna-max", "gpt-6-terra"], ["gpt-6-terra"]]);
+    providers.change("cx", { hiddenModels: view.hiddenModels.filter((/** @type {string} */ n) => n !== "gpt-6-terra") });
+    assert.deepEqual([await offered("cx"), cache.heldModels("cx")], [["gpt-6-sol", "gpt-6-terra"], []]);
   });
 
   test("a model that goes from its agent's list and comes back is as the person left it", async () => {

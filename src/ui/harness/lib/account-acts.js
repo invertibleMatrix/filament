@@ -271,15 +271,18 @@ export function accountActs(cb, io = {}) {
   /**
    * An account's ⋯ menu: Sign in again where someone is signed in and its agent signs in here, Turn off (the owner's
    * of 11-05: set aside without signing out — Filament stops using it, and its sign-in stays), and Rename and Remove for
-   * an account added here. Where its agent's program is gone (`gone`), nothing that starts it.
-   * @param {AgentRow} r @param {boolean} [gone]
+   * an account added here. Where its agent's program is gone (`gone`), nothing that starts it. `signOut`: Sign out too,
+   * on a page whose row has no button for it — where someone is signed in and the agent signs out itself, and wherever
+   * Filament keeps a pasted key for it (`keyKept`), signed in or not: it is how the key is forgotten.
+   * @param {AgentRow} r @param {boolean} [gone] @param {{ signOut?: boolean }} [has]
    */
-  const items = (r, gone = false) => {
+  const items = (r, gone = false, has = {}) => {
     const state = accountState(r);
     // A key from outside the account holds who it runs as (HarnessV3-ACP AF1): no Sign in reaches it.
     const fixed = whoOf(r)?.held || null;
     return [
       state === "in" && r.ways.length > 0 && !gone && !fixed ? { label: "Sign in again…", desc: "As someone else, or afresh", onClick: () => cb.signIn(r.upstream) } : null,
+      has.signOut && !gone && !fixed && state !== "off" && state !== "signing" && (r.keyKept || (state === "in" && r.signsOut)) ? { label: "Sign out…", icon: "logOut", desc: r.keyKept ? "Filament forgets the key it keeps for it" : "Nobody is signed in to it after that", onClick: () => void signOut(r) } : null,
       !gone && state !== "off" && state !== "signing" ? { label: "Turn off", icon: "circleSlash", desc: "Filament stops using it; its sign-in is kept", onClick: () => void word(r, "/off", `Couldn't turn ${accountName(r)} off`) } : null,
       r.added ? { label: "Rename…", onClick: () => rename(r) } : null,
       r.workerHistory === "blocked" ? { label: "Share worker history…", desc: "Allow workers in Codex Recents", onClick: () => workerHistory(r) } : null,

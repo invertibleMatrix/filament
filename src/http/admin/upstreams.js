@@ -77,6 +77,7 @@ export function upstreamRoutes(a) {
     sameAs = null,
     typedAs = null,
     newModels = null,
+    heldModels = null,
     keyedFor = null,
     labelsFor,
     destinationFor,
@@ -239,12 +240,15 @@ export function upstreamRoutes(a) {
           // Those of them it lists under a name of its own: offered once, as that row, which the card says (app/models.js).
           const folded = typedAs?.(id) || {};
           if (Object.keys(folded).length) /** @type {any} */ (info).typedAs = folded;
-          // Its names that are one model with a row of its own, shown or not, and those that came since the person last
-          // changed its list: its account's list in Settings draws the first once and marks the others New.
+          // Its names that are one model with a row of its own, shown or not, those that came since the person last
+          // changed its list, and every one held back: its account's list in Settings draws the first once, marks the
+          // second New, and a page that changes the list keeps the last out.
           const same = sameAs?.(id) || {};
           if (Object.keys(same).length) /** @type {any} */ (info).sameAs = same;
           const came = newModels?.(id) || [];
           if (came.length) /** @type {any} */ (info).newModels = came;
+          const held = heldModels?.(id) || [];
+          if (held.length) /** @type {any} */ (info).heldModels = held;
           // A Claude Code account on an API key: the names its key offers beyond that list, which the card marks, and
           // why they could not be asked for, which it says in a line (acp/bridge.js `#keyOffers`).
           const keyed = keyedFor?.(id);
@@ -348,6 +352,8 @@ export function upstreamRoutes(a) {
         const rows = target ? [{ id: model, upstreamModel: target.sent }]
           : ((await aggregateModels(cfgX, { discover })).models || []).filter((/** @type {any} */ m) => m.upstream === id && m.source !== "effort-variant");
         const famOf = new Map();
+        // An account's list says each model as the picker does, in its agent's own words.
+        if (listAll) withAgentWords(cfgX, rows, labelsFor);
         const fams = target ? [] : buildFamilies(cfgX, rows);
         for (const f of fams) for (const m of f.members) famOf.set(m.id, f);
         const rowOf = new Map(rows.map((/** @type {any} */ m) => [m.id, m]));
@@ -361,6 +367,8 @@ export function upstreamRoutes(a) {
                 kind: f.kind,
                 // the family as this upstream spells it: a family of variant ids by its base row, a model by its own name
                 name: (f.kind === "variants" ? placeOfName(cfgX, f.id)?.sent : null) || rowOf.get(lead)?.upstreamModel || f.id,
+                ...(f.label ? { label: f.label } : {}),
+                ...(f.note ? { note: f.note } : {}),
                 lead,
                 members: f.members.map((/** @type {any} */ x) => ({ ...x, name: rowOf.get(x.id)?.upstreamModel ?? x.id, source: rowOf.get(x.id)?.source || null })),
               };

@@ -102,7 +102,7 @@ export const DESCRIPTIONS = {
   "saved-agents": "In the Library now: every orchestrator and worker agent card. The programs Filament runs for you — Claude Code, Codex, Cursor — are under Coding agents.",
   skills: "In the Library: how-tos every agent can use, each a folder with a SKILL.md, and where each is on.",
   providers: "Where models come from when you hold a key or an account, and each model's agents at once: how many of Filament's agents run on it across your chats, with none set as many as needed. A model's backups, tried when its provider fails, are set on its provider's page, and used only while the switch at the top is on. The console calls these upstreams.",
-  agents: "The coding agents Filament runs — Claude Code, Codex, Cursor and more from ACP's registry. Connect or install one here, sign in its accounts, see how much of each plan is left, and set each model's agents at once. A key for a provider's API goes under Providers.",
+  agents: "The coding agents Filament runs — Claude Code, Codex, Cursor and more from ACP's registry. Connect or install one here, sign in its accounts, see how much of each plan is left, and choose which models each account shows in the picker and how many agents run on one at once. A key for a provider's API goes under Providers.",
   "mcp-servers": "In the Library now, on Plugins & Connectors: your MCP servers and your plugins', for all chats or a project — tools from other programs every engine in a chat can use.",
   usage: "Every model call that went through this Filament — its own chats' and any tool's that uses it as its endpoint — counted as it finished and kept on this computer for 400 days (daily-usage.json in the data folder). This page sends nothing: a day's counts leave this computer only where Anonymous usage statistics is on, in Data and privacy.",
   import: "Bring your chats from other coding agents into Filament. Each becomes a session in the sidebar, under its project, and you can go on with it on any model. The other agent's files are only read.",
@@ -216,7 +216,7 @@ export function renderSettings(host, section, cb) {
 /**
  * What the sections are handed. `onChanged`: a change the open session's settings show (a saved agent or an
  * orchestrator made, edited or deleted); `start`: what the section opens on, where it takes one
- * (Providers: "provider:<id>", that provider's page; the Agents' starts are the Library's now); `accounts` and
+ * (Providers: "provider:<id>", that provider's page; Coding agents: "models:<upstream>", that account's models; the Agents' starts are the Library's now); `accounts` and
  * `agents`: the page's accounts and coding agents, as it keeps them; `signIn`: the sign-in sheet, for an account
  * (HarnessV3-ACP AC3-7); `install`: the install sheet, for an agent; `useResetCredit`: one of a Codex account's reset
  * credits, once the person says so (AC3-8).

@@ -4,14 +4,14 @@
 //   a chat (a chip per capability its profile declares that a chat feels, its meaning on hover) and how many models it
 //   lists (Refresh asks again), then its accounts — whose plan a turn spends, and how much of it is left. An account's
 //   row names it ("Default", or the name it was added under) and who it runs as — its plan, its email masked until
-//   clicked — with a meter for each window of its plan and when that was heard; then Sign in where nobody is (the
-//   sign-in sheet), Sign out where its agent signs out, Use a reset credit where its plan is spent and it holds one,
-//   Check now, and in its menu Sign in again, Rename and Remove for an added account. Add account names a new one and
+//   clicked — with a meter for each window of its plan; then how many of its models the picker shows, which opens its
+//   list under it (lib/account-models.js), Sign in where nobody is (the sign-in sheet), Use a reset credit where its
+//   plan is spent and it holds one, Check now, which says when it was last heard from, and in its menu Sign in again,
+//   Sign out where its agent signs out, Rename and Remove for an added account. Add account names a new one and
 //   signs it in at once; an agent that keeps one login on a computer says why instead. The card's menu turns the agent
 //   off (its accounts and their logins kept; its card becomes a short one with Turn on), links its docs, and for an
 //   agent Filament installed says its version, updates it and removes it from this computer. An agent whose program is
-//   gone says so, with what brings it back. Under its accounts, its models fold: the rows a provider's page shows
-//   (lib/model-rows.js), for the account its models line reads.
+//   gone says so, with what brings it back.
 // - *Add a coding agent:* the agents Filament knows, then ACP's registry's by name, with a search field. A row says what
 //   the agent is, who makes it and how it installs, and offers one thing: Connect, Install… (the install sheet), the
 //   page to get the installer it needs, its download, or why there's none for this computer.
@@ -21,6 +21,7 @@
 import { h } from "../../lib/dom.js";
 import { COVERED, accountName, accountState, cap, checkWords, keyWords, maskEmail, nobody, percentWords, readsAs, resetWords, signedInUnnamed, toneOf, whoOf, windowModels, windowName, windowTag } from "../../lib/accounts.js";
 import { accountActs } from "../lib/account-acts.js";
+import { accountModels } from "../lib/account-models.js";
 import { supportsRows } from "../../lib/agent-profile.js";
 import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
@@ -29,8 +30,6 @@ import { NEEDS_PAGE, cliWords, installWords, makerWords, markTile, matches, mode
 import { toggle } from "../lib/fields.js";
 import { ICONS } from "../lib/icons.js";
 import { keepingFocus } from "../lib/keep-focus.js";
-import { createModelRows } from "../lib/model-rows.js";
-import { providersState } from "../lib/providers-state.js";
 import { routeFor } from "../lib/router.js";
 import { confirmDialog, dialog, menu } from "../lib/ui.js";
 import { ago } from "../widgets/kit.js";
@@ -78,9 +77,9 @@ const styleWords = (r) =>
  * @param {HTMLElement} body
  * @param {{ accounts: AccountKeeper, agents: AgentsKeeper, signIn: (upstream: string) => void, install: (id: string) => void,
  *   useResetCredit: (upstream: string) => Promise<unknown>, onToast?: (msg: string, kind?: string) => void,
- *   now?: () => number }} cb
+ *   now?: () => number, start?: string | null }} cb
  *   `signIn`: the sign-in sheet, for an account; `install`: the install sheet, for an agent; `useResetCredit`: one of
- *   a Codex account's reset credits, once the person says so
+ *   a Codex account's reset credits, once the person says so; `start`: "models:<upstream>", that account's list of models open
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, confirm?: typeof confirmDialog, dialog?: typeof dialog, menu?: typeof menu,
  *   copy?: import("../lib/clipboard.js").Copier, open?: (url: string) => void, subscribe?: (fn: (msg: any) => void) => () => void }} [io]
  */
@@ -105,6 +104,12 @@ export function renderAgents(body, cb, io = {}) {
     { h: m, api: call, confirm: ask, dialog: openDialog, menu: menuOf },
   );
   const { busy, menusOn, openMenu, word } = shared;
+  // Which of its models each account shows in the picker: its button on the row, its list under it.
+  const models = accountModels(
+    { accounts: () => keeper.rows(), paint: () => paint(), now, openMenu, onToast: toast, subscribe },
+    { h: m, api: call, dialog: openDialog, confirm: ask },
+  );
+  if (cb.start?.startsWith("models:")) models.open(cb.start.slice("models:".length));
   /** The agents a person is acting on (connect, turn off, remove…), by entry: their buttons wait. @type {Set<string>} */
   const working = new Set();
   /** The emails asked to be shown, by upstream. @type {Set<string>} */
@@ -125,13 +130,13 @@ export function renderAgents(body, cb, io = {}) {
       ...(x.title ? { title: x.title } : {}),
       onclick: onClick,
     }, label);
-  /** @param {string} name @param {string} label @param {(e: MouseEvent) => void} onClick @param {{ disabled?: boolean, cls?: string, reads?: boolean }} [x] */
+  /** @param {string} name @param {string} label @param {(e: MouseEvent) => void} onClick @param {{ disabled?: boolean, cls?: string, reads?: boolean, title?: string }} [x] */
   const iconBtn = (name, label, onClick, x = {}) =>
     m("button", {
       class: `cag-icon${x.cls ? ` ${x.cls}` : ""}`,
       type: "button",
       ...(x.reads ? {} : { "data-writes": "" }),
-      title: label,
+      title: x.title || label,
       "aria-label": label,
       ...(x.disabled ? { disabled: "" } : {}),
       onclick: onClick,
@@ -146,7 +151,7 @@ export function renderAgents(body, cb, io = {}) {
 
   // ---- an account ---------------------------------------------------------------------------------------------------
 
-  const { add, signOut, resetCredit, check } = shared;
+  const { add, resetCredit, check } = shared;
 
   /**
    * One window of an account's plan: its tag, with the models it counts where not all (two weekly limits stand side by
@@ -172,10 +177,8 @@ export function renderAgents(body, cb, io = {}) {
    * One account: its name and who it runs as, its plan's windows, and what can be done with it — where its agent's
    * program is gone (`gone`), nothing that starts the agent: no sign-in, no check, no sign-out, no reset credit. One
    * someone is signed in to as nobody said whom (`unnamed`: an agent that keeps who it runs as to itself, as
-   * Antigravity does) is signed in as one named is — its dot, Sign out, Sign in again — and says so in place of a name.
-   * One Filament keeps a pasted key for (`keyKept`) has Sign out whoever is signed in, or nobody, and whether or not
-   * its agent signs out itself: it is how the key is forgotten. A key kept that nothing could check says so until
-   * something tells who it runs as.
+   * Antigravity does) is signed in as one named is — its dot, its menu's Sign out and Sign in again — and says so in
+   * place of a name. A key kept that nothing could check says so until something tells who it runs as.
    * @param {AgentRow} r @param {boolean} [gone]
    */
   const accountRow = (r, gone = false) => {
@@ -227,33 +230,30 @@ export function renderAgents(body, cb, io = {}) {
           m("code", { class: "cag-line-text" }, r.login),
           iconBtn("copy", "Copy the line", (e) => void copy(String(r.login), { what: "the line", el: /** @type {Element} */ (e.currentTarget) }), { reads: true }))
       : null;
-    const items = shared.items(r, gone);
+    const items = shared.items(r, gone, { signOut: true });
     /** @type {HTMLElement | null} */
     const more = items.length ? iconBtn("ellipsis", "More", () => openMenu(items, { anchor: /** @type {HTMLElement} */ (more), align: "end", width: 220 }), { disabled: held }) : null;
     // A spent plan that holds a reset credit offers it (HarnessV3-ACP AC3-6): Codex's resets its windows now.
     const credit = state === "in" && !gone && a?.spent && (a.resetCredits?.available || 0) > 0
       ? btn("secondary", "Use a reset credit", () => void resetCredit(r), { disabled: held })
       : null;
-    // Sign out where someone is signed in and the agent signs out itself — and wherever Filament keeps a key for it.
-    const signOutBtn = (state === "in" ? r.signsOut || r.keyKept : !!r.keyKept) && !gone && !fixed ? btn("secondary", "Sign out", () => void signOut(r), { disabled: held }) : null;
     const acts = state === "off"
       ? [btn("secondary", held ? "Turning on…" : "Turn on", () => void word(r, "/on", `Couldn't turn ${accountName(r)} on`), { disabled: held })]
       : r.signingIn
       ? [btn("default", "Show", () => cb.signIn(r.upstream), { disabled: held }), btn("secondary", "Cancel", () => void word(r, "/sign-in/cancel", "Couldn't cancel the sign-in"), { disabled: held })]
       : state === "out"
-        ? [canSignIn ? btn("default", "Sign in", () => cb.signIn(r.upstream), { disabled: held }) : null, signOutBtn]
+        ? [canSignIn ? btn("default", "Sign in", () => cb.signIn(r.upstream), { disabled: held }) : null]
         : state === "unknown"
-          ? [canSignIn ? btn("secondary", "Sign in", () => cb.signIn(r.upstream), { disabled: held }) : null, signOutBtn]
-          : [credit, signOutBtn];
+          ? [canSignIn ? btn("secondary", "Sign in", () => cb.signIn(r.upstream), { disabled: held }) : null]
+          : [credit];
     return m("div", { class: `cag-row is-${state}`, "data-upstream": r.upstream },
       m("span", { class: "cag-dot", "aria-hidden": "true" }),
       m("div", { class: "cag-main" },
         m("div", { class: "cag-top" }, m("span", { class: "cag-label" }, r.label), who),
-        windows.length || a?.at
+        windows.length || (id && a?.noWindows)
           ? m("div", { class: "cag-wins" },
               ...windows.map((w) => meter(w, t, a)),
-              id && !windows.length && a?.noWindows ? m("span", { class: "cag-quiet" }, a.noWindows) : null,
-              a?.at ? m("span", { class: "cag-age" }, `Updated ${ago(a.at, t)}`) : null)
+              windows.length ? null : m("span", { class: "cag-quiet" }, a?.noWindows))
           : null,
         shared.historyLine(r, "cag-quiet", true),
         !gone && !r.off && !r.added && r.workerHistory === "blocked" && !keeper.rows().some((a) => a.workerFor === r.upstream)
@@ -264,9 +264,11 @@ export function renderAgents(body, cb, io = {}) {
         failed ? m("div", { class: "cag-failed" }, `The last sign-in didn't finish: ${failed}.`) : null,
         line),
       m("div", { class: "cag-acts" },
+        r.off || gone ? null : models.button(r),
         ...acts,
-        gone || state === "off" ? null : iconBtn("refreshCw", held ? "Checking…" : checkWords(r), () => void check(r), { disabled: held, cls: held ? "is-busy" : "" }),
-        more));
+        gone || state === "off" ? null : iconBtn("refreshCw", held ? "Checking…" : checkWords(r), () => void check(r), { disabled: held, cls: held ? "is-busy" : "", ...(a?.at && !held ? { title: `Updated ${ago(a.at, t)}. ${checkWords(r)}` } : {}) }),
+        more),
+      r.off || gone ? null : models.list(r));
   };
 
   // ---- an agent -----------------------------------------------------------------------------------------------------
@@ -394,41 +396,6 @@ export function renderAgents(body, cb, io = {}) {
         })));
   };
 
-  /** The providers as the models folds read and change them; read the first time a fold opens. @type {ReturnType<typeof providersState> | null} */
-  let models = null;
-  /** Each agent's models fold, kept across paints: its rows are built the first time it opens. @type {Map<string, { det: any, note: any }>} */
-  const folds = new Map();
-  /**
-   * An agent's models (HarnessV4_Settings_Plan HS-D12, HC-49): the rows a provider's page shows — in the picker or not,
-   * add one by name, tune it — for the account its models line reads. Each changes them, and what they are read from
-   * (/upstreams) is a full device's: a view-only device's page has no fold (harness.css `data-writes`).
-   * @param {CodingAgent} e
-   */
-  const modelsFold = (e) => {
-    if (!e.primary) return null;
-    const key = `${e.id}|${e.primary}`;
-    let got = folds.get(key);
-    if (!got) {
-      const note = m("p", { class: "cag-mrows-note" });
-      /** @type {any} */
-      let part = null;
-      const det = /** @type {any} */ (m("details", { class: "cag-mrows", "data-writes": "" }, m("summary", {}, "Models: in the picker or not, add one by name, tune one"), note));
-      det.ontoggle = () => {
-        if (!det.open) return;
-        if (part) return part.reopen();
-        models ||= providersState(call, subscribe);
-        part = createModelRows({ state: models, id: String(e.primary), onToast: toast, subscribe, now }, { h: m, api: call, dialog: openDialog, confirm: ask });
-        det.append(part.el);
-        void models.read();
-      };
-      got = { det, note };
-      folds.set(key, got);
-    }
-    // Its Default turned off by itself: the account its models line reads now.
-    got.note.replaceChildren(e.upstreams.length < 2 ? "" : e.primary === e.id ? "Its Default account's models. An account added starts from this list and keeps its own." : "The models of the account it runs on, its Default turned off. Each account keeps its own list.");
-    return got.det;
-  };
-
   /**
    * Its Update asked for already: under way, a version checked now, or one waiting to be moved to as soon as it may.
    * @param {CodingAgent} e
@@ -546,8 +513,7 @@ export function renderAgents(body, cb, io = {}) {
         : null,
       update,
       updates,
-      rows.length ? m("div", { class: "cag-rows" }, ...rows.map((r) => accountRow(r, e.gone))) : null,
-      modelsFold(e));
+      rows.length ? m("div", { class: "cag-rows" }, ...rows.map((r) => accountRow(r, e.gone))) : null);
   };
 
   /** An agent to add: what it is, who makes it, how it installs, and the one thing it offers. @param {CodingAgent} e */
@@ -627,7 +593,7 @@ export function renderAgents(body, cb, io = {}) {
     if (menusOn.size) return;
     const list = agents.now();
     const rows = keeper.rows();
-    const key = JSON.stringify([list, rows, [...busy], [...working], [...shown], query, Math.floor(now() / 60_000)]);
+    const key = JSON.stringify([list, rows, models.sign(), [...busy], [...working], [...shown], query, Math.floor(now() / 60_000)]);
     if (key === painted) return;
     painted = key;
     keepingFocus(root, () => draw(list, rows));
@@ -665,5 +631,5 @@ export function renderAgents(body, cb, io = {}) {
   /** @type {(() => void)[]} */
   const offs = [];
   const drawn = () => (root.isConnected === false ? offs.forEach((off) => off()) : paint());
-  offs.push(keeper.listen(drawn), agents.listen(drawn));
+  offs.push(keeper.listen(drawn), agents.listen(drawn), models.stop);
 }

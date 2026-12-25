@@ -268,7 +268,7 @@ describe("a query (HS-D69)", () => {
       ["glm-5.3", "Providers › Z.ai", { section: "providers", start: "provider:zai", selector: '[data-family="glm-5.3"]' }],
       ["glm-5.3", "Providers › Cerebras", { section: "providers", start: "provider:cerebras", selector: '[data-family="cerebras/glm-5.3"]' }],
     ]);
-    assert.deepEqual(findHits(thingHits(THINGS), "sonnet").map((x) => [x.where, x.go]), [["Coding agents › Claude Code", { section: "agents" }]]);
+    assert.deepEqual(findHits(thingHits(THINGS), "sonnet").map((x) => [x.where, x.go]), [["Coding agents › Claude Code", { section: "agents", start: "models:claude-code", selector: '[data-model="cc/sonnet"]' }]]);
   });
 
   // (fails before: yes — the owner's 10-20 two tabs: an agent's result opened the page wherever it stood; U13: one page,

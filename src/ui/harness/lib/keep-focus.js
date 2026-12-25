@@ -53,6 +53,13 @@ const afterRedraw = new Set();
  */
 export const onRedrawn = (fn) => void afterRedraw.add(fn);
 
+let redraws = 0;
+/**
+ * Whether a redraw is under way: a field it takes away and puts back tells its `change` and `blur`, though nobody left it
+ * and what stands in it may be half typed.
+ */
+export const redrawing = () => redraws > 0;
+
 /** By root, the control that came back switched off with the focus it had. @type {WeakMap<object, { path: number[], sign: string }>} */
 const waiting = new WeakMap();
 
@@ -66,7 +73,12 @@ export function keepingFocus(root, redraw, doc = typeof document === "undefined"
   const own = had && had !== root && root?.contains?.(had) ? pathUnder(root, had) : null;
   const { path, sign } = own ? { path: own, sign: controlSign(had) } : (doc && (!had || had === /** @type {any} */ (doc).body) && waiting.get(root)) || { path: null, sign: "" };
   if (root) waiting.delete(root);
-  redraw();
+  redraws++;
+  try {
+    redraw();
+  } finally {
+    redraws--;
+  }
   for (const fn of afterRedraw) fn();
   if (!path || !doc) return;
   // Kept, moved or not: its own focus again where a move let it go.

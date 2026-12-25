@@ -11,6 +11,7 @@ import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKe
 import { savedTools, savedTurn, toolLine, toolSummary } from "./chat-tools.js";
 import { cacheLine, savedCache } from "./chat-cache.js";
 import { accountOrder } from "./account-order.js";
+import { runAgentModels } from "./agent-models.js";
 import { FALLBACK_USAGE, fallbackOrder } from "./fallback.js";
 import { claimCells, heldClaims, learningModels, learningWords, modelWords, openQuestions, questionCells, setLearningModel } from "./memory.js";
 import { runSetup } from "./setup.js";
@@ -675,7 +676,7 @@ export const COMMANDS = [
   },
   {
     name: "agents",
-    usage: "agents [list | limits | order <id> | revoke-paid <connection> | preview <id> chat <chat> | preview <id> model <model> | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove|workers <id>]",
+    usage: "agents [list | limits | order <id> | revoke-paid <connection> | preview <id> chat <chat> | preview <id> model <model> | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | models <id> [show|hide <model>,… | copy <account>] | account add|rename|on|off|remove|workers <id>]",
     summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
       "filament agents               the coding agents on this computer: who each is signed in as, the version it runs",
@@ -705,6 +706,10 @@ export const COMMANDS = [
       "filament agents sign-out <id> sign it out",
       "--account <name>              one of an agent's accounts (Default, or one you added in Settings › Coding agents)",
       "                              for sign-in, check and sign-out; check alone reads each that is on",
+      "filament agents models <id>   which of its models the pickers show for an account, and the ones that came since you",
+      "                              chose; show <model>,… or hide <model>,… (or all) changes it, copy <another account>",
+      "                              takes over what that one shows; --account <name> for one of its accounts. Each keeps",
+      "                              a list of its own, as in Settings › Coding agents",
       "filament agents account add <id> <name>   another account beside the agent's Default (a folder of its own where the",
       "                              agent keeps its login in one; a name no other account has), then: agents sign-in <id> --account <name>",
       "filament agents account workers codex private|share|block --account Default   set up private workers or change sharing in personal Recents.",
@@ -817,6 +822,11 @@ export const COMMANDS = [
       }
       const id = need(arg, `agents ${sub} <id>`);
       if (sub === "sign-in") return (await signIn(ctx, id)) ? EXIT.ok : EXIT.failed;
+      if (sub === "models") {
+        const done = await runAgentModels(client, r, id, r.words.slice(2));
+        if (!json(r, done.json)) r.out(done.lines.join("\n"));
+        return;
+      }
       if (sub === "sign-out") {
         const row = await accountOf(client, id, { account: accountFlag(r.flags), term: r.term });
         await client.post(`/agent-accounts/${encodeURIComponent(row.upstream)}/sign-out`, {});

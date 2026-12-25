@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { ConcurrencyGate, HealthBoard, LEARNED_CEILING_MS, LEARNED_HOLD_MOST_MS, LEARNED_KEPT_MS } from "../src/services/health.js";
 import { confirmedWords, ordinal, slotOf, slotWords } from "../src/core/slots.js";
 import { lendsWords, seatsOf } from "../src/core/pool.js";
-import { heldWords } from "../src/ui/harness/lib/model-rows.js";
+import { heldWords } from "../src/ui/harness/lib/model-acts.js";
 import { judgeReply } from "../src/app/pipeline/dispatch/verdict.js";
 import * as attempt from "../src/app/pipeline/dispatch/attempt.js";
 import { mockTimers } from "./helpers/clock.js";

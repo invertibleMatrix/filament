@@ -223,6 +223,11 @@ const every = (n, cls) => all(n, (x) => String(x.attrs?.class || "").split(/\s+/
 const one = (n, cls) => every(n, cls)[0];
 /** The button under `n` whose words, or whose label, are these. @param {any} n @param {string} words */
 const btn = (n, words) => buttonsOf(n).find((b) => textOf(b) === words || b.attrs["aria-label"] === words);
+/** Sign out, in an account's menu. @param {any} p @param {string} upstream */
+const pressSignOut = (p, upstream) => {
+  btn(rowOf(p.body, upstream), "More").dispatch("click");
+  p.menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Sign out…").onClick();
+};
 /** An account's row on the page. @param {any} n @param {string} upstream */
 const rowOf = (n, upstream) => all(n, (x) => x.attrs?.["data-upstream"] === upstream)[0];
 
@@ -230,13 +235,16 @@ const rowOf = (n, upstream) => all(n, (x) => x.attrs?.["data-upstream"] === upst
  * Settings → Coding agents over these rows: the routes answered by `answer`, the sheet's answer `confirm`, every
  * dialog, menu, copy, toast, sign-in, install and page opened kept.
  * @param {any[]} rows
- * @param {{ answer?: (method: string, path: string, body: any) => any, confirm?: boolean, agents?: any }} [o]
- *   `agents`: the entries as the server sends them (else one connected per agent the rows run)
+ * @param {{ answer?: (method: string, path: string, body: any) => any, confirm?: boolean, agents?: any, upstreams?: any[] }} [o]
+ *   `agents`: the entries as the server sends them (else one connected per agent the rows run); `upstreams`: the accounts
+ *   as GET /api/upstreams answers them
  */
 function settings(rows, o = {}) {
   const k = keeperOf(rows);
   const a = /** @type {any} */ ("agents" in o ? listKeeper(o.agents) : agentsOf(k.keeper));
-  const { calls, api } = routes(o.answer);
+  // The page reads the providers for its counts of models (account-models.test.js): never among a test's calls.
+  const { calls, api: ask } = routes(o.answer);
+  const api = (/** @type {string} */ path, /** @type {any} */ init) => (path === "/upstreams" && !init ? Promise.resolve({ upstreams: o.upstreams || [], version: 1 }) : ask(path, init));
   /** @type {string[]} */
   const signIns = [];
   /** @type {string[]} */
@@ -338,9 +346,9 @@ describe("Settings → Coding agents", () => {
     // (fails before: no — a guard the mutation pass asked for: no window had reset when its row was drawn)
     const reset = rowOf(settings([acct({}, [{ ...SIGNED_IN[0], windows: [win("five_hour", 42, NOW - HOUR), weekly(85, NOW + 3 * DAY)] }])]).body, "claude-code");
     assert.deepEqual(every(reset, "cag-win").map((m) => textOf(m)), ["week|85%"], "a window past its reset draws no meter");
-    assert.equal(textOf(one(shown, "cag-age")), "Updated just now");
-    // Signed in: Sign out, Check now, and its menu.
-    assert.deepEqual(buttonsOf(one(shown, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Sign out", checkWords(acct()), "More"]);
+    // Signed in: its models, Check now, which says when it was last heard, and its menu.
+    assert.deepEqual(buttonsOf(one(shown, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Models", checkWords(acct()), "More"]);
+    assert.equal(btn(shown, checkWords(acct())).attrs.title, `Updated just now. ${checkWords(acct())}`);
   });
 
   // (fails before: yes — the owner's of 12-22: Claude Code's two weekly limits, every model's and Fable's own, both read
@@ -367,9 +375,9 @@ describe("Settings → Coding agents", () => {
     const r = rowOf(p.body, "claude-code");
     assert.ok(r.attrs.class.includes("is-in"), "it runs as someone: the key");
     assert.equal(textOf(one(r, "cag-held")), HELD_WORDS);
-    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), [checkWords(acct()), "More"], "no Sign out");
+    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Models", checkWords(acct()), "More"]);
     btn(r, "More").dispatch("click");
-    assert.deepEqual(p.menus[0].items.map((i) => i.label), ["Turn off"], "no Sign in again: its menu turns it off alone");
+    assert.deepEqual(p.menus[0].items.map((i) => i.label), ["Turn off"], "no Sign out and no Sign in again: its menu turns it off alone");
   });
 
   // The owner's of 11-11 (key-models.test.js): an account on an Anthropic API key also offers the models Anthropic
@@ -426,10 +434,10 @@ describe("Settings → Coding agents", () => {
     const r = rowOf(p.body, "antigravity-acp");
     assert.deepEqual(r.attrs.class.split(" "), ["cag-row", "is-in"]);
     assert.equal(textOf(one(r, "cag-top")), "Default|Signed in. It doesn't say which account");
-    assert.equal(textOf(one(r, "cag-age")), "Updated just now");
-    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Sign out", checkWords(unnamed(agy())), "More"]);
+    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Models", checkWords(unnamed(agy())), "More"]);
     btn(r, "More").dispatch("click");
-    assert.deepEqual(p.menus[0].items.map((i) => i.label), ["Sign in again…", "Turn off"]);
+    assert.deepEqual(p.menus[0].items.map((i) => i.label), ["Sign in again…", "Sign out…", "Turn off"]);
+    p.menus[0].opts.onClose();
     // One whose agent hasn't started yet: its CLI said yes, and Check now asks it as whom.
     const alpha = rowOf(p.body, "claude-code-alpha");
     assert.deepEqual([alpha.attrs.class.split(" "), textOf(one(alpha, "cag-top"))], [["cag-row", "is-in"], "Alpha|Signed in: Check now asks it as whom"]);
@@ -454,18 +462,26 @@ describe("Settings → Coding agents", () => {
     ]);
     const fresh = rowOf(p.body, "keyed");
     assert.deepEqual([fresh.attrs.class.split(" "), textOf(one(fresh, "cag-top")), textOf(one(fresh, "cag-held"))], [["cag-row", "is-unknown"], "Default|It doesn't say which account it runs on", "Key kept; its next turn tries it."]);
-    assert.deepEqual(buttonsOf(one(fresh, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Sign in", "Sign out", checkWords(acct(keyed())), "More"]);
+    const menuOf = (/** @type {string} */ upstream) => {
+      btn(rowOf(p.body, upstream), "More").dispatch("click");
+      const { items, opts } = /** @type {any} */ (p.menus.at(-1));
+      opts.onClose();
+      return items.map((/** @type {any} */ i) => i.label);
+    };
+    assert.deepEqual(buttonsOf(one(fresh, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Models", "Sign in", checkWords(acct(keyed())), "More"]);
+    assert.deepEqual(menuOf("keyed"), ["Sign out…", "Turn off"]);
     const signedIn = rowOf(p.body, "keyed-in");
-    assert.deepEqual(buttonsOf(one(signedIn, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Sign out", checkWords(acct(keyed())), "More"]);
+    assert.deepEqual(buttonsOf(one(signedIn, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Models", checkWords(acct(keyed())), "More"]);
     assert.equal(one(signedIn, "cag-held"), undefined, "no end to speak of: no line");
-    btn(signedIn, "Sign out").dispatch("click");
+    pressSignOut(p, "keyed-in");
     await settle();
     assert.deepEqual(p.asked[0], { title: "Sign out of Keyed?", description: "Filament forgets the key it keeps for this account. Sign in takes one again.", confirmLabel: "Sign out", destructive: true });
     assert.deepEqual(p.calls, [["POST", "/agent-accounts/keyed-in/sign-out", undefined]]);
-    assert.equal(btn(rowOf(p.body, "keyed-none"), "Sign out"), undefined);
+    assert.deepEqual(menuOf("keyed-none"), ["Sign in again…", "Turn off"]);
     const refused = rowOf(p.body, "keyed-out");
     assert.deepEqual([textOf(one(refused, "cag-top")), one(refused, "cag-held")], ["Default|Nobody is signed in", undefined], "tried since, and refused: the row says that alone");
-    assert.deepEqual(buttonsOf(one(refused, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Sign in", "Sign out", checkWords(acct(keyed())), "More"]);
+    assert.deepEqual(buttonsOf(one(refused, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Models", "Sign in", checkWords(acct(keyed())), "More"]);
+    assert.deepEqual(menuOf("keyed-out"), ["Sign out…", "Turn off"]);
   });
 
   test("a sign-in under way: Show brings its sheet back, Cancel stops it through its route", async () => {
@@ -475,7 +491,7 @@ describe("Settings → Coding agents", () => {
     const r = rowOf(p.body, "claude-code");
     assert.ok(r.attrs.class.includes("is-signing"));
     assert.equal(textOf(one(r, "cag-top")), "Default|Signing in · Anthropic Console");
-    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]).slice(0, 2), ["Show", "Cancel"]);
+    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]).slice(0, 3), ["Models", "Show", "Cancel"]);
     btn(r, "Show").dispatch("click");
     assert.deepEqual(p.signIns, ["claude-code"]);
     btn(r, "Cancel").dispatch("click");
@@ -489,21 +505,21 @@ describe("Settings → Coding agents", () => {
     const p = settings([acct({}, SIGNED_IN), added("Work", {}, SIGNED_IN), acct({ upstream: "cursor", name: "Cursor", type: "cursor-sdk", agent: "cursor", agentName: "Cursor", style: "key" }, [{ source: "s", identity: CURSOR_KEY }])], {
       answer: (method, path) => (path === "/agent-accounts/claude-code/sign-out" ? { ok: true, agent: out } : new Error("a turn is running on it")),
     });
-    btn(rowOf(p.body, "claude-code"), "Sign out").dispatch("click");
+    pressSignOut(p, "claude-code");
     await settle();
     assert.deepEqual(p.asked[0], { title: "Sign out of Claude Code?", description: "This signs Claude Code out on this computer — its own CLI too, wherever you use it.", confirmLabel: "Sign out", destructive: true });
     assert.deepEqual(p.calls, [["POST", "/agent-accounts/claude-code/sign-out", undefined]]);
     assert.ok(rowOf(p.body, "claude-code").attrs.class.includes("is-out"), "the account as the route answered");
-    btn(rowOf(p.body, "claude-code-work"), "Sign out").dispatch("click");
+    pressSignOut(p, "claude-code-work");
     await settle();
     assert.equal(p.asked[1].title, "Sign out of Claude Code · Work?");
     assert.equal(p.asked[1].description, "Its sign-in goes from the folder Filament keeps for it. Sign in brings one back.");
     assert.deepEqual(p.toasts, [["Couldn't sign out: a turn is running on it", "err"]]);
-    btn(rowOf(p.body, "cursor"), "Sign out").dispatch("click");
+    pressSignOut(p, "cursor");
     await settle();
     assert.equal(p.asked[2].description, "Filament forgets the key Cursor made for this account. The key stays valid at Cursor until it expires, or until you revoke it in Cursor's dashboard.");
     const no = settings([acct({}, SIGNED_IN)], { confirm: false });
-    btn(rowOf(no.body, "claude-code"), "Sign out").dispatch("click");
+    pressSignOut(no, "claude-code");
     await settle();
     assert.deepEqual(no.calls, [], "asked, and declined: nothing is sent");
   });
@@ -514,7 +530,7 @@ describe("Settings → Coding agents", () => {
     assert.deepEqual(p.k.did, ["check claude-code"]);
     const waiting = btn(rowOf(p.body, "claude-code"), "Checking…");
     assert.ok("disabled" in waiting.attrs && waiting.attrs.class.includes("is-busy"));
-    assert.ok("disabled" in btn(rowOf(p.body, "claude-code"), "Sign out").attrs, "the row's other buttons wait too");
+    assert.ok("disabled" in btn(rowOf(p.body, "claude-code"), "More").attrs, "the row's menu waits too");
     p.k.release();
     await settle();
     assert.equal("disabled" in btn(rowOf(p.body, "claude-code"), checkWords(acct())).attrs, false);
@@ -562,12 +578,12 @@ describe("Settings → Coding agents", () => {
           : method === "DELETE" ? new Error("a turn is running on it") : null,
     });
     btn(rowOf(p.body, "claude-code"), "More").dispatch("click");
-    assert.deepEqual(p.menus[0].items.map((i) => i.label), ["Sign in again…", "Turn off"], "a Default is neither renamed nor removed");
+    assert.deepEqual(p.menus[0].items.map((i) => i.label), ["Sign in again…", "Sign out…", "Turn off"], "a Default is neither renamed nor removed");
     p.menus[0].items[0].onClick();
     assert.deepEqual(p.signIns, ["claude-code"]);
     btn(rowOf(p.body, "claude-code-work"), "More").dispatch("click");
-    assert.deepEqual(p.menus[1].items.map((i) => [i.label, i.variant]), [["Sign in again…", undefined], ["Turn off", undefined], ["Rename…", undefined], ["Remove…", "destructive"]]);
-    p.menus[1].items[2].onClick();
+    assert.deepEqual(p.menus[1].items.map((i) => [i.label, i.variant]), [["Sign in again…", undefined], ["Sign out…", undefined], ["Turn off", undefined], ["Rename…", undefined], ["Remove…", "destructive"]]);
+    p.menus[1].items[3].onClick();
     const d = p.dialogs[0];
     assert.deepEqual([d.title, one(d.body, "cag-name-input").value], ["Rename Claude Code · Work", "Work"]);
     one(d.body, "cag-name-input").value = "Default";
@@ -701,39 +717,35 @@ function signInSheet(rows, upstream, o = {}) {
   };
 }
 
-describe("an agent's models fold (HarnessV4_Settings_Plan HS-D12, HC-49)", () => {
-  // (fails before: yes — an agent's models were tuned only in the console's model table)
-  test("collapsed and read on its first open: the rows a provider's page shows, for the Default account's models", async () => {
-    const fam = { id: "claude-code/sonnet", name: "Sonnet", kind: "chat", lead: "claude-code/sonnet", members: [{ id: "claude-code/sonnet", name: "sonnet", source: "discovered" }] };
-    const p = settings([acct({}, SIGNED_IN), added("Work")], {
-      answer: (method, path) => {
-        if (path === "/upstreams") return { version: 3, upstreams: [{ id: "claude-code", name: "Claude Code", type: "acp", agent: true, enabled: true, prefix: null, routes: [], hiddenModels: [], models: [], pricing: {}, rules: {} }] };
-        if (path.startsWith("/models/caps")) return { models: [{ id: "claude-code/sonnet", caps: null }], families: [fam], errors: [] };
-        if (path.startsWith("/models")) return { models: [], upstreams: { "claude-code": { all: ["sonnet"], listed: ["sonnet"] } } };
+// Which models an account shows in the picker: the list itself is account-models.test.js's.
+describe("an account's models on its row", () => {
+  // (fails before: yes — one fold under the card held the Default account's models alone)
+  test("each account that is on counts its own beside its acts, and opens its list under its row; the page's next draws keep it", async () => {
+    const view = (/** @type {string} */ id, /** @type {any} */ o) => ({ id, name: id, type: "acp", agent: true, enabled: true, prefix: null, routes: [], hiddenModels: [], models: [], pricing: {}, rules: {}, ...o });
+    const fam = (/** @type {string} */ up) => ({ id: `${up}/sonnet`, name: "sonnet", label: "Sonnet 5.6", kind: "chat", lead: `${up}/sonnet`, members: [{ id: `${up}/sonnet`, name: "sonnet", source: "discovered" }] });
+    const p = settings([acct({}, SIGNED_IN), added("Work", {}, SIGNED_IN), added("Spare", { off: true })], {
+      upstreams: [view("claude-code", { modelCounts: { shown: 3, total: 15 } }), view("claude-code-work", { modelCounts: { shown: 1, total: 1 } }), view("claude-code-spare", {})],
+      answer: (_method, path, body) => {
+        if (path.startsWith("/models/caps")) return { models: [], families: [fam(body.upstream.id)], errors: [] };
+        if (path.startsWith("/models")) return { models: [], upstreams: { "claude-code-work": { listed: ["sonnet"] } } };
         if (path.startsWith("/usage/days")) return { total: { rows: [] } };
         return undefined;
       },
     });
-    const card = every(p.body, "cag-card").find((c) => c.attrs["data-agent"] === "claude-code");
-    const fold = one(card, "cag-mrows");
-    assert.equal(textOf(fold), "Models: in the picker or not, add one by name, tune one|Its Default account's models. An account added starts from this list and keeps its own.");
-    assert.equal(p.calls.length, 0, "nothing is read while it is folded");
-    fold.open = true;
-    fold.ontoggle();
-    for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
-    const rows = one(fold, "mrows");
-    assert.equal(rows.attrs["data-upstream"], "claude-code");
-    assert.match(textOf(rows), /Sonnet/);
-    assert.match(textOf(rows), /\|plan\|/, "an agent's turns are paid by its plan");
-    fold.ontoggle();
-    assert.equal(every(fold, "mrows").length, 1, "built once");
-  });
-
-  // (fails before: yes — the review of 4e913bf96: with its Default turned off, the fold said its Default's models of another account's)
-  test("its Default turned off: the fold names the models of the account it runs on", () => {
-    const p = settings([acct({ off: true }, SIGNED_IN), added("Work", {}, SIGNED_IN)]);
-    const card = every(p.body, "cag-card").find((c) => c.attrs["data-agent"] === "claude-code");
-    assert.equal(textOf(one(card, "cag-mrows")), "Models: in the picker or not, add one by name, tune one|The models of the account it runs on, its Default turned off. Each account keeps its own list.");
+    const landed = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+    await landed();
+    const button = (/** @type {string} */ upstream) => one(rowOf(p.body, upstream), "cam-btn");
+    assert.deepEqual([textOf(button("claude-code")), textOf(button("claude-code-work")), button("claude-code-spare")], ["3 of 15 models", "1 of 1 model", undefined]);
+    assert.deepEqual(p.calls, [], "no list is read before one opens");
+    button("claude-code-work").dispatch("click");
+    await landed();
+    const list = one(rowOf(p.body, "claude-code-work"), "cam");
+    assert.match(textOf(list), /^Shown in the picker for Work\|.*Sonnet 5\.6/);
+    assert.equal(one(rowOf(p.body, "claude-code"), "cam"), undefined);
+    p.k.set([acct({}, SIGNED_IN), added("Work", { lastSignIn: { outcome: "failed", error: "no", at: NOW } }, SIGNED_IN)]);
+    assert.equal(one(rowOf(p.body, "claude-code-work"), "cam"), list, "the same list, in the row drawn anew");
+    button("claude-code-work").dispatch("click");
+    assert.equal(one(p.body, "cam"), undefined);
   });
 });
 
@@ -1387,7 +1399,7 @@ describe("Settings → Coding agents: the agents (AC3-8)", () => {
     p.a.set(listOf([claude(), npxOn({ lastInstall: { outcome: "failed", error: "the install ended with code 1", at: NOW } })]));
     const after = every(p.body, "cag-card");
     assert.equal(one(after[0], "cag-callout"), undefined);
-    assert.deepEqual(offers(after[0], "claude-code"), ["Sign out", "Ask Claude who it runs as, how much of its plan is used and its models now", "More"], "back: all of it");
+    assert.deepEqual(offers(after[0], "claude-code"), ["Models", "Ask Claude who it runs as, how much of its plan is used and its models now", "More"], "back: all of it");
     assert.equal(textOf(one(after[1], "cag-failed")), "The last update didn't finish: the install ended with code 1.");
   });
 
@@ -1499,7 +1511,7 @@ describe("Settings → Coding agents: the agents (AC3-8)", () => {
       acct({ upstream: "cx", name: "Codex", type: "codex", agent: "codex", agentName: "Codex", login: "codex login", ways: [{ id: "chatgpt", name: "ChatGPT", description: "" }] }, reports);
     const p = settings([codex([spent])]);
     const r = rowOf(p.body, "cx");
-    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b)).slice(0, 2), ["Use a reset credit", "Sign out"]);
+    assert.deepEqual(buttonsOf(one(r, "cag-acts")).map((b) => textOf(b)).slice(0, 2), ["Models", "Use a reset credit"]);
     btn(r, "Use a reset credit").dispatch("click");
     await settle();
     assert.deepEqual(p.credits, ["cx"]);
@@ -1508,8 +1520,8 @@ describe("Settings → Coding agents: the agents (AC3-8)", () => {
   });
 
   // (fails before: yes — the page drew every act on a view-only device's page too — Sign in, Check now, ⋯, Add account,
-  // Connect, Install…, Refresh, the switch, the models fold —, each a write its server refuses that device, pressable there)
-  test("every act on the page is a write a view-only device's page hides (harness.css `data-writes`), the switch's row and the models fold with them; the email, a copy and a menu with a version or a website to read are none", () => {
+  // Connect, Install…, Refresh, the switch, the models —, each a write its server refuses that device, pressable there)
+  test("every act on the page is a write a view-only device's page hides (harness.css `data-writes`), the switch's row and an account's models with them; the email, a copy and a menu with a version or a website to read are none", () => {
     /** Every button under `n` in its words, and whether a view-only device's page hides it: it, or what it stands in, writes. @param {any} n @param {boolean} [hid] @param {[string, boolean][]} [out] */
     const shownAs = (n, hid = false, out = []) => {
       if (!n || typeof n !== "object") return out;
@@ -1528,11 +1540,10 @@ describe("Settings → Coding agents: the agents (AC3-8)", () => {
     const words = (hid) => pressed.filter(([, h]) => h === hid).map(([w]) => w);
     assert.deepEqual(words(false), ["More for Claude Code", "d••@example.com", "Copy the line"], "a menu holding Claude Code's website, the email shown, and the CLI's line copied");
     assert.deepEqual(words(true), [
-      "Add account", "Ask for its models again", "Sign out", checkWords(signedIn), "More",
-      "More for Gemini", "Ask for its models again", checkWords(cli), "More",
+      "Add account", "Ask for its models again", "Models", checkWords(signedIn), "More",
+      "More for Gemini", "Ask for its models again", "Models", checkWords(cli), "More",
       "Keep coding agents up to date", "Also take newer releases", "Refresh", "Install…", "Connect",
     ], "each act of a card, of an account, and of the list to add from; a menu of writes alone");
-    assert.deepEqual(every(p.body, "cag-mrows").map((d) => "data-writes" in d.attrs), [true, true], "each models fold, which reads /upstreams and changes them");
     btn(one(p.body, "cag-card"), "More for Claude Code").dispatch("click");
     assert.deepEqual(p.menus[0].items.map((i) => [i.label, !!i.writes]), [["Its website", false], ["Turn off", true]], "the menu lists its website alone there (lib/ui.js `writes`)");
   });

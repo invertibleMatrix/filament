@@ -19,7 +19,7 @@ export function versionOf(text) {
  * its bracketed hint ("claude-haiku-4-5-20251001": haiku, 4.5, 20251001; "opus[1m]": opus, no version, 1m).
  * @param {unknown} text
  */
-function partsOf(text) {
+export function partsOf(text) {
   const low = String(text ?? "").toLowerCase();
   const bare = low.replace(/\[.*?\]|\(.*?\)/g, " ");
   const date = /(?:^|[^\d])(20\d{6})(?!\d)/.exec(bare)?.[1] || "";

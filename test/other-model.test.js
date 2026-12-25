@@ -19,7 +19,7 @@ import { selectSdkModel } from "../src/cursor-sdk.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { disposeTokenCalib, initTokenCalib, observeCountedModel } from "../src/services/token-calib.js";
 import { factsLine, shimLineOf } from "../src/ui/harness/lib/labels.js";
-import { pingWords } from "../src/ui/harness/lib/model-rows.js";
+import { pingWords } from "../src/ui/harness/lib/model-acts.js";
 import { cardFacts, cardState } from "../src/ui/harness/conversation/agent-card.js";
 import { startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";

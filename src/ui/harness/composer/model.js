@@ -19,7 +19,7 @@ import { popover } from "../lib/ui.js";
 import { accountOrderDialog, whereNext } from "../lib/account-order.js";
 import { openFallbackPin } from "../lib/fallback-pin.js";
 import { leftWords, rowNames } from "../lib/fallback-words.js";
-import { VENDORS, familyName, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
+import { VENDORS, familyName, noteWords, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
 import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
 import { cardIcon, cardTone, cardWriters, tagOf } from "../lib/agent-cards.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
@@ -185,9 +185,8 @@ const usd = (n) => `$${n >= 10 ? Math.round(n) : Number(n.toFixed(2)).toString()
 export function familyFacts(f) {
   /** @type {{ text: string, title?: string, said?: true }[]} */
   const out = [];
-  const name = familyName(f).toLowerCase();
-  const said = String(f.note || "").split(" · ").map((x) => x.trim().replace(/\.$/, "")).filter((x) => x && x.toLowerCase() !== name);
-  if (said.length) out.push({ text: said.join(" · "), title: String(f.note), said: true });
+  const said = noteWords(f);
+  if (said) out.push({ text: said, title: String(f.note), said: true });
   const opts = (f.window?.options || []).map(Number).filter((n) => n > 0);
   const std = Number(f.window?.standard || f.context_window) || 0;
   const most = Math.max(std, ...opts);

@@ -15,8 +15,6 @@ import { aggregateModels } from "../src/core/routing.js";
 import { modelRoutesView, setBackups } from "../src/app/model-routes.js";
 import { normalizeConfig } from "../src/services/config/store.js";
 import { OFF_NOTE, bestName, chainWords, sheetSentence } from "../src/ui/harness/lib/model-backups.js";
-import { createModelRows } from "../src/ui/harness/lib/model-rows.js";
-import { providersState } from "../src/ui/harness/lib/providers-state.js";
 import { FAILOVER_OFF, FAILOVER_ON, FAILOVER_ROW, failoverCard } from "../src/ui/harness/settings/failover-card.js";
 import { renderProviders } from "../src/ui/harness/settings/providers.js";
 import { renderGeneral, SEARCH_ROWS as GENERAL_ROWS } from "../src/ui/harness/settings/general.js";
@@ -208,23 +206,6 @@ describe("a model's backups on its provider's page", () => {
     assert.deepEqual(buttonsOf(acts).map((b) => textOf(b)).slice(-2), ["Tune ›", "Backups ›"]);
     assert.equal(every(glm, "mdl-chain").length, 0, "no backups, nothing said");
     assert.equal(textOf(every(rowOf(p.body, "zai/glm-4.5"), "mdl-chain")[0]), "Then OpenRouter as x/grok");
-  });
-
-  // (fails before: yes — HS-D59: a coding agent's model takes none; the owner's of 11-09: its card's own refresh is the
-  // icon on its models line, so Refresh list is a provider's alone)
-  test("a coding agent's card: no Backups ›, and no Refresh list beside its models line's own", async () => {
-    const s = await serverOf();
-    const state = providersState(s.api);
-    await state.read();
-    const { modelBackups } = await import("../src/ui/harness/lib/model-backups.js");
-    const backups = modelBackups({}, { h: fakeH, api: s.api, subscribe: fakeBus().subscribe });
-    const agent = createModelRows({ state, id: "cc", now: () => NOW, backups }, /** @type {any} */ ({ h: fakeH, api: s.api }));
-    const provider = createModelRows({ state, id: "zai", now: () => NOW }, /** @type {any} */ ({ h: fakeH, api: s.api }));
-    await flush();
-    assert.ok(every(agent.el, "mrow").length > 1, textOf(agent.el));
-    assert.equal(has(agent.el, "Backups ›"), false);
-    assert.equal(has(agent.el, "Refresh list"), false);
-    assert.equal(has(provider.el, "Refresh list"), true, "a provider's page keeps it");
   });
 
   // (fails before: yes — HC-70, HC-73, HC-96: the sheet picks the name OpenRouter serves, Save keeps the route)

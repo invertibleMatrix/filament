@@ -291,6 +291,19 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     const u = savedUpstream(id);
     return u && isAgentUpstream(u) ? newOf(u, localModelCache.get(id)?.names || []) : [];
   };
+  /**
+   * The names an account lists that the pickers leave out though nobody took out those very names: the ones that came
+   * since, and a new level of a model that is out. A page that changes the list sends them with the rest, or they would
+   * show from then on.
+   * @param {string} id
+   */
+  const heldModels = (id) => {
+    const u = savedUpstream(id);
+    if (!u || !isAgentUpstream(u)) return [];
+    const said = new Set((u.hiddenModels || []).map((/** @type {string} */ n) => n.toLowerCase()));
+    const leftOut = leftOutOf(u);
+    return (localModelCache.get(id)?.names || []).filter((/** @type {string} */ n) => leftOut(n) && !said.has(n.toLowerCase()));
+  };
   /** Each account's names as the models they are, kept while its names stay: `modelCounts`. @type {Map<string, { key: string, models: string[][] }>} */
   const modelsOf = new Map();
   /**
@@ -559,7 +572,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     saveModelCache();
   }
   keepKnownModels();
-  return { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
+  return { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, heldModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
 }
 
 /**

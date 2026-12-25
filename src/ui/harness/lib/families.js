@@ -71,6 +71,12 @@ export function familyName(f) {
   return f?.label ? String(f.label) : prettyModel(f?.id);
 }
 
+/** What a model's agent says of it, without the parts that say its name again ("Opus 5.6 · For complex work." → "For complex work"). @param {any} f  a family */
+export function noteWords(f) {
+  const name = familyName(f).toLowerCase();
+  return String(f?.note || "").split(" · ").map((x) => x.trim().replace(/\.$/, "")).filter((x) => x && x.toLowerCase() !== name).join(" · ");
+}
+
 /**
  * Each company whose models a catalogue id names, by its key: its name, its letter and its hue — and `other`, the hue
  * of a model of none of them.

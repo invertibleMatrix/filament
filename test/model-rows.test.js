@@ -1,14 +1,14 @@
 // @ts-check
-// HarnessV4_Settings_Plan HS-2, the part a provider's page and a coding agent's card share: the providers' state (one
+// HarnessV4_Settings_Plan HS-2, the part of a provider's page that shows its models: the providers' state (one
 // version read, the writes that name it, a refusal read again) and a provider's models as rows on the fake DOM — the
 // tick that keeps a model in the picker or out, add one by name, a typed name's ×, Ping, Refresh list, Tune › in a
-// dialog kept on Save — and the words they say (pure answers). The page itself is in providers-page.test.js.
+// dialog kept on Save — and the words they say (pure answers). The page itself is in providers-page.test.js; a coding
+// agent account's models are in account-models.test.js.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import {
-  LIMIT, LIMIT_MOST, NO_MODEL_PRICES, PING_SAYS, atWorkWords, createModelRows, dayBefore, familyUse, goneNames, heldWords, limitOf, openModelPricing, pingWords, priceWords, tokWords, useWords,
-} from "../src/ui/harness/lib/model-rows.js";
+import { LIMIT, NO_MODEL_PRICES, createModelRows, goneNames, openModelPricing, priceWords } from "../src/ui/harness/lib/model-rows.js";
+import { LIMIT_MOST, PING_SAYS, atWorkWords, dayBefore, familyUse, heldWords, limitOf, pingWords, tokWords, useWords } from "../src/ui/harness/lib/model-acts.js";
 import { providersState, refusedWords } from "../src/ui/harness/lib/providers-state.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { apiError, cardOf, every, fakeBus, fakeServer, familyOf, flush, named, recordingDialogs, viewOf } from "./helpers/providers-fake.js";
@@ -58,14 +58,12 @@ describe("the words (pure)", () => {
     assert.equal(familyUse(use, "zai", [{ name: "glm-4.6" }]), null);
   });
 
-  test("a Ping's answer, a list price (an agent's is its plan), and what a Refresh took away (a typed name stays)", () => {
+  test("a Ping's answer, a list price, and what a Refresh took away (a typed name stays)", () => {
     assert.equal(pingWords({ ok: true, ms: 840, text: "pong" }), "Answered in 840 ms: “pong”");
     assert.equal(pingWords({ ok: true, ms: 2300 }), "Answered in 2.3 s");
     assert.equal(pingWords({ ok: false, status: 404, error: "model not found" }), "Failed (404): model not found");
-    assert.equal(priceWords({ price: { input: 0.6, output: 2.2 } }, false), "$0.6 / $2.2");
-    assert.equal(priceWords({ price: { input: 0, output: 0 } }, false), null);
-    assert.equal(priceWords({ price: { input: 15, output: 75, source: "builtin" } }, true), "plan", "a built-in rate never prices an agent's turn");
-    assert.equal(priceWords({ price: { input: 15, output: 75, source: "upstream" } }, true), "plan · $15 / $75");
+    assert.equal(priceWords({ price: { input: 0.6, output: 2.2 } }), "$0.6 / $2.2");
+    assert.equal(priceWords({ price: { input: 0, output: 0 } }), null);
     const fams = [familyOf("zai", "GLM 5.3", ["glm-5.3"])];
     assert.deepEqual(goneNames(new Set(["glm-5.3", "glm-4.6", "GLM-X"]), fams, ["glm-x"]), ["glm-4.6"]);
   });
@@ -169,19 +167,6 @@ describe("a provider's models on the fake DOM", () => {
     assert.match(textOf(famRow(el, "zai/glm-4.6")), /\|–\|Ping/, "its price column says nothing twice");
     assert.match(textOf(every(el, "mrows-other")[0]), /^Other models, not for chat · 1/);
     assert.match(textOf(el), new RegExp(PING_SAYS.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  });
-
-  // (fails before: yes — the owner's of 11-10: Fable 5.2 tuned to 1M, the picker said 1M, while Claude Code ran it in
-  // 200K, and nothing on its card said why)
-  test("a model whose agent counts a window of its own, other than the one said for it here, says so under its row, with the name that runs it in the window said", async () => {
-    const { el } = await rowsOver(zai({ models: [
-      { id: "zai/glm-4.6", upstream: "zai", upstreamModel: "glm-4.6", context_window: 1_000_000, agent_window: 200_000, agent_window_add: "glm-4.6[1m]" },
-      { id: "zai/glm-5.3-fast", upstream: "zai", upstreamModel: "glm-5.3-fast", context_window: 200_000 },
-    ] }));
-    assert.equal(textOf(every(famRow(el, "zai/glm-4.6"), "mrow-said")[0]), "Z.ai runs glm-4.6 in 200K, its own count: the 1M said for it here doesn't reach Z.ai. Add glm-4.6[1m] by name on its card to run it in 1M.");
-    button(famRow(el, "zai/glm-5.3"), "▸ 2 ids").dispatch("click");
-    await flush();
-    assert.equal(every(el, "mrow").filter((r) => r.attrs["data-member"]).flatMap((r) => every(r, "mrow-said")).length, 0, "where nothing differs, nothing is said");
   });
 
   // (fails before: yes — a model's agents at once was set in Library › Models for agents, apart from the model, and a
@@ -521,69 +506,6 @@ describe("a provider's models on the fake DOM", () => {
     bus.say({ type: "models-discovered" });
     await flush();
     assert.equal(asked(), reopened + 1, "the reopened provider follows discovery again");
-  });
-});
-
-// The owner's of 11-11 (key-models.test.js): a Claude Code account on an Anthropic API key also offers the models
-// Anthropic lists for the key and Claude Code's own list lacks; `GET /api/models` names them (`keyed`) and says why
-// they could not be asked for (`keyNote`).
-describe("a Claude Code account's models from its API key", () => {
-  /** Claude Code's card: `sonnet` its own, claude-fable-5-2 from its key, claude-nova-6 typed. @param {Record<string, any>} info */
-  const claude = (info) => fakeServer({
-    upstreams: [viewOf({ id: "cc", name: "Claude Code", type: "acp", agent: true, prefix: "cc", provider: null, models: ["claude-nova-6"] })],
-    families: { cc: [familyOf("cc", "Sonnet 5", ["sonnet"]), familyOf("cc", "Claude Fable 5.2", ["claude-fable-5-2"]), familyOf("cc", "claude-nova-6", ["claude-nova-6"])] },
-    cards: { cc: [cardOf("cc/sonnet"), cardOf("cc/claude-fable-5-2"), cardOf("cc/claude-nova-6")] },
-    info: { cc: { all: ["sonnet", "claude-fable-5-2", "claude-nova-6"], listed: ["sonnet"], ...info } },
-  });
-
-  // (fails before: yes — a model from the key read as one Claude Code lists itself)
-  test("a model from the key says so on its row; one Claude Code lists, and a typed one, read as before", async () => {
-    const { el } = await rowsOver(claude({ keyed: ["claude-fable-5-2"] }), { id: "cc" });
-    const mark = every(famRow(el, "cc/claude-fable-5-2"), "mrow-keyed")[0];
-    assert.ok(mark, textOf(famRow(el, "cc/claude-fable-5-2")));
-    assert.equal(textOf(mark), "from your API key");
-    assert.equal(mark.attrs.title, "Anthropic lists it for this account's API key. Claude Code does not list it itself.");
-    assert.equal(every(famRow(el, "cc/sonnet"), "mrow-keyed").length, 0);
-    assert.equal(every(famRow(el, "cc/claude-nova-6"), "mrow-keyed").length, 0);
-    assert.match(textOf(every(famRow(el, "cc/claude-nova-6"), "mrow-typed")[0]), /^typed, not in its list/);
-    assert.equal(every(el, "mrows-key").length, 0, "no line while nothing went wrong");
-  });
-
-  // (fails before: yes — the owner's of 12-22: a name typed as a model launched stood beside the agent's own row for it,
-  // two of one model, and nothing said so)
-  test("Claude Code's row says the typed name it is by now, with its ×; Add of another such name says the model is in the picker already", async () => {
-    const srv = fakeServer({
-      upstreams: [viewOf({ id: "cc", name: "Claude Code", type: "acp", agent: true, prefix: "cc", provider: null, models: ["claude-fable-5.2"] })],
-      families: { cc: [familyOf("cc", "fable", ["fable"]), familyOf("cc", "opus", ["opus"])] },
-      cards: { cc: [cardOf("cc/fable"), cardOf("cc/opus")] },
-      models: [{ id: "cc/fable", upstream: "cc", upstreamModel: "fable", label: "Fable 5.2", codingAgent: true }, { id: "cc/opus", upstream: "cc", upstreamModel: "opus", label: "Opus 5.6", codingAgent: true }],
-      info: { cc: { all: ["fable", "opus"], listed: ["fable", "opus"], typedAs: { "claude-fable-5.2": "fable" } } },
-    });
-    const { el } = await rowsOver(srv, { id: "cc" });
-    const mark = every(famRow(el, "cc/fable"), "mrow-typed")[0];
-    assert.match(textOf(mark), /^also typed as claude-fable-5\.2/);
-    assert.equal(every(famRow(el, "cc/opus"), "mrow-typed").length, 0);
-    button(el, "Add a model by name").dispatch("click");
-    await flush();
-    named(el, "A model's name at Claude Code").value = "claude-opus-5-6";
-    button(el, "Add").dispatch("click");
-    await flush();
-    assert.equal(textOf(every(el, "mrows-said")[0]), "claude-opus-5-6 is Claude Code's own Opus 5.6, in the picker already");
-    assert.equal(srv.made("PATCH", "/upstreams/cc").length, 0);
-    button(famRow(el, "cc/fable"), "Take claude-fable-5.2 off the names you typed").dispatch("click");
-    await flush();
-    assert.deepEqual(srv.made("PATCH", "/upstreams/cc").map((c) => c.body.models), [[]]);
-  });
-
-  // (fails before: yes — there was no such line)
-  test("why the key's models could not be asked for is one quiet line over the rows", async () => {
-    const keyNote = "Anthropic's list of the models this account's API key can use was refused (401 authentication_error): only the models Claude Code lists itself are offered.";
-    const { el } = await rowsOver(claude({ keyNote }), { id: "cc" });
-    const line = every(el, "mrows-key")[0];
-    assert.ok(line, textOf(el));
-    assert.equal(textOf(line), keyNote);
-    assert.deepEqual(String(line.attrs.class).split(/\s+/), ["mrows-why", "mrows-key"], "quiet: not an error's colour");
-    assert.ok(famRow(el, "cc/sonnet"), "its own rows stand");
   });
 });
 

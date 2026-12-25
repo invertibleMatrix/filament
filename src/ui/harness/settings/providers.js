@@ -5,7 +5,7 @@
 //   per provider — its health dot, its name, its plan and how many of its models are in the picker (or its last test's
 //   failure, in red), today's spend — then Add a provider.
 // - *A provider's page* takes the list's place: its head (Test, the switch), Connection (the key, sealed, with Replace;
-//   how it bills; its plan), Models (lib/model-rows.js, the part a coding agent's card shows too, with each model's
+//   how it bills; its plan), Models (lib/model-rows.js, with each model's
 //   backups here: lib/model-backups.js), Advanced (its id, name, prefix — Add fills it in, so it waits here since the
 //   cleanup of 11-09 —, kind, auth style, wire API, models path, address, extra headers, the rule overrides the console
 //   holds), and Remove, which first says what goes with it. Qoder cloud signs in with the browser instead of a key.
@@ -20,7 +20,8 @@ import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
 import { keptField as kept } from "../lib/fields.js";
 import { ICONS } from "../lib/icons.js";
-import { createModelRows, dayBefore, usdWords } from "../lib/model-rows.js";
+import { createModelRows } from "../lib/model-rows.js";
+import { dayBefore, usdWords } from "../lib/model-acts.js";
 import { modelBackups } from "../lib/model-backups.js";
 import { providersState, refusedWords } from "../lib/providers-state.js";
 import { routeFor } from "../lib/router.js";

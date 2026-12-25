@@ -147,6 +147,8 @@ export function capsLoader(api, opts = {}) {
       .then((/** @type {any} */ r) => ({ byId: new Map((r.models || []).map((/** @type {any} */ m) => [m.id, m])), errors: r.errors || [], agent: !!r.agent, families: Array.isArray(r.families) ? r.families : null, upstream: r.upstream }))
       .catch((/** @type {any} */ e) => ({ byId: /** @type {Map<string, any>} */ (new Map()), errors: /** @type {string[]} */ ([]), agent: false, families: null, error: String(e?.message || e) }));
     cache.set(key, p);
+    // One that failed is asked again the next time.
+    void p.then((r) => r.error && cache.get(key) === p && cache.delete(key));
     return p;
   };
   load.clear = () => cache.clear();
