@@ -191,6 +191,7 @@ async function open(o = {}) {
   const body = /** @type {any} */ (fakeH("div", {}));
   const io = {
     h: fakeH,
+    bus: () => () => undefined,
     api,
     // The page's copy (lib/clipboard.js, pinned by clipboard.test.js) says each: here, what it names and the button pressed.
     copy: async (/** @type {string} */ s, /** @type {any} */ how) => {

@@ -1002,6 +1002,7 @@
    quiet; a revoked one is struck through. A long list has a filter over it. A line is never cut: it says what to do;
    one that warns is said so. */
 .rset-cards { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.rset-cards + .nset-row { margin-top: 10px; }
 .rset-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 38px; }
 .rset-card-name { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--aq-label); }
 .rset-state { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--aq-label-2); font-size: var(--text-ui-sm); }
@@ -1020,6 +1021,12 @@
 .rset-keypicks { display: flex; flex-direction: column; gap: 6px; }
 .rset-keypick { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .rset-keypick .prov-masked { margin-left: auto; }
+/* Why one of your machines goes: a choice a line, what it means under its name. */
+.rset-why { display: flex; align-items: flex-start; gap: 8px; padding-bottom: 4px; cursor: pointer; }
+.rset-why input { margin-top: 3px; }
+.rset-why > span { display: flex; flex-direction: column; }
+.rset-why b { font-weight: 600; color: var(--aq-label); }
+.rset-why span span { color: var(--aq-label-2); }
 .rset-pill {
   display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border: 1px solid var(--aq-hairline);
   border-radius: 999px; background: none; color: var(--aq-label-2); font: inherit; font-size: var(--text-ui-xs);

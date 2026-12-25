@@ -711,7 +711,7 @@ test("Settings › Remote access: on the line for what a machine's agents may do
     throw Object.assign(new Error(`no route ${method} ${path}`), { status: 404, body: { error: `no route ${path}` } });
   };
   const body = /** @type {any} */ (fakeH("div", {}));
-  renderRemote(body, { onToast: () => {} }, { h: fakeH, api, copy: async () => {}, confirm: async () => true, now: () => T0 + 120_000, every: () => () => {}, go: () => {}, app: null });
+  renderRemote(body, { onToast: () => {} }, { h: fakeH, bus: () => () => {}, api, copy: async () => {}, confirm: async () => true, now: () => T0 + 120_000, every: () => () => {}, go: () => {}, app: null });
   const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
   };

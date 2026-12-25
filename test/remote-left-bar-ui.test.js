@@ -78,6 +78,7 @@ async function open(rows, desk) {
   };
   const body = /** @type {any} */ (fakeH("div", {}));
   renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, {
+    bus: () => () => {},
     h: fakeH,
     api,
     copy: async () => {},

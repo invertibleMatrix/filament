@@ -17,6 +17,7 @@ const html = `<!doctype html><html lang="en" class="theme-zai-dark"><meta charse
   window.el = selector => document.querySelector(selector);
   window.calls = [];
   renderRemote(el("main"), {}, {
+    bus: () => () => {},
     app: { machineMap: async () => ({ here: { name: "Workstation" }, nodes: [
       { id: "studio", name, outgoing: { state: "online", access: "full", grants: ["agents"] } }
     ] }) },

@@ -11,6 +11,7 @@
 // once. The onces are this process's own (a MAC over the caller's key and the time), so nothing is kept for a caller who
 // only says hello. What the caller is then given is the admin API's to say (http/admin/group.js).
 import { createHmac, randomBytes } from "node:crypto";
+import { saidOf } from "../../core/failure.js";
 import { isKey, isOnce, markOf, once, sameText, signText, signedBy } from "./keys.js";
 import { GROUP_WIRE } from "./statements.js";
 
@@ -94,7 +95,7 @@ export async function enterAt(url, key, { group, as = "machine", body = {}, fetc
       r = await fetchImpl(`${url}/api/group/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b), redirect: "manual", signal: signal ? AbortSignal.any([ends, signal]) : ends });
       text = await textUpTo(r, ANSWER_MOST);
     } catch (/** @type {any} */ e) {
-      throw new EntryError(String(e?.message || e), "way");
+      throw new EntryError(e?.name === "TimeoutError" ? `no answer in ${Math.round(timeoutMs / 1000)} seconds` : saidOf(e).said, "way");
     }
     /** @type {any} */
     let j = null;

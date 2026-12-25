@@ -217,6 +217,7 @@ async function open(o) {
   };
   const body = /** @type {any} */ (fakeH("div", {}));
   renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, {
+    bus: () => () => {},
     h: fakeH, api, copy: async () => {}, confirm: async () => true, now: () => T0, every: () => () => {}, go: () => {}, app,
   });
   await settle();

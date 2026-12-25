@@ -77,7 +77,7 @@ async function devicesPage(agents, yes) {
   };
   const body = /** @type {any} */ (fakeH("div", {}));
   const confirm = async (/** @type {any} */ o) => (asked.push(o), yes);
-  renderRemote(body, { onToast: () => {} }, { h: fakeH, api, copy: async () => {}, confirm, now: () => T0, every: () => () => {}, go: () => {}, app: null });
+  renderRemote(body, { onToast: () => {} }, { h: fakeH, bus: () => () => {}, api, copy: async () => {}, confirm, now: () => T0, every: () => () => {}, go: () => {}, app: null });
   await settle();
   return { body, patches: () => sent.filter(([m]) => m === "PATCH"), asked };
 }
@@ -219,7 +219,7 @@ async function machinesPage(rows, yes) {
   };
   const body = /** @type {any} */ (fakeH("div", {}));
   const confirm = async (/** @type {any} */ o) => (asked.push(o), yes);
-  renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, { h: fakeH, api, copy: async () => {}, confirm, now: () => T0, every: () => () => {}, go: () => {}, app });
+  renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, { h: fakeH, bus: () => () => {}, api, copy: async () => {}, confirm, now: () => T0, every: () => () => {}, go: () => {}, app });
   await settle();
   return { body, bridge, asked, toasts };
 }

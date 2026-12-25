@@ -58,6 +58,7 @@ test("the page asks the app at once and every few seconds while it stands, one a
       /** @type {((x: any) => void) | null} */
       let answer = null;
       renderRemote(body, {}, {
+        bus: () => () => {},
         machines: true, now: () => 1, go() {}, copy: async () => {}, confirm: async () => false,
         every: (fn, ms) => {
           const t = { fn, ms, over: false };
