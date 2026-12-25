@@ -104,7 +104,7 @@ async function relayTo(port) {
   };
 }
 
-/** @typedef {NonNullable<Parameters<typeof startApp>[0]> & { name?: string }} MachineOptions  startApp's, and the machine's name */
+/** @typedef {NonNullable<Parameters<typeof startApp>[0]> & { name?: string, id?: string }} MachineOptions  startApp's, and the machine's name; `id`: the one it says, another's say */
 
 /**
  * @typedef {Awaited<ReturnType<typeof startApp>> & {
@@ -125,13 +125,13 @@ async function relayTo(port) {
  * @param {MachineOptions} o
  * @returns {Promise<Machine>}
  */
-export async function startMachine({ name = "A machine", configure = () => {}, overrides = {}, ...rest }) {
+export async function startMachine({ name = "A machine", id = randomUUID(), configure = () => {}, overrides = {}, ...rest }) {
   const app = await startApp({
     ...rest,
     configure: (cfg, ctx) => {
       cfg.server.lan = { enabled: true, port: 0 };
       const file = join(ctx.dataDir, "machine.json");
-      if (!existsSync(file)) writeFileSync(file, JSON.stringify({ version: 1, id: randomUUID(), name }));
+      if (!existsSync(file)) writeFileSync(file, JSON.stringify({ version: 1, id, name }));
       configure(cfg, ctx);
     },
     // Loopback alone: on every address, a test's Filament would be open to the network, and Windows Firewall would ask.

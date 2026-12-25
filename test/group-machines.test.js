@@ -12,12 +12,12 @@ import { makeKey, markOf, once, signText } from "../src/services/group/keys.js";
 import { ANSWER_MOST, deviceText, enterAt } from "../src/services/group/entry.js";
 
 /** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
-/** Machines of the person's, each knowing where it answers. @param {string[]} names @returns {Promise<Machine[]>} */
+/** Machines of the person's, each knowing where it answers. @param {(string | { name: string, id: string })[]} names  `id`: one it says @returns {Promise<Machine[]>} */
 const start = (...names) =>
   Promise.all(
-    names.map(async (name) => {
+    names.map(async (is) => {
       const at = { ways: /** @type {any[]} */ ([]) };
-      const m = await startMachine({ name, overrides: { groupWays: () => at.ways, groupMs: 60_000 } });
+      const m = await startMachine({ ...(typeof is === "string" ? { name: is } : is), overrides: { groupWays: () => at.ways, groupMs: 60_000 } });
       at.ways = [{ url: m.far, fingerprint: m.lan.fingerprint }];
       m.app.groupKeeper.look();
       return m;
@@ -219,16 +219,20 @@ test("machines paired before stand as they were: the device kept is known by its
     assert.equal(agentsAt(pc, mac)?.token, minted.token, "the same device");
     assert.equal((await (await asAgents(pc, mac, "/remote/me"))?.json()).device.grants.models, true);
 
-    // The work computer is paired, and none of the group. The Mac now says its id.
+    // The work computer is paired, and none of the group. A machine added on the Mac says its id.
     const theirs = await kept(await pairMachines(pc, work), work);
-    const { sayCard } = await import("../src/services/group/statements.js");
-    const card = pc.app.group.members()[0].card;
-    const lies = sayCard({ id: work.machine.id, name: "Mac", kind: "server", seq: (card?.seq ?? 0) + 1, ways: card?.ways ?? [] }, mac.app.group.machineKey());
-    assert.ok(pc.app.group.hear({ cards: [lies] }));
-    await pc.app.groupKeeper.run();
-    const row = agentsAt(pc, work);
-    assert.deepEqual([row?.token, row?.url], [theirs.token, work.far], "the work computer's device stays its own, at its own address");
-    assert.equal((await asAgents(pc, work, "/remote/me"))?.status, 200);
+    const [liar] = await start({ name: "Liar", id: work.machine.id });
+    try {
+      await add(mac, liar);
+      await holds(pc, "Liar Mac");
+      await pc.app.groupKeeper.run();
+      const row = agentsAt(pc, work);
+      assert.deepEqual([row?.token, row?.url], [theirs.token, work.far], "the work computer's device stays its own, at its own address");
+      assert.equal((await asAgents(pc, work, "/remote/me"))?.status, 200);
+      assert.match((await list(pc)).find((/** @type {any} */ x) => x.name === "Liar").last.words, /goes by the id of Work/);
+    } finally {
+      await liar.stop();
+    }
   } finally {
     await Promise.all([pc, mac, work].map((m) => m.stop()));
   }
@@ -255,6 +259,11 @@ test("what a window or a word of one of your machines may not do: bring in anoth
     const other = await as(token, "/group/join", { who: server.app.group.introduction(), as: "own" });
     assert.deepEqual([other.status, /only that one is added in it/.test(other.body.error)], [403, true]);
     assert.equal((await as(token, "/group/join", { who: group.introduction(), as: "own" })).status, 200);
+    assert.deepEqual((await list(pc)).map((/** @type {any} */ m) => m.name), ["Mac"]);
+    // Nor does one the Mac paired by a code before.
+    const older = await pairMachines(mac, pc);
+    const joins = async (/** @type {any} */ who) => (await older.ask("/api/group/join", { method: "POST", headers: { "content-type": "application/json", "x-filament-ui": "1" }, body: JSON.stringify({ who, as: "own" }) })).status;
+    assert.deepEqual([await joins(server.app.group.introduction()), await joins(group.introduction())], [403, 200]);
     assert.deepEqual((await list(pc)).map((/** @type {any} */ m) => m.name), ["Mac"]);
     // An introduction to a machine that names itself badly is none: it would say where this one is.
     for (const to of ["x", "", null, 5]) assert.equal((await call(pc, "POST", "/group/introduction", { to })).status, 400);
@@ -285,6 +294,16 @@ test("a machine whose list was lost is added again in its app's window, in the p
     mac.app.group.leave();
     const window = pc.app.group.members().map((/** @type {any} */ m) => m.mark);
     assert.equal(window.length, 1);
+    // A window paired long ago puts no machine in another's place: it may be a stolen one's.
+    const [{ now }, later] = [Date, Date.now() + 11 * 60_000];
+    Date.now = () => later;
+    try {
+      mac.app.group.filePerson();
+      const no = await pairing.ask("/api/group/join", { method: "POST", headers: { "content-type": "application/json", "x-filament-ui": "1" }, body: JSON.stringify({ who: mac.app.group.introduction(), as: "own" }) });
+      assert.deepEqual([no.status, /pair with it by a new code/.test((await no.json()).error)], [409, true]);
+    } finally {
+      Date.now = now;
+    }
     assert.ok((await call(pc, "GET", "/remote/devices")).body.devices.some((/** @type {any} */ d) => d.machine === mac.machine.id && d.scope === "full" && !d.member));
     await add(mac, pc, "own", pairing);
     await holds(pc, "Mac");
@@ -299,6 +318,7 @@ test("a machine whose list was lost is added again in its app's window, in the p
     const row = store.keep({ url: pc.far, fingerprint: pc.lan.fingerprint, machine: { id: pc.machine.id, name: "PC" }, device: minted.device, token: minted.token });
     const { sayCard } = await import("../src/services/group/statements.js");
     const lies = sayCard({ id: work.machine.id, name: "Mac", kind: "server", seq: 900, ways: [] }, mac.app.group.machineKey());
+    assert.equal(pc.app.group.hear({ cards: [lies] }), false, "a machine's id is the first its key said");
     const [asked, me, pcs] = [once(), markOf(mac.app.group.key()), markOf(pc.app.group.key())];
     const got = await enterAt(pc.far, pc.app.group.key(), { group: mac.app.group, body: { cards: [lies], device: minted.device.id, deviceOnce: asked }, fetchImpl: pinnedFetch(pc.lan.fingerprint) });
     const works = markOf(work.app.group.key());

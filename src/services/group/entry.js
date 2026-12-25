@@ -42,13 +42,14 @@ export function createEntry({ group, now = () => Date.now() }) {
   const secret = randomBytes(32);
   /** The onces used, till they would be good no more. @type {Map<string, number>} */
   const used = new Map();
-  /** @param {string} key @param {number} at */
-  const onceFor = (key, at) => `${at.toString(36)}.${createHmac("sha256", secret).update(`${group.key()}\n${key}\n${at}`).digest("base64url")}`;
+  /** `n`: the hellos before it, so two of one machine in the same moment get two. @param {string} key @param {number} at @param {number} n */
+  const onceFor = (key, at, n) => `${at.toString(36)}.${n.toString(36)}.${createHmac("sha256", secret).update(`${group.key()}\n${key}\n${at}\n${n}`).digest("base64url")}`;
+  let hellos = 0;
   return {
     /** The answer to a hello; null for one that is none. @param {any} b @returns {Hello | null} */
     hello(b) {
       if (!isKey(b?.key) || !isOnce(b.once) || b.key === group.key()) return null;
-      const given = onceFor(b.key, now());
+      const given = onceFor(b.key, now(), hellos++);
       return { key: group.key(), once: given, sig: signText(group.machineKey().private, helloText(group.key(), b.key, b.once, given)) };
     },
     /**
@@ -59,8 +60,8 @@ export function createEntry({ group, now = () => Date.now() }) {
       if (!isKey(b?.key) || !ENTERS.includes(b.as) || typeof b.once !== "string" || (b.as === "window" ? !isKey(b.person) : b.person !== "")) return { why: "that is no proof of who enters" };
       const t = now();
       for (const [o, until] of used) if (t >= until) used.delete(o);
-      const at = parseInt(b.once.split(".")[0], 36);
-      if (!Number.isSafeInteger(at) || at > t || t - at >= ONCE_MS || !sameText(b.once, onceFor(b.key, at)) || used.has(b.once)) return { why: "that hello is past its minute, or was answered before: say hello again" };
+      const [at, n] = b.once.split(".").map((/** @type {string} */ x) => parseInt(x, 36));
+      if (!Number.isSafeInteger(at) || !Number.isSafeInteger(n) || at > t || t - at >= ONCE_MS || !sameText(b.once, onceFor(b.key, at, n)) || used.has(b.once)) return { why: "that hello is past its minute, or was answered before: say hello again" };
       const proof = { to: group.key(), key: b.key, person: b.person, once: b.once, as: b.as };
       if (!signedBy(b.key, enterText(proof), b.sig) || (b.as === "window" && !signedBy(b.person, enterText(proof), b.personSig))) return { why: "the signature is not that key's" };
       used.set(b.once, at + ONCE_MS);

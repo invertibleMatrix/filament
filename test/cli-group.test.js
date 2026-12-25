@@ -5,13 +5,18 @@
 // code spent. No desktop app runs here: a press is any program's of this computer, as on a server.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { runCli } from "../src/cli/main.js";
 import { EXIT } from "../src/cli/client.js";
 import { setPressKey } from "../src/http/guards.js";
 import { startMachine } from "./helpers/two-machines.js";
 import { until } from "./helpers/wait.js";
-import { readRemotes } from "../src/services/machines/remotes.js";
+import { keepRemote, readRemotes } from "../src/services/machines/remotes.js";
+import { runMachines } from "../src/cli/group-tools.js";
+import { removeTreeSync } from "../src/files/remove-tree.js";
 
 /** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
 /** @type {Machine[]} */
@@ -126,9 +131,35 @@ test("remove takes one from every machine and lets this command line's own way t
   assert.equal(back.code, EXIT.ok, back.text);
   await holds(pc, "MacBook Pro, Mini, build-1");
 
+  assert.equal((await run(mini, "connect", "Main PC")).code, EXIT.ok);
   assert.match((await run(mini, "machines", "leave")).text, /^Mini left your machines/);
+  assert.deepEqual(readRemotes(mini.dataDir).filter((x) => x.device.scope !== "agent"), [], "its own ways there went with them");
   await Promise.all([holds(mini, ""), holds(pc, "MacBook Pro, build-1")]);
   assert.equal((await run(mini, "machines", "leave")).text, "Mini is on its own already.");
+  // A server shows its key where this command line opens it.
+  const opens = () => readRemotes(pc.dataDir).filter((x) => x.device.scope !== "agent").map((x) => x.name);
+  assert.ok(opens().includes("build-1"));
+  assert.equal((await run(pc, "machines", "remove", "build-1")).code, EXIT.ok);
+  assert.ok(!opens().includes("build-1"));
+});
+
+test("a server that says the id of a machine this command line opens signs it out of none, as it goes or as this one leaves", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "filament-cli-group-"));
+  try {
+    const kept = (/** @type {string} */ name) => keepRemote(dataDir, { url: `https://127.0.0.1:${name === "Work" ? 1 : 2}`, machine: { id: `id-${name.toLowerCase()}`, name }, device: { id: name, scope: "full" }, token: "t" });
+    const said = (/** @type {string} */ name, /** @type {string} */ role, /** @type {string} */ id, /** @type {string} */ url) => ({ mark: name, id, name, role, blocked: false, ways: [{ url }], brought: [] });
+    const g = { machine: { name: "Main PC" }, machines: [said("Server", "rented", "id-work", "https://127.0.0.1:1"), said("Mac", "own", "id-mac", "https://203.0.113.8")] };
+    const client = { get: async () => g, post: async () => ({}), del: async () => ({}) };
+    const machines = (/** @type {string[]} */ ...words) => runMachines({ dataDir, words, flags: {} }, { ready: async () => ({ client }), table: () => "", when: () => "", ago: () => "" });
+    const names = () => readRemotes(dataDir).map((x) => x.name).sort().join(" ");
+    for (const n of ["Work", "Mac"]) kept(n);
+    await machines("remove", "Server");
+    assert.equal(names(), "Mac Work");
+    await machines("leave");
+    assert.equal(names(), "Work");
+  } finally {
+    removeTreeSync(dataDir);
+  }
 });
 
 test("while the desktop app runs, a machine is added in its window: the command says so, and the other machine's code is not spent; a view-only code adds none", async () => {

@@ -12,9 +12,9 @@ import { bindOf, sayCard, sayMember } from "../src/services/group/statements.js"
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const clock = { t: 1_000_000 };
-/** @param {string} name @param {{ dataDir?: string | null, app?: boolean | string }} [o]  `app`: the desktop app hands its person's key, that one or a new one */
-const filament = (name, { dataDir = null, app = true } = {}) => {
-  const group = createGroup({ dataDir, machine: () => ({ id: `id-${name.toLowerCase()}`, name }), kind: () => (app ? "desktop" : "server"), now: () => clock.t });
+/** @param {string} name @param {{ dataDir?: string | null, app?: boolean | string, id?: string }} [o]  `app`: the desktop app hands its person's key, that one or a new one; `id`: the one it says */
+const filament = (name, { dataDir = null, app = true, id = `id-${name.toLowerCase()}` } = {}) => {
+  const group = createGroup({ dataDir, machine: () => ({ id, name }), kind: () => (app ? "desktop" : "server"), now: () => clock.t });
   if (app) assert.ok(group.takePerson(app === true ? makeKey().private : app));
   return group;
 };
@@ -311,17 +311,79 @@ test("one shut out here brings no one in here, and what it alone brought is let 
   assert.equal(names(a), "Laptop");
 });
 
+test("a machine is named by whom it came, though the one between is gone, and those one that leaves brought stay together", () => {
+  const [a, s, g, x] = ["PC", "Mac", "Mini", "Other"].map((n) => filament(n));
+  join2(a, s);
+  join2(s, g);
+  join2(g, x);
+  tell(a, s, g, x);
+  x.remove(markOf(g.key()));
+  tell(a, s, x);
+  const names_ = (/** @type {Group} */ at, /** @type {Group} */ by) => at.broughtBy(markOf(by.key())).map((mark) => at.member(mark)?.card?.name);
+  assert.deepEqual([names(a), names_(a, s), names_(a, x)], ["Mac Other", ["Other"], []]);
+  const bye = JSON.parse(JSON.stringify(s.bye()));
+  for (const n of [a, x]) assert.ok(n.hear({ statements: [bye] }));
+  assert.deepEqual([names(a), names(x)], ["Other", "PC"]);
+});
+
 test("an id is said, not proved: one shut out here keeps no id from the machine whose it is", () => {
-  const [a, b, c] = ["PC", "Mac", "Laptop"].map((n) => filament(n));
+  const [a, b, c] = [filament("PC"), filament("Mac", { id: "id-laptop" }), filament("Laptop")];
   join2(a, b);
   const lies = (/** @type {number} */ seq) => sayCard({ id: "id-laptop", name: "Mac", kind: "desktop", seq, ways: [] }, b.machineKey());
-  a.hear({ cards: [lies(50)] });
-  assert.equal(a.member(markOf(b.key()))?.card?.id, "id-laptop");
+  assert.ok(a.hear({ cards: [lies(50)] }));
   assert.throws(() => a.add(c.introduction()), /goes by the id Laptop says/);
   a.block(markOf(b.key()), true);
   join2(a, c);
   assert.equal(a.member(markOf(c.key()))?.card?.name, "Laptop");
   assert.equal(a.hear({ cards: [lies(51)] }), false);
+});
+
+test("a machine is known by the first id its key said: a thief shakes off nothing that was paired by it, and its removal says it to those that never heard", () => {
+  const [a, b, c] = ["PC", "Mac", "Laptop"].map((n) => filament(n));
+  join2(a, b);
+  c.add(a.introduction());
+  a.add(c.introduction());
+  const other = sayCard({ id: "id-another", name: "Mac", kind: "desktop", seq: 50, ways: [] }, b.machineKey());
+  assert.equal(a.hear({ cards: [other] }), false);
+  assert.throws(() => a.add({ ...b.introduction(), card: other }), /says another id than it had/);
+  // The laptop hears the thief's before it hears of the Mac from the PC.
+  c.hear({ statements: a.news(markOf(c.key())).statements, cards: [other] });
+  assert.equal(c.member(markOf(b.key()))?.card?.id, "id-another");
+  a.remove(markOf(b.key()), { lost: true });
+  tell(a, c);
+  assert.deepEqual([names(c), c.idsRemoved(b.key())], ["PC", ["id-mac"]]);
+});
+
+test("a machine that finds itself with another id takes new keys, and says its list is lost till one of the person's own tells it", () =>
+  inDir((dir) => {
+    const [a, b, c, r] = [filament("PC", { dataDir: dir, app: false }), ...["Mac", "Laptop", "Server"].map((n) => filament(n))];
+    a.filePerson();
+    join2(a, b);
+    join2(b, c);
+    tell(a, b, c);
+    const again = filament("PC", { dataDir: dir, app: false, id: "id-new" });
+    assert.notEqual(again.key(), a.key());
+    assert.deepEqual([names(again), again.unread()], ["", true]);
+    assert.equal(filament("PC", { dataDir: dir, app: false, id: "id-new" }).key(), again.key(), "once");
+    again.filePerson();
+    join2(again, r, { role: "rented" });
+    assert.equal(again.unread(), true, "a rented server knows no others");
+    b.add(again.introduction());
+    again.add(b.introduction());
+    assert.equal(again.unread(), true, "not told yet: the others are not to be taken for gone");
+    again.hear(b.news(markOf(again.key())), { by: markOf(b.key()) });
+    assert.deepEqual([names(again), again.unread()], ["Laptop Mac PC Server", false]);
+  }));
+
+test("a rented server that says a machine's id first keeps it from no machine of the person's", () => {
+  const [a, b, r] = [filament("PC"), filament("Mac"), filament("Server", { id: "id-mac" })];
+  join2(a, r, { role: "rented" });
+  assert.equal(a.member(markOf(r.key()))?.card?.id, "id-mac");
+  join2(a, b);
+  assert.deepEqual([a.member(markOf(b.key()))?.card?.id, a.member(markOf(r.key()))?.card], ["id-mac", null]);
+  r.card([{ url: "https://192.168.0.66:20343" }]);
+  assert.equal(a.hear(r.news(markOf(a.key()))), false, "nor takes it back");
+  assert.equal(a.member(markOf(b.key()))?.card?.name, "Mac");
 });
 
 test("shut out here is this machine's own word: the others keep it, and it is let in again here", () => {

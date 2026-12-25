@@ -8,7 +8,7 @@
 // orchestrator (the owner's of 12-06) is the session's own loop on its backing model, its words said with a turn's
 // first request where they changed (core/meta-words.js), and its workers are sub-agents served here in host mode.
 import { readlinkSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { STOP_CUT_WHY, StopCut, cutByStop, runAgentTurn, unboundWords } from "./loop.js";
 import { summaryIdleMs } from "../../core/summary-clock.js";
 import { withRetries } from "../../core/retry.js";
@@ -418,10 +418,13 @@ export function disabledTools(tools) {
  * The folder as the filesystem knows it: symlinks and junctions resolved, so a link under an allowed root that
  * points elsewhere is judged by where it points. One not made yet is where it would be made: under the nearest folder
  * above it that is there, or where a link whose own folder is gone points. On a network share it keeps its lexical form,
- * the share not asked again for each folder above. @param {string} p @param {number} [links]  how many such links led here
- * @returns {string}
+ * the share not asked again for each folder above. Links that go round lead nowhere: under no folder but the drive itself.
+ * @param {string} p @returns {string}
  */
-export function realFolder(p, links = 0) {
+export const realFolder = (p) => leadsTo(p) || parse(resolve(p)).root;
+
+/** The folder a path leads to, as `realFolder` says; "" where its links go round. @param {string} p @param {number} [links]  how many links to folders that are gone led here @returns {string} */
+export function leadsTo(p, links = 0) {
   const whole = resolve(p);
   /** @type {string[]} */
   const missing = [];
@@ -429,13 +432,14 @@ export function realFolder(p, links = 0) {
     try {
       return join(realpathSync(at), ...missing);
     } catch {
-      if (dirname(at) === at || links > LINKS_MOST || networkShare(whole)) return whole;
+      if (dirname(at) === at || networkShare(whole)) return whole;
     }
     let to = "";
     try {
-      to = readlinkSync(at);
+      // From the folder the link lies in as the disk has it, which one above it may lead to.
+      to = resolve(realpathSync(dirname(at)), readlinkSync(at));
     } catch {} // no link: a folder not made
-    if (to) return realFolder(resolve(dirname(at), to, ...missing), links + 1);
+    if (to) return links < LINKS_MOST ? leadsTo(join(to, ...missing), links + 1) : "";
     missing.unshift(basename(at));
   }
 }
@@ -496,17 +500,20 @@ export function underRoots(cwd, roots) {
   if (!roots.length) return true;
   const share = networkShare(cwd);
   if (share && !shareNamed(share, roots)) return false;
-  const norm = (p) => {
-    let r = realFolder(p).replace(/[\\/]+$/, "");
+  const norm = (/** @type {string} */ real) => {
+    let r = real.replace(/[\\/]+$/, "");
     if (!r || /^[a-zA-Z]:$/.test(r)) r += sep; // "/" and "C:\" lose their only separator above; a bare "C:" is a drive, not a folder
     return process.platform === "win32" ? r.toLowerCase() : r;
   };
-  const c = norm(cwd);
+  const c = norm(realFolder(cwd));
   return roots.some((r) => {
     // A root on a share that does not answer (folder-there.js `folderHung`) holds no folder meanwhile, and is not
     // resolved here: the look would hold the server's thread as long as the share, for every folder judged.
     if (folderHung(String(r || ""))) return false;
-    const base = norm(String(r || ""));
+    // Nor does one whose links go round.
+    const real = leadsTo(String(r || ""));
+    if (!real) return false;
+    const base = norm(real);
     return c === base || c.startsWith(base.endsWith(sep) ? base : base + sep);
   });
 }

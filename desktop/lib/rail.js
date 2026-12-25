@@ -2076,31 +2076,30 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       { type: "separator" },
       {
         label: m.member && group ? `Remove ${m.name}…` : `Remove ${m.name} from this window…`,
-        click: () =>
-          m.member && group ? void removeMember(m) : void removeAlone(m).then((yes) => {
-            if (!yes || gone) return;
-            // Read before the machine goes: its agents' device is revoked with the sign-in cleared below.
-            const agentsGone = Promise.resolve(letAgentsGo(id)).catch((/** @type {any} */ e) => log(`rail: machine ${id}'s agents' access stays (${e?.message || e})`));
-            keep.remove(id);
-            log(`rail: machine ${id} removed`);
-            // Its view and windows closed first, then what they kept cleared: no page of it left to write again.
-            refresh();
-            void agentsGone.then(() => {
-              if (machineOf(id)) return;
-              armed.delete(m.partition);
-              return sessionOf(m.partition).clearStorageData?.();
-            }).catch(() => {});
-          }),
+        click: () => void (m.member && group ? removeMember(m) : removeAlone(m)),
       },
     ]);
   }
 
-  /** Whether one the window alone knows goes, asked; one of the person's machines that says its id comes back here by itself, and that is said. @param {Machine} m */
+  /** One gone from this window alone, once the person said so; one of their machines that says its id comes back here by itself, and that is said. @param {Machine} m */
   async function removeAlone(m) {
-    const g = await Promise.resolve(group?.goes(m.id)).catch(() => null);
-    if (gone) return false;
-    const back = g?.ok && g.named ? ` One of your machines goes by its id: that one is opened here by itself. To remove it from all of them, use Settings › Remote access.` : "";
-    return confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.${back}`, yes: "Remove" });
+    const { id } = m;
+    const g = await Promise.resolve(group?.goes(id)).catch(() => null);
+    if (gone) return;
+    const back = !g?.ok ? "" : g.named ? ` One of your machines goes by its id: that one is opened here by itself. To remove it from all of them, use Settings › Remote access.` : m.member && g.unread ? " This computer lost its list of your machines, so it stays one of theirs: remove it on another of them, or here once one is added again." : "";
+    const yes = await confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.${back}`, yes: "Remove" });
+    if (!yes || gone) return;
+    // Read before the machine goes: its agents' device is revoked with the sign-in cleared below.
+    const agentsGone = Promise.resolve(letAgentsGo(id)).catch((/** @type {any} */ e) => log(`rail: machine ${id}'s agents' access stays (${e?.message || e})`));
+    keep.remove(id);
+    log(`rail: machine ${id} removed`);
+    // Its view and windows closed first, then what they kept cleared: no page of it left to write again.
+    refresh();
+    void agentsGone.then(() => {
+      if (machineOf(id)) return;
+      armed.delete(m.partition);
+      return sessionOf(m.partition).clearStorageData?.();
+    }).catch(() => {});
   }
 
   /**
@@ -2111,6 +2110,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const g = await group?.goes(m.id);
     if (gone || !g) return;
     if (!g.ok) return void warn(`${m.name} was not removed`, g.words);
+    if (!g.mark && g.unread) return removeAlone(m);
     if (!g.mark) return void warn(`${m.name} was not removed`, "It is none of your machines any more, and leaves this window in a moment.");
     const said = await askRemove({ name: m.name, brought: g.brought.map((x) => x.name) });
     if (!said || gone) return;

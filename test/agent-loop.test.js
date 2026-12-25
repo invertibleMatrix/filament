@@ -1690,6 +1690,17 @@ describe("the agent loop", () => {
       assert.equal(underRoots(link, [outside]), true, "and is under where it points");
       // A folder not made yet is where it would be made (a Mac's /var is /private/var: a project of one was under none).
       assert.deepEqual([underRoots(join(link, "new", "deep"), [root]), underRoots(join(link, "new", "deep"), [outside]), underRoots(join(outside, "new"), [link])], [false, true, true]);
+      // Links that go round lead nowhere: under no folder.
+      const [one, two] = ["round-one", "round-two"].map((n) => join(root, n));
+      symlinkSync(two, one, process.platform === "win32" ? "junction" : "dir");
+      symlinkSync(one, two, process.platform === "win32" ? "junction" : "dir");
+      try {
+        assert.equal(underRoots(join(one, "new"), [root]), false);
+        // Nor does one listed hold any, the drive's least of all.
+        assert.deepEqual([underRoots(outside, [one]), underRoots(root, [one]), underRoots(join(one, "new"), [one])], [false, false, false]);
+      } finally {
+        for (const l of [one, two]) removeTreeSync(l);
+      }
     } finally {
       removeTreeSync(link);
     }

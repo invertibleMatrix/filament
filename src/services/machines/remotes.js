@@ -562,7 +562,8 @@ const noWay = (first, r) => {
 const tryAnother = (e) => e instanceof CliError && e.code === EXIT.noFilament;
 
 /**
- * The machine a command names — by its name (any case, either apostrophe), its machine's id, or its address — or a
+ * The machine a command names — by its machine's id, its address, or its name (any case, either apostrophe): an id and
+ * an address are one's own, whatever another calls itself — or a
  * CliError (exit 2) that lists those kept. A name two machines call themselves names neither: its CliError (`several`)
  * says each by its id and its address, which do name one. `agents`: the agents' device kept for it, not the person's.
  * @param {string} dataDir @param {string} which @param {{ agents?: boolean }} [o]
@@ -579,9 +580,9 @@ export function remoteNamed(dataDir, which, { agents = false } = {}) {
       return null;
     }
   })();
-  const named = all.filter((r) => nameKey(r.name) === typed || r.machine.id === w || (byUrl && r.url === byUrl));
-  // An address one machine has as its own names it, though another kept it among its ways (the review of s4d).
-  const hits = named.length || !byUrl ? named : all.filter((r) => !!r.routes?.some((x) => x.url === byUrl));
+  /** @type {((r: Remote) => boolean)[]} an address one machine has as its own names it, though another kept it among its ways (the review of s4d) */
+  const ways = [(r) => r.machine.id === w, (r) => !!byUrl && r.url === byUrl, (r) => nameKey(r.name) === typed, (r) => !!byUrl && !!r.routes?.some((x) => x.url === byUrl)];
+  const hits = ways.map((is) => all.filter(is)).find((x) => x.length) ?? [];
   if (hits.length === 1) return hits[0];
   if (hits.length) {
     const each = hits.map((r) => `${r.name} (${r.machine.id}, ${r.url})`);

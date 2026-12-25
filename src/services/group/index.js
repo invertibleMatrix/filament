@@ -18,7 +18,7 @@ import { isSealed, loadKey, open, seal } from "../config/secrets.js";
 import { sealsSecrets } from "../machines/remotes.js";
 import { isKey, makeKey, markOf, publicOf, signText, signedBy } from "./keys.js";
 import { MEMBERS_MOST, bindOf, isBound, readCard, readStatement, sayCard, sayLeave, sayMember, sayRemoval } from "./statements.js";
-import { heardWith, restWithout, rightsIn, standing } from "./table.js";
+import { broughtBy, heardWith, heeding, restWithout, rightsIn, standing } from "./table.js";
 
 /** The file in Filament's data folder it is kept in. */
 export const GROUP_FILE = "group.json";
@@ -29,7 +29,7 @@ export const GROUP_FILE = "group.json";
 /** @typedef {import("./statements.js").Card} Card */
 /** `blocked`: shut out here, by the person's press or because only one shut out here vouches for it. @typedef {import("./table.js").Member & { card: Card | null, blocked: boolean }} GroupMember */
 /** How a machine introduces itself to one that adds it. @typedef {{ key: string, person: string | null, bind: string | null, card: Card }} Introduction */
-/** What moved: the machines that came, those that went, whether this one was removed, whether a card is new, whether the person's key went, the device the person asked it with where that stays. @typedef {{ joined: GroupMember[], left: GroupMember[], out: { by: string, lost: boolean } | null, cards: boolean, keyless: boolean, spare?: string }} GroupChange */
+/** What moved: the machines that came, those that went, the ids newly heard to be of a removed one's, let in here before or not, whether this one was removed, whether a card is new, whether the person's key went, the device the person asked it with where that stays. @typedef {{ joined: GroupMember[], left: GroupMember[], removed: { mark: string, id: string }[], out: { by: string, lost: boolean } | null, cards: boolean, keyless: boolean, spare?: string }} GroupChange */
 
 /** What the app's key signs, for this machine alone, of a key it found as it was made. @param {string} machine @param {string} person */
 const trustText = (machine, person) => `filament-group here\n${JSON.stringify([machine, person])}`;
@@ -55,7 +55,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
   let trusts = new Map();
   /** Those of `persons` whose words count as this person's. @type {string[]} */
   let trusted = [];
-  /** Set as the file could not be read, till a machine is added: what the others' windows keep of this one is of its old key. */
+  /** Set as the file could not be read, till one of the person's own machines tells who they are: this one knows no more who is whose. */
   let unread = false;
   /** The person's keys of a machine key before this one, never taken up again: the others know them as a removed machine's. @type {string[]} */
   let spent = [];
@@ -140,6 +140,9 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       filed = null;
       if (e?.code !== "ENOENT") unread = true;
     }
+  // An id is a machine's as its key is: with another, the others would hear a second machine by the same key.
+  const other = !!mine && mine.id !== machine().id.toLowerCase();
+  if (other) log("warn", "[group] this machine has another id than it had: it takes new keys, and is added to your others again");
   if (!own.public) {
     own = makeKey();
     save();
@@ -152,16 +155,16 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
   trust();
 
   const known = () => ({ self: own.public, persons: trusted, said });
-  /** Who counts, worked out once for each change and each moment a rented machine ends; `here`, whom of them this one lets in. @type {{ at: number, until: number, st: import("./table.js").Standing, here: ReadonlyMap<string, import("./table.js").Member> } | null} */
+  /** Who counts, worked out once for each change and each moment a rented machine ends; `here`, whom of them this one lets in; `brought`, by whom others came alone, as it is asked. @type {{ at: number, until: number, st: import("./table.js").Standing, here: ReadonlyMap<string, import("./table.js").Member>, brought: Map<string, string[]> } | null} */
   let worked = null;
   const work = () => {
     const t = now();
     if (worked && t >= worked.at && t < worked.until) return worked;
     const st = standing(known(), t);
-    const here = blocked.size ? standing(known(), t, { deaf: blocked }).members : st.members;
+    const here = blocked.size ? heeding(known(), t, blocked).members : st.members;
     let until = Infinity;
     for (const s of said) if (s.type === "member" && s.until !== null && s.until > t && s.until < until) until = s.until;
-    return (worked = { at: t, until, st, here });
+    return (worked = { at: t, until, st, here, brought: new Map() });
   };
   const stand = () => work().st;
   /** A machine as this one takes it: what it is let is what those let in here say of it. @param {import("./table.js").Member} m @returns {GroupMember} */
@@ -186,6 +189,9 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     return stand().members.size > 0 && !said.some((s) => (s.type === "member" ? names(s) : s.type === "removal" && s.stays.some(names)));
   };
 
+  /** The ids removed machines went by, as each removal said. */
+  const idsGone = () => new Map(stand().heard.flatMap((s) => (s.type === "removal" && s.id ? [/** @type {[string, { mark: string, id: string }]} */ ([`${s.key} ${s.id}`, { mark: markOf(s.key), id: s.id }])] : [])));
+
   /** @type {Set<(c: GroupChange) => void>} */
   const listeners = new Set();
   /** Those who wait for a key of the person's (`personSoon`). @type {Set<() => void>} */
@@ -193,10 +199,12 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
   /** What `act` does, kept, and told to those who listen where it moved anything. @param {() => void} act @param {{ cards?: boolean, spare?: string }} [o] */
   const moved = (act, { cards: fresh = false, spare = "" } = {}) => {
     const before = new Map(members().map((m) => [m.mark, m]));
+    const idsBefore = idsGone();
     const had = !!hand();
     act();
     worked = null;
     const { out } = stand();
+    const removed = [...idsGone()].flatMap(([k, x]) => (idsBefore.has(k) ? [] : [x]));
     if (out) {
       log("warn", "[group] this machine was removed from your machines by another of them: it lets none of them in any more, and has new keys");
       anew();
@@ -205,8 +213,8 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     for (const mark of cards.keys()) if (!after.has(mark)) cards.delete(mark);
     const unsaved = save();
     /** @type {GroupChange} */
-    const change = { joined: [...after.values()].filter((m) => !before.has(m.mark)), left: [...before.values()].filter((m) => !after.has(m.mark)), out, cards: fresh, keyless: had && !hand(), ...(spare ? { spare } : {}) };
-    if (change.joined.length || change.left.length || out || fresh || change.keyless)
+    const change = { joined: [...after.values()].filter((m) => !before.has(m.mark)), left: [...before.values()].filter((m) => !after.has(m.mark)), removed, out, cards: fresh, keyless: had && !hand(), ...(spare ? { spare } : {}) };
+    if (change.joined.length || change.left.length || removed.length || out || fresh || change.keyless)
       for (const fn of [...listeners])
         try {
           fn(change);
@@ -233,6 +241,11 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     unread = false;
     worked = null;
   };
+  if (other) {
+    anew();
+    unread = true;
+    save();
+  }
   /** The person's hand here, for what they sign. Throws in words where it is not at hand. */
   const signer = () => {
     const by = hand();
@@ -252,7 +265,9 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     /**
      * The person's key the desktop app keeps, handed over at its start. `fresh`: it made it just now, so no other machine
      * knows it yet. False where it is none, speaks for a machine that was removed, or is older and yet unknown to this
-     * file: the app makes another then.
+     * file: the app makes another then. One made just now takes over what the file's keys said, as a server's do that
+     * gets the app: a program that writes this file could write itself a device all the same (devices.json), and what it
+     * so says counts here alone, with no other machine.
      * @param {unknown} kept  the private key @param {{ fresh?: boolean }} [o]
      */
     takePerson(kept, { fresh = false } = {}) {
@@ -298,13 +313,23 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
           }),
     /** Whether the person's key at hand is one the others do not know: the app lost the one before it. */
     personStrange: strange,
-    /** Whether what was kept here could not be read, and no machine was added since. */
+    /** Whether what was kept here could not be read, and none of the person's own machines told it since. */
     unread: () => unread,
     members,
     /** @param {string} mark @returns {GroupMember | null} */
     member: (mark) => {
       const m = stand().members.get(mark);
       return m ? shown(m) : null;
+    },
+    /** The marks of the machines that are the person's by this one alone. @param {string} mark */
+    broughtBy(mark) {
+      const { st, brought, at } = work();
+      // Of those that said nothing, those named are the same whichever it is.
+      const key = st.members.get(mark)?.key;
+      const by = said.some((s) => s.type !== "leave" && s.from === key) ? mark : "";
+      const its = brought.get(by) ?? broughtBy(known(), at, new Set([by]));
+      brought.set(by, its);
+      return its.filter((m) => m !== mark);
     },
     /** The marks of the machines removed for good. @returns {string[]} */
     gone: () => [...stand().gone.keys()],
@@ -317,6 +342,8 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       const { said: with_, news } = heardWith(known(), listOf(statements), now());
       return news && standing({ ...known(), said: with_ }, now()).members.has(markOf(key));
     },
+    /** The ids a machine went by where it was removed: what it was let in by before its key was known goes by them. @param {string} key @returns {string[]} */
+    idsRemoved: (key) => said.flatMap((s) => (s.type === "removal" && s.key === key && s.id ? [s.id] : [])),
     /** What was said of a machine's removal, for it to hear. @param {string} key @returns {Statement[]} */
     removalOf: (key) => said.filter((s) => s.type === "removal" && (s.key === key || s.gone.includes(markOf(key)))).slice(0, 8),
     /** This machine as it introduces itself; `to`: a rented machine's mark, which learns its name and no address. @param {{ to?: string }} [o] @returns {Introduction} */
@@ -339,9 +366,10 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     newsOfRemoval: (mark) => (stand().gone.has(mark) ? { statements: said } : {}),
     /**
      * What a machine that counts told, taken: each word by its signature and its signer, each card by its machine's own.
-     * @param {{ statements?: unknown, cards?: unknown }} told @returns {boolean} whether anything was new
+     * @param {{ statements?: unknown, cards?: unknown }} told @param {{ by?: string }} [o]  `by`: who told it, by its mark
+     * @returns {boolean} whether anything was new
      */
-    hear({ statements, cards: given }) {
+    hear({ statements, cards: given }, { by = "" } = {}) {
       const next = heardWith(known(), listOf(statements), now());
       const signed = listOf(given).slice(0, CARDS_MOST).filter((c) => !sameCard(c)).map(readCard);
       const holds = next.news ? standing({ ...known(), said: next.said }, now()).members : stand().members;
@@ -350,15 +378,17 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       /** @type {Card[]} */
       const fresh = [];
       for (const c of signed)
-        if (c && (!c.to || c.to === markOf(own.public)) && holds.has(markOf(c.key)) && c.seq > (cards.get(markOf(c.key))?.seq ?? 0) && !idTaken(c, holds) && !fresh.some((x) => x.id === c.id)) fresh.push(c);
-      if (!next.news && !past && !fresh.length) return false;
+        if (c && (!c.to || c.to === markOf(own.public)) && holds.has(markOf(c.key)) && c.seq > (cards.get(markOf(c.key))?.seq ?? 0) && !otherId(c) && !idTaken(c, holds) && !fresh.some((x) => x.id === c.id)) fresh.push(c);
+      const back = unread && holds.get(by)?.role === "own";
+      if (!next.news && !past && !fresh.length && !back) return false;
       moved(() => {
         said = next.said;
+        if (back) unread = false;
         if (past) {
           seq = past;
           mine = null;
         }
-        for (const c of fresh) cards.set(markOf(c.key), c);
+        for (const c of fresh) keepCard(c, holds);
       }, { cards: !!past || fresh.length > 0 });
       return true;
     },
@@ -380,14 +410,14 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       if (stand().gone.has(mark) || (who.person && this.isSpent(who.person))) throw Object.assign(new Error(`${card.name} was removed from your machines before, and comes back with new keys`), { gone: true });
       if (role === "rented" && was?.role === "own") throw new Error(`${card.name} is one of your own machines: remove it first, then add it as a server you rent`);
       const goes = instead ? stand().members.get(instead) : undefined;
-      if (idTaken(card, stand().members, goes?.mark)) throw new Error(`another of your machines goes by the id ${card.name} says. Where it is that machine with new keys, remove the old one first, then add it again; else one of the two holds a copy of the other's data folder`);
+      if (otherId(card)) throw new Error(`${card.name} says another id than it had: remove it, then add it again`);
+      if (idTaken(card, stand().members, { but: goes?.mark, role })) throw new Error(`another of your machines goes by the id ${card.name} says. Where it is that machine with new keys, pair with it by a new code, or remove the old one first; else one of the two holds a copy of the other's data folder`);
       if (stand().members.size >= MEMBERS_MOST - 1 && !was) throw new Error(`${MEMBERS_MOST} machines are the most: remove one first`);
       const unsaved = moved(() => {
-        if (goes) said = [...said, sayRemoval({ key: goes.key, lost: false, ...restWithout(known(), [goes.mark], now(), blocked) }, by)];
+        if (goes) said = [...said, sayRemoval({ key: goes.key, id: idOf(goes), lost: false, ...restWithout(known(), [goes.mark], now(), blocked) }, by)];
         said = [...said, sayMember({ key: who.key, person: role === "own" ? who.person : null, bind: role === "own" ? who.bind : null, role, works: role === "own", until: role === "rented" ? until : null }, by)];
-        if (card.seq > (cards.get(mark)?.seq ?? 0)) cards.set(mark, card);
+        if (card.seq > (cards.get(mark)?.seq ?? 0)) keepCard(card, stand().members);
         blocked.delete(mark);
-        unread = false;
       }, { cards: true });
       if (unsaved) throw new Error(`the machine could not be kept: ${unsaved}`);
     },
@@ -403,7 +433,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       if (strange()) throw new Error("your other machines do not know your key here, which was made anew: add one of them here again, then remove this one, or remove it on another of your machines");
       const unsaved = moved(() => {
         const rest = restWithout(known(), goes.map((g) => g.mark), now(), blocked);
-        said = [...said, ...goes.map((g) => sayRemoval({ key: g.key, lost, ...rest }, by))];
+        said = [...said, ...goes.map((g) => sayRemoval({ key: g.key, id: idOf(g), lost, ...rest }, by))];
       });
       if (unsaved) throw new Error(`the machine is removed until Filament restarts: ${unsaved}`);
     },
@@ -415,15 +445,20 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     block(mark, on) {
       const m = stand().members.get(mark);
       if (!m || shown(m).blocked === on) return;
-      const by = on || standing(known(), now(), { deaf: new Set([...blocked].filter((x) => x !== mark)) }).members.has(mark) ? null : signer();
+      const by = on || heeding(known(), now(), new Set([...blocked].filter((x) => x !== mark))).members.has(mark) ? null : signer();
       moved(() => {
         if (on) blocked.add(mark);
         else blocked.delete(mark);
         if (by) said = [...said, ...rightsIn(m).map((r) => sayMember(r, by))];
       }, { cards: true });
     },
-    /** This machine's word that it goes, for the others to hear before it does. @returns {Statement} */
-    bye: () => sayLeave(own),
+    /** This machine's word that it goes, and whom it brought, those that stay first, for the others to hear before it does. @returns {Statement} */
+    bye() {
+      const its = said.flatMap((s) => (s.type === "leave" || s.from !== own.public ? [] : s.type === "member" ? [s.key] : s.stays.flatMap((r) => (r.kept ? r.key : []))));
+      const marks = [...new Set(its.map(markOf))];
+      const stays = (/** @type {string} */ mark) => stand().members.has(mark);
+      return sayLeave(own, [...marks.filter(stays), ...marks.filter((m) => !stays(m))]);
+    },
     /** This machine leaves the person's machines: new keys, no one known. */
     leave: () => void moved(anew),
     /**
@@ -456,14 +491,38 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     mine = sayCard({ ...next, seq }, own);
     return mine;
   }
+  /** Whether a card says another id than its machine's first: whoever has its key could shake off what was paired by the id, and is a stolen one's thief. @param {Card} c */
+  function otherId(c) {
+    const had = cards.get(markOf(c.key));
+    return !!had && had.id !== c.id;
+  }
+  /** The id one of the person's own went by, as its removal says it: what a server they rent says of itself ends nothing. @param {import("./table.js").Member} m */
+  function idOf(m) {
+    return (m.role === "own" && cards.get(m.mark)?.id) || "";
+  }
+  /** The others with a card that says the same id, by their marks. @param {Card} c */
+  function sameId(c) {
+    return [...cards].filter(([, x]) => x.id === c.id && x.key !== c.key).map(([mark]) => mark);
+  }
   /**
    * Whether a card says the id of this machine, or of another the person has: whoever is opened by an id would be opened
-   * at the wrong one's address. The first to say it keeps it, but one shut out here.
-   * @param {Card} c @param {ReadonlyMap<string, import("./table.js").Member>} holds @param {string} [but]  the mark of one that goes
+   * at the wrong one's address. The first to say it keeps it, but one shut out here, and a rented server from one of the
+   * person's own, whose name and id it was told.
+   * @param {Card} c @param {ReadonlyMap<string, import("./table.js").Member>} holds
+   * @param {{ but?: string, role?: import("./statements.js").Role }} [o]  `but`: the mark of one that goes; `role`: what it is added as
    */
-  function idTaken(c, holds, but = "") {
+  function idTaken(c, holds, { but = "", role } = {}) {
     if (c.id === machine().id.toLowerCase()) return true;
-    return [...cards].some(([mark, x]) => x.id === c.id && x.key !== c.key && mark !== but && holds.has(mark) && !shown(/** @type {import("./table.js").Member} */ (holds.get(mark))).blocked);
+    const own = (role ?? holds.get(markOf(c.key))?.role) === "own";
+    return sameId(c).some((mark) => {
+      const m = holds.get(mark);
+      return !!m && mark !== but && !shown(m).blocked && !(own && m.role === "rented");
+    });
+  }
+  /** A card taken, and the rented server's let go that said its id. @param {Card} c @param {ReadonlyMap<string, import("./table.js").Member>} holds */
+  function keepCard(c, holds) {
+    for (const mark of sameId(c)) if (holds.get(mark)?.role === "rented") cards.delete(mark);
+    cards.set(markOf(c.key), c);
   }
   /** A card kept already, as it came. @param {any} c */
   function sameCard(c) {

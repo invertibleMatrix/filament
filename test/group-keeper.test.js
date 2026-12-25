@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createGroup } from "../src/services/group/index.js";
-import { createEntry, deviceText } from "../src/services/group/entry.js";
+import { createEntry, deviceText, enterAt } from "../src/services/group/entry.js";
 import { createGroupKeeper } from "../src/services/group/keeper.js";
 import { createDevices } from "../src/services/devices.js";
 import { makeKey, markOf } from "../src/services/group/keys.js";
@@ -121,6 +121,67 @@ test("a machine removed or shut out while it is asked leaves nothing kept here b
       assert.deepEqual([it.rows, it.entered.length, it.keeper.standing(mark)], [[], at === "first" ? 1 : 2, {}], at);
       await it.keeper.stop();
     }
+});
+
+test("a machine heard of and removed in one word keeps no window it paired here by a code, and this one's agents none there", async () => {
+  const ids = ["0c0c0c0c-0000-4000-8000-000000000001", "0c0c0c0c-0000-4000-8000-000000000002"];
+  const [pc, mac, mini, laptop] = [machine("PC"), machine("Mac"), machine("Mini", ids[0]), machine("Laptop", ids[1])];
+  add(pc, mac);
+  const it = keeping(pc, mac, () => ({}), [{ ...work(), machine: { id: ids[0], name: "Mini" } }]);
+  /** @param {string} id */
+  const paired = (id) => {
+    const got = it.devices.claim(it.devices.startPairing().code, { name: "An app", machine: id });
+    assert.ok(got.ok);
+    return got.device.id;
+  };
+  const [minis, laptops] = ids.map(paired);
+  // The Mac's person adds the mini, and removes it as lost, before this one hears either.
+  add(mac, mini);
+  add(mac, laptop);
+  mac.remove(markOf(mini.key()), { lost: true });
+  assert.ok(pc.hear(mac.news(markOf(pc.key())), { by: markOf(mac.key()) }));
+  assert.deepEqual([it.devices.get(minis)?.revokedAt === null, it.devices.get(laptops)?.revokedAt, it.rows], [false, null, []]);
+  await it.keeper.stop();
+});
+
+test("a server that said the id of one of the person's machines before that one was heard of keeps nothing in its place", async () => {
+  const [pc, mac, rented] = [machine("PC"), machine("Mac"), machine("Server", "id-mac")];
+  add(pc, rented, "rented");
+  const token = { device: { id: "d2", name: "x" }, token: "theirs" };
+  const it = keeping(pc, rented, (b) => ({ agents: b.agents ? token : "ask" }), []);
+  await it.keeper.run();
+  assert.deepEqual(it.rows.map((x) => [x.machine.id, x.member]), [["id-mac", markOf(rented.key())]]);
+  add(pc, mac);
+  assert.deepEqual([pc.member(markOf(rented.key()))?.card, it.rows], [null, []]);
+  await it.keeper.stop();
+  // Nor where the Mac is heard of while the server is asked.
+  const [pc2, mac2, rented2] = [machine("PC"), machine("Mac"), machine("Server", "id-mac")];
+  add(pc2, rented2, "rented");
+  const late = keeping(pc2, rented2, (b) => {
+    if (b.agents) add(pc2, mac2);
+    return { agents: b.agents ? token : "ask" };
+  }, []);
+  await late.keeper.run();
+  assert.deepEqual([late.entered.length, late.rows], [2, []]);
+  await late.keeper.stop();
+});
+
+test("a machine that enters twice in the same moment is let in both times, and by one hello once", async () => {
+  const [pc, mac] = [machine("PC"), machine("Mac")];
+  add(pc, mac);
+  const entry = createEntry({ group: mac, now: () => clock.t });
+  /** @type {any[]} */
+  const said = [];
+  const fetchImpl = /** @type {typeof fetch} */ (async (url, init) => {
+    const b = JSON.parse(String(init?.body));
+    if (String(url).endsWith("/hello")) return Response.json(entry.hello(b));
+    said.push(b);
+    const by = entry.prove(b);
+    return "why" in by ? Response.json({ error: by.why }, { status: 403 }) : Response.json({ mark: by.mark });
+  });
+  const enter = () => enterAt("https://mac.example", mac.key(), { group: pc, fetchImpl });
+  assert.deepEqual(await Promise.all([enter(), enter()]), [{ mark: markOf(pc.key()) }, { mark: markOf(pc.key()) }]);
+  assert.match(String(/** @type {any} */ (entry.prove(said[0])).why), /answered before/);
 });
 
 test("a server past its end is kept no more, by the clock alone", async () => {

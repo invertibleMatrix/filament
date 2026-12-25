@@ -152,15 +152,16 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
   /**
    * What the person is asked before one goes: the names of the machines it alone brought. `mark` "" for one that is
    * none of theirs, or not shown to be. @param {string} id
-   * @returns {Promise<{ ok: true, mark: string, brought: { mark: string, name: string }[], named?: true } | { ok: false, words: string }>}
-   *   `named`: one of theirs says this one's id, so it is opened here by itself once this one is gone
+   * @returns {Promise<{ ok: true, mark: string, brought: { mark: string, name: string }[], named?: true, unread?: true } | { ok: false, words: string }>}
+   *   `named`: one of theirs says this one's id, so it is opened here by itself once this one is gone; `unread`: this
+   *   computer lost its list, and cannot say whose it is
    */
   async function goes(id) {
     const m = machineOf(id);
     const g = await ask("/group");
     if (g.status !== 200) return no(`This computer's Filament did not say which machines are yours: ${refusal(g)}`);
     const x = g.json.machines.find((/** @type {any} */ y) => (m?.member ? y.mark === m.member : !!y.id && y.id === m?.id));
-    if (!x || !m?.member) return { ok: true, mark: "", brought: [], ...(x ? { named: /** @type {const} */ (true) } : {}) };
+    if (!x || !m?.member) return { ok: true, mark: "", brought: [], ...(x ? { named: /** @type {const} */ (true) } : {}), ...(g.json.unread ? { unread: /** @type {const} */ (true) } : {}) };
     return { ok: true, mark: String(x.mark), brought: x.brought.map((/** @type {any} */ y) => ({ mark: String(y.mark), name: String(y.name) })) };
   }
   /** Those the person removed here: they know why they go. @type {Set<string>} */

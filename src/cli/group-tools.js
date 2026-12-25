@@ -4,6 +4,7 @@
 // a pairing's link as `connect` takes it, or by its name where it is connected already; remove takes one from all of
 // them, for good; shut-out keeps it from this one alone; leave takes this one out. Who is whose is moved by a press:
 // while the desktop app runs its window makes it, and the refusal says where.
+import { isMachine } from "../services/group/entry.js";
 import { introduce, refusal } from "../services/group/introduce.js";
 import { CliError, EXIT, connect } from "./client.js";
 import { flagValue } from "./flows.js";
@@ -141,6 +142,23 @@ export async function connectYours(r, word) {
 }
 
 /**
+ * The machines this command line opens that are ones of the person's, by their ids: those that go as these do. One of
+ * their own by the id it said; a server they rent, which may say any machine's, where it shows its key at the address.
+ * @param {Run} r @param {readonly Member[]} machines @returns {Promise<string[]>}
+ */
+async function openedOf(r, machines) {
+  const ids = await Promise.all(
+    readRemotes(r.dataDir).map(async (x) => {
+      const m = x.device.scope === "agent" ? null : machines.find((y) => y.id === x.machine.id);
+      if (!m) return [];
+      const is = m.role === "own" || (await connectRemote(r.dataDir, x.machine.id, { signal: r.signal }).then((there) => isMachine(m.mark, askOf(there))).catch(() => false));
+      return is ? [x.machine.id] : [];
+    }),
+  );
+  return ids.flat();
+}
+
+/**
  * `filament machines …`, but for --load. → the lines to say, and the answer for --json.
  * @param {Run} r @param {Say & { ready: () => Promise<{ client: any }> }} o
  *   `ready`: the Filament the command names, another machine's with --machine
@@ -155,7 +173,10 @@ export async function runMachines(r, { ready, ...say }) {
   const g = await client.get("/group");
   const here = g.machine?.name || "this machine";
   if (sub === "leave") {
+    const opened = client.remote ? [] : await openedOf(r, g.machines);
     await client.post("/group/leave");
+    // Each of them ended this command line's own way there as it heard.
+    for (const id of opened) await disconnect(r.dataDir, id).catch(() => null);
     return { json: { left: g.machines.length }, lines: [g.machines.length ? `${here} left your machines: none of them opens it any more, and it opens none.` : `${here} is on its own already.`] };
   }
   const m = memberNamed(g, need(words.join(" ").trim(), `machines ${sub} <machine>`));
@@ -171,9 +192,10 @@ export async function runMachines(r, { ready, ...say }) {
   if (goes && stays) throw new CliError("--with-brought and --keep-brought say two things: one of them", EXIT.usage);
   // Whoever has a lost machine may have added one of their own on it: which they are is for the person to say.
   if (lost && m.brought.length && !goes && !stays) throw new CliError(`${too} ${m.brought.length === 1 ? "was" : "were"} added on ${m.name}, and whoever has it may have added a machine of their own: --with-brought removes ${m.brought.length === 1 ? "it" : "them"} too, --keep-brought keeps ${m.brought.length === 1 ? "it" : "them"}. Nothing was removed.`, EXIT.usage);
+  const opened = client.remote ? [] : await openedOf(r, [m]);
   await client.del(at, { lost, also: goes ? m.brought.map((x) => x.mark) : [] });
   // This command line's own way there goes with it: that machine lets no one of these in once it hears.
-  if (!client.remote && readRemotes(r.dataDir).some((x) => x.machine.id === m.id && x.device.scope !== "agent")) await disconnect(r.dataDir, m.id).catch(() => null);
+  for (const id of opened) await disconnect(r.dataDir, id).catch(() => null);
   const lines = [`${m.name} is removed from your machines: none of them opens it any more, and it opens none. What it copied before stays on it.`];
   if (lost) lines.push("Also sign out its coding agents and change the providers' keys it held: Filament cannot do that from here.");
   if (m.brought.length && goes) lines.push(`${too} went with it.`);

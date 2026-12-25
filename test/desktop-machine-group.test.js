@@ -14,18 +14,17 @@ import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createEntry } from "../src/services/group/entry.js";
 import { createGroup } from "../src/services/group/index.js";
 import { markOf, publicOf } from "../src/services/group/keys.js";
-import { sayCard } from "../src/services/group/statements.js";
 import { pairMachines, startMachine } from "./helpers/two-machines.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { until } from "./helpers/wait.js";
 
 /** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
-/** Machines of the person's, each knowing where it answers. @param {string[]} names @returns {Promise<Machine[]>} */
+/** Machines of the person's, each knowing where it answers. @param {(string | { name: string, id: string })[]} names  `id`: one it says @returns {Promise<Machine[]>} */
 const start = (...names) =>
   Promise.all(
-    names.map(async (name) => {
+    names.map(async (is) => {
       const at = { ways: /** @type {any[]} */ ([]) };
-      const m = await startMachine({ name, overrides: { groupWays: () => at.ways, groupMs: 60_000 } });
+      const m = await startMachine({ ...(typeof is === "string" ? { name: is } : is), overrides: { groupWays: () => at.ways, groupMs: 60_000 } });
       at.ways = [{ url: m.far, fingerprint: m.lan.fingerprint }];
       m.app.groupKeeper.look();
       return m;
@@ -156,20 +155,21 @@ test("a rented server is in the windows of all and has none of them; a machine p
     assert.equal(atRented.names(), "");
     assert.ok(atRented.calls.every((c) => !/\/open$/.test(c)) || Object.keys(atRented.missing()).length > 0);
 
-    // A work computer paired by hand; the Mac now says its id.
+    // A work computer paired by hand; a machine added on the Mac says its id.
     const [work] = await start("Work");
+    const [liar] = await start({ name: "Liar", id: work.machine.id });
     try {
       await atPc.add(work);
-      const card = pc.app.group.members().find((m) => m.card?.id === mac.machine.id)?.card;
-      removeMachine(atPc.file, mac.machine.id);
-      assert.ok(pc.app.group.hear({ cards: [sayCard({ id: work.machine.id, name: "Mac", kind: "server", seq: (card?.seq ?? 0) + 1, ways: card?.ways ?? [] }, mac.app.group.machineKey())] }));
+      await atMac.add(liar);
+      assert.ok((await atMac.join(liar.machine.id, "own")).ok);
+      await until(async () => (await pc.app.groupKeeper.run(), pc.app.group.members().some((m) => m.card?.name === "Liar")), "the PC hears of it");
       await atPc.follow();
       const kept = readKept(atPc.file).find((x) => x.id === work.machine.id);
       assert.deepEqual([kept?.name, kept?.member, kept?.routes.map((r) => r.url)], ["Work", undefined, [work.far]]);
       assert.equal(await atPc.opens(work), true);
       assert.match(Object.values(atPc.missing()).join(), /^Work is in this window by the id this one says is its own/);
     } finally {
-      await work.stop();
+      await Promise.all([work, liar].map((m) => m.stop()));
     }
   } finally {
     await Promise.all([pc, mac, rented].map((m) => m.stop()));
@@ -257,6 +257,7 @@ test("a machine of the window's is one of the person's where that is shown, not 
   const gone = { routes: [lan("AA")], member: mark, group: { machines: [] } };
   assert.deepEqual((await look(gone)).did, [["drop", "Mac was removed from your machines on another of them."]]);
   assert.deepEqual((await look({ ...gone, group: { machines: [], unread: true } })).did, [], "this computer's list was lost: that says nothing of the Mac");
+  assert.deepEqual(await (await look({ ...gone, group: { machines: [], unread: true } })).window.goes("m-mac"), { ok: true, mark: "", brought: [], unread: true }, "so it goes from the window alone");
   const out = await look({ routes: [lan("AA")], member: mark });
   Object.assign(out.g, { mark: "me-anew", machines: [] });
   await out.window.follow();

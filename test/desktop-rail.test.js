@@ -1777,6 +1777,14 @@ describe("adding a machine", () => {
     await t.r.select("m-studio");
     await t.r.forget("m-studio", "Studio was removed from your machines on another of them.");
     assert.deepEqual(calls, [["warn", "Studio left this window", "Studio was removed from your machines on another of them."]]);
+    // This computer lost its list, and cannot say whose it is: it goes from the window alone, and that is said.
+    calls.length = 0;
+    says = { ok: true, mark: "", brought: [], unread: true };
+    t.setList([localMachine(ORIGIN), studio]);
+    t.r.refresh();
+    row.click();
+    await t.settle();
+    assert.deepEqual([calls.at(-1)?.[0], /lost its list of your machines, so it stays one of theirs/.test(calls.at(-1)?.[1] ?? "")], ["confirm", true]);
     // One this window alone knows, whose id one of the person's says: it comes back, and the question says so.
     calls.length = 0;
     says = { ok: true, mark: "", brought: [], named: true };

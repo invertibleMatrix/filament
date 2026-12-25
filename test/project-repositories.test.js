@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp } from "./helpers/app.js";
@@ -144,6 +144,13 @@ test("membership is local to the project and a run keeps its checkout and commit
   await assert.rejects(sets.freeze(cwd, saved.revision, [second.members[0].id]), { status: 409 });
   roots = [cwd];
   await assert.rejects(freeze(), { status: 403 });
+  // A folder listed that is a link going round holds none.
+  const round = ["one", "two"].map((n) => join(base, n));
+  symlinkSync(round[1], round[0], "junction");
+  symlinkSync(round[0], round[1], "junction");
+  roots = [round[0]];
+  await assert.rejects(freeze(), { status: 403 });
+  for (const link of round) unlinkSync(link);
   roots = [base];
   renameSync(shared, join(base, "relocated"));
   await assert.rejects(freeze(), { status: 404 });

@@ -15,10 +15,12 @@ import { guard } from "./guard.js";
 import { ANSWER_MOST, deviceText } from "../../services/group/entry.js";
 import { MEMBER_GRANTS } from "../../services/group/grants.js";
 import { isMark, markOf } from "../../services/group/keys.js";
-import { SELF, broughtBy } from "../../services/group/table.js";
+import { SELF } from "../../services/group/table.js";
 
 /** The rows answered before any caller is known (index.js), as a pairing's claim is: each proves itself. */
 export const GROUP_OPEN_PATHS = Object.freeze(["/group/hello", "/group/enter"]);
+/** How long after a pairing its window may put a machine in the place of the one it was. */
+const PAIRED_MS = 10 * 60_000;
 /** How long a look at every machine is waited on. */
 const SYNC_MS = 5000;
 /** The most a caller nobody knows yet says at one of them, or at a pairing's claim. */
@@ -51,7 +53,7 @@ export function groupRoutes(a) {
       .map((m) => ({
         mark: m.mark, id: m.card?.id ?? "", name: nameOf(m), kind: m.card?.kind ?? "", role: m.role, works: m.works, until: m.until, blocked: m.blocked, ways: m.card?.ways ?? [],
         by: m.by.map((x) => (x === SELF ? { here: true } : { mark: x, name: names.get(x) ?? "" })),
-        brought: broughtBy(all, m.mark).map((x) => ({ mark: x, name: names.get(x) ?? "" })),
+        brought: g.broughtBy(m.mark).map((x) => ({ mark: x, name: names.get(x) ?? "" })),
         ...(a.groupKeeper?.standing?.(m.mark) ?? {}),
       }))
       .sort((x, y) => x.name.localeCompare(y.name));
@@ -93,9 +95,10 @@ export function groupRoutes(a) {
         const who = a.groupEntry.prove(b);
         if ("why" in who) return sendJson(r.res, 403, { error: who.why });
         const here = machine();
-        if (!g.member(who.mark) && !g.knownBy(b.statements, who.key))
-          return sendJson(r.res, 403, g.isGone(who.key) ? { error: `${here?.name || "This machine"} heard that machine was removed from yours`, removed: true, statements: g.removalOf(who.key) } : { error: "that machine is none of yours here", unknown: true });
-        g.hear(b);
+        // One removed is so for good, whatever it brings: none of it is worked through.
+        if (g.isGone(who.key)) return sendJson(r.res, 403, { error: `${here?.name || "This machine"} heard that machine was removed from yours`, removed: true, statements: g.removalOf(who.key) });
+        if (!g.member(who.mark) && !g.knownBy(b.statements, who.key)) return sendJson(r.res, 403, { error: "that machine is none of yours here", unknown: true });
+        g.hear(b, { by: who.mark });
         const m = g.member(who.mark);
         if (!m) return sendJson(r.res, 403, { error: "that machine is none of yours here", unknown: true });
         if (m.blocked) return sendJson(r.res, 403, { error: `${nameOf(m)} is shut out on ${here?.name || "that machine"}: let it in again in Settings › Remote access there`, blocked: true });
@@ -153,9 +156,10 @@ export function groupRoutes(a) {
       // The other half of an Add, asked by the machine that adds, whose window is a full device here: `{ who, as,
       // renew? }`. `who`: its introduction, taken as one of the person's own; `as`: what this machine is to be to it.
       // `renew`: this machine's keys are ones that were removed before, and it takes new ones first. → this machine's
-      // introduction, and the others it brings. A window opened here for a machine's key introduces that machine alone:
-      // a stolen one brings no other in by this one's word. A machine whose own list was lost comes with new keys and
-      // the id it had: the one it was goes for it, where its app paired its window here by a code.
+      // introduction, and the others it brings. A window introduces the machine it is on alone, by the key it was opened
+      // for, or by the id it was paired with: a stolen one brings no other in by this one's word. A machine whose own
+      // list was lost comes with new keys and the id it had: the one it was goes for it, where its app paired its window
+      // here by a code just now — an older window may be a stolen one's.
       "POST",
       "/group/join",
       guard(async (r) => {
@@ -166,13 +170,14 @@ export function groupRoutes(a) {
         const b = await r.json();
         if (b?.as !== "own" && b?.as !== "rented") return sendJson(r.res, 400, { error: `as is "own" or "rented", not ${JSON.stringify(b?.as ?? null)}` });
         const from = r.who?.kind === "device" ? a.devices?.get(r.who.device.id) : null;
-        if (from?.member && markOf(String(b.who?.key ?? "")) !== from.member) return sendJson(r.res, 403, { error: "this window was opened for one of your machines, and only that one is added in it: pair with a code from Settings › Remote access here, then add the other" });
+        const id = from && a.devices.machineOf(from.id);
+        if (from && !from.member && !id) return sendJson(r.res, 403, { error: "this window was paired without saying which machine it is on: pair it again with a code from Settings › Remote access here, then add it" });
+        if (from && (from.member ? markOf(String(b.who?.key ?? "")) !== from.member : id !== b.who?.card?.id)) return sendJson(r.res, 403, { error: "this window was opened for one machine, and only that one is added in it: pair the other with a code from Settings › Remote access here, then add it" });
         const before = markOf(g.key());
         if (b.renew === true) g.renew({ spare: r.who?.device?.id });
         await personHere();
         await a.groupKeeper?.card?.();
-        const id = from && a.devices.machineOf(from.id);
-        const was = id && id === b.who?.card?.id ? g.members().find((m) => m.card?.id === id && m.key !== b.who.key && m.role === "own") : null;
+        const was = from && !from.member && Date.now() - from.createdAt < PAIRED_MS ? g.members().find((m) => m.card?.id === id && m.key !== b.who.key && m.role === "own") : null;
         const bad = await tried(r, () => g.add(b.who, { role: "own", instead: was?.mark, was: before }));
         if (bad) return bad;
         const who = g.members().find((m) => m.key === b.who.key);

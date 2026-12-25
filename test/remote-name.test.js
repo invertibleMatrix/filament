@@ -42,6 +42,16 @@ const theMac = (name, o = {}) =>
     }
   );
 
+test("a machine's id and its address are its own, whatever another calls itself", () => {
+  const dataDir = kept();
+  try {
+    for (const [i, name] of [ID, URL_THERE].entries()) keepRemote(dataDir, { url: `https://192.168.0.${80 + i}:20343`, machine: { id: `1a8abe5b-0000-4000-8000-00000000009${i}`, name }, device: { id: `dev-${i}`, name: "x", scope: "agent" }, token: `tok-${i}` });
+    assert.deepEqual([ID, URL_THERE].map((w) => remoteNamed(dataDir, w, { agents: true }).token), ["tok-agents", "tok-agents"]);
+  } finally {
+    removeTreeSync(dataDir);
+  }
+});
+
 // (fails before: yes — the name kept at the agents' device's minting stayed, and only it found the machine)
 test("a machine that answers with another name is kept under it, each device of it; its old name finds it no more", async () => {
   const dataDir = kept();

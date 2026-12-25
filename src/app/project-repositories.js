@@ -11,7 +11,7 @@ import { worktreeBranches } from "../adapters/git/worktree-set.js";
 import { fewAtOnce } from "../core/at-once.js";
 import { shortHash } from "../core/hash.js";
 import { projectIdOf } from "../core/project-id.js";
-import { folderVerdict, networkShare, realFolder, shareKeptOut } from "./agent/turn.js";
+import { folderVerdict, leadsTo, networkShare, shareKeptOut } from "./agent/turn.js";
 
 /** @typedef {{ id: string, folder: string, common: string, identity: string }} Member */
 /** @typedef {{ revision: string, home: string, members: Member[], excluded: string[] }} Selection */
@@ -87,7 +87,7 @@ export function createProjectRepositories({ config, memory }) {
       const k = folderKey(root);
       return key === k || key.startsWith(k.endsWith(sep) ? k : k + sep);
     };
-    return !roots.length || roots.some((/** @type {string} */ r) => !folderHung(r) && (inside(r) || inside(realFolder(r))));
+    return !roots.length || roots.some((/** @type {string} */ r) => !folderHung(r) && (inside(r) || inside(leadsTo(r) || r)));
   }
 
   /** A person's folder, including when a linked checkout points elsewhere. @param {string} path */
