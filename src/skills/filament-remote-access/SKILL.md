@@ -135,6 +135,14 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
   computer changes it, and while the app runs only its window.
 - Without the key a program gets 403 from the admin API, and the harness sends a browser to the pairing page.
 
+## Staying awake
+
+- **Stay awake while chats work** (`server.awake`): a machine asleep runs nothing, so each holds itself awake while
+  chats work on it: `power` (plugged in, the default), `always` (on battery too, down to 20%) or `off`. Held until 5
+  minutes after the last turn, sub-agent, copy or command another machine's agent runs there; never for a chat that
+  waits for the person, a terminal of theirs, or a background command past its first 2 hours. The screen still goes
+  dark; a closed lid, or the person, still puts it to sleep.
+
 ## Common problems
 
 - **A certificate warning**: compare the SHA-256 fingerprint with **Certificate** under Settings › Machines › **On my network** there; a

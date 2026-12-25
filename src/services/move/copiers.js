@@ -56,7 +56,7 @@ const envOf = () => {
  */
 export function createCopiers({ dataDir, git = null, busy = () => false, idleMs = IDLE_MS, log = () => {}, runtime = RUNTIME, lines = null }) {
   const root = join(dataDir, MOVES_DIR);
-  /** @typedef {{ child: import("node:child_process").ChildProcess, pipe: import("node:net").Socket, ready: Promise<void>, asks: Map<number, { done: (v: any) => void, fail: (e: any) => void, tell?: (m: any, body: Uint8Array) => void }>, idle: NodeJS.Timeout | null, gone: Promise<void> }} Lane */
+  /** @typedef {{ child: import("node:child_process").ChildProcess, pipe: import("node:net").Socket, ready: Promise<void>, asks: Map<number, { done: (v: any) => void, fail: (e: any) => void, tell?: (m: any, body: Uint8Array) => void }>, idle: NodeJS.Timeout | null, gone: Promise<void>, since: number, stands: (() => boolean) | null }} Lane  `stands`: whether the copy it runs gets on no further for now */
   /** @type {Map<string, Lane>} */
   const lanes = new Map();
   let seq = 0;
@@ -85,7 +85,7 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
     });
     const pipe = /** @type {import("node:net").Socket} */ (child.stdio[3]);
     /** @type {Lane} */
-    const lane = { child, pipe, ready: Promise.resolve(), asks: new Map(), idle: null, gone: Promise.resolve() };
+    const lane = { child, pipe, ready: Promise.resolve(), asks: new Map(), idle: null, gone: Promise.resolve(), since: Date.now(), stands: null };
     let words = "";
     child.stderr?.setEncoding("utf8").on("data", (d) => (words = (words + d).slice(-WORDS_MOST)));
     lane.gone = new Promise((done) => {
@@ -217,15 +217,22 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
       }, PACE_MS);
       pacing.unref?.();
       const ended = new AbortController();
-      const there = "line" in far ? lines?.end({ transfer, onLink, signal: signal ? AbortSignal.any([signal, ended.signal]) : ended.signal }) : null;
+      let away = false;
+      lane.stands = () => away || paused();
+      const linked = (/** @type {boolean} */ up, /** @type {string} */ why) => {
+        away = !up;
+        onLink(up, why);
+      };
+      const there = "line" in far ? lines?.end({ transfer, onLink: linked, signal: signal ? AbortSignal.any([signal, ended.signal]) : ended.signal }) : null;
       /** A call the copy has for a machine that holds its line here, taken to it. @param {any} m @param {Uint8Array} body */
       const relayed = (m, body) =>
         void (there ? there(m.head, body.length ? body : null) : Promise.reject(copyFailure("that machine holds no line here", "NO_WAY")))
           .then((r) => send(lane, { op: "heard", n: m.far, head: r.head }, r.body), (e) => send(lane, { op: "heard", n: m.far, failed: failureHead(e) }))
           .catch(() => {}); // the copy's process ended: it is asked for again as the copy is
       try {
-        return (await send(lane, { op: "run", far: { ...far, transfer }, book: dataDir, streams, ...(passes ? { passes } : {}) }, null, (m, body) => (m.far ? relayed(m, body) : m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
+        return (await send(lane, { op: "run", far: { ...far, transfer }, book: dataDir, streams, ...(passes ? { passes } : {}) }, null, (m, body) => (m.far ? relayed(m, body) : m.progress ? onProgress(m.progress) : linked(m.link.up, m.link.why)))).head;
       } finally {
+        lane.stands = null;
         ended.abort(copyFailure("the copy ended", "ENDED"));
         clearInterval(pacing);
         signal?.removeEventListener("abort", halt);
@@ -244,6 +251,8 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
       await this.shut(transfer);
       await removeTree(folderOf(transfer), { tries: 5, delayMs: 200 });
     },
+    /** Since when each copy at work here is: one that is paused, or whose other machine does not answer, is not. */
+    working: () => [...lanes.values()].filter((l) => l.asks.size && !l.stands?.()).map((l) => l.since),
     /** The process ids under way, for a look at what they cost. */
     pids: () => [...lanes.values()].map((l) => l.child.pid),
     async stop() {

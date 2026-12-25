@@ -72,7 +72,8 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
   --json` gives it as `bootLine`, and the plist it installs as `bootPlist`; uninstall prints the line that removes it).
   start, stop and restart need no sudo.
   Logs: `<data folder>/service/server.log` and `runner.log`.
-- **A Mac as a server**: a Mac that sleeps runs nothing (System Settings › Energy, or `sudo pmset -a sleep 0`); with
+- **A Mac as a server**: a Mac that sleeps runs nothing, and Filament holds it awake only while chats work on it; to be
+  reached at any hour it must never sleep (System Settings › Energy, or `sudo pmset -a sleep 0`); with
   FileVault on it runs nothing after a restart until its disk is unlocked at the Mac (`sudo fdesetup authrestart` for
   a planned one); macOS's prompts for `~/Documents`, `~/Desktop` and `~/Downloads` have no one to answer, so keep
   projects elsewhere or give Filament's Node Full Disk Access; Claude Code's sign-in sits in the login keychain, locked

@@ -16,6 +16,7 @@ import { homedir } from "node:os";
 import { join, win32 } from "node:path";
 import { durationWords } from "../../core/text.js";
 import { JOB, jobLine } from "./agent-job.js";
+import { AWAKE } from "./keep-awake.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
 /**
@@ -202,7 +203,7 @@ public static class FilamentProcTree {
  * are UTF-8 (a .NET message in another language comes through), and a fault is said on its error output, never in
  * Windows' crash dialog.
  */
-const MAIN = JOB + String.raw`
+const MAIN = JOB + AWAKE + String.raw`
 public static class FilamentProcTreeMain {
   static long[] Longs(string s) {
     if (s.Length == 0) return new long[0];
@@ -218,11 +219,13 @@ public static class FilamentProcTreeMain {
     var err = new System.IO.StreamWriter(System.Console.OpenStandardError(), utf8);
     try {
       if (args.Length == 3 && args[0] == "agent") return FilamentAgentJob.Run(int.Parse(args[1]), args[2]);
+      if (args.Length == 3 && args[0] == "awake") return FilamentAwake.Hold(int.Parse(args[1]), args[2]);
       o.Write("loaded\n");
       o.Flush();
-      if (args.Length == 2 && args[0] == "rows") o.Write(FilamentProcTree.Rows(args[1] == "1"));
+      if (args.Length == 1 && args[0] == "power") o.Write(FilamentAwake.Power() + "\n");
+      else if (args.Length == 2 && args[0] == "rows") o.Write(FilamentProcTree.Rows(args[1] == "1"));
       else if (args.Length == 4 && args[0] == "end") o.Write(FilamentProcTree.End(Longs(args[1]), Longs(args[2]), long.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture)));
-      else { err.Write("usage: rows 0|1, or end <ids> <notAfter> <deadline>\n"); return 2; }
+      else { err.Write("usage: rows 0|1, end <ids> <notAfter> <deadline>, power, or awake <pid> <words>\n"); return 2; }
       return 0;
     } catch (System.Exception e) {
       err.Write(e.Message + "\n");
@@ -524,6 +527,14 @@ async function helperWithin(waitMs) {
   const m = await Promise.race([made, new Promise((r) => (timer = setTimeout(r, waitMs, null)))]);
   clearTimeout(timer);
   return !m ? { pending: true } : "file" in m ? { file: m.file } : { failed: true };
+}
+
+/** The helper's file for a run of its own (keep-awake.js), made first where it is not there; null while it cannot be had. */
+export async function helperFor() {
+  if (process.platform !== "win32" || Date.now() < helperDown.until) return null;
+  if (helperFile && !existsSync(helperFile)) helperFile = null;
+  const got = await helperWithin(MAKE_MS);
+  return "file" in got ? got.file : null;
 }
 
 /**

@@ -851,14 +851,14 @@ test("Filament's stop halts what another machine's agents run here in the part t
   const dir = mkdtempSync(join(tmpdir(), "filament-exec-stop-"));
   /** @type {(() => Promise<unknown>)[]} */
   const atStop = [];
-  let running = () => 0;
-  const { a, call, json } = rows({}, { onStop(fn, count = () => 0) { atStop.push(fn); running = count; } });
+  let running = () => [];
+  const { a, call, json } = rows({}, { onStop(fn, commands = () => []) { atStop.push(fn); running = commands; } });
   try {
     const c = call("POST", "/exec?stream=0", { body: { cwd: dir, command: `node -e "setInterval(() => {}, 1000)"` } });
     assert.ok(await waitFor(() => a.sseClients.size > 0, 5000), "it runs");
     await sleep(300);
     assert.equal(atStop.length, 1, "the exec rows stop with Filament");
-    const before = running();
+    const before = running().length;
     await Promise.all(atStop.map((fn) => fn()));
     // No retries: a held folder throws.
     removeTreeSync(dir);
@@ -867,7 +867,7 @@ test("Filament's stop halts what another machine's agents run here in the part t
     const after = (await json("GET", `/exec/${c.id()}`)).body;
     assert.deepEqual([after.state, after.ended, after.reason], ["ended", "closed", "Filament here shut down while it ran"]);
     assert.equal(before, 1, "a paired machine update must wait for this command");
-    assert.equal(running(), 0);
+    assert.deepEqual(running(), []);
   } finally {
     await removeDirs(dir);
   }

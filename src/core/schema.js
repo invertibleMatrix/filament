@@ -1235,6 +1235,13 @@ export const SERVER = group("Listener and access control.", {
     "Store API keys, tokens and inbound keys encrypted in config.json.",
     "AES-256-GCM with a random key in `secret.key` next to the config. Copy both files to move an installation; config.json alone reveals no secrets. Off writes them in plain text (only for debugging).",
   ),
+  awake: p(
+    "enum",
+    "power",
+    "Keep this machine awake while chats work on it.",
+    "`power`: while it is plugged in; `always`: on battery too, down to 20%; `off`: it sleeps as its own settings say. Held from a turn's, a sub-agent's or a copy's start until 5 minutes after the last ends; a background command counts for its first 2 hours, your own terminals never, nor a chat that waits for you. The screen still goes dark and locks, and a closed lid still puts it to sleep.",
+    { options: ["power", "always", "off"] },
+  ),
   pack: p(
     "string",
     "",

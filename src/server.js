@@ -214,7 +214,8 @@ import { memoryTarget, modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
 import { commandsAtWork, flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
-import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
+import { createKeepAwake } from "./adapters/tools/keep-awake.js";
+import { helperFor, makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
 import { cancelComeBack, comeBackKept, comeBackOf, comeBacksNow, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, forgetUntold, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
@@ -230,6 +231,7 @@ import { folderHung, folderThere } from "./adapters/git/folder-there.js";
 import { repoStandingOf } from "./adapters/git/standing.js";
 import { createDashboardRunner, JOBS_KEPT } from "./services/dashboard-runner.js";
 import { createPulls } from "./app/space-pulls.js";
+import { createAwake } from "./services/awake.js";
 import { createAppRuns } from "./services/app-runs.js";
 import { createAppSecrets, createCommandSecrets } from "./services/app-secrets.js";
 import { personEnvFresh, sealedFrom, sealedHider } from "./adapters/tools/passed-env.js";
@@ -378,9 +380,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const startedAt = Date.now();
   const events = createEventBus(); // the bus everything is published on
   const sseClients = new Set(); // the open dashboard streams, so shutdown can end them
-  /** Stops for other commands and the number each would interrupt. @type {Map<() => Promise<unknown>, () => number>} */
+  /** Stops for other commands and those each would interrupt, by when they began. @type {Map<() => Promise<unknown>, () => number[]>} */
   const atStop = new Map();
-  const othersCommands = () => [...atStop.values()].reduce((n, count) => n + count(), 0);
+  const othersCommands = () => [...atStop.values()].flatMap((commands) => commands());
   const log = (level, ...args) => {
     if (LEVELS[level] <= LEVELS[config.get().server.logLevel || "info"])
       console[level === "debug" ? "log" : level](
@@ -4875,10 +4877,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     selfPort,
     selfBase,
     onShutdown,
-    onStop: (/** @type {() => Promise<unknown>} */ fn, count = () => 0) => void atStop.set(fn, count),
+    onStop: (/** @type {() => Promise<unknown>} */ fn, commands = () => /** @type {number[]} */ ([])) => void atStop.set(fn, commands),
     // What works and what waits (app/work-now.js), made below with the website's door.
     workNow: () => workNow.look(),
-    commandsNow: () => othersCommands() + runningShellCount(),
+    commandsNow: () => othersCommands().length + runningShellCount(),
+    // Whether this machine is held awake (services/awake.js), made below with what works.
+    awake: () => awake.said(),
   });
 
   // A copy idle a week goes once memory has opened, so the chats in it go with it (http/admin/sessions.js hears it),
@@ -5133,7 +5137,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     agentTasks,
     commands: allCommands,
     // Another machine's agents' commands, one of no chat's, and the person's terminals.
-    others: () => othersCommands() + runningShellCount() - allCommands().reduce((n, c) => n + c.commands.length, 0) + terminal.own().length,
+    others: () => othersCommands().length + runningShellCount() - allCommands().reduce((n, c) => n + c.commands.length, 0) + terminal.own().length,
     flows,
     graphs,
     apps: dashboards,
@@ -5144,12 +5148,24 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       ...[...memory.jobs.values()].filter((j) => j.status === "running").map((j) => ({ chat: null, since: Date.parse(j.startedAt) })),
       ...Array.from({ length: codingAgents.installsNow() + (agentUpdates?.now() || 0) }, () => ({ chat: null, since: null })),
       ...[safeCopies?.copying()].flatMap((since) => (since ? [{ chat: null, since }] : [])),
+      ...moves.copiers.working().map((since) => ({ chat: null, since })),
       ...feedWork(),
     ],
     signIns: () => logins.signingIn(),
     comeBacks: comeBacksNow,
     wakesAgain: wakesWaiting,
     events,
+  });
+  // This machine held awake while they work: a command of no chat's is another machine's agent's, or the person's own
+  // terminal, which holds nothing.
+  const awake = createAwake({
+    mode: () => config.get().server.awake,
+    work: () => {
+      const { holds, next } = workNow.look();
+      return { next, holds: [...holds.filter((h) => h.kind !== "command" || h.chat), ...othersCommands().map((since) => ({ kind: /** @type {const} */ ("command"), chat: null, since }))] };
+    },
+    system: overrides.keepAwake ?? createKeepAwake({ helper: helperFor }),
+    log,
   });
   // A chat that goes on on another machine: from here (`chatHandover`), and to here (`handoverThere`), whose steps the
   // machine it comes from asks for under its ticket.
@@ -5318,6 +5334,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   config.onChange((c) => {
     embedNow = doorNow(c.server);
+    void awake.look();
     visits.sweep();
     if (!listening) return;
     void embed.apply(embedNow);
@@ -5621,6 +5638,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // its helper, found or made now rather than at the first process ended.
           procTreeReports({ log: (l, t) => log(l, t) });
           makeHelperSoon();
+          awake.start();
           // The coding agents' folders no install names: an update's old version, an install stopped half way.
           const agentsSwept = installs.sweep().catch((/** @type {any} */ e) => log("warn", `agents: the coding agents' folders could not be swept as Filament started (${e?.message || e})`));
           // At a release's first start, each agent moves to the program it was tested with before its turns go on: the
@@ -5873,6 +5891,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           embedDoor.close();
           siteMessages.close();
           workNow.stop();
+          awake.stop();
           await Promise.race([Promise.all([outsideFeed.close(), lan.close(), artLan.close(), tailnet.close(), embed.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
           // Last, what Filament began ending and that still ends is waited for (kill-tree.js `endsCarriedOut`): an agent's
           // terminals, ended as it exited; a kill begun before the stop; the terminal pane's shells; a command a stream's

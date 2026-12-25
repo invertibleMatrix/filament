@@ -450,6 +450,15 @@
  * }} Destination
  */
 /**
+ * What a machine runs on (adapters/tools/keep-awake.js): whether it is plugged in, null where it does not say, and what
+ * is left of its battery in %, null where it has none or does not say.
+ * @typedef {{ plugged: boolean | null, battery: number | null }} Power
+ */
+/**
+ * What holds a machine awake: `over` comes with why, as it ends by itself, and `release` ends it.
+ * @typedef {{ over: Promise<string>, release: () => void }} HeldAwake
+ */
+/**
  * What keeps a secret's card's value where it goes (app/secret-asks.js): the code that asked gives it with the card
  * (adapters/agents/asks.js `keepOn`), and the run log hands it what the person typed (services/runs.js `keep`) — never
  * the agent. It comes to kept (the card settles) or not, with why in Filament's words, never a value nor an error's

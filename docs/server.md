@@ -452,8 +452,9 @@ whether launchd started it by its LaunchAgent or its LaunchDaemon.
 
 **What a Mac asks of a server.**
 
-- **Sleep.** A Mac that sleeps runs nothing: System Settings › Energy, **Prevent automatic sleeping when the display is
-  off** (or `sudo pmset -a sleep 0`).
+- **Sleep.** A Mac that sleeps runs nothing. Filament holds it awake while chats work on it, and no longer: to reach it
+  at any hour, System Settings › Energy, **Prevent automatic sleeping when the display is off** (or
+  `sudo pmset -a sleep 0`).
 - **FileVault.** After a restart, a Mac with FileVault on runs nothing until someone unlocks its disk at the Mac. For a
   restart you plan, `sudo fdesetup authrestart` unlocks it once.
 - **Your folders.** macOS asks before a program reads `~/Documents`, `~/Desktop` or `~/Downloads`, and a Filament

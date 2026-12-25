@@ -64,7 +64,7 @@ export const REVOKED_GRACE_MS = 1000;
  *   discover, catalogue, persistModelCache, discoveryOf, ownNames, sameAs, typedAs, newModels, heldModels, keyedFor, labelsFor, dryRun, sessions,
  *   teams, agentCards, artifacts, spaces, spaceSync, dashboards, spaceDrafts, routines, results, letters, flows, savedFlows, spaceNames, projectSymbols, destinationFor, stopApi, drain, isDraining, onShutdown, runs, browsers, browserHost,
  *   ownSpaces, everything, pluginSources, plugins, pluginPlaces, skillStore, skillPlaces, skillLibrary, crafterChats,
- *   community, onStop }  `onStop(fn, count)` registers a stop and a count of commands a paired update waits for.
+ *   community, onStop }  `onStop(fn, commands)` registers a stop and, by when each began, the commands a paired update waits for.
  */
 export function createAdminHandler(a) {
   // Match order: replay/replays/cancel before the greedy request detail; literal rows cannot shadow each other.

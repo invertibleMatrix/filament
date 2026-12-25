@@ -545,6 +545,14 @@ goes by itself after 2 calm minutes; **Not now** hides it until it happens again
 is not your chats' — a game — raises none, nor does one with no other machine to go to. **Settings › Machines › Say when a
 machine is overloaded** (`ui.desk.overload`) turns it off.
 
+A machine that sleeps runs nothing, so each holds itself awake while chats work on it, and lets go 5 minutes after the
+last turn, sub-agent, copy or command of another machine's agent ends. Its screen still goes dark and locks, and you can
+always put it to sleep yourself; a closed lid does too. **Settings › Machines › Stay awake while chats work**
+(`server.awake`) says when: **Plugged in**, the default; **Always**, on battery too until 20% is left (a Windows laptop
+on battery may still sleep by its own rule); or **Off**. Its line says what holds it awake now. A chat that waits for you
+holds nothing, nor does a terminal of yours, nor a background command past its first 2 hours: that is most often a
+server left running. On Linux it takes systemd, and on GNOME its own session as well.
+
 This window is listed on the other machine as
 *Filament app on* this computer's name, and **Unlink…** there signs it out. A machine whose certificate is renewed keeps
 its key, which this window learned at its connections, so it goes on with no pairing; one given a **New key** there is

@@ -536,6 +536,8 @@ export async function startApp({
   // A test calls the admin API as a script here would, with no owner key: let in where `server.loopbackTrust` is
   // "legacy". A test of the owner key sets "token", the schema's own (http/guards.js `loopbackTrusted`).
   cfg.server.loopbackTrust = "legacy";
+  // This computer is not held awake for a test's turns: a test of that turns it on itself (services/awake.js).
+  cfg.server.awake = "off";
   configure(cfg, { dataDir });
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg));
   // A sub-agent that changes files starts at its launch, as before the card that holds it while Parallelize tasks is off

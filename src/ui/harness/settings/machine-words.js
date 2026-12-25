@@ -16,6 +16,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "server.tailscale.trustOwnLogin", label: "My own login", words: "tailscale tailnet login sign in trust without a code pairing", start: "here:tail" },
   { label: "Programs on this computer", words: "server.loopbackTrust loopback trust owner key token legacy local programs scripts other accounts security calls without the owner key curl command line api", start: "here" },
   { label: "Chats others may watch", words: "thread views requests read-only watch remote threads approve deny end", start: "here" },
+  { path: "server.awake", label: "Stay awake while chats work", words: "sleep asleep suspend standby hibernate power battery plugged in keep awake caffeinate lid energy", start: "here" },
   { path: "ui.desk.overload", label: "Say when a machine is overloaded", words: "cpu memory disk full busy load slow card move chat", start: "here" },
   { label: "Leave your machines", also: ["Leave your machines…"], words: "group mine own machines forget sell give away remove this machine", start: "here" },
   { label: "This device", words: "sign out remote", start: "here" },
@@ -85,6 +86,21 @@ export const TRUST_CHOICES = Object.freeze([
   { id: "token", label: "Owner key", says: "Need your owner key to use Filament", title: "The Filament app, the filament command line, a script that sends owner.key and a browser paired by filament open (or the tray's Open in browser) reach this Filament; any other program here is refused." },
   { id: "legacy", label: "Any", says: "Any program here uses Filament as you, with no key", title: "Any program here reaches this Filament as you, with no key: every other account on this computer, and whatever hands calls on over its loopback, too." },
 ]);
+
+/** When this machine is held awake while chats work on it (`server.awake`), as Settings says it. */
+export const AWAKE_CHOICES = Object.freeze([
+  { id: "power", label: "Plugged in", title: "While chats work here, as long as it is plugged in" },
+  { id: "always", label: "Always", title: "While chats work here, on battery too, until 20% of it is left" },
+  { id: "off", label: "Off", title: "It sleeps as its own settings say, whatever works here" },
+]);
+/** What that comes to now (services/awake.js `Awake`), in its row's line. @param {{ state: string, work: string } | undefined} now @param {string} mode */
+export const awakeWords = (now, mode) =>
+  mode === "off" ? "It sleeps as its own settings say, whatever works here"
+  : now?.state === "held" ? (now.work ? `Held awake: ${now.work}` : "Held awake for a few minutes more")
+  : now?.state === "battery" ? "On battery now, so it may sleep"
+  : now?.state === "low" ? "Its battery is nearly empty, so it may sleep"
+  : now?.state === "refused" ? "Its system does not let Filament hold it awake"
+  : "Its screen still goes dark, and a closed lid still puts it to sleep";
 
 /** When a device lapses unused, as its row says it. @param {number} at */
 const lapsesOn = (at) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });

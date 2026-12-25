@@ -202,6 +202,8 @@ export function systemRoutes(a) {
           // (services/owner.js): this computer's to read, which Settings › Machines and `filament doctor` say —
           // refused under `server.loopbackTrust` "token", answered under "legacy".
           ...(r.who?.kind === "local" && a.owner ? { ownerless: { ...a.owner.said(), refused: !loopbackTrusted(config.get().server) } } : {}),
+          // Whether it is held awake while chats work on it, and what works (services/awake.js): Settings › Machines says it.
+          ...(a.awake ? { awake: a.awake() } : {}),
           // Filament's port at the other loopback address held by another program, in words (server.js `holdTwin`): no
           // browser here pairs meanwhile, which `filament doctor` says.
           ...(r.who?.kind === "local" && a.loopbackTaken?.() ? { loopbackTaken: a.loopbackTaken() } : {}),

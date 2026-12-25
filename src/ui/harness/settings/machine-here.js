@@ -1,11 +1,11 @@
 // @ts-check
 // This computer, as Settings › Machines shows it: how the person's other devices reach it — on the network, over
 // Tailscale, each a switch that opens for its address, its port, the firewall and the certificate —, what a program here
-// needs, the chats others may watch, and leaving the person's machines. Read from another machine, that machine's.
+// needs, the chats others may watch, whether it stays awake while chats work, and leaving the person's machines. Read from another machine, that machine's.
 import { keptField } from "../lib/fields.js";
 import { pill, segments, toggle } from "../lib/parts.js";
 import { banner, card, copyable, fold, foot, go, head, kv, note, press, row, sec } from "./machine-parts.js";
-import { TAILSCALE_DOWNLOAD, TAILSCALE_HTTPS, TRUST_CHOICES, ownerlessWords } from "./machine-words.js";
+import { AWAKE_CHOICES, TAILSCALE_DOWNLOAD, TAILSCALE_HTTPS, TRUST_CHOICES, awakeWords, ownerlessWords } from "./machine-words.js";
 
 /** @typedef {import("./machines.js").Page} Page */
 /** @typedef {import("../lib/config-rows.js").ConfigKit} ConfigKit */
@@ -37,6 +37,8 @@ export function hereDetail(p, kit) {
         sub: `${chosen.says}${calls ? ` · ${calls} call${calls === 1 ? "" : "s"} without it ${s.ownerless.refused ? "refused" : "answered"}` : ""}`, warn: trust === "legacy",
         end: segments(m, { label: "What a program on this computer needs", value: chosen.id, options: TRUST_CHOICES.map(({ id, label, title }) => ({ id, label, title })), onChange: (v) => void kit.setField("server.loopbackTrust", v) }) }) : null,
       !s.device && !elsewhere ? go(m, "Chats others may watch", "Who asks to watch a chat here, and who watches one now", p.watchers) : null)] : null,
+    kit.leaf("server.awake") && !view ? [sec(m, "Sleep"), card(m, row(m, { label: "Stay awake while chats work", path: "server.awake", sub: awakeWords(s.awake, String(kit.value("server.awake"))),
+      end: segments(m, { label: "Stay awake while chats work", value: String(kit.value("server.awake")), options: [...AWAKE_CHOICES], onChange: (v) => void kit.setField("server.awake", v) }) }))] : null,
     warns ? [sec(m, "In the left bar"), card(m, row(m, { label: "Say when a machine is overloaded", path: "ui.desk.overload", sub: "A card when memory, CPUs or a disk run out while chats work there, with the chats to move away",
       end: toggle(m, { label: "Say when a machine is overloaded", on: kit.value("ui.desk.overload") === true, onChange: (on) => void kit.setField("ui.desk.overload", on) }) }))] : null,
     live.yours().length && !view ? foot(m, press(m, "Leave your machines…", () => void acts.leaveYours(), { red: true }), m("span", { class: "pt-d" }, "Before you sell it or give it away.")) : null,
