@@ -935,7 +935,7 @@ export function remoteRoutes(a) {
         const was = lapsedDevice(r.req, devices);
         // A browser here paired again — `filament open` once more — takes its old pairing's place: that one goes for good.
         const hereBefore = hereDevice(r.req, devices);
-        const got = devices.claim(b?.code, { name: b?.name, kind: page ? "browser" : "cli", from: callerAddress(r.req), machine: b?.machine, local: isLocalCaller(r.req), at: hostNameOf(r.req) });
+        const got = devices.claim(b?.code, { name: b?.name, kind: page ? "browser" : "cli", from: callerAddress(r.req), machine: b?.machine, local: isLocalCaller(r.req), at: hostNameOf(r.req), letIn: (mark) => a.group?.member(mark)?.blocked === false });
         if (!got.ok) return sendJson(r.res, got.unsaved ? 500 : got.retryAt ? 429 : 403, { error: got.why, ...(got.retryAt ? { retryAt: got.retryAt } : {}) }, got.retryAt ? { "retry-after": String(Math.max(1, Math.ceil((got.retryAt - Date.now()) / 1000))) } : {});
         a.log?.("info", `remote: ${got.device.name} paired (${got.device.scope}, ${got.device.kind}) from ${callerAddress(r.req) || "an unknown address"}${was ? `, replacing ${was.name}, which went unused` : ""}`);
         // Its machine's copies here, Run on's among them, go with it (services/copies.js `repaired`): before the device it
@@ -1147,8 +1147,9 @@ export function remoteRoutes(a) {
         const d = devices.revoke(id);
         if (!d) return sendJson(r.res, 404, { error: "no such device" });
         a.log?.("info", `remote: ${d.name} revoked`);
-        // One of the person's machines', let in for its key: it would let itself in again, so it is shut out here.
-        if (d.member) a.group?.block(d.member, true);
+        // The agents of one of the person's machines, let in for its key: it would let itself in again, so it is shut out
+        // here. A window or a command line of it is that one alone.
+        if (d.member && d.scope === "agent") a.group?.block(d.member, true);
         // Revoked now, but not kept: the owner hears that a restart would let it in again until a save keeps it.
         if (d.unsaved) return sendJson(r.res, 500, { error: `${d.name} is revoked until Filament restarts: the device list could not be saved (${d.unsaved}). Revoke it again once the data folder can be written.`, device: d });
         return sendJson(r.res, 200, { device: d });

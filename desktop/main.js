@@ -1224,7 +1224,7 @@ async function run() {
     fork: () => {
       const c = utilityProcess.fork(join(ROOT, "bin", "filament.js"), serverArgs({ dataDir, port: given != null ? port : undefined }), { env: serverEnv(process.env, { packaged: app.isPackaged }), stdio: "pipe", serviceName: "Filament server", cwd: ROOT });
       // Its port keeps the key until Filament hears it, as it loads (guards.js `hearPressKey`).
-      c.postMessage({ pressKey, personKey: person.key() });
+      c.postMessage({ pressKey, ...person.key() });
       c.stdout?.on("data", (d) => log.write(String(d)));
       c.stderr?.on("data", (d) => log.write(String(d)));
       // Its memory's census, each minute (src/services/memory-log.js), for the memory log's next line; its end writes
@@ -1232,7 +1232,7 @@ async function run() {
       c.on("message", (/** @type {any} */ m) => {
         if (m?.started) sup.heard();
         // The key it was handed speaks for a machine since removed; or the person's machines are others now.
-        if (m?.personKey === "another") c.postMessage({ personKey: person.another() });
+        if (m?.personKey === "another") c.postMessage(person.another());
         if (m?.groupMoved) void followGroup();
         try {
           sampler.heard(m?.census);

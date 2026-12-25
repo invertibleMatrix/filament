@@ -4,17 +4,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isKey, makeKey, markOf, publicOf, signText, signedBy } from "../src/services/group/keys.js";
-import { readCard, readStatement, sayCard, sayLeave, sayMember, sayRemoval, textOf } from "../src/services/group/statements.js";
-import { heardWith, standing, staysWithout } from "../src/services/group/table.js";
+import { bindOf, readCard, readStatement, sayCard, sayLeave, sayMember, sayRemoval, textOf } from "../src/services/group/statements.js";
+import { KEPT_MOST, heardWith, restWithout, standing } from "../src/services/group/table.js";
 
 const NOW = 1_000_000;
-/** @typedef {{ name: string, key: import("../src/services/group/keys.js").KeyPair, person: import("../src/services/group/keys.js").KeyPair, known: import("../src/services/group/table.js").Known }} Node */
+/** @typedef {{ name: string, key: import("../src/services/group/keys.js").KeyPair, person: import("../src/services/group/keys.js").KeyPair, bind: string, known: import("../src/services/group/table.js").Known }} Node */
 /** @type {Map<string, Node>} each made once: a key takes a moment. */
 const made = new Map();
 /** A machine by its name, its table as it was made. @param {string} name @returns {Node} */
 const machine = (name) => {
   const [key, person] = [made.get(name)?.key ?? makeKey(), made.get(name)?.person ?? makeKey()];
-  const n = { name, key, person, known: { self: key.public, persons: [person.public], words: [], said: [] } };
+  const n = { name, key, person, bind: made.get(name)?.bind ?? bindOf(key, person), known: { self: key.public, persons: [person.public], said: [] } };
   if (!made.has(name)) made.set(name, n);
   return n;
 };
@@ -27,14 +27,14 @@ const take = (n, list, now = NOW) => {
 /** @param {Node} n @param {number} [now] */
 const at = (n, now = NOW) => standing(n.known, now);
 /** @param {Node} n @param {Partial<import("../src/services/group/statements.js").Rights>} [o] */
-const rights = (n, o = {}) => ({ key: n.key.public, person: n.person.public, role: /** @type {const} */ ("own"), works: true, until: null, ...o });
-const rented = { role: /** @type {const} */ ("rented"), person: null, works: false };
+const rights = (n, o = {}) => ({ key: n.key.public, person: n.person.public, bind: n.bind, role: /** @type {const} */ ("own"), works: true, until: null, ...o });
+const rented = { role: /** @type {const} */ ("rented"), person: null, bind: null, works: false };
 /** The person at a machine, who signs. @param {Node} n */
 const hand = (n) => ({ machine: n.key.public, person: n.person });
 /** `by` says `n` is theirs. @param {Node} by @param {Node} n @param {Partial<import("../src/services/group/statements.js").Rights>} [o] */
 const adds = (by, n, o) => sayMember(rights(n, o), hand(by));
 /** `by` removes `n`, naming who stays as its own table has them, or `stays`. @param {Node} by @param {Node} n @param {{ lost?: boolean, stays?: Node[] }} [o] */
-const removes = (by, n, { lost = false, stays } = {}) => sayRemoval({ key: n.key.public, lost, stays: stays ? stays.map((s) => rights(s)) : staysWithout(at(by).members.values(), [markOf(n.key.public)]), gone: [...at(by).gone.keys()] }, hand(by));
+const removes = (by, n, { lost = false, stays } = {}) => sayRemoval({ key: n.key.public, lost, ...restWithout(by.known, [markOf(n.key.public)], NOW), ...(stays ? { stays: stays.map((s) => rights(s)) } : {}) }, hand(by));
 /** Two machines joined by a person at both. @param {Node} a @param {Node} b */
 const join = (a, b) => {
   const both = [adds(a, b), adds(b, a)];
@@ -86,7 +86,7 @@ test("a statement is taken whole and signed, or says nothing", () => {
   const [a, b] = [machine("A"), machine("B")];
   const s = adds(a, b);
   assert.deepEqual(readStatement(JSON.parse(JSON.stringify(s))), s);
-  assert.equal(readStatement({ ...s, role: "rented", works: false, person: null }), null, "a field changed");
+  assert.equal(readStatement({ ...s, role: "rented", works: false, person: null, bind: null }), null, "a field changed");
   assert.equal(readStatement({ ...s, by: b.person.public }), null, "another signer");
   assert.equal(readStatement({ ...s, from: b.key.public }), null, "the same signer, at another machine");
   assert.equal(readStatement({ ...s, type: "removal" }), null);
@@ -164,8 +164,6 @@ test("a removal is for good, and what only the removed one vouched for goes unle
   take(a, word);
   take(a, [adds(a, b), adds(b, d)]);
   assert.equal(names(a), "C", "never taken again, by anyone's word");
-  a.known = { ...a.known, words: [rights(b)] };
-  assert.equal(names(a), "C", "nor this machine's own person's, by that key");
   // C, which knew A through B alone, holds with the remover.
   tell([a, c]);
   assert.equal(names(c), "A");
@@ -307,7 +305,8 @@ test("a thief with a stolen machine's keys signs whatever they like: once it is 
       const n = other[rnd(other.length)];
       // Now and then for a machine that is not theirs, or with another machine's person's key.
       const at = rnd(4) ? hand(by) : { machine: everyone[rnd(6)].key.public, person: by.person };
-      return rnd(3) ? sayMember(rights(n, rnd(3) ? {} : { person: everyone[rnd(6)].person.public }), at) : removes(by, n, { lost: !!rnd(2), stays: some(other.filter((o) => o !== n)) });
+      // And, for a machine of the person's, a key of the thief's own, signed for by the machines the thief has.
+      return rnd(3) ? sayMember(rights(n, [{}, { person: everyone[rnd(6)].person.public }, { person: by.person.public, bind: bindOf(by.key, by.person) }][rnd(3)]), at) : removes(by, n, { lost: !!rnd(2), stays: some(other.filter((o) => o !== n)) });
     });
     // The person says so on one of the others, which knows only the person's own; they know no name of the thief's.
     const honest = [a, c, s];
@@ -325,4 +324,81 @@ test("a thief with a stolen machine's keys signs whatever they like: once it is 
     }
   }
   assert.ok(closed > 0 && closed < 750, `what a thief can do is part the person's machines (${closed} of 750), and these are added again`);
+});
+
+test("a stolen machine names no key of its own for another machine, nor makes one it was to rent the person's: a removal passes on neither", () => {
+  // S is stolen: it says the thief's person's key speaks for M2, and that the server V is one of the person's own.
+  const [m, m2, v, s, thief] = ["M", "M2", "V", "S", "T"].map(machine);
+  join(m, s);
+  join(m, m2);
+  take(m, [adds(m, v, rented)]);
+  tell([m, m2, s]);
+  for (const bind of [m2.bind, bindOf(s.key, thief.person), bindOf(thief.key, thief.person), `${bindOf(m2.key, m2.person).split(".")[0]}.${bindOf(thief.key, thief.person).split(".")[1]}`, "", null])
+    assert.equal(readStatement(sayMember(rights(m2, { person: thief.person.public, bind: /** @type {any} */ (bind) }), hand(s))), null, String(bind));
+  // Nor does a machine say another's person's key is its own.
+  assert.equal(readStatement(sayMember(rights(s, { person: m2.person.public, bind: `${bindOf(s.key, m2.person).split(".")[0]}.${s.bind.split(".")[1]}` }), hand(s))), null);
+  take(m, [sayMember(rights(m2, { person: thief.person.public }), hand(s)), sayMember(rights(v), hand(s))]);
+  assert.deepEqual(at(m).members.get(markOf(m2.key.public))?.persons, [m2.person.public]);
+  assert.equal(at(m).members.get(markOf(v.key.public))?.role, "own", "while it stands, its word counts");
+  const lost = removes(m, s, { lost: true });
+  take(m, [lost]);
+  assert.equal(names(m), "M2 V");
+  assert.equal(at(m).members.get(markOf(v.key.public))?.role, "rented", "what it alone said of the server went with it");
+  take(m2, [lost]);
+  assert.deepEqual([names(m2), at(m2).members.get(markOf(v.key.public))?.role, at(m2).members.get(markOf(v.key.public))?.persons], ["M V", "rented", []]);
+});
+
+test("one shut out here vouches for no one here", () => {
+  const [a, b, c, x] = ["A", "B", "C", "X"].map(machine);
+  join(a, b);
+  join(a, c);
+  take(a, [adds(b, x), adds(b, c)]);
+  const here = standing(a.known, NOW, { deaf: new Set([markOf(b.key.public)]) }).members;
+  assert.deepEqual([here.has(markOf(x.key.public)), here.has(markOf(c.key.public)), here.has(markOf(b.key.public))], [false, true, true]);
+  assert.equal(names(a), "B C X", "the others have it as it is");
+});
+
+test("a list as long as a thief likes jams nothing: what is kept is bounded, and the removal that ends it is heard", () => {
+  const [a, b, s] = ["A", "B", "S"].map(machine);
+  join(a, b);
+  join(a, s);
+  tell([a, b, s]);
+  // A thief's keys are made once and named many times over: what fills the list is how much they say.
+  const pads = Array.from({ length: 1024 }, (_, i) => markOf(String(i)));
+  const spam = Array.from({ length: 90 }, (_, i) => sayRemoval({ key: made.get("X")?.key.public ?? machine("X").key.public, lost: false, stays: [], gone: [String(i).padStart(43, "0"), ...pads.slice(0, 1000)] }, hand(s)));
+  take(b, spam);
+  const size = () => b.known.said.reduce((n, x) => n + JSON.stringify(x).length, 0);
+  assert.ok(size() <= KEPT_MOST && size() > KEPT_MOST / 2, String(size()));
+  assert.equal(take(b, spam), false, "the same again is no news");
+  const lost = removes(a, s, { lost: true });
+  assert.ok(take(b, [lost]));
+  assert.equal(names(b), "A");
+  // And said the same way twice, a thing is one: a server that leaves a thousand times left once.
+  const left = Array.from({ length: 50 }, () => sayLeave(machine("V").key));
+  take(a, [adds(a, machine("V"), rented)]);
+  take(a, left);
+  assert.equal(a.known.said.filter((x) => x.type === "leave").length, 1);
+});
+
+test("a removal names what fits a statement, those the others hold first", () => {
+  const [a, b, s] = ["A", "B", "S"].map(machine);
+  join(a, b);
+  join(a, s);
+  const many = Array.from({ length: 70 }, () => makeKey());
+  take(a, many.map((k) => sayMember({ key: k.public, ...rented, until: null }, hand(s))));
+  assert.equal(at(a).members.size, 72);
+  const lost = removes(a, s, { lost: true });
+  assert.ok(readStatement(lost), "a removal that names more is none");
+  assert.equal(/** @type {any} */ (lost).stays[0].key, b.key.public);
+  take(a, [lost]);
+  assert.ok(holds(a, b) && !holds(a, s));
+});
+
+test("a stranger's list costs its reading alone: no signature of it is looked at", () => {
+  const [a, z] = ["A", "Z"].map(machine);
+  const one = adds(z, machine("X"));
+  const list = Array.from({ length: 3000 }, (_, i) => ({ ...one, until: null, sig: `${String(i).padStart(86, "0")}`, key: `${one.key.slice(0, 110)}${String(i).padStart(12, "0")}` }));
+  const t = performance.now();
+  assert.equal(take(a, /** @type {any} */ (list)), false);
+  assert.ok(performance.now() - t < 1000, "three thousand verified would take longer");
 });

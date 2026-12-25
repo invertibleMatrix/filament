@@ -5,8 +5,8 @@
 // is on, and one removed is let in nowhere from then on. A machine that is off is asked again; nothing waits on it.
 // What moves here is acted on at once: a machine that is the person's no more, or shut out here, has its devices here
 // ended and what this one kept of it forgotten.
-import { enterAt } from "./entry.js";
-import { once } from "./keys.js";
+import { deviceText, enterAt } from "./entry.js";
+import { markOf, once } from "./keys.js";
 
 /** How often each machine is entered anew where nothing moved. */
 export const KEEP_EVERY_MS = 5 * 60_000;
@@ -47,8 +47,24 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
 
   /** This machine's card with its addresses as they are now. */
   const card = () => group.card(ways());
-  /** The device its agents have at a machine, as kept here. @param {GroupMember} m */
-  const kept = (m) => (m.card ? machines.list().find((x) => x.machine.id === m.card?.id && x.device.scope === "agent") ?? null : null);
+  /**
+   * The device this machine's agents have at a machine, as kept here: the one its key was given (`member`); else one kept
+   * by the id it says, which may be another machine's: any may say any id. @param {GroupMember} m
+   */
+  const kept = (m) => {
+    const all = machines.list().filter((x) => x.device.scope === "agent");
+    return all.find((x) => x.member === m.mark) ?? (m.card ? all.find((x) => x.machine.id === m.card?.id && !x.member) ?? null : null);
+  };
+  /** @typedef {NonNullable<ReturnType<typeof kept>>} Row */
+  /** Whether a machine that proved its key at an address is the one a device is kept for there: the same certificate, or the same name an authority signed for. @param {Row} row @param {CardWay} way */
+  const sameWay = (row, way) => [row, ...(row.routes ?? [])].some((w) => (way.fingerprint ? w.fingerprint === way.fingerprint : !w.fingerprint && w.url === way.url));
+  /**
+   * Whether a device kept by a machine's id is another machine's, so stays: it is that one's no more only where that
+   * machine itself says it knows the device no more. One that does not answer has said nothing. @param {Row} row
+   */
+  const isOthers = (row) => machines.clientOf(row, { timeoutMs: 4000 }).then(() => true, (e) => e?.known !== false);
+  /** What is kept of a machine that let this one's agents in. @param {GroupMember} m @param {CardWay} way */
+  const placeOf = (m, way) => ({ url: way.url, ...(way.fingerprint ? { fingerprint: way.fingerprint } : {}), routes: m.card?.ways.filter((w) => w.url !== way.url) ?? [], machine: { id: String(m.card?.id), name: m.card?.name }, member: m.mark });
 
   /**
    * A machine entered at the first of its addresses it answers at.
@@ -66,7 +82,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
         if (e?.at === "no") break;
       }
     }
-    throw failed ?? Object.assign(new Error(m.card ? `${m.card.name} gives no address the others reach it at` : "it has not said yet where it answers"), { at: "way", noWay: true });
+    throw failed ?? Object.assign(new Error(m.card ? `${m.card.name} gives this machine no address to reach it at` : "it has not said yet where it answers"), { at: "way", noWay: true });
   };
 
   /** One machine told and heard; its agents' device got where there is none, or another than the one it knows. @param {GroupMember} m */
@@ -75,18 +91,25 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     try {
       const deviceOnce = once();
       let { way, answer } = await enter(m, "machine", { ...group.news(m.mark), ...(row ? { device: row.device.id, deviceOnce } : {}) });
-      // One kept by its id that still answers by the device kept is another machine: its place is not taken for this one.
-      const other = !!row && answer.agents === "ask" && (await machines.clientOf(row, { timeoutMs: 4000 }).then((c) => c.get("/remote/me")).then(() => true, () => false));
-      if (other) log("warn", `group: ${m.card?.name} goes by the id of ${row?.name}, which is paired with this machine: its agents are let in once one of the two is removed`);
-      if (answer.agents === "ask" && !other) ({ way, answer } = await enter(m, "machine", { ...group.news(m.mark), agents: true }));
-      last.set(m.mark, { at: now(), answered: true, words: "", url: way.url });
-      const id = m.card?.id;
-      if (answer.agents?.token && id) {
-        machines.keep({ url: way.url, ...(way.fingerprint ? { fingerprint: way.fingerprint } : {}), routes: m.card?.ways.filter((w) => w.url !== way.url) ?? [], machine: { id, name: m.card?.name }, device: { ...answer.agents.device, scope: "agent" }, token: answer.agents.token });
-        log("info", `group: ${m.card?.name} let this machine's agents in`);
-      } else if (row && answer.agents === "known" && id && machines.provedBy(row, deviceOnce, answer.proof) && (row.url !== way.url || JSON.stringify(row.routes ?? []) !== JSON.stringify(m.card?.ways.filter((w) => w.url !== way.url) ?? [])))
+      let words = "";
+      if (row && answer.agents === "known" && machines.provedBy(row, deviceText(deviceOnce, markOf(group.key()), m.mark), answer.proof)) {
         // It handed out the token kept here, so the two are one machine: it is reached where its card says now.
-        machines.keep({ url: way.url, ...(way.fingerprint ? { fingerprint: way.fingerprint } : {}), routes: m.card?.ways.filter((w) => w.url !== way.url) ?? [], machine: { id, name: m.card?.name }, device: row.device });
+        const place = placeOf(m, way);
+        if (row.member !== m.mark || row.url !== way.url || JSON.stringify(row.routes ?? []) !== JSON.stringify(place.routes)) machines.keep({ ...place, device: row.device });
+      } else if (answer.agents === "ask" || answer.agents === "known") {
+        if (row && row.member !== m.mark && !sameWay(row, way) && (await isOthers(row)))
+          words = `it goes by the id of ${row.name}, which this machine is paired with: its agents are let in once one of the two is removed`;
+        else {
+          ({ way, answer } = await enter(m, "machine", { ...group.news(m.mark), agents: true }));
+          const { device, token } = answer.agents ?? {};
+          if (typeof token === "string" && token && typeof device?.id === "string") {
+            machines.keep({ ...placeOf(m, way), device: { id: device.id, name: String(device.name ?? ""), scope: "agent" }, token });
+            log("info", `group: ${m.card?.name} let this machine's agents in`);
+          }
+        }
+      }
+      if (words && last.get(m.mark)?.words !== words) log("warn", `group: ${m.card?.name}: ${words}`);
+      last.set(m.mark, { at: now(), answered: true, words, url: way.url });
       group.hear(answer.news ?? {});
     } catch (/** @type {any} */ e) {
       last.set(m.mark, { at: now(), answered: e?.at === "no", words: String(e?.message || e), url: "" });
@@ -96,6 +119,8 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   };
 
   const round = async () => {
+    // A server's end passed since is no change of the list's own.
+    reckon();
     card();
     const told = [...owed.values()];
     owed.clear();
@@ -134,21 +159,31 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     due.unref?.();
   };
 
-  /** A machine that is the person's no more, or shut out here: nothing of it stays open or kept, but a device the person asks by now, or, where this machine is the one removed (`out`), one they let in by a code since. @param {GroupMember} m @param {{ spare?: string, out?: unknown }} [c] */
+  /**
+   * A machine that is the person's no more, or shut out here: nothing of it stays open or kept, but a device the person
+   * asks by now, or, where this machine is the one removed (`out`), one they let in by a code since. What was paired by
+   * a code goes by the id one of the person's own says; a server they rent is taken at its key alone.
+   * @param {GroupMember} m @param {{ spare?: string, out?: unknown }} [c]
+   */
   const shut = (m, { spare, out } = {}) => {
-    const n = devices.revokeMember(m.mark, m.card?.id, { spare, ...(out ? { codeSince: now() - AGAIN_MS } : {}) });
+    const id = m.role === "own" ? m.card?.id : "";
+    const n = devices.revokeMember(m.mark, id, { spare, ...(out ? { codeSince: now() - AGAIN_MS } : {}) });
     const row = kept(m);
-    if (row) void machines.forget(row, { agents: true }).catch(() => {});
+    if (row && (row.member || id)) void machines.forget(row, { agents: true }).catch(() => {});
     last.delete(m.mark);
     log("info", `group: ${m.card?.name || "a machine"} is let in here no more${n ? `; ${n} ${n === 1 ? "device" : "devices"} of it ended` : ""}`);
   };
-  /** @type {Set<string>} */
-  let blocked = new Set(group.members().filter((m) => m.blocked).map((m) => m.mark));
+  /** The machines let in here, as they were last looked at. @type {Map<string, GroupMember>} */
+  let letIn = new Map();
+  /** Each that is let in no more, as it was; one never let in has nothing here to end. @param {{ spare?: string, out?: unknown }} [c] */
+  const reckon = (c) => {
+    const was = letIn;
+    letIn = new Map(group.members().flatMap((m) => (m.blocked ? [] : [/** @type {[string, GroupMember]} */ ([m.mark, m])])));
+    for (const [mark, m] of was) if (!letIn.has(mark)) shut(m, c);
+  };
+  reckon();
   const unhear = group.onChange((c) => {
-    for (const m of c.left) shut(m, c);
-    const now2 = group.members().filter((m) => m.blocked);
-    for (const m of now2) if (!blocked.has(m.mark)) shut(m);
-    blocked = new Set(now2.map((m) => m.mark));
+    reckon(c);
     if (!stopped) soon();
     onMoved();
   });

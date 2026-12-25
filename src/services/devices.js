@@ -301,7 +301,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       // The oldest of its own kind goes: a link for a browser here (`npm run app`, Open in browser, `filament open`),
       // made at each launch and left unused by a window paired already, never pushes out a code made for another
       // machine, nor such a code one of these (the hunt on x46).
-      const kin = codes.filter((c) => !!c.here === here && !!c.member === !!member);
+      const kin = codes.filter((c) => !!c.here === here && (c.member ?? "") === member);
       const goes = new Set(kin.slice(0, Math.max(0, kin.length - OPEN_CODES + 1)));
       codes = [...codes.filter((c) => !goes.has(c)), open];
       return { id: open.id, scope: open.scope, expiresAt: open.expiresAt, code: `${code.slice(0, 4)}-${code.slice(4)}`, leftMs: CODE_TTL_MS };
@@ -334,15 +334,15 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     /**
      * A code claimed: the new device and its token, handed out this once — or why not, and when to try again.
      * @param {unknown} typed  the code as typed
-     * @param {{ name?: unknown, kind?: unknown, from?: string, machine?: unknown, local?: boolean, at?: string | null }} [o]  `from`: the claimer's
+     * @param {{ name?: unknown, kind?: unknown, from?: string, machine?: unknown, local?: boolean, at?: string | null, letIn?: (member: string) => boolean }} [o]  `from`: the claimer's
      *   address, which its wrong codes count against; `machine`: the id of the Filament whose app claims it, kept where it
      *   is one; `local`: the claim came on loopback, through no proxy — a code made for a browser here takes none else, and
      *   stays open; `at`: the name the claim reached Filament by (its Host) — a code made for a browser here takes this
-     *   Filament's own (`pageHost`) alone
+     *   Filament's own (`pageHost`) alone; `letIn`: whether a machine of the person's own is let in now, asked of a code made for one
      * @returns {{ ok: true, token: string, device: Device } | { ok: false, why: string, retryAt?: number, unsaved?: true }}
      *   `unsaved`: the device could not be kept, so none was paired; the code stays open for another try
      */
-    claim(typed, { name = "", kind = "browser", from = "", machine, local = false, at = null } = {}) {
+    claim(typed, { name = "", kind = "browser", from = "", machine, local = false, at = null, letIn = () => true } = {}) {
       const held = heldUntil(from);
       if (held) return { ok: false, why: "Too many wrong codes: pairing waits a few minutes.", retryAt: held };
       const want = normalCode(typed);
@@ -358,6 +358,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       // review of s0b): the code stays open for the link's own address.
       if (hit.here && (!pageHost() || at !== pageHost())) return { ok: false, why: "That code pairs a browser at the address its link names: open the link as `filament open` or the tray's Open in browser gave it." };
       codes = codes.filter((c) => c !== hit);
+      if (hit.member && !letIn(hit.member)) return { ok: false, why: "That code was made for one of your machines, which is let in here no more." };
       const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
       /** @type {KeptDevice} */
       const d = { id: randomUUID(), name: cleanName(name) || "A device", scope: hit.scope, kind: String(kind || "browser").slice(0, 16), hash: hashOf(token), grants: grantsOf(null), createdAt: now(), lastSeenAt: null, lastSeenFrom: null, revokedAt: null, pairing: hit.id, ...(machineIdOf(machine) ? { machine: machineIdOf(machine) } : {}), ...(hit.pressless ? { pressless: hit.pressless } : {}), ...(hit.here ? { here: hit.here, at: String(at) } : {}), ...(hit.here && hit.allowed ? { allowed: hit.allowed } : {}), ...(hit.member ? { member: hit.member } : {}) };
@@ -433,14 +434,14 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
      * @param {{ spare?: string, codeSince?: number }} [o]  what stays: a device by its id; one let in by a code since then
      */
     revokeMember(member, machine = "", { spare = "", codeSince = Infinity } = {}) {
+      codes = codes.filter((c) => c.member !== member);
       const id = machineIdOf(machine);
-      const theirs = devices.filter((x) => x.revokedAt == null && !x.here && x.id !== spare && !(x.pairing && !x.member && x.createdAt >= codeSince) && (x.member === member || (!!id && x.machine === id)));
+      const theirs = devices.filter((x) => x.revokedAt == null && !x.here && x.id !== spare && !(x.pairing && !x.member && x.createdAt >= codeSince) && (x.member === member || (!!id && !x.member && x.machine === id)));
       const gone = devices.filter((x) => x.revokedAt == null && (theirs.includes(x) || theirs.some((f) => x.of === f.id)));
       if (!gone.length) return 0;
       const at = now();
       for (const x of gone) x.revokedAt = at;
       save();
-      codes = codes.filter((c) => c.member !== member);
       for (const x of gone) heard(x);
       return gone.length;
     },

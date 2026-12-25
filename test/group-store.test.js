@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGroup } from "../src/services/group/index.js";
 import { makeKey, markOf } from "../src/services/group/keys.js";
-import { sayMember } from "../src/services/group/statements.js";
+import { bindOf, sayCard, sayMember } from "../src/services/group/statements.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const clock = { t: 1_000_000 };
@@ -63,6 +63,7 @@ test("a machine added on one is known to all, with its name and its addresses", 
 test("a rented server knows who may come in, by name, not where they are", () => {
   const [a, b] = ["PC", "Mac"].map((n) => filament(n));
   const v = filament("Server", { app: false });
+  v.filePerson();
   join2(a, b);
   a.card([{ url: "https://192.168.0.4:20343" }]);
   join2(a, v, { role: "rented" });
@@ -115,36 +116,82 @@ test("a list that cannot be read lets no one in, and is set aside", () =>
     assert.ok(other);
   }));
 
-test("a machine whose app is closed as it is added is passed on once the app is open", () => {
+test("a machine is added by the person's key alone: with none at hand on either, it is said and nothing is kept", () => {
   const [a, c] = ["PC", "Tablet"].map((n) => filament(n));
   const b = createGroup({ machine: () => ({ id: "id-mac", name: "Mac" }), now: () => clock.t });
-  b.add(a.introduction());
-  a.add(b.introduction());
-  assert.equal(names(b), "PC", "this Filament believes its own person");
-  b.add(c.introduction());
-  tell(a, b);
-  assert.equal(names(a), "Mac", "nothing signed yet");
+  assert.throws(() => b.add(a.introduction()), /kept by the Filament app: open the app on this machine/);
+  assert.throws(() => a.add(b.introduction()), /Mac has no key of yours at hand: open the Filament app on it/);
+  assert.deepEqual([names(a), names(b)], ["", ""]);
   assert.ok(b.takePerson(makeKey().private));
-  tell(a, b);
-  assert.equal(names(a), "Mac", "a key the others do not know yet says nothing to them");
-  // Added again where it is known, its key goes with it.
-  a.add(b.introduction());
+  join2(a, b);
+  b.add(c.introduction());
   tell(a, b);
   assert.equal(names(a), "Mac Tablet");
 });
+
+test("the file is any program's to write: it puts no key, no word and no machine in the person's name while the app keeps theirs", () =>
+  inDir((dir) => {
+    const person = makeKey();
+    const a = filament("PC", { dataDir: dir, app: person.private });
+    const [b, x] = ["Mac", "Thief"].map((n) => filament(n));
+    join2(a, b);
+    // A program here reads the machine's key, makes a person's key of its own, signs for a machine of its own, and writes it all in.
+    const theirs = makeKey();
+    const file = join(dir, "group.json");
+    const j = JSON.parse(readFileSync(file, "utf8"));
+    const them = x.introduction();
+    const word = sayMember({ key: them.key, person: them.person, bind: them.bind, role: "own", works: true, until: null }, { machine: a.key(), person: theirs });
+    const own = sayMember({ key: a.key(), person: theirs.public, bind: bindOf(a.machineKey(), theirs), role: "own", works: true, until: null }, { machine: a.key(), person: theirs });
+    writeFileSync(file, JSON.stringify({ ...j, persons: [...j.persons, theirs.public], trusts: [[theirs.public, "A".repeat(86)]], said: [...j.said, own, word], words: [word] }));
+    const again = createGroup({ dataDir: dir, machine: () => ({ id: "id-pc", name: "PC" }), now: () => clock.t });
+    assert.ok(again.takePerson(person.private));
+    assert.equal(names(again), "Mac");
+    again.card([{ url: "https://192.168.0.4:20343" }]);
+    b.hear(again.news(markOf(b.key())));
+    assert.equal(names(b), "PC");
+    assert.ok(!b.member(markOf(a.key()))?.persons.includes(theirs.public));
+    // The app's key taken out of it: the app is asked for another, which no other machine knows.
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), persons: [theirs.public], person: theirs.private }));
+    const third = createGroup({ dataDir: dir, machine: () => ({ id: "id-pc", name: "PC" }), now: () => clock.t });
+    assert.equal(third.takePerson(person.private), false);
+  }));
+
+test("a key the app made anew is known to no other machine: that is said, nothing is removed by it, and one machine added again mends it", () =>
+  inDir((dir) => {
+    const a = filament("PC", { dataDir: dir });
+    const [b, c] = ["Mac", "Laptop"].map((n) => filament(n));
+    join2(a, b);
+    join2(b, c);
+    tell(a, b, c);
+    const again = createGroup({ dataDir: dir, machine: () => ({ id: "id-pc", name: "PC" }), now: () => clock.t });
+    const fresh = makeKey();
+    assert.equal(again.takePerson(fresh.private), false, "an older one this list never saw");
+    assert.ok(again.takePerson(fresh.private, { fresh: true }));
+    assert.equal(names(again), "Laptop Mac", "what the person said before stands here");
+    assert.equal(again.personStrange(), true);
+    assert.throws(() => again.remove(markOf(b.key())), /do not know your key here, which was made anew/);
+    join2(again, b);
+    tell(again, b, c);
+    assert.equal(again.personStrange(), false);
+    again.remove(markOf(c.key()));
+    b.hear(again.news(markOf(b.key())));
+    assert.equal(names(b), "PC");
+  }));
 
 test("an app that comes to a machine without one takes over, and the others know its key", () => {
   const v = filament("Server", { app: false });
   assert.equal(v.introduction().person, null);
   v.filePerson();
   assert.equal(v.personAt(), "file");
-  const [a, c] = ["PC", "Laptop"].map((n) => filament(n));
+  const [a, b, c] = ["PC", "Mac", "Laptop"].map((n) => filament(n));
   join2(a, v);
-  assert.ok(v.takePerson(makeKey().private));
+  join2(v, b);
+  assert.ok(v.takePerson(makeKey().private, { fresh: true }));
+  assert.equal(names(v), "Mac PC", "what was said by the one before stands");
   assert.equal(v.personAt(), "app");
   v.add(c.introduction());
-  tell(a, v);
-  assert.equal(names(a), "Laptop Server");
+  tell(a, v, b);
+  assert.equal(names(a), "Laptop Mac Server");
 });
 
 test("a machine removed on one is gone from all, and comes back with new keys alone", () => {
@@ -174,16 +221,107 @@ test("a machine removed on one is gone from all, and comes back with new keys al
   assert.equal(names(a), "Laptop Mac");
 });
 
-test("the app's key of a removed machine is taken up no more", () => {
+test("the app's key of a removed machine is taken up no more, and one of a machine that was lost nowhere", () => {
   const person = makeKey();
   const [a, b] = [filament("PC"), filament("Mac", { app: person.private })];
   join2(a, b);
-  a.remove(markOf(b.key()));
+  a.remove(markOf(b.key()), { lost: true });
   b.hear(a.news(markOf(b.key())));
   assert.equal(b.takePerson(person.private), false);
-  // Nor on another machine: its old words would count again.
+  // Whoever has it could speak for another machine by it.
   const c = filament("Laptop", { app: person.private });
   assert.throws(() => a.add(c.introduction()), /comes back with new keys/);
+});
+
+test("a machine that leaves, or was removed, asks for another key and is added again with it", () => {
+  const [a, b] = ["PC", "Mac"].map((n) => filament(n));
+  /** @type {boolean[]} */
+  const keyless = [];
+  b.onChange((c) => keyless.push(c.keyless));
+  b.leave();
+  assert.deepEqual(keyless, [true], "though it knew no one");
+  assert.ok(b.takePerson(makeKey().private, { fresh: true }));
+  join2(a, b);
+  const old = b.key();
+  const word = b.bye();
+  b.leave();
+  a.hear({ statements: [word] });
+  assert.equal(names(a), "");
+  assert.equal(b.personAt(), "");
+  assert.throws(() => a.add(b.introduction()), /has no key of yours at hand/);
+  assert.ok(b.takePerson(makeKey().private, { fresh: true }));
+  assert.notEqual(b.key(), old);
+  join2(a, b);
+  assert.deepEqual([names(a), names(b)], ["Mac", "PC"]);
+});
+
+test("a key is kept in the file only where no app ever kept one", () =>
+  inDir((dir) => {
+    const v = filament("Server", { app: false, dataDir: dir });
+    v.filePerson();
+    v.filePerson();
+    assert.equal(v.personAt(), "file");
+    v.takePerson(makeKey().private, { fresh: true });
+    const again = createGroup({ dataDir: dir, machine: () => ({ id: "id-server", name: "Server" }) });
+    again.filePerson();
+    assert.equal(again.personAt(), "", "its app's is not here now: another would speak for no one");
+  }));
+
+test("a card said to another machine, or another machine's card, adds no one; one of your own is not made a server you rent", () => {
+  const [a, b, c] = ["PC", "Mac", "Laptop"].map((n) => filament(n));
+  assert.throws(() => a.add(b.introduction({ to: markOf(c.key()) })), /said who it is to another machine/);
+  assert.throws(() => a.add({ ...b.introduction(), card: c.introduction().card }), /in a way this Filament reads/);
+  assert.throws(() => a.add({ ...b.introduction(), person: c.introduction().person }), /in a way this Filament reads/);
+  join2(a, b);
+  assert.throws(() => a.add(b.introduction(), { role: "rented" }), /one of your own machines: remove it first/);
+  assert.equal(a.member(markOf(b.key()))?.role, "own");
+});
+
+test("a machine whose list was lost takes the place of the one it was, where that is said to be it", () => {
+  const [a, b, c] = ["PC", "Mac", "Laptop"].map((n) => filament(n));
+  join2(a, b);
+  join2(b, c);
+  tell(a, b, c);
+  const anew = filament("Mac");
+  assert.throws(() => a.add(anew.introduction()), /goes by the id Mac says/);
+  a.add(anew.introduction(), { instead: markOf(b.key()) });
+  anew.add(a.introduction());
+  tell(a, anew, c);
+  assert.equal(names(a), "Laptop Mac");
+  assert.deepEqual([a.member(markOf(b.key())), a.member(markOf(anew.key()))?.card?.name, names(c)], [null, "Mac", "Mac PC"]);
+});
+
+test("one shut out here brings no one in here, and what it alone brought is let in by a press of its own", () => {
+  const [a, b, c] = ["PC", "Mac", "Laptop"].map((n) => filament(n));
+  join2(a, b);
+  a.block(markOf(b.key()), true);
+  join2(b, c);
+  // The laptop comes with the Mac's word for it.
+  assert.ok(a.knownBy(b.news(markOf(c.key())).statements, c.key()));
+  a.hear(c.news(markOf(a.key())));
+  assert.equal(a.member(markOf(c.key()))?.blocked, true);
+  a.block(markOf(c.key()), false);
+  assert.deepEqual([a.member(markOf(c.key()))?.blocked, a.member(markOf(b.key()))?.blocked], [false, true]);
+  // Removed while it is shut out, it takes along what it alone brought and no one let in here.
+  const d = filament("Tablet");
+  join2(b, d);
+  a.hear(b.news(markOf(a.key())));
+  assert.equal(a.member(markOf(d.key()))?.blocked, true);
+  a.remove(markOf(b.key()), { lost: true });
+  assert.equal(names(a), "Laptop");
+});
+
+test("an id is said, not proved: one shut out here keeps no id from the machine whose it is", () => {
+  const [a, b, c] = ["PC", "Mac", "Laptop"].map((n) => filament(n));
+  join2(a, b);
+  const lies = (/** @type {number} */ seq) => sayCard({ id: "id-laptop", name: "Mac", kind: "desktop", seq, ways: [] }, b.machineKey());
+  a.hear({ cards: [lies(50)] });
+  assert.equal(a.member(markOf(b.key()))?.card?.id, "id-laptop");
+  assert.throws(() => a.add(c.introduction()), /goes by the id Laptop says/);
+  a.block(markOf(b.key()), true);
+  join2(a, c);
+  assert.equal(a.member(markOf(c.key()))?.card?.name, "Laptop");
+  assert.equal(a.hear({ cards: [lies(51)] }), false);
 });
 
 test("shut out here is this machine's own word: the others keep it, and it is let in again here", () => {
@@ -223,7 +361,7 @@ test("words that are none, or a stranger's, change nothing", () => {
   const [a, b] = ["PC", "Mac"].map((n) => filament(n));
   join2(a, b);
   const stranger = { machine: makeKey().public, person: makeKey() };
-  for (const told of [{}, { statements: "x", cards: 5 }, { statements: [null, 1, {}, { type: "removal", stays: 1 }], cards: [null, {}] }, { statements: [sayMember({ key: stranger.machine, person: null, role: "rented", works: false, until: null }, stranger)] }])
+  for (const told of [{}, { statements: "x", cards: 5 }, { statements: [null, 1, {}, { type: "removal", stays: 1 }], cards: [null, {}] }, { statements: [sayMember({ key: stranger.machine, person: null, bind: null, role: "rented", works: false, until: null }, stranger)] }])
     assert.equal(a.hear(/** @type {any} */ (told)), false);
   assert.equal(names(a), "Mac");
 });

@@ -18,30 +18,34 @@ export const PERSON_KEY_FILE = "person-key";
  */
 export function createPersonKey({ file, seals, log = () => {}, now = Date.now }) {
   let kept = "";
+  let fresh = false;
   /** @param {NonNullable<ReturnType<typeof seals>>} seal */
   const make = (seal) => {
     const key = makeKey().private;
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(`${file}.tmp`, seal.encryptString(key), { mode: 0o600, flush: true });
     renameSync(`${file}.tmp`, file);
+    fresh = true;
     return key;
   };
-  /** @param {() => string} get */
-  const orNone = (get) => {
+  /** What the app hands Filament (person-port.js): `fresh`, that the key was made since the app started. @typedef {{ personKey: string, fresh: boolean }} Handed */
+  /** @param {(seal: NonNullable<ReturnType<typeof seals>>) => string} get @returns {Handed} */
+  const handed = (get) => {
     try {
-      return (kept = get());
+      const seal = seals();
+      if (!seal) throw new Error("this system seals nothing for an app");
+      kept = get(seal);
     } catch (/** @type {any} */ e) {
       log(`person's key: none kept (${e?.message || e})`);
-      return (kept = "");
+      kept = "";
     }
+    return { personKey: kept, fresh: !!kept && fresh };
   };
   return {
     /** The key, made the first time; "" where none can be kept. */
     key: () =>
-      kept ||
-      orNone(() => {
-        const seal = seals();
-        if (!seal) throw new Error("this system seals nothing for an app");
+      handed((seal) => {
+        if (kept) return kept;
         /** @type {Buffer} */
         let sealed;
         try {
@@ -56,15 +60,10 @@ export function createPersonKey({ file, seals, log = () => {}, now = Date.now })
         } catch {}
         // One this computer opens no more — the folder came from another, the system's seal is a new one —: set aside.
         renameSync(file, `${file}.unread-${now()}`);
-        log("person's key: the one kept does not open here; another is made, and your other machines know it once this one is added again");
+        log("person's key: the one kept does not open here; another is made, and your other machines know it once one of them is added here again");
         return make(seal);
       }),
-    /** Another in its place: the one kept speaks for a machine since removed. */
-    another: () =>
-      orNone(() => {
-        const seal = seals();
-        if (!seal) throw new Error("this system seals nothing for an app");
-        return make(seal);
-      }),
+    /** Another in its place: the one kept speaks for this machine no more. */
+    another: () => handed(make),
   };
 }

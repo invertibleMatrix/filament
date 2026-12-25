@@ -89,7 +89,9 @@ test("a rented server is opened and opens none; the list says each; one added el
   const to = await run(pc, "connect", "mini");
   assert.match(to.text, /^Connected to Mini at https:/);
   assert.match((await run(pc, "status", "--machine", "Mini")).text, /Mini/);
-  // A rented server's own command line opens none of them.
+  assert.deepEqual((await (await mini.api("/api/remote/devices")).json()).devices.filter((/** @type {any} */ d) => d.kind === "cli" && d.name.startsWith("Main PC")).map((/** @type {any} */ d) => d.name), ["Main PC (command line)"], "named for the machine, as the person knows it");
+  // A rented server's own command line opens none of them, and is told no way to.
+  assert.doesNotMatch((await run(vps, "machines")).text, /filament connect/);
   const from = await run(vps, "connect", "Main PC");
   assert.notEqual(from.code, EXIT.ok, from.text);
 });

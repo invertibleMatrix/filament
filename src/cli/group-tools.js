@@ -14,7 +14,7 @@ export const MACHINES_USAGE = "machines [--load] | machines add <link | machine>
 
 /** @typedef {{ dataDir: string, words: string[], flags: Record<string, string | true>, signal?: AbortSignal }} Run */
 /** How a list is said, as the other commands say theirs. @typedef {{ table: (rows: string[][]) => string, when: (at: number) => string, ago: (ms: number) => string }} Say */
-/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string } }} Member */
+/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: number, brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string } }} Member */
 
 /** A Filament's API asked, a refusal answered as it came (services/group/introduce.js). @param {any} client @returns {import("../services/group/introduce.js").Ask} */
 const askOf = (client) => async (path, { method = "GET", body, ms } = {}) => {
@@ -73,7 +73,8 @@ async function list(r, { table, when, ago }) {
   const yours = (m) => `${m.yours === "own" ? "yes" : m.yours === "rented" ? "rented" : "no"}${m.shutOut ? ", shut out here" : ""}`;
   const lines = [table([["name", ...(g ? ["yours"] : []), "address", "as", "since"], ...json.map((m) => [m.name, ...(g ? [yours(m)] : []), m.url || "-", m.device ? `${m.device} (${m.scope})` : "not connected", m.connectedAt ? when(m.connectedAt) : "-"])])];
   for (const m of g?.machines ?? []) if (m.last && !m.last.answered && !m.blocked) lines.push(`${m.name} did not answer ${ago(Date.now() - m.last.at)} ago: ${m.last.words}`);
-  const open = json.find((m) => m.device === null);
+  // A server the person rents is told no address of theirs, and opens none.
+  const open = (g?.machines ?? []).find((/** @type {Member} */ m) => m.ways && !kept.some((x) => x.machine.id === m.id));
   if (open) lines.push(`filament connect ${quoted(open.name)} connects this command line to one of yours, with no code.`);
   return { json, lines };
 }

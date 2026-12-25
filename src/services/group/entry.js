@@ -5,13 +5,14 @@
 //   hello  the caller names its key and a once; the machine answers with its own key, a once of its own, and its
 //          signature over all of it: it is the machine the caller means, not whoever stands at its address now.
 //   enter  the caller signs that once, with both keys and what it asks as. Signed by its machine's key (`machine`) it is
-//          told the news, and its agents get a device; signed by its person's (`window`), it gets a code that pairs a
+//          told the news, and its agents get a device; signed by its person's too (`window`), it gets a code that pairs a
 //          window, claimed as any code is.
 // Both keys are in every signature, so one a machine is given is good at no other machine; a once is good for a minute,
 // once. The onces are this process's own (a MAC over the caller's key and the time), so nothing is kept for a caller who
 // only says hello. What the caller is then given is the admin API's to say (http/admin/group.js).
 import { createHmac, randomBytes } from "node:crypto";
 import { saidOf } from "../../core/failure.js";
+import { cleanName } from "../machine.js";
 import { isKey, isOnce, markOf, once, sameText, signText, signedBy } from "./keys.js";
 import { GROUP_WIRE } from "./statements.js";
 
@@ -26,8 +27,15 @@ const helloText = (there, here, asked, given) => `filament-group ${GROUP_WIRE} h
 /** @param {{ to: string, key: string, person: string, once: string, as: As }} e */
 const enterText = (e) => `filament-group ${GROUP_WIRE} enter\n${JSON.stringify([e.to, e.key, e.person, e.once, e.as])}`;
 
+/**
+ * What a machine that let another's agents in proves it by (devices.js `proofOf`): the once the asker chose, with both
+ * their marks, so one that asks in between, for either of them, gets a proof that is good for no one.
+ * @param {string} asked @param {string} asker @param {string} answerer
+ */
+export const deviceText = (asked, asker, answerer) => `filament-group ${GROUP_WIRE} device\n${JSON.stringify([asked, asker, answerer])}`;
+
 /** @typedef {{ key: string, once: string, sig: string }} Hello */
-/** @typedef {{ key: string, person: string, once: string, as: As, sig: string }} Proof */
+/** `personSig`: the person's key's own over the same, for a window. @typedef {{ key: string, person: string, once: string, as: As, sig: string, personSig?: string }} Proof */
 
 /** The machine's side. @param {{ group: import("./index.js").Group, now?: () => number }} o */
 export function createEntry({ group, now = () => Date.now() }) {
@@ -54,7 +62,7 @@ export function createEntry({ group, now = () => Date.now() }) {
       const at = parseInt(b.once.split(".")[0], 36);
       if (!Number.isSafeInteger(at) || at > t || t - at >= ONCE_MS || !sameText(b.once, onceFor(b.key, at)) || used.has(b.once)) return { why: "that hello is past its minute, or was answered before: say hello again" };
       const proof = { to: group.key(), key: b.key, person: b.person, once: b.once, as: b.as };
-      if (!signedBy(b.as === "window" ? b.person : b.key, enterText(proof), b.sig)) return { why: "the signature is not that key's" };
+      if (!signedBy(b.key, enterText(proof), b.sig) || (b.as === "window" && !signedBy(b.person, enterText(proof), b.personSig))) return { why: "the signature is not that key's" };
       used.set(b.once, at + ONCE_MS);
       return { mark: markOf(b.key), key: b.key, person: b.person, as: b.as };
     },
@@ -71,8 +79,10 @@ export class EntryError extends Error {
   }
 }
 
-/** The most of an answer read: a group's every word and card, and room. */
-const ANSWER_MOST = 4 * 1024 * 1024;
+/** The most of an answer read, and of what one that enters says: every word kept (table.js `KEPT_MOST`), every card, and room. */
+export const ANSWER_MOST = 2 * 1024 * 1024;
+/** What a machine said went wrong, as words of another's are said here: one line, cut. @param {any} j @param {number} status */
+const wordsOf = (j, status) => (j?.error ? cleanName(j.error, 300) : "") || `HTTP ${status}`;
 
 /**
  * The caller's side: a machine of the person's entered at one address, by its key. Nothing but this machine's public key
@@ -83,8 +93,8 @@ const ANSWER_MOST = 4 * 1024 * 1024;
  * @returns {Promise<any>} its answer
  */
 export async function enterAt(url, key, { group, as = "machine", body = {}, fetchImpl, timeoutMs = 8000, signal }) {
-  const signer = as === "window" ? group.personKey() : group.machineKey();
-  if (!signer) throw new EntryError("your key here is kept by the Filament app: open it", "no");
+  const person = as === "window" ? group.personKey() : null;
+  if (as === "window" && !person) throw new EntryError("your key here is kept by the Filament app: open it", "no");
   /** @param {string} path @param {any} b */
   const call = async (path, b) => {
     /** @type {Response} */
@@ -103,15 +113,16 @@ export async function enterAt(url, key, { group, as = "machine", body = {}, fetc
       j = JSON.parse(text);
     } catch {}
     // A Filament from before groups knows no such address, or asks who calls before it looks.
-    if (path === "hello" && !r.ok) throw new EntryError(j?.error ? String(j.error) : `HTTP ${r.status}`, r.status === 429 ? "way" : "old", j);
-    if (!r.ok || !j) throw new EntryError(j?.error ? String(j.error) : `HTTP ${r.status}`, "no", j);
+    if (path === "hello" && !r.ok) throw new EntryError(wordsOf(j, r.status), r.status === 429 ? "way" : "old", j);
+    if (!r.ok || !j) throw new EntryError(wordsOf(j, r.status), "no", j);
     return j;
   };
   const asked = once();
   const hello = await call("hello", { key: group.key(), once: asked });
   if (hello.key !== key || typeof hello.once !== "string" || !signedBy(key, helloText(key, group.key(), asked, hello.once), hello.sig)) throw new EntryError("another machine answers there now", "way");
-  const proof = { to: key, key: group.key(), person: as === "window" ? signer.public : "", once: hello.once, as };
-  return call("enter", { ...body, key: proof.key, person: proof.person, once: proof.once, as, sig: signText(signer.private, enterText(proof)) });
+  const proof = { to: key, key: group.key(), person: person?.public ?? "", once: hello.once, as };
+  const text = enterText(proof);
+  return call("enter", { ...body, key: proof.key, person: proof.person, once: proof.once, as, sig: signText(group.machineKey().private, text), ...(person ? { personSig: signText(person.private, text) } : {}) });
 }
 
 /** A response's text, up to `most` bytes. @param {Response} r @param {number} most */

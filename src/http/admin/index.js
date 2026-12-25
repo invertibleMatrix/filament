@@ -49,7 +49,7 @@ import { communityRoutes } from "./community.js";
 import { ownerRoutes } from "./owner.js";
 import { keysCopyRoutes } from "./keys-copy.js";
 import { remoteWorkRoutes } from "./remote-work.js";
-import { GROUP_OPEN_PATHS, groupRoutes } from "./group.js";
+import { GROUP_OPEN_PATHS, OPEN_BODY_BYTES, groupRoutes } from "./group.js";
 import { updateRoutes } from "./update.js";
 import { pressClass } from "./press.js";
 import { GUEST_BODY_BYTES, answerGuest, guestRequest } from "./embed.js";
@@ -204,7 +204,7 @@ export function createAdminHandler(a) {
         let text = "";
         try {
           const most = a.config.get().server.maxBodyBytes;
-          text = await readBody(req, who?.kind === "guest" ? Math.min(GUEST_BODY_BYTES, most) : most);
+          text = await readBody(req, claim ? Math.min(OPEN_BODY_BYTES, most) : who?.kind === "guest" ? Math.min(GUEST_BODY_BYTES, most) : most);
         } catch (/** @type {any} */ e) {
           if (e?.status === 413) sendJson(res, 413, { error: "request body too large" });
           else sendJson(res, 400, { error: "invalid JSON body" });

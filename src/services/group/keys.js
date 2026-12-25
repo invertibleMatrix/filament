@@ -12,7 +12,6 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, timingSafeEqual, verify } from "node:crypto";
 
 /** A P-256 public key's SubjectPublicKeyInfo: 91 bytes, 122 characters. */
-const KEY_CHARS = 122;
 const KEY_SHAPE = /^[A-Za-z0-9_-]{122}$/;
 /** A P-256 signature as r and s beside each other: 64 bytes, 86 characters. */
 const SIG_SHAPE = /^[A-Za-z0-9_-]{86}$/;
@@ -31,7 +30,7 @@ export function makeKey() {
 const parsed = new Map();
 /** @param {unknown} text @returns {import("node:crypto").KeyObject | null} */
 const readKey = (text) => {
-  if (typeof text !== "string" || text.length !== KEY_CHARS || !KEY_SHAPE.test(text)) return null;
+  if (!looksKey(text)) return null;
   const had = parsed.get(text);
   if (had !== undefined) return had;
   /** @type {import("node:crypto").KeyObject | null} */
@@ -46,6 +45,8 @@ const readKey = (text) => {
   return key;
 };
 
+/** Whether a text could be a public key: what costs nothing to say of a stranger's. @param {unknown} text @returns {text is string} */
+export const looksKey = (text) => typeof text === "string" && KEY_SHAPE.test(text);
 /** Whether a text is a public key as this file writes one. @param {unknown} text @returns {text is string} */
 export const isKey = (text) => readKey(text) !== null;
 

@@ -78,7 +78,7 @@ import { createMachines } from "./services/machines/index.js";
 import { createGroup } from "./services/group/index.js";
 import { createEntry } from "./services/group/entry.js";
 import { createGroupKeeper } from "./services/group/keeper.js";
-import { onPersonKey, sayGroupMoved, wantPersonKey } from "./services/group/person-port.js";
+import { PERSON_KEY_MS, onPersonKey, sayGroupMoved, wantPersonKey } from "./services/group/person-port.js";
 import { pinnedFetch } from "./services/machines/pinned.js";
 import { appMachinesOf } from "./services/machines/app-machines.js";
 import { machineMap } from "./services/machines/map.js";
@@ -561,10 +561,20 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // catalogue without a page load, and an open dashboard re-reads its draft or says it is stale (HS-D3). A change
   // written in place (a sign-in's tokens) reaches them too: it is told at its save.
   config.onSaved((version) => events.publish("config", { type: "config-changed", version }));
-  // The person's key from the app that runs this Filament; another asked of it where the others know that one as a
-  // removed machine's. And where this machine answers told again once a save moved it.
-  const unhearPerson = onPersonKey((key) => void (group.takePerson(key) || wantPersonKey()));
-  group.onChange((c) => void (c.out && wantPersonKey()));
+  // The person's key from the app that runs this Filament, or one kept here where the app keeps none; another asked of it
+  // where that one speaks for this machine no more. And where this machine answers told again once a save moved it.
+  const unhearPerson = onPersonKey(({ key, fresh }) => {
+    if (!key) group.filePerson();
+    else if (!group.takePerson(key, { fresh })) wantPersonKey();
+  });
+  group.onChange((c) => void (c.keyless && wantPersonKey()));
+  /** A key of the person's at hand where one can be, as a row that signs begins (http/admin/group.js). */
+  const personHere = async () => {
+    if (group.personKey()) return;
+    if (!pressHeld()) return group.filePerson();
+    wantPersonKey();
+    await group.personSoon(PERSON_KEY_MS);
+  };
   config.onSaved(() => void Promise.resolve(lan.settled?.()).then(() => groupKeeper.look()));
   for (const prob of config.loaded.secretProblems)
     log("warn", `secret could not be read: ${prob}. Re-enter it on the Upstreams or Settings page.`);
@@ -4718,6 +4728,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     group,
     groupEntry,
     groupKeeper,
+    personHere,
     owner,
     remoteCopies,
     transfers,

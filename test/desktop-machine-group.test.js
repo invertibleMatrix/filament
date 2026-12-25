@@ -216,22 +216,24 @@ test("the person's key: sealed by the system, the same at each start, another wh
     },
   });
   const first = createPersonKey({ file, seals: seals("a") });
-  const key = first.key();
+  const made = first.key();
+  const key = made.personKey;
   assert.ok(publicOf(key));
+  assert.equal(made.fresh, true, "no other machine knows it yet");
   assert.ok(!readFileSync(file, "utf8").includes(key.slice(0, 40)), "never in clear");
-  assert.equal(createPersonKey({ file, seals: seals("a") }).key(), key);
-  const next = first.another();
+  assert.deepEqual(createPersonKey({ file, seals: seals("a") }).key(), { personKey: key, fresh: false });
+  const next = first.another().personKey;
   assert.notEqual(next, key);
-  assert.equal(first.key(), next);
+  assert.deepEqual(first.key(), { personKey: next, fresh: true });
   // The folder on another computer: its key does not open there, and is kept beside.
-  const moved = createPersonKey({ file, seals: seals("b"), now: () => 7 }).key();
+  const moved = createPersonKey({ file, seals: seals("b"), now: () => 7 }).key().personKey;
   assert.ok(publicOf(moved) && moved !== next);
   assert.ok(existsSync(`${file}.unread-7`));
   /** @type {string[]} */
   const said = [];
-  assert.equal(createPersonKey({ file: join(dir, "none"), seals: () => null, log: (l) => void said.push(l) }).key(), "");
+  assert.equal(createPersonKey({ file: join(dir, "none"), seals: () => null, log: (l) => void said.push(l) }).key().personKey, "");
   assert.equal(said.length, 1);
   assert.ok(!readdirSync(dir).includes("none"));
   writeFileSync(file, "x");
-  assert.ok(publicOf(createPersonKey({ file, seals: seals("b"), now: () => 8 }).key()));
+  assert.ok(publicOf(createPersonKey({ file, seals: seals("b"), now: () => 8 }).key().personKey));
 });

@@ -12,7 +12,6 @@
 // proxy here. Moved from cli/remotes.js, which says it still.
 import { tryRemoveFileSync } from "../../files/remove-tree.js";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
 import { join } from "node:path";
 import { ANSWER_MAX, CliError, EXIT, bodyText, clientAt, redirectRefusal, redirected, refusalWords } from "./client.js";
 import { certificateAt, pinnedFetch } from "./pinned.js";
@@ -46,7 +45,7 @@ async function jsonOf(r, who) {
  * `url` does not answer as it (`waysOf`) — the agents' device the desktop app keeps for a machine it reaches more than
  * one way: its tailnet's, its home network's, an SSH tunnel's end here.
  * @typedef {{ url: string, fingerprint?: string }} Way
- * @typedef {{ name: string, url: string, token: string, fingerprint?: string, routes?: Way[], machine: { id: string, name: string }, device: { id: string, name: string, scope: string }, connectedAt: number }} Remote
+ * @typedef {{ name: string, url: string, token: string, fingerprint?: string, routes?: Way[], machine: { id: string, name: string }, device: { id: string, name: string, scope: string }, connectedAt: number, member?: string }} Remote
  */
 /** A machine as it is handed out: what is kept of it, its token aside. @typedef {Omit<Remote, "token">} Machine */
 
@@ -370,11 +369,12 @@ export async function connectTo(dataDir, link, { code: typed = "", name = "", fi
   }
   const f = fetchImpl ?? (pin ? pinnedFetch(pin) : fetch);
   const who = await machineAt(url, { fetchImpl: f });
+  const self = createMachine({ dataDir }).get();
   const r = await f(`${url}/api/remote/claim`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     // Its machine's id, as the desktop app's claim says it: what its agents may take there goes by it (app/chat-calling.js).
-    body: JSON.stringify({ code, name: name || `${hostname()} (command line)`, machine: createMachine({ dataDir }).get().id }),
+    body: JSON.stringify({ code, name: name || `${self.name} (command line)`, machine: self.id }),
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   });
@@ -459,8 +459,9 @@ const agentsOf = (r) => r.device?.scope === "agent";
  * kind kept before is let go here, and stays listed there until it is revoked. No `token`: the device kept already for
  * that machine, by its id, takes the address and pin given and keeps its own token — a machine reached anew, nothing
  * minted there. `routes`: its other ways, tried where `url` does not answer (`waysOf`); one that is none is left out.
+ * `member`: the mark of the machine whose key it was given for (services/group), kept with it from then on.
  * @param {string} dataDir
- * @param {{ url: string, fingerprint?: string, routes?: Way[], machine: { id: string, name?: string }, device: { id: string, name?: string, scope?: string }, token?: string }} given
+ * @param {{ url: string, fingerprint?: string, routes?: Way[], machine: { id: string, name?: string }, device: { id: string, name?: string, scope?: string }, token?: string, member?: string }} given
  * @returns {Remote}
  */
 export function keepRemote(dataDir, given) {
@@ -484,9 +485,10 @@ export function keepRemote(dataDir, given) {
   if (typeof token !== "string" || !token) throw new CliError(`${cleanName(given.machine.name) || id} handed out no token to keep`, EXIT.usage);
   const name = String(given.machine.name || id);
   const routes = waysKept(given.routes, u.origin);
+  const member = given.member ?? had?.member;
   /** @type {Remote} */
-  const row = namesCleaned({ name, url: u.origin, token, ...(pin ? { fingerprint: pin } : {}), ...(routes.length ? { routes } : {}), machine: { id, name }, device: { id: deviceId, name: String(given.device?.name ?? ""), scope }, connectedAt: had ? had.connectedAt : Date.now() });
-  writeRemotes(dataDir, [...all.filter((x) => !(x.machine.id === id && agentsOf(x) === agentsOf(row))), row]);
+  const row = namesCleaned({ name, url: u.origin, token, ...(pin ? { fingerprint: pin } : {}), ...(routes.length ? { routes } : {}), machine: { id, name }, device: { id: deviceId, name: String(given.device?.name ?? ""), scope }, connectedAt: had ? had.connectedAt : Date.now(), ...(member ? { member } : {}) });
+  writeRemotes(dataDir, [...all.filter((x) => !((x.machine.id === id || (member && x.member === member)) && agentsOf(x) === agentsOf(row))), row]);
   return row;
 }
 

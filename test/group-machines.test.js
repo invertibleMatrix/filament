@@ -8,8 +8,8 @@ import { pairMachines, startMachine } from "./helpers/two-machines.js";
 import { until } from "./helpers/wait.js";
 import { readRemotes } from "../src/services/machines/remotes.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
-import { makeKey, once } from "../src/services/group/keys.js";
-import { enterAt } from "../src/services/group/entry.js";
+import { makeKey, markOf, once, signText } from "../src/services/group/keys.js";
+import { ANSWER_MOST, deviceText, enterAt } from "../src/services/group/entry.js";
 
 /** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
 /** Machines of the person's, each knowing where it answers. @param {string[]} names @returns {Promise<Machine[]>} */
@@ -183,11 +183,16 @@ test("the door: a stranger, a proof given to another machine, one said twice, on
     const h = (await post("hello", { key: mac.app.group.key(), once: once() })).body;
     const proof = { ...sent[0], once: h.once };
     assert.equal((await post("enter", proof)).status, 403, "a signature for another hello");
-    const { signText } = await import("../src/services/group/keys.js");
-    const sign = (/** @type {any} */ e, /** @type {string} */ to) => signText(mac.app.group.machineKey().private, `filament-group 1 enter\n${JSON.stringify([to, e.key, e.person, e.once, e.as])}`);
+    const sign = (/** @type {any} */ e, /** @type {string} */ to, by = mac.app.group.machineKey()) => signText(by.private, `filament-group 1 enter\n${JSON.stringify([to, e.key, e.person, e.once, e.as])}`);
     assert.equal((await post("enter", { ...proof, sig: sign(proof, between.key()) })).status, 403, "signed for another machine");
-    assert.equal((await post("enter", { ...proof, as: "window", person: mac.app.group.personKey()?.public, sig: sign({ ...proof, as: "window", person: mac.app.group.personKey()?.public }, pc.app.group.key()) })).status, 403, "a window by the machine's key: what any program there could sign");
-    assert.equal((await post("enter", { ...proof, sig: sign(proof, pc.app.group.key()) })).status, 200);
+    // A window takes both keys: the machine's alone any program there could sign with, the person's alone is no machine.
+    const person = /** @type {import("../src/services/group/keys.js").KeyPair} */ (mac.app.group.personKey());
+    const window = { ...proof, as: "window", person: person.public };
+    const [byMachine, byPerson] = [sign(window, pc.app.group.key()), sign(window, pc.app.group.key(), person)];
+    for (const sigs of [{ sig: byMachine }, { sig: byMachine, personSig: byMachine }, { sig: byPerson, personSig: byPerson }]) assert.equal((await post("enter", { ...window, ...sigs })).status, 403);
+    assert.equal((await post("enter", { ...window, sig: byMachine, personSig: byPerson })).status, 200);
+    // What a caller no one knows may say is bounded.
+    assert.equal((await post("enter", { ...proof, statements: ["x".repeat(ANSWER_MOST)] })).status, 413);
     // The rows a person's press opens are no device's of theirs that reads, nor its agents'.
     for (const [method, path] of [["GET", "/group"], ["POST", "/group/join"], ["POST", "/group/leave"]]) assert.equal((await pinnedFetch(pc.lan.fingerprint)(`${pc.far}/api${path}`, { method, headers: { authorization: `Bearer ${agentsAt(mac, pc)?.token}`, "content-type": "application/json", "x-filament-ui": "1" }, ...(method === "POST" ? { body: "{}" } : {}) })).status, 403, path);
   } finally {
@@ -224,6 +229,80 @@ test("machines paired before stand as they were: the device kept is known by its
     const row = agentsAt(pc, work);
     assert.deepEqual([row?.token, row?.url], [theirs.token, work.far], "the work computer's device stays its own, at its own address");
     assert.equal((await asAgents(pc, work, "/remote/me"))?.status, 200);
+  } finally {
+    await Promise.all([pc, mac, work].map((m) => m.stop()));
+  }
+});
+
+test("what a window or a word of one of your machines may not do: bring in another, be told where the others are, outlive its machine", async () => {
+  const [pc, mac, server] = await start("PC", "Mac", "Server");
+  try {
+    await add(pc, mac);
+    await holds(mac, "PC");
+    const group = mac.app.group;
+    const at = pinnedFetch(pc.lan.fingerprint);
+    const open = async () => (await enterAt(pc.far, pc.app.group.key(), { group, as: "window", fetchImpl: at })).code;
+    /** @param {string} code */
+    const claim = (code) => at(`${pc.far}/api/remote/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, name: "Mac's window" }) });
+    /** @param {string} token @param {string} path @param {any} body */
+    const as = async (token, path, body) => {
+      const r = await at(`${pc.far}/api${path}`, { method: "POST", headers: { "content-type": "application/json", "x-filament-ui": "1", authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+      return { status: r.status, body: await r.json() };
+    };
+    const { token, device } = await (await claim(await open())).json();
+    // The Mac's window on the PC adds the Mac there, and no machine but it.
+    server.app.group.filePerson();
+    const other = await as(token, "/group/join", { who: server.app.group.introduction(), as: "own" });
+    assert.deepEqual([other.status, /only that one is added in it/.test(other.body.error)], [403, true]);
+    assert.equal((await as(token, "/group/join", { who: group.introduction(), as: "own" })).status, 200);
+    assert.deepEqual((await list(pc)).map((/** @type {any} */ m) => m.name), ["Mac"]);
+    // An introduction to a machine that names itself badly is none: it would say where this one is.
+    for (const to of ["x", "", null, 5]) assert.equal((await call(pc, "POST", "/group/introduction", { to })).status, 400);
+    // That window revoked, the Mac is let in still; its agents revoked, it is shut out here, and the code it holds unclaimed with it.
+    assert.equal((await call(pc, "DELETE", `/remote/devices/${device.id}`)).status, 200);
+    assert.equal((await list(pc))[0].blocked, false);
+    const code = await open();
+    const agents = await until(async () => (await call(pc, "GET", "/remote/devices")).body.devices.find((/** @type {any} */ d) => d.scope === "agent" && d.revokedAt == null), "the Mac's agents at the PC");
+    assert.equal((await call(pc, "DELETE", `/remote/devices/${agents.id}`)).status, 200);
+    assert.equal((await list(pc))[0].blocked, true);
+    assert.equal((await claim(code)).status, 403);
+    assert.equal((await call(pc, "POST", `/group/machines/${markOf(group.key())}/block`, { on: false })).status, 200);
+    const last = await open();
+    assert.equal((await call(pc, "DELETE", `/group/machines/${markOf(group.key())}`, {})).status, 200);
+    assert.equal((await claim(last)).status, 403, "with no device of it left to end, its code ends all the same");
+  } finally {
+    await Promise.all([pc, mac, server].map((m) => m.stop()));
+  }
+});
+
+test("a machine whose list was lost is added again in its app's window, in the place of the one it was; one that asks for another's proof gets none that is good", async () => {
+  const [pc, mac, work] = await start("PC", "Mac", "Work");
+  try {
+    await add(pc, mac);
+    await holds(mac, "PC");
+    // The Mac's app pairs its window on the PC, and says which machine it is of. The Mac then loses its list.
+    const pairing = await pairMachines(mac, pc);
+    mac.app.group.leave();
+    const window = pc.app.group.members().map((/** @type {any} */ m) => m.mark);
+    assert.equal(window.length, 1);
+    assert.ok((await call(pc, "GET", "/remote/devices")).body.devices.some((/** @type {any} */ d) => d.machine === mac.machine.id && d.scope === "full" && !d.member));
+    await add(mac, pc, "own", pairing);
+    await holds(pc, "Mac");
+    assert.notEqual((await list(pc))[0].mark, window[0]);
+    assert.ok((await call(pc, "GET", "/group")).body.gone.includes(window[0]));
+
+    // The work computer's agents have a device on the PC. The Mac says the work computer's id and asks for the proof.
+    const there = await pairMachines(work, pc);
+    const minted = await (await there.ask("/api/remote/agent-device", { method: "POST", headers: { "content-type": "application/json", "x-filament-ui": "1" }, body: "{}" })).json();
+    const { createMachines } = await import("../src/services/machines/index.js");
+    const store = createMachines({ dataDir: work.dataDir });
+    const row = store.keep({ url: pc.far, fingerprint: pc.lan.fingerprint, machine: { id: pc.machine.id, name: "PC" }, device: minted.device, token: minted.token });
+    const { sayCard } = await import("../src/services/group/statements.js");
+    const lies = sayCard({ id: work.machine.id, name: "Mac", kind: "server", seq: 900, ways: [] }, mac.app.group.machineKey());
+    const [asked, me, pcs] = [once(), markOf(mac.app.group.key()), markOf(pc.app.group.key())];
+    const got = await enterAt(pc.far, pc.app.group.key(), { group: mac.app.group, body: { cards: [lies], device: minted.device.id, deviceOnce: asked }, fetchImpl: pinnedFetch(pc.lan.fingerprint) });
+    const works = markOf(work.app.group.key());
+    for (const text of [deviceText(asked, works, pcs), deviceText(asked, works, me), asked]) assert.equal(store.provedBy(row, text, got.proof), false);
   } finally {
     await Promise.all([pc, mac, work].map((m) => m.stop()));
   }
