@@ -345,9 +345,11 @@ test("a pinned fetch takes the connection its last request to that machine finis
     assert.equal(connections, 2);
     await new Promise((r) => setImmediate(r));
     cut();
-    await assert.rejects(pinned(`${url}/e`, { method: "POST", body: "{}" }), (/** @type {any} */ e) => ["ECONNRESET", "EPIPE", "ECONNABORTED"].includes(e?.code));
-    assert.deepEqual([connections, heard.filter((h) => h.startsWith("POST"))], [2, []], "a POST is not sent again");
-    assert.deepEqual(heard, ["GET /a", "GET /b", "GET /c", "GET /d"]);
+    const said = await pinned(`${url}/e`, { method: "POST", body: "{}" }).then((r) => r.text(), (/** @type {any} */ e) => String(e?.code));
+    // Written to the cut connection, it is not sent again. From 24.24 Node sees the cut before it writes, and takes another.
+    if (connections === 2) assert.match(said, /^(ECONNRESET|EPIPE|ECONNABORTED)$/);
+    else assert.deepEqual([said, connections], ["ok", 3]);
+    assert.deepEqual(heard, ["GET /a", "GET /b", "GET /c", "GET /d", ...(connections === 3 ? ["POST /e"] : [])], "a POST is never heard twice");
   } finally {
     cut();
     await new Promise((r) => relay.close(() => r(undefined)));

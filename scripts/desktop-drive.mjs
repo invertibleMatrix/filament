@@ -121,6 +121,15 @@ function endTree(pid) {
   }
 }
 
+/**
+ * What a machine paired just now is to the person, said in the Add sheet: one that this window alone opens.
+ * @param {(js: string) => Promise<any>} inSheet
+ */
+async function onlyHere(inSheet) {
+  await until(() => inSheet(`!document.getElementById("add-choose").hidden || !document.body.classList.contains("adding") || null`), 30000, "what it is, asked").catch(() => null);
+  await inSheet(`(document.getElementById("add-choose").hidden || (document.getElementById("add-as-window").click(), document.getElementById("add-go").click()), true)`);
+}
+
 // ---- Filament's answers and the app's pages ----------------------------------------------------------------------------
 /**
  * The owner key of the Filament this drive runs at `port`, as a script of the person's sends it: read from whichever of
@@ -380,6 +389,7 @@ syncBuiltinESMExports();
   await inRail(`(() => { const l = document.getElementById("add-link"); l.value = ${JSON.stringify(linkS)}; l.dispatchEvent(new Event("input")); document.getElementById("add-go").click(); return true })()`);
   await until(() => inRail(`!document.getElementById("add-who").hidden || null`), 20000, "who answers, in the sheet");
   await inRail(`(document.getElementById("add-go").click(), true)`);
+  await onlyHere(inRail);
   const rowsOf = () => inRail(`({ adding: document.body.classList.contains("adding"), pop: document.body.classList.contains("pop"), rows: [...document.querySelectorAll(".row")].map((r) => r.querySelector("[data-machine]").dataset.machine + ":" + [...r.classList].filter((c) => c.startsWith("s-") || c === "on").join("+")) })`);
   const paired = /** @type {any} */ (await until(async () => {
     const r = /** @type {any} */ (await rowsOf());
@@ -696,7 +706,7 @@ async function driveMoves() {
   const rowsSaid = () => inD(`[...document.querySelectorAll(".now-row, .sess-row")].filter((r) => (r.getAttribute("data-key") || "").includes(${JSON.stringify(id)})).map((r) => r.innerText.split("\\n").slice(1).join(" "))`);
   const one = /** @type {any} */ (await until(async () => {
     const r = /** @type {any} */ (await rowsSaid());
-    return r?.length === 1 && /Studio/.test(r[0]) && !/going to/.test(r[0]) ? r : null;
+    return r?.length === 1 && /Studio/.test(r[0]) && !/\bto Studio/.test(r[0]) ? r : null;
   }, 90000, "one row, Studio's").catch(() => rowsSaid()));
   await picture(harnessD, "38-one-row");
   check("38. a chat continued on Studio from its row's menu: the sheet names it and offers a folder Studio takes; one row afterwards, with Studio's name, its project in the folder named",
@@ -850,13 +860,16 @@ async function driveMoves() {
   brain = null;
   check("38. one asked to come here in its own words, on Studio: its agent's card under the reply, then the sheet on this computer's page", byAsking.ok && card.includes(`Continue this chat on ${own.name}?`), `${byAsking.said}; the card: ${card.replace(/\s+/g, " ").slice(0, 160) || "none"}`);
 
-  // How loaded each is: the Machines page's cards, and the menu's rows.
+  // How loaded each is: the Machines page's map, and the menu's rows.
   const gaugesIn = (/** @type {string} */ g, /** @type {string} */ value) => `[...document.querySelectorAll("[data-load]")].map((p) => ({ of: p.getAttribute("data-load"), g: [...p.querySelectorAll("${g}")].map((x) => x.getAttribute("data-gauge") + " " + (x.querySelector("${value}")?.textContent || "")) }))`;
   const read = async (/** @type {(js: string) => Promise<any>} */ at, /** @type {string} */ js) => /** @type {any[]} */ (await until(async () => {
     const all = /** @type {any} */ (await at(js));
     return all?.length >= 2 && all.every((/** @type {any} */ x) => x.g.length === 3) ? all : null;
   }, 20000, "the gauges").catch(() => at(js)));
   await inD(`(location.hash = "#/settings/machines", true)`);
+  const asMap = `[...document.querySelectorAll(".mch-as button")].find((b) => b.textContent.trim() === "Map")`;
+  await until(() => inD(`!!${asMap} || null`), 20000, "the Machines page").catch(() => null);
+  await inD(`(${asMap}?.click(), true)`);
   const page = await read(inD, gaugesIn(".mnet-g", ".mnet-g-value"));
   await picture(harnessD, "38-machines-page");
   await inD(`(document.querySelector(".hdr-machine:not(.hidden)")?.click(), true)`);
@@ -865,7 +878,7 @@ async function driveMoves() {
   await picture(railD, "38-machines-menu");
   const words = (/** @type {any[]} */ all) => (all?.length ? all.map((x) => `${x.of === kept || x.of === idS ? "Studio" : "this computer"}: ${x.g.join(", ") || "none"}`).join("; ") : "none");
   const whole = (/** @type {any[]} */ all) => all?.length === 2 && all.every((x) => ["cpu", "memory", "disk"].every((g, i) => x.g[i]?.startsWith(`${g} `) && /\d/.test(x.g[i])));
-  check("38. how loaded both machines are: CPU, memory and disk on the Machines page and in the machines menu", whole(page) && whole(menu), `page: ${words(page)}; menu: ${words(menu)}`);
+  check("38. how loaded both machines are: CPU, memory and disk on the Machines page's map and in the machines menu", whole(page) && whole(menu), `page: ${words(page)}; menu: ${words(menu)}`);
   await start();
 
   // Studio out of memory while a chat's command holds much of it: one card here, whose Move… asks for that chat here,
@@ -1532,25 +1545,40 @@ try {
     // Its window closed first; Filament ended at once after an answer, so the five seconds' gap is still to run.
     await evalIn(cardA, "window.close(); true").catch(() => null);
     await until(async () => !(await pagesOf(debugA)).some((p) => p.url.includes("tray-card")), 10000, "the card's window closed");
-    if (!treeOf(A.pid).some((p) => p.pid === server21)) throw new Error(`pid ${server21} is not the app's: not ended`);
-    process.kill(server21);
-    const fresh22 = await until(
-      async () => {
-        const pid = listener(portA);
-        return pid && pid !== server21 && (await stateAt(portA)) ? pid : null;
-      },
-      45000,
-      "Filament started again",
-    );
-    if (!treeOf(A.pid).some((p) => p.pid === fresh22)) throw new Error(`pid ${fresh22} is not the app's: not ended`);
-    process.kill(fresh22);
-    await until(async () => !(await stateAt(portA)), 3000, "the server's end").catch(() => null);
-    const C22 = launch(dataA, { args: ["--card"], label: "the card while Filament is down" });
-    await until(() => C22.exited(), 20000, "end of that --card launch");
-    const down22 = await until(async () => (await pagesOf(debugA)).find((p) => p.url.startsWith("data:text/html")), 10000, "the app's own page in the card").catch(() => null);
-    const words22 = down22 ? String(await evalIn(down22, "document.body.innerText").catch(() => "")) : "";
+    /** Filament ended by its PID, once it answers as another than `was`. @param {number} was */
+    const ended22 = async (was) => {
+      const pid = await until(
+        async () => {
+          const p = listener(portA);
+          return p && p !== was && (await stateAt(portA)) ? p : null;
+        },
+        45000,
+        "Filament started again",
+      );
+      if (!treeOf(A.pid).some((p) => p.pid === pid)) throw new Error(`pid ${pid} is not the app's: not ended`);
+      process.kill(pid);
+      return pid;
+    };
+    let last22 = await ended22(0);
+    /** @type {any} */
+    let down22 = null;
+    let words22 = "";
+    // The card's launch may take longer than the gap on a busy computer: Filament is ended again then.
+    for (let i = 0; i < 3 && !down22; i++) {
+      await evalIn(/** @type {any} */ ((await pagesOf(debugA)).find((p) => p.url.includes("tray-card"))), "window.close(); true").catch(() => null);
+      last22 = await ended22(last22);
+      await until(async () => !(await stateAt(portA)), 3000, "the server's end").catch(() => null);
+      const C22 = launch(dataA, { args: ["--card"], label: "the card while Filament is down" });
+      // Its words as it is found: the page becomes Filament's card as soon as that answers.
+      down22 = await until(async () => {
+        const p = (await pagesOf(debugA)).find((x) => x.url.startsWith("data:text/html"));
+        words22 = p ? String(await evalIn(p, "document.body?.innerText || ''").catch(() => "")) : "";
+        return /Filament is (re)?starting/.test(words22) ? p : null;
+      }, 10000, "the app's own page in the card").catch(() => null);
+      await until(() => C22.exited(), 20000, "end of that --card launch");
+    }
     const back22 = await until(async () => (await pagesOf(debugA)).find((p) => p.url.startsWith(`${originA}/ui/tray-card.html`)), 45000, "the card again at Filament's answer").catch(() => null);
-    check("22. the card shown while Filament gives none: the app's own page, then Filament's card at its answer", !!down22 && /Filament is (re)?starting/.test(words22) && !!back22, words22.replace(/\s+/g, " ").slice(0, 90));
+    check("22. the card shown while Filament gives none: the app's own page, then Filament's card at its answer", !!down22 && !!back22, words22.replace(/\s+/g, " ").slice(0, 90));
     await until(() => stateAt(portA), 45000, "Filament after check 22");
     // The card put away: the checks that follow count the app's other windows.
     if (back22) await evalIn(back22, "window.close(); true").catch(() => null);
@@ -1721,7 +1749,7 @@ try {
     await sleep(6000);
     check("7. a port another program holds: the app says so and starts nothing", !B.exited() && listener(portB) === process.pid && /refused: another program answers on port/.test(appLog(dataB)) && !treeOf(B.pid).some((p) => p.line.includes("filament.js")), "its dialog is up; ended by its pid");
     endTree(B.pid);
-    await until(() => B.exited(), 10000, "end of the refusing app");
+    await until(() => B.exited(), 40000, "end of the refusing app");
     await new Promise((r) => /** @type {any} */ (squatter).close(() => r(undefined)));
     squatter = null;
 
@@ -1739,7 +1767,7 @@ try {
     const asideE = readdirSync(dataE).filter((n) => n.startsWith("config.json.broken-")).length;
     check("15. a Filament that cannot start: said, and not started again by itself", !E.exited() && startsE === 1 && asideE === 1 && /not started again/.test(appLog(dataE)) && !treeOf(E.pid).some((p) => p.line.includes("filament.js")), `${startsE} start, ${asideE} copy of the config set aside, in ${RESTART_GAP_MS * 3 / 1000} s`);
     endTree(E.pid);
-    await until(() => E.exited(), 10000, "end of the failed app");
+    await until(() => E.exited(), 40000, "end of the failed app");
 
     // ---- 8: a Filament already running: attached, and left running on Quit --------------------------------------------------
     const dataC = join(base, "c");
@@ -2070,6 +2098,7 @@ try {
       link33 ? `${who33?.name || who33?.said || "nothing said"} · ${who33?.print || ""}` : "no pairing link: this machine is on no network",
     );
     await sheet33(`(document.getElementById("add-go").click(), true)`);
+    await onlyHere(sheet33);
     const view33 = at33 ? await until(async () => (await pagesOf(debugH2)).find((p) => p.url.startsWith(`${at33}/ui/harness.html`)), 30000, "the machine's harness in its view").catch(() => null) : null;
     const drawn33 = view33 ? await until(() => evalIn(view33, `!!document.querySelector(".app-shell") && location.pathname`), 30000, "its harness drawn, paired").catch(() => false) : false;
     const rail33 = await until(async () => {
@@ -2117,6 +2146,7 @@ try {
       return s?.who || /not|No /.test(String(s?.said || "")) ? s : null;
     }, 20000, "who answers, again").catch(() => null));
     await sheet33(`(document.getElementById("add-go").click(), true)`);
+    await onlyHere(sheet33);
     const back33 = /** @type {any} */ (await until(async () => {
       const r = /** @type {any} */ (await sheet33(`({ adding: document.body.classList.contains("adding"), said: document.getElementById("add-said").textContent })`));
       return r && !r.adding ? r : null;

@@ -218,9 +218,9 @@ electron-builder takes Electron from its release archive, which carries Electron
 
 | Component | Version | Where | Licence | Copyright | Link |
 |---|---|---|---|---|---|
-| Chromium and its dependencies | as Electron 45.0.0 ships it | the desktop app, inside Electron | BSD-3-Clause and others: see LICENSES.chromium.html in Electron's distribution | Copyright The Chromium Authors and others: see LICENSES.chromium.html | <https://www.chromium.org/> |
+| Chromium and its dependencies | as Electron 45.8.2 ships it | the desktop app, inside Electron | BSD-3-Clause and others: see LICENSES.chromium.html in Electron's distribution | Copyright The Chromium Authors and others: see LICENSES.chromium.html | <https://www.chromium.org/> |
 | ConPTY (conpty.dll, OpenConsole.exe) | 1.23.251008001 | node_modules/node-pty/prebuilds/win32-*/conpty/ (Windows) | MIT | Copyright (c) Microsoft Corporation. All rights reserved. (from https://github.com/microsoft/terminal/blob/HEAD/LICENSE) | <https://github.com/microsoft/terminal> |
-| Electron | 45.0.0 | the desktop app (electron-builder downloads it at build time) | MIT | Copyright (c) Electron contributors; Copyright (c) 2013-2020 GitHub Inc. | <https://github.com/electron/electron> |
+| Electron | 45.8.2 | the desktop app (electron-builder downloads it at build time) | MIT | Copyright (c) Electron contributors; Copyright (c) 2013-2020 GitHub Inc. | <https://github.com/electron/electron> |
 | node-pty | 1.1.0 | node_modules/node-pty (desktop app, server tarball) | MIT | Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/); Copyright (c) 2016, Daniel Imms (http://www.growingwiththeweb.com); Copyright (c) 2018 - present Microsoft Corporation | <https://github.com/microsoft/node-pty> |
 | Node.js | the Node that runs `npm run dist:server` | the server tarball, node/ (scripts/dist-server.mjs packs its LICENSE as node/LICENSE) | MIT, with its dependencies' licences in its own LICENSE | Copyright Node.js contributors and others: see node/LICENSE | <https://github.com/nodejs/node> |
 | winpty | 0.4.4-dev | node_modules/node-pty/prebuilds/win32-*/winpty.dll, winpty-agent.exe (Windows) | MIT | Copyright (c) 2011-2016 Ryan Prichard | <https://github.com/rprichard/winpty> |
@@ -1307,7 +1307,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: Electron 45.0.0
+### MIT: Electron 45.8.2
 
 ```text
 Copyright (c) Electron contributors
