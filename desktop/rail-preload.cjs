@@ -25,8 +25,10 @@ contextBridge.exposeInMainWorld("filamentRail", {
   updateAll: () => ipcRenderer.send("filament:rail-update-all"),
   /**
    * One step of the Add sheet — `check` who answers at the address, `pair` with the code — answered by the app.
-   * `expect`: at Pair, the machine Continue showed — another answering there now is refused (lib/rail.js `add`).
-   * @param {{ op: string, link: string, code: string, fingerprint: string, expect?: string, startAgents?: boolean }} input @returns {Promise<any>}
+   * `expect`: at Pair, the machine Continue showed — another answering there now is refused (lib/rail.js `add`). `join`:
+   * what the machine just paired is to be, `as` one of yours, a rented server, or this window's alone; `network`: this
+   * computer opened to your machines too.
+   * @param {{ op: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, as?: string, network?: boolean }} input @returns {Promise<any>}
    */
   add: (input) =>
     ipcRenderer.invoke("filament:rail-add", {
@@ -36,6 +38,8 @@ contextBridge.exposeInMainWorld("filamentRail", {
       fingerprint: String(input?.fingerprint || ""),
       ...(input?.expect ? { expect: String(input.expect) } : {}),
       ...(input?.startAgents === true ? { startAgents: true } : {}),
+      ...(input?.as ? { as: String(input.as) } : {}),
+      ...(input?.network === true ? { network: true } : {}),
     }),
   /**
    * Set up Filament on a machine over SSH: the Add sheet closed, and This computer's setup sheet opened with the SSH host

@@ -10,7 +10,7 @@
 //
 // Its first lines put Electron's own files (cookies, caches, crash dumps) under `<dataDir>\desktop`: left alone,
 // Electron would write them into `%APPDATA%\Filament`, which is Filament's data folder (NA-D6).
-import { app, autoUpdater, BrowserWindow, Menu, Notification, Tray, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, screen, session, shell, utilityProcess, webContents } from "electron";
+import { app, autoUpdater, BrowserWindow, Menu, Notification, Tray, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, safeStorage, screen, session, shell, utilityProcess, webContents } from "electron";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -44,7 +44,7 @@ import { POP_SIZE, popPlaceName, popTab, popUrl } from "./lib/pop-out.js";
 import { frameOf, overlayColors } from "./lib/frame.js";
 import { appVersion, buildWords, readBuild } from "./lib/build-info.js";
 import { underWay, waitPage, waitWords } from "./lib/waiting.js";
-import { LOCAL_ID, LOCAL_NAME, MACHINES_FILE, addMachine, colorOf, iconOf, pickRoute, readHere, readKept, readMachines, removeMachine, renameMachine, setLearnedRoutes, setMachineBrowser, setMachineLook, setMachineOff } from "./lib/machines.js";
+import { LOCAL_ID, LOCAL_NAME, MACHINES_FILE, addMachine, colorOf, iconOf, pickRoute, readHere, readKept, readMachines, removeMachine, renameMachine, setLearnedRoutes, setMachineBrowser, setMachineLook, setMachineMember, setMachineOff } from "./lib/machines.js";
 import { createMachineBrowsers, machineGuards, partitionFor, placeOnMachine } from "./lib/machine-browser.js";
 import { createRail, giveSignIn, showAsk, zoomRows } from "./lib/rail.js";
 import { watchDesktops } from "./lib/visibility.js";
@@ -54,6 +54,8 @@ import { DESK_KEYS } from "../src/ui/harness/lib/chat-only.js";
 import { checkMachine } from "./lib/add-machine.js";
 import { createTunnels, sshHostOf } from "./lib/ssh-route.js";
 import { createMachineAgents } from "./lib/machine-agents.js";
+import { FOLLOW_MS, createMachineGroup } from "./lib/machine-group.js";
+import { PERSON_KEY_FILE, createPersonKey } from "./lib/person-key.js";
 import { createChatMoves } from "./lib/chat-moves.js";
 import { createLoads } from "./lib/loads.js";
 import { createMachineMap } from "./lib/machine-map.js";
@@ -877,6 +879,28 @@ async function run() {
         check: (input) => checkMachine(input, { ssh: tunnels }),
         onPaired: (id) => machineBrowsers.paired(id),
         letAgentsGo: (id) => agentsThere.forget(id),
+        group: {
+          offer: (id) => machineGroup.offer(id),
+          join: (id, as, o) => machineGroup.join(id, as, o),
+          goes: (id) => machineGroup.goes(id),
+          remove: (mark, o) => machineGroup.remove(mark, o),
+        },
+        askRemove: async ({ name, brought }) => {
+          const said = await dialog.showMessageBox(w, {
+            type: "question",
+            message: `Remove ${name} from your machines?`,
+            detail: `None of your machines opens it any more, and it opens none of them. What it copied or changed before stays as it is. If it was lost or stolen, change what was signed in on it too.`,
+            buttons: ["Not used any more", "Lost or stolen", "Cancel"],
+            defaultId: 2,
+            cancelId: 2,
+            noLink: true,
+            ...(brought.length ? { checkboxLabel: `Also remove ${brought.join(", ")}: added on ${name} alone`, checkboxChecked: false } : {}),
+          });
+          return said.response === 2 || w.isDestroyed() ? null : { lost: said.response === 1, also: said.checkboxChecked === true };
+        },
+        warn: (message, detail) => {
+          if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message, detail, noLink: true });
+        },
         linkAgents: (id) => {
           const warn = (/** @type {string} */ detail) => {
             if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message: "Paired, but the agents link is incomplete", detail, noLink: true });
@@ -950,6 +974,7 @@ async function run() {
       });
       rail = r;
       w.on("closed", () => void (rail === r && (rail = null)));
+      void followGroup();
     }
     // Its own Filament gives no page yet: the window shows now all the same, the app's page saying so, and Filament's
     // comes into it at the answer (`reload`) — a window held back until then left only the tray icon to see for as long
@@ -1101,6 +1126,8 @@ async function run() {
    * page by its bridge — never an environment, a file or the log. A Filament the app attached to holds none.
    */
   const pressKey = randomBytes(32).toString("base64url");
+  /** The person's key (lib/person-key.js), by which this computer's other machines know who asks; sealed by the system for this app. */
+  const person = createPersonKey({ file: join(own, PERSON_KEY_FILE), seals: () => (safeStorage.isEncryptionAvailable() ? safeStorage : null), log: (line) => log.line(line) });
   /**
    * A call to Filament's own address; one to its admin API carries the owner key its data folder holds now
    * (src/services/owner.js), read at each call — each start of Filament mints its own — and sent only where that
@@ -1197,13 +1224,16 @@ async function run() {
     fork: () => {
       const c = utilityProcess.fork(join(ROOT, "bin", "filament.js"), serverArgs({ dataDir, port: given != null ? port : undefined }), { env: serverEnv(process.env, { packaged: app.isPackaged }), stdio: "pipe", serviceName: "Filament server", cwd: ROOT });
       // Its port keeps the key until Filament hears it, as it loads (guards.js `hearPressKey`).
-      c.postMessage({ pressKey });
+      c.postMessage({ pressKey, personKey: person.key() });
       c.stdout?.on("data", (d) => log.write(String(d)));
       c.stderr?.on("data", (d) => log.write(String(d)));
       // Its memory's census, each minute (src/services/memory-log.js), for the memory log's next line; its end writes
       // its last numbers at once. Its word that it started (bin/filament.js) is asked after at once.
       c.on("message", (/** @type {any} */ m) => {
         if (m?.started) sup.heard();
+        // The key it was handed speaks for a machine since removed; or the person's machines are others now.
+        if (m?.personKey === "another") c.postMessage({ personKey: person.another() });
+        if (m?.groupMoved) void followGroup();
         try {
           sampler.heard(m?.census);
         } catch {}
@@ -1292,7 +1322,7 @@ async function run() {
     }
     if (state !== "up" && state !== "restarting" && state !== "starting" && state !== "late") restartAsked = null;
     // The windows' browser session first (`ownerSession`), so the page they load calls with it.
-    if (state === "up" || taken?.kind === "attach") void ownerSession().finally(reload);
+    if (state === "up" || taken?.kind === "attach") void ownerSession().finally(reload).finally(followGroup);
     else for (const w of waiting.keys()) paintWait(w);
     if (state === "late" && !toldLate) {
       toldLate = true;
@@ -1856,6 +1886,26 @@ async function run() {
     return j.keys;
   };
   const agentsThere = createMachineAgents({ machines: () => readKept(machinesFile), pick: pickHeld, cookieOf, keepSignIn, store: createMachines({ dataDir }), log: (line) => log.line(line), ownName, keysOut });
+  // The person's machines in the window (lib/machine-group.js): one just paired made one of them, one added on another
+  // of theirs paired here with no code typed, one removed gone — each through the window, so none while it is closed.
+  const machineGroup = createMachineGroup({
+    machines: () => readKept(machinesFile),
+    pick: pickHeld,
+    cookieOf,
+    keepSignIn,
+    here: async (path, { method = "GET", body, ms = 5000 } = {}) => {
+      const r = await ask(`/api${path}`, { method, headers: { "x-filament-press": pressKey }, signal: AbortSignal.timeout(ms), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: r.status, json: await r.json().catch(() => null) };
+    },
+    tie: (id, mark) => keptAnew(() => setMachineMember(machinesFile, id, mark, { log: (line) => log.line(line) })),
+    pair: async (o) => (rail ? rail.add({ op: "pair", link: o.url, code: o.code, fingerprint: o.fingerprint, expect: o.id, stay: true }) : { ok: false, words: "Filament's window is closed" }),
+    drop: (id) => rail?.forget(id),
+    log: (line) => log.line(line),
+  });
+  async function followGroup() {
+    if (rail && !leavingNow()) await machineGroup.follow();
+  }
+  setInterval(() => void followGroup(), FOLLOW_MS).unref();
   // This Filament's agents fall back to every way the window has to a machine (lib/machine-agents.js `keepWays`): kept
   // as the app starts, and again as the machines' ways change.
   const keepAgentsWays = () => {
@@ -2319,6 +2369,9 @@ async function run() {
   ipcMain.handle("filament:browser-on", (e, p) => (paneOf(e) ? machineBrowsers.set(String(p?.id ?? ""), p?.on === true) : null));
   ipcMain.handle("filament:agents-models", (e, p) => (paneOf(e) ? agentsThere.models(String(p?.id ?? ""), p?.on === true) : null));
   ipcMain.handle("filament:agents-full", (e, p) => (paneOf(e) ? agentsThere.full(String(p?.id ?? ""), p?.on === true) : null));
+  // Settings › Your machines: one of the window's asked what it is to be, on the Add sheet, and why one of theirs is not here.
+  ipcMain.handle("filament:group-choose", async (e, id) => (paneOf(e) ? { words: (await rail?.choose(String(id ?? ""))) ?? "Filament's window is closed" } : null));
+  ipcMain.handle("filament:group-missing", (e) => (paneOf(e) ? machineGroup.missing() : null));
   ipcMain.handle("filament:agents-forget", (e, id) => (paneOf(e) ? agentsThere.forget(String(id ?? "")) : null));
   // Copy keys: the page names the providers alone; their keys go from here, never through it.
   ipcMain.handle("filament:keys-copy", (e, p) => (paneOf(e) ? agentsThere.copyKeys(String(p?.id ?? ""), Array.isArray(p?.ids) ? p.ids.map(String) : []) : null));

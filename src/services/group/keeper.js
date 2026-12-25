@@ -129,9 +129,9 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     due.unref?.();
   };
 
-  /** A machine that is the person's no more, or shut out here: nothing of it stays open or kept. @param {GroupMember} m */
-  const shut = (m) => {
-    const n = devices.revokeMember(m.mark, m.card?.id);
+  /** A machine that is the person's no more, or shut out here: nothing of it stays open or kept, but a device the person asks by now. @param {GroupMember} m @param {string} [spare] */
+  const shut = (m, spare = "") => {
+    const n = devices.revokeMember(m.mark, m.card?.id, spare);
     const row = kept(m);
     if (row) void machines.forget(row, { agents: true }).catch(() => {});
     last.delete(m.mark);
@@ -140,7 +140,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** @type {Set<string>} */
   let blocked = new Set(group.members().filter((m) => m.blocked).map((m) => m.mark));
   const unhear = group.onChange((c) => {
-    for (const m of c.left) shut(m);
+    for (const m of c.left) shut(m, c.spare);
     const now2 = group.members().filter((m) => m.blocked);
     for (const m of now2) if (!blocked.has(m.mark)) shut(m);
     blocked = new Set(now2.map((m) => m.mark));

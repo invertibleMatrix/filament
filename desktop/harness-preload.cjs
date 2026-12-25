@@ -67,6 +67,10 @@ contextBridge.exposeInMainWorld("filamentApp", {
   titleBar: (c) => ipcRenderer.send("filament:title-bar", { color: String(c?.color || ""), symbolColor: String(c?.symbolColor || "") }),
   /** Settings › Remote access's Add a machine: the app's Add sheet opened over the harness's window (lib/rail.js). */
   addMachine: () => ipcRenderer.send("filament:add-machine"),
+  /** The same sheet opened at what one of the window's machines is to be: one of yours, or a server you rent. → why not, or "". @param {string} id @returns {Promise<{ words: string } | null>} */
+  chooseMachine: (id) => ipcRenderer.invoke("filament:group-choose", String(id)),
+  /** Why each of your machines not in this window is not, by its mark (lib/machine-group.js). @returns {Promise<Record<string, string> | null>} */
+  missingMachines: () => ipcRenderer.invoke("filament:group-missing"),
   /**
    * One step of setting up a machine over SSH (lib/setup-over-ssh.js): `{ alias, step, latest? }` → how it went
    * (`StepResult`). Null where the app does not answer this page. @param {{ alias: string, step: string, latest?: boolean }} input

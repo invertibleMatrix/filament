@@ -193,7 +193,7 @@ export function setupFlow(io, paint) {
  * Open the setup sheet. `alias`: the SSH host typed already (the Add sheet's).
  * @param {{ alias?: string }} [o]
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, sheet?: typeof sheet, show?: typeof showTerminal,
- *   app?: { sshSetup?: (input: any) => Promise<any>, openOn?: (id: string, route: string) => Promise<any> } | null,
+ *   app?: { sshSetup?: (input: any) => Promise<any>, openOn?: (id: string, route: string) => Promise<any>, chooseMachine?: (id: string) => Promise<any> } | null,
  *   copy?: import("./lib/clipboard.js").Copier }} [io]
  * @returns {{ close: () => void, flow: ReturnType<typeof setupFlow> }}
  */
@@ -315,8 +315,11 @@ export function openSshSetup(o = {}, io = {}) {
       ].filter((x) => x != null),
     );
     const open = v.ended && v.machine && app?.openOn ? v.machine : null;
+    // What it is to the person is asked on the app's own sheet, as of any machine just paired.
+    const adds = v.ended && v.machine && app?.chooseMachine ? v.machine : null;
     foot.replaceChildren(
       ...(open ? [btn("secondary", `Open ${open.name}`, () => void Promise.resolve(app?.openOn?.(open.id, "#/")).then(() => s.close()))] : []),
+      ...(adds ? [btn("secondary", "Add to your machines…", () => (s.close(), void app?.chooseMachine?.(adds.id)))] : []),
       btn(v.ended ? "default" : "secondary", v.ended ? "Done" : "Close", () => s.close()),
     );
   }

@@ -26,6 +26,8 @@ export function onPersonKey(fn) {
   if (kept) fn(kept);
   return () => void heard.delete(fn);
 }
+/** The app told that the person's machines are others now: its window follows them (desktop/lib/machine-group.js). @param {Port | undefined} [port] */
+export const sayGroupMoved = (port = /** @type {any} */ (process).parentPort) => port?.postMessage?.({ groupMoved: true });
 /** The app asked for another key: the others know the one it keeps as a removed machine's. Nothing where no app runs this Filament. @param {Port | undefined} [port] */
 export const wantPersonKey = (port = /** @type {any} */ (process).parentPort) => port?.postMessage?.({ personKey: "another" });
 hearPersonKey(/** @type {any} */ (process).parentPort);

@@ -78,7 +78,7 @@ import { createMachines } from "./services/machines/index.js";
 import { createGroup } from "./services/group/index.js";
 import { createEntry } from "./services/group/entry.js";
 import { createGroupKeeper } from "./services/group/keeper.js";
-import { onPersonKey, wantPersonKey } from "./services/group/person-port.js";
+import { onPersonKey, sayGroupMoved, wantPersonKey } from "./services/group/person-port.js";
 import { pinnedFetch } from "./services/machines/pinned.js";
 import { appMachinesOf } from "./services/machines/app-machines.js";
 import { machineMap } from "./services/machines/map.js";
@@ -478,7 +478,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     log,
     ...(overrides.groupMs ? { everyMs: overrides.groupMs } : {}),
-    onMoved: () => events.publish("config", { type: "group" }),
+    onMoved: () => {
+      events.publish("config", { type: "group" });
+      sayGroupMoved();
+    },
   });
   const movePlaces = createMovePlaces({ machines, own: () => machine.get() });
   // This Filament updated on the person's word from another machine's desktop app (the remote desk's s3d): where it is a

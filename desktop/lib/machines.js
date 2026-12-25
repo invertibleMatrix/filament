@@ -53,8 +53,9 @@ export const BETTER_MS = 1000;
  *   `learned`: a way the machine said it has (lib/learn-routes.js), not one the person added (`setLearnedRoutes`)
  * @typedef {import("./ssh-route.js").SshRoute} SshRoute  a tunnel this computer holds: its end here, the alias, Filament's port there
  * @typedef {UrlRoute | LanRoute | SshRoute | { kind: string, [k: string]: unknown }} Route  any other kind: a newer app's, kept and passed over
- * @typedef {{ id: string, name: string, routes: Route[], partition: string, addedAt: number | null, local?: true, off?: true, browser?: true, color?: string, icon?: string }} Machine
- *   `off`: kept disconnected; `browser`: it may use this app's browser; `color`, `icon`: the ones the person chose for it
+ * @typedef {{ id: string, name: string, routes: Route[], partition: string, addedAt: number | null, local?: true, off?: true, browser?: true, color?: string, icon?: string, member?: string }} Machine
+ *   `off`: kept disconnected; `browser`: it may use this app's browser; `member`: the one of the person's machines it is,
+ *   by its key's mark (lib/machine-group.js), once that machine said so where it was paired; `color`, `icon`: the ones the person chose for it
  */
 
 /**
@@ -156,7 +157,7 @@ function keptOf(m) {
   const name = deskMachineName(m.name, id);
   const color = oneOf(m.color, MACHINE_COLORS);
   const icon = oneOf(m.icon, MACHINE_ICONS);
-  return { id, name, routes: /** @type {Route[]} */ (routes), partition: keptPartition(id, m.partition), addedAt: Number.isFinite(m.addedAt) ? Number(m.addedAt) : null, ...(m.off === true ? { off: /** @type {const} */ (true) } : {}), ...(m.browser === true ? { browser: /** @type {const} */ (true) } : {}), ...(color ? { color } : {}), ...(icon ? { icon } : {}) };
+  return { id, name, routes: /** @type {Route[]} */ (routes), partition: keptPartition(id, m.partition), addedAt: Number.isFinite(m.addedAt) ? Number(m.addedAt) : null, ...(m.off === true ? { off: /** @type {const} */ (true) } : {}), ...(m.browser === true ? { browser: /** @type {const} */ (true) } : {}), ...(color ? { color } : {}), ...(icon ? { icon } : {}), ...(typeof m.member === "string" && m.member ? { member: m.member } : {}) };
 }
 
 /** Stat-keyed cache of parsed machines.json contents so hot SSE frames and pollers avoid re-reading and parsing disk. @type {Map<string, { sig: string, top: { machines: any[], [k: string]: unknown } | null, kept: Machine[], here: { color?: string, icon?: string } }>} */
@@ -284,6 +285,8 @@ function keep(file, list, { now = Date.now(), log = () => {} } = {}, here) {
       else delete e.off;
       if (m.browser) e.browser = true;
       else delete e.browser;
+      if (m.member) e.member = m.member;
+      else delete e.member;
       // A colour or icon goes where it was put back alone (`setMachineLook`, its key there and empty): one a newer app
       // chose, which this one does not read, stays as written (the review of s1a).
       for (const k of /** @type {const} */ (["color", "icon"])) {
@@ -390,6 +393,20 @@ export function setMachineBrowser(file, id, on, o = {}) {
   const { browser: _was, ...rest } = had;
   /** @type {Machine} */
   const got = on ? { ...rest, browser: true } : rest;
+  keep(file, all.map((x) => (x.id === had.id ? got : x)), o);
+  return got;
+}
+
+/**
+ * A machine of the window's tied to the one of the person's it is, by its key's mark; one paired again is tied anew
+ * (`addMachine`). @param {string} file @param {string} id @param {string} mark @param {KeepOpts} [o]
+ */
+export function setMachineMember(file, id, mark, o = {}) {
+  const all = readKept(file);
+  const had = all.find((x) => x.id === idOf(id));
+  if (!had) return null;
+  /** @type {Machine} */
+  const got = { ...had, member: mark };
   keep(file, all.map((x) => (x.id === had.id ? got : x)), o);
   return got;
 }

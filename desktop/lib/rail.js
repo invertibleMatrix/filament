@@ -209,15 +209,16 @@ const doingWords = (r) => (r.working ? `${r.working} running` : r.waiting ? "nee
  * the Add sheet is open. A row's note — an update of its Filament under way, or failed — is its line, after its state where it is not connected. Everything a machine names is escaped: a name is the person's, a why may hold what a network
  * answered.
  * @param {readonly RailRow[]} rows
- * @param {{ dark: boolean, colors?: { color: string, symbolColor: string } | null, mod?: string, bar?: number, adding?: boolean, at?: Rect | null, update?: { count: number, to: string } | null, leftBar?: boolean,
+ * @param {{ dark: boolean, colors?: { color: string, symbolColor: string } | null, mod?: string, bar?: number, adding?: boolean, choose?: import("./machine-group.js").Offer | null, at?: Rect | null, update?: { count: number, to: string } | null, leftBar?: boolean,
  *   out?: ReadonlySet<string> | null, updateOf?: (id: string) => "update" | "cancel" | null }} o
  *   `colors`: the title bar's, as This computer's page said them; `update`: how many machines run an older Filament than
- *   this app's `to`, whose Update all machines the popover holds above Add a machine; `leftBar`: another machine's More
+ *   this app's `to`, whose Update all machines the popover holds above Add a machine; `choose`: the machine the Add sheet
+ *   opens at, asking what it is to be; `leftBar`: another machine's More
  *   holds Show chats in the left bar (createRail's `leftBar`); `out`: the machines whose chats that bar leaves out, null
  *   where it is not read; `updateOf`: whether a machine's Filament may be updated from here, or its update called off
- * @returns {{ list: string, at: Rect | null, dark: boolean, bg: string, fg: string, bar: number, adding: boolean }}
+ * @returns {{ list: string, at: Rect | null, dark: boolean, bg: string, fg: string, bar: number, adding: boolean, choose: import("./machine-group.js").Offer | null }}
  */
-export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, adding = false, at = null, update = null, leftBar = false, out = null, updateOf = () => null }) {
+export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, adding = false, choose = null, at = null, update = null, leftBar = false, out = null, updateOf = () => null }) {
   const list =
     `<button type="button" class="pick add" role="menuitem" data-page="">${PAGE_SVG}<span class="nm"><b>Machines page</b><small>What each may do here, links and pairing</small></span></button>` +
     `<div class="sep" role="separator"></div>` +
@@ -249,7 +250,7 @@ export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, a
     `<button type="button" class="pick add" role="menuitem" data-add="">${PLUS_SVG}<span class="nm"><b>Add a machine…</b></span></button>`;
   const bg = colors?.color || (dark ? "#202020" : "#f3f3f3");
   const fg = colors?.symbolColor || (dark ? "#ffffff" : "#1a1a1a");
-  return { list, at, dark, bg, fg, bar, adding };
+  return { list, at, dark, bg, fg, bar, adding, choose };
 }
 
 /**
@@ -538,7 +539,8 @@ export function pageKept(said) {
  *   loads?: Pick<ReturnType<typeof import("./loads.js").createLoads>, "of" | "watch"> | null, openHere?: (hash: string) => void, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
  *   updateHere?: () => void, updateFailed?: (detail: string) => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
- *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number }} o
+ *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number,
+ *   group?: Pick<import("./machine-group.js").MachineGroup, "offer" | "join" | "goes" | "remove"> | null, askRemove?: (q: { name: string, brought: string[] }) => Promise<{ lost: boolean, also: boolean } | null>, warn?: (message: string, detail: string) => void }} o
  *   `keep`: the machines kept, added, removed, disconnected and connected again, and their colour and icon chosen
  *   (lib/machines.js over the app's file); `menu`: a machine's own menu, at the pointer; `confirm`: the app's question before a machine goes; `ownId`: this computer's own Filament's id, which
  *   is never added as another machine; `peers`: the tailnet's machines that answer as a Filament; `waiting`: each
@@ -555,9 +557,12 @@ export function pageKept(said) {
  *   until it answers on it (`followUpdate`); `sshPair`: a code made on a machine added by `ssh://`, over SSH (add-machine.js
  *   `pairOverSsh`), claimed through its tunnel; `leftBar`: the machines whose chats This computer's left bar leaves out
  *   (the data folder's `ui.desk.hidden`, src/core/desk-hidden.js), read as a machine's menu opens — null where they could
- *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved
+ *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved; `group`: the
+ *   person's machines (lib/machine-group.js), one of which a machine added may be; `askRemove`: the app's question before
+ *   one of them goes from all of them, null where the person did not say so; `warn`: something of it said
+ *   that is still theirs to do, or that did not go
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500, group = null, askRemove = async () => null, warn = () => {} }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -577,6 +582,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   let bar = 0;
   /** The Add sheet open over the window. */
   let adding = false;
+  /** The machine paired that the Add sheet asks what it is to be, and whether it is shown once that is said. @type {{ offer: import("./machine-group.js").Offer, show: boolean } | null} */
+  let choosing = null;
   /** The popover open: under the chip pressed (`at`, in the window's units), on the page of `from`. @type {{ at: Rect, from: string } | null} */
   let popping = null;
   /** The machines whose chats This computer's left bar leaves out, as read since the popover opened; null: not read. @type {ReadonlySet<string> | null} */
@@ -727,7 +734,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const z = zoomOf(rail.webContents);
     const at = popping ? { x: popping.at.x / z, y: popping.at.y / z, width: popping.at.width / z, height: popping.at.height / z } : null;
     const n = behind().length;
-    const next = railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, at, update: n ? { count: n, to: appVersion } : null, leftBar: !!leftBar, out, updateOf });
+    const next = railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, choose: choosing?.offer ?? null, at, update: n ? { count: n, to: appVersion } : null, leftBar: !!leftBar, out, updateOf });
     const sig = JSON.stringify(next);
     if (sig === lastRailSent) return;
     lastRailSent = sig;
@@ -1638,6 +1645,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   const sheet = (on) => {
     if (gone || (adding === on && !popping)) return;
     adding = on;
+    if (!on) choosing = null;
     popping = null;
     layout();
     paint();
@@ -1683,11 +1691,12 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
    * reached (`keepSsh`). `stay`: the window left where it is, the machine paired in the background (the setup over SSH,
    * whose sheet shows on This computer's page) — never the Add sheet's, whose bridge carries no such word; `made`: through
    * a tunnel, the code that setup made there over SSH already, claimed in place of one made anew.
-   * @param {{ op?: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, stay?: boolean, made?: string }} input
+   * @param {{ op?: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, stay?: boolean, made?: string, as?: string, network?: boolean }} input
    * @returns {Promise<any>}
    */
   async function add(input) {
     if (gone) return { ok: false, words: "The window closed." };
+    if (input?.op === "join") return chosen(input);
     let c = await check({ link: String(input?.link || ""), code: String(input?.code || ""), fingerprint: String(input?.fingerprint || "") });
     if (gone) return { ok: false, words: "The window closed." };
     if (!c.ok) return c;
@@ -1803,14 +1812,81 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     }
     watched.set(id, machineWatch(watched.get(id) ?? null, { answered: true }, now()));
     openAt(v, c.route);
-    adding = false;
-    refresh();
-    if (active === id || input?.stay) layout();
-    else select(id);
     onPaired(id);
-    if (fullPair && !had && !c.ssh && input.startAgents === true && input.expect === id) linkAgents?.(id);
+    if (input.stay) {
+      refresh();
+      layout();
+      return { ok: true, id, name: c.machine.name };
+    }
+    // What it is to the person is asked on the same sheet, once it says who it brings: a full device's to hear.
+    const offer = fullPair && group ? await Promise.resolve(group.offer(id)).catch(() => null) : null;
+    if (gone) return { ok: false, words: "The window closed." };
+    if (offer?.ok && !offer.member && adding) {
+      choosing = { offer: { ...offer, ...(had ? { kept: true } : {}) }, show: true };
+      refresh();
+      return { ok: true, id, name: c.machine.name, offer: choosing.offer };
+    }
+    shut(id);
     return { ok: true, id, name: c.machine.name };
   }
+
+  /** The Add sheet closed, a machine just added shown. @param {string} id @param {boolean} [show] */
+  function shut(id, show = true) {
+    adding = false;
+    choosing = null;
+    refresh();
+    if (active === id || !show) layout();
+    else select(id);
+  }
+
+  /**
+   * What the person said a machine is to be, on the sheet: one of theirs, a server they rent, or one this window alone
+   * opens — then whether this computer's agents may work there. The sheet closes once it is so, and stays with why not.
+   * @param {{ as?: string, network?: boolean, startAgents?: boolean }} said @returns {Promise<any>}
+   */
+  async function chosen({ as = "", network = false, startAgents = false }) {
+    const now = choosing;
+    if (!now || !group) return { ok: false, words: "Nothing is being added now." };
+    const { id } = now.offer;
+    if (as === "own" || as === "rented") {
+      const got = await group.join(id, as, { network: as === "own" && network });
+      if (gone) return { ok: false, words: "The window closed." };
+      if (!got.ok) return got;
+      if (choosing === now) shut(id, now.show);
+      if (got.words) warn(`${got.name} is one of your machines`, got.words);
+      return got;
+    }
+    if (choosing === now) shut(id, now.show);
+    if (startAgents) linkAgents?.(id);
+    return { ok: true, id, name: now.offer.name };
+  }
+
+  /**
+   * The sheet opened at what a machine of the window's is to be: one paired by its code before the person's machines
+   * were one group, or by the setup over SSH. → why it was not, or "". @param {string} id
+   */
+  async function choose(id) {
+    const offer = await group?.offer(id);
+    if (gone || !offer) return "";
+    if (!offer.ok) return offer.words;
+    if (offer.member) return `${offer.name} is one of your machines already.`;
+    choosing = { offer: { ...offer, kept: true }, show: false };
+    adding = false;
+    sheet(true);
+    return "";
+  }
+
+  /**
+   * A machine gone from the window: its view and the windows its pages opened closed, then what they kept here cleared.
+   * @param {Machine} m
+   */
+  const letGo = async (m) => {
+    keep.remove(m.id);
+    log(`rail: machine ${m.id} removed`);
+    refresh();
+    armed.delete(m.partition);
+    await Promise.resolve(sessionOf(m.partition).clearStorageData?.()).catch(() => {});
+  };
 
   /**
    * A way to a machine kept, put after the ways it has (the setup over SSH: its SSH way, after the https one it was
@@ -1996,9 +2072,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       m.off ? { label: `Connect ${m.name}`, click: () => void select(id) } : { label: `Disconnect ${m.name}`, click: () => disconnect(id) },
       { type: "separator" },
       {
-        label: `Remove ${m.name} from this window…`,
+        label: m.member && group ? `Remove ${m.name}…` : `Remove ${m.name} from this window…`,
         click: () =>
-          void confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.`, yes: "Remove" }).then((yes) => {
+          m.member && group ? void removeMember(m) : void confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.`, yes: "Remove" }).then((yes) => {
             if (!yes || gone) return;
             // Read before the machine goes: its agents' device is revoked with the sign-in cleared below.
             const agentsGone = Promise.resolve(letAgentsGo(id)).catch((/** @type {any} */ e) => log(`rail: machine ${id}'s agents' access stays (${e?.message || e})`));
@@ -2014,6 +2090,19 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
           }),
       },
     ]);
+  }
+
+  /**
+   * One of the person's machines removed from all of them, once they said so and why: the window follows as the group
+   * moved (lib/machine-group.js). @param {Machine} m
+   */
+  async function removeMember(m) {
+    const g = await group?.goes(m.id);
+    if (gone || !g) return;
+    const said = await askRemove({ name: m.name, brought: g.brought.map((x) => x.name) });
+    if (!said || gone) return;
+    const got = await group?.remove(g.mark, { lost: said.lost, also: said.also ? g.brought.map((x) => x.mark) : [] });
+    if (got && !got.ok) warn(`${m.name} was not removed`, String(got.words));
   }
 
   // The window moved under the popover: the chip it hangs from moved too, so it goes. Full screen in or out: the room
@@ -2093,7 +2182,18 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     },
     /** The Add sheet opened over the window, or closed. */
     openAdd: () => sheet(true),
-    closeAdd: () => sheet(false),
+    closeAdd: () => {
+      const said = choosing;
+      sheet(false);
+      // Paired already, and nothing more said of it: shown as one this window alone opens.
+      if (said?.show && active !== said.offer.id) void select(said.offer.id);
+    },
+    choose,
+    /** One gone from the person's machines, gone from the window (lib/machine-group.js). @param {string} id */
+    forget: async (id) => {
+      const m = machineOf(id);
+      if (m && !m.local && !gone) await letGo(m);
+    },
     /** The popover under a page's chip (`openPop`), and closed: a pick, Escape, a press outside it. */
     openPop,
     closePop: () => closePop(),

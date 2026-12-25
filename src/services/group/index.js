@@ -27,7 +27,7 @@ export const GROUP_FILE = "group.json";
 /** @typedef {import("./statements.js").Card} Card */
 /** @typedef {import("./table.js").Member & { card: Card | null, blocked: boolean }} GroupMember */
 /** How a machine introduces itself to one that adds it. @typedef {{ key: string, person: string | null, card: Card }} Introduction */
-/** What moved: the machines that came, those that went, whether this one was removed, whether a card is new. @typedef {{ joined: GroupMember[], left: GroupMember[], out: { by: string, lost: boolean } | null, cards: boolean }} GroupChange */
+/** What moved: the machines that came, those that went, whether this one was removed, whether a card is new, the device the person asked it with where that stays. @typedef {{ joined: GroupMember[], left: GroupMember[], out: { by: string, lost: boolean } | null, cards: boolean, spare?: string }} GroupChange */
 
 /**
  * @param {{ dataDir?: string | null, machine: () => { id: string, name: string }, kind?: () => string, log?: (level: string, msg: string) => void, now?: () => number }} o
@@ -153,8 +153,8 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
 
   /** @type {Set<(c: GroupChange) => void>} */
   const listeners = new Set();
-  /** What `act` does, kept, and told to those who listen where it moved anything. @param {() => void} act @param {{ cards?: boolean }} [o] */
-  const moved = (act, { cards: fresh = false } = {}) => {
+  /** What `act` does, kept, and told to those who listen where it moved anything. @param {() => void} act @param {{ cards?: boolean, spare?: string }} [o] */
+  const moved = (act, { cards: fresh = false, spare = "" } = {}) => {
     const before = new Map(members().map((m) => [m.mark, m]));
     act();
     worked = null;
@@ -167,7 +167,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     for (const mark of cards.keys()) if (!after.has(mark)) cards.delete(mark);
     const unsaved = save();
     /** @type {GroupChange} */
-    const change = { joined: [...after.values()].filter((m) => !before.has(m.mark)), left: [...before.values()].filter((m) => !after.has(m.mark)), out, cards: fresh };
+    const change = { joined: [...after.values()].filter((m) => !before.has(m.mark)), left: [...before.values()].filter((m) => !after.has(m.mark)), out, cards: fresh, ...(spare ? { spare } : {}) };
     if (change.joined.length || change.left.length || out || fresh)
       for (const fn of [...listeners])
         try {
@@ -245,6 +245,8 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       const m = stand().members.get(mark);
       return m ? shown(m) : null;
     },
+    /** The marks of the machines removed for good. @returns {string[]} */
+    gone: () => [...stand().gone.keys()],
     /** Whether a key is one removed for good. @param {string} key */
     isGone: (key) => stand().gone.has(markOf(key)),
     /** Whether a person's key spoke for a machine since removed, whose old words it would bring back. @param {string} person */
@@ -344,8 +346,11 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     bye: () => sayLeave(own),
     /** This machine leaves the person's machines: new keys, no one known. */
     leave: () => void moved(anew),
-    /** New keys where the others know this machine's as removed ones: nothing of before is kept. */
-    renew: () => void moved(anew),
+    /**
+     * New keys where the others know this machine's as removed ones: nothing of before is kept. `spare`: the device the
+     * person asks it with, which stays. @param {{ spare?: string }} [o]
+     */
+    renew: ({ spare = "" } = {}) => void moved(anew, { spare }),
     /** Hear each change. @param {(c: GroupChange) => void} fn @returns {() => void} */
     onChange(fn) {
       listeners.add(fn);

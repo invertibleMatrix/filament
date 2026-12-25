@@ -11,9 +11,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
 <title>Filament</title>
 <style>
-  :root { --bg: #202020; --fg: #ffffff; --bar: 0px; color-scheme: light dark;
+  :root { --bg: #202020; --fg: #ffffff; --bar: 0px; color-scheme: light;
     --panel: #ffffff; --ink: rgba(0,0,0,.88); --quiet: rgba(60,60,67,.66); --hover: rgba(0,0,0,.055); --edge: rgba(0,0,0,.1); --shade: 0 12px 32px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.08); }
-  :root.dark { --panel: #2a2a2e; --ink: rgba(255,255,255,.93); --quiet: rgba(235,235,245,.6); --hover: rgba(255,255,255,.075); --edge: rgba(255,255,255,.1); --shade: 0 12px 32px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3); }
+  :root.dark { color-scheme: dark; --panel: #2a2a2e; --ink: rgba(255,255,255,.93); --quiet: rgba(235,235,245,.6); --hover: rgba(255,255,255,.075); --edge: rgba(255,255,255,.1); --shade: 0 12px 32px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3); }
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--fg); cursor: default; user-select: none;
     font: 12px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
   /* A press anywhere but the popover closes it; the page under it stays seen. */
@@ -96,8 +96,18 @@
   .card p { margin: 0; }
   .quiet { opacity: .7; }
   .card label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
-  .card #add-agents-row[hidden] { display: none; }
-  .card #add-agents { width: auto; accent-color: var(--accent); }
+  /* What a machine is to be: a row each, its button before its words. */
+  #add-choose { display: flex; flex-direction: column; gap: 2px; }
+  .card .as, .card .tick-row { flex-direction: row; align-items: flex-start; gap: 10px; font-weight: 400; cursor: pointer; }
+  .card .as { padding: 10px 12px; border-radius: 8px; }
+  .card .as:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+  .card .as:has(:checked) { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .card .as:has(:disabled) { opacity: .5; cursor: default; }
+  .card .tick-row { padding: 0 12px; }
+  .card .as input, .card .tick-row input { flex: none; margin: 3px 0 0; accent-color: #0a84ff; }
+  .as > span, .tick-row > span { display: flex; flex-direction: column; gap: 2px; }
+  .as b, .tick-row b { font-weight: 600; }
+  #add-brings { padding: 0 12px; }
   .card input { font: inherit; font-weight: 400; padding: 8px 10px; border-radius: 8px; color: var(--fg); background: color-mix(in srgb, var(--fg) 4%, var(--bg));
     border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent); }
   .card input:focus { outline: 2px solid #0a84ff; outline-offset: -1px; }
@@ -138,15 +148,23 @@
 <div id="sheet">
   <form class="card" id="add-form" role="dialog" aria-modal="true" aria-labelledby="add-title" novalidate autocomplete="off">
     <h1 id="add-title">Add a machine</h1>
-    <p class="quiet">Drive another machine's Filament from this window. On that machine, open Settings › Remote access, turn on Reach this machine on my network or Share on my tailnet, and make a code: paste its link here, or its address and the code. A machine you reach by SSH needs no code: type ssh:// and its Host. While this window holds its tunnel, the tunnel's port on this computer reaches that Filament for every program here, not this window alone.</p>
+    <p class="quiet" id="add-lead">On that machine, open Settings › Remote access, turn on Reach this machine on my network or Share on my tailnet, and make a code: paste its link here, or its address and the code. A machine you reach by SSH needs no code: type ssh:// and its Host. While this window holds its tunnel, the tunnel's port on this computer reaches that Filament for every program here, not this window alone.</p>
     <div class="box" id="add-peers" hidden><p class="quiet" id="add-peers-said"></p><div class="peers" id="add-peers-list"></div></div>
-    <label>Address or link<input id="add-link" type="text" spellcheck="false" placeholder="https://192.168.1.20:20343, the pairing link, or ssh://user@host"></label>
-    <label>Code<input id="add-code" type="text" spellcheck="false" placeholder="ABCD-EFGH — the link carries it"></label>
+    <label id="add-link-row">Address or link<input id="add-link" type="text" spellcheck="false" placeholder="https://192.168.1.20:20343, the pairing link, or ssh://user@host"></label>
+    <label id="add-code-row">Code<input id="add-code" type="text" spellcheck="false" placeholder="ABCD-EFGH — the link carries it"></label>
     <div class="box" id="add-print" hidden><p>Its certificate's SHA-256 fingerprint. Settings › Remote access on that machine must show the same:</p><code id="add-print-fp"></code></div>
     <div class="box" id="add-who" hidden><b id="add-who-name"></b><code id="add-who-print"></code><p class="quiet" id="add-who-kept" hidden>It is in this window already: pairing again replaces this window's sign-in there.</p></div>
-    <label id="add-agents-row" hidden><span><input type="checkbox" id="add-agents" checked> Allow chats and coding agents on this machine</span><span class="quiet">With a full code, agents from this computer can run commands in projects there and use its coding agent sign-ins. Models, browser access and acting without asking stay off.</span></label>
+    <div id="add-choose" role="radiogroup" aria-labelledby="add-title" hidden>
+      <label class="as"><input type="radio" name="add-as" id="add-as-own" value="own"><span><b>One of my machines</b><span class="quiet">All your machines open it, and it opens all of them. Agents on each can work on the others. You add it once, here.</span></span></label>
+      <label class="as"><input type="radio" name="add-as" id="add-as-rented" value="rented"><span><b>A server I rent, or share</b><span class="quiet">All your machines open it. It opens none of them, and learns only their names.</span></span></label>
+      <label class="as"><input type="radio" name="add-as" id="add-as-window" value="window"><span><b>Only this computer opens it</b><span class="quiet">Your other machines do not see it.</span></span></label>
+      <p class="quiet" id="add-as-old" hidden></p>
+    </div>
+    <p id="add-brings" hidden></p>
+    <label class="tick-row" id="add-network-row" hidden><input type="checkbox" id="add-network" checked><span><b>Let my machines open this computer on my network</b><span class="quiet">Only your machines get in.<span id="add-network-ask" hidden> Windows asks you to confirm.</span></span></span></label>
+    <label class="tick-row" id="add-agents-row" hidden><input type="checkbox" id="add-agents" checked><span><b>Agents here can work there</b><span class="quiet">They run commands in projects there and use its coding agents' sign-ins. Its models, its browser and acting without asking stay off.</span></span></label>
     <p id="add-said" role="status" aria-live="polite"></p>
-    <p class="quiet">No Filament on that machine yet? <button class="link" type="button" id="add-setup">Set it up over SSH…</button></p>
+    <p class="quiet" id="add-setup-row">No Filament on that machine yet? <button class="link" type="button" id="add-setup">Set it up over SSH…</button></p>
     <div class="acts"><button class="b" type="button" id="add-cancel">Cancel</button><button class="b" type="button" id="add-back" hidden>Not the same</button><button class="b primary" type="submit" id="add-go">Continue</button></div>
   </form>
 </div>

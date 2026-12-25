@@ -1,0 +1,232 @@
+// @ts-check
+// The person's machines in the desktop app's window (desktop/lib/machine-group.js), between real Filaments
+// (helpers/two-machines.js): one paired is made one of them, those it brings are paired here with no code typed, one
+// removed on another machine leaves the window, and one that only says another's id takes nothing of that one's.
+// And the person's key the app keeps (desktop/lib/person-key.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createMachineGroup } from "../desktop/lib/machine-group.js";
+import { createPersonKey } from "../desktop/lib/person-key.js";
+import { addMachine, pickRoute, readKept, removeMachine, setMachineMember, setMachineOff } from "../desktop/lib/machines.js";
+import { pinnedFetch } from "../src/services/machines/pinned.js";
+import { publicOf } from "../src/services/group/keys.js";
+import { sayCard } from "../src/services/group/statements.js";
+import { pairMachines, startMachine } from "./helpers/two-machines.js";
+import { scratchDir } from "./helpers/scratch.js";
+import { until } from "./helpers/wait.js";
+
+/** @typedef {Awaited<ReturnType<typeof startMachine>>} Machine */
+/** Machines of the person's, each knowing where it answers. @param {string[]} names @returns {Promise<Machine[]>} */
+const start = (...names) =>
+  Promise.all(
+    names.map(async (name) => {
+      const at = { ways: /** @type {any[]} */ ([]) };
+      const m = await startMachine({ name, overrides: { groupWays: () => at.ways, groupMs: 60_000 } });
+      at.ways = [{ url: m.far, fingerprint: m.lan.fingerprint }];
+      m.app.groupKeeper.look();
+      return m;
+    }),
+  );
+
+/** The window of the app on `m`, with nothing drawn: what it keeps, and its sign-in at each machine. @param {Machine} m @param {{ platform?: string }} [o] */
+const windowOn = (m, { platform = "linux" } = {}) => {
+  const file = join(scratchDir("window-"), "machines.json");
+  /** @type {Map<string, string>} */
+  const signIns = new Map();
+  /** @type {any[]} */
+  const calls = [];
+  /** @param {{ url: string, fingerprint: string, code: string, id: string, name: string }} o */
+  const pair = async ({ url, fingerprint, code, id, name }) => {
+    const r = await pinnedFetch(fingerprint)(`${url}/api/remote/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, name: `Filament app on ${m.machine.name}`, machine: m.machine.id }) });
+    const j = await r.json();
+    if (r.status !== 200) return { ok: false, words: String(j.error) };
+    const kept = addMachine(file, { id, name, routes: [{ kind: "lan", url, fingerprint }] });
+    signIns.set(kept.partition, j.token);
+    return { ok: true };
+  };
+  const group = createMachineGroup({
+    machines: () => readKept(file),
+    cookieOf: async (partition) => (signIns.has(partition) ? `__Host-filament_device=${signIns.get(partition)}` : ""),
+    pick: (x) => pickRoute(x, { headStartMs: 0, betterMs: 0 }),
+    here: async (path, { method = "GET", body } = {}) => {
+      calls.push(`${method} ${path}`);
+      const r = await m.api(`/api${path}`, { method, ...(body === undefined ? {} : { body }) });
+      return { status: r.status, json: await r.json().catch(() => null) };
+    },
+    tie: (id, mark) => setMachineMember(file, id, mark),
+    pair,
+    drop: (id) => {
+      const had = readKept(file).find((x) => x.id === id);
+      if (had) signIns.delete(had.partition);
+      removeMachine(file, id);
+    },
+    platform,
+  });
+  return {
+    ...group,
+    file,
+    calls,
+    names: () => readKept(file).map((x) => `${x.name}${x.member ? "" : " (alone)"}`).sort().join(", "),
+    /** Paired by its code, as the Add sheet's Pair does. @param {Machine} there */
+    async add(there) {
+      const p = await there.api("/api/remote/pair", { method: "POST", body: { scope: "full" } });
+      const { code } = await p.json();
+      const got = await pair({ url: there.far, fingerprint: there.lan.fingerprint, code, id: there.machine.id, name: there.machine.name });
+      assert.deepEqual(got, { ok: true });
+    },
+    /** Its sign-in at a machine ended there. @param {Machine} there */
+    async signOut(there) {
+      const kept = readKept(file).find((x) => x.id === there.machine.id);
+      const r = await pinnedFetch(there.lan.fingerprint)(`${there.far}/api/remote/sign-out`, { method: "POST", headers: { cookie: `__Host-filament_device=${kept && signIns.get(kept.partition)}`, "x-filament-ui": "1", "content-type": "application/json" }, body: "{}" });
+      assert.equal(r.status, 200);
+    },
+    /** Whether the window opens it still. @param {Machine} there */
+    async opens(there) {
+      const kept = readKept(file).find((x) => x.id === there.machine.id);
+      if (!kept) return false;
+      const r = await pinnedFetch(there.lan.fingerprint)(`${there.far}/api/remote/me`, { headers: { cookie: `__Host-filament_device=${signIns.get(kept.partition)}` } });
+      return r.status === 200 && (await r.json()).device?.scope === "full";
+    },
+  };
+};
+
+test("a machine added in one window is in every other's by itself, those it brings with it; one removed anywhere leaves them all", async () => {
+  const [pc, mac, laptop] = await start("PC", "Mac", "Laptop");
+  try {
+    const atPc = windowOn(pc), atMac = windowOn(mac), atLaptop = windowOn(laptop);
+    await atMac.add(laptop);
+    assert.deepEqual(await atMac.offer(laptop.machine.id), { ok: true, id: laptop.machine.id, name: "Laptop", kind: "server", brings: [], unreached: false, windows: false });
+    assert.deepEqual(await atMac.join(laptop.machine.id, "own"), { ok: true, name: "Laptop" });
+    assert.equal(atMac.names(), "Laptop");
+
+    await atPc.add(mac);
+    const offer = await atPc.offer(mac.machine.id);
+    assert.ok(offer.ok);
+    assert.deepEqual(offer.brings, ["Laptop"], "said before it is done");
+    assert.equal(atPc.names(), "Mac (alone)", "paired, and no more than that until it is said");
+    assert.deepEqual(await atPc.join(mac.machine.id, "own"), { ok: true, name: "Mac" });
+    // Each window by itself, no code typed on any.
+    await until(async () => (await atPc.follow(), atPc.names() === "Laptop, Mac"), "the PC's window has the laptop");
+    await until(async () => (await atLaptop.follow(), atLaptop.names() === "Mac, PC"), "the laptop's window has both");
+    await until(async () => (await atMac.follow(), atMac.names() === "Laptop, PC"), "the Mac's window has the PC");
+    assert.deepEqual(await Promise.all([atPc.opens(laptop), atLaptop.opens(pc), atMac.opens(pc)]), [true, true, true]);
+    const again = await atPc.offer(mac.machine.id);
+    assert.ok(again.ok && again.member);
+
+    // Its sign-in there run out or undone, the window is let in anew; one the person disconnected is left alone.
+    await atPc.signOut(laptop);
+    setMachineOff(atPc.file, laptop.machine.id, true);
+    await atPc.follow();
+    assert.equal(await atPc.opens(laptop), false);
+    setMachineOff(atPc.file, laptop.machine.id, false);
+    await atPc.follow();
+    assert.equal(await atPc.opens(laptop), true);
+
+    // The Mac is lost: said on the PC, with the laptop it alone brought kept.
+    const goes = await atPc.goes(mac.machine.id);
+    assert.deepEqual(goes?.brought.map((x) => x.name), ["Laptop"]);
+    assert.deepEqual(await atPc.remove(String(goes?.mark), { lost: true }), { ok: true });
+    assert.equal(atPc.names(), "Laptop");
+    await until(async () => (await atLaptop.follow(), atLaptop.names() === "PC"), "gone from the laptop's window");
+    await until(async () => (await atMac.follow(), atMac.names() === ""), "the Mac's window keeps none of them");
+  } finally {
+    await Promise.all([pc, mac, laptop].map((m) => m.stop()));
+  }
+});
+
+test("a rented server is in the windows of all and has none of them; a machine paired before is known by its own word, and one saying its id takes nothing of it", async () => {
+  const [pc, mac, rented] = await start("PC", "Mac", "Rented");
+  try {
+    const atPc = windowOn(pc), atMac = windowOn(mac), atRented = windowOn(rented);
+    await atPc.add(rented);
+    assert.deepEqual(await atPc.join(rented.machine.id, "rented"), { ok: true, name: "Rented" });
+    // The Mac was paired in the window before it is added from the Mac: it is that one as it says so itself, no second pairing.
+    await atPc.add(mac);
+    await atMac.add(pc);
+    assert.deepEqual(await atMac.join(pc.machine.id, "own"), { ok: true, name: "PC" });
+    await until(async () => (await atPc.follow(), atPc.names() === "Mac, Rented"), "the PC's window knows its Mac");
+    assert.ok(!atPc.calls.some((c) => /\/open$/.test(c)), "nothing paired anew");
+    await until(async () => (await atMac.follow(), atMac.names() === "PC, Rented"), "the Mac's window has the server");
+    await atRented.follow();
+    assert.equal(atRented.names(), "");
+    assert.ok(atRented.calls.every((c) => !/\/open$/.test(c)) || Object.keys(atRented.missing()).length > 0);
+
+    // A work computer paired by hand; the Mac now says its id.
+    const [work] = await start("Work");
+    try {
+      await atPc.add(work);
+      const card = pc.app.group.members().find((m) => m.card?.id === mac.machine.id)?.card;
+      removeMachine(atPc.file, mac.machine.id);
+      assert.ok(pc.app.group.hear({ cards: [sayCard({ id: work.machine.id, name: "Mac", kind: "server", seq: (card?.seq ?? 0) + 1, ways: card?.ways ?? [] }, mac.app.group.machineKey())] }));
+      await atPc.follow();
+      const kept = readKept(atPc.file).find((x) => x.id === work.machine.id);
+      assert.deepEqual([kept?.name, kept?.member, kept?.routes.map((r) => r.url)], ["Work", undefined, [work.far]]);
+      assert.equal(await atPc.opens(work), true);
+      assert.match(Object.values(atPc.missing()).join(), /^Work is in this window by the id this one says is its own/);
+    } finally {
+      await work.stop();
+    }
+  } finally {
+    await Promise.all([pc, mac, rented].map((m) => m.stop()));
+  }
+});
+
+test("a machine removed before comes back with keys of its own made anew, and one shut out is not opened", async () => {
+  const [pc, mac] = await start("PC", "Mac");
+  try {
+    const atPc = windowOn(pc);
+    await atPc.add(mac);
+    await atPc.join(mac.machine.id, "own");
+    const goes = await atPc.goes(mac.machine.id);
+    mac.relay.down(true);
+    await atPc.remove(String(goes?.mark), {});
+    assert.equal(atPc.names(), "");
+    mac.relay.down(false);
+    await atPc.add(mac);
+    assert.deepEqual(await atPc.join(mac.machine.id, "own"), { ok: true, name: "Mac" });
+    assert.equal(atPc.names(), "Mac");
+    const [there] = pc.app.group.members();
+    assert.notEqual(there.mark, goes?.mark);
+    pc.app.group.block(there.mark, true);
+    removeMachine(atPc.file, mac.machine.id);
+    await atPc.follow();
+    assert.equal(atPc.names(), "");
+  } finally {
+    await Promise.all([pc, mac].map((m) => m.stop()));
+  }
+});
+
+test("the person's key: sealed by the system, the same at each start, another where it is asked for, and none where nothing seals it", () => {
+  const dir = scratchDir("person-key-");
+  const file = join(dir, "desktop", "person-key");
+  /** The system's seal, one of its own for each `by`. @param {string} by */
+  const seals = (by) => () => ({
+    encryptString: (/** @type {string} */ t) => Buffer.from(`${by}:${Buffer.from(t).toString("base64")}`),
+    decryptString: (/** @type {Buffer} */ b) => {
+      const [who, text] = b.toString().split(":");
+      if (who !== by) throw new Error("Error while decrypting the ciphertext");
+      return Buffer.from(text, "base64").toString();
+    },
+  });
+  const first = createPersonKey({ file, seals: seals("a") });
+  const key = first.key();
+  assert.ok(publicOf(key));
+  assert.ok(!readFileSync(file, "utf8").includes(key.slice(0, 40)), "never in clear");
+  assert.equal(createPersonKey({ file, seals: seals("a") }).key(), key);
+  const next = first.another();
+  assert.notEqual(next, key);
+  assert.equal(first.key(), next);
+  // The folder on another computer: its key does not open there, and is kept beside.
+  const moved = createPersonKey({ file, seals: seals("b"), now: () => 7 }).key();
+  assert.ok(publicOf(moved) && moved !== next);
+  assert.ok(existsSync(`${file}.unread-7`));
+  /** @type {string[]} */
+  const said = [];
+  assert.equal(createPersonKey({ file: join(dir, "none"), seals: () => null, log: (l) => void said.push(l) }).key(), "");
+  assert.equal(said.length, 1);
+  assert.ok(!readdirSync(dir).includes("none"));
+  writeFileSync(file, "x");
+  assert.ok(publicOf(createPersonKey({ file, seals: seals("b"), now: () => 8 }).key()));
+});

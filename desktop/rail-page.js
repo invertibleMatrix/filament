@@ -211,14 +211,15 @@ function heldWhilePressed(doc, draw) {
 }
 
 /**
- * @typedef {{ phase: "enter" | "compare" | "ready", busy: boolean, words: string, err: boolean, who: any, seen: string }} SheetView
+ * @typedef {{ phase: "enter" | "compare" | "ready" | "choose", busy: boolean, words: string, err: boolean, who: any, seen: string, offer: any, as: "own" | "rented" | "window" }} SheetView
  */
 
 /**
  * The Add sheet's steps, apart from the page: what it shows after each of the person's acts, and what it asks the app.
  * `enter`: the address or link and the code; `compare`: the certificate's fingerprint the app read, for the person to
  * say whether the machine shows the same — nothing is sent there before; `ready`: who answers, and Pair — Add, through
- * an SSH tunnel (`who.ssh`), where no code is asked.
+ * an SSH tunnel (`who.ssh`), where no code is asked; `choose`: it is paired, and what it is to the person is asked
+ * (`offer`, lib/machine-group.js) — one of theirs, a server they rent, or this window's alone.
  * @param {{ add: (input: any) => Promise<any>, closeAdd: () => void, setupOverSsh?: (link: string) => void }} bridge @param {(v: SheetView) => void} show
  */
 function addFlow(bridge, show) {
@@ -232,16 +233,45 @@ function addFlow(bridge, show) {
   let who = null;
   let link = "";
   let code = "";
+  /** @type {any} */
+  let offer = null;
+  /** @type {SheetView["as"]} */
+  let as = "own";
   /** The sheet as opened: an answer to an ask from before Cancel or a reopening is not this sheet's (the review of p3-add). */
   let gen = 0;
-  const view = (words = "", err = false) => show({ phase, busy, words, err, who, seen });
+  const view = (words = "", err = false) => show({ phase, busy, words, err, who, seen, offer, as });
+  /** What a machine is to be, asked: one where no Filament app runs is a server until said otherwise, which opens none. @param {any} o */
+  const choose = (o) => {
+    phase = "choose";
+    offer = o;
+    as = o.old ? "window" : o.kind === "desktop" ? "own" : "rented";
+    view();
+  };
+  /** What it is to be, said. @param {{ network?: boolean, startAgents?: boolean }} o */
+  const join = async ({ network = false, startAgents = false }) => {
+    busy = true;
+    const g = gen;
+    const said = as;
+    view(said === "window" ? "" : `Adding ${offer.name} to your machines…`);
+    const got = await bridge.add({ op: "join", as: said, ...(said === "own" && network ? { network } : {}), ...(said === "window" && startAgents ? { startAgents } : {}) }).catch((/** @type {any} */ e) => ({ ok: false, words: String(e?.message || e) }));
+    if (g !== gen) return;
+    busy = false;
+    view(got?.ok ? `Added ${offer.name}.` : String(got?.words || "Not added."), !got?.ok);
+  };
   return {
     reset() {
       gen++;
       phase = "enter";
       busy = false;
       print = seen = link = code = "";
-      who = null;
+      who = offer = null;
+      view();
+    },
+    choose,
+    /** One of what it may be, picked. @param {SheetView["as"]} what */
+    pick(what) {
+      if (busy || phase !== "choose") return;
+      as = what;
       view();
     },
     /** The fields as they stand: another address starts over. @param {string} l @param {string} c */
@@ -260,10 +290,11 @@ function addFlow(bridge, show) {
     /**
      * The sheet's main button: Continue, It is the same, or Pair. `byEnter`: Enter pressed in a field, which never says
      * a fingerprint is the same — that is the button's alone, pressed after reading it (the review of p3-add).
-     * @param {{ byEnter?: boolean, startAgents?: boolean }} [o]
+     * @param {{ byEnter?: boolean, startAgents?: boolean, network?: boolean }} [o]
      */
-    async go({ byEnter = false, startAgents = false } = {}) {
+    async go({ byEnter = false, startAgents = false, network = false } = {}) {
       if (busy) return;
+      if (phase === "choose") return join({ network, startAgents });
       if (!link.trim()) return view("Paste the link, or type the address, that Settings › Remote access shows on the other machine.", true);
       if (phase === "compare" && byEnter) return view("Compare the fingerprint with the one that machine shows, then press It is the same — or Not the same.");
       if (phase === "compare") print = seen;
@@ -276,7 +307,7 @@ function addFlow(bridge, show) {
       let got;
       try {
         // Pair goes to the machine Continue showed alone.
-        got = await bridge.add({ op, link, code, fingerprint: print, ...(op === "pair" && who?.id ? { expect: who.id, ...(!who.kept && !who.ssh && startAgents ? { startAgents: true } : {}) } : {}) });
+        got = await bridge.add({ op, link, code, fingerprint: print, ...(op === "pair" && who?.id ? { expect: who.id } : {}) });
       } catch (/** @type {any} */ e) {
         got = { ok: false, words: String(e?.message || e) };
       }
@@ -291,6 +322,7 @@ function addFlow(bridge, show) {
         if (phase === "compare") phase = "enter";
         return view(String(got?.words || "Not added."), true);
       }
+      if (op === "pair" && got.offer) return choose(got.offer);
       // Paired: the app closes the sheet and shows the machine — through an SSH tunnel, kept with no device there where
       // none could be made, and why.
       if (op === "pair") return view(got.note ? `Added ${got.name}, with no device there: ${got.note}` : `Paired with ${got.name}.`);
@@ -315,11 +347,34 @@ function addFlow(bridge, show) {
   };
 }
 
+/** Names in a line of words. @param {string[]} names */
+const named = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
 /** The sheet drawn as the flow says it. @param {any} doc @param {SheetView} v */
 function paintSheet(doc, v) {
   const $ = (/** @type {string} */ id) => doc.getElementById(id);
   const w = v.phase === "ready" ? v.who : null;
-  $("add-go").textContent = { enter: "Continue", compare: "It is the same", ready: "Pair" }[v.phase];
+  const o = v.phase === "choose" ? v.offer : null;
+  $("add-title").textContent = o ? `What is ${o.name} to you?` : "Add a machine";
+  for (const id of ["add-lead", "add-link-row", "add-code-row", "add-setup-row"]) $(id).hidden = !!o;
+  if (o) $("add-peers").hidden = true;
+  $("add-choose").hidden = !o;
+  if (o) {
+    for (const what of ["own", "rented", "window"]) {
+      const b = $(`add-as-${what}`);
+      b.checked = v.as === what;
+      b.disabled = v.busy || (!!o.old && what !== "window");
+    }
+    $("add-as-old").hidden = !o.old;
+    $("add-as-old").textContent = o.old ? `Filament on ${o.name} is from before your machines could be one group: update it there, then add it from Settings › Remote access.` : "";
+    $("add-brings").hidden = !o.brings.length || v.as === "window";
+    $("add-brings").textContent = o.brings.length ? `${o.name} brings ${named(o.brings)}: ${o.brings.length > 1 ? "they become yours" : "it becomes yours"} here too.` : "";
+    $("add-network-row").hidden = v.as !== "own" || !o.unreached;
+    $("add-network").disabled = v.busy;
+    $("add-network-ask").hidden = !o.windows;
+  }
+  $("add-cancel").textContent = o ? "Not now" : "Cancel";
+  $("add-go").textContent = { enter: "Continue", compare: "It is the same", ready: "Pair", choose: v.as === "window" ? "Done" : "Add" }[v.phase];
   $("add-go").disabled = v.busy;
   $("add-link").disabled = v.busy;
   // Through an SSH tunnel no code is typed — it is made there over SSH —: its field is held.
@@ -328,9 +383,8 @@ function paintSheet(doc, v) {
   $("add-print").hidden = v.phase !== "compare";
   $("add-print-fp").textContent = v.phase === "compare" ? v.seen : "";
   $("add-who").hidden = !w;
-  $("add-agents-row").hidden = !w || !!w.kept || !!w.ssh;
+  $("add-agents-row").hidden = !o || v.as !== "window" || !!o.kept;
   $("add-agents").disabled = v.busy;
-  if (!w) $("add-agents").checked = true;
   $("add-who-name").textContent = !w ? "" : w.ssh ? `${w.name} answers through an SSH tunnel to ${w.ssh}` : `${w.name} answers at ${w.url}`;
   $("add-who-print").textContent = w?.ssh
     ? "No code to type: Pair makes one there over SSH (filament pair, signed in with your keys) and claims it through the tunnel, which this computer holds while the machine is in this window."
@@ -343,6 +397,7 @@ function paintSheet(doc, v) {
   $("add-who-kept").hidden = !w?.kept;
   $("add-who-kept").textContent = w?.ssh ? "It is in this window already: this SSH way goes first." : "It is in this window already: pairing again replaces this window's sign-in there.";
   $("add-said").textContent = v.words;
+  $("add-said").hidden = !!o && !v.words;
   $("add-said").classList.toggle("err", v.err);
   for (const b of $("add-peers-list")?.querySelectorAll?.("button") ?? []) b.disabled = v.busy;
   if ($("add-setup")) $("add-setup").disabled = v.busy;
@@ -447,10 +502,11 @@ function hearSheet(doc, flow) {
     fields();
     const enter = byEnter;
     byEnter = false;
-    void flow.go({ byEnter: enter, startAgents: $("add-agents").checked === true });
+    void flow.go({ byEnter: enter, startAgents: $("add-agents").checked === true, network: !$("add-network-row").hidden && $("add-network").checked === true });
   });
   $("add-cancel").addEventListener("click", () => flow.cancel());
   $("add-back").addEventListener("click", () => flow.notSame());
+  for (const what of /** @type {const} */ (["own", "rented", "window"])) $(`add-as-${what}`).addEventListener("change", () => flow.pick(what));
   $("add-setup")?.addEventListener("click", () => {
     fields();
     flow.setup();
@@ -482,6 +538,10 @@ if (typeof window !== "undefined" && /** @type {any} */ (window).filamentRail) {
     // Opened anew: an empty sheet, its first field ready, and the tailnet asked who runs Filament.
     /** @type {any} */ (document.getElementById("add-form"))?.reset?.();
     flow.reset();
+    if (s.choose) {
+      flow.choose(s.choose);
+      return void (/** @type {any} */ (document.querySelector("#add-choose input:checked"))?.focus());
+    }
     peers.open();
     /** @type {any} */ (document.getElementById("add-link"))?.focus();
   });

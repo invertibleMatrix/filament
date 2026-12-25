@@ -14,7 +14,7 @@ import { drives, pressHeld, sealedWay } from "../guards.js";
 import { guard } from "./guard.js";
 import { MEMBER_GRANTS } from "../../services/group/grants.js";
 import { isMark, markOf } from "../../services/group/keys.js";
-import { SELF } from "../../services/group/table.js";
+import { SELF, broughtBy } from "../../services/group/table.js";
 
 /** The rows answered before any caller is known (index.js), as a pairing's claim is: each proves itself. */
 export const GROUP_OPEN_PATHS = Object.freeze(["/group/hello", "/group/enter"]);
@@ -48,6 +48,7 @@ export function groupRoutes(a) {
       .map((m) => ({
         mark: m.mark, id: m.card?.id ?? "", name: nameOf(m), kind: m.card?.kind ?? "", role: m.role, works: m.works, until: m.until, blocked: m.blocked, ways: m.card?.ways.length ?? 0,
         by: m.by.map((x) => (x === SELF ? { here: true } : { mark: x, name: names.get(x) ?? "" })),
+        brought: broughtBy(all, m.mark).map((x) => ({ mark: x, name: names.get(x) ?? "" })),
         ...(a.groupKeeper?.standing?.(m.mark) ?? {}),
       }))
       .sort((x, y) => x.name.localeCompare(y.name));
@@ -114,7 +115,7 @@ export function groupRoutes(a) {
     ],
     [
       // `person`: where the key of the person's is that signs here ("app", "file", "" for none at hand); `me`: this
-      // machine as the others know it, by its mark; `machines`: the person's others.
+      // machine as the others know it, by its mark; `machines`: the person's others; `gone`: the marks of those removed.
       "GET",
       "/group",
       guard((r) => {
@@ -123,7 +124,7 @@ export function groupRoutes(a) {
         const no = managers(r);
         if (no) return no;
         const { card } = g.introduction();
-        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), ways: card.ways, machines: said() });
+        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), ways: card.ways, machines: said(), gone: g.gone() });
       }),
     ],
     [
@@ -156,7 +157,7 @@ export function groupRoutes(a) {
         if (no) return no;
         const b = await r.json();
         if (b?.as !== "own" && b?.as !== "rented") return sendJson(r.res, 400, { error: `as is "own" or "rented", not ${JSON.stringify(b?.as ?? null)}` });
-        if (b.renew === true) g.renew();
+        if (b.renew === true) g.renew({ spare: r.who?.device?.id });
         if (b.as === "own") personHere();
         await a.groupKeeper?.card?.();
         const bad = await tried(r, () => g.add(b.who, { role: "own" }));

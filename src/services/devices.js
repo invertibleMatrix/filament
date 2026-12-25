@@ -429,11 +429,11 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     /**
      * Every device of a machine that is the person's no more, or shut out here, revoked: those it was let in for by its
      * key, those its app or its command line paired by a code, and its agents'. → how many.
-     * @param {string} member  its mark @param {string} [machine]  its Filament's id
+     * @param {string} member  its mark @param {string} [machine]  its Filament's id @param {string} [spare]  one that stays, by its id
      */
-    revokeMember(member, machine = "") {
+    revokeMember(member, machine = "", spare = "") {
       const id = machineIdOf(machine);
-      const theirs = devices.filter((x) => x.revokedAt == null && !x.here && (x.member === member || (!!id && x.machine === id)));
+      const theirs = devices.filter((x) => x.revokedAt == null && !x.here && x.id !== spare && (x.member === member || (!!id && x.machine === id)));
       const gone = devices.filter((x) => x.revokedAt == null && (theirs.includes(x) || theirs.some((f) => x.of === f.id)));
       if (!gone.length) return 0;
       const at = now();

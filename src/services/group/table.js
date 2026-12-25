@@ -183,3 +183,18 @@ export const staysWithout = (members, goes) =>
   [...members]
     .filter((m) => !goes.includes(m.mark))
     .flatMap((m) => (m.role === "own" && m.persons.length ? m.persons : [null]).map((person) => ({ key: m.key, person, role: m.role, works: m.works, until: m.until })));
+
+/**
+ * The machines that are the person's by one of them alone, so go with it where they go no other way: their marks.
+ * @param {Iterable<Member>} members @param {string} mark @returns {string[]}
+ */
+export function broughtBy(members, mark) {
+  const all = [...members];
+  const alone = new Set([mark]);
+  for (let n = 0; n !== alone.size; ) {
+    n = alone.size;
+    for (const m of all) if (m.by.length && m.by.every((b) => alone.has(b))) alone.add(m.mark);
+  }
+  alone.delete(mark);
+  return [...alone];
+}

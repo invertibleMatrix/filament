@@ -182,6 +182,7 @@ test("the sheet: the host typed already in its field; Set up asks the app's brid
       return { step: input.step, state: "done", words: `${input.step} done`, ...(input.step === "pair" ? { machine: { id: "m-box", name: "Box" } } : {}) };
     },
     openOn: async (/** @type {string} */ id, /** @type {string} */ route) => (opened.push([id, route]), true),
+    chooseMachine: async (/** @type {string} */ id) => (opened.push(["choose", id]), { words: "" }),
   };
   const s = openSshSetup(
     { alias: "me@box" },
@@ -220,5 +221,7 @@ test("the sheet: the host typed already in its field; Set up asks the app's brid
   await flush();
   assert.deepEqual(opened, [["m-box", "#/"]]);
   assert.equal(sh.closed, true);
+  buttonsOf(sh.foot).find((b) => textOf(b) === "Add to your machines…").attrs.onclick();
+  assert.deepEqual(opened.at(-1), ["choose", "m-box"], "what it is to you, asked on the app's own sheet");
   s.close();
 });
