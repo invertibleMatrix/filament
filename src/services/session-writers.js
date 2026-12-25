@@ -152,11 +152,12 @@ export class SessionWriters {
    * The tab shows `chainId` (null: no session — a new chat, another page). It writes the session when no counted tab
    * does, or when it takes it over; otherwise it follows. Either way it lets go of any other session it wrote. `peek`:
    * it only asks who writes it, and takes it in neither case — a page whose stream came back after a gap, which did not
-   * write the session before it.
-   * @param {string} tab @param {string | null} chainId @param {{ take?: boolean, peek?: boolean }} [o]
+   * write the session before it. `takeFrom`: it takes the session over from that tab alone, the one the person was told
+   * writes it; where another took it meanwhile, it follows that one, and the answer names it.
+   * @param {string} tab @param {string | null} chainId @param {{ take?: boolean, takeFrom?: string, peek?: boolean }} [o]
    * @returns {Answer}
    */
-  open(tab, chainId, { take = false, peek = false } = {}) {
+  open(tab, chainId, { take = false, takeFrom = "", peek = false } = {}) {
     const t = String(tab || "");
     const id = chainId ? String(chainId) : null;
     if (!t || !id) {
@@ -165,7 +166,7 @@ export class SessionWriters {
     }
     if (this.#sessionOf(t) !== id) this.#drop(t);
     const now = this.writerOf(id);
-    if (now === t || peek || (now && !take)) return this.#answer(id, now, t);
+    if (now === t || peek || (now && !take && now !== takeFrom)) return this.#answer(id, now, t);
     const before = this.#writers.get(id);
     this.#writers.set(id, t);
     if (before !== t) this.#emit(id, t);

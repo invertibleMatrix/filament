@@ -49,6 +49,21 @@ describe("which tab writes a session", () => {
     assert.equal(said.length, 2, "no change, nothing said");
   });
 
+  test("a take from the writer the person was shown takes over from it alone: where another took it meanwhile, the tab follows that one, told who it is; let go meanwhile, it is taken", () => {
+    const { w, said } = writers();
+    for (const t of ["desk", "phone", "third"]) w.connect(t);
+    w.open("desk", "s1");
+    assert.deepEqual(w.open("phone", "s1", { peek: true }), answer("s1", "desk", false), "shown the desk's");
+    w.open("third", "s1", { take: true });
+    assert.deepEqual(w.open("phone", "s1", { takeFrom: "desk" }), answer("s1", "third", false));
+    assert.equal(w.writerOf("s1"), "third");
+    assert.deepEqual(w.open("phone", "s1", { takeFrom: "third", peek: true }), answer("s1", "third", false), "a peek takes nothing");
+    assert.deepEqual(w.open("phone", "s1", { takeFrom: "third" }), answer("s1", "phone", true));
+    assert.deepEqual(said, [["s1", "desk"], ["s1", "third"], ["s1", "phone"]]);
+    w.open("phone", null);
+    assert.deepEqual(w.open("desk", "s1", { takeFrom: "phone" }), answer("s1", "desk", true));
+  });
+
   test("a tab writes the session it shows: another session, or none, lets the first go", () => {
     const { w, said } = writers();
     w.connect("A");
@@ -234,6 +249,9 @@ describe("two tabs against a real app", () => {
       assert.deepEqual(await open("tabB", id), { chainId: id, writer: "tabA", you: false });
       await until(() => writerSaid().length === 1, "the writer said on the feed");
       assert.deepEqual(writerSaid(), ["tabA"]);
+      // A take from a tab that does not write it takes nothing, and the answer says that this Filament knows such a take.
+      const none = await (await from("tabB", "/api/tabs/open", { method: "PUT", body: { chainId: id, takeFrom: "gone" } })).json();
+      assert.deepEqual([none.writer, none.you, none.takesFrom], ["tabA", false, true]);
 
       const turn = (/** @type {string} */ tab, /** @type {string} */ text) => from(tab, `/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: text, stream: false } });
       const refusedB = await turn("tabB", "hello from B");

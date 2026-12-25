@@ -2178,18 +2178,21 @@ export function sessionRoutes(a) {
       }),
     ],
     [
-      // The session a harness tab shows (decision 22): `{ chainId: string | null, take?: boolean, peek?: boolean }`, the
+      // The session a harness tab shows (decision 22): `{ chainId: string | null, take?, takeFrom?, peek? }`, the
       // tab in `x-filament-tab`. The tab writes the session when no open tab does, or when it takes it over; else it
       // follows. `peek` asks who writes it and takes it in neither case. Showing another session, or none, lets the one it
-      // wrote go. The answer says which, and where each tab is: `{ chainId, writer, you, where, here }`.
+      // wrote go. The answer says which, and where each tab is: `{ chainId, writer, you, where, here }`. `takeFrom`, a
+      // tab's id: taken over from that writer alone, so a person who was shown one is never given another's. A Filament
+      // from before it reads that as no take at all; `takesFrom: true` in every answer says this one knows it.
       "PUT",
       "/tabs/open",
       guard(async (r) => {
         const b = (await r.json()) || {};
         const tab = tabOf(r.req);
         if (!tab) return sendJson(r.res, 400, { error: "x-filament-tab is required: the tab that shows the session" });
-        if (!sessionWriters) return sendJson(r.res, 200, { chainId: b.chainId ?? null, writer: tab, you: true, where: null, here: null });
-        return sendJson(r.res, 200, sessionWriters.open(tab, typeof b.chainId === "string" && b.chainId ? b.chainId : null, { take: b.take === true, peek: b.peek === true }));
+        if (!sessionWriters) return sendJson(r.res, 200, { chainId: b.chainId ?? null, writer: tab, you: true, where: null, here: null, takesFrom: true });
+        const takeFrom = typeof b.takeFrom === "string" ? b.takeFrom.slice(0, 80) : "";
+        return sendJson(r.res, 200, { ...sessionWriters.open(tab, typeof b.chainId === "string" && b.chainId ? b.chainId : null, { take: b.take === true, takeFrom, peek: b.peek === true }), takesFrom: true });
       }),
     ],
     [
