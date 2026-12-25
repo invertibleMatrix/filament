@@ -83,6 +83,7 @@ import { pinnedFetch } from "./services/machines/pinned.js";
 import { appMachinesOf } from "./services/machines/app-machines.js";
 import { machineMap } from "./services/machines/map.js";
 import { createLanListener, lanNames } from "./services/lan-tls.js";
+import { createLink } from "./services/link/index.js";
 import { createTailnetShare, fileMemo } from "./services/tailscale.js";
 import { createAgentLogins } from "./app/agent-logins.js";
 import { createChatNamer } from "./app/chat-namer.js";
@@ -468,7 +469,23 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const groupEntry = createEntry({ group });
   /** A fetch for each certificate pinned, its connections kept. @type {Map<string, typeof fetch>} */
   const pinnedFor = new Map();
+  // The lines to them from anywhere, where no address of theirs answers (services/link): off until server.link says so.
+  const link = createLink({
+    group,
+    settings: () => config.get().server.link,
+    take: (stream, from) => lan.take(stream, from),
+    print: () => lan.print(),
+    dataDir,
+    log,
+    onMoved: () => {
+      events.publish("config", { type: "group" });
+      groupKeeper.look();
+    },
+    onLost: (mark) => groupKeeper.lost(mark),
+    ...(overrides.link ?? {}),
+  });
   const groupKeeper = createGroupKeeper({
+    link,
     group,
     devices,
     machines,
@@ -585,6 +602,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     await group.personSoon(PERSON_KEY_MS);
   };
   config.onSaved(() => void Promise.resolve(lan.settled?.()).then(() => groupKeeper.look()));
+  config.onSaved(() => void link.apply());
   for (const prob of config.loaded.secretProblems)
     log("warn", `secret could not be read: ${prob}. Re-enter it on the Upstreams or Settings page.`);
   const bridge = new AcpBridge({
@@ -2403,7 +2421,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const s = config.get().server;
     const t = tailnet.state();
     return {
-      ports: [selfPort(), lan.port(), artLan.port(), t.listening?.port, t.listening?.artPort].filter((p) => Number.isInteger(p) && Number(p) > 0).map(Number),
+      ports: [selfPort(), lan.port(), artLan.port(), t.listening?.port, t.listening?.artPort, link.state().listening, ...link.ports()].filter((p) => Number.isInteger(p) && Number(p) > 0).map(Number),
       names: [s.host, ...(Array.isArray(s.allowedHosts) ? s.allowedHosts : []), ...lanNames(), ...machineAddresses()].filter((n) => typeof n === "string" && !!n),
       origins: [t.address, t.artifacts].filter((o) => typeof o === "string" && URL.canParse(o)).map((o) => new URL(String(o)).origin),
     };
@@ -4737,6 +4755,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     group,
     groupEntry,
     groupKeeper,
+    link,
     personHere,
     owner,
     remoteCopies,
@@ -5495,7 +5514,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       void Promise.all([cardsWatched, routinesBegun]).then(() => (goingOn = false));
       spaceMachines.start();
       // Where this machine answers is known once its network's listener settled.
-      void Promise.resolve(lan.settled?.()).then(() => groupKeeper.start());
+      void Promise.resolve(lan.settled?.()).then(() => {
+        void link.start();
+        groupKeeper.start();
+      });
       // Only the process that owns the port installs memory's engine: one that could not listen never does.
       if (autoInstall) memory.armAutoInstall();
       // The copies a crash or the last stop left are put right now, in the background (the owner's of 11-09), not at the
@@ -5549,6 +5571,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     spaceMachines,
     group,
     groupKeeper,
+    link,
     // A watcher's guidance, for the same reason: a test sends one as a watcher's chat's agent will.
     get guidance() {
       return guidance;
@@ -5848,6 +5871,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           spaceMachines.stop();
           unhearPerson();
           await groupKeeper.stop();
+          await link.stop();
           clearInterval(spaceFilesSweep);
           if (copiesSweep) clearInterval(copiesSweep);
           if (marksSweep) clearInterval(marksSweep);

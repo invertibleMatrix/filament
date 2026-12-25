@@ -10,6 +10,7 @@ import { createGroupKeeper } from "../src/services/group/keeper.js";
 import { createDevices } from "../src/services/devices.js";
 import { makeKey, markOf } from "../src/services/group/keys.js";
 import { hearPersonKey, onPersonKey, wantPersonKey } from "../src/services/group/person-port.js";
+import { until } from "./helpers/wait.js";
 
 const clock = { t: 1_000_000 };
 /** @param {string} name @param {string} [id] */
@@ -29,9 +30,9 @@ const add = (a, b, role = "own", until = null) => {
 };
 /**
  * `here`'s keeper, what it reaches answering as `answer` says beside the news, and its store of machines kept.
- * @param {Group} here @param {Group} there @param {(b: any) => any} answer @param {any[]} rows @param {(row: any) => Promise<any>} [clientOf]
+ * @param {Group} here @param {Group} there @param {(b: any) => any} answer @param {any[]} rows @param {(row: any) => Promise<any>} [clientOf] @param {any} [more]
  */
-const keeping = (here, there, answer, rows, clientOf = async () => ({})) => {
+const keeping = (here, there, answer, rows, clientOf = async () => ({}), more = {}) => {
   const entry = createEntry({ group: there });
   const devices = createDevices({ now: () => clock.t });
   /** @type {any[]} */
@@ -59,6 +60,7 @@ const keeping = (here, there, answer, rows, clientOf = async () => ({})) => {
       entered.push(b);
       return Response.json({ news: there.news(markOf(here.key())), ...answer(b) });
     }),
+    ...more,
   });
   return { keeper, devices, rows, entered };
 };
@@ -211,4 +213,48 @@ test("the app's key comes over its port, with whether it was made just now, and 
   assert.deepEqual(heard, [{ key: "a", fresh: true }, { key: "", fresh: false }]);
   wantPersonKey(port);
   assert.deepEqual(asked, [{ personKey: "another" }]);
+});
+
+test("the line from anywhere: tried where no address answers, kept as the last way, told to the person's own alone, and looked for again as it ends", async () => {
+  const [laptop, home] = [machine("Laptop"), machine("Home")];
+  add(laptop, home);
+  const mark = markOf(home.key());
+  const line = { url: "https://127.0.0.1:50123", fingerprint: printOf("Home") };
+  const mine = { address: "", port: 0, door: "", print: printOf("Laptop") };
+  const theirs = { address: "81.2.69.142", port: 28443, door: makeKey().public, print: printOf("Home") };
+  const address = laptop.member(mark)?.card?.ways[0].url;
+  /** @type {[string[], string[]]} */
+  const [tried, rested] = [[], []];
+  let atHome = false;
+  const entry = createEntry({ group: home });
+  /** @type {any[]} */
+  const rows = [];
+  const { keeper } = keeping(laptop, home, () => ({}), rows, undefined, {
+    link: { said: () => mine, wayTo: () => line, isWay: (/** @type {string} */ u) => u === line.url, might: () => true, rest: (/** @type {string} */ m) => rested.push(m), line: () => null },
+    fetchFor: () => async (/** @type {string} */ url, /** @type {any} */ init) => {
+      const b = JSON.parse(String(init?.body));
+      const at = new URL(url).origin;
+      if (url.endsWith("/hello")) {
+        tried.push(at);
+        if (at !== line.url && !atHome) throw new Error("no one is there");
+        return Response.json(entry.hello(b));
+      }
+      if (!b.agents) assert.deepEqual(b.link, mine);
+      return Response.json({ news: home.news(markOf(laptop.key())), link: theirs, agents: b.agents ? { device: { id: "d1", name: "Laptop" }, token: "t" } : "ask" });
+    },
+  });
+  await keeper.run();
+  assert.deepEqual([tried.slice(0, 2), rested, laptop.linkOf(mark)], [[address, line.url], [], theirs]);
+  // What calls it goes to its own address first the next time too.
+  assert.deepEqual([rows[0].url, rows[0].routes], [address, [line]]);
+  atHome = true;
+  tried.length = 0;
+  await keeper.run();
+  assert.deepEqual([new Set(tried), rested], [new Set([address]), [mark]]);
+  // Its line ended by itself: it is looked for at once, and at each look till it answers.
+  atHome = false;
+  tried.length = 0;
+  keeper.lost(mark);
+  await until(() => tried.includes(line.url), "it is looked for again");
+  await keeper.stop();
 });

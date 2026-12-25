@@ -86,8 +86,8 @@ const withWays = (r) => {
   const routes = waysKept(r.routes, r.url);
   return /** @type {R} */ (routes.length ? { ...rest, routes } : rest);
 };
-/** Whether a way is plain http to this machine: an SSH tunnel's end, or a forward of the person's, there while it is held. @param {Way} w */
-const heldHere = (w) => w.url.startsWith("http:");
+/** Whether a way is a port on this machine: an SSH tunnel's end, or a forward of the person's, there while it is held; or, over https, the line to one of their machines from anywhere (services/link). @param {Way} w */
+const heldHere = (w) => onThisMachine(w.url);
 /**
  * A machine's ways in the order they are tried: its address, then its others, one on this computer last — a tunnel's
  * port, its tunnel ended, is any program's here to listen at (the review of s4d). @param {Remote} r @returns {Way[]}
@@ -527,6 +527,8 @@ function renamedKept(dataDir, r, name) {
  * process wrote meanwhile is left as it is. @param {string} dataDir @param {Remote} r @param {Way} way @returns {Remote}
  */
 function movedKept(dataDir, r, way) {
+  // A port here stands for a machine only where none of its own addresses answers: it stays the last tried.
+  if (way.url.startsWith("https:") && heldHere(way)) return { ...r, url: way.url, ...(way.fingerprint ? { fingerprint: way.fingerprint } : {}) };
   /** @param {Remote} x @returns {Remote} */
   const moved = (x) => {
     const { fingerprint: _pin, routes: _ways, ...rest } = x;
@@ -553,7 +555,7 @@ function movedKept(dataDir, r, way) {
 const noWay = (first, r) => {
   const e = first ?? new CliError(`${r.name}: no way to it answers`, EXIT.noFilament);
   const others = r.routes?.length ? ` Nor did its other ways answer as it (${r.routes.map((x) => x.url).join(", ")}).` : "";
-  const here = agentsOf(r) ? waysOf(r).find(heldHere) : undefined;
+  const here = agentsOf(r) ? waysOf(r).find((w) => w.url.startsWith("http:")) : undefined;
   const held = here ? ` ${here.url} is on this computer: an SSH tunnel's end there stands while the Filament app that holds it runs with ${r.name} connected in its window.` : "";
   if (!others && !held) return e;
   return Object.assign(new CliError(`${e.message}${others}${held}`, e.code, e.body), { cause: /** @type {any} */ (e).cause });

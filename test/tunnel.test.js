@@ -17,7 +17,8 @@ import { EventEmitter } from "node:events";
 import { WsDecoder, wsBinaryFrame, wsHandshake, wsTextFrame } from "../src/http/ws.js";
 import { createBrowserHost } from "../src/app/browser/host.js";
 import { HOST_PATH, browserUpgrade, linkWriter } from "../src/http/admin/browser.js";
-import { CLOSE, DATA, DONE, OPEN, OPENED, REFUSED, WINDOW, createMux, frameOf, loopbackOf, openBody, tunnelEnd, tunnelsFor } from "../src/http/admin/tunnel.js";
+import { loopbackOf, openBody, tunnelEnd, tunnelsFor } from "../src/http/admin/tunnel.js";
+import { CLOSE, DATA, DONE, OPEN, OPENED, REFUSED, WINDOW, createMux, frameOf } from "../src/services/streams.js";
 import { createDevices } from "../src/services/devices.js";
 import { clientFrame } from "../desktop/lib/pinned-socket.js";
 import { PROXY_BYPASS, createProxy, proxyConfig } from "../desktop/lib/tunnel.js";
@@ -459,7 +460,7 @@ describe("caps", () => {
     /** @type {ReturnType<typeof createMux>} */
     let far;
     let crossed = 0;
-    /** @type {import("../src/http/admin/tunnel.js").TunnelStream | null} */
+    /** @type {import("../src/services/streams.js").TunnelStream | null} */
     let source = null;
     far = createMux({
       send: (b) => setImmediate(() => app.take(b)),
@@ -471,7 +472,7 @@ describe("caps", () => {
     app = createMux({
       send: (b) => setImmediate(() => far.take(b)),
     });
-    const sink = /** @type {import("../src/http/admin/tunnel.js").TunnelStream} */ (app.open(Buffer.from([0, 80, 0])));
+    const sink = /** @type {import("../src/services/streams.js").TunnelStream} */ (app.open(Buffer.from([0, 80, 0])));
     sink.joined = true;
     const counting = app.take;
     app.take = (b) => {
@@ -498,7 +499,7 @@ describe("caps", () => {
     /** @type {Buffer[]} */
     const out = [];
     const mux = createMux({ send: (b) => void out.push(b) });
-    const s = /** @type {import("../src/http/admin/tunnel.js").TunnelStream} */ (mux.open(Buffer.from([0, 80, 0])));
+    const s = /** @type {import("../src/services/streams.js").TunnelStream} */ (mux.open(Buffer.from([0, 80, 0])));
     s.joined = true;
     s.pause();
     /** @type {any} */

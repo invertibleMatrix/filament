@@ -124,7 +124,7 @@ export function groupRoutes(a) {
     [
       // `person`: where the key of the person's is that signs here ("app", "file", "" for none at hand); `strange`: the
       // others do not know it, as the one before it was lost; `unread`: this machine's list was lost, and no machine
-      // added since; `mark`, this machine as the others know it; `machines`: the person's others; `gone`: the marks of those removed.
+      // added since; `link`: how this one is reached from anywhere (services/link); `mark`, this machine as the others know it; `machines`: the person's others; `gone`: the marks of those removed.
       "GET",
       "/group",
       guard((r) => {
@@ -133,7 +133,7 @@ export function groupRoutes(a) {
         const no = managers(r);
         if (no) return no;
         const { card } = g.introduction();
-        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), strange: g.personStrange(), unread: g.unread(), ways: card.ways, machines: said(), gone: g.gone() });
+        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), strange: g.personStrange(), unread: g.unread(), ways: card.ways, link: a.link?.state?.() ?? null, machines: said(), gone: g.gone() });
       }),
     ],
     [

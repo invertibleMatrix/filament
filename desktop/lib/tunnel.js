@@ -12,7 +12,8 @@
 // caller without it — any other program on this computer — is answered 407 and reaches nothing. Plain Node (NA-D13).
 import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { MAX_STREAMS, REFUSED, WINDOW, createMux, join, loopbackOf, openBody } from "../../src/http/admin/tunnel.js";
+import { loopbackOf, openBody } from "../../src/http/admin/tunnel.js";
+import { MAX_STREAMS, REFUSED, WINDOW, createMux, join } from "../../src/services/streams.js";
 
 /** The proxy's sign-in's user; its password is the proxy's own secret. */
 export const PROXY_USER = "filament";
@@ -69,7 +70,7 @@ export function createProxy({ name, send, log = () => {}, window = WINDOW, maxSt
   /**
    * A stream to the machine's loopback at a host and port, or what is answered in its place.
    * @param {string} hostname @param {number} at
-   * @returns {{ s: import("../../src/http/admin/tunnel.js").TunnelStream } | { status: number, words: string }}
+   * @returns {{ s: import("../../src/services/streams.js").TunnelStream } | { status: number, words: string }}
    */
   const streamTo = (hostname, at) => {
     const where = loopbackOf(hostname);

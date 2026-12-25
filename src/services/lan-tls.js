@@ -10,7 +10,9 @@
 // endpoints, MCP, an app's hooks and an artifact's address answer on this machine alone, so turning it on opens no
 // door for a coding agent's folder or an inbound key (front-door.js `lanDoor`; turn.js `exposedListener` reads only
 // server.host).
+import http from "node:http";
 import https from "node:https";
+import tls from "node:tls";
 import { execFile, spawnSync } from "node:child_process";
 import { X509Certificate, createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -44,6 +46,8 @@ const RENEW_MS = 30 * 86_400_000;
 const RENEW_LOOK_MS = 86_400_000;
 /** The oldest TLS a listener speaks. */
 const MIN_TLS = "TLSv1.2";
+/** A handshake no one finishes holds a connection no longer than this (Node's own wait is two minutes). */
+const HANDSHAKE_MS = 15_000;
 
 /** 100.64.0.0/10: a tailnet's addresses (and a carrier's NAT), never the network the person's machines share. @param {string} ip */
 const tailnet = (ip) => {
@@ -257,6 +261,12 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
   let chain = Promise.resolve();
   /** Closed as Filament stops: a config change after that turns it on no more (the review of p2-lan). */
   let closed = false;
+  /** Reads what `take` is given: it listens nowhere. @type {http.Server | null} */
+  let twin = null;
+  /** The connections it was given, whether or not the listener is on. @type {Set<import("node:stream").Duplex>} */
+  const taken = new Set();
+  /** The key and certificate, read or made now where it never listened. */
+  const own = () => (identity ??= lanIdentity(dataDir, { name: name(), nets: nets(), now: clock() }));
   /** One change after the one before it; one that throws is said, and the next still runs. @param {() => Promise<unknown>} step */
   const then = (step) =>
     (chain = chain.then(step).then(
@@ -289,8 +299,7 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
         error = `its certificate could not be read or made: ${e?.message || e}`;
         return resolve(undefined);
       }
-      // A handshake no one finishes holds a connection no longer than this (Node's own wait is two minutes).
-      const s = https.createServer({ key: identity.key, cert: identity.cert, minVersion: MIN_TLS, handshakeTimeout: 15_000 }, handler);
+      const s = https.createServer({ key: identity.key, cert: identity.cert, minVersion: MIN_TLS, handshakeTimeout: HANDSHAKE_MS }, handler);
       s.on("connection", (c) => {
         held.add(c);
         c.once("close", () => held.delete(c));
@@ -375,6 +384,38 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
     state: () => ({ on: want.enabled, port: at?.port ?? want.port, listening: at, error: want.enabled ? error : null, fingerprint: identity?.fingerprint ?? null, notAfter: identity?.notAfter ?? null, addresses: at ? lanAddresses(at.port, nets()) : [], hostOnly: at && hostOnly() ? WSL_NAT_WORDS : null }),
     /** The port it listens on now, or null: read for every request of the agent's browser, so it reads no network. */
     port: () => at?.port ?? null,
+    /** Its certificate's fingerprint, on or off: what another machine pins that comes by a line (`take`). */
+    print: () => own().fingerprint,
+    /**
+     * A connection that came another way than the network (services/link: one of the person's machines, over their line),
+     * answered as one from the network is: the same certificate, the same door, and a caller at `address`, which is never
+     * this computer's own, whatever it says. On or off, as its key was looked at before it came here.
+     * @param {import("node:stream").Duplex} stream @param {{ address: string, port: number }} from
+     */
+    take(stream, { address, port }) {
+      if (closed) return void stream.destroy();
+      const { key, cert } = own();
+      const c = new tls.TLSSocket(stream, { isServer: true, secureContext: tls.createSecureContext({ key, cert, minVersion: MIN_TLS }) });
+      const here = !address || /^(?:::1$|127\.|::ffff:127\.)/.test(address);
+      for (const [k, value] of Object.entries({ remoteAddress: here ? "0.0.0.0" : address, remotePort: port, remoteFamily: address.includes(":") ? "IPv6" : "IPv4" })) Object.defineProperty(c, k, { value });
+      const late = setTimeout(() => c.destroy(), HANDSHAKE_MS);
+      taken.add(c);
+      c.once("close", () => {
+        clearTimeout(late);
+        taken.delete(c);
+        stream.destroy();
+      });
+      stream.once("close", () => c.destroy());
+      c.on("error", () => {});
+      c.once("secure", () => {
+        clearTimeout(late);
+        if (!twin) {
+          twin = http.createServer(handler);
+          twin.on("upgrade", upgrade);
+        }
+        twin.emit("connection", c);
+      });
+    },
     /** Once the changes asked for so far are made: a read after a save says what the save did. */
     settled: () => chain,
     /**
@@ -411,6 +452,7 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
     close() {
       closed = true;
       clearInterval(look);
+      for (const c of taken) c.destroy();
       want = { ...want, enabled: false };
       return then(stop);
     },

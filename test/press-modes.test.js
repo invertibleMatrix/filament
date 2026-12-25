@@ -136,6 +136,9 @@ describe("the weighers read a mode however it is named", () => {
     assert.equal(configAsksLess(set((c) => void (c.server = { requireAuth: false })), was), false, "asked again");
     assert.equal(configAsksLess(set((c) => void (c.server = { requireAuth: false })), set((c) => void (c.server = { requireAuth: false, maxBodyBytes: 1000 }))), false, "left off");
     assert.equal(configAsksLess(was, set((c) => void (c.server = { allowedHosts: ["Planted.example"] }))), true, "a host name let in");
+    // (fails before: yes — the link's door opened with no press)
+    const [linked, moved] = [20348, 20400].map((port) => set((c) => void (c.server = { link: { enabled: true, port } })));
+    assert.deepEqual([configAsksLess(was, linked), configAsksLess(linked, moved), configAsksLess(linked, was)], [true, false, false], "the link's door opened, moved, shut");
     const named = set((c) => void (c.server = { allowedHosts: ["mine.example", "other.example"] }));
     assert.equal(configAsksLess(named, set((c) => void (c.server = { allowedHosts: ["OTHER.example"] }))), false, "one taken out");
     assert.equal(configAsksLess(named, set((c) => void (c.server = { allowedHosts: ["mine.example", "other.example", "planted.example"] }))), true, "one more");

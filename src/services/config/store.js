@@ -25,6 +25,7 @@ import { withoutUpstreams } from "../../core/routing.js";
 import { PACK_LAYER } from "../../core/pack.js";
 import { dataFileRefusal } from "../../core/data-file.js";
 import { LAN_PORT_MAX, lanPortOf } from "../lan-tls.js";
+import { LINK_PORT } from "../link/told.js";
 import { TAILNET_PORT_MAX, tailnetPortOf } from "../tailscale.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
@@ -323,6 +324,19 @@ export function validateConfig(cfg) {
     const tsPort = ts?.serve === true ? tailnetPortOf(ts) : 0;
     if ([cfg.server.port, ...(lanPort ? [lanPort, lanPort + 1] : []), ...(tsPort ? [tsPort, tsPort + 1] : [])].includes(embed.port))
       errors.push(`server.embed.port ${embed.port} is another of Filament's listeners': the door for a website's visitors takes a port of its own — choose another, or 0 for any free one`);
+  }
+  // The door the person's machines come in by from anywhere (services/link): one port here, one at the router.
+  const link = cfg.server?.link;
+  if (link) {
+    const whole = (/** @type {unknown} */ n, /** @type {number} */ least) => n === undefined || (Number.isInteger(n) && Number(n) >= least && Number(n) <= 65535);
+    if (!whole(link.port, 1)) errors.push("server.link.port must be a whole number from 1 to 65535");
+    else if (link.enabled === true) {
+      const lanPort = lan?.enabled === true ? lanPortOf(lan) : 0;
+      const tsPort = ts?.serve === true ? tailnetPortOf(ts) : 0;
+      if ([cfg.server.port, ...(lanPort ? [lanPort, lanPort + 1] : []), ...(tsPort ? [tsPort, tsPort + 1] : []), ...(embed?.enabled === true && embed.port ? [embed.port] : [])].includes(link.port ?? LINK_PORT))
+        errors.push(`server.link.port ${link.port ?? LINK_PORT} is another of Filament's listeners': the door for your machines from anywhere takes a port of its own — choose another`);
+    }
+    if (!whole(link.outsidePort, 0)) errors.push("server.link.outsidePort must be a whole number from 0 to 65535 (0: one Filament picks)");
   }
   for (const [i, u] of (cfg.upstreams || []).entries()) {
     const at = `upstreams[${i}]`;

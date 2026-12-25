@@ -190,6 +190,16 @@ On my network (Settings › Machines): an https listener of its own for the devi
 | `server.lan.enabled` | boolean | `false` | Listen on this machine's network addresses, over https. | On: Filament listens on every address of this machine at `port`, over https with a certificate of its own — self-signed, made the first time and kept in the data folder's `lan-tls` folder — beside the loopback listener, which stays as it is. Its pages, API, stream and sockets answer the devices paired in Settings › Machines and the pairing page anyone; the model endpoints, MCP, an app's hooks and artifacts answer on this machine alone. A browser warns of the certificate once: its fingerprint must be the one Settings › Machines shows. Takes effect at once. |
 | `server.lan.port` | number | `20343` | Port for the network listener. | Its own port, never the loopback listener's. Takes effect at once; a Windows Firewall rule Filament made names the port it was made for. |
 
+### server.link
+
+From anywhere (Settings › Machines): a door of its own that your other machines come in by from any network, with no server in between.
+
+| parameter | type | default | what it does | effect |
+|---|---|---|---|---|
+| `server.link.enabled` | boolean | `false` | Let your machines reach this one from anywhere. | On: Filament listens at `port` in a process of its own, asks your home's router to hand one outside port on to it (UPnP, else NAT-PMP), and tells your other machines where that is. Only machines you added as yours get in, each by its key; anyone else is hung up on before Filament reads a word of theirs. Off: the port is taken back at the router. A router that opens no port by itself, or that stands behind another, is set by hand: Settings › Machines says what to forward. Takes effect at once. |
+| `server.link.port` | number | `20348` | Port the door listens at on this machine. | Its own port, never another of Filament's listeners'. |
+| `server.link.outsidePort` | number | `0` | Port at your router. | 0: one Filament picks between 20000 and 31999, and keeps. Name one where you forwarded it by hand, or 443 for a network elsewhere that lets nothing else out, where your provider lets it in. |
+
 ### server.tailscale
 
 Over Tailscale (Settings › Machines): `tailscale serve` gives this Filament an https address on your tailnet.

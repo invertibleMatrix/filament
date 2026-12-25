@@ -1154,8 +1154,8 @@ const keysMove = (was, now) => {
 
 /**
  * Filament's doors beyond this computer as the config opens them (r-doors, 11-12): the host it listens on where that
- * is none of this machine's own (`loopbackHost`), the network's listener, the tailnet's share, and a machine signed in
- * to the tailnet as this one let in unpaired. And what guards them (the second read of 11-12): the model endpoints
+ * is none of this machine's own (`loopbackHost`), the network's listener, the link's door to the internet (`link`),
+ * the tailnet's share, and a machine signed in to the tailnet as this one let in unpaired. And what guards them (the second read of 11-12): the model endpoints
  * asking for no inbound key (`keyless`: `server.requireAuth` as the key's check reads it — guards.js
  * `checkInboundAuth`, any value that does not hold is off; a config that says nothing asks for one), and the host
  * names beside this machine's own a browser may reach Filament under (`names`: `server.allowedHosts`, guards.js
@@ -1166,7 +1166,7 @@ const doorsOf = (cfg) => {
   const s = cfg?.server || {};
   const host = String(s.host ?? "127.0.0.1").trim().toLowerCase();
   const names = (Array.isArray(s.allowedHosts) ? s.allowedHosts : []).map((/** @type {unknown} */ n) => String(n).toLowerCase());
-  return { beyond: !loopbackHost(host), host, lan: s.lan?.enabled === true, tailnet: s.tailscale?.serve === true, login: s.tailscale?.trustOwnLogin === true, keyless: s.requireAuth !== undefined && !s.requireAuth, names };
+  return { beyond: !loopbackHost(host), host, lan: s.lan?.enabled === true, link: s.link?.enabled === true, tailnet: s.tailscale?.serve === true, login: s.tailscale?.trustOwnLogin === true, keyless: s.requireAuth !== undefined && !s.requireAuth, names };
 };
 /**
  * Whether the web hands reach this computer's own and the network's private addresses (`agentLoop.web.allowPrivate`,
@@ -1220,7 +1220,7 @@ export function configAsksLess(was, now) {
   const [ran, runs] = [agentPrograms(was), agentPrograms(now)];
   if ([...runs].some(([id, p]) => ran.get(id) !== p)) return true;
   const [shut, open] = [doorsOf(was), doorsOf(now)];
-  if ((open.beyond && (!shut.beyond || open.host !== shut.host)) || (open.lan && !shut.lan) || (open.tailnet && !shut.tailnet) || (open.login && !shut.login)) return true;
+  if ((open.beyond && (!shut.beyond || open.host !== shut.host)) || (open.lan && !shut.lan) || (open.link && !shut.link) || (open.tailnet && !shut.tailnet) || (open.login && !shut.login)) return true;
   if ((open.keyless && !shut.keyless) || open.names.some((n) => !shut.names.includes(n))) return true;
   if (reachesPrivate(now) && !reachesPrivate(was)) return true;
   if (parallelOn(now) && !parallelOn(was)) return true;

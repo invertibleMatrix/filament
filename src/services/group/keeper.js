@@ -15,6 +15,8 @@ import { netsHere, sendWake, shared } from "./wake.js";
 export const KEEP_EVERY_MS = 5 * 60_000;
 /** How often this machine's own addresses are read again: a laptop on another network says so soon. */
 export const WAYS_EVERY_MS = 30_000;
+/** How long one whose line from anywhere ended is looked for that often: a train's tunnel, a laptop between two networks. */
+const LOST_MS = 60 * 60_000;
 /** How long after a change the others are told: several made at once go as one. */
 const SOON_MS = 50;
 /**
@@ -37,17 +39,21 @@ export const WAKE_MS = 90_000;
  * @param {{ group: Group, devices: import("../devices.js").DeviceStore, machines: import("../machines/index.js").Machines,
  *   ways: () => CardWay[], fetchFor: (way: CardWay) => typeof fetch,
  *   log?: (level: string, msg: string) => void, now?: () => number, everyMs?: number, onMoved?: () => void,
- *   nets?: () => import("./wake.js").Net[], send?: typeof sendWake, wakeEveryMs?: number }} o
+ *   nets?: () => import("./wake.js").Net[], send?: typeof sendWake, wakeEveryMs?: number,
+ *   link?: Pick<import("../link/index.js").Link, "said" | "wayTo" | "isWay" | "might" | "rest" | "line"> | null }} o
  *   `ways`: where this machine answers now; `fetchFor`: a fetch pinned to a way's certificate, where it has one;
- *   `onMoved`: the page and the app hear that the list is another; `nets`, `send`: the networks this machine is on, and the packet that wakes one sent there
+ *   `onMoved`: the page and the app hear that the list is another; `nets`, `send`: the networks this machine is on, and the packet that wakes one sent there;
+ *   `link`: the lines to them from anywhere, tried where no address of theirs answers
  */
-export function createGroupKeeper({ group, devices, machines, ways, fetchFor, log = () => {}, now = () => Date.now(), everyMs = KEEP_EVERY_MS, onMoved = () => {}, nets = netsHere, send = sendWake, wakeEveryMs = WAKE_EVERY_MS }) {
+export function createGroupKeeper({ group, devices, machines, ways, fetchFor, log = () => {}, now = () => Date.now(), everyMs = KEEP_EVERY_MS, onMoved = () => {}, nets = netsHere, send = sendWake, wakeEveryMs = WAKE_EVERY_MS, link = null }) {
   /** @type {Map<string, Last>} */
   const last = new Map();
   /** Since when each that said it goes to sleep does: till it is heard again. @type {Map<string, number>} */
   const asleep = new Map();
   /** Those asked to wake, since when: `failed` once none was heard in time. @type {Map<string, { at: number, failed?: true }>} */
   const waking = new Map();
+  /** Those whose line ended by itself, since when: asked again at every look, till they answer or for LOST_MS. @type {Map<string, number>} */
+  const lost = new Map();
   let stopped = false;
   /** @type {Promise<void> | null} */
   let running = null;
@@ -76,8 +82,18 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
    * machine itself says it knows the device no more. One that does not answer has said nothing. @param {Row} row
    */
   const isOthers = (row) => machines.clientOf(row, { timeoutMs: 4000 }).then(() => true, (e) => e?.known !== false);
-  /** What is kept of a machine that let this one's agents in. @param {GroupMember} m @param {CardWay} way */
-  const placeOf = (m, way) => ({ url: way.url, ...(way.fingerprint ? { fingerprint: way.fingerprint } : {}), routes: m.card?.ways.filter((w) => w.url !== way.url) ?? [], machine: { id: String(m.card?.id), name: m.card?.name }, member: m.mark });
+  /** Where a machine is tried: each address it says, then the line to it, where one could stand. @param {GroupMember} m @returns {CardWay[]} */
+  const waysTo = (m) => {
+    const line = link?.might(m.mark) ? link.wayTo(m.mark) : null;
+    return [...(m.card?.ways ?? []), ...(m.card && line ? [line] : [])];
+  };
+  /** What is kept of a machine that let this one's agents in: never the line first where it has an address. @param {GroupMember} m @param {CardWay} way */
+  const placeOf = (m, way) => {
+    const line = link?.wayTo(m.mark);
+    const all = [...(m.card?.ways ?? []), ...(line ? [line] : [])];
+    const first = link?.isWay(way.url) ? (all[0] ?? way) : way;
+    return { url: first.url, ...(first.fingerprint ? { fingerprint: first.fingerprint } : {}), routes: all.filter((w) => w.url !== first.url), machine: { id: String(m.card?.id), name: m.card?.name }, member: m.mark };
+  };
 
   /**
    * A machine entered at the first of its addresses it answers at.
@@ -86,7 +102,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   const enter = async (m, as, body) => {
     /** @type {import("./entry.js").EntryError | null} */
     let failed = null;
-    for (const way of m.card?.ways ?? []) {
+    for (const way of waysTo(m)) {
       try {
         return { way, answer: await enterAt(way.url, m.key, { group, as, body, fetchImpl: fetchFor(way), signal: ends.signal }) };
       } catch (/** @type {any} */ e) {
@@ -101,6 +117,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** A machine of the person's heard now: it is awake, and says where it is. @param {string} mark @param {any} said */
   const heard = (mark, said) => {
     if (said && "nets" in said) group.hearNets(mark, said.nets);
+    if (said && "link" in said) group.hearLink(mark, said.link);
     const was = asleep.has(mark) || waking.has(mark);
     waking.delete(mark);
     if (said?.asleep === true) asleep.set(mark, now());
@@ -108,7 +125,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     if (was || said?.asleep === true) onMoved();
   };
   /** What this machine says of itself to one of the person's own, never to a server they rent. @param {GroupMember} m */
-  const mine = (m) => (m.role === "own" ? { nets: nets() } : {});
+  const mine = (m) => (m.role === "own" ? { nets: nets(), ...(link ? { link: link.said() } : {}) } : {});
   /** The person's own machines that answered last and share a network with one: each may wake it from there. @param {GroupMember} m */
   const near = (m) => group.members().filter((x) => x.mark !== m.mark && x.role === "own" && !x.blocked && !asleep.has(x.mark) && last.get(x.mark)?.answered && shared(group.netsOf(x.mark), group.netsOf(m.mark)).length);
   /** Whether one that does not answer may be woken from here or from another of them. @param {GroupMember} m */
@@ -128,7 +145,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       if (row && answer.agents === "known" && machines.provedBy(row, deviceText(deviceOnce, markOf(group.key()), m.mark), answer.proof)) {
         // It handed out the token kept here, so the two are one machine: it is reached where its card says now.
         const place = placeOf(m, way);
-        if (row.member !== m.mark || row.url !== way.url || JSON.stringify(row.routes ?? []) !== JSON.stringify(place.routes)) machines.keep({ ...place, device: row.device });
+        if (row.member !== m.mark || row.url !== place.url || JSON.stringify(row.routes ?? []) !== JSON.stringify(place.routes)) machines.keep({ ...place, device: row.device });
       } else if (answer.agents === "ask" || answer.agents === "known") {
         // One is kept for each id: another's by the same is not to be put in its place.
         const other = agentsRows().find((x) => x.member !== m.mark && x.machine.id === m.card?.id);
@@ -146,6 +163,8 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       }
       if (words && last.get(m.mark)?.words !== words) log("warn", `group: ${m.card?.name}: ${words}`);
       last.set(m.mark, { at: now(), answered: true, words, url: way.url });
+      lost.delete(m.mark);
+      if (!link?.isWay(way.url)) link?.rest(m.mark);
       heard(m.mark, answer);
       group.hear(answer.news ?? {}, { by: m.mark });
     } catch (/** @type {any} */ e) {
@@ -161,7 +180,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     card();
     const told = [...owed.values()];
     owed.clear();
-    const all = group.members().filter((m) => !m.blocked && m.card?.ways.length);
+    const all = group.members().filter((m) => !m.blocked && waysTo(m).length);
     await Promise.all([
       ...all.map(sync),
       // One removed hears it of the machine it was removed on, while it still takes that one's word.
@@ -187,7 +206,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   };
   /** Every machine told and asked in a moment. @param {{ told?: GroupMember[] }} [o]  `told`: those removed just now, who hear it too */
   const soon = ({ told = [] } = {}) => {
-    for (const m of told) if (m.card?.ways.length) owed.set(m.mark, m);
+    for (const m of told) if (waysTo(m).length) owed.set(m.mark, m);
     if (stopped || due) return;
     due = setTimeout(() => {
       due = null;
@@ -204,7 +223,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
    */
   const shut = (m, c) => {
     const n = end(m.mark, m.role === "own" ? [...(m.card ? [m.card.id] : []), ...group.idsRemoved(m.key)] : [], c);
-    for (const kept of [last, asleep, waking]) kept.delete(m.mark);
+    for (const kept of [last, asleep, waking, lost]) kept.delete(m.mark);
     log("info", `group: ${m.card?.name || "a machine"} is let in here no more${n ? `; ${n} ${n === 1 ? "device" : "devices"} of it ended` : ""}`);
   };
   /** What a machine has here by its key, and by the ids it went by. → how many devices ended. @param {string} mark @param {string[]} ids @param {{ spare?: string, out?: unknown }} [c] */
@@ -245,11 +264,13 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   /** This machine's addresses as last told. */
   let said = "";
   let lookedAt = now();
+  const saying = () => JSON.stringify([card().ways, link?.said() ?? null]);
   /** Its addresses read again, and the others told where they moved, or that it is awake: a look this late slept through those before it. */
   const look = () => {
-    if (now() - lookedAt > 3 * WAYS_EVERY_MS) soon();
+    for (const [mark, since] of lost) if (now() - since > LOST_MS) lost.delete(mark);
+    if (lost.size || now() - lookedAt > 3 * WAYS_EVERY_MS) soon();
     lookedAt = now();
-    const is = JSON.stringify(card().ways);
+    const is = saying();
     if (is === said) return;
     said = is;
     soon();
@@ -259,7 +280,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     start() {
       if (timers.length || stopped) return;
       soon();
-      said = JSON.stringify(card().ways);
+      said = saying();
       timers = [setInterval(() => void run(), everyMs), setInterval(look, WAYS_EVERY_MS)];
       for (const t of timers) t.unref?.();
     },
@@ -273,6 +294,11 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     },
     card,
     look,
+    /** Its line from anywhere ended: it is looked for again. @param {string} mark */
+    lost(mark) {
+      lost.set(mark, now());
+      soon();
+    },
     run,
     soon,
     /** How a machine stands: when it was last asked, whether it answered, and why not. @param {string} mark */
@@ -283,6 +309,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       return {
         ...(l ? { last: { at: l.at, answered: l.answered, words: l.words } } : {}),
         ...(asleep.has(mark) ? { asleep: asleep.get(mark) } : {}),
+        ...(link?.line(mark) ? { line: link.line(mark) } : {}),
         ...(m && wakes(m) ? { wakes: true } : {}),
         ...(w ? { waking: w } : {}),
       };
@@ -295,7 +322,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     },
     /** This machine goes to sleep: each of the others that is on hears it, as far as the system waits. */
     async sleeps() {
-      const all = group.members().filter((m) => !m.blocked && m.card?.ways.length && last.get(m.mark)?.answered);
+      const all = group.members().filter((m) => !m.blocked && waysTo(m).length && last.get(m.mark)?.answered);
       const told = Promise.all(all.map((m) => enter(m, "machine", { ...mine(m), asleep: true }).catch(() => {})));
       await Promise.race([told, new Promise((r) => void setTimeout(r, ASLEEP_MS).unref?.())]);
     },
@@ -346,7 +373,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     /** This machine leaves: each of the others that is on hears it, and it goes on with new keys. */
     async leave() {
       const bye = group.bye();
-      const all = group.members().filter((m) => m.card?.ways.length);
+      const all = group.members().filter((m) => waysTo(m).length);
       await Promise.all(all.map((m) => enter(m, "machine", { statements: [...group.news(m.mark).statements, bye], cards: [] }).catch(() => {})));
       group.leave();
     },
