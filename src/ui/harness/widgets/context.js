@@ -23,12 +23,15 @@ import { nameIn, roomWords, CARRY_WORDS } from "../../lib/context-words.js";
 import { windowSourceWords, verdictWords, agentWindowWords } from "../lib/labels.js";
 import { prettyModel } from "../lib/families.js";
 import { menu } from "../lib/ui.js";
-import { head, ringSvg, legend, link, note, slider, icon, tok, pct, kids, stackBar, barStrip } from "./kit.js";
+import { head, ringSvg, legend, link, note, slider, icon, tok, pct, ago, kids, stackBar, barStrip } from "./kit.js";
+import { drawnParts } from "../lib/agent-window.js";
 import { foldColumns } from "../lib/overview.js";
 import { LINE_MIN, LINE_MAX, WAYS, compactionParts, foldOfferWords, isClientView, percentUnder } from "./compaction.js";
 
 /** The line's own stops in its menu (proposal_ux §4.12 step 2): a percent of the window. */
 export const LINE_STOPS = Object.freeze([50, 70, 85, 95]);
+/** How long apart the popover, while open, asks what an agent's window holds, as its count moves. */
+const INSIDE_MS = 5000;
 /** The sheet the popover's link opens (how-sheet.js's title). */
 const HOW_LINK = "How earlier turns are kept";
 
@@ -827,6 +830,15 @@ export function contextWidget(ctx, io = {}) {
       title: "On: a message you send past the line waits, and a card asks how to make room. Off: room is made by itself, then the message goes. A turn already running makes room by itself either way.",
     }, m("span", { class: "inst-line-label" }, "Ask before making room"), askInput);
     const legendBox = m("div", {});
+    // What fills a coding agent's window (src/app/agent-window), read as the popover opens and again as the count moves.
+    const inside = agent() && session ? ctx.agentWindow?.() || null : null;
+    let insideHeld = figure().tokens;
+    const readInside = () => {
+      if (!inside) return;
+      insideHeld = figure().tokens;
+      void inside.read().then(() => { if (legendBox.isConnected) painter?.(); });
+    };
+    const lastCut = m("div", { class: "inst-section" });
     const sentence = m("div", { class: "inst-lede" });
     const extra = m("div", { class: "inst-section" });
     const sub = m("div", { class: "inst-sub" });
@@ -983,13 +995,16 @@ export function contextWidget(ctx, io = {}) {
       const nextName = ahead && inForce() ? modelName(inForce()) : "";
       drawIn(lineLabel, [nextName ? `Your line on ${nextName}` : "Your line"]);
       lineLabel.setAttribute("title", nextName ? `Your line for the next message, on ${nextName}: a share of its window` : "");
-      const parts = sum && share ? wp.parts : [];
+      const within = inside ? drawnParts(inside.last) : [];
+      const withinSum = within.reduce((n, p) => n + p.tokens, 0);
+      const parts = !share ? [] : within.length ? within.map((p) => ({ label: p.label(who()), tokens: p.tokens, color: p.color || "var(--inst-label-3)" })) : sum ? wp.parts : [];
+      const partsSum = within.length ? withinSum : sum;
       fillEl.classList.toggle("hidden", !share);
       fillEl.classList.toggle("is-parts", parts.length > 0);
       fillEl.classList.toggle("is-near", !parts.length && t === "warn");
       fillEl.classList.toggle("is-over", !parts.length && t === "error");
       fillEl.setAttribute("style", `width:${share ? Math.round(Math.min(100, (held / window) * 100) * 100) / 100 : 0}%`);
-      drawIn(fillEl, parts.map((p) => m("span", { class: "inst-cap-part", style: `flex-basis:${Math.round((p.tokens / sum) * 10000) / 100}%;background:${p.color}`, title: `${p.label} · ${tok(p.tokens)}` })));
+      drawIn(fillEl, parts.map((p) => m("span", { class: "inst-cap-part", style: `flex-basis:${Math.round((p.tokens / partsSum) * 10000) / 100}%;background:${p.color}`, title: `${p.label} · ${tok(p.tokens)}` })));
       // The agent's own point, where your line is not where it acts (67,000 under the line it took, 967,000 over it, or
       // the window it keeps from a line moved since: X14d) — none where Filament has it compact at a line under that
       // point, at its next step (`step`).
@@ -1002,14 +1017,27 @@ export function contextWidget(ctx, io = {}) {
       lineCtl.paint(cl ? { tokens: cl.tokens, percent: cl.percent } : null);
       lineSlider?.setAttribute("aria-valuetext", cl ? `${cl.percent}% of the window, ${tok(cl.tokens)} tokens` : `${thumb}% of the window`);
       // The legend in Filament's sessions (UX-7): every percent a share of the window, as the fill is (LD-D6); with no
-      // window known, of what is itemised. An agent's whole is never itemised.
+      // window known, of what is itemised. A coding agent's are what Filament read of its window, on the count it gave
+      // with them.
       /** @type {{ color: string, label: string, value: string, share?: string, hollow?: boolean }[]} */
-      const rows = agent() ? [] : wp.parts.map((p) => ({ color: p.color, label: p.label, value: tok(p.tokens), share: window ? pct(p.tokens * scale, 1) : pct(p.tokens, sum) }));
-      if (!agent() && cl && !ahead) rows.push({ color: "", label: "Room to your line", value: tok(Math.max(0, cl.tokens - held)), hollow: true });
+      const rows = agent() ? within.map((p) => ({ color: p.color, label: p.label(who()), value: tok(p.tokens), share: pct(p.tokens, window || withinSum), hollow: !p.color })) : wp.parts.map((p) => ({ color: p.color, label: p.label, value: tok(p.tokens), share: window ? pct(p.tokens * scale, 1) : pct(p.tokens, sum) }));
+      if ((!agent() || rows.length) && cl && !ahead) rows.push({ color: "", label: "Room to your line", value: tok(Math.max(0, cl.tokens - held)), share: window ? pct(Math.max(0, cl.tokens - held), window) : "", hollow: true });
       drawIn(legendBox, kids([
         rows.length ? legend(m, rows) : null,
         !agent() && !rows.length ? note(m, f.known ? "The last request isn't itemised — the figure is the turn's own." : "Counts your draft for now — the exact numbers arrive with the first reply.") : null,
       ]));
+      // The agent's last compaction: what it held before and after, and what came back — where the count jumped down and
+      // up again, said here rather than guessed at.
+      const cut = inside?.last?.last;
+      drawIn(lastCut, kids([
+        cut ? m("div", { class: "inst-cut-head" }, m("span", { class: "inst-section-title" }, "Last compaction"), m("span", { class: "inst-cut-when" }, [cut.turn ? `turn ${cut.turn}` : "", ago(cut.at)].filter(Boolean).join(" · "))) : null,
+        cut ? m("div", { class: "inst-cut" },
+          m("b", {}, `${tok(cut.before)} → ${tok(cut.after)}`),
+          m("span", {}, [cut.summary ? `its summary ${tok(cut.summary)}` : "", cut.back ? `Filament put back ${tok(cut.back)}` : "Filament put nothing back"].filter(Boolean).join(" · "))) : null,
+        cut ? footLink(m, "See what came back", "Each compaction, with what the agent kept and what Filament put in after it, in order and word for word", () => { close(); ctx.openPane?.("next-request:cuts"); }) : null,
+      ]));
+      lastCut.classList.toggle("hidden", !cut);
+      if (inside && figure().tokens !== insideHeld && Date.now() - inside.at > INSIDE_MS) readInside();
       // The one sentence (U3.3); where no line is drawn, the room words.
       const words = client
         ? `${clientName()} compacts by itself; its own model writes the summary.`
@@ -1028,7 +1056,7 @@ export function contextWidget(ctx, io = {}) {
       if (`${how} ${resets.length}` !== offering) {
         offering = `${how} ${resets.length}`;
         stopBtn.classList.toggle("is-primary", offer);
-        actionRow.replaceChildren(...(client ? [] : how === "instead" ? [stopBtn] : how === "beside" ? [compactBtn, stopBtn] : [compactBtn, ...resets]), howLink);
+        actionRow.replaceChildren(...(client ? [] : how === "instead" ? [stopBtn] : how === "beside" ? [compactBtn, stopBtn] : [compactBtn, ...resets]), ...(inside ? [] : [howLink]));
       }
       resetBtn.disabled = !!l.streaming;
       resetBtn.setAttribute("title", `Start a fresh ${who()} session from Filament's copy of the chat: whole where it is small, else from a summary or the instant fold, the cheapest first — for a session the skills and files it read again have filled`);
@@ -1091,19 +1119,23 @@ export function contextWidget(ctx, io = {}) {
       const ofName = of ? modelName(of) : mv ? movedFrom(mv) || "" : "";
       drawIn(sub, [window ? `${ofName ? `${ofName} · ` : ""}${tok(window)} window` : !ctx.hasSession() ? "A new chat" : agent() ? "The agent hasn't named its window" : "Window unknown for this model"]);
       sub.setAttribute("title", `${of ? `${of} — ` : ""}${windowSourceWords(wf.source)}`);
-      drawIn(extra, kids([
+      const notes = kids([
         wp.heldBack > 0 ? note(m, [m("b", {}, tok(wp.heldBack)), " of older history kept off the wire by a fold or the tool-result policy."]) : null,
         !rec && l.facts?.afterCompaction && !agent() ? note(m, "Measured after the compaction: the next request as Filament composes it now. Its parts are itemised once it is sent.") : null,
         said?.note ? note(m, said.note) : null,
         wf.verdict && wf.verdict !== "fits" && !l.streaming ? note(m, `Last request: ${verdictWords(wf.verdict, wf.usable)}.`, wf.verdict === "over" ? "error" : "warn") : null,
         ownWindow ? note(m, ownWindow, "warn") : null,
-      ]));
+      ]);
+      drawIn(extra, notes);
+      extra.classList.toggle("hidden", !notes.length);
     };
     painter();
+    readInside();
     return m("div", { class: "inst inst-context" },
       head(m, { icon: "gauge", title: "Context", sub }),
       m("div", { class: "inst-meter" }, headEl, bar, m("div", { class: "inst-sets" }, lineRow, ...(!client && session ? [wayRow, askRow] : []))),
       legendBox,
+      lastCut,
       sentence,
       windowSlot,
       extra,
@@ -1115,7 +1147,12 @@ export function contextWidget(ctx, io = {}) {
             m("span", { class: "inst-foot-links" },
               footLink(m, "Dry run", "The request the composer would send for your draft, message by message — nothing is sent", () => { close(); ctx.dryRun(); }),
               footLink(m, "Next request", "Every turn of the session and the form it reaches the model in", () => { close(); ctx.openPane?.("next-request"); })))
-        : null,
+        : inside
+          ? m("div", { class: "inst-foot" },
+              m("span", { class: "inst-foot-links" },
+                footLink(m, "What's in the window", "Every piece of it with its words: the agent's own instructions, what Filament put in, the messages and the tool work", () => { close(); ctx.openPane?.("next-request:now"); }),
+                howLink))
+          : null,
       scope);
   };
 

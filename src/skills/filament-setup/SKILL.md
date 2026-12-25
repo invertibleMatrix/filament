@@ -39,6 +39,7 @@ providers. Check `filament agents` and `filament models` first. A subscription a
 | Chats, threads and letters | `filament chats [--json]`, `chats archived`, `threads <chat>`, `threads letters <chat>` | yes |
 | Saved file changes and uncertain edits | `filament chats changes <id> [turn] [--json]` | yes |
 | Latest cache usage and refusals | `filament chats cache <id> [--json]` | yes |
+| What fills a coding agent's window, and what came back after it compacted | `filament chats window <id> [--json]` | yes |
 | Other machines' chats in this computer's left bar | `filament desk [list]`, `desk hide\|show <machine>` (skill **filament-machines**) | `desk` and `desk list` only read |
 | A chat's turn stopped; a chat archived or back, pinned or let go, renamed; a thread detached or started | `filament chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>`, `chats rename <id> <title>`, `threads start <chat> --brief <words>` | no |
 | One setting | `filament settings get <path>` | yes |

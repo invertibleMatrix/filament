@@ -10,6 +10,7 @@ import { askChoice, askLine, askYes, readAll } from "./ask.js";
 import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, limitsOf, named, openPage, projectFlag, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { madeLines, madeOf, savedTools, savedTurn, toolLine, toolSummary } from "./chat-tools.js";
 import { cacheLine, savedCache } from "./chat-cache.js";
+import { windowLines, windowOf } from "./chat-window.js";
 import { accountOrder } from "./account-order.js";
 import { runAgentModels } from "./agent-models.js";
 import { FALLBACK_USAGE, fallbackOrder } from "./fallback.js";
@@ -1025,7 +1026,7 @@ export const COMMANDS = [
   },
   {
     name: "chats",
-    usage: "chats [archived] | chats search <words> | chats show <id> | chats recovery <id> | chats changes <id> [turn] | chats tools <id> [turn] | chats made <id> | chats cache <id> | chats context <id> [retry] | chats projects | chats stop|reset|archive|unarchive|detach|pin|unpin <id> | chats attach <id> --to <lead> | chats rename <id> <title> | chats move <id> … | chats continue <id> … | chats bring <id> … | chats workers <id> …",
+    usage: "chats [archived] | chats search <words> | chats show <id> | chats recovery <id> | chats changes <id> [turn] | chats tools <id> [turn] | chats made <id> | chats cache <id> | chats window <id> | chats context <id> [retry] | chats projects | chats stop|reset|archive|unarchive|detach|pin|unpin <id> | chats attach <id> --to <lead> | chats rename <id> <title> | chats move <id> … | chats continue <id> … | chats bring <id> … | chats workers <id> …",
     summary: "Find chats and projects, inspect a chat, move it to another project, continue it on another machine, stop, archive, pin, rename, detach or attach it",
     more: [
       "filament chats                     the newest 20, pinned ones and threads marked; chats archived lists the archived ones",
@@ -1035,6 +1036,7 @@ export const COMMANDS = [
       "filament chats tools <id> [turn]   inspect saved tool outcomes in a turn (latest by default), without inputs or output",
       "filament chats made <id>           list what the chat made, artifacts and drawings, and how many pictures its agent looked at in each turn, as the line over the message box does; what you closed there is marked",
       "filament chats cache <id>          inspect the latest turn’s cache counts, rewrites and reasoning refusals",
+      "filament chats window <id>         what fills its coding agent's context window: the agent's own, each thing Filament put in and when, messages and tool work, and what every compaction left and got back",
       "filament chats context <id> [retry]  show the count after compaction, the turns the active window holds after an agent's own compaction, writer, calls and price, or let the same model try again at the next compaction",
       "  In Codex a blank message or “Continue.” can wake the agent for a report. Request details explain any fallback to the user role.",
       "filament chats recovery <id>       check the latest interruption or continuation and its original agent",
@@ -1166,6 +1168,15 @@ export const COMMANDS = [
         const got = await madeOf(client, id);
         if (json(r, { id, ...got })) return;
         for (const line of madeLines(got)) r.out(line);
+        return;
+      }
+      if (sub === "window") {
+        const usage = "chats window <id>";
+        if (rest.length) throw new CliError(usage, EXIT.usage);
+        await chatRow(client, need(id, usage));
+        const got = await windowOf(client, id);
+        if (json(r, { id, window: got })) return;
+        for (const line of windowLines(got)) r.out(line);
         return;
       }
       if (sub === "tools") {

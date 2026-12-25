@@ -88,6 +88,8 @@ import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/brows
 import { SITE_PANE, createSitePane } from "./panes/host-pane.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
+import { renderAgentWindow, refreshAgentWindow, showWindowView } from "./panes/agent-window.js";
+import { agentWindowOf } from "./lib/agent-window.js";
 import { refreshFiles, renderFiles } from "./panes/files.js";
 import { fileTabId, fileWhere, parseThreadTabId, threadTabId, wholePathOf } from "./panes/pane-data.js";
 import { HOST, attentionInHost, composedIn, hostCall, hostFolder, openInHost } from "./lib/host-profile.js";
@@ -773,7 +775,11 @@ const rail = createPaneHost(shell.paneHost, {
     // Context pane held), For developers (Devtools, and what Filament did).
     { id: "run", label: "Run", icon: "activity", tone: "var(--color-sys-indigo)", render: (body, ctx) => renderRun(body, runCtx(ctx)), refresh: (body, ctx) => refreshRun(body, runCtx(ctx)) },
     // What the next message sends, part by part and turn by turn (proposal_ux M5): the inspector's Context Map.
-    { id: "next-request", label: "Next request", icon: "waypoints", tone: "var(--color-sys-pink)", render: (body, ctx) => renderNextRequest(body, nextRequestCtx(ctx)), refresh: (body, ctx) => refreshNextRequest(body, nextRequestCtx(ctx)) },
+    // In a coding agent's chat, what its window holds now and what each of its compactions left (panes/agent-window.js).
+    {
+      id: "next-request", get label() { return coderNameOf(chatOf(state.currentId)) ? "In the window" : "Next request"; }, icon: "waypoints", tone: "var(--color-sys-pink)",
+      render: (body, ctx) => paintNextRequest(body, ctx, true), refresh: (body, ctx) => paintNextRequest(body, ctx),
+    },
     // The Plan beside the chat (HarnessV4_TaskGraphPlus_Design D12): the Plan view's page, drawn narrow, staying while
     // you chat; its Pop out button takes it back to its tab, as the Plan tab itself does.
     {
@@ -977,6 +983,21 @@ function terminalCtx(ctx) {
 function runCtx(ctx) {
   return { ...ctx, config: state.config, coder: () => coderNameOf(ctx.chat) };
 }
+/** What each drawn Next request pane shows: a coding agent's window, or the loop's next request. @type {WeakMap<HTMLElement, boolean>} */
+const nextRequestOfCoder = new WeakMap();
+/**
+ * The Next request pane drawn, or read again in place: a coding agent's chat shows what its window holds. The chat's
+ * settings, which say who runs it, may land after the pane: it is drawn anew then, its tab named again.
+ * @param {HTMLElement} body @param {any} ctx @param {boolean} [fresh]
+ */
+function paintNextRequest(body, ctx, fresh = false) {
+  const coder = !!coderNameOf(ctx.chat);
+  const again = !fresh && nextRequestOfCoder.get(body) === coder;
+  if (!again && !fresh) body.replaceChildren();
+  nextRequestOfCoder.set(body, coder);
+  (coder ? (again ? refreshAgentWindow : renderAgentWindow) : again ? refreshNextRequest : renderNextRequest)(body, nextRequestCtx(ctx));
+  if (!again) queueMicrotask(() => rail.paintHeads());
+}
 /** What the Next request pane reads: the page's cached compose answer, your draft, and the way to read the chat again. @param {any} ctx */
 function nextRequestCtx(ctx) {
   return {
@@ -986,6 +1007,7 @@ function nextRequestCtx(ctx) {
     onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => toast(msg, kind),
     reload: () => { const c = sessionChat(); if (c) void refreshSessionDoc(c); },
     coder: () => coderNameOf(ctx.chat),
+    goToTurn: (/** @type {number} */ n) => { views.show("chat"); transcript.scrollToTurn(n); },
   };
 }
 /**
@@ -996,8 +1018,9 @@ function nextRequestCtx(ctx) {
 function openPaneAt(id) {
   const [pane, part] = id.split(":");
   if (pane === "run") showRunPart(part || "rounds");
+  if (pane === "next-request" && part) showWindowView(String(chatOf(state.currentId)?.chainId || ""), part === "cuts" ? "cuts" : "now");
   rail.openTab(pane);
-  if (pane === "run") rail.refreshInPlace();
+  if (pane === "run" || part) rail.refreshInPlace();
 }
 // A window's resize fits the panes first; the sidebar's rule then goes by the chat they leave (shell.js).
 shell.onRoom(() => rail.relayout());
@@ -5000,6 +5023,7 @@ const widgetContext = {
   },
   undoCompaction: (id) => { const c = sessionChat(); if (c) undoCompactionIn(c, Number(id)); },
   preview: () => composePreview(),
+  agentWindow: () => { const c = sessionChat(); return c?.chainId ? agentWindowOf(String(c.chainId)) : null; },
   previewKey: () => { const c = sessionChat(); return c ? previewKeyOf(c) : ""; },
   // A turn is in the conversation: the Chat view comes first.
   scrollToTurn: (n) => {

@@ -2053,6 +2053,27 @@ export function sessionRoutes(a) {
       "/sessions/:id/settings/history",
       guard((r) => sendJson(r.res, 200, native().settingsHistory(r.params.id, { limit: Math.min(500, Math.max(1, Number(r.url.searchParams.get("limit")) || 100)) }))),
     ],
+    // What fills its coding agent's window (app/agent-window): `full=1` each piece and each compaction since the window
+    // began, `all=1` the compactions before those too; and one piece's own words.
+    [
+      "GET",
+      "/sessions/:id/window",
+      guard(async (r) => {
+        if (!memory.archive) throw new Error(`no archive: ${memory.archiveWhy()}`);
+        if (!memory.archive.hasChain(r.params.id)) return send(r.res, 404, { error: "no such session" });
+        const on = (/** @type {string} */ k) => r.url.searchParams.get(k) === "1";
+        return sendJson(r.res, 200, { window: (await a.agentWindows?.now(r.params.id, { full: on("full"), all: on("all") })) ?? null });
+      }),
+    ],
+    [
+      "GET",
+      "/sessions/:id/window/words",
+      guard(async (r) => {
+        if (!memory.archive) throw new Error(`no archive: ${memory.archiveWhy()}`);
+        const words = await a.agentWindows?.words(r.params.id, String(r.url.searchParams.get("ref") || ""));
+        return words == null ? send(r.res, 404, { error: "the words of that piece are not kept" }) : sendJson(r.res, 200, { words });
+      }),
+    ],
     [
       "GET",
       "/sessions/:id/compose",

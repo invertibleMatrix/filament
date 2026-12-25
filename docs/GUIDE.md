@@ -188,6 +188,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament chats tools <id> [turn] --json` | List saved tool names, statuses, error flags and known exit codes for an active chat. Omit the turn number for the latest turn. A busy chat may have more results coming. |
 | `filament chats changes <id> [turn] [--json]` | See the files changed by a turn and edits of uncertain origin, without their contents. Defaults to the latest turn. |
 | `filament chats cache <id> [--json]` | Inspect cache counts and reasoning refusals from the latest turn without sending a message. |
+| `filament chats window <id> [--json]` | See what fills a coding agent's context window: its own instructions and tools, each thing Filament put in and when, the messages and tool work, and what every compaction left and got back. |
 | `filament chats recovery <id> --json` | Check the latest turn and its account continuation. Wait if busy. When `agent` is set, use `filament agents order <agent>` to review the original account order. Neither command sends a message. |
 | `filament chats workers <id> --json` | List waiting workers and recent decisions. Add `<choice> --model <name>` to preview a worker, then `--confirm <target.version>` to start it. Use `<choice> --cancel` instead to cancel it. |
 | `filament chats move <id>` with `--project <id, name or folder>` (and `--lead <chat>`), `--outside` or `--undo` | Preview the move or undo. With `--lead`, it also becomes a thread of that chat, one in that project, in the same step and with no Undo. Check the folder, settings and memories, then repeat with `--confirm <value>` using the value shown. With `--json`, use `version` for a move or `undo` for Undo. If the desktop app requires your approval, the command exits with 4 and returns a review link (`review` in JSON). An agent can include it in a reply. Open it to review the current preview, then confirm or cancel. Check the result with `filament chats show <id>`. |
@@ -7235,7 +7236,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   chat or the left bar, or **Open beside** in the Agents tab); its head has the way back to the same thread in the Agents tab. **Run** shows the run in three depths: *Rounds*, a station per round; *Calls*, every model call
   of the chat under the newest reply's figures; *For developers*, the token table, the network and what Filament did.
   **Next request** shows what the next message sends, part by part (Filament's part, the conversation, your draft as
-  you type) and turn by turn. Over them in the header, **Changes** and **Terminal** have buttons of their own
+  you type) and turn by turn; in a coding agent's chat it is **In the window**, what the agent holds now, and its
+  compactions. Over them in the header, **Changes** and **Terminal** have buttons of their own
   (right-click the header to give any pane one); **⋯** holds the rest, **Layout** and **Hide panes**. While work goes
   on in a pane you cannot see — a task of the plan running, or a checklist item the agent is on as it works; the agent
   using the Browser — its button comes out of **⋯** beside the others with a blue dot breathing on it, its tooltip
@@ -10010,6 +10012,20 @@ starts, and what is not in it. After any compaction of the agent's own, it says 
 "turns 8–12, since Codex compacted its own context; turns 1–7 are in the archive". The Compact, cold and switch cards
 say the same. Append `retry` to reset the decision without starting a compaction.
 
+**What a coding agent holds.** In a coding agent's chat the Context popover says what fills its window: its own
+instructions and tools, the files it reads by itself (AGENTS.md, CLAUDE.md, skills), everything Filament put in, other
+MCP servers' tools, the summary of earlier turns, your messages and its answers, tool work, and its thinking. Under them,
+**Last compaction** says what the agent held before and after it, how long its own summary is and how much Filament put
+back. **See what came back** opens the pane **In the window** at its compactions, the newest first: each with the
+agent's summary, what Filament put back, what the agent read again, and each thing Filament has said since, in order,
+with its size and time. The pane's other view, *In it now*, lists every piece the agent holds. A press on a piece opens
+its own words. `filament chats window <id>` prints the same without the words.
+
+Claude Code and Codex write each request into a session file of their own; Filament reads that file, so what you see is
+what was sent. Sizes are estimates, brought to the agent's own count. For any other agent Filament shows its own log of
+what it put in, the chat's messages and the agent's count, and says the rest is *Not itemised*. The log starts with this
+version: in an older chat it fills from the next turn on.
+
 `filament chats cache <id>` reads the latest turn’s saved events. Each round that reports cache usage shows new
 input, tokens read and tokens written. Some coding agents supply no counts. A busy turn can still add requests.
 Use `--json` for the counts and addresses without the conversation or provider text.
@@ -10728,7 +10744,8 @@ window shows it again or you write in one.
 A chat's settings are on its **Overview**, under *How it is set up*: each tile opens the sheet that changes it — who
 runs it (the engine and the agents), what it may do (the loop's behavior, its tools, its MCP servers), memory, how
 earlier turns are kept, instructions, skills and hooks, forks and privacy, and the history of every change.
-The **Next request** pane shows what the next message sends, turn by turn. The model and its
+The **Next request** pane shows what the next message sends, turn by turn; in a coding agent's chat it is **In the
+window** (above, What a coding agent holds). The model and its
 levels are the composer's. `/set` and the other chat commands change the same
 settings from the composer (see [docs/COMMANDS.md](COMMANDS.md)). Defaults for every new session come from the console
 (Settings, Rules, Memory) and, for how earlier turns reach the model, from the harness's own Settings › Context, which

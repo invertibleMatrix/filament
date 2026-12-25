@@ -40,6 +40,7 @@ import { sendJson } from "./pipeline/respond.js";
 import { createAgentReply } from "./acp-wire.js";
 import { createTurnCollector } from "./acp-collect.js";
 import { WRITING_KINDS, createAgentRun } from "./agent-run.js";
+import { turnLog } from "./agent-window/log.js";
 import { noteBlocked, unreachedNotice } from "./mcp-reach.js";
 import { reachKey } from "../adapters/tools/mcp-client.js";
 import { EMPTY_REPLY_LINE, addedFoldersOf, disabledTools, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, realFolder, sessionMode, worktreeReadsOf } from "./agent/turn.js";
@@ -2226,6 +2227,10 @@ export function createAcpTurn(deps) {
     // chat's switch judges what its agent asks, and the chat keeps its work, its snapshots and its outcome as it keeps
     // the page's. The reply's shape alone is the page's (`harness`). A sub-agent's run is its registry's.
     const chatTurn = harness || (harnessChat && !host);
+    /** The chat's log of what goes into its agent's session (agent-window/log.js). */
+    const putIn = chatTurn && memChain && memory?.archive?.given
+      ? turnLog({ archive: memory.archive, chain: memChain, turn: () => mem?.prep?.turn ?? null, session: () => run.facts?.sessionId ?? null, upstream: upstream.id })
+      : null;
     const thoughtsMode = ownCall
       ? "hide"
       : harness
@@ -4352,9 +4357,11 @@ export function createAcpTurn(deps) {
       run.agent = createAgentRun({
         // A sub-agent's events reach its launcher too: its card, its lead's watch (AC6-1).
         publish: (evt) => {
+          if (evt.type === "compaction" && evt.own) putIn?.compacted(evt);
           events.publish(topic, evt);
           if (host) registry?.relay(host.id, evt);
         },
+        told: putIn ? (text, back) => putIn.said(text, { back }) : null,
         sink: { breakBlock: collector.breakBlock, thought: collector.thought },
         rawMessages,
         callsUnnamed,
@@ -4873,6 +4880,7 @@ export function createAcpTurn(deps) {
       if (ev?.type === "taken") return takenAt(ev);
       if (ev?.type === "session") {
         run.facts = ev.facts || null;
+        putIn?.began(ev.facts?.given);
         // The agent's session may say which model it is on before any reply (a set it answered with another model, the
         // one its last turn was answered by): a client that reads the reply alone is told at once.
         if (!chatTurn && !host) weighModel(run.facts);

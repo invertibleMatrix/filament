@@ -59,7 +59,7 @@ import { GUEST_BODY_BYTES, answerGuest, guestRequest } from "./embed.js";
 export const REVOKED_GRACE_MS = 1000;
 
 /**
- * @param {any} a  the admin context: { config, log, usage, ops, memory, health, bridge, agentBridges, accounts, logins,
+ * @param {any} a  the admin context: { agentWindows, config, log, usage, ops, memory, health, bridge, agentBridges, accounts, logins,
  *   codingAgents, mcp, mcpServers, mcpEvents, threadViews, mcpSignIns, providers,
  *   alerts, events, sseClients, liveAborts, qoderLogins, overrides, VERSION, startedAt, dataDir, cfgForModels,
  *   discover, catalogue, persistModelCache, discoveryOf, ownNames, sameAs, typedAs, newModels, heldModels, keyedFor, labelsFor, dryRun, sessions,

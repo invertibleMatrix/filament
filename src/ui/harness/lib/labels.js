@@ -2246,7 +2246,9 @@ export function compactionFacts(b) {
   if (d.slicedBecause === "short") parts.push("the first reply was too short");
   const cost = compactionCostWords(d.cost);
   if (cost) parts.push(cost);
-  const back = backWords(d.attached);
+  // What came back with an agent's own compaction is in Filament's copy of the chat, not in the agent's window: what it
+  // got back there is the Context popover's (lib/agent-window.js).
+  const back = d.how === "agent-own" ? "" : backWords(d.attached);
   if (back) parts.push(back);
   return parts.map((p) => ` · ${p}`).join("");
 }

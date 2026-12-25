@@ -248,9 +248,12 @@ const unfenced = (s) => {
  *   keeps its results (k15, TL-16): a model is handed them again (a cut turn's work, core/run-work.js; a chat's history
  *   under another model or a fresh session). The output a command streams to the page as it runs is the person's to
  *   see, as the loop's is
+ * @param {((text: string, back: boolean) => () => void) | null} [o.told]  hears each of Filament's own words as the agent
+ *   takes them (`back`: what its compaction took, put back), for the chat's log of what goes into its session
+ *   (agent-window/log.js); its answer takes them out again, where the agent refused them after all
  * @param {() => number} [o.now]
  */
-export function createAgentRun({ publish, sink, rawMessages = false, callsUnnamed = false, root = null, previewChars = 2000, tree = null, saysPlace = false, note = () => {}, agent = "", session = null, keepImages = null, reads = null, redact = null, now = Date.now }) {
+export function createAgentRun({ publish, sink, rawMessages = false, callsUnnamed = false, root = null, previewChars = 2000, tree = null, saysPlace = false, note = () => {}, agent = "", session = null, keepImages = null, reads = null, redact = null, told = null, now = Date.now }) {
   /** A call's result as the run keeps it. @param {string} text */
   const keptResult = (text) => (redact && text ? redact(text) : text);
   let round = 0;
@@ -322,6 +325,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
    * @type {{ round: number, at: number, text: string, filament: boolean | AuthorSpans, alone?: Spans, images?: import("../services/runs.js").SteerImage[] }[]}
    */
   const steers = [];
+  /** How each of Filament's own words among them is taken out of the chat's log again (`told`), by its place. @type {Map<number, () => void>} */
+  const untold = new Map();
   /** @type {WeakMap<object, true | AuthorSpans>} */
   const filamentBlocks = new WeakMap();
   /** @type {WeakMap<object, Spans>} */
@@ -1702,6 +1707,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
    * @param {Spans} [alone]
    */
   const took = (text, images = [], at = rawThread.length, filament = false, alone = []) => {
+    if (filament && told) untold.set(steers.length, told(Array.isArray(filament) ? filament.filter((f) => f.by === "filament").map((f) => String(text).slice(f.start, f.end)).join("\n\n") : String(text), alone.length > 0));
     steers.push({ round, at, filament, text: String(text), ...(filament && alone.length ? { alone } : {}), ...(images.length ? { images } : {}) });
     steeredFrom = lastItem;
   };
@@ -1868,6 +1874,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       if (prompt) return () => {
         const i = steers.indexOf(prompt);
         if (i >= 0) steers.splice(i, 1);
+        untold.get(at)?.();
       };
     },
     /**

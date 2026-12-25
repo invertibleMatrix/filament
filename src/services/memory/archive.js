@@ -28,6 +28,7 @@ import { cryptLayer } from "../mcp-servers.js";
 import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten, visitorKeeps } from "../session-settings.js";
 import { createChatRefs } from "./chat-refs.js";
 import { CLAIM_SYNC, NEXT_ID, createClaimSync } from "./claim-sync.js";
+import { GIVEN_LOG, createGivenLog } from "./given-log.js";
 import { PACKING, openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
 import { breather } from "../../core/breather.js";
@@ -735,6 +736,7 @@ export class Archive {
     this.db.exec(MESSAGE_TOTALS);
     this.db.exec(CHAIN_BULK);
     this.db.exec(CLAIM_SYNC);
+    this.db.exec(GIVEN_LOG);
     this.#moveBulkMeta();
     // Rounds' windows are compared by time, strictly: their clock goes on from the newest write held, a deleted chat's
     // kept one among them, each time it hands out after the last, whatever the system's clock does.
@@ -776,6 +778,16 @@ export class Archive {
     if (!Number.isFinite(this.schemaMetaGet("bySince"))) this.schemaMetaSet("bySince", this.now());
     /** The memory numbers of the chats that came from another machine. */
     this.refs = createChatRefs(this.db);
+    /** What Filament put into its coding agents' sessions (given-log.js). */
+    this.given = createGivenLog(this.db, {
+      now: () => this.now(),
+      tx: (job) => this.#tx(job),
+      put: (text) => this.putMessage("system", { role: "system", content: text }).hash,
+      words: (hash) => {
+        const m = this.getMessage(hash)?.message;
+        return typeof m?.content === "string" ? m.content : null;
+      },
+    });
     const sync = (this.#sync = createClaimSync(this.db, { now: () => this.now() }));
     /** The memories as the person's other machines are told them, and hear of theirs (claim-sync.js). */
     this.sync = {

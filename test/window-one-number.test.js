@@ -293,7 +293,7 @@ test("every percent in the popover is a share of the window, as the arcs are", (
   const rec = { tokens: { input: 100, cacheRead: 900 }, view: { historyTokens: 500, shapedTokens: 500, composition: { userText: 400, system: 12000, tools: 8000 } }, context: { window: 200000, last: { held: 9000, rounds: 3, composition: comp } } };
   const body = panelOf({ rec, usage: null, facts: null, liveOut: 0, estimate: 0, streaming: false });
   const rows = Object.fromEntries(findAll(body, "inst-legend-row").map((r) => [textOf(findAll(r, "inst-legend-label")[0]), textOf(findAll(r, "inst-legend-share")[0] || {})]));
-  assert.deepEqual(rows, { "System & tools": "3%", Messages: "<1%", "Tool work": "1%", "Sub-agents": "<1%", "Room to your line": "" }, JSON.stringify(rows));
+  assert.deepEqual(rows, { "System & tools": "3%", Messages: "<1%", "Tool work": "1%", "Sub-agents": "<1%", "Room to your line": "81%" }, JSON.stringify(rows));
 });
 
 // (fails before: yes — nothing said where a figure with no parts came from)

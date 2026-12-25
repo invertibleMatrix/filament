@@ -120,7 +120,8 @@ function placeOverlay(el, anchor, o = {}) {
  */
 function positionOverlay(el, anchor, { side = "bottom", align = "start", offset = 4 } = {}) {
   const r = anchor.getBoundingClientRect();
-  // Measured whole: a height held to the room it had when last placed lets go first.
+  // Measured whole: a height held to the room it had when last placed lets go first, where it was scrolled to kept.
+  const scrolled = el.scrollTop;
   el.style.maxHeight = "";
   el.style.overflowY = "";
   const w = el.offsetWidth;
@@ -156,6 +157,7 @@ function positionOverlay(el, anchor, { side = "bottom", align = "start", offset 
   }
   el.style.top = `${Math.round(top)}px`;
   el.style.left = `${Math.round(left)}px`;
+  if (scrolled) el.scrollTop = scrolled;
   // The side it landed on, after any give-way: the arrival rises from below an anchor it sits above, drops toward one
   // it sits below.
   el.setAttribute("data-side", side === "right" ? "right" : top + hgt <= r.top + 1 ? "top" : "bottom");
@@ -381,8 +383,21 @@ export function popover(trigger, content, o = {}) {
   self = { el, close, anchor, anchorWasOn: anchor?.isConnected === true, contains: (/** @type {Node} */ n) => el.contains(n) };
   overlayStack.push(self);
   placeOverlay(el, anchor, o);
-  // `place`: measured and placed again, for content that changed its height (an instrument's second page).
-  return { el, close, place: () => { if (el.isConnected) positionOverlay(el, anchor, o); } };
+  // Placed again as its content's height moves — a part that came once it was read, a row opened —, so its foot never
+  // runs off the window's edge.
+  const place = () => { if (el.isConnected) positionOverlay(el, anchor, o); };
+  if (typeof ResizeObserver !== "undefined") {
+    let was = content.offsetHeight;
+    const grown = new ResizeObserver(() => {
+      if (!el.isConnected) return grown.disconnect();
+      if (Math.abs(content.offsetHeight - was) < 1) return;
+      place();
+      was = content.offsetHeight;
+    });
+    grown.observe(content);
+  }
+  // `place`: measured and placed again now, for content changed whole (an instrument's second page).
+  return { el, close, place };
 }
 
 /** Keep Tab and Shift+Tab inside a modal's box — among its visible controls: the wrap would dead-end on a hidden one

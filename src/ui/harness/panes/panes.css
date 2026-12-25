@@ -549,6 +549,49 @@ html.app-frame .app-shell.pane-window .tile-head :is(button, a, input, select, t
 .nr-sub { font-weight: 400; color: var(--color-foreground-subtlest); }
 .nr-turns.is-greyed { opacity: 0.5; }
 
+/* What is in a coding agent's window (panes/agent-window.js): the figure and its bar, then a line per part that opens
+   to its pieces, each piece to its words; its compactions a card each, the newest first. */
+.aw { gap: 10px; }
+.aw .inst-seg { flex: none; }
+.aw-list { display: flex; flex-direction: column; gap: 2px; }
+.aw-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 8px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--inst-well); }
+.aw-fig { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
+.aw-fig b { font-size: var(--text-ui-xl); font-weight: 650; letter-spacing: -0.02em; color: var(--color-foreground); }
+.aw-quiet { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.aw-line { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--color-foreground); font: inherit; font-size: var(--text-ui-sm); text-align: left; }
+button.aw-line { cursor: pointer; }
+button.aw-line:hover { background: var(--aq-control-hover); }
+button.aw-line:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: -2px; }
+.aw-chev { flex: none; width: 12px; height: 12px; color: var(--color-foreground-subtlest); transition: transform 140ms ease; }
+.aw-chev svg { width: 12px; height: 12px; display: block; }
+.aw-fold.is-open > .aw-line > .aw-chev { transform: rotate(90deg); }
+.aw-what { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+.aw-part { font-size: var(--text-ui); font-weight: 550; }
+.aw-name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.aw-says { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-foreground-subtlest); }
+.aw-when { flex: none; color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+.aw-tok { flex: none; min-width: 42px; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.aw-in { display: flex; flex-direction: column; margin: 0 0 6px 13px; padding-left: 7px; border-left: 1px solid var(--color-border); }
+.aw-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 2px 8px; font-size: 11.5px; font-weight: 600; color: var(--color-foreground-subtle); }
+.aw-in > .aw-sub:first-child { margin-top: 2px; }
+.aw-words { margin: 2px 8px 6px; padding: 8px 10px; max-height: 420px; overflow: auto; border-radius: 8px; background: var(--inst-well); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-foreground-subtle); user-select: text; }
+.aw-in > .aw-quiet { padding: 4px 8px; }
+.aw .inst-link { display: inline-flex; align-items: center; gap: 1px; padding: 2px 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: var(--text-ui-sm); font-weight: 500; color: var(--color-sys-blue-text); }
+.aw .inst-link.aw-more { align-self: flex-start; margin: 4px 8px; }
+.aw-fold.is-cut { margin-bottom: 8px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--inst-well); overflow: hidden; }
+.aw-fold.is-cut > .aw-line { align-items: flex-start; padding: 10px 12px; border-radius: 0; }
+.aw-fold.is-cut > .aw-line > .aw-chev { margin-top: 5px; }
+.aw-fold.is-cut > .aw-in { margin: 0; padding: 0 8px 8px; border-left: 0; }
+.aw-what.is-cut { flex-direction: column; align-items: stretch; gap: 6px; white-space: normal; }
+.aw-cut-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.aw-cut-head b { font-size: var(--text-ui-lg, 15px); font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.aw-bars { display: flex; flex-direction: column; gap: 3px; }
+.aw-bar { display: block; height: 5px; border-radius: 3px; background: var(--inst-track); overflow: hidden; }
+.aw-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--color-sys-gray); }
+.aw-bar.is-after > span { background: var(--color-sys-blue); }
+.aw-foot { margin: 6px 8px 12px; font-size: 11.5px; line-height: 1.45; color: var(--color-foreground-subtlest); }
+.aw-earlier { align-self: center; margin: 4px 0; }
+
 /* --- Browser (HarnessV4_Browser_Plan BR4): the chat's browser — its bar (back, forward, reload, the address, Take over,
    ⋯), its tabs, what the agent does, and the stage the app's page sits over (or its picture stands in on). -------- */
 .brw-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; }

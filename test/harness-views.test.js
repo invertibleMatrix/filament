@@ -745,9 +745,9 @@ describe("Views V2: the side pane", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     const list = app.match(/const rail = createPaneHost\(shell\.paneHost, \{\n {2}panes: \[\n([\s\S]*?)\n {2}\]\.filter\(\(p\) => ([^\n]*)\),\n/);
     assert.ok(list, "the pane list");
-    const rows = [...list[1].matchAll(/\{ id: "([^"]+)", label: "[^"]+", icon: "([^"]+)"/g)];
+    const rows = [...list[1].matchAll(/\{\s*id: "([^"]+)", (?:label: "[^"]+"|get label\(\) \{[^\n]*?\}), icon: "([^"]+)"/g)];
     // A lead's Threads last (the owner's design of 11-30, screen 6): its button the chat's, shown while it has threads.
-    assert.deepEqual(rows.map((r) => r[1]), ["changes", "outputs", "files", "terminal", "browser", "run", "next-request", "threads"]);
+    assert.deepEqual(rows.map((r) => r[1]), ["changes", "outputs", "files", "terminal", "browser", "run", "next-request", "plan", "threads"]);
     // Files alone goes inside an IDE that shows the project's files itself (lib/host-profile.js): its project view.
     assert.equal(list[2], `!GUEST && (p.id !== "files" || !HOST.has("files"))`);
     assert.equal(new Set(rows.map((r) => r[2])).size, rows.length, "no two tabs wear the same glyph");

@@ -459,6 +459,27 @@ describe("the meter in a coding agent's session (AC3-5)", () => {
     assert.equal(spec.title?.(), "Context: nothing counted yet — the agent counts its context after its first model call");
   });
 
+  test("the Context popover says what fills an agent's window, and what its last compaction left and got back", async () => {
+    /** @type {string[]} */
+    const did = [];
+    let reads = 0;
+    /** @type {any} */
+    const inside = { last: null, at: 0, read: async () => { reads++; inside.at = Date.now(); return inside.last; } };
+    const spec = WIDGETS.context({ ...contextOf({ live: { ...idle, rec: { acp: { sessionId: "s" }, context: { window: 200_000, source: "agent", usable: null, verdict: null, last: { held: 50_000 } } } } }, did), agentWindow: () => inside }, { h: fakeH, drawIn: fakeDrawIn });
+    assert.doesNotMatch(textOf(spec.panel?.(fakeH, () => {})), /Last compaction|Room to your line/, "nothing read yet: the whole as one fill");
+    assert.equal(reads, 1, "asked as it opens");
+    inside.last = { agent: "Claude Code", source: "file", at: 1, held: 50_000, cuts: 1, more: false,
+      parts: [{ part: "own", tokens: 4000, n: 1 }, { part: "tools", tokens: 6000, n: 1 }, { part: "filament", tokens: 9000, n: 4 }, { part: "work", tokens: 26_000, n: 8 }, { part: "rest", tokens: 5000, n: 0 }],
+      last: { at: Date.now() - 120_000, turn: 14, trigger: "auto", before: 405_000, after: 65_000, back: 2300, summary: 9200 } };
+    const body = spec.panel?.(fakeH, () => {});
+    const text = textOf(body);
+    for (const bit of ["The agent's own|10K|5%", "From Filament|9K|5%", "Tool work|26K|13%", "Not itemised|5K|3%", "Room to your line|120K|60%", "Last compaction|turn 14 · 2 min ago", "405K → 65K|its summary 9.2K · Filament put back 2.3K"])
+      assert.ok(text.includes(bit), `${bit} — in ${text}`);
+    const links = buttonsOf(body).filter((b) => /What's in the window|See what came back/.test(textOf(b)));
+    for (const b of links) b.dispatch("click");
+    assert.deepEqual(did, ["pane next-request:cuts", "pane next-request:now"]);
+  });
+
   // (fails before: yes — after Codex's own compaction, which names no figure after it, the meter read Filament's
   // composition as an estimate of a fresh session the agent never starts)
   test("after its own compaction that named no figure after it (a Codex that says none): no figure, in its window; it counts again at its next turn", () => {

@@ -224,6 +224,8 @@ display. Use more backticks on both outer fences than any run inside the draft.
   and recall. Without `filament_recall`, replies stay whole. Learning skips declined writers.
 - `filament chats context <id>` lists count, writer, calls, cost, refusals and,
   after an agent's own compaction, the window's turns. `retry` clears refusals. **Same model** excludes side writers.
+- A coding agent's window: the ring says what fills it and its last compaction; **In the window** (the pane) opens each
+  piece, what Filament put in and what came back. CLI: `filament chats window <id> --json`.
 - `filament chats cache <id> --json` lists retries. Sum only `round-cache`. Report `unexplained`.
   `upgrade` runs once. `rules` marks operator edits. A loop `compaction` row reads its tools and prompt.
   `input-check` compares the local projection with a free direct OpenAI or Claude count: why the loop checked,

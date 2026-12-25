@@ -666,7 +666,7 @@ describe("the standing context, said once (AC4-1)", () => {
     assert.deepEqual(standingFor(ctx, (t) => t === "tasks").map((x) => x.id), ["briefing", "tasks"]);
     assert.equal(standingText([]), "");
     assert.equal(givenRecord({ opened: null, update: null, recall: [] }), null);
-    const g = /** @type {any} */ (givenRecord({ opened: [b("briefing", "A")], update: { text: "U", added: ["goal"], removed: ["tasks"], whole: false }, recall: [b("recall", "R")] }));
+    const g = /** @type {any} */ (givenRecord({ opened: [b("briefing", "A")], update: { text: "U", added: ["goal"], removed: ["tasks"], whole: false, blocks: [] }, recall: [b("recall", "R")] }));
     assert.deepEqual([g.system, g.said, g.recall, typeof g.tokens], [["briefing"], { added: ["goal"], removed: ["tasks"], whole: false }, ["recall"], "number"]);
     assert.equal(
       givenNote("acp", g, "Claude's system prompt"),
@@ -710,7 +710,7 @@ describe("the prompt's layout (AC4-1, AC4-2)", () => {
   });
 
   test("beside the prompt, for an agent that takes Filament's context there: the update, then the prompt's blocks under their head; nothing for none", () => {
-    const update = { text: "UPD", added: ["goal"], removed: [], whole: false };
+    const update = { text: "UPD", added: ["goal"], removed: [], whole: false, blocks: [] };
     assert.equal(besidePrompt(null, []), "");
     assert.equal(besidePrompt(update, []), "UPD");
     assert.equal(besidePrompt(null, [recall]), `${PROMPT_HEAD}\n\n${block("recall", "R")}`);
@@ -718,7 +718,7 @@ describe("the prompt's layout (AC4-1, AC4-2)", () => {
   });
 
   test("said again in its turn, what went beside a prompt: under its own head, the prompt's blocks, then the update; nothing for none", () => {
-    const update = { text: "UPD", added: ["goal"], removed: [], whole: false };
+    const update = { text: "UPD", added: ["goal"], removed: [], whole: false, blocks: [] };
     assert.equal(besideAgain(null, []), "");
     assert.equal(besideAgain(update, []), `${PROMPT_AGAIN_HEAD}\n\nUPD`);
     assert.equal(besideAgain(null, [recall]), `${PROMPT_AGAIN_HEAD}\n\n${block("recall", "R")}`);

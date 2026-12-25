@@ -3344,7 +3344,7 @@ export class CodexBridge extends TurnBridge {
         changes?.mark();
       }
     }
-    const given = givenRecord({ opened: opened ? opening : null, update, recall: kept.blocks, held: kept.held });
+    const given = givenRecord({ opened: opened ? opening : null, update, recall: kept.blocks, held: kept.held, copy: seeded && carry.length ? { history: JSON.stringify(carry) } : null });
     if (given && givenSays(given)) notes.push(givenNote("codex", given, "Codex's developer instructions", besideSaid ? "a developer item" : ""));
     appendNotes(notes, structured, att);
     const pictures = this.#pictures.get(conv);

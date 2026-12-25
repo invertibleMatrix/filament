@@ -98,6 +98,7 @@ import { isList } from "../../core/lists.js";
  * @property {string[]} added  the blocks it says in full: new to the session, or changed
  * @property {string[]} removed  the blocks it says are gone
  * @property {boolean} whole  the session had none of the context, so it says all of it
+ * @property {{ id: string, text: string }[]} blocks  what it says, each block's words apart
  */
 /**
  * @typedef {object} GivenRecord  what a turn gave the session of Filament's context, on its record
@@ -108,6 +109,14 @@ import { isList } from "../../core/lists.js";
  *   already (`notHeldIn`): heard with it all the same
  * @property {number} tokens  their weight, estimated
  */
+/** @typedef {{ way: "system" | "prompt" | "copy", id: string, text?: string, tokens?: number }} GivenBlock */
+/**
+ * What each block a turn gave said, by its record: for the chat's own log of it (services/memory/given-log.js), never on
+ * the record itself, which is kept without a word of them. @type {WeakMap<object, GivenBlock[]>}
+ */
+const blocksOf = new WeakMap();
+/** @param {unknown} given @returns {GivenBlock[]} */
+export const givenBlocks = (given) => (given && typeof given === "object" ? blocksOf.get(given) || [] : []);
 
 /** The task graph's tool, whose words stand in the context of a session given it (AC4-5). */
 export const GRAPH_TOOL = "tasks";
@@ -457,7 +466,7 @@ export function contextUpdate(state, blocks, labelBriefing = false) {
     : held
       ? added.map((b) => b.text.trim()).join("\n\n")
       : [UPDATE_HEAD, ...added.map((b) => b.text.trim()), ...removed.map(goneOf)].join("\n\n");
-  return { text, added: added.map((b) => b.id), removed, whole: whole || held };
+  return { text, added: added.map((b) => b.id), removed, whole: whole || held, blocks: [...added.map((b) => ({ id: b.id, text: b.text.trim() })), ...removed.map((id) => ({ id, text: goneOf(id) }))] };
 }
 
 /**
@@ -489,20 +498,28 @@ export function said(state, blocks, update, compactedSince = false) {
 /**
  * What a turn gave the session, for its record: the blocks its system channel took as the session opened (`opened`,
  * null when no open took any), the update said with the prompt, and the prompt's own blocks (`recall`). Null
- * when it gave nothing. `held`: the ids of the blocks its seed or catch-up held already (`notHeldIn`).
- * @param {{ opened: ContextBlock[] | null, update: ContextUpdate | null, recall: ContextBlock[], held?: readonly string[] }} o
+ * when it gave nothing. `held`: the ids of the blocks its seed or catch-up held already (`notHeldIn`); `copy`: what
+ * began the session from Filament's copy of the chat, the prompt it stands in, blocks and all, or the history apart.
+ * @param {{ opened: ContextBlock[] | null, update: ContextUpdate | null, recall: ContextBlock[], held?: readonly string[], copy?: { prompt: string } | { history: string } | null }} o
  * @returns {GivenRecord | null}
  */
-export function givenRecord({ opened, update, recall, held = [] }) {
+export function givenRecord({ opened, update, recall, held = [], copy = null }) {
   if (!opened?.length && !update && !recall.length && !held.length) return null;
   const tokens = estimateTokens([...(opened || []).map((b) => b.text), update?.text || "", ...recall.map((b) => b.text)].join("\n\n"));
-  return {
+  const given = {
     ...(opened?.length ? { system: opened.map((b) => b.id) } : {}),
     ...(update ? { said: { added: update.added, removed: update.removed, whole: update.whole } } : {}),
     ...(recall.length ? { recall: recall.map((b) => b.id) } : {}),
     ...(held.length ? { held: [...held] } : {}),
     tokens,
   };
+  blocksOf.set(given, [
+    ...(opened || []).map((b) => ({ way: /** @type {const} */ ("system"), id: b.id, text: b.text.trim() })),
+    ...(copy ? [{ way: /** @type {const} */ ("copy"), id: "copy", tokens: "history" in copy ? estimateTokens(copy.history) : Math.max(0, estimateTokens(copy.prompt) - tokens) }] : []),
+    ...(update?.blocks || []).map((b) => ({ way: /** @type {const} */ ("prompt"), ...b })),
+    ...recall.map((b) => ({ way: /** @type {const} */ ("prompt"), id: b.id, text: b.text.trim() })),
+  ]);
+  return given;
 }
 
 /** Whether the turn said any of it itself — not only blocks its seed held — which its record's line says. @param {GivenRecord} g */

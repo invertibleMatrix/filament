@@ -7125,7 +7125,7 @@ export class AcpBridge extends TurnBridge {
       promptText = `${moded.words}\n\n---\n${promptText}`;
       notes.push(`acp: ${moded.said ? "told the agent this chat runs Read-only, and that its refusals are no answer of the person's" : "told the agent this chat no longer runs Read-only"}`);
     }
-    const given = givenRecord({ opened: offeredNow && can.systemPrompt && !keptPrompt ? opening : null, update: command ? null : update, recall: command ? [] : recall.filter((b) => !heldIds.includes(b.id)), held: command ? [] : heldIds });
+    const given = givenRecord({ opened: offeredNow && can.systemPrompt && !keptPrompt ? opening : null, update: command ? null : update, recall: command ? [] : recall.filter((b) => !heldIds.includes(b.id)), held: command ? [] : heldIds, copy: seeded && !command ? { prompt: promptText } : null });
     if (given && givenSays(given)) notes.push(givenNote("acp", given, can.systemPromptAt === "antigravity" ? "Antigravity's system prompt" : "Claude's system prompt"));
 
     // `bridge` is the mode actually in force for this turn, not the configured one — see `turn.bridgeEffective`.

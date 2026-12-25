@@ -239,6 +239,7 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([AGENT_TOOL.name, CODER_WAIT
  *   tails?: ReturnType<typeof import("./agent/tool-tail.js").createToolTails> | null,
  *   lsp?: { pool: () => { server: (spec: import("../adapters/lsp/client.js").LspSpec, root: string) => Promise<import("../adapters/lsp/pool.js").LspAsk> } | null, at: (chainId: string) => { on: boolean, servers: readonly import("../adapters/lsp/servers.js").LspEntry[] } | null } | null,
  *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null,
+ *   tailed?: ((chainId: string, text: string) => void) | null,
  *   metaToolsOff?: ((chainId: string) => { name?: string, toolsOff: readonly string[] } | null) | null }} deps
  *   `memoryToolsOn`: whether memory's tools are offered now. `graphs`: the sessions' graph runner, read at each call
  *   (it is built after the bridges). `turns`: the sessions whose coding agent's turn holds a door into the registry now
@@ -266,11 +267,12 @@ const TURN_NAMES = new Set(/** @type {string[]} */ ([AGENT_TOOL.name, CODER_WAIT
  *   what comes mid-turn there, taken by Filament's server as each answer goes (`tail`).
  *   `lsp`: the language servers kept warm (adapters/lsp/pool.js), and a chat as its document says it now: whether its
  *   switch (`loop.tools.lsp`) is on, and its servers, its own and its plugins' — none where the document cannot be read.
+ *   `tailed`: hears the words that rode the end of an answer to a chat's own agent, once they reached it.
  *   `redactOf`: what a chat's privacy settings redact (`privacy.redact`, k15), read at each call; it throws where they
  *   cannot be read.
  * @returns {import("../core/ports.js").AgentTools}
  */
-export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, secrets = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null, redactOf = null, metaToolsOff = null }) {
+export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagents, artifacts = null, port = () => 0, maxBytes = () => 0, space = null, thread = null, flow = null, browsers = () => null, browserOn = () => true, comeBackOn = null, secrets = null, commands = null, skills = null, craft = null, dismiss = null, tails = null, lsp = null, redactOf = null, tailed = null, metaToolsOff = null }) {
   const memoryOn = () => !!memory && memoryToolsOn();
   /**
    * Where a call to the Space stands, or null where the chat has none: a chat of no project (`spaceProjectOf`), or an
@@ -809,8 +811,10 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       // alone are not marked there.
       const words = tails.take(at, sent, room ? Math.max(0, room - Buffer.byteLength(`${TAIL_HEAD}\n\n`)) : null).text;
       if (!words) return "";
-      const text = `${TAIL_HEAD}\n\n${words}`;
-      return clean ? clean(text) : text;
+      const said = `${TAIL_HEAD}\n\n${words}`;
+      const text = clean ? clean(said) : said;
+      if (tailed && at === ctx.chain) void sent.then((ok) => void (ok && tailed(String(at), text)), () => {});
+      return text;
     },
   };
 }

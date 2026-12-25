@@ -1566,7 +1566,7 @@ export class CursorSdkBridge extends TurnBridge {
       // A later prompt of the request's own turn hands back nothing of that turn (`ownTurnsSeen`).
       ownTurns,
     });
-    const given = givenRecord({ opened: null, update, recall: recall.filter((b) => !heldIds.includes(b.id)), held: heldIds });
+    const given = givenRecord({ opened: null, update, recall: recall.filter((b) => !heldIds.includes(b.id)), held: heldIds, copy: seeded ? { prompt: promptText } : null });
     if (given && givenSays(given)) notes.push(givenNote("sdk", given));
     const images = extractImages(format, sentPrompt.body)
       .map((i) => (i.data ? { data: i.data, mimeType: i.mimeType } : { url: i.uri }))

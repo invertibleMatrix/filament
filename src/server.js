@@ -173,6 +173,8 @@ import { cardRunsProblem, checkCommandsProblem } from "./app/agent/grants.js";
 import { resolveChainSettings, sessionMetaOf, withMetaBacking } from "./services/session-settings.js";
 import { sidecar } from "./adapters/sidecar/index.js";
 import { createAgentTools } from "./app/agent-tools.js";
+import { createAgentWindows } from "./app/agent-window/index.js";
+import { tailLogged } from "./app/agent-window/log.js";
 import { agentSkillFolders, skillsForAgent } from "./app/agent/skills.js";
 import { allCommands, commandsOf, createBackgroundCommands, runningRecord, tellStoppedCommands } from "./app/agent/commands.js";
 import { FOLDER_PARTS, MORE_KEPT_MS, changesOf, createStillOpen, moreOf } from "./app/agent/still-open.js";
@@ -1374,6 +1376,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // What a chat's privacy settings redact from every answer of Filament's to its agent (k15, TL-16); it throws where
     // they cannot be read, and the call is refused.
     redactOf: (chainId) => deps.sessions?.redactorFor(chainId) ?? null,
+    tailed: (chainId, text) => tailLogged(memory.archive, chainId, text),
     metaToolsOff: (chainId) => {
       const eff = effectiveOf(chainId);
       const tag = sessionMetaOf(eff);
@@ -4804,6 +4807,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   threadViews = createThreadViews({ memory, devices, machines, self: () => machine.get().id, quiet: wordsOwn, sessions, runs, liveWords });
   const madeList = createMadeList({ archive: () => memory.archive, artifacts: artifactStore, runs, told: (chainId) => events.publish("settings", { type: "made", chainId }) });
   const handleAdmin = createAdminHandler({
+    agentWindows: createAgentWindows({ archive: () => memory.archive, upstream: (id) => findUpstream(config.get(), id), records: (id) => usage.forChain(id).records }),
     madeList,
     config,
     log,

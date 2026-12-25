@@ -51,6 +51,7 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  * @property {() => Promise<any | null>} preview  the session's compose answer (Step 6 §2.2), cached by the host per
  *   conversation state — the window, the per-turn shapes, the carry forms' sweep, the compaction history and the
  *   compactor's plan (`compaction`: every way of making room, weighed — HarnessV3-Compaction §6); null without a session
+ * @property {() => ReturnType<typeof import("../lib/agent-window.js").agentWindowOf> | null} [agentWindow]  what fills the window of the chat's coding agent, as last read, and the way to read it again
  * @property {() => string} [previewKey]  the state that answer is for, as the host's cache names it: the session, its
  *   settings, its ended turns and its compactions. What shows the preview draws again when this moves; "" without a session
  * @property {(n: number) => boolean} scrollToTurn  scroll the conversation to a turn by number (the overview's "Open it

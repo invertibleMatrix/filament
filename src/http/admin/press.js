@@ -483,6 +483,8 @@ export const PRESS_TABLE = [
   ["POST /sessions/:id/come-back/cancel", NARROWS],
   ["GET /sessions/:id/settings/history", READS],
   ["GET /sessions/:id/compose", READS],
+  ["GET /sessions/:id/window", READS],
+  ["GET /sessions/:id/window/words", READS],
   ["POST /sessions/:id/turns", body((b, h) => turnPresses(b, h) || asksLess({ patch: b?.settingsPatch }))],
   ["POST /sessions/:id/own-turns", PROOF],
   ["POST /sessions/:id/letters", AGENT],

@@ -106,7 +106,7 @@ describe("the ring's popover, by variant (U3.3)", () => {
     const body = p.draw();
     assert.equal(sentenceOf(body), "106K of room before your line (170K). A running turn makes room there and carries on; so does a message you send past it.");
     assert.equal(textOf(byClass(body, "inst-line-row")), "Your line|170K · 85%");
-    assert.ok(textOf(body).includes("Room to your line|106K"), "the legend stays in Filament's sessions (UX-7)");
+    assert.ok(textOf(body).includes("Room to your line|106K|53%"), "the legend stays in Filament's sessions (UX-7)");
     assert.deepEqual(labels(body), ["170K · 85%", "Same model", "Compact now…", "How earlier turns are kept", "Dry run", "Next request"]);
     assert.ok(byClass(body, "inst-cap-zone") && byClass(body, "inst-cap-slider"), "the band and the line's thumb");
     const compact = buttonsOf(body).find((b) => textOf(b) === "Compact now…");
@@ -556,7 +556,7 @@ describe("the popover as a browser shows it (V4-D211 to V4-D214)", () => {
     assert.equal(textOf(sub), "Opus · 200K window", "a model the page's list has no label for: its name, as the chip says it");
     assert.match(String(sub.attrs.title), /^opus — /, "the route in its title");
     assert.equal(textOf(byClass(popover({ models: [{ id: "opus", label: "Opus 5.5" }], live: { facts: loopFacts(64_000) } }).draw(), "inst-sub")), "Opus 5.5 · 200K window");
-    assert.ok(textOf(body).includes("Room to your line|106K"));
+    assert.ok(textOf(body).includes("Room to your line|106K|53%"));
   });
 });
 

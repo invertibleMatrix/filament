@@ -623,7 +623,8 @@ test("the page's wiring: Overview's tile opens the sheet, which draws the sectio
   const src = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8");
   const app = src("app.js");
   assert.match(app, /\{ id: "run", label: "Run", [^\n]*render: \(body, ctx\) => renderRun\(body, runCtx\(ctx\)\), refresh: \(body, ctx\) => refreshRun\(body, runCtx\(ctx\)\) \}/);
-  assert.match(app, /\{ id: "next-request", label: "Next request", [^\n]*render: \(body, ctx\) => renderNextRequest\(body, nextRequestCtx\(ctx\)\), refresh: \(body, ctx\) => refreshNextRequest\(body, nextRequestCtx\(ctx\)\) \}/);
+  assert.match(app, /id: "next-request", get label\(\) \{ return coderNameOf\(chatOf\(state\.currentId\)\) \? "In the window" : "Next request"; \}, [^\n]*\n\s*render: \(body, ctx\) => paintNextRequest\(body, ctx, true\), refresh: \(body, ctx\) => paintNextRequest\(body, ctx\),/);
+  assert.match(app, /\(coder \? \(again \? refreshAgentWindow : renderAgentWindow\) : again \? refreshNextRequest : renderNextRequest\)\(body, nextRequestCtx\(ctx\)\);/, "a coding agent's chat shows its window there");
   assert.match(app, /openHow: \(\) => openHow\(\),/, "the widgets' door to the sheet");
   assert.match(src("widgets/overview-setup.js"), /sheet: \(\) => ctx\.openHow\?\.\(\),/, "How earlier turns are kept's tile opens it");
   assert.match(app, /openHowSheet\(\{\s*how: c \? widgetContext : null,\s*chainId: c \? String\(c\.chainId\) : null,\s*models:/, "the open chat's section, over the widgets' context");
