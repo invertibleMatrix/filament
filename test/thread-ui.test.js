@@ -65,7 +65,7 @@ describe("the sidebar's threads, as labels.js places them", () => {
     assert.deepEqual(ids(under.get("lead") || []), ["kid"], "under the lead, its starter archived");
     assert.deepEqual(ids(under.get("kid") || []), ["grand"], "and its own under it");
     const at = threadPlaces(top, under);
-    assert.deepEqual([at.get("kid"), at.get("grand")], [{ lead: "lead", step: 1, deep: true }, { lead: "lead", step: 2, deep: false }], "its byline shows: drawn under another chat than its starter");
+    assert.deepEqual([at.get("kid"), at.get("grand")], [{ lead: "lead", step: 1, deep: true, up: "lead" }, { lead: "lead", step: 2, deep: false, up: "kid" }], "its byline shows: drawn under another chat than its starter");
     assert.equal(threadOfWords(rows[1], rows), "Thread of Pairing", "its archived starter named, as the list's row names it");
     assert.equal(threadOfWords(rows[3], rows), "Thread of Old work");
     assert.equal(threadOfWords({ threadOf: "lead", threadOfName: "Stale" }, rows), "Thread of Ship remote access v2", "a chat the list holds is named as the list names it");
@@ -86,8 +86,8 @@ describe("the sidebar's threads, as labels.js places them", () => {
   // (fails before: yes — sidebar.js drew every chat by its time, its threads among them)
   test("the bar nests a list's threads in each of its lists, and the row knows how deep it stands", () => {
     const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-    assert.match(bar, /const top = own \? \[\] : nestThreads\(\[\.\.\.home, \.\.\.theirs\]\);/, "a project's chats at home");
-    assert.match(bar, /nestThreads\(pinned\)/, "Pinned");
+    assert.match(bar, /const top = own \? \[\] : everyMachines\(nestThreads\(\[\.\.\.home, \.\.\.theirs\]\)\);/, "a project's chats at home");
+    assert.match(bar, /nestThreads\(\[\.\.\.pinned, \.\.\.pinnedThreads, \.\.\.\(theirs\?\.pinned \|\| \[\]\)\]\)/, "Pinned");
     assert.match(bar, /const top = nestThreads\(rest\);/, "the list by time");
     assert.match(bar, /const threads = threadsUnder\.get\(id\) \|\| \[\];/, "a chat's rows end with its threads'");
     assert.match(bar, /const at = threadAt\.get\(String\(s\.id\)\) \|\| null;/, "a row's patch keeps its step");

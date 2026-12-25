@@ -38,7 +38,7 @@ const DOUBLE_PRESS_MS = 240;
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
  *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void,
  *   threadsListed?: () => boolean, onShowThreads?: () => void,
- *   listActs?: () => ({ thread: boolean, away?: string, far?: Partial<import("./lib/chat-menu.js").MenuActs> | null, lacks?: string } & Partial<import("./lib/chat-menu.js").MenuActs>) | null,
+ *   listActs?: () => ({ thread: boolean, away?: string, far?: Partial<import("./lib/chat-menu.js").MenuActs> | null, lacks?: string, pinned?: boolean, silent?: string } & Partial<import("./lib/chat-menu.js").MenuActs>) | null,
  *   onBack?: () => void, onMore?: (anchor: HTMLElement) => void }} cb
  *   `onArchived`: the chat shown was archived or unarchived from its menu, which the left bar reads again;
  *   `onBack`, `onMore`: a narrow page's ← and ⋮ (shell.js width class), the page back a step and its views and panes;
@@ -115,6 +115,10 @@ export function createHeader(cb) {
   function rename() {
     // A double press on the title renames — never on a view-only device's page.
     if (editing || !chat?.chainId || cb.viewOnly?.()) return;
+    // One that runs on another machine has its name there, as its row in the bar shows it.
+    const list = cb.listActs?.();
+    if (list?.silent) return cb.onToast(list.silent, "err");
+    if (list?.far?.rename) return list.far.rename();
     const mine = chat;
     const before = chatTitleText();
     const input = h("input", { class: "c-title-edit zc-input", type: "text", value: before, placeholder: "the chat's name" });
@@ -154,7 +158,7 @@ export function createHeader(cb) {
     const has = !!c?.chainId;
     const list = has ? cb.listActs?.() ?? null : null;
     titleMenu = menu(chatMenuItems(
-      { has, pinned: !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, away: list?.away || "", reach: !!list?.far, lacks: list?.lacks, at: cb.at?.() || "", live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
+      { has, pinned: list?.pinned ?? !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, away: list?.away || "", reach: !!list?.far, silent: list?.silent, lacks: list?.lacks, at: cb.at?.() || "", live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
       {
         ...list,
         pin: (wanted) => { if (c === chat) void togglePinned(wanted); },
@@ -184,8 +188,13 @@ export function createHeader(cb) {
    * page shows —, sent as it is, and the chat drawn as the server's answer has it (X10: a press read against a state
    * that had moved wrote nothing, and the page said Pinned all the same). @param {boolean} [wanted]
    */
-  async function togglePinned(wanted = !chat?.pinned) {
+  async function togglePinned(wanted) {
     if (!chat?.chainId || cb.viewOnly?.()) return;
+    // A thread that runs on another machine has its pin there.
+    const list = cb.listActs?.();
+    if (list?.silent) return cb.onToast(list.silent, "err");
+    wanted ??= !(list?.pinned ?? chat.pinned);
+    if (list?.far?.pin) return list.far.pin(wanted);
     const selected = chat;
     const id = selected.chainId;
     try {

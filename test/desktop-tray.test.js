@@ -389,6 +389,70 @@ describe("the harness, watched", () => {
     assert.equal((/** @type {any} */ (await w.look())).recent.find((/** @type {any} */ c) => c.chain === "c1").away, undefined);
   });
 
+  // (fails before: yes — the owner's of 12-25: a thread that runs on another machine than its lead said no more than whose
+  // agents started it, so no other machine's left bar could put it under that lead)
+  test("a thread that runs apart from its lead says so on both machines: beside the lead, where it runs; where it runs, who started it", async () => {
+    const t = 50_000_000;
+    const { f, call } = fake();
+    f.chats = /** @type {any} */ ([
+      { id: "lead", title: "Ship it", lastAt: t },
+      { id: "far", title: "Store page", lastAt: t - 1, threadOf: "lead", there: { machine: { id: "M-Mac", name: "Mac mini" }, chat: "store", state: "works", branch: null } },
+      { id: "mine", title: "Started from there", lastAt: t - 2, fromAgents: { name: "Mac mini", machineId: "M-Mac", lead: { chat: "plan", title: "Plan" } } },
+      { id: "team", title: "Its agents alone", lastAt: t - 3, fromAgents: { name: "Mac mini", machineId: "M-Mac" } },
+      { id: "odd", title: "Odd", lastAt: t - 4, there: { machine: {}, chat: 7 }, fromAgents: { lead: "x" } },
+    ]);
+    const { recent } = /** @type {any} */ (await createWatch({ call, now: () => t }).look());
+    assert.deepEqual(recent.map((/** @type {any} */ c) => [c.chain, c.runsOn, c.leadThere]), [
+      ["lead", undefined, undefined],
+      ["far", { machine: { id: "m-mac", name: "Mac mini" }, chat: "store", state: "works" }, undefined],
+      ["mine", undefined, { machine: "m-mac", chat: "plan" }],
+      ["team", undefined, undefined],
+      ["odd", undefined, undefined],
+    ]);
+  });
+
+  // (fails before: yes — the owner's of 12-25: a chat's branch stood on its row on its own machine alone, so the same
+  // chat's row was a line there and none here)
+  test("each chat says where it works and its branch as its own bar does, read beside the looks at a slow pace; no look waits for it, and an answer that is none of these is none", async () => {
+    let t = 50_000_000;
+    const { f, call } = fake();
+    const place = (/** @type {string} */ cwd, /** @type {Record<string, any>} */ o = {}) => ({ ok: true, place: cwd, main: "/w/shop", worktree: true, branch: "feat/cart", base: "main", onBase: false, ahead: 2, uncommitted: { files: 0 }, ...o });
+    f.chats = /** @type {any} */ ([
+      { id: "c1", title: "Cart", cwd: "/wt/cart", lastAt: t },
+      { id: "c2", title: "In the main folder", cwd: "/w/shop", lastAt: t - 1 },
+      { id: "c3", title: "Odd folder", cwd: "/w/odd", lastAt: t - 2 },
+      { id: "c4", title: "Its stand-in", cwd: "/w/shop", lastAt: t - 3, there: { machine: { id: "m-mac", name: "Mac" }, chat: "x", state: "rests" } },
+    ]);
+    /** @type {string[]} */
+    const asked = [];
+    let slow = /** @type {Promise<any> | null} */ (null);
+    const w = createWatch({
+      now: () => t,
+      desk: true,
+      call: async (p) => {
+        if (!p.startsWith("/git/where")) return call(p);
+        asked.push(...new URLSearchParams(p.split("?")[1]).getAll("cwd"));
+        await slow;
+        return { places: { "/wt/cart": place("/wt/cart"), "/w/shop": place("/w/shop", { worktree: false, branch: "main", onBase: true, ahead: 0 }), "/w/odd": { ok: true, place: 5, worktree: true, branch: {} } } };
+      },
+    });
+    const said = async () => {
+      const l = /** @type {any} */ (await w.look());
+      return l.recent.map((/** @type {any} */ c) => [c.chain, c.where?.text, c.apart?.text, c.branch]);
+    };
+    slow = new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual((await said()).map((/** @type {any[]} */ r) => r[1]), [undefined, undefined, undefined, undefined], "asked, and not waited for");
+    assert.deepEqual(asked, ["/wt/cart", "/w/shop", "/w/odd"], "each folder once, a stand-in's none");
+    await slow;
+    await new Promise((r) => setImmediate(r));
+    t += WATCH_MS;
+    assert.deepEqual(await said(), [["c1", "feat/cart", "↑2", "feat/cart"], ["c2", undefined, undefined, "main"], ["c3", undefined, undefined, undefined], ["c4", undefined, undefined, undefined]]);
+    assert.equal(asked.length, 3, "not at each look");
+    t += CHATS_MS + 1;
+    await said();
+    assert.equal(asked.length, 6, "a minute on, again");
+  });
+
   // (fails before: yes — the owner's of 12-22: a pinned chat behind the newest 200 came to no other machine's left bar)
   test("its chats are read whole, a page at a time: the newest 500 told, and those they stand under, each pinned chat and its threads, whatever their age; how a turn ended that did not finish", async () => {
     const t = 50_000_000;

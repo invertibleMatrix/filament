@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { RETRY_MS, readAsks } from "../src/ui/harness/lib/read-asks.js";
 import {
-  ALLOW_ONCE, DENY, NO_THREADS, OPEN_ON_NEEDS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, broughtWords, holdArchived, lastLetterFrom, mergedOf, nothingToMerge, thereRowWords, thereState, threadCardFacts, threadsLine, threadsMark,
+  ALLOW_ONCE, DENY, NO_THREADS, OPEN_ON_NEEDS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, broughtWords, holdArchived, lastLetterFrom, mergedOf, nothingToMerge, thereState, threadCardFacts, threadsLine, threadsMark,
   threadsUnder,
 } from "../src/ui/harness/lib/threads-pane.js";
 import { runnerWords } from "../src/ui/harness/lib/thread-letters.js";
@@ -201,8 +201,6 @@ test("a thread on another machine's card: on its machine, its state there in its
     "no read says it moves now: among the done, its pill saying why; Archive where it rests, is out of reach or archived there, not while its machine is away");
   assert.equal(card({ back: "the branch moved meanwhile" }).there?.line, "On Mac · its work did not come back: the branch moved meanwhile");
   assert.equal(card({ state: "ended", why: "gone", back: "the branch moved meanwhile" }).there?.line, "On Mac · out of reach: gone", "out of reach: nothing more comes, so no word on its last");
-  // The left bar's line under its name: its machine, and whether that answers.
-  assert.deepEqual([standIn(), standIn({ state: "away" }), standIn({ state: "ended" }), standIn({ state: "works" })].map(thereRowWords), ["On Mac", "On Mac · does not answer now", "On Mac · out of reach", "On Mac"]);
   assert.deepEqual(["asks", "works", "rests", "away", "ended", "archived"].map((s) => thereState(/** @type {any} */ (s))), ["needs", "works", "done", "done", "done", "done"]);
 });
 

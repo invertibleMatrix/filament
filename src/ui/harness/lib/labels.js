@@ -2860,18 +2860,18 @@ export function pinnedRows(rows) {
  * limits and threads", screen 8): its lead — the row that stands in the list at the head of its threads, which folds
  * them —, its step in — one under its lead, two under a thread of it, never more (`THREAD_STEPS`) —, and `deep` where it
  * stands further down than it is drawn, or under another chat than the one that started it (`threadsFinished`), so its
- * byline says whose thread it is (`threadOfWords`).
+ * byline says whose thread it is (`threadOfWords`); `up` the chat it stands under.
  * @template {{ id: string, threadOf?: string | null }} T
  * @param {T[]} top @param {Map<string, T[]>} under
- * @returns {Map<string, { lead: string, step: number, deep: boolean }>}
+ * @returns {Map<string, { lead: string, up: string, step: number, deep: boolean }>}
  */
 export function threadPlaces(top, under) {
-  /** @type {Map<string, { lead: string, step: number, deep: boolean }>} */
+  /** @type {Map<string, { lead: string, up: string, step: number, deep: boolean }>} */
   const at = new Map();
   /** @param {string} lead @param {string} id @param {number} depth */
   const walk = (lead, id, depth) => {
     for (const t of under.get(id) || []) {
-      at.set(String(t.id), { lead, step: Math.min(depth, THREAD_STEPS), deep: depth > THREAD_STEPS || (t.threadOf != null && String(t.threadOf) !== id) });
+      at.set(String(t.id), { lead, up: id, step: Math.min(depth, THREAD_STEPS), deep: depth > THREAD_STEPS || (t.threadOf != null && String(t.threadOf) !== id) });
       walk(lead, String(t.id), depth + 1);
     }
   };

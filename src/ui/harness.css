@@ -843,7 +843,7 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 @media (prefers-reduced-motion: reduce) { .sess-title.is-named, .now-title.is-named, .c-title.is-named { animation: none; } }
 .sess-age { color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; flex: none; }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-border); flex: none; }
-.sess-row:hover .sess-age { display: none; }
+.sess-row:not(.desk-row):hover .sess-age { display: none; }
 
 /* The left bar's sections (proposal_ux §3.2, §4.1): Now, Projects and the Library under one small capitalised name. */
 .lb-sec { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 6px 0 10px; border: 0; background: none; font: inherit; color: var(--color-foreground-subtlest); text-align: left; }
@@ -893,20 +893,13 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 .now-proj.c-pink { --chip: var(--color-sys-pink); --chip-text: var(--color-sys-pink-text); }
 .now-proj.c-indigo { --chip: var(--color-sys-indigo); --chip-text: var(--color-sys-indigo-text); }
 .now-proj.c-yellow { --chip: var(--color-sys-yellow); --chip-text: var(--color-sys-yellow-text); }
-/* Another machine's row (the remote desk of 11-22): its machine's icon in its colour and its name lead the line, cut
-   before the project's chip; greyed while that machine does not answer, its rows as they last stood. */
-.now-machine { flex: 0 1 auto; max-width: 40%; min-width: 0; display: inline-flex; align-items: center; gap: 3px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--color-foreground-subtle); }
-.now-machine-ic { display: flex; flex: none; }
-.now-machine-ic svg { width: 12px; height: 12px; }
-.now-machine-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.now-machine.c-blue .now-machine-ic { color: var(--color-sys-blue-text); }
-.now-machine.c-orange .now-machine-ic { color: var(--color-sys-orange-text); }
-.now-machine.c-green .now-machine-ic { color: var(--color-sys-green-text); }
-.now-machine.c-purple .now-machine-ic { color: var(--color-sys-purple-text); }
-.now-machine.c-teal .now-machine-ic { color: var(--color-sys-teal-text); }
-.now-machine.c-pink .now-machine-ic { color: var(--color-sys-pink-text); }
-.now-machine.c-indigo .now-machine-ic { color: var(--color-sys-indigo-text); }
-.now-machine.c-yellow .now-machine-ic { color: var(--color-sys-yellow-text); }
+/* A row's title, and the machine its chat runs on where that is another (`.row-on`). Another machine's row is greyed
+   while that machine does not answer, its rows as they last stood (the remote desk of 11-22). */
+.now-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.now-title-line > .now-title { flex: 0 1 auto; }
+.now-title-line > .row-on { margin-right: -3px; }
+.now-under.has-machine > .now-under-name { flex: 0 1 auto; }
+.now-under > .row-on { margin-inline: -2px; }
 .now-row.is-away > .now-tile, .now-row.is-away > .now-text, .now-thread.is-away > *, .now-under.is-away > * { opacity: 0.55; }
 /* Where a chat works, on a line of its own under its project's chip: a worktree's branch, quiet, cut before its mark. */
 .now-where { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 3px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
@@ -1048,8 +1041,6 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 .row-two.needs { color: color-mix(in oklab, var(--color-sys-orange-text) 82%, var(--color-foreground)); }
 .side-frame.wide .row-two { display: block; }
 .side-frame.wide .sess-row.where .row-where { display: none; }
-/* A thread on another machine: its second line names that machine with its state there, in place of the narrow bar's line. */
-.side-frame.wide .sess-row.has-two .row-there { display: none; }
 .side-frame.wide .sess-row.has-two { align-items: flex-start; padding-top: 5px; padding-bottom: 5px; }
 .side-frame.wide .sess-row.has-two > .row-lead, .side-frame.wide .sess-row.has-two > .sess-age { margin-top: 4px; }
 
@@ -3287,6 +3278,7 @@ textarea.zc-input { height: auto; padding: 8px; }
 .sess-row .sess-title { flex: 0 1 auto; min-width: 0; }
 .row-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; height: 24px; }
 .row-title-line .sess-title { flex: 0 1 auto; }
+.row-title-line > .row-on { margin-inline: -2px -4px; }
 .row-archived { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); flex: none; }
 .sess-row.tl { padding-top: 6px; padding-bottom: 6px; align-items: flex-start; }
 .sess-row.tl .row-lead { margin-top: 3px; }
@@ -3303,17 +3295,27 @@ textarea.zc-input { height: auto; padding: 8px; }
 .row-from { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: -2px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
 .sess-row.from { align-items: flex-start; }
 .sess-row.from:not(.tl) > .row-lead, .sess-row.from:not(.tl) > .sess-age { margin-top: 4px; }
-/* Another machine's chat under a project, and its machine's head when the list is grouped by machine (the remote desk
-   of 11-22): the machine's icon in its colour; greyed while that machine does not answer. */
-.desk-on.c-blue .row-where-ic, .desk-machine-ic.c-blue { color: var(--color-sys-blue-text); }
-.desk-on.c-orange .row-where-ic, .desk-machine-ic.c-orange { color: var(--color-sys-orange-text); }
-.desk-on.c-green .row-where-ic, .desk-machine-ic.c-green { color: var(--color-sys-green-text); }
-.desk-on.c-purple .row-where-ic, .desk-machine-ic.c-purple { color: var(--color-sys-purple-text); }
-.desk-on.c-teal .row-where-ic, .desk-machine-ic.c-teal { color: var(--color-sys-teal-text); }
-.desk-on.c-pink .row-where-ic, .desk-machine-ic.c-pink { color: var(--color-sys-pink-text); }
-.desk-on.c-indigo .row-where-ic, .desk-machine-ic.c-indigo { color: var(--color-sys-indigo-text); }
-.desk-on.c-yellow .row-where-ic, .desk-machine-ic.c-yellow { color: var(--color-sys-yellow-text); }
+/* The machine a row's chat runs on, where that is another (lib/row-machine.js; the owner's of 12-25), at the end of its
+   title's line, in the list and in Now: its icon in its colour, one under the other beside the ages, its name before it
+   where the title leaves room for the whole of it — the title takes its width first, and a name with no room wraps out
+   of sight. Greyed while that machine does not answer, as a machine's head is when the list is grouped by machine. */
+.row-on { flex: 1 1 12px; min-width: 12px; height: 16px; overflow: hidden; display: flex; flex-flow: row-reverse wrap; align-items: center; column-gap: 4px; }
+.row-on-ic { display: flex; align-items: center; flex: none; height: 16px; color: var(--color-foreground-subtle); }
+.row-on-ic svg { width: 12px; height: 12px; }
+.row-on-name { flex: none; max-width: 120px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); }
+/* The ages beside it take one width, so the icons keep their column: "2m", "14m" and "3h" alike. */
+.has-machine > :is(.sess-age, .now-age) { min-width: 22px; justify-content: flex-end; text-align: right; }
+.row-on.is-off { opacity: 0.55; }
+.row-on.c-blue .row-on-ic, .desk-machine-ic.c-blue { color: var(--color-sys-blue-text); }
+.row-on.c-orange .row-on-ic, .desk-machine-ic.c-orange { color: var(--color-sys-orange-text); }
+.row-on.c-green .row-on-ic, .desk-machine-ic.c-green { color: var(--color-sys-green-text); }
+.row-on.c-purple .row-on-ic, .desk-machine-ic.c-purple { color: var(--color-sys-purple-text); }
+.row-on.c-teal .row-on-ic, .desk-machine-ic.c-teal { color: var(--color-sys-teal-text); }
+.row-on.c-pink .row-on-ic, .desk-machine-ic.c-pink { color: var(--color-sys-pink-text); }
+.row-on.c-indigo .row-on-ic, .desk-machine-ic.c-indigo { color: var(--color-sys-indigo-text); }
+.row-on.c-yellow .row-on-ic, .desk-machine-ic.c-yellow { color: var(--color-sys-yellow-text); }
 .desk-row.is-away > .sess-main, .desk-machine.is-away { opacity: 0.55; }
+.is-away > :is(.now-text, .sess-main) .row-on.is-off { opacity: 1; }
 .desk-machine { display: flex; align-items: center; gap: 6px; }
 .desk-machine-ic { display: flex; flex: none; }
 .desk-machine-ic svg { width: 12px; height: 12px; }

@@ -13,6 +13,7 @@ import { WORDS } from "./words.js";
  * @property {string} [away]  the machine it continues on, or is on its way to; none where it is this one's
  * @property {boolean} [reach]  the acts of one another machine has are done there: that machine answers this window
  * @property {string} [at]  the machine whose page draws the menu, where the person sits at another
+ * @property {string} [silent]  why the machine a thread of it runs on, whose name and marks its row wears, does nothing now
  * @property {string} [lacks]  why an item with no act stands off, where it is not that the left bar lists the chat not yet
  * @property {boolean} viewOnly  a view-only device's page, which writes nothing: its paths and ids to copy, and Reload
  */
@@ -97,6 +98,8 @@ export function chatMenuItems(c, a) {
   const watch = watchItem(c, a.watch);
   /** An item another machine's chat takes there alone. @param {object} item @param {string} what */
   const there = (item, what) => (c.away && !c.reach ? { ...item, disabled: true, desc: `it is ${c.away}'s: ${what} it there` } : item);
+  /** An item of what the row wears of its chat on another machine. @param {object} item */
+  const worn = (item) => (c.silent ? { ...item, disabled: true, desc: c.silent } : item);
   // A thread goes where its lead goes: alone, it is detached first.
   const moveOn = c.away && elsewhere
     ? [
@@ -110,13 +113,13 @@ export function chatMenuItems(c, a) {
         { label: "Continue on another machine…", icon: "laptop", disabled: !c.has || !!c.away || c.thread || !a.moveOn, desc: c.away ? `it is ${c.away}'s: move it on from there` : c.thread ? "it goes with its lead: detach it to move it alone" : !a.moveOn && c.lacks ? c.lacks : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() },
       ];
   const items = [
-    { label: c.pinned ? "Unpin" : "Pin", icon: "pin", disabled: !c.has, onClick: () => a.pin(!c.pinned) },
-    there({ label: "Rename…", icon: "pencil", disabled: !c.has, onClick: () => a.rename() }, "rename"),
+    worn({ label: c.pinned ? "Unpin" : "Pin", icon: "pin", disabled: !c.has, onClick: () => a.pin(!c.pinned) }),
+    worn(there({ label: "Rename…", icon: "pencil", disabled: !c.has, onClick: () => a.rename() }, "rename")),
     c.archived
       ? { label: "Unarchive", icon: "archive", disabled: !c.has, onClick: () => a.unarchive() }
       : { label: "Archive", icon: "archive", disabled: !c.has, onClick: () => a.archive() },
     // Unread, it waits under Now's Done until it is opened.
-    there(by({ label: "Mark as unread", icon: "circle" }, a.markUnread), "mark"),
+    worn(there(by({ label: "Mark as unread", icon: "circle" }, a.markUnread), "mark")),
     // A thread becomes a chat of its own (the owner's design of 11-30, screen 8): letters with its lead stop.
     ...(c.thread ? [by({ label: "Detach from its lead", icon: "unlink" }, a.detach)] : []),
     { type: "separator" },

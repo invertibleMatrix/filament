@@ -560,18 +560,24 @@ better way taken, its SSH tunnel let go —, the app joins again at once by the 
 machine gone from your list only where that fails.
 
 **Every machine in one list.** Once another machine is kept, This computer's left bar lists every machine's chats,
-not its own alone. Now's **Needs you**, **Working** and **Done** hold the other machines' rows among this computer's,
-the newest first, each with its machine's icon in its colour and its name; Now's count says what needs you anywhere, in
-the list and on its button while the list is hidden. A row of a Space there that names no chat (a button it runs)
+not its own alone, and so does the bar of each machine that keeps the others: the same rows in the same order, each
+thread under its chat, whichever one you sit at. A row says a machine only where its chat runs on another: that
+machine's icon in its colour at the end of the title's line, beside the age, and before it the machine's name where the
+title leaves room for it, without its owner's (*Sam's MacBook Pro* says *MacBook Pro*). A thread on the machine of the
+chat it stands under wears the icon alone; a row with neither runs on the machine you sit at.
+Now's **Needs you**, **Working** and **Done** hold the other machines' rows among this computer's,
+the newest first; Now's count says what needs you anywhere, in the list and on its button while the list is hidden. A row of a Space there that names no chat (a button it runs)
 stays on that machine's page; a Space here of the same repository takes its news (*From your other machines*, in the
 Space's part of the harness's section).
 They stand as they do on their own machine: a chat and the threads it started are one group in Now, counted once, its
-threads and their agents at work under it; a chat you pinned there stands under **Pinned** here, whatever its age, its
-machine's icon and name on its line; and a chat's threads fold under it in its project, those finished behind one line, a
-long list behind **Show older**.
+threads and their agents at work under it; a chat you pinned there stands under **Pinned** here, whatever its age; and a
+chat's threads fold under it in its project, those finished behind one line, a long list behind **Show older**. A thread
+that runs on another machine than the chat that started it is one row, under that chat, on every one of them. Each row
+says the branch its chat works on, as its own machine's does, within a minute.
 Under **Projects**, a chat on another machine stands with the project here of the same repository — its git remote
 names it, on GitHub, GitLab or any host; two folders that are only paths say nothing across machines — and the rest
-stand in projects of their own, a repository on two machines as one. Each machine tells this computer as a turn begins
+stand in projects of their own, a repository on two machines as one. A project stands where its newest chat puts it,
+whichever machine has that chat, and its chats among each other by when they were last used. Each machine tells this computer as a turn begins
 or ends there, and as its agents' questions start or stop waiting for you, so its rows move within a few seconds; the
 app's look every ten seconds catches what a dropped connection missed. A press on another machine's chat — its row,
 or a chat Ctrl+K found there — shows it in place: that machine's own page of the chat, its header, its
@@ -8901,16 +8907,18 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   machine's page (the desktop app's: in a browser it is greyed, saying so). No question of it is answered here: answer
   it on Studio. **Archive** shows where it rests, is out of reach or is archived there, and none of its work came onto
   its branch yet; not while Studio does not answer, as it may still work there. Once some came, archive it from the
-  left bar when you have looked at it. Its row in the left bar says *On Studio* under its name, its mark its state
-  there; on a wide bar its second line says its branch here and its state there (*thread/login · asks you on Studio*),
-  and its hover card where it runs, that branch and its state. In Now, at work there it stands under Working with your
-  chat, and asking there, the row of its chat on Studio stays under Needs you with its **Allow once** / **Deny** cards
-  — where no such row shows, its own row does, *asks you on Studio*. Ctrl+K offers no setting rows on its page: they
+  left bar when you have looked at it. Its row in the left bar has its chat's name there, Studio's icon and name at the
+  end of its line and its state there as its mark; on a wide bar its second line says where it works there and what it
+  does — while the bar has no word of Studio's chats, its branch here and its state there (*thread/login · asks you on
+  Studio*) —, and its hover card where it runs, that branch and its state. Pinned, renamed or marked as unread from its
+  row, it is so on Studio, and on every machine that lists it; those stand off while Studio does not answer. In Now, at work or asking there, it stands in
+  your chat's group, as a thread that runs here does. Ctrl+K offers no setting rows on its page: they
   are its chat's on Studio. The desk does not list Studio's chat of it again. Its page here keeps the *Thread* tag,
   its brief's foot says *Runs on Studio* and its branch, and its
   box takes no words: its bar says *This thread runs on Studio. Write in it there; its lead's agent writes to it by
   letter.*, with Open on Studio and Bring back. Each move there reaches the page at once.
-- **On the machine it runs on** it is a thread of your chat there: its row, its card and its header's chip say
+- **On the machine it runs on** it is a thread of your chat there: it stands under your chat where that machine's left bar
+  lists Laptop's chats; else its row, and its card and its header's chip in any case, say
   *Thread of Build the login flow on Laptop*, its brief *Brief from Build the login flow on Laptop*, its letters *From
   the lead on Laptop* and *To the lead on Laptop*; inside it the *Thread* tag, that machine's own model and account,
   and its box's thread words. The lead's name is never a link to a chat of that machine: in the desktop app your press

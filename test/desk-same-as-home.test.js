@@ -200,9 +200,9 @@ test("two machines whose chats have the same ids: each its own groups and pins; 
   });
   assert.equal(folded.needs, "2");
   assert.deepEqual(folded.now.filter((/** @type {any} */ r) => r[0] === "Shader Ball").map((/** @type {any} */ r) => r[1]), ["5 threads", "5 threads"]);
-  const pins = ["Level tools", "Release notes", "Level tools", "Release notes"];
+  const pins = ["Level tools", "Level tools", "Release notes", "Release notes"];
   assert.deepEqual(folded.pinned.map((/** @type {any} */ r) => r[0]), pins);
-  assert.deepEqual(opened, ["Level tools", "Release notes", "Level tools", "> Bake textures", "> 2 finished", "Release notes"]);
+  assert.deepEqual(opened, ["Level tools", "Level tools", "> Bake textures", "> 2 finished", "Release notes", "Release notes"]);
   assert.deepEqual(closed, pins);
 });
 

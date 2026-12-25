@@ -89,12 +89,6 @@ export const THERE_WORDS = Object.freeze({ asks: "Needs you", works: "Working", 
 export const thereState = (s) => (s === "asks" ? "needs" : s === "works" ? "works" : "done");
 
 /**
- * A thread on another machine's line under its name in the left bar: its machine, and whether that does not answer now
- * or never will for it. @param {StandIn} t
- */
-export const thereRowWords = (t) => `On ${t.machine.name}${t.state === "away" ? " · does not answer now" : t.state === "ended" ? " · out of reach" : ""}`;
-
-/**
  * A thread on another machine's line on its card: its machine, and what keeps it from being followed —
  * its machine away, out of reach for good —, a question of it waiting there, or why its work last did not come back.
  * @param {StandIn} t

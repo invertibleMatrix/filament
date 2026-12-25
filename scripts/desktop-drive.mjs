@@ -449,7 +449,7 @@ async function driveDesk() {
   const nowSel = (/** @type {string} */ id) => `.now-row.is-there${key(id)}`;
   const listSel = (/** @type {string} */ id) => `.sess-row.desk-row${key(id)}`;
   const rowsNow = () =>
-    inD(`(() => { ${nowOpen}; const of = (s, name) => { const e = document.querySelector(s); return e ? { cls: [...e.classList].filter((c) => c.startsWith("is-")).join(" "), machine: e.querySelector(name)?.textContent || "" } : null }; return { done: of(${JSON.stringify(listSel(doneS))}, ".row-where-text"), ask: of(${JSON.stringify(nowSel(askS))}, ".now-machine-name") } })()`);
+    inD(`(() => { ${nowOpen}; const of = (s, name) => { const e = document.querySelector(s); return e ? { cls: [...e.classList].filter((c) => c.startsWith("is-")).join(" "), machine: e.querySelector(name)?.textContent || "" } : null }; return { done: of(${JSON.stringify(listSel(doneS))}, ".row-on-name"), ask: of(${JSON.stringify(nowSel(askS))}, ".row-on-name") } })()`);
   const now34 = /** @type {any} */ (await until(async () => {
     const r = /** @type {any} */ (await rowsNow());
     return r?.done && r?.ask ? r : null;

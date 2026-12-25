@@ -68,7 +68,7 @@ describe("another machine's rows in the left bar's Now", () => {
       here: { id: "m-here", name: "Desk" },
       machines: [{ id: "m-studio", name: "Studio", color: "teal", icon: "server", status: "online", flags: [], rows: { needs: [], works: [], done: [{ key: "chat:s3", chain: "s3", group: "done", title: "Widgets", fact: "done", tone: "done", tile: "done", at: Date.now() - 1000, under: [] }] }, recent: [] }],
     });
-    const more = deskGroups(d);
+    const more = deskLed(deskGroups(d), d);
     const now = createNow({
       h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (async () => ({ events: [] })),
       chats: () => null, unread: () => new Set(), holders: () => new Map(), onOpen: () => {}, onSeen: () => {},

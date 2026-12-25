@@ -23,8 +23,9 @@
 // — stays a row a chat.
 import { h, morphChildren, on } from "../lib/dom.js";
 import { api } from "./lib/api.js";
-import { ICONS, glyphOf } from "./lib/icons.js";
-import { awayWords, deskRowsIn } from "./lib/desk.js";
+import { ICONS } from "./lib/icons.js";
+import { awayWords, deskRowsIn, isTheirs } from "./lib/desk.js";
+import { rowMachine } from "./lib/row-machine.js";
 import { finishedWords } from "./lib/labels.js";
 import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
 import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, groupAt, leadOf, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, threadsLed, withThreads } from "./lib/now.js";
@@ -52,6 +53,8 @@ export const chipTone = (name) => {
 
 /** No other machine's rows. @type {import("./lib/desk.js").DeskGroups} */
 const NONE_MORE = { needs: [], works: [], done: [] };
+/** @type {ReadonlySet<string>} */
+const NONE_SHOWN = new Set();
 
 /**
  * @typedef {import("./lib/now.js").NowRow} NowRow
@@ -71,7 +74,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   moveRow?: (chain: string) => { attrs: Record<string, any>, button: HTMLElement } | null,
  *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, menuThere?: (row: DeskRow) => boolean, comes?: (row: DeskRow) => string, onDelete?: (row: NowRow) => void,
  *   named?: (chain: string, title: string) => number | null, card?: (el: HTMLElement, row: NowRow) => void,
- *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
+ *   more?: () => import("./lib/desk.js").DeskNow | null, on?: (row: NowRow) => import("./lib/row-machine.js").RowMachine | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
  *   backCards?: (row: DeskRow, mk: any) => any[], backKey?: () => string,
  *   hearsProgress?: boolean, finished?: { open: (lead: string) => boolean, fold: (lead: string) => void },
  *   shows?: (row: NowRow) => boolean }} o
@@ -82,9 +85,11 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   `finished`: whether a lead's finished line stands open, and its press, kept by its host with the lead's line in its
  *   list (the left bar's, sidebar.js `foldFinished`), which draws this Now again — without it, a line opens in this
  *   Now alone until the page goes;
- *   `more`: the other machines' Now (the remote desk of 11-22, lib/desk.js `deskLed`), drawn among its own rows, each
- *   with its machine's chip and greyed while that machine does not answer — never placed, never this Now's count to the
- *   rail —; `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `backCards`: the Bring back card
+ *   `more`: the other machines' Now (the remote desk of 11-22, lib/desk.js `deskLed`), grouped with its own rows — a
+ *   lead and its threads one group, whichever machine each runs on — and greyed while that machine does not answer; a
+ *   group with a chat of this computer's in it stands here by the same rules as its own, one of theirs alone while its
+ *   machine says it; `on`: the machine a row's chat runs on where it is not this one, at
+ *   the end of its title's line (lib/row-machine.js); `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `backCards`: the Bring back card
  *   of one of theirs whose changes wait there, under its row (desk-work.js), and `backKey` what they would draw, in a word, with what `comes` says of those on their way here;
  *   `named`: how far a name the side model just gave a chat has written itself in, in ms — null once it is written
  *   (Settings › Experimental): its row's title writes it in, a draw meanwhile patching it in place; `card`: a chat's
@@ -138,8 +143,16 @@ export function createNow(o) {
   let grouped = groups;
   /** What the bar's Now draws (`viewOf`): the groups whole, or what stands here. */
   let view = groups;
-  /** The other machines' rows as last read (`o.more`). @type {import("./lib/desk.js").DeskGroups} */
+  /** The groups of other machines' chats alone, as last read (`o.more`). @type {import("./lib/desk.js").DeskGroups} */
   let more = NONE_MORE;
+  /** What the other machines said last, by which the rows are grouped. @type {import("./lib/desk.js").DeskNow | null} */
+  let theirs = null;
+  /** A chat's facts, whichever machine has it. @param {string} chain */
+  const factsOf = (chain) => (theirs && isTheirs(chain) ? theirs.chats(chain) : o.chats(chain));
+  /** Whether a lead's group has a chat of this computer's in it, by which it is this Now's to place. @param {string} lead */
+  const holdsOurs = (lead) => !isTheirs(lead) || threadsLed(lead, factsOf).some((c) => !isTheirs(c));
+  /** A row made for a chat with none in its group. @param {string} chain @returns {NowRow} */
+  const madeRow = (chain) => theirs?.made(chain) || stayRow(chain, 0, { runs, chats: factsOf });
   /**
    * The chats that stand in the bar's Now: chain → when its row went (0 while Now has one) — a lead's group by its lead
    * (`leadOf`). @type {Map<string, number>}
@@ -147,6 +160,8 @@ export function createNow(o) {
   let placed = new Map();
   /** The threads that stand here with their lead, which `placed` holds: thread → its lead. @type {Map<string, string>} */
   let placedWith = new Map();
+  /** `shownNow`'s, as last drawn. @type {ReadonlySet<string>} */
+  let shown = NONE_SHOWN;
   /** The next settle is the person's own press (Fold, Clear, Earlier): nothing waits for the pointer. */
   let forced = false;
   /** A chat the next settle starts without (`home`), so its going is a move the bar draws. @type {string | null} */
@@ -319,26 +334,32 @@ export function createNow(o) {
    * @param {boolean} [force]  the person's own press: nothing waits for the pointer
    */
   function refresh(force = false) {
+    theirs = o.more?.() || null;
     const all = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), seen, now: Date.now() });
     const shows = o.shows;
     groups = shows ? { needs: all.needs.filter((r) => shows(r)), works: all.works.filter((r) => shows(r)), done: all.done.filter((r) => shows(r)) } : all;
-    grouped = withThreads(groups, { chats: o.chats, made: (c) => stayRow(c, 0, { runs, chats: o.chats }) });
+    const whole = withThreads(theirs ? { needs: [...groups.needs, ...theirs.needs], works: [...groups.works, ...theirs.works], done: [...groups.done, ...theirs.done] } : groups, { chats: factsOf, made: madeRow });
+    const oursIn = (/** @type {NowRow} */ r) => !isTheirs(r.chain) || !!r.threads?.some((t) => !isTheirs(t.chain));
+    /** A list's groups with a chat of this computer's in them, or those without. @param {boolean} ours @returns {any} */
+    const those = (ours) => ({ needs: whole.needs.filter((r) => oursIn(r) === ours), works: whole.works.filter((r) => oursIn(r) === ours), done: whole.done.filter((r) => oursIn(r) === ours) });
+    [grouped, more] = theirs ? [those(true), those(false)] : [whole, NONE_MORE];
+    shown = shownNow();
     const pressed = force || forced;
     forced = false;
     if (o.place && settle(pressed)) o.onMoved?.();
+    shown = shownNow();
     view = viewOf();
-    more = o.more?.() || NONE_MORE;
     // A row's age as it reads: it moves with the clock, and with what it counts from — a chat's work stretch heard after
     // its row was drawn, as a page that loads afresh hears it. Another machine's rows, and whether it answers, too.
     const t = Date.now();
-    const theirs = deskRowsIn([...more.needs, ...more.works, ...more.done]);
-    const ages = [...view.needs, ...view.works, ...view.done, ...theirs].map((r) => (r.due ? "" : ageOf(r.at, t))).join(",");
+    const inMore = deskRowsIn([...more.needs, ...more.works, ...more.done]);
+    const ages = [...view.needs, ...view.works, ...view.done, ...inMore].map((r) => (r.due ? "" : ageOf(r.at, t))).join(",");
     // Earlier pressed too: the other machines' Done past their newest three moves nothing else (the review of s1b).
     // What its head says too: folded, the bar's Now draws no row, and its head is read from every one (`headOf`).
     const said = headOf();
     // Which leads' finished lines stand open, its own or its host's press (`finishedOpen`).
-    const opened = [...view.needs, ...view.works, ...view.done, ...grouped.needs, ...grouped.works, ...grouped.done, ...theirs].filter((r) => r.threads?.length && finishedOpen(r.chain)).map((r) => r.chain).join(",");
-    const k = `${nowKey(view)}\0${nowKey(more)}\0${theirs.map((r) => `${r.machine.status}:${r.machine.name}:${r.machine.color}:${r.machine.icon}`).join(",")}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${opened}\0${o.backKey?.() ?? ""}\0${said.quiet ? `quiet:${quietWords(grouped.done, t)}:${grouped.done.length}` : `needs:${said.needing}`}`;
+    const opened = [...view.needs, ...view.works, ...view.done, ...grouped.needs, ...grouped.works, ...grouped.done, ...inMore].filter((r) => r.threads?.length && finishedOpen(r.chain)).map((r) => r.chain).join(",");
+    const k = `${nowKey(view)}\0${nowKey(more)}\0${JSON.stringify([...deskRowsIn(/** @type {any} */ ([...view.needs, ...view.works, ...view.done])), ...inMore].map((r) => [o.on?.(r) || 0, r.machine?.status || 0]))}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${opened}\0${o.backKey?.() ?? ""}\0${said.quiet ? `quiet:${quietWords(grouped.done, t)}:${grouped.done.length}` : `needs:${said.needing}`}`;
     if (k === drawnKey && Date.now() - drawnAt < 60_000) return;
     drawnKey = k;
     draw();
@@ -351,6 +372,17 @@ export function createNow(o) {
       counted = [needs, works];
       o.onCount?.(needs, works);
     }
+  }
+
+  /**
+   * The other machines' chats that stand in the bar's Now, by their ids: every one of a group of theirs alone — none while
+   * it is folded, their Done's newest three until Earlier is pressed: the rest stand in their projects (one chat, one
+   * place; the review of s1b) —, and those of a group placed here (`settle`).
+   */
+  function shownNow() {
+    if (!open || !theirs) return NONE_SHOWN;
+    const groups = deskRowsIn([...more.needs, ...more.works, ...(earlier ? more.done : more.done.slice(0, DONE_SHOWN))]);
+    return new Set([...groups.map((r) => (r.thread ? r.key : r.chain)), ...[...placed.keys(), ...placedWith.keys()].filter(isTheirs)]);
   }
 
   /**
@@ -373,25 +405,26 @@ export function createNow(o) {
     const t = Date.now();
     const until = force ? 0 : Number(o.held?.()) || 0;
     const opened = o.current?.() || null;
-    const current = opened && leadOf(opened, o.chats);
+    const lead = opened && leadOf(opened, factsOf);
+    const current = lead && holdsOurs(lead) ? lead : null;
     const wanted = wantedOf();
-    const home = sentHome && leadOf(sentHome, o.chats);
+    const home = sentHome && leadOf(sentHome, factsOf);
     sentHome = null;
     // A chat placed before it was known as a thread stands by its lead now, as long as the longest of them.
     /** @type {Map<string, number>} */
     const from = new Map();
     for (const [c, went] of placed) {
-      const l = leadOf(c, o.chats);
-      if (l === home) continue;
+      const l = leadOf(c, factsOf);
+      if (l === home || !holdsOurs(l)) continue;
       const had = from.get(l);
       from.set(l, had === undefined ? went : had === 0 || went === 0 ? 0 : Math.max(had, went));
     }
     const next = placeChats(from, wanted, { now: t, current, open, held: until > t });
     // A chat gone from the bar (deleted, archived) stays nowhere; one that went to another machine stands by its row there.
-    for (const [c, went] of next) if (went && (!o.chats(c) || o.left?.(c))) next.delete(c);
+    for (const [c, went] of next) if (went && (!factsOf(c) || o.left?.(c))) next.delete(c);
     /** @type {Map<string, string>} */
     const withLead = new Map();
-    for (const l of next.keys()) for (const c of threadsLed(l, o.chats)) withLead.set(c, l);
+    for (const l of next.keys()) for (const c of threadsLed(l, factsOf)) withLead.set(c, l);
     const moved = next.size !== placed.size || [...next.keys()].some((c) => !placed.has(c)) || withLead.size !== placedWith.size || [...withLead.keys()].some((c) => !placedWith.has(c));
     placed = next;
     placedWith = withLead;
@@ -403,6 +436,11 @@ export function createNow(o) {
     return moved;
   }
 
+  /** The row of a chat that stays a while (`stayRow`), one of theirs by what its machine says of it. @param {string} chain @param {number} since @returns {NowRow} */
+  const stayOf = (chain, since) => {
+    const made = isTheirs(chain) ? theirs?.made(chain) : null;
+    return made ? { ...made, ...(since > 0 ? { at: since } : {}) } : stayRow(chain, since, { runs, chats: factsOf });
+  };
   /**
    * What this Now draws: every group whole, or — the bar's own — a chat's row only where it stands here, with those that
    * stay a while (`stayRow`) under Done, newest first — or, at work, under Working. A lead that stays a while stays with
@@ -414,8 +452,8 @@ export function createNow(o) {
     const here = (/** @type {NowRow} */ r) => !!r.thread || !!r.space || placed.has(r.chain);
     const rows = [...grouped.needs, ...grouped.works, ...grouped.done].filter((r) => !r.thread && !r.space);
     const rowed = new Set(rows.flatMap((r) => [r.chain, ...(r.threads || []).map((t) => t.chain)]));
-    const stays = [...placed].filter(([c]) => !rowed.has(c)).map(([c, since]) => stayRow(c, since, { runs, chats: o.chats }));
-    const stay = withThreads({ needs: [], works: stays.filter((r) => r.group === "works"), done: stays.filter((r) => r.group === "done") }, { chats: o.chats, made: (c) => stayRow(c, 0, { runs, chats: o.chats }) });
+    const stays = [...placed].filter(([c]) => !rowed.has(c)).map(([c, since]) => stayOf(c, since));
+    const stay = withThreads({ needs: [], works: stays.filter((r) => r.group === "works"), done: stays.filter((r) => r.group === "done") }, { chats: factsOf, made: madeRow });
     const newest = (/** @type {NowRow} */ a, /** @type {NowRow} */ b) => groupAt(b) - groupAt(a);
     return {
       needs: grouped.needs.filter(here),
@@ -431,9 +469,12 @@ export function createNow(o) {
       for (const [c, went] of placed) if (went) placed.set(c, -Infinity);
       forced = true;
     }
-    o.onSeen(grouped.done.flatMap((r) => [r.chain, ...(r.threads || []).map((t) => t.chain)]));
-    // Another machine's, seen there: each goes from here as its machine's list says it next.
-    if (more.done.length) o.onSeenMore?.(deskRowsIn(more.done).filter((r) => !r.stay));
+    const done = deskRowsIn(/** @type {any} */ ([...grouped.done, ...more.done]));
+    // Another machine's, seen there: each goes from here as its machine's list says it next. Before this computer's own,
+    // whose mark draws Now again: a group of both goes whole.
+    const away = done.filter((r) => r.machine && !r.stay);
+    if (away.length) o.onSeenMore?.(away);
+    o.onSeen(done.filter((r) => !r.machine).map((r) => r.chain));
     // Where marking them seen drew nothing again, they go all the same.
     if (forced) refresh();
   }
@@ -449,8 +490,8 @@ export function createNow(o) {
    * @param {NowRow} r @param {number} now @param {boolean} placing @param {boolean} [bar]
    */
   function rowEl(r, now, placing, bar = false) {
-    // Another machine's row (lib/desk.js): its machine's chip leads its line, it is greyed while that machine does not
-    // answer, and a press opens it there — no menu, no Delete, no mark of this computer's.
+    // Another machine's row (lib/desk.js): it is greyed while that machine does not answer, and a press opens it there —
+    // no menu, no Delete, no mark of this computer's.
     const there = /** @type {any} */ (r).machine ? /** @type {DeskRow} */ (r) : null;
     const away = there ? awayWords(there.machine) : "";
     // Whose model its chat or its agent runs on, its maker's tile (ui-marks; its group's head says what it needs); a row
@@ -466,10 +507,6 @@ export function createNow(o) {
         html: /** @type {any} */ (ICONS)[r.icon] || ICONS.messageSquare,
       });
     const line = mk("span", { class: "now-line" },
-      there
-        ? mk("span", { class: `now-machine c-${there.machine.color}`, title: away || `On ${there.machine.name}` },
-          mk("span", { class: "now-machine-ic", html: glyphOf(there.machine.icon) }), mk("span", { class: "now-machine-name" }, there.machine.name))
-        : null,
       r.project ? mk("span", { class: `now-proj c-${chipTone(r.project)}` }, r.project) : null,
       mk("span", { class: `now-fact${r.tone ? ` ${r.tone}` : ""}` }, r.fact));
     // Where its chat works — a worktree's branch —, so chats of one project tell apart (the owner's of 10-31), and what
@@ -497,9 +534,10 @@ export function createNow(o) {
     const flip = there ? there.key : r.thread || r.space ? `now:${r.key}` : `chat:${r.chain}`;
     const go = () => (there ? o.onOpenMore?.(there) : o.onOpen(r));
     const move = there || r.thread || r.space ? null : o.moveRow?.(r.chain);
+    const at = o.on?.(r);
     const row = mk("div", {
       ...move?.attrs,
-      class: `now-row is-${r.group}${current ? " is-current" : ""}${r.stay ? " is-stay" : ""}${there ? " is-there" : ""}${away ? " is-away" : ""}`,
+      class: `now-row is-${r.group}${current ? " is-current" : ""}${r.stay ? " is-stay" : ""}${there ? " is-there" : ""}${away ? " is-away" : ""}${at ? " has-machine" : ""}`,
       role: "button",
       tabindex: "0",
       "data-key": flip,
@@ -518,7 +556,7 @@ export function createNow(o) {
         else if (e.key === "Delete" && o.onDelete && !there && !r.thread && !r.space) { e.preventDefault(); o.onDelete(r); }
       },
     }, tile,
-      mk("span", { class: "now-text" }, titleOf(r), line, place),
+      mk("span", { class: "now-text" }, mk("span", { class: "now-title-line" }, titleOf(r), rowMachine(mk, at)), line, place),
       // A come-back's row says how long until it, where another row says how long since (the Designer's of 10-27).
       mk("span", { class: "now-age" }, unread, r.due ? comeBackInShort(r.due, now) : ageOf(r.at, now)), move?.button);
     if (carded) o.card?.(row, r);
@@ -588,15 +626,16 @@ export function createNow(o) {
     const key = there ? there.key : `chat:${t.chain}`;
     const go = () => (there ? o.onOpenMore?.(there) : o.onOpen(t));
     const badge = t.tone === "error" ? "err" : t.group === "needs" ? "needs" : t.group === "done" ? "done" : null;
+    const at = o.on?.(t);
     const line = mk("div", {
-      class: `now-under now-thread${current ? " is-current" : ""}${t.ofWords ? " has-of" : ""}${there ? " is-there" : ""}${away ? " is-away" : ""}`,
+      class: `now-under now-thread${current ? " is-current" : ""}${t.ofWords ? " has-of" : ""}${there ? " is-there" : ""}${away ? " is-away" : ""}${at ? " has-machine" : ""}`,
       role: "button",
       tabindex: "0",
       "data-key": key,
       "data-flip": key,
       ...(there ? { "data-machine": there.machine.id } : { "data-chain": t.chain }),
       ...(current ? { "aria-current": "page" } : {}),
-      title: [t.title, t.ofWords, t.fact, away].filter(Boolean).join(" · "),
+      title: [t.title, there ? `on ${there.machine.name}` : "", t.ofWords, t.fact, away].filter(Boolean).join(" · "),
       onclick: go,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
@@ -608,6 +647,7 @@ export function createNow(o) {
       t.ofWords
         ? mk("span", { class: "now-where now-of" }, mk("span", { class: "now-where-ic", html: ICONS.messagesSquare }), mk("span", { class: "now-where-text" }, t.ofWords))
         : null,
+      rowMachine(mk, at),
       t.tone ? mk("span", { class: `now-fact ${t.tone}` }, t.fact) : mk("span", { class: "now-age" }, ageOf(t.at, now)));
     if (menued(t, there)) {
       on(line, "contextmenu", (/** @type {MouseEvent} */ e) => {
@@ -724,14 +764,14 @@ export function createNow(o) {
     const nodes = [];
     if (needs.length) nodes.push(groupHead("needs"), ...needs.map((r) => rowEl(r, now, placing, !!w.bar)));
     if (works.length) nodes.push(groupHead("works"), ...works.map((r) => rowEl(r, now, placing, !!w.bar)));
-    const shown = both(placing || earlier ? g.done : g.done.slice(0, DONE_SHOWN), theirDone);
-    if (shown.length) {
+    const rows = both(placing || earlier ? g.done : g.done.slice(0, DONE_SHOWN), theirDone);
+    if (rows.length) {
       // The bar's Done row of the chat open stays until it is left (`clearDone`): a Clear that would move nothing is none.
       const opened = placing ? o.current?.() : null;
-      const lead = opened ? leadOf(opened, o.chats) : null;
-      const clearable = !lead || shown.some((r) => leadOf(r.chain, o.chats) !== lead);
+      const lead = opened ? leadOf(opened, factsOf) : null;
+      const clearable = !lead || rows.some((r) => leadOf(r.chain, factsOf) !== lead);
       // Another machine's Done row carries its Bring back card too: its turn ended with changes waiting there.
-      nodes.push(groupHead("done", clearable), ...shown.map((r) => rowEl(r, now, placing, !!w.bar)));
+      nodes.push(groupHead("done", clearable), ...rows.map((r) => rowEl(r, now, placing, !!w.bar)));
       const own = placing ? (earlier ? 0 : grouped.done.filter((r) => !r.thread && !placed.has(r.chain)).length) : earlier ? 0 : Math.max(0, g.done.length - DONE_SHOWN);
       const left = own + more.done.length - theirDone.length;
       if (left > 0) {
@@ -823,7 +863,7 @@ export function createNow(o) {
     /** What a chat waits on you for, in its Needs you row's words — its own before its threads'; "" when nothing. @param {string} chain */
     factOf: (chain) => (groups.needs.find((r) => r.chain === chain && !r.thread) || groups.needs.find((r) => r.chain === chain))?.fact || "",
     /** Whether a chat stands in the bar's Now — drawn here, a thread with its lead, and not in its project. @param {string} chain */
-    stands: (chain) => !!o.place && (placed.has(chain) || placedWith.has(chain)),
+    stands: (chain) => !!o.place && (placed.has(chain) || placedWith.has(chain) || shown.has(chain)),
     /**
      * A chat with nothing left to show here goes home to its project at once, open or not, with its lead's group: Not now
      * gave its message back, so nothing ran and nothing finished (the owner's of 11-01). One Now still has a row for
@@ -882,11 +922,7 @@ export function createNow(o) {
     get done() { return groups.done; },
     /** Its three groups as they stand: Your Space's Today reads them (S5b). */
     groups: () => groups,
-    /**
-     * The other machines' rows the bar's Now shows now, a group's threads with its lead, by key: none while it is folded, their Done's newest three until
-     * Earlier is pressed — the rest stand in their projects (one chat, one place; the review of s1b).
-     * @returns {Set<string>}
-     */
-    theirsShown: () => (open ? new Set(deskRowsIn([...more.needs, ...more.works, ...(earlier ? more.done : more.done.slice(0, DONE_SHOWN))]).map((r) => r.key)) : new Set()),
+    /** The other machines' chats the bar's Now shows now, and this computer's threads of them (`shownNow`). */
+    theirsShown: () => shown,
   };
 }

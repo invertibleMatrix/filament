@@ -119,7 +119,8 @@ that lets this machine's **Agents** in (skill **filament-remote-agents**):
   lead** ends letters both ways and archives its chat there, as deleting the lead does for each of its threads on
   another machine. While that machine does not answer, each waits and goes as it answers, after a restart too; one it
   never will (it says its chat there is gone, or this machine was revoked or forgotten) is dropped and logged.
-- **On its own machine** it reads *Thread of <lead> on <machine>*: its row, its header's chip, its brief and its
+- **On its own machine** it stands under its lead where that machine's left bar lists this one's chats, and reads
+  *Thread of <lead> on <machine>*: its header's chip, its brief and its
   letters name its lead there, never as a chat of that machine's; in the desktop app the person's press on the lead's
   name opens it here. A rule this chat keeps it to reads *Kept by its lead on <machine>* there, with no Forget; a chat
   holding a rule pattern past 1,000 characters starts no thread on another machine, saying so.
@@ -175,10 +176,10 @@ that lets this machine's **Agents** in (skill **filament-remote-agents**):
   too —, Done, Away, Out of reach, Archived), its branch here, **Bring back** where it rests with a branch (what
   came, or why not, on the card until its next turn there), **Open on <machine>** (the desktop app's, from any
   machine's page in it), and **Archive** where it rests, is out of reach or is archived there with nothing come onto
-  its branch, never while its machine is away; its questions are answered there. Its row in the left bar says
-  *On <machine>*, a wide bar's second line its branch and its state there; in Now, at work there it stands under
-  Working with its lead, and asking there its chat on that machine stays in Needs you with its answer cards. Its own
-  page here takes no words and Ctrl+K offers it no settings: its bar says where it runs, with Open on and Bring back.
+  its branch, never while its machine is away; its questions are answered there. In the left bar it is one row
+  under its lead on every machine, that machine's icon and name at the end of its line, its Pin, Rename and Mark as
+  unread done there; in Now, at work or asking there, it stands in its lead's group. Its own page here
+  takes no words and Ctrl+K offers it no settings: its bar says where it runs, with Open on and Bring back.
 
 ### Watch through the starter
 

@@ -170,7 +170,7 @@ test("a thread on another machine: its second line and card say the branch its w
     };
     assert.deepEqual(two("asking"), ["thread/asking · asks you on Mac", true], "a question of it waits for you there");
     assert.deepEqual(two("resting"), ["thread/resting · finished on Mac", false]);
-    assert.deepEqual(all(rowOf(host, "asking"), "row-there").map((el) => String(el.textContent)), ["On Mac"], "the narrow bar's line under its name");
+    assert.deepEqual(all(rowOf(host, "asking"), "row-on").map((el) => [el.getAttribute("aria-label"), String(el.textContent)]), [["on Mac", "Mac"]], "that machine at the end of its title's line");
 
     const row = rowOf(host, "asking");
     const card = await cardOver(row, "the stand-in's card");
