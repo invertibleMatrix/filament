@@ -109,10 +109,18 @@ export function chromePage(html, ready) {
     assert.equal(await page(ready), true, [ready, ...errors].join("\n"));
   });
   after(async () => {
+    // Chrome closes itself, its helper processes with it: one killed leaves those behind, and on Windows they hold the
+    // profile. Killed only where it does not.
+    const ended = chrome && chrome.exitCode === null ? new Promise((r) => chrome.once("exit", r)) : null;
+    const within = (/** @type {number} */ ms) => Promise.race([ended, new Promise((r) => setTimeout(r, ms).unref())]);
+    sessionId = "";
+    if (ws?.readyState === WebSocket.OPEN) void send("Browser.close").catch(() => {});
+    else chrome?.kill();
+    await within(5000);
+    if (chrome?.exitCode === null) chrome.kill();
+    await within(5000);
     ws?.close();
-    chrome?.kill();
     server?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), setTimeout(r, 5000).unref()));
     // The throwaway profile, once Chrome lets go of it.
     if (profile) await removeDirs(profile);
   });
