@@ -528,7 +528,7 @@ export function pageKept(said) {
  * tailnet) moves there once nothing is lost by it — no turn at work there (`busy`), and the page out of sight or no key
  * pressed in it for `TYPED_MS`. A page that moves takes what it kept for this tab with it (`carryFor`).
  * @param {{ win: any, View: any, sessionOf: (partition: string) => any, railPage: string, railPreload: string, machinePreload?: string,
- *   machines: () => Machine[], localWatched: () => Watched, look: () => { dark: boolean, colors: { color: string, symbolColor: string } | null },
+ *   machines: () => Machine[], localWatched: () => Watched, asleep?: (id: string) => boolean, look: () => { dark: boolean, colors: { color: string, symbolColor: string } | null },
  *   guard: (contents: any, o: { originOf: () => string | null, prefs: object, onChild: (child: any) => void }) => void, grants: (ses: any, originOf: () => string | null) => void,
  *   pick?: typeof pickRoute, log?: (line: string) => void, now?: () => number, every?: typeof setInterval, stopEvery?: typeof clearInterval, platform?: string,
  *   keep?: { add: (m: { id: string, name: string, routes: import("./machines.js").Route[], partition?: string }) => Machine, remove: (id: string) => boolean, off?: (id: string, off: boolean) => Machine | null, rename?: (id: string, name: string) => Machine | null,
@@ -541,7 +541,7 @@ export function pageKept(said) {
  *   updateHere?: () => void, updateFailed?: (detail: string) => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
  *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number,
  *   group?: Pick<import("./machine-group.js").MachineGroup, "offer" | "join" | "goes" | "remove"> | null, askRemove?: (q: { name: string, brought: string[] }) => Promise<{ lost: boolean, also: boolean } | null>, warn?: (message: string, detail: string) => void }} o
- *   `keep`: the machines kept, added, removed, disconnected and connected again, and their colour and icon chosen
+ *   `asleep`: whether a machine that does not answer said it goes to sleep; `keep`: the machines kept, added, removed, disconnected and connected again, and their colour and icon chosen
  *   (lib/machines.js over the app's file); `menu`: a machine's own menu, at the pointer; `confirm`: the app's question before a machine goes; `ownId`: this computer's own Filament's id, which
  *   is never added as another machine; `peers`: the tailnet's machines that answer as a Filament; `waiting`: each
  *   machine's chats that wait on you, as the app's watch last saw them; `working`: its turns at work, null where that is
@@ -562,7 +562,7 @@ export function pageKept(said) {
  *   one of them goes from all of them, null where the person did not say so; `warn`: something of it said
  *   that is still theirs to do, or that did not go
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500, group = null, askRemove = async () => null, warn = () => {} }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, asleep = () => false, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500, group = null, askRemove = async () => null, warn = () => {} }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -632,7 +632,12 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
 
   const shown = () => list.length > 1;
   const machineOf = (/** @type {string} */ id) => pairing.get(id) || list.find((m) => m.id === id) || null;
-  const statusOf = (/** @type {string} */ id) => (id === LOCAL_ID ? localWatched() : machineOf(id)?.off ? OFF_WATCHED : (watched.get(id) ?? null));
+  const statusOf = (/** @type {string} */ id) => {
+    if (id === LOCAL_ID) return localWatched();
+    if (machineOf(id)?.off) return OFF_WATCHED;
+    const w = watched.get(id) ?? null;
+    return w && w.status !== "online" && asleep(id) ? { ...w, status: /** @type {const} */ ("offline"), why: "asleep" } : w;
+  };
   const alive = (/** @type {any} */ v) => !!v && !v.webContents.isDestroyed();
   const rowsNow = () => railRows(list, statusOf, active, waiting, (id) => updates.get(id)?.note ?? null, working);
   /** Whether a machine's Filament is older than this app's, as it last answered: one this app may update. @param {Machine} m */

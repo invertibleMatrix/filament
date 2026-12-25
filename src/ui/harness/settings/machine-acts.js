@@ -368,6 +368,8 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
     const why = await askRemove(x);
     if (why) await pressGroup(() => call(`/group/machines/${encodeURIComponent(x.mark)}`, { method: "DELETE", body: why }), `${x.name} is removed from your machines`, "Not removed");
   };
+  /** One that is asleep asked to wake: its row says when it did. @param {any} x */
+  const wakeYours = (x) => pressGroup(() => call(`/group/machines/${encodeURIComponent(x.mark)}/wake`, { method: "POST", body: {} }), `${x.name} was asked to wake`, "Not woken");
   /** Shut out here alone, or let in again. @param {any} x */
   const blockYours = async (x) => {
     const on = !x.blocked;
@@ -416,7 +418,7 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
   return {
     revoke, clearCopies, forget, setGrant, signOut,
     letThere, useModels, fullThere, useBrowser, leftBar, copyKeysThere, forgetThere,
-    removeYours, blockYours, leaveYours, chooseYours,
+    removeYours, blockYours, leaveYours, wakeYours, chooseYours,
     /** Whether a grant of a device's is being saved. @param {any} d @param {string} grant */
     saving: (d, grant) => granting.has(`${d.id}:${grant}`),
     /** Whether a machine's switch was moved and has no answer yet. @param {any} x */

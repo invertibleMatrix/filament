@@ -1977,6 +1977,7 @@ export const COMMANDS = [
       "                      then check what it could reach. The machines only it brought go too by --with-brought, or",
       "                      stay by --keep-brought",
       "shut-out <machine>    out of this machine alone; let-in takes that back",
+      "wake <machine>        one that is asleep, by those of yours that are on its network; says whether it woke",
       "leave                 this machine out of yours, before you sell it or give it away",
       "While the Filament app runs, who is yours is changed in its window: Settings › Machines, and Add a machine in",
       "the machines menu.",

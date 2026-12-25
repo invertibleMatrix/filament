@@ -2,8 +2,9 @@
 // `filament machines …`: the machines this command line reaches, and which of them are the person's (one group of
 // machines, 12-25: one added on any is every other's, services/group). add makes one theirs, or a server they rent, by
 // a pairing's link as `connect` takes it, or by its name where it is connected already; remove takes one from all of
-// them, for good; shut-out keeps it from this one alone; leave takes this one out. Who is whose is moved by a press:
+// them, for good; shut-out keeps it from this one alone; wake asks one that sleeps to wake; leave takes this one out. Who is whose is moved by a press:
 // while the desktop app runs its window makes it, and the refusal says where.
+import { setTimeout as sleep } from "node:timers/promises";
 import { isMachine } from "../services/group/entry.js";
 import { introduce, refusal } from "../services/group/introduce.js";
 import { CliError, EXIT, connect } from "./client.js";
@@ -11,11 +12,13 @@ import { flagValue } from "./flows.js";
 import { need } from "./library.js";
 import { connectRemote, connectTo, disconnect, machineOf, nameKey, pairingOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 
-export const MACHINES_USAGE = "machines [--load] | machines add <link | machine> --mine | --rented | machines remove <machine> [--lost] [--with-brought | --keep-brought] | machines shut-out | let-in <machine> | machines leave";
+export const MACHINES_USAGE = "machines [--load] | machines add <link | machine> --mine | --rented | machines remove <machine> [--lost] [--with-brought | --keep-brought] | machines shut-out | let-in <machine> | machines wake <machine> | machines leave";
+/** How often a machine asked to wake is looked for. */
+const WAKE_LOOK_MS = 1000;
 
 /** @typedef {{ dataDir: string, words: string[], flags: Record<string, string | true>, signal?: AbortSignal }} Run */
 /** How a list is said, as the other commands say theirs. @typedef {{ table: (rows: string[][]) => string, when: (at: number) => string, ago: (ms: number) => string }} Say */
-/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string } }} Member */
+/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string }, asleep?: number, waking?: { at: number, failed?: true } }} Member */
 
 /** A Filament's API asked, a refusal answered as it came (services/group/introduce.js). @param {any} client @returns {import("../services/group/introduce.js").Ask} */
 const askOf = (client) => async (path, { method = "GET", body, ms } = {}) => {
@@ -73,7 +76,8 @@ async function list(r, { table, when, ago }) {
   /** @param {any} m */
   const yours = (m) => `${m.yours === "own" ? "yes" : m.yours === "rented" ? "rented" : "no"}${m.shutOut ? ", shut out here" : ""}`;
   const lines = [table([["name", ...(g ? ["yours"] : []), "address", "as", "since"], ...json.map((m) => [m.name, ...(g ? [yours(m)] : []), m.url || "-", m.device ? `${m.device} (${m.scope})` : "not connected", m.connectedAt ? when(m.connectedAt) : "-"])])];
-  for (const m of g?.machines ?? []) if (m.last && !m.last.answered && !m.blocked) lines.push(`${m.name} did not answer ${ago(Date.now() - m.last.at)} ago: ${m.last.words}`);
+  for (const m of g?.machines ?? []) if (m.asleep && !m.blocked) lines.push(`${m.name} went to sleep ${ago(Date.now() - m.asleep)} ago: filament machines wake ${/\s/.test(m.name) ? `"${m.name}"` : m.name}`);
+    else if (m.last && !m.last.answered && !m.blocked) lines.push(`${m.name} did not answer ${ago(Date.now() - m.last.at)} ago: ${m.last.words}`);
   if (g?.strange) lines.push("Your other machines do not know the key this one signs with now: add one of them again (filament machines add), and the others hear of it.");
   // A server the person rents is told no address of theirs, and opens none; and while the app runs, its window opens them.
   const open = g?.person === "app" ? null : (g?.machines ?? []).find((/** @type {Member} */ m) => m.ways.length && !m.blocked && !kept.some((x) => x.machine.id === m.id && x.device.scope !== "agent"));
@@ -168,7 +172,7 @@ export async function runMachines(r, { ready, ...say }) {
   const [sub = "list", ...words] = r.words;
   if (sub === "list") return list(r, say);
   if (sub === "add") return add(r, words);
-  if (!["remove", "shut-out", "let-in", "leave"].includes(sub)) throw new CliError(`no machines command "${sub}" — usage: filament ${MACHINES_USAGE}`, EXIT.usage);
+  if (!["remove", "shut-out", "let-in", "wake", "leave"].includes(sub)) throw new CliError(`no machines command "${sub}" — usage: filament ${MACHINES_USAGE}`, EXIT.usage);
   const { client } = await ready();
   const g = await client.get("/group");
   const here = g.machine?.name || "this machine";
@@ -181,6 +185,17 @@ export async function runMachines(r, { ready, ...say }) {
   }
   const m = memberNamed(g, need(words.join(" ").trim(), `machines ${sub} <machine>`));
   const at = `/group/machines/${encodeURIComponent(m.mark)}`;
+  if (sub === "wake") {
+    await client.post(`${at}/wake`);
+    // Known to be awake only once it answers: Filament looks for it meanwhile, and says when it gave up.
+    for (;;) {
+      await sleep(WAKE_LOOK_MS);
+      const is = (await client.get("/group")).machines.find((/** @type {Member} */ x) => x.mark === m.mark);
+      if (is?.waking && !is.waking.failed) continue;
+      if (is?.last?.answered) return { json: { name: m.name, mark: m.mark, awake: true }, lines: [`${m.name} is awake.`] };
+      throw new CliError(`${m.name} was asked to wake, and did not: its network adapter or its system may be set not to, or its Wi-Fi may let no such call through`, EXIT.failed);
+    }
+  }
   if (sub !== "remove") {
     const on = sub === "shut-out";
     await client.post(`${at}/block`, { on });

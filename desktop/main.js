@@ -10,7 +10,7 @@
 //
 // Its first lines put Electron's own files (cookies, caches, crash dumps) under `<dataDir>\desktop`: left alone,
 // Electron would write them into `%APPDATA%\Filament`, which is Filament's data folder (NA-D6).
-import { app, autoUpdater, BrowserWindow, Menu, Notification, Tray, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, safeStorage, screen, session, shell, utilityProcess, webContents } from "electron";
+import { app, autoUpdater, BrowserWindow, Menu, Notification, Tray, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, safeStorage, screen, session, shell, utilityProcess, webContents } from "electron";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -839,6 +839,7 @@ async function run() {
         // This computer in the colour its own Filament's id picks until one is chosen, as other windows show it.
         machines: () => readMachines(machinesFile, origin).map((m) => (m.local ? { ...m, ...hereLook() } : m)),
         localWatched,
+        asleep: (id) => machineGroup.asleep(id),
         waiting: waitingOn,
         working: (id) => (id === LOCAL_ID ? (watch.activity()?.works ?? null) : (workingOn.get(id) ?? null)),
         busy: busyOn,
@@ -1242,6 +1243,15 @@ async function run() {
       const c = utilityProcess.fork(join(ROOT, "bin", "filament.js"), serverArgs({ dataDir, port: given != null ? port : undefined }), { env: serverEnv(process.env, { packaged: app.isPackaged }), stdio: "pipe", serviceName: "Filament server", cwd: ROOT });
       // Its port keeps the key until Filament hears it, as it loads (guards.js `hearPressKey`).
       c.postMessage({ pressKey, ...person.key() });
+      // This computer about to sleep, and awake again: its Filament says it to the person's other machines.
+      const sleeps = () => c.postMessage({ power: "suspend" });
+      const wakes = () => c.postMessage({ power: "resume" });
+      powerMonitor.on("suspend", sleeps);
+      powerMonitor.on("resume", wakes);
+      c.once("exit", () => {
+        powerMonitor.off("suspend", sleeps);
+        powerMonitor.off("resume", wakes);
+      });
       c.stdout?.on("data", (d) => log.write(String(d)));
       c.stderr?.on("data", (d) => log.write(String(d)));
       // Its memory's census, each minute (src/services/memory-log.js), for the memory log's next line; its end writes

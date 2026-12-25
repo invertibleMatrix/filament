@@ -110,6 +110,9 @@ export function stateOf(c, asked, now) {
   const x = c.row;
   if (y?.blocked) return ["warn", "Shut out here"];
   const seen = seenAt(c);
+  // It said so itself, and has said nothing since: only an answer to this window is newer.
+  if (y?.waking && !y.waking.failed) return ["warn", "Waking…"];
+  if (y?.asleep && asked?.state !== "online") return ["off", `Asleep · ${agoWords(now - y.asleep)}`];
   const ago = seen ? `seen ${agoWords(now - seen)}` : "";
   /** @param {[Entry["dot"], string]} s @returns {[Entry["dot"], string]} */
   const said = ([dot, words]) => {

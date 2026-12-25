@@ -19,6 +19,7 @@ import { sealsSecrets } from "../machines/remotes.js";
 import { isKey, makeKey, markOf, publicOf, signText, signedBy } from "./keys.js";
 import { MEMBERS_MOST, bindOf, isBound, readCard, readStatement, sayCard, sayLeave, sayMember, sayRemoval } from "./statements.js";
 import { broughtBy, heardWith, heeding, restWithout, rightsIn, standing } from "./table.js";
+import { readNets } from "./wake.js";
 
 /** The file in Filament's data folder it is kept in. */
 export const GROUP_FILE = "group.json";
@@ -70,6 +71,8 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
   const told = new Map();
   /** The marks of the machines shut out here. @type {Set<string>} */
   let blocked = new Set();
+  /** The networks each of them said it is on, by its mark: what it is woken by (wake.js). @type {Map<string, import("./wake.js").Net[]>} */
+  let nets = new Map();
   /** Why the keys may not be used: kept sealed with another secret.key. */
   let shut = "";
 
@@ -93,7 +96,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       const key = vault();
       const kept = (/** @type {KeyPair | null} */ k) => (k ? (key ? seal(k.private, key) : k.private) : null);
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, machine: kept(own), person: kept(filed), persons, spent, trusts: [...trusts], said, cards: [...cards.values()], card: mine, seq, blocked: [...blocked], ...(unread ? { unread } : {}) }, null, 1), { mode: 0o600, flush: true });
+      writeFileSync(tmp, JSON.stringify({ version: 1, machine: kept(own), person: kept(filed), persons, spent, trusts: [...trusts], said, cards: [...cards.values()], card: mine, seq, blocked: [...blocked], nets: [...nets], ...(unread ? { unread } : {}) }, null, 1), { mode: 0o600, flush: true });
       try {
         chmodSync(tmp, 0o600);
       } catch {}
@@ -126,6 +129,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       const card = readCard(j.card);
       mine = card?.key === own.public && card.seq === seq ? card : null;
       blocked = new Set(list(j.blocked).filter((/** @type {unknown} */ m) => typeof m === "string"));
+      nets = new Map(list(j.nets).flatMap((/** @type {any} */ n) => (typeof n?.[0] === "string" ? [/** @type {[string, import("./wake.js").Net[]]} */ ([n[0], readNets(n[1])])] : [])));
       unread = j.unread === true;
     } catch (/** @type {any} */ e) {
       if (e?.code !== "ENOENT") {
@@ -210,7 +214,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       anew();
     }
     const after = new Map(members().map((m) => [m.mark, m]));
-    for (const mark of cards.keys()) if (!after.has(mark)) cards.delete(mark);
+    for (const kept of [cards, nets]) for (const mark of kept.keys()) if (!after.has(mark)) kept.delete(mark);
     const unsaved = save();
     /** @type {GroupChange} */
     const change = { joined: [...after.values()].filter((m) => !before.has(m.mark)), left: [...before.values()].filter((m) => !after.has(m.mark)), removed, out, cards: fresh, keyless: had && !hand(), ...(spare ? { spare } : {}) };
@@ -238,6 +242,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     mine = null;
     seq = 0;
     blocked = new Set();
+    nets = new Map();
     unread = false;
     worked = null;
   };
@@ -361,6 +366,15 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     /** All this machine heard, for a machine that counts: who belongs, and — to one of the person's own — each one's card; to a rented one this one's name. @param {string} mark @returns {{ statements: Statement[], cards: Card[] }} */
     news(mark) {
       return { statements: said, cards: this.member(mark)?.role === "own" ? [...(mine ? [mine] : []), ...[...cards.values()].filter((c) => !c.to)].slice(0, CARDS_MOST) : [cardTo(mark)] };
+    },
+    /** The networks a machine that counts said it is on; none where it has not. @param {string} mark @returns {readonly import("./wake.js").Net[]} */
+    netsOf: (mark) => nets.get(mark) ?? [],
+    /** What it says of them now, kept: it is asleep as they are needed. @param {string} mark @param {unknown} said */
+    hearNets(mark, said) {
+      const is = readNets(said);
+      if (!this.member(mark) || JSON.stringify(is) === JSON.stringify(nets.get(mark) ?? [])) return;
+      nets.set(mark, is);
+      save();
     },
     /** For a machine removed here, which counts no more: who belongs, its own removal among it. @param {string} mark */
     newsOfRemoval: (mark) => (stand().gone.has(mark) ? { statements: said } : {}),

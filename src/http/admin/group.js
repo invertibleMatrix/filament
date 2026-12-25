@@ -102,7 +102,9 @@ export function groupRoutes(a) {
         const m = g.member(who.mark);
         if (!m) return sendJson(r.res, 403, { error: "that machine is none of yours here", unknown: true });
         if (m.blocked) return sendJson(r.res, 403, { error: `${nameOf(m)} is shut out on ${here?.name || "that machine"}: let it in again in Settings › Machines there`, blocked: true });
-        const answer = { machine: here, role: m.role, works: m.works, news: g.news(who.mark) };
+        if (who.as === "machine") a.groupKeeper?.heard?.(who.mark, b);
+        if (who.as === "machine" && b.wake !== undefined) return sendJson(r.res, 200, { machine: here, woke: (await a.groupKeeper?.wakeFor?.(who.mark, b.wake)) === true });
+        const answer = { machine: here, role: m.role, works: m.works, news: g.news(who.mark), ...a.groupKeeper?.self?.(who.mark) };
         if (who.as === "window") {
           if (m.role !== "own" || !m.persons.includes(who.person)) return sendJson(r.res, 403, { error: `${here?.name || "That machine"} does not know the key your Filament app keeps on ${nameOf(m)}: add ${nameOf(m)} again from another of your machines`, person: true });
           const open = a.devices.startPairing({ scope: "full", member: who.mark });
@@ -266,6 +268,21 @@ export function groupRoutes(a) {
         let got = null;
         const bad = await tried(r, async () => void (got = await a.groupKeeper.open(m.mark)));
         return bad ?? sendJson(r.res, 200, got, { "cache-control": "no-store" });
+      }),
+    ],
+    [
+      // One that is asleep asked to wake, by the machines that are on its network (services/group/wake.js): whether it
+      // did, its row says (`waking`, then `last`).
+      "POST",
+      "/group/machines/:mark/wake",
+      guard(async (r) => {
+        const g = group();
+        if (!g || !a.groupKeeper) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        const m = named(r);
+        if (!m) return sendJson(r.res, 404, { error: "none of your machines is that one" });
+        return (await tried(r, () => a.groupKeeper.wake(m.mark))) ?? sendJson(r.res, 200, { machines: said() });
       }),
     ],
     [

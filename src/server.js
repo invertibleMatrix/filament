@@ -232,6 +232,7 @@ import { repoStandingOf } from "./adapters/git/standing.js";
 import { createDashboardRunner, JOBS_KEPT } from "./services/dashboard-runner.js";
 import { createPulls } from "./app/space-pulls.js";
 import { createAwake } from "./services/awake.js";
+import { onPower } from "./services/power-port.js";
 import { createAppRuns } from "./services/app-runs.js";
 import { createAppSecrets, createCommandSecrets } from "./services/app-secrets.js";
 import { personEnvFresh, sealedFrom, sealedHider } from "./adapters/tools/passed-env.js";
@@ -484,6 +485,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       events.publish("config", { type: "group" });
       sayGroupMoved();
     },
+  });
+  // The desktop app hears this computer go to sleep and wake: the person's other machines hear it from here.
+  onPower((move) => {
+    log("info", move === "suspend" ? "this computer goes to sleep" : "this computer is awake again");
+    if (move === "suspend") void groupKeeper.sleeps();
+    else groupKeeper.soon();
   });
   const movePlaces = createMovePlaces({ machines, own: () => machine.get() });
   // This Filament updated on the person's word from another machine's desktop app (the remote desk's s3d): where it is a

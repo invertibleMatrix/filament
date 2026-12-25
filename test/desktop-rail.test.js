@@ -296,7 +296,7 @@ function fakeContents() {
 
 /** The rail over fakes: a window, its views, the partitions' sessions, the looks' timer, the routes as `answers` says. */
 /**
- * @param {{ kept?: any[], answers?: Record<string, any>, zoom?: number, inserts?: string[], check?: any, keep?: any, claim?: () => Promise<any>,
+ * @param {{ asleep?: (id: string) => boolean, kept?: any[], answers?: Record<string, any>, zoom?: number, inserts?: string[], check?: any, keep?: any, claim?: () => Promise<any>,
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void, updateFailed?: (detail: string) => void,
  *   appVersion?: string, updateThere?: any, linkAgents?: (id: string) => void, letAgentsGo?: (id: string) => Promise<unknown>, sshPair?: (alias: string, machine: any) => Promise<any>,
@@ -305,7 +305,7 @@ function fakeContents() {
  *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
  *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, letAgentsGo, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs, loads, working, openHere, group, askRemove, warn } = {}) {
+function rig({ kept = [BOX, MAC], asleep, answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, letAgentsGo, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs, loads, working, openHere, group, askRemove, warn } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -411,6 +411,7 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     machinePreload: MACHINE_PRELOAD,
     machines: () => list,
     localWatched: () => ({ status: "online", silentSince: null, why: null }),
+    ...(asleep ? { asleep } : {}),
     look: () => ({ dark: true, colors: null }),
     guard: (contents, o) => guarded.push({ contents, o }),
     grants: (ses, originOf) => void (ses.originOf = originOf),
@@ -701,7 +702,9 @@ describe("the rail, run", () => {
   });
 
   test("one that does not answer: the app's page says why, the looks try again, and it opens once it answers", async () => {
-    const t = rig();
+    /** @type {Set<string>} */
+    const asleep = new Set();
+    const t = rig({ asleep: (/** @type {string} */ id) => asleep.has(id) });
     await t.settle();
     t.r.select("m-mac");
     await t.settle();
@@ -713,6 +716,10 @@ describe("the rail, run", () => {
     await t.tick();
     assert.equal(v.webContents.loads.length, 1, "the same whys: not drawn again");
     assert.equal(stateOf(v.webContents).status, "reconnecting");
+    asleep.add("m-mac");
+    await t.tick();
+    assert.equal(stateOf(v.webContents).status, "offline", "it said it goes to sleep: nothing to wait for");
+    asleep.clear();
     t.later(31_000);
     await t.tick();
     assert.equal(stateOf(v.webContents).status, "offline");

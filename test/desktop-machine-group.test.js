@@ -116,6 +116,14 @@ test("a machine added in one window is in every other's by itself, those it brin
     const again = await atPc.offer(mac.machine.id);
     assert.ok(again.ok && again.member);
 
+    // One that goes to sleep says so to the others; heard again, it is not said any more.
+    await mac.app.groupKeeper.sleeps();
+    await atPc.follow();
+    assert.deepEqual([atPc.asleep(mac.machine.id), atPc.asleep(laptop.machine.id)], [true, false]);
+    await mac.app.groupKeeper.run();
+    await atPc.follow();
+    assert.equal(atPc.asleep(mac.machine.id), false);
+
     // Its sign-in there run out or undone, the window is let in anew; one the person disconnected is left alone.
     await atPc.signOut(laptop);
     setMachineOff(atPc.file, laptop.machine.id, true);

@@ -142,6 +142,9 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
   minutes after the last turn, sub-agent, copy or command another machine's agent runs there; never for a chat that
   waits for the person, a terminal of theirs, or a background command past its first 2 hours. The screen still goes
   dark; a closed lid, or the person, still puts it to sleep.
+- One whose app runs tells the others as it goes to sleep: its line says **Asleep**. **Wake it** on its details, or
+  `filament machines wake <machine>` (it says whether it woke), sends a call on the network they share. It needs one of
+  theirs that is on there, and an adapter set to wake it; one shut down, or alone on another network, cannot be woken.
 
 ## Common problems
 
@@ -162,6 +165,7 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 | `filament pair [--view]` (on the machine reached; refused while its app runs) | no |
 | `filament connect <link>` · `filament connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` | no |
 | `filament machines add <link or machine> --mine\|--rented`, `machines remove <machine> [--lost] [--with-brought\|--keep-brought]`, `machines shut-out\|let-in <machine>`, `machines leave` (refused while the app runs) | no |
+| `filament machines wake <machine>` | no |
 | `filament connect <one of your machines>` (no code; refused while the app runs) | no |
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
 | `filament open [console] [--no-open]` (pairs this computer's browser) | no |

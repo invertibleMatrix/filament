@@ -44,6 +44,11 @@ async function open(o = {}) {
       machines = machines.map((m) => (m.mark === block[1] ? { ...m, blocked: init.body.on } : m));
       return structuredClone({ machines });
     }
+    const wake = /^\/group\/machines\/([^/]+)\/wake$/.exec(path);
+    if (wake && method === "POST") {
+      machines = machines.map((m) => (m.mark === wake[1] ? { ...m, waking: { at: T0 } } : m));
+      return structuredClone({ machines });
+    }
     const one = /^\/group\/machines\/([^/]+)$/.exec(path);
     if (one && method === "DELETE") {
       machines = machines.filter((m) => m.mark !== one[1] && !init.body.also.includes(m.mark));
@@ -113,6 +118,23 @@ test("each of the person's machines says what it is: one of theirs, or a server 
   await pick(p.body, "Build");
   assert.match(headOf(p.body), / · A server you rent$/);
   assert.equal(textOf(sectionOf(p.body, "On Workstation, Build may")), "It cannot open this computer: your machines open it, never the other way round.");
+});
+
+test("one that is asleep says since when, and Wake it asks it to, where one of theirs is on its network; whether it woke is said", async () => {
+  const mac = member("Mac", { asleep: T0 - 3 * 3_600_000, wakes: true, last: { at: T0 - 60_000, answered: false, words: "no answer" } });
+  const p = await open({ machines: [mac, member("Far", { asleep: T0 - 60_000 })] });
+  await pick(p.body, "Far");
+  assert.deepEqual(banners(p.body), ["It went to sleep 1 min ago.|Try again"], "none of theirs is on its network");
+  const at = await pick(p.body, "Mac");
+  assert.deepEqual(stateIn(p.body, "Mac"), ["Asleep · 3 h ago", "off"]);
+  assert.deepEqual(banners(p.body), ["It went to sleep 3 h ago.|Try again|Wake it"]);
+  await press(at, "Wake it");
+  assert.deepEqual([p.moves().at(-1)?.[1], p.toasts.at(-1)?.[0]], ["/group/machines/mark-Mac/wake", "Mac was asked to wake"]);
+  assert.deepEqual([stateIn(p.body, "Mac")[0], banners(p.body)], ["Waking…", ["Asked to wake: that can take a minute."]]);
+  await p.moved([{ ...mac, waking: { at: T0 - 90_000, failed: true } }]);
+  assert.match(banners(p.body).join(), /It was asked to wake, and did not\. .+\|Try again\|Wake it$/);
+  await p.moved([member("Mac")]);
+  assert.deepEqual(banners(p.body), []);
 });
 
 test("a machine whose bringer is no longer one of the person's says so, and Remove stands there", async () => {

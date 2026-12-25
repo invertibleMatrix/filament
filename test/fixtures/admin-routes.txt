@@ -347,6 +347,7 @@ POST /api/group/leave
 POST /api/group/machines
 POST /api/group/machines/*/block
 POST /api/group/machines/*/open
+POST /api/group/machines/*/wake
 POST /api/group/sync
 POST /api/health/*/reset
 POST /api/key-copies

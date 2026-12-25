@@ -30,15 +30,19 @@ function troubles(p, c, asked) {
   const again = pill(m, live.checking ? "Asking…" : "Try again", p.refresh, { disabled: live.checking });
   const quiet = asked ? asked.state === "offline" : x?.away === "quiet";
   const last = y?.last && !y.last.answered ? y.last : null;
+  const wake = y?.wakes && !view ? pill(m, "Wake it", () => void acts.wakeYours(y), { class: "is-blue", attrs: { "data-act": "wake" } }) : null;
   // It answers, and says what is in the way: by the key of the person's, so better told than what this window's own way in says.
   const no = y?.last?.answered && y.last.words ? net.hush(y.last.words) : "";
   return [
     y?.blocked ? banner(m, `Shut out here: it opens nothing on ${here}. Your other machines still let it in.`) : null,
     // Its bringer is one of the person's no more: whoever has a lost machine may have added one of their own on it.
     y && !y.by?.length && !view ? banner(m, "It was added on a machine that is no longer one of yours. Remove it if you do not know it.") : null,
-    asked?.state === "refused" ? banner(m, no || missing || (x?.words ? String(x.words) : `${c.name} signed this computer out. Make a code there, then enter it here.`), local && !no && !missing && app?.addMachine ? pill(m, "Pair again…", () => app.addMachine(), { label: `Pair again with ${c.name}` }) : null)
+    y?.waking && !y.waking.failed ? banner(m, "Asked to wake: that can take a minute.", null, true)
+      : y?.waking ? banner(m, "It was asked to wake, and did not. Its network adapter or its system may be set not to, or its Wi-Fi may let no such call through.", [again, wake])
+      : y?.asleep && asked?.state !== "online" ? banner(m, `It went to sleep ${agoWords(now() - y.asleep)}.`, [again, wake], true)
+      : asked?.state === "refused" ? banner(m, no || missing || (x?.words ? String(x.words) : `${c.name} signed this computer out. Make a code there, then enter it here.`), local && !no && !missing && app?.addMachine ? pill(m, "Pair again…", () => app.addMachine(), { label: `Pair again with ${c.name}` }) : null)
       : x?.update || asked?.state === "update" ? banner(m, x?.words ? String(x.words) : `Filament there or here is too old for the other: update it.`, again)
-        : quiet || (last && !x?.ready) ? banner(m, last ? `It did not answer ${agoWords(now() - last.at)}: ${net.hush(last.words)}` : `${c.name} does not answer. Check that it is on, with Filament open.`, again)
+        : quiet || (last && !x?.ready) ? banner(m, last ? `It did not answer ${agoWords(now() - last.at)}: ${net.hush(last.words)}` : `${c.name} does not answer. Check that it is on, with Filament open.`, [again, wake])
           : x?.away === "off" ? banner(m, "Disconnected in this window: connect it from the machines menu at the top.")
             : x && !x.ready && x.words ? banner(m, String(x.words), again)
               : no ? banner(m, sentence(no), again)

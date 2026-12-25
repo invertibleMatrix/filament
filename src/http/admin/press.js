@@ -166,6 +166,7 @@ export const PRESS_TABLE = [
   ["DELETE /group/machines/:mark", DOOR],
   ["POST /group/machines/:mark/block", door((b) => b?.on !== true)],
   ["POST /group/machines/:mark/open", DOOR],
+  ["POST /group/machines/:mark/wake", SETTING],
   ["POST /group/sync", SETTING],
   ["POST /group/leave", DOOR],
   // system.js

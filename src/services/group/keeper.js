@@ -9,6 +9,7 @@ import { deviceText, enterAt } from "./entry.js";
 import { markOf, once } from "./keys.js";
 import { samePrint } from "../../core/x509.js";
 import { sameKey } from "../machines/key-pins.js";
+import { netsHere, sendWake, shared } from "./wake.js";
 
 /** How often each machine is entered anew where nothing moved. */
 export const KEEP_EVERY_MS = 5 * 60_000;
@@ -21,6 +22,11 @@ const SOON_MS = 50;
  * went, on again and paired by the person anew, hears of its removal only then.
  */
 const AGAIN_MS = 10 * 60_000;
+/** How long one that is about to sleep has to say so to the others: a system waits a few seconds at most. */
+const ASLEEP_MS = 1500;
+/** How often a machine asked to wake is looked for, and for how long before it is said that it did not. */
+const WAKE_EVERY_MS = 3000;
+export const WAKE_MS = 90_000;
 
 /** @typedef {import("./index.js").Group} Group */
 /** @typedef {import("./index.js").GroupMember} GroupMember */
@@ -30,13 +36,18 @@ const AGAIN_MS = 10 * 60_000;
 /**
  * @param {{ group: Group, devices: import("../devices.js").DeviceStore, machines: import("../machines/index.js").Machines,
  *   ways: () => CardWay[], fetchFor: (way: CardWay) => typeof fetch,
- *   log?: (level: string, msg: string) => void, now?: () => number, everyMs?: number, onMoved?: () => void }} o
+ *   log?: (level: string, msg: string) => void, now?: () => number, everyMs?: number, onMoved?: () => void,
+ *   nets?: () => import("./wake.js").Net[], send?: typeof sendWake, wakeEveryMs?: number }} o
  *   `ways`: where this machine answers now; `fetchFor`: a fetch pinned to a way's certificate, where it has one;
- *   `onMoved`: the page and the app hear that the list is another
+ *   `onMoved`: the page and the app hear that the list is another; `nets`, `send`: the networks this machine is on, and the packet that wakes one sent there
  */
-export function createGroupKeeper({ group, devices, machines, ways, fetchFor, log = () => {}, now = () => Date.now(), everyMs = KEEP_EVERY_MS, onMoved = () => {} }) {
+export function createGroupKeeper({ group, devices, machines, ways, fetchFor, log = () => {}, now = () => Date.now(), everyMs = KEEP_EVERY_MS, onMoved = () => {}, nets = netsHere, send = sendWake, wakeEveryMs = WAKE_EVERY_MS }) {
   /** @type {Map<string, Last>} */
   const last = new Map();
+  /** Since when each that said it goes to sleep does: till it is heard again. @type {Map<string, number>} */
+  const asleep = new Map();
+  /** Those asked to wake, since when: `failed` once none was heard in time. @type {Map<string, { at: number, failed?: true }>} */
+  const waking = new Map();
   let stopped = false;
   /** @type {Promise<void> | null} */
   let running = null;
@@ -87,6 +98,22 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     throw failed ?? Object.assign(new Error(m.card ? `${m.card.name} gives this machine no address to reach it at` : "it has not said yet where it answers"), { at: "way", noWay: true });
   };
 
+  /** A machine of the person's heard now: it is awake, and says where it is. @param {string} mark @param {any} said */
+  const heard = (mark, said) => {
+    if (said && "nets" in said) group.hearNets(mark, said.nets);
+    const was = asleep.has(mark) || waking.has(mark);
+    waking.delete(mark);
+    if (said?.asleep === true) asleep.set(mark, now());
+    else asleep.delete(mark);
+    if (was || said?.asleep === true) onMoved();
+  };
+  /** What this machine says of itself to one of the person's own, never to a server they rent. @param {GroupMember} m */
+  const mine = (m) => (m.role === "own" ? { nets: nets() } : {});
+  /** The person's own machines that answered last and share a network with one: each may wake it from there. @param {GroupMember} m */
+  const near = (m) => group.members().filter((x) => x.mark !== m.mark && x.role === "own" && !x.blocked && !asleep.has(x.mark) && last.get(x.mark)?.answered && shared(group.netsOf(x.mark), group.netsOf(m.mark)).length);
+  /** Whether one that does not answer may be woken from here or from another of them. @param {GroupMember} m */
+  const wakes = (m) => m.role === "own" && !m.blocked && last.get(m.mark)?.answered !== true && (shared(nets(), group.netsOf(m.mark)).length > 0 || near(m).length > 0);
+
   /** One machine told and heard; its agents' device got where there is none, or another than the one it knows. @param {GroupMember} m */
   const sync = async (m) => {
     const row = kept(m);
@@ -95,7 +122,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     const gone = () => !letIn.has(m.mark) || letIn.get(m.mark)?.card?.id !== m.card?.id;
     try {
       const deviceOnce = once();
-      let { way, answer } = await enter(m, "machine", { ...group.news(m.mark), ...(row ? { device: row.device.id, deviceOnce } : {}) });
+      let { way, answer } = await enter(m, "machine", { ...group.news(m.mark), ...mine(m), ...(row ? { device: row.device.id, deviceOnce } : {}) });
       if (gone()) return;
       let words = "";
       if (row && answer.agents === "known" && machines.provedBy(row, deviceText(deviceOnce, markOf(group.key()), m.mark), answer.proof)) {
@@ -119,6 +146,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       }
       if (words && last.get(m.mark)?.words !== words) log("warn", `group: ${m.card?.name}: ${words}`);
       last.set(m.mark, { at: now(), answered: true, words, url: way.url });
+      heard(m.mark, answer);
       group.hear(answer.news ?? {}, { by: m.mark });
     } catch (/** @type {any} */ e) {
       if (!gone()) last.set(m.mark, { at: now(), answered: e?.at === "no", words: String(e?.message || e), url: "" });
@@ -176,7 +204,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
    */
   const shut = (m, c) => {
     const n = end(m.mark, m.role === "own" ? [...(m.card ? [m.card.id] : []), ...group.idsRemoved(m.key)] : [], c);
-    last.delete(m.mark);
+    for (const kept of [last, asleep, waking]) kept.delete(m.mark);
     log("info", `group: ${m.card?.name || "a machine"} is let in here no more${n ? `; ${n} ${n === 1 ? "device" : "devices"} of it ended` : ""}`);
   };
   /** What a machine has here by its key, and by the ids it went by. → how many devices ended. @param {string} mark @param {string[]} ids @param {{ spare?: string, out?: unknown }} [c] */
@@ -216,8 +244,11 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   let timers = [];
   /** This machine's addresses as last told. */
   let said = "";
-  /** Its addresses read again, and the others told where they moved. */
+  let lookedAt = now();
+  /** Its addresses read again, and the others told where they moved, or that it is awake: a look this late slept through those before it. */
   const look = () => {
+    if (now() - lookedAt > 3 * WAYS_EVERY_MS) soon();
+    lookedAt = now();
     const is = JSON.stringify(card().ways);
     if (is === said) return;
     said = is;
@@ -247,7 +278,59 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     /** How a machine stands: when it was last asked, whether it answered, and why not. @param {string} mark */
     standing: (mark) => {
       const l = last.get(mark);
-      return l ? { last: { at: l.at, answered: l.answered, words: l.words } } : {};
+      const m = group.member(mark);
+      const w = waking.get(mark);
+      return {
+        ...(l ? { last: { at: l.at, answered: l.answered, words: l.words } } : {}),
+        ...(asleep.has(mark) ? { asleep: asleep.get(mark) } : {}),
+        ...(m && wakes(m) ? { wakes: true } : {}),
+        ...(w ? { waking: w } : {}),
+      };
+    },
+    heard,
+    /** What this machine says of itself to one that entered it. @param {string} mark */
+    self: (mark) => {
+      const m = group.member(mark);
+      return m ? mine(m) : {};
+    },
+    /** This machine goes to sleep: each of the others that is on hears it, as far as the system waits. */
+    async sleeps() {
+      const all = group.members().filter((m) => !m.blocked && m.card?.ways.length && last.get(m.mark)?.answered);
+      const told = Promise.all(all.map((m) => enter(m, "machine", { ...mine(m), asleep: true }).catch(() => {})));
+      await Promise.race([told, new Promise((r) => void setTimeout(r, ASLEEP_MS).unref?.())]);
+    },
+    /**
+     * One of the person's own asked to wake: from here where this machine is on its network, and by each of the others
+     * that is. It is looked for till it answers, or WAKE_MS. Throws in words. @param {string} mark
+     */
+    async wake(mark) {
+      const m = group.member(mark);
+      if (!m) throw new Error("none of your machines is that one");
+      const name = m.card?.name || "that machine";
+      if (!wakes(m)) throw new Error(last.get(mark)?.answered ? `${name} answers: it is awake` : `none of your machines that is on now is on ${name}'s network`);
+      const sent = await Promise.all([send(group.netsOf(mark), { here: nets() }), ...near(m).map((x) => enter(x, "machine", { wake: mark }).then(({ answer }) => answer.woke === true, () => false))]);
+      if (!sent.some(Boolean)) throw new Error(`nothing could be sent on ${name}'s network`);
+      if (waking.get(mark) && !waking.get(mark)?.failed) return;
+      const since = { at: now() };
+      waking.set(mark, since);
+      onMoved();
+      void (async () => {
+        while (!stopped && waking.get(mark) === since) {
+          await new Promise((r) => void setTimeout(r, wakeEveryMs).unref?.());
+          const is = group.member(mark);
+          if (!is || waking.get(mark) !== since) return void waking.delete(mark);
+          if (now() - since.at >= WAKE_MS) {
+            waking.set(mark, { ...since, failed: true });
+            return onMoved();
+          }
+          await sync(is);
+        }
+      })();
+    },
+    /** The packet sent from here for another of them. @param {string} by @param {unknown} mark @returns {Promise<boolean>} */
+    wakeFor: async (by, mark) => {
+      const m = typeof mark === "string" ? group.member(mark) : null;
+      return group.member(by)?.role === "own" && m?.role === "own" ? send(group.netsOf(m.mark), { here: nets() }) : false;
     },
     /**
      * A window's one-use code at a machine, got by the person's key here, and where it answered: what the app claims.
