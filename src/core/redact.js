@@ -27,6 +27,8 @@ const keyShape = (shape) => new RegExp(KEY_STARTS + shape, "g");
 const ANTHROPIC_OPENAI = keyShape(String.raw`(sk-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]{8,}`);
 const GOOGLE = keyShape(String.raw`(AIza)[0-9A-Za-z_-]{20,}`);
 const GITHUB = keyShape(String.raw`(gh[pousr]_)[A-Za-z0-9]{20,}`);
+/** GitHub's token of chosen repositories, and GitLab's. */
+const GIT_HOST = keyShape(String.raw`(github_pat_|glpat-)[A-Za-z0-9_-]{16,}`);
 const QODER = keyShape(String.raw`((?:pt|jt|dt)-)[A-Za-z0-9_-]{12,}`);
 
 const BEARER_SECRET = /(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi;
@@ -39,6 +41,7 @@ export function redactSecrets(value) {
   if (red.includes("sk-")) red = red.replace(ANTHROPIC_OPENAI, "$1…");
   if (red.includes("AIza")) red = red.replace(GOOGLE, "$1…");
   if (red.includes("gh")) red = red.replace(GITHUB, "$1…");
+  if (red.includes("pat")) red = red.replace(GIT_HOST, "$1…");
   if (red.includes("t-")) red = red.replace(QODER, "$1…"); // Qoder tokens
   if (red.length >= 23 && BEARER_HINT.test(red)) red = red.replace(BEARER_SECRET, "$1[redacted]");
   if (red.includes('"') && red.includes(":")) red = red.replace(QUOTED_SECRET, '$1[redacted]"');
@@ -58,6 +61,7 @@ export function keyShapesMasked(text, mark) {
   if (s.includes("sk-")) s = s.replace(ANTHROPIC_OPENAI, () => mark);
   if (s.includes("AIza")) s = s.replace(GOOGLE, () => mark);
   if (s.includes("gh")) s = s.replace(GITHUB, () => mark);
+  if (s.includes("pat")) s = s.replace(GIT_HOST, () => mark);
   if (s.includes("t-")) s = s.replace(QODER, () => mark);
   if (s.length >= 23 && BEARER_HINT.test(s)) s = s.replace(BEARER_SECRET, (_, head) => head + mark);
   if (s.includes('"') && s.includes(":")) s = s.replace(QUOTED_SECRET, (_, head) => `${head}${mark}"`);
@@ -74,7 +78,7 @@ const OTHER_KEYS = [/(-----BEGIN [A-Z ]*PRIVATE KEY-----)/g, keyShape(String.raw
  */
 export function keyIn(text) {
   for (const re of OTHER_KEYS) for (const m of text.matchAll(re)) return `${m[1]}…`;
-  for (const re of [ANTHROPIC_OPENAI, GOOGLE, GITHUB]) for (const m of text.matchAll(re)) if (m[0].length >= 20 && /\d/.test(m[0])) return `${m[1]}…`;
+  for (const re of [ANTHROPIC_OPENAI, GOOGLE, GITHUB, GIT_HOST]) for (const m of text.matchAll(re)) if (m[0].length >= 20 && /\d/.test(m[0])) return `${m[1]}…`;
   return "";
 }
 
@@ -94,12 +98,12 @@ export function redactUnterminatedSecretTail(s) {
 // 13.9 ms for 8 MB, 53.5 ms for 32 MB, all of it blocking the event loop of a proxy whose entire job is moving other
 // people's bytes. With `storeBodies: full` that is paid on every single request.
 //
-// The window is `max + REDACT_MARGIN`, not exactly `max`. Why a margin is needed at all: five of the six patterns in
+// The window is `max + REDACT_MARGIN`, not exactly `max`. Why a margin is needed at all: all but one of the patterns in
 // `redactSecrets` match on a MINIMUM PREFIX (`sk-` + 4 + 8 more, say), so they still fire on a token cut mid-way — but
 // only if enough of the token is inside the window to satisfy that minimum. With no margin, a key straddling the cap
 // leaves a 5–14 character residue: too short to match, long enough to be a real fragment of a credential sitting in the
 // log. The margin guarantees any secret overlapping the kept region is present in full, so it is redacted exactly as
-// the old whole-body scan redacted it. The sixth pattern is the exception — it needs a closing QUOTE, not a length —
+// the old whole-body scan redacted it. The last pattern is the exception — it needs a closing QUOTE, not a length —
 // so it is closed off separately by `redactUnterminatedSecretTail`; a margin alone would only move that hole deeper.
 const REDACT_MARGIN = 8192;
 export function redactAndCap(value, max) {

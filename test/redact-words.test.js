@@ -3,7 +3,7 @@
 // usage records. A key's shape is matched where a key stands, never inside a word of the conversation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keyShapesMasked, redactSecrets, redactUnterminatedSecretTail } from "../src/core/redact.js";
+import { keyIn, keyShapesMasked, redactSecrets, redactUnterminatedSecretTail } from "../src/core/redact.js";
 
 // (fails before: yes — the `sk-` shape matched inside any word, so "task-graph-runner" was stored as "task-grap…",
 // "disk-usage-monitor" as "disk-usag…", in every run file read back after the run)
@@ -48,6 +48,17 @@ test("every key shape after a newline in JSON, in JSON inside JSON, or a termina
       assert.ok(!redactSecrets(said).includes(secret), JSON.stringify(said));
     }
   assert.equal(redactSecrets(JSON.stringify("[tsk-ingest-worker-01]")), JSON.stringify("[tsk-ingest-worker-01]"));
+});
+
+// (fails before: yes — both were stored whole)
+test("GitHub's token of chosen repositories and GitLab's are redacted, masked and named; words like them are left", () => {
+  for (const [key, head] of [["github_pat_11ABCDEFG0abcdefghijkl_mnopqrstuvwxyz0123456789", "github_pat_"], [`glpat-${"abcdefghi1".repeat(2)}`, "glpat-"]]) {
+    assert.equal(redactSecrets(`clone with ${key} now`), `clone with ${head}… now`);
+    assert.ok(!redactSecrets(JSON.stringify({ text: `log\n${key}` })).includes(key.slice(-12)));
+    assert.equal(keyShapesMasked(`https://x:${key}@host/o/r`, "•••"), "https://x:•••@host/o/r");
+    assert.equal(keyIn(`token ${key}`), `${head}…`);
+  }
+  for (const words of ["github_pat_ then the token", "glpat-…", "a pattern, a path, compat-mode-settings-2026"]) assert.equal(redactSecrets(words), words);
 });
 
 // (fails before: yes — a quoted secret's value was matched to its first quote, an escaped one too: {"secret":"a\"b"} was
