@@ -7,10 +7,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { createChatMoves } from "../desktop/lib/chat-moves.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
+import { moveCalls } from "../src/ui/harness/lib/move-on.js";
 import { gate, until } from "./helpers/wait.js";
 
 const PRINT = "AB".repeat(32);
@@ -53,15 +55,30 @@ test("the sheet: a ticket opened there as this window's device, handed to this c
     there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: 1 }] : null),
     here: (method, path) => (method === "POST" && path.startsWith("/moves") ? [200, { transfer: T, state: "look" }] : null),
   });
-  const r = await o.call({ op: "look", machine: "m-mac", chat: "c1", transfer: T, folder: "/w", take: ["dist"], leave: [], branch: "work/claw" });
+  const r = await o.call({ op: "look", machine: "m-mac", chat: "c1", transfer: T, folder: "/w", take: ["dist"], leave: [], branch: "work/claw", way: "beside" });
   assert.deepEqual(r, { ok: true, status: 200, json: { transfer: T, state: "look" } });
   assert.deepEqual(o.at("there"), [{ method: "POST", path: "/moves/tickets", body: { transfer: T, role: "landing", from: { id: "m-pc", name: "PC" } } }]);
   const way = { ways: [{ url: HOME, fingerprint: PRINT }, { url: TAIL }], ticket: "secret" };
-  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac", name: "Mac mini" }, ...way, folder: "/w", take: ["dist"], leave: [], branch: "work/claw" } }]);
+  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac", name: "Mac mini" }, ...way, folder: "/w", take: ["dist"], leave: [], branch: "work/claw", way: "beside" } }]);
   for (const op of ["again", "cancel"]) {
     await o.call({ op, machine: "m-mac", transfer: T });
     assert.deepEqual(o.at("here").at(-1), { method: "POST", path: `/moves/${T}/${op}`, body: way });
   }
+});
+
+// (fails before: yes — the page's bridge passes named fields alone, and where the chat is to work there was none of them)
+test("all the person chose on the sheet reaches this computer's Filament, through the page's bridge and the app", async () => {
+  /** @type {any} */
+  let page;
+  const electron = { contextBridge: { exposeInMainWorld: (/** @type {string} */ _, /** @type {any} */ api) => void (page ??= api.move ? api : undefined) }, ipcRenderer: { on() {}, send() {}, sendSync() {}, invoke: async (/** @type {string} */ _, /** @type {any} */ q) => o.call(q) } };
+  const o = over({ there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: 1 }] : null), here: () => [200, { transfer: T, state: "look" }] });
+  runInNewContext(readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8"), { require: () => electron, process, window: { addEventListener() {} }, document: { addEventListener() {} }, console });
+  const calls = moveCalls({ api: async () => assert.fail("not by the app"), bridge: page.move });
+  const chose = { chat: "c1", transfer: T, folder: "/w", take: ["dist"], leave: ["x"], branch: "claw", way: /** @type {const} */ ("beside") };
+  await calls.look({ machine: "m-mac", ...chose });
+  await calls.here({ machine: "m-mac", ...chose });
+  for (const { body } of o.at("here")) assert.deepEqual(Object.fromEntries(Object.keys(chose).map((k) => [k, body[k]])), chose);
+  assert.equal(o.at("here").length, 2);
 });
 
 test("a chat that comes back here: the ticket is one for a line, for its sheet, its next try and its end alike", async () => {
@@ -70,8 +87,8 @@ test("a chat that comes back here: the ticket is one for a line, for its sheet, 
     here: (method, path) => (method === "POST" && path.startsWith("/moves") ? [200, { transfer: T, state: "look" }] : null),
   });
   const way = { ways: [{ url: HOME, fingerprint: PRINT }, { url: TAIL }], ticket: "secret" };
-  assert.equal((await o.call({ op: "here", machine: "m-mac", chat: "c1", transfer: T, folder: "", take: [], leave: [], branch: "" })).ok, true);
-  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves/here", body: { chat: "c1", transfer: T, at: { id: "m-mac", name: "Mac mini" }, ...way, folder: "", take: [], leave: [], branch: "" } }]);
+  assert.equal((await o.call({ op: "here", machine: "m-mac", chat: "c1", transfer: T, folder: "", take: [], leave: [], branch: "", way: "" })).ok, true);
+  assert.deepEqual(o.at("here"), [{ method: "POST", path: "/moves/here", body: { chat: "c1", transfer: T, at: { id: "m-mac", name: "Mac mini" }, ...way, folder: "", take: [], leave: [], branch: "", way: "" } }]);
   for (const op of ["again", "cancel"]) {
     await o.call({ op, machine: "m-mac", transfer: T, comes: true });
     assert.deepEqual(o.at("here").at(-1), { method: "POST", path: `/moves/${T}/${op}`, body: way });
@@ -84,7 +101,7 @@ test("where this window has no full access, this computer's Filament tries its o
   const ask = { op: "look", machine: "m-mac", chat: "c1", transfer: T };
   const by = over({ me: view, here: (m, path) => (m === "POST" && path === "/moves" ? [200, { state: "look" }] : null) });
   assert.equal((await by.call(ask)).ok, true);
-  assert.deepEqual(by.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac" }, folder: undefined, take: undefined, leave: undefined, branch: undefined } }]);
+  assert.deepEqual(by.at("here"), [{ method: "POST", path: "/moves", body: { chat: "c1", transfer: T, to: { id: "m-mac" }, folder: undefined, take: undefined, leave: undefined, branch: undefined, way: undefined } }]);
   assert.deepEqual(by.at("there"), [], "nothing is asked of it but who this window is there");
   for (const code of ["UNPAIRED", "ACCESS", "AWAY"]) {
     const r = await over({ me: view, here: () => [409, { error: "its own words", code }] }).call(ask);

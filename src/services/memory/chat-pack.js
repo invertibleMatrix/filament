@@ -560,11 +560,11 @@ function dropCopy(db, id, indexed) {
 /**
  * A package's rows written, each number this archive's own, within the caller's transaction.
  * @param {Db} db @param {any[]} rows @param {Keys} keys
- * @param {{ projects: string[], paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean, back?: boolean }} o  `projects`:
+ * @param {{ projects: string[], paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean, back?: boolean, works?: (string | null)[] }} o  `projects`:
  *   what each of the package's is here; `paths`: where a folder of the chats' stands here; `meta`: what is added to each
  *   one's own; `whole`: the archive is the package's own; `back`: a chat whose copy is here takes that copy's place
  */
-function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, meta: added = {}, whole = false, back = false }) {
+function writeRows(db, rows, { key, secretKey }, { projects, works = [], paths = (p) => p, meta: added = {}, whole = false, back = false }) {
   /** @type {Map<string, import("node:sqlite").StatementSync>} */
   const made = new Map();
   /** @param {string} table @param {Record<string, any>} r */
@@ -626,6 +626,8 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
   function writeChat(id, { chat, rows, first, left }, added) {
     const { state, settings, meta, marks: _marks, since, project: of, ...chain } = chat;
     const project = projects[of];
+    // One that worked in its project's own folder works beside it here (app/project-clone.js).
+    const own = works[of] && !meta.cwd && !meta.tree?.worktree ? { cwd: works[of] } : null;
     const compaction = (/** @type {number} */ place) => first + place;
     const turn = (/** @type {any} */ place) => turnIn(id, place);
     const numbers = { compaction, turn, memory };
@@ -635,14 +637,14 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
     let turns = 0;
     const newest = rows.reduce((/** @type {any} */ last, [kind, r]) => (kind === "turn" && !(last?.n > r.n) ? r : last), null);
     // What its agent is told of it once (core/move-note.js), and after which of its turns it went.
-    const went = added.machine && { machines: [...(meta.machines ?? []), { ...added.machine, turn: newest?.n ?? 0, start: newest ? startOf({ startedAt: newest.started_at, meta: newest.meta }) : undefined, from: { ...added.machine.from, cwd: meta.cwd ?? "" }, to: { ...added.machine.to, cwd: meta.cwd ? paths(meta.cwd) : "" } }] };
+    const went = added.machine && { machines: [...(meta.machines ?? []), { ...added.machine, turn: newest?.n ?? 0, start: newest ? startOf({ startedAt: newest.started_at, meta: newest.meta }) : undefined, from: { ...added.machine.from, cwd: meta.cwd ?? "" }, to: { ...added.machine.to, cwd: meta.cwd ? paths(meta.cwd) : (own?.cwd ?? "") } }] };
 
     // One of an outside session's (`cc:…`) that was taken in here too, as another chat, is known by its own id alone.
     const taken = chain.key != null && !!db.prepare("SELECT 1 FROM chains WHERE key = ?").get(chain.key);
     insert("chains", {
       ...chain, ...(taken && { key: `n:${id}` }), project_id: project, state_json: written(state),
       settings_json: written(cryptLayer(left ? layerBack(signedLayer(settings, left.layer), left.layer) : settings, secretKey, "seal")),
-      meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...(left?.allowed && { alwaysRun: left.allowed }), ...added, machine: undefined, ...went }),
+      meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...own, ...(since != null && { bySince: since }), ...(left?.allowed && { alwaysRun: left.allowed }), ...added, machine: undefined, ...went }),
     });
     for (const [kind, r] of rows) {
       if (kind === "ref") continue;
@@ -688,12 +690,12 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
  * the machine they left take the place of the copy kept there since.
  * @param {Db} db  the machine's archive, on a connection of the caller's own @param {string} staged  the staged archive's file
  * @param {Db} chat  the same, opened to read @param {Keys} keys
- * @param {{ ids: string[], projects: string[], paths?: (path: string) => string, meta?: Record<string, any>, there?: (meta: any) => boolean,
- *   back?: boolean, rest?: (ms: number) => void }} o  `projects`: what each of the package's is here; `there`: whether a chat of one's id
+ * @param {{ ids: string[], projects: string[], works?: (string | null)[], paths?: (path: string) => string, meta?: Record<string, any>, there?: (meta: any) => boolean,
+ *   back?: boolean, rest?: (ms: number) => void }} o  `projects`: what each of the package's is here, `works`: the folder a chat of it works in where that is another; `there`: whether a chat of one's id
  *   was put here by this move; `rest` is told how long each write held the archive, and throws where the work is to stop
  * @returns {boolean}  whether they were put there now
  */
-export function settleChats(db, staged, chat, keys, { ids, projects, paths, meta, there = () => false, back = false, rest = () => {} }) {
+export function settleChats(db, staged, chat, keys, { ids, projects, works = [], paths, meta, there = () => false, back = false, rest = () => {} }) {
   const one = db.prepare("SELECT meta_json FROM chains WHERE id = ?");
   // Its first is there where this move put them there: a thread of it the person deleted since is not put back.
   const had = () => {
@@ -740,7 +742,7 @@ export function settleChats(db, staged, chat, keys, { ids, projects, paths, meta
       db.exec("ROLLBACK");
       return false;
     }
-    writeRows(db, rows, keys, { projects, paths, meta, back });
+    writeRows(db, rows, keys, { projects, works, paths, meta, back });
     db.exec("COMMIT");
   } catch (e) {
     try {

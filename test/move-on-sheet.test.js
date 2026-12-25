@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
 import * as core from "../src/core/stays-behind.js";
-import { IGNORED, TAKE_IGNORED, bestOf, comingOf, comingWords, commitWords, moveCalls, newBranchWords, offerWords, placeWords, sheetWords, startWords, turnsWords } from "../src/ui/harness/lib/move-on.js";
+import { IGNORED, TAKE_IGNORED, bestOf, comingOf, comingWords, commitWords, moveCalls, newBranchWords, offerWords, placeWords, sheetWords, startWords, turnsWords, waysWords } from "../src/ui/harness/lib/move-on.js";
 import { moveOnSheet } from "../src/ui/harness/move-on-sheet.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -84,6 +84,28 @@ describe("the words", () => {
     assert.deepEqual([beside(["a"]), beside(["a", "b"]), beside(["a", "b", "c"]), beside([..."abcdefgh"])], ["with a beside it", "with a and b beside it", "with a, b and c beside it", "with a, b, c, d, e, f and 2 more folders beside it"]);
   });
 
+  const clone = (/** @type {any} */ o = {}) => ({ folder: "/dev/game", branch: "main", way: "in", no: { in: "", beside: "" }, commits: 3, ...o });
+  const copied = { copied: { files: 2, bytes: 12 * 1024 ** 2 } };
+  test("a machine that has the project already: the ways into it, why one is not to be had, and what goes by git", () => {
+    assert.equal(waysWords(move(read())), null);
+    const ways = (/** @type {any} */ c, /** @type {any} */ o = {}) => waysWords(move(read({ clone: clone(c), ...o })))?.ways.map((w) => [w.way, w.sub, w.on, w.off]);
+    assert.equal(waysWords(move(read({ clone: clone() })))?.head, "Studio has this project already. The chat works");
+    assert.deepEqual(ways({}), [["in", "main gets your 3 commits", true, false], ["beside", "A git worktree. The project's folder there stays as it is", false, false], ["copy", "All of the project goes", false, false]]);
+    assert.deepEqual([ways({ commits: 0 })?.[0][1], ways({}, { branch: { on: "main", name: "claw" } })?.[0][1]], ["On main", "On the new branch claw"]);
+    assert.equal(ways({ way: "copy" })?.[0][1], "main gets your 3 commits, in /dev/game");
+    const changed = "it has changes of its own that are not committed";
+    assert.deepEqual(ways({ way: "beside", no: { in: changed, beside: "" } })?.[0], ["in", `Not now: ${changed}`, false, true]);
+    const goes = (/** @type {any} */ c, /** @type {any} */ o = {}) => sheetWords(move(read({ clone: clone(c), project: copied, ...o }))).goes[1];
+    assert.deepEqual(goes({}), { head: "The project's work", sub: "3 commits and your uncommitted work, by git · 2 files git does not track, 12.0 MB" });
+    assert.deepEqual(goes({ commits: 0 }, { project: { copied: { files: 0, bytes: 0 } }, beside: ["Game-crab"] }), { head: "The project's work", sub: "Your uncommitted work, by git · with Game-crab beside it" });
+    assert.equal(goes({ commits: null, way: "beside" }).sub, "Your commits and uncommitted work, by git · 2 files git does not track, 12.0 MB", "the clone has one that is not known here");
+    assert.equal(goes({ way: "copy" }).head, "A copy of the project");
+    const said = (/** @type {any} */ c) => offerWords(move(read({ clone: clone(c), project: copied })))[0].words;
+    assert.equal(said({}), "Its project's work goes with it: 3 commits and your uncommitted work, by git, and 2 files git does not track, 12.0 MB, into the project there, at /work/Game. The project here stays, and the chat here is then read only.");
+    assert.match(said({ way: "beside", no: { in: changed, beside: "" } }), /, into a git worktree beside the project there, at \/work\/Game \(not into the project's own folder: it has changes of its own that are not committed\)\. /);
+    assert.match(said({ way: "copy" }), /^A copy of its project goes with it: /);
+  });
+
   test("the machine that suits the chat best: idle before memory, one its model does not answer on last, one in the way never", () => {
     const [busy, idle] = [machine("busy", { load1: 9, memFree: 16 * GB }), machine("idle", { load1: 1, memFree: GB })];
     assert.equal(bestOf([busy, idle], "m-1")?.id, "idle");
@@ -150,11 +172,11 @@ test("the calls: by the app where it hears this page, its refusal thrown with it
   const asked = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init) => void asked.push([init?.method || "GET", path, init?.body]);
   const own = moveCalls({ api });
-  await own.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" });
+  await own.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "", way: "" });
   await own.again({ machine: "mac", transfer: "t" });
-  await own.here({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" });
-  assert.deepEqual(asked.splice(2), [["POST", "/moves/here", { at: { id: "mac" }, chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" }]]);
-  assert.deepEqual(asked.splice(0), [["POST", "/moves", { chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "", to: { id: "mac" } }], ["POST", "/moves/t/again", {}]]);
+  await own.here({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "", way: "" });
+  assert.deepEqual(asked.splice(2), [["POST", "/moves/here", { at: { id: "mac" }, chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "", way: "" }]]);
+  assert.deepEqual(asked.splice(0), [["POST", "/moves", { chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "", way: "", to: { id: "mac" } }], ["POST", "/moves/t/again", {}]]);
   /** @type {any} */
   let answer = { ok: true, status: 200, json: { machines: [{ id: "mac", name: "Studio" }] } };
   /** @type {any[]} */
@@ -162,7 +184,7 @@ test("the calls: by the app where it hears this page, its refusal thrown with it
   const app = moveCalls({ api, bridge: async (p) => (heard.push(p), answer) });
   assert.deepEqual((await app.places()).map((p) => p.name), ["Studio"]);
   answer = { ok: false, status: 409, words: "Studio gives no full access", json: { code: "ACCESS" } };
-  await assert.rejects(app.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "" }), (/** @type {any} */ e) => e.message === "Studio gives no full access" && e.body.code === "ACCESS");
+  await assert.rejects(app.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [], branch: "", way: "" }), (/** @type {any} */ e) => e.message === "Studio gives no full access" && e.body.code === "ACCESS");
   // Taken back is asked here at once, whether that machine answers or not; by a new way in only where it is left over there.
   await app.cancel({ machine: "mac", transfer: "t" });
   assert.deepEqual([asked.splice(0), heard.map((p) => p.op)], [[["POST", "/moves/t/cancel", {}]], ["places", "look"]]);
@@ -263,7 +285,7 @@ describe("the sheet", () => {
     await s.isRead();
     assert.deepEqual(s.machines().map(([name, , best, on]) => [name, best, on]), [["Studio", true, true], ["Laptop", false, false], ["Old", false, false]]);
     assert.equal(s.machines()[2][1], "Old does not answer");
-    assert.deepEqual(s.asked, [["look", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [], branch: "" }]]);
+    assert.deepEqual(s.asked, [["look", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [], branch: "", way: "" }]]);
     assert.equal(s.all(".mv-name").length, 1, "no branch where there is nothing to make one of");
     assert.equal(s.goBtn().textContent, "Continue on Studio");
     assert.deepEqual(s.all(".mo-col").map((c) => c.querySelector(".chg-sect").textContent), ["Goes", "Stays here"]);
@@ -283,7 +305,7 @@ describe("the sheet", () => {
     const back = { folder: "/w/Game", repositories: 1, files: [{ path: "project/crab.txt", here: { size: 2048 }, there: { size: 1024 } }], more: 2 };
     const s = opened({ Laptop: machine("Laptop") }, { comes: { id: "Studio", name: "Studio" }, sheet: () => read({ back, there: { folder: "/w/Game" } }) });
     await s.isRead();
-    assert.deepEqual(s.asked, [["here", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [], branch: "" }]]);
+    assert.deepEqual(s.asked, [["here", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [], branch: "", way: "" }]]);
     assert.deepEqual([s.machines(), s.goBtn().textContent, s.all(".mo-machines")[0].hidden], [[], "Continue here", true]);
     assert.deepEqual(s.all(".mo-col").map((c) => c.querySelector(".chg-sect").textContent), ["Comes", "Stays on Studio"]);
     assert.deepEqual([s.text(".bb-line"), s.text(".mo-folders p")], ["crab.txt2 KB on Studio · 1 KB here", "and 2 more"]);
@@ -343,6 +365,27 @@ describe("the sheet", () => {
     folder.dispatchEvent(new Event("change"));
     await s.isRead();
     assert.deepEqual([s.asked.at(-1)[1].folder, s.asked.at(-1)[1].take, s.all(".mv-name")[0].value], ["/work/Other", ["project/node_modules"], "/work/Other"]);
+  });
+
+  test("where the project is there already: one of the ways picked is read for; another folder typed asks for the way anew", async () => {
+    const sheet = (/** @type {any} */ o) => read({
+      project: { copied: { files: 0, bytes: 0 } }, there: { folder: o.folder || (o.way === "copy" ? "/work/Game-2" : "/dev/game") },
+      clone: { folder: "/dev/game", branch: "main", way: o.way || (o.folder && o.folder !== "/dev/game" ? "beside" : "in"), no: { in: "", beside: "" }, commits: 0 },
+    });
+    const s = opened({ Studio: machine("Studio") }, { sheet });
+    await s.isRead();
+    const ways = () => s.all('.mo-tick input[type="radio"]');
+    const picks = async (/** @type {number} */ i) => (ways()[i].dispatchEvent(new Event("change")), await s.isRead(), [s.asked.at(-1)[1].way, s.asked.at(-1)[1].folder, ways().map((w) => w.checked)]);
+    assert.deepEqual([s.asked.at(-1)[1].way, ways().map((w) => w.checked)], ["", [true, false, false]]);
+    assert.deepEqual(await picks(1), ["beside", "/dev/game", [false, true, false]], "of that clone, whichever it is");
+    assert.deepEqual(await picks(2), ["copy", "", [false, false, true]]);
+    assert.deepEqual(await picks(0), ["in", "/dev/game", [true, false, false]]);
+    const folder = s.all(".mv-name")[0];
+    folder.value = "/work/Other";
+    folder.dispatchEvent(new Event("change"));
+    await s.isRead();
+    assert.deepEqual([s.asked.at(-1)[1].way, s.asked.at(-1)[1].folder, ways().map((w) => w.checked)], ["", "/work/Other", [false, true, false]]);
+    s.d.close();
   });
 
   test("a new branch is offered and off; a name typed is read for before the yes, one that is taken said; where none is offered it is asked for no more", async () => {

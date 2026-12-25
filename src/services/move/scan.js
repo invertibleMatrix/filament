@@ -43,11 +43,12 @@ export function leadsTo(full, said) {
 
 /**
  * A root to read: its key in every path, its folder here, and `whole` where nothing of it is weighed — a chat's own
- * package, which has no project's rules.
- * @typedef {{ key: string, path: string, whole?: boolean }} Root
+ * package, which has no project's rules; `byGit`: git brings what it tracks of it, which is told apart (`onTracked`), and
+ * its own folder is passed over.
+ * @typedef {{ key: string, path: string, whole?: boolean, byGit?: boolean }} Root
  * An entry as the scan hands it on. `size` is a file's; `target` a link's, from its own folder; a link to a folder has
- * mode 1.
- * @typedef {{ path: string, kind: number, size: number, mtime: number, ctime: number, mode: number, target: string | null }} Entry
+ * mode 1; `out`: why it could go nowhere, of a link that came with the project all the same.
+ * @typedef {{ path: string, kind: number, size: number, mtime: number, ctime: number, mode: number, target: string | null, out?: string }} Entry
  * The git that says what is tracked: its program, what every call says first, its environment.
  * @typedef {{ program: string, before: string[], env: Record<string, string> }} Git
  * What stays: a file or a folder, by its project's rule or as a secret.
@@ -84,8 +85,12 @@ function repositoryAt(at, git) {
       c.once("close", (code) => done(code === 0 ? kept : []));
     });
   const read = () => listed([], (p) => p.split("/").some((n) => STAYS_NAMES.has(n.toLowerCase())) || !!secretFileOf(p));
+  /** @type {Promise<ReadonlySet<string>> | null} */
+  let all = null;
   return {
     at,
+    /** Whether git tracks one, whatever it is. @param {string} rel */
+    holds: async (rel) => (await (all ??= listed([], () => true).then((l) => new Set(l.map(told))))).has(told(rel)),
     /** Whether git ignores one, by its own path: what is in a folder it ignores is named by that folder alone. @param {string} rel */
     ignores: async (rel) => (await (without ??= listed(["-o", "-i", "--exclude-standard", "--directory", "--no-empty-directory"], () => true).then((all) => new Set(all.map((p) => told(p.replace(/\/$/, ""))))))).has(told(rel)),
     /** The tracked files under a folder of it, named by a rule (`rel`, from `at`). @param {string} rel */
@@ -120,7 +125,7 @@ async function marked(folder) {
  * Read the roots. Every entry, stay and trouble is handed on as it is found; the folders that stay are measured after,
  * so the rest is known first.
  * @param {{ roots: readonly Root[], take?: readonly string[], leave?: readonly Left[], works?: readonly string[], git?: Git | null,
- *   went?: (path: string) => boolean, measure?: boolean, gits?: boolean, onRepository?: (path: string) => void, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
+ *   went?: (path: string) => boolean, measure?: boolean, gits?: boolean, onRepository?: (path: string) => void, signal: AbortSignal, onEntry: (e: Entry) => void, onTracked?: (path: string) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
  *   onMeasure: (path: string, files: number, bytes: number) => void, onRead?: () => void }} o
  *   `take`: what stays by a rule and goes all the same; `leave`: what is left behind besides; `works`: the folders the
  *   chats work in, which no rule leaves behind; `git`: the git that says what is tracked, and what it ignores; `went`:
@@ -128,7 +133,7 @@ async function marked(folder) {
  *   read; `measure`: what stays is measured then; `gits` false: what git keeps of its own is passed over,
  *   and `onRepository` told the folder it is in
  */
-export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, went = () => false, measure = false, gits = true, onRepository = () => {}, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
+export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, went = () => false, measure = false, gits = true, onRepository = () => {}, signal, onEntry, onTracked = () => {}, onStay, onTrouble, onMeasure, onRead = () => {} }) {
   const taken = new Set(take);
   const left = new Map(leave.map((l) => (typeof l === "string" ? [l, { kind: "left", why: "you left it here" }] : [l.path, { kind: l.kind, why: l.why }])));
   const everything = taken.has(TAKE_IGNORED);
@@ -140,9 +145,18 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
   const at = (/** @type {Root} */ r, /** @type {string} */ rel) => (rel ? join(r.path, rel) : r.path);
   const pathOf = (/** @type {Root} */ r, /** @type {string} */ rel) => `${r.key}/${rel}`;
 
+  /** Of the roots git brings, the repository each is. @type {Map<Root, ReturnType<typeof repositoryAt>>} */
+  const brought = new Map();
+  /** Whether git brings one, which is then said. @param {Root} root @param {string} rel */
+  const byGit = async (root, rel) => {
+    const is = (await brought.get(root)?.holds(rel)) === true;
+    if (is) onTracked(pathOf(root, rel));
+    return is;
+  };
   /** One file, by its own look at the disk. @param {Root} root @param {string} rel */
   const file = async (root, rel) => {
     const st = await lstat(longPath(at(root, rel)));
+    await byGit(root, rel);
     if (st.isFile()) onEntry({ path: pathOf(root, rel), kind: FILE, size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs, mode: modeOf(st.mode), target: null });
     else onTrouble(pathOf(root, rel), "it is no ordinary file");
     return st.size;
@@ -151,10 +165,11 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
   const link = async (root, rel) => {
     const full = at(root, rel);
     const { plain, target } = leadsTo(full, await readlink(longPath(full)));
-    if (!linkStays(pathOf(root, rel), target)) return onTrouble(pathOf(root, rel), `it links out of the project, to ${plain}`);
+    const out = !(await byGit(root, rel)) && !linkStays(pathOf(root, rel), target) ? `it links out of the project, to ${plain}` : "";
+    if (out && !went(pathOf(root, rel))) return onTrouble(pathOf(root, rel), out);
     const st = await lstat(longPath(full));
     const dir = await stat(longPath(full)).then((s) => s.isDirectory(), () => false);
-    onEntry({ path: pathOf(root, rel), kind: LINK, size: 0, mtime: st.mtimeMs, ctime: st.ctimeMs, mode: dir ? 1 : 0, target });
+    onEntry({ path: pathOf(root, rel), kind: LINK, size: 0, mtime: st.mtimeMs, ctime: st.ctimeMs, mode: dir ? 1 : 0, target, ...(out ? { out } : {}) });
   };
   /** A folder left behind: what git tracks in it goes, with the folders on its way. @param {Todo} t @param {string} rel @param {{ kind: string, why: string }} s @param {string[]} tracked  from the repository's folder */
   const stays = async (t, rel, s, tracked) => {
@@ -201,7 +216,7 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
   };
   /** One of a folder's entries: its row, or why it stays. @param {Todo} t  its folder @param {import("node:fs").Dirent} e @param {string} rel @param {ReturnType<typeof staysIn>} byRule */
   const entry = async (t, e, rel, byRule) => {
-    if (!gits && e.name === ".git") return onRepository(t.rel ? pathOf(t.root, t.rel) : t.root.key);
+    if ((!gits || (t.root.byGit && !t.rel)) && e.name === ".git") return onRepository(t.rel ? pathOf(t.root, t.rel) : t.root.key);
     const path = pathOf(t.root, rel);
     try {
       const leaves = taken.has(path) ? undefined : left.get(path);
@@ -253,7 +268,11 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
     }
   };
 
-  for (const root of roots) todo.push({ root, rel: "", whole: root.whole === true, repo: repositoryAt(root.path, root.whole ? null : git) });
+  for (const root of roots) {
+    const repo = repositoryAt(root.path, root.whole ? null : git);
+    if (root.byGit) brought.set(root, repo);
+    todo.push({ root, rel: "", whole: root.whole === true, repo });
+  }
   await allOf(todo, folder, signal);
   onRead();
   if (!measure) return;

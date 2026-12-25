@@ -179,6 +179,29 @@ describe("a chat continued on another machine from the command line", () => {
     assert.match((await run("continue", c.id, "--here")).text, /Branch +the project here goes from main to work\/claw: main stays as it is/);
   });
 
+  test("into the project there: the sheet says where and what goes by git, and --where asks for another way", async () => {
+    const c = await chat();
+    const git = (/** @type {string} */ at, /** @type {string[]} */ ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], { cwd: at, encoding: "utf8" }).trim();
+    for (const args of [["init", "-q", "-b", "main"], ["config", "core.autocrlf", "false"], ["add", "."], ["commit", "-q", "-m", "first"]]) git(c.folder, ...args);
+    git(dir, "clone", "-q", "-c", "core.autocrlf=false", c.folder, c.there);
+    assert.equal((await studio.api("/api/sessions", { method: "POST", body: { cwd: c.there, model: "m-1", preset: "plain" } })).status, 200);
+    writeFileSync(join(c.folder, "claw.txt"), "a claw\n");
+    git(c.folder, "add", ".");
+    git(c.folder, "commit", "-q", "-m", "claw");
+    writeFileSync(join(c.folder, "new.txt"), "new\n");
+    const to = ["continue", c.id, "--to", "Studio"];
+    const sheet = await run(...to);
+    assert.match(sheet.text, /Where +in the project there, on main\. --where worktree or --where copy asks for another\n[\s\S]*Project +1 commit and the uncommitted work, by git, and 1 file git does not track/, sheet.text);
+    assert.equal((await run(...to, "--where", "elsewhere")).code, EXIT.usage);
+    assert.match((await run(...to, "--where", "copy")).text, /Where +in a copy of its own: the project there, on main, stays as it is\. --where in or --where worktree asks for another\n[\s\S]*Project +a copy, \d+ files/);
+    writeFileSync(join(c.there, "crab.txt"), "the person's\n");
+    const beside = await run(...to);
+    assert.match(beside.text, /Where +in a worktree beside the project there, on main, which stays as it is \(not in it: it has changes of its own that are not committed\)\. --where copy asks for another/, beside.text);
+    assert.equal((await run(...to, "--confirm", value(beside.text))).code, EXIT.ok);
+    await rests(c.id, /continues on Studio now/);
+    assert.deepEqual([git(c.there, "worktree", "list").split("\n").length, readFileSync(join(c.there, "crab.txt"), "utf8")], [2, "the person's\n"]);
+  });
+
   test("a sheet that could not be read is no move that stopped", async () => {
     const c = await chat();
     const { landing } = studio.app.moveSteps;

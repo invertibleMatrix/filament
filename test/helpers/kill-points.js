@@ -2,7 +2,7 @@
 // Where a Filament of a test's own may be killed (machine-child.js starts it with this loaded first, in every thread of
 // it): it ends there as by a kill from outside, nothing after that write done. Every write that says how a chat's move
 // stands is a point, each just before and just after it: the two sides' journals, whose the chats are, where a folder
-// stands, what a repository that comes back is joined to, and each commit of the chats' own rows as they come in. Named in `points.txt` as they pass, so a test knows
+// stands, the index of a clone that takes a chat's work, what a repository that comes back is joined to, and each commit of the chats' own rows as they come in. Named in `points.txt` as they pass, so a test knows
 // them all; the one named in `die.txt` is its end. From the one named in `full.txt` on, the disk has no room: each such
 // write fails, till the test empties that file.
 import fs from "node:fs";
@@ -38,6 +38,13 @@ fs.renameSync = (from, to) => {
   if (what === "move opening") writeFileSync(opening, "yes");
   if (what === "owner here") writeFileSync(opening, "");
   if (what) point(`after ${what}`);
+};
+const { rename } = fs.promises;
+fs.promises.rename = async (from, to) => {
+  const index = basename(String(to)) === "index" && basename(String(from)).startsWith("index.filament-");
+  if (index) point("before index");
+  await rename(from, to);
+  if (index) point("after index");
 };
 syncBuiltinESMExports();
 const { exec } = DatabaseSync.prototype;

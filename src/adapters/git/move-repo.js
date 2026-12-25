@@ -35,6 +35,16 @@ const UNDER_WAY = Object.freeze({
 });
 /** What is half done in a working folder, by its own git folder, in words; "" where nothing is. @param {string} gitDir */
 export const halfDone = (gitDir) => Object.entries(UNDER_WAY).find(([file]) => existsSync(join(gitDir, file)))?.[1] ?? "";
+/**
+ * The branches git has taken off a working folder for as long as work in it is half done — moved onto another, searched
+ * by halves —, each as its whole name: none goes on elsewhere meanwhile. @param {string} common  the repository's own folder
+ */
+export async function branchesHeld(common) {
+  const trees = join(common, "worktrees");
+  const folders = [common, ...(await readdir(trees).catch(() => [])).map((n) => join(trees, n))];
+  const said = await Promise.all(folders.flatMap((f) => ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"].map((n) => readFile(join(f, n), "utf8").then((s) => s.trim(), () => ""))));
+  return said.filter((b) => b && !/^[0-9a-f]{40,64}$/.test(b) && b !== "detached HEAD").map((b) => (b.startsWith("refs/") ? b : `refs/heads/${b}`));
+}
 /** How long a lock of git's is waited for: a `git status` of an editor holds one for a moment. */
 const LOCK_MS = 5000;
 /** How long an index may take to be told of its files: each is read once, through its filter. */
@@ -49,8 +59,8 @@ const DRIVE_SETTINGS = Object.freeze(["filemode", "ignorecase", "symlinks", "pre
 /**
  * @typedef {{ code: string, words: string }} Said
  * A folder that goes: its key on the wire, its name and what it is (app/project-arrival.js); `spelled`: every way its
- * path may be written in git's own files here; `whole`: a bare repository, which has no project's rules.
- * @typedef {{ key: string, name: string, kind: "project" | "worktree" | "folder", path: string, spelled: string[], whole?: boolean }} Going
+ * path may be written in git's own files here; `whole`: a bare repository, which has no project's rules; `none`: no chat works in it, and nothing of it goes.
+ * @typedef {{ key: string, name: string, kind: "project" | "worktree" | "folder", path: string, spelled: string[], whole?: boolean, none?: boolean }} Going
  * What the other machine is told of this one's git, for what differs there to be put right.
  * @typedef {{ platform: string, autocrlf: string | null, eol: string | null }} Machine
  * What the repositories ask of the other machine's git. @typedef {{ git: boolean, lfs: boolean, extensions: [string, string][] }} Needs
@@ -645,13 +655,17 @@ export async function branchFor(folder, name = "") {
   if (refs.code !== 0) throw copyFailure(`git cannot read ${top}: ${refs.error || firstLine(refs.err)}`, "GIT");
   return { top: real(top), on: on.out.startsWith(HEADS) ? on.out.slice(HEADS.length) : null, bad: name ? noBranch(name, refs.out.split(/\r?\n/).map((r) => r.slice(HEADS.length))) : "" };
 }
-/** Why a repository that has those branches takes no new one of a name, in words; "" where it does. Either machine may tell no case apart. @param {string} name @param {readonly string[]} branches */
+/** The branch of those beside which git takes no new one of a name; "" where it does. Either machine may tell no case apart. @param {string} name @param {readonly string[]} branches */
+export function branchClash(name, branches) {
+  const as = name.toLowerCase();
+  return branches.find((b) => b && (b.toLowerCase() === as || as.startsWith(`${b.toLowerCase()}/`) || b.toLowerCase().startsWith(`${as}/`))) ?? "";
+}
+/** Why a repository that has those branches takes no new one of a name, in words; "" where it does. @param {string} name @param {readonly string[]} branches */
 function noBranch(name, branches) {
   const bad = badName(name);
   if (bad) return `${name} is no name for a branch: ${bad}`;
-  const as = name.toLowerCase();
-  const had = branches.find((b) => b && (b.toLowerCase() === as || as.startsWith(`${b.toLowerCase()}/`) || b.toLowerCase().startsWith(`${as}/`)));
-  return !had ? "" : had.toLowerCase() === as ? `the project has a branch ${had} already` : `git keeps no branch ${name} beside ${had}, which the project has`;
+  const had = branchClash(name, branches);
+  return !had ? "" : had.toLowerCase() === name.toLowerCase() ? `the project has a branch ${had} already` : `git keeps no branch ${name} beside ${had}, which the project has`;
 }
 /**
  * A working folder put on a new branch at the commit it is on: what is staged, changed or untracked in it stands as it
@@ -687,11 +701,11 @@ export async function cloneWith(folder, commit) {
   const top = (await repoPlaceOf(folder)).repo;
   return top && (await git(["cat-file", "-e", commit], { cwd: top, env: { GIT_NO_LAZY_FETCH: "1" } })).code === 0 ? real(top) : null;
 }
-/** How many commits a working folder's branch has that a commit has not; none where git cannot say. @param {string} folder @param {string} commit */
+/** How many commits a working folder's branch has that a commit has not; null where that one is not known here. @param {string} folder @param {string} commit */
 export async function commitsSince(folder, commit) {
-  if (!COMMIT.test(commit)) return 0;
+  if (!COMMIT.test(commit)) return null;
   const r = await git(["rev-list", "--count", `${commit}..HEAD`], { cwd: folder });
-  return r.code === 0 ? Number(r.out) || 0 : 0;
+  return r.code === 0 ? Number(r.out) || 0 : null;
 }
 
 /** What two states of one working folder differ in, in words; "" where they are the same. @param {State} a @param {State} b */

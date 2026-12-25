@@ -8,7 +8,7 @@ import { h } from "../lib/dom.js";
 import { icon } from "./lib/icons.js";
 import { keepingFocus } from "./lib/keep-focus.js";
 import { button, dialog } from "./lib/ui.js";
-import { bestOf, commitWords, newBranchWords, open, placeWords, readingWords, roomWords, sheetWords, startWords, turnsWords } from "./lib/move-on.js";
+import { bestOf, commitWords, newBranchWords, open, placeWords, readingWords, roomWords, sheetWords, startWords, turnsWords, waysWords } from "./lib/move-on.js";
 import { moveLook } from "./lib/move-look.js";
 
 /** How long the machines still asked are waited for, once one the chat can go on on answered, before the best is picked. */
@@ -46,7 +46,7 @@ export function moveOnSheet({ chat, comes = null, first = "", branch = "", calls
     glyph: h("span", { class: "chg-sheet-glyph", html: icon("laptop") }),
     description: comes
       ? `${name} comes from ${comes.name} with all it holds. The project there stays as it is; the chat there is then read only.`
-      : `${name} goes on there with all it holds. Its project is copied and stays here too; the chat here is then read only.`,
+      : `${name} goes on there with all it holds. Its project goes along and stays here too; the chat here is then read only.`,
     body: h("div", { class: "chg-sheet mv-sheet" }, list, what, said),
     wide: true,
     actions: [
@@ -146,12 +146,20 @@ export function moveOnSheet({ chat, comes = null, first = "", branch = "", calls
         })), more ? h("p", { class: "mo-sub" }, more) : null);
     };
     const starts = startWords(l.move);
+    const ways = waysWords(l.move);
     return /** @type {HTMLElement[]} */ ([
       h("div", { class: "mo-folder" }, h("span", {}, `Folder ${there}`), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => {
         l.typed = s.there.instead;
         l.typedIn();
       } }) : null),
       h("div", { class: "mv-where" }, roomWords(s.there)),
+      ways && h("div", { class: "mo-folders", role: "radiogroup", "aria-label": ways.head }, h("div", { class: "chg-sect" }, ways.head), ...ways.ways.map((x) => {
+        const input = /** @type {HTMLInputElement} */ (h("input", { type: "radio", name: `move-way-${l.machine}`, "aria-label": x.name }));
+        input.checked = x.on;
+        input.disabled = x.off;
+        input.addEventListener("change", () => l.pick(x.way));
+        return h("label", { class: `check mo-tick${x.off ? " is-off" : ""}` }, input, h("span", {}, x.name), h("span", { class: "mo-sub" }, x.sub));
+      })),
       branch && h("div", { class: "mo-folder" }, h("span", {}, "New branch"), branch),
       s.branch?.name && !s.blockers.some((/** @type {any} */ b) => b.code === "BRANCH") ? h("div", { class: "mv-where" }, newBranchWords(s.branch)) : null,
       h("div", { class: "mo-cols" }, rows(comes ? "Comes" : "Goes", w.goes), rows(comes ? `Stays on ${comes.name}` : "Stays here", w.stays)),

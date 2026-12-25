@@ -78,6 +78,7 @@ test("a chat that is another machine's, or came from one, says so over its box, 
   assert.deepEqual([awayHint(given), awayHint(held)], ["This chat is on Studio: write in it there", "This chat is on its way to Studio"]);
   assert.deepEqual([awayRowWords(given), awayRowWords(held), awayRowWords(null)], ["on Studio", "going to Studio", ""]);
   assert.match(cameFromWords({ name: "Laptop", at: Date.now() }), /^Continued here from Laptop, \S/);
+  assert.match(cameFromWords({ name: "Laptop", at: Date.now(), beside: "/dev/game", why: "it is on arena" }), /\S\. It works beside \/dev\/game, not in it: it is on arena$/);
   assert.equal(cameFromWords(null), "");
   // Its menu here offers no second move of it: it goes on from the machine that has it.
   const chat = { has: true, pinned: false, archived: false, thread: false, live: false, viewOnly: false, away: "Studio" };

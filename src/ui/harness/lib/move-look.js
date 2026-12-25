@@ -11,11 +11,11 @@ const isGoing = (move) => isUnderWay(move) || move?.state === "done";
 /**
  * What stands of it: its move, what the person chose for it — `folders`, those made again there it named, in the order
  * they came —, what came of the last read or yes (`words`), and what is said once the next one stands (`then`). `branch`:
- * a new one's name; `typed`, `named`: a folder, a branch they are typing; `asking`: a look is on its way there, and
+ * a new one's name; `way`: how its project comes to a clone of it there, "" for the way that suits; `typed`, `named`: a folder, a branch they are typing; `asking`: a look is on its way there, and
  * `anew`, another goes after it, with what they chose since; `reads`: how many reads were begun, so an answer a newer one
  * overtook is not taken for it; `pressing`: the yes is on its way; `unbranched`: why the
  * branch asked for is asked for no more.
- * @typedef {{ machine: string, transfer: string, folder: string, branch: string, typed: string | null, named: string | null, take: Set<string>, folders: Map<string, import("./move-on.js").Unsent>, summary: boolean, move: any, words: string, then: string, asking: boolean, anew: boolean, reads: number, pressing: boolean, unbranched: string }} Look
+ * @typedef {{ machine: string, transfer: string, folder: string, branch: string, way: import("./move-on.js").Way | "", typed: string | null, named: string | null, take: Set<string>, folders: Map<string, import("./move-on.js").Unsent>, summary: boolean, move: any, words: string, then: string, asking: boolean, anew: boolean, reads: number, pressing: boolean, unbranched: string }} Look
  */
 
 /**
@@ -24,7 +24,9 @@ const isGoing = (move) => isUnderWay(move) || move?.state === "done";
  */
 export function moveLook({ chat, machine, comes = false, branch = "", calls, newTransfer, paint, onGoing }) {
   /** @type {Look} */
-  const l = { machine, transfer: newTransfer(), folder: "", branch, typed: null, named: null, take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0, pressing: false, unbranched: "" };
+  const l = { machine, transfer: newTransfer(), folder: "", branch, way: "", typed: null, named: null, take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0, pressing: false, unbranched: "" };
+  /** The project that machine has already, as it was last read. */
+  let had = "";
   /** It is shown no more, or went. */
   let gone = false;
   let taken = false;
@@ -50,6 +52,7 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
       if (n !== l.reads || gone) return;
       if (isGoing(move)) return went(move);
       l.move = move;
+      had = move.sheet?.clone?.folder ?? had;
       l.words = move.state === "failed" ? String(move.error?.words || move.error || "It could not be read") : "";
       if (move.state === "cancelled") lapsed();
       // Read for a folder, or a machine, that takes no new branch: none is asked for.
@@ -79,7 +82,7 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
     while (l.anew && !gone) {
       l.anew = false;
       l.words = "";
-      await calls[comes ? "here" : "look"]({ machine, chat, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [], branch: l.branch }).catch((/** @type {any} */ e) => void (l.words = String(e?.message || e)));
+      await calls[comes ? "here" : "look"]({ machine, chat, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [], branch: l.branch, way: l.way }).catch((/** @type {any} */ e) => void (l.words = String(e?.message || e)));
     }
     l.asking = false;
     if (!l.words) return read();
@@ -92,9 +95,18 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
     l.typed = l.named = null;
     if (to === folder && name === l.branch) return false;
     if (to !== folder) l.folder = to;
+    // Another folder than the one that is there: how it comes to it is weighed anew.
+    if (to !== folder && l.way === "in") l.way = "";
     l.branch = name;
     void look();
     return true;
+  }
+  /** Where that machine has the project already, the way the person picks. @param {import("./move-on.js").Way} way */
+  function pick(way) {
+    l.way = way;
+    l.typed = null;
+    l.folder = way === "copy" ? "" : had;
+    void look();
   }
   /** The person's yes to what is shown. */
   async function go() {
@@ -123,7 +135,7 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
     }
   }
   return Object.assign(l, {
-    isRead, look, typedIn, go,
+    isRead, look, typedIn, pick, go,
     /** A word of the events feed. @param {any} msg */
     heard(msg) {
       if (msg?.type === "hello") return void read();

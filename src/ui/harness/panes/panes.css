@@ -365,6 +365,7 @@ html.app-frame .app-shell.pane-window .tile-head :is(button, a, input, select, t
 .mo-line span { font-size: var(--text-ui-sm); color: var(--aq-label-3); overflow-wrap: anywhere; }
 .mo-folders { margin-bottom: 10px; }
 .chg-sheet label.check.mo-tick { display: flex; flex-wrap: wrap; margin: 0 2px 4px; }
+.chg-sheet label.check.mo-tick.is-off { color: var(--aq-label-3); cursor: default; }
 .chg-sheet p.mo-note { font-size: var(--text-ui-sm); }
 .chg-sheet p.mo-note.is-err { color: var(--color-sys-red-text); }
 /* Bring back changes: the files both changed, each with its choice at the row's end; the other lists folded. */

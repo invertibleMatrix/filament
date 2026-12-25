@@ -28,8 +28,9 @@ const ENDED = new Set(["done", "cancelled", "failed"]);
 
 /**
  * @typedef {import("../services/move/far-side.js").Way} Way
- * @typedef {{ transfer: string, chat: string, of: { id: string, name: string }, ways: Way[], ticket: string, at: number, folder: string | null, branch?: string }} Called
- *   `of`: the machine that has the chat; `ticket`: the line's there, sealed; `folder`: the one the person said yes to, null until they did; `branch`: the new one they asked for
+ * @typedef {{ transfer: string, chat: string, of: { id: string, name: string }, ways: Way[], ticket: string, at: number, folder: string | null, branch?: string, repo?: string, anew?: boolean }} Called
+ *   `of`: the machine that has the chat; `ticket`: the line's there, sealed; `folder`: the one the person said yes to, null until they did, and where this machine itself has it since; `branch`: the new one they asked for;
+ *   `repo`: the project's, by its first commit, as the person was shown it; `anew`: what came was gone here before the chat was opened, so all of it is sent once more
  * @typedef {{ t: Called, news: any, seen: string, link: { up: false, why: string } | null, stop: AbortController | null, more: boolean, ended: Promise<void> }} Held
  *   `seen`: the newest word heard over the line, by its number there; `more`: asked to be held on since it last began
  */
@@ -76,11 +77,11 @@ export function callSteps({ handover, lines, may = () => true }) {
   /** Whether the move asks nothing of that machine any more. @param {import("../services/move/tickets.js").Ticket} ticket */
   const over = (ticket) => ENDED.has(now(ticket).state) && handover().resting(ticket.transfer);
   return {
-    begin: (ticket, { chat, folder, take, leave, branch }) =>
+    begin: (ticket, { chat, folder, take, leave, branch, way }) =>
       pressed(() => {
         const { transfer, from } = ticket;
         if (!may(ticket, String(chat))) throw refusal(403, `${from.name} reaches this machine as its agents' device, which asks for chats that left ${from.name} alone: ask for this one in the app there, paired with this machine`, { code: "ACCESS" });
-        return handover().look({ chat: String(chat), transfer, to: from, line: true, folder: String(folder || ""), take: Array.isArray(take) ? take.map(String) : [], leave: Array.isArray(leave) ? leave.map(String) : [], branch: String(branch || "") });
+        return handover().look({ chat: String(chat), transfer, to: from, line: true, folder: String(folder || ""), take: Array.isArray(take) ? take.map(String) : [], leave: Array.isArray(leave) ? leave.map(String) : [], branch: String(branch || ""), way: String(way || "") });
       }),
     get: (ticket) => pressed(() => its(ticket)),
     go: (ticket, { print, summary }) => pressed(() => handover().go(its(ticket).transfer, { print: String(print || ""), summary: summary !== false })),
@@ -177,6 +178,8 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
   const refused = ({ t }, head) => {
     const of = head.op === "look" || head.op === "land" ? head.back : head.op === "stands" || head.op === "brought" || head.op === "clash" ? head.chat : null;
     if (of && of !== t.chat) return "another chat was asked for here";
+    // Which clone here it may go into, or beside, is one of the project the person was shown.
+    if (t.folder !== null && head.git && String(head.git.repo) !== t.repo) return "another project was asked for here";
     if (READS.has(head.op)) return null;
     if (t.folder === null) return "the person has not said yes here";
     if (head.op === "ready" && head.branch && head.branch.name !== t.branch) return "no such branch was asked for here";
@@ -188,6 +191,25 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
     opens(t);
     return moves.tickets.get(t.transfer);
   };
+  /**
+   * Where the project comes to stand by this machine's own word, once the person said yes: beside a clone that was worked
+   * in meanwhile, and where what came is gone and its clone with it, where a new one goes. @param {Held} h @param {any} head @param {any} out  the answer's
+   */
+  const placed = (h, head, out) => {
+    const { t } = h;
+    if (t.folder === null) {
+      const repo = head.op === "look" && head.git ? String(head.git.repo) : t.repo;
+      if (repo !== t.repo) (h.t = { ...t, repo }), save();
+      return;
+    }
+    const gone = head.op === "open" && out.code === "GONE";
+    // A folder of its own, that nothing stands in: one that is the person's own project they say yes to themselves.
+    const own = head.op === "look" && t.anew && !head.folder && head.git?.way !== "in" && !out.blockers?.some((/** @type {any} */ b) => b.code !== "THERE");
+    const folder = !out.error && (head.op === "ready" || own) ? out.folder : null;
+    if (!gone && (typeof folder !== "string" || folder === t.folder)) return;
+    h.t = { ...t, ...(gone ? { anew: true } : { folder }) };
+    save();
+  };
   /** One call answered as if that machine had come in with it. @param {Held} h @param {any} head @param {Uint8Array} body @param {AbortSignal} signal */
   const answer = async (h, head, body, signal) => {
     const no = refused(h, head);
@@ -196,7 +218,9 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
       const ticket = moves.tickets.get(h.t.transfer) ?? renewed(h);
       if (!ticket) return { head: { error: "nothing is kept here of this move any more", code: "TICKET" } };
       try {
-        return await moves.answer(ticket, head, body);
+        const out = await moves.answer(ticket, head, body);
+        placed(h, head, out.head);
+        return out;
       } catch (/** @type {any} */ e) {
         signal.throwIfAborted();
         log("info", `[move] a call of a move is answered again (${e?.message || e})`);
@@ -317,9 +341,9 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
     /**
      * The sheet of a chat's coming here, read by the machine that has it, or read anew. `at`: that machine; left out,
      * the one the chat went to from here.
-     * @param {{ chat: string, transfer: string, at?: { id: string, name?: string }, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[], branch?: string }} o
+     * @param {{ chat: string, transfer: string, at?: { id: string, name?: string }, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[], branch?: string, way?: string }} o
      */
-    async look({ chat, transfer, at, folder = "", take = [], leave = [], branch = "", ...by }) {
+    async look({ chat, transfer, at, folder = "", take = [], leave = [], branch = "", way = "", ...by }) {
       if (!isTransfer(transfer)) throw refusal(400, "a move has an id of 32 hexadecimal digits");
       const had = held.get(transfer);
       if (isHere(String(chat))) throw refusal(409, "this chat is on this machine");
@@ -327,7 +351,7 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
       if (!of) throw refusal(400, "which machine has the chat?");
       if (had && (had.t.chat !== chat || had.t.of.id !== of.id)) throw refusal(409, "this transfer is another chat's, or another machine's");
       // A yes said before stands till that machine takes this: one that is under way it refuses to read anew.
-      const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: had?.t.folder ?? null, branch: String(branch || "").trim() };
+      const t = { transfer, chat: String(chat), of: { id: of.id, name: of.name }, ways: [], ticket: "", at: Date.now(), folder: had?.t.folder ?? null, branch: String(branch || "").trim(), repo: had?.t.repo };
       const next = { ...t, ...(had && !by.ticket ? { ways: had.t.ways, ticket: had.t.ticket } : await wayTo(t, by)) };
       try {
         opens(next);
@@ -339,7 +363,7 @@ export function createChatCalling({ dataDir, moves, machine, away, isHere, ticke
       held.set(transfer, h);
       save();
       try {
-        const said = await press(h, { op: "begin", chat: h.t.chat, folder, take, leave, branch });
+        const said = await press(h, { op: "begin", chat: h.t.chat, folder, take, leave, branch, way });
         h.t = { ...h.t, folder: null };
         save();
         holding(h);

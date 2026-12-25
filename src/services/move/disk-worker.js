@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import * as zlib from "node:zlib";
+import { inEnds } from "../../core/line-ends.js";
 import { removeEmptyDirSync } from "../../files/remove-tree.js";
 import { longPath } from "./scan.js";
 
@@ -110,6 +111,14 @@ function read(m) {
     out.z = true;
   }
   return out;
+}
+
+/** …of bytes that are read already. @param {Uint8Array} b @param {number} unit */
+function shaOfBytes(b, unit) {
+  if (b.length <= unit) return hashOf(b);
+  const h = createHash("sha256");
+  for (let pos = 0; pos < b.length; pos += unit) h.update(hashOf(b.subarray(pos, pos + unit)));
+  return h.digest();
 }
 
 /** Files hashed where they stand (`at`): one that is no more the one that was looked at is `moved`. @param {any} m */
@@ -295,6 +304,29 @@ function write(m) {
       }
     }
     return { id: m.id, lent };
+  }
+  if (m.op === "ends") {
+    /** @type {{ path: string, size: number, sha: Uint8Array | null }[]} */
+    const files = [];
+    for (const f of m.files) {
+      const b = fs.readFileSync(longPath(f.at));
+      if (b.length !== f.size) throw Object.assign(new Error(`${f.path} is not as it came`), { code: "GONE" });
+      const own = inEnds(b, f.rule);
+      if (own) {
+        fs.mkdirSync(dirname(longPath(f.to)), { recursive: true });
+        const fd = opened(f.to, O.O_WRONLY | O.O_CREAT | O.O_TRUNC);
+        try {
+          put(fd, own, 0);
+          fs.futimesSync(fd, f.mtime / 1000, f.mtime / 1000);
+          fs.fchmodSync(fd, f.mode);
+          if (m.flush) fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
+      files.push({ path: f.path, size: own?.length ?? f.size, sha: own && shaOfBytes(own, m.unit) });
+    }
+    return { id: m.id, files };
   }
   if (m.op === "whole") {
     return each(m.files, (f) => {

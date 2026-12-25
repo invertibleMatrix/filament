@@ -173,3 +173,22 @@ export function linkStays(path, target) {
 
 /** Of some paths as the wire names them, those in a folder of it, from that folder. @param {string} folder @param {readonly string[]} paths */
 export const underOf = (folder, paths) => paths.filter((p) => p.startsWith(`${folder}/`)).map((p) => p.slice(folder.length + 1));
+
+/** A branch or a tag as git names it. @param {any} v */
+export const isRef = (v) => typeof v === "string" && /^refs\/[^\s~^:?*[\\\x00-\x1f\x7f]+$/.test(v) && !/\.\.|@\{|\/\/|\/$|\.lock(?:\/|$)/.test(v);
+/** A commit or a tree. @param {any} v */
+export const isSha = (v) => /^[0-9a-f]{40,64}$/.test(v);
+/**
+ * What one of two repositories has in common with the other: the chat's branches, each at the commit both had it on last
+ * (`refs`), and by the name the other has it by where that is another (`names`).
+ * @typedef {{ refs: Record<string, string>, names: Record<string, string> }} Common
+ */
+/** …as the other has it, from its word. @param {any} c @returns {Common | null} */
+export function commonThere(c) {
+  if (!c?.refs) return null;
+  const names = Object.fromEntries(Object.entries(c.names ?? {}).filter(([here, there]) => isRef(here) && isRef(there)));
+  return {
+    refs: Object.fromEntries(Object.entries(c.refs).filter(([ref, sha]) => isRef(ref) && isSha(sha)).map(([ref, sha]) => [names[ref] ?? ref, String(sha)])),
+    names: Object.fromEntries(Object.entries(names).map(([here, there]) => [there, here])),
+  };
+}

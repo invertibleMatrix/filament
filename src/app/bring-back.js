@@ -4,14 +4,16 @@
 // kept as it went (services/move/kept-list.js); the person sees it, says which where both changed a file, and it is put
 // in place (services/move/put-in-place.js). What stood here is kept, so all of it can be taken back until the next one,
 // or for a month. A state is on the disk before it is acted on: one cut while it put files goes on at the next start.
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
-import { MOVE_WIRE, ROWS_PAGE, copyFailure, isTransfer, noRoom } from "../core/move-wire.js";
+import { linesIn } from "../adapters/git/line-ends.js";
+import { MOVE_WIRE, ROWS_PAGE, copyFailure, isTransfer, isWirePath, noRoom } from "../core/move-wire.js";
 import { removeTree } from "../files/remove-tree.js";
 import { open as unseal, seal } from "../services/config/secrets.js";
 import { farEnd } from "../services/move/far-side.js";
 import { keptFile, openKept } from "../services/move/kept-list.js";
+import { linesOwned } from "./own-lines.js";
 
 /** How often a bring's progress is told, at most. */
 const TOLD_MS = 500;
@@ -128,11 +130,11 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
         if (rows.length < ROWS_PAGE) break;
         after = rows[rows.length - 1].path;
       }
-      const roots = Object.fromEntries(Object.entries(facts.roots).map(([k, final]) => [k, { at: besideOf(final, b.transfer), final, lend: [final] }]));
+      const roots = Object.fromEntries(Object.entries(readOf(facts)).map(([k, final]) => [k, { at: besideOf(final, b.transfer), final, lend: [final] }]));
       // Named first: what is made after is known for this bring's, whenever this Filament stops.
       set(m, "reading", { staged: Object.values(roots).map((r) => r.at) });
       const own = copiers.folderOf(b.transfer);
-      await copiers.open(b.transfer, { role: "landing", what: { roots, into: { roots: facts.roots, kept: file, was: join(own, "was"), marks: facts.marks } } });
+      await copiers.open(b.transfer, { role: "landing", what: { roots, into: { roots: readOf(facts), kept: file, was: join(own, "was"), marks: facts.marks } } });
       const copied = await copiers.run(b.transfer, { ways: b.ways, machine: b.from.id, ticket: unseal(b.ticket, key()) }, {
         signal,
         onProgress: (p) => {
@@ -143,6 +145,11 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
       });
       if (!copied.settled) throw copyFailure(`files keep changing on ${b.from.name}: wait until the chat there rests, and try again`, "MOVING", copied.moving.map((path) => ({ path, why: "changed as it was read" })));
       const read = await far({ op: "summary" });
+      await linesOwned((op, o) => call(m, op, o), Object.entries(there.lines ?? {}).flatMap(([wire, lines]) => {
+        const [k, ...rest] = wire.split("/");
+        const folder = facts.roots[k] && isWirePath(`${wire}/.git`) && join(facts.roots[k], ...rest);
+        return folder && existsSync(folder) ? [{ wire, folder, lines }] : [];
+      }), signal);
       for (let after = ""; after != null; ) {
         signal.throwIfAborted();
         after = (await call(m, "weigh", { after })).after;
@@ -370,10 +377,13 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
 /** Where what comes for a folder waits: beside it, so it takes its place by a rename. @param {string} final @param {string} transfer */
 const besideOf = (final, transfer) => join(dirname(final), `.${basename(final)}.filament-bringing-${transfer.slice(0, 8)}`);
 
+/** The folders of a project a list has something of. @param {import("../services/move/kept-list.js").KeptFacts} facts */
+const readOf = ({ roots, none = [] }) => Object.fromEntries(Object.entries(roots).filter(([k]) => !none.includes(k)));
+
 /**
  * What the machine the chat is on answers of it, under a ticket for its files (services/move/index.js `answer`).
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, machine: () => { id: string, name: string }, system: () => string,
- *   commitsSince: (folder: string, commit: string) => Promise<number>, ended: (transfer: string, step: string) => void }} o  `ended`: a transfer is over, by which step
+ *   commitsSince: (folder: string, commit: string) => Promise<number | null>, ended: (transfer: string, step: string) => void }} o  `ended`: a transfer is over, by which step
  * @returns {Record<string, import("../services/move/index.js").Step>}
  */
 export const bringSteps = ({ dataDir, copiers, machine, system, commitsSince, ended }) => ({
@@ -381,17 +391,22 @@ export const bringSteps = ({ dataDir, copiers, machine, system, commitsSince, en
   changes: async (ticket, head) => {
     const file = keptFile(dataDir, String(head.of));
     const list = openKept(file);
-    const { roots } = list.facts();
+    const roots = readOf(list.facts());
     list.close();
     const words = (/** @type {any} */ v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
     await copiers.open(ticket.transfer, { role: "source", what: { roots: Object.entries(roots).map(([k, path]) => ({ key: k, path })), since: { file, marks: head.marks === true }, take: words(head.take), works: words(head.works) } });
     let commits = 0;
+    /** @type {Record<string, any>} */
+    const lines = {};
     for (const [tree, commit] of Object.entries(head.heads || {})) {
       const [k, ...rest] = tree.split("/");
-      if (roots[k]) commits += await commitsSince(join(roots[k], ...rest), String(commit));
+      if (!roots[k]) continue;
+      const folder = join(roots[k], ...rest);
+      commits += (await commitsSince(folder, String(commit))) ?? 0;
+      if (existsSync(folder)) lines[tree] = await linesIn(folder);
     }
     const m = machine();
-    return { wire: MOVE_WIRE, machine: { id: m.id, name: m.name }, system: system(), commits };
+    return { wire: MOVE_WIRE, machine: { id: m.id, name: m.name }, system: system(), commits, lines };
   },
   /** The other machine has what it needs of it. */
   over: async (ticket) => {

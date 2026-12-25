@@ -25,6 +25,8 @@ const LOOKS = 3;
 const HANDFUL = 64;
 /** How many rows of a list are looked through at a time. */
 const LOT = 2000;
+/** Those of the list this copy sends itself: what git brings (scan.js `byGit`) is on it, to be known by later. */
+const COPIED = "path NOT IN (SELECT path FROM tracked)";
 
 /**
  * @param {{ file: string, readers?: number }} o  `file`: the list's database
@@ -38,6 +40,7 @@ export function createSource({ file, readers = READERS }) {
     CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, PRIMARY KEY(path, i)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS repositories(path TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS tracked(path TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS known(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS stood(path TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS doubt(path TEXT PRIMARY KEY, size INTEGER, mtime REAL, ctime REAL, same INTEGER, seen INTEGER) WITHOUT ROWID;`);
@@ -97,6 +100,17 @@ export function createSource({ file, readers = READERS }) {
   };
   /** Files without a hash of this reading, one the pack or the block read gives. */
   const setSha = db.prepare("UPDATE entries SET sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
+
+  /** Files read for their hash alone, in lots the hands take at once. @param {{ path: string, size: number, mtime: number }[]} rows @param {(f: any) => void} each  one read */
+  const hashes = async (rows, each) => {
+    const files = rows.map((r) => ({ ...r, at: at(r.path) }));
+    const lots = files.filter((f) => f.size > UNIT_BYTES).map((f) => [f]);
+    const small = files.filter((f) => f.size <= UNIT_BYTES);
+    for (let i = 0; i < small.length; i += HANDFUL) lots.push(small.slice(i, i + HANDFUL));
+    const keep = gathered();
+    for (const out of await Promise.all(lots.map((lot) => hands.do({ op: "hash", unit: UNIT_BYTES, files: lot })))) for (const f of out.files) keep.add(() => each(f));
+    keep.end();
+  };
 
   /** Whether a path of the list has something on the disk, under that very name, for as long as one lot of them is asked about. */
   const standsHere = () => {
@@ -186,20 +200,13 @@ export function createSource({ file, readers = READERS }) {
         for (let after = "", rows; (rows = /** @type {any[]} */ (db.prepare("SELECT path, size, mtime FROM doubt WHERE same IS NULL AND path>? ORDER BY path LIMIT ?").all(after, HANDFUL * readers))).length; ) {
           signal.throwIfAborted();
           after = rows[rows.length - 1].path;
-          const files = rows.map((r) => ({ ...r, at: at(r.path) }));
-          const lots = files.filter((f) => f.size > UNIT_BYTES).map((f) => [f]);
-          const small = files.filter((f) => f.size <= UNIT_BYTES);
-          for (let i = 0; i < small.length; i += HANDFUL) lots.push(small.slice(i, i + HANDFUL));
-          const of = new Map(files.map((f) => [f.path, f]));
-          const keep = gathered();
-          for (const out of await Promise.all(lots.map((lot) => hands.do({ op: "hash", unit: UNIT_BYTES, files: lot })))) {
-            for (const f of out.files) {
-              const b = baseOf(f.path);
-              const { size, mtime } = of.get(f.path);
-              keep.add(() => (said.run(b?.sha && !Buffer.compare(f.sha, b.sha) ? 1 : 0, f.path), setSha.run(f.sha, f.path, size, mtime)));
-            }
-          }
-          keep.end();
+          const of = new Map(rows.map((r) => [r.path, r]));
+          await hashes(rows, (f) => {
+            const b = baseOf(f.path);
+            const { size, mtime } = of.get(f.path);
+            said.run(b?.sha && !Buffer.compare(f.sha, b.sha) ? 1 : 0, f.path);
+            setSha.run(f.sha, f.path, size, mtime);
+          });
         }
         db.exec("DELETE FROM entries WHERE path IN (SELECT path FROM doubt WHERE same=1)");
         const apart = db.prepare("SELECT 1 FROM stays WHERE path=?1 UNION ALL SELECT 1 FROM troubles WHERE path=?1 LIMIT 1");
@@ -247,12 +254,13 @@ export function createSource({ file, readers = READERS }) {
       const measure = db.prepare("UPDATE stays SET files=?, bytes=? WHERE path=?");
       const trouble = db.prepare("INSERT OR REPLACE INTO troubles VALUES(?,?,?)");
       const repository = db.prepare("INSERT OR REPLACE INTO repositories VALUES(?,?)");
+      const tracked = db.prepare("INSERT OR REPLACE INTO tracked VALUES(?,?)");
       const changed = o.since ? against(o.since) : null;
       every = o.since?.every === true;
       const rows = gathered();
       const gone = () => {
         rows.end();
-        for (const t of ["entries", "stays", "troubles", "repositories"]) db.prepare(`DELETE FROM ${t} WHERE seen<?`).run(now);
+        for (const t of ["entries", "stays", "troubles", "repositories", "tracked"]) db.prepare(`DELETE FROM ${t} WHERE seen<?`).run(now);
         db.exec("DELETE FROM blocks WHERE path NOT IN (SELECT path FROM entries WHERE kind=0 AND sha IS NULL)");
         fact.set("scanned", now);
         o.onRead?.();
@@ -267,12 +275,16 @@ export function createSource({ file, readers = READERS }) {
             reading.bytes += e.size;
           }
           rows.add(() => {
-            if (!changed?.same(e, now)) entry.run(e.path, e.kind, e.size, e.mtime, e.ctime, e.mode, e.target, now);
+            // One git brought here that leads out of the project stays as it is on both.
+            if (changed?.same(e, now)) return;
+            if (e.out) trouble.run(e.path, e.out, now);
+            else entry.run(e.path, e.kind, e.size, e.mtime, e.ctime, e.mode, e.target, now);
           });
         },
         onStay: (s) => rows.add(() => stay.run(s.path, s.kind, s.why, s.folder ? 1 : 0, now)),
         onTrouble: (path, why) => rows.add(() => trouble.run(path, why, now)),
         onRepository: (path) => rows.add(() => repository.run(path, now)),
+        onTracked: (path) => rows.add(() => tracked.run(path, now)),
         onMeasure: (path, files, bytes) => rows.add(() => measure.run(files, bytes, path)),
         onRead: changed ? () => {} : gone,
       });
@@ -286,7 +298,7 @@ export function createSource({ file, readers = READERS }) {
             break;
           }
           // Whatever that reading said is said anew.
-          for (const t of ["entries", "stays", "troubles", "repositories", "stood", "doubt"]) db.prepare(`UPDATE ${t} SET seen=?`).run(now - 1);
+          for (const t of ["entries", "stays", "troubles", "repositories", "tracked", "stood", "doubt"]) db.prepare(`UPDATE ${t} SET seen=?`).run(now - 1);
           fact.set("read", readNow());
           reading = { files: 0, bytes: 0 };
           await reads();
@@ -307,6 +319,7 @@ export function createSource({ file, readers = READERS }) {
     summary({ platform = "", links = true } = {}) {
       const one = (/** @type {string} */ sql, /** @type {any[]} */ ...p) => /** @type {any} */ (db.prepare(sql).get(...p));
       const all = one("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0");
+      const copied = one(`SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0 AND ${COPIED}`);
       const { names, more: namesMore } = platform ? namesAmiss(platform, links) : { names: [], more: 0 };
       // What will be missing there is named before what is made again, however small it is; of what git ignores, the largest.
       const named = db.prepare(`SELECT path, kind, why, folder, files, bytes FROM stays WHERE kind<>? ORDER BY kind IN (${MISSED.map(() => "?")}) DESC, coalesce(bytes,0) DESC, path LIMIT ?`).all(IGNORED, ...MISSED, NAMED_MOST);
@@ -317,10 +330,12 @@ export function createSource({ file, readers = READERS }) {
         scanned: fact.get("scanned") === pass && pass > 0,
         files: Number(all.files),
         bytes: Number(all.bytes),
+        // …of which this copy sends itself, where git brings the rest.
+        copied: { files: Number(copied.files), bytes: Number(copied.bytes) },
         folders: Number(one("SELECT count(*) n FROM entries WHERE kind=1").n),
         gone: Number(one("SELECT count(*) n FROM entries WHERE kind=3").n),
         // …of which each folder that goes, by its name on the wire.
-        roots: Object.fromEntries(db.prepare("SELECT substr(path,1,instr(path,'/')-1) root, count(*) files, sum(size) bytes FROM entries WHERE kind=0 GROUP BY root").all().map((/** @type {any} */ r) => [r.root, { files: Number(r.files), bytes: Number(r.bytes) }])),
+        roots: Object.fromEntries(db.prepare(`SELECT substr(path,1,instr(path,'/')-1) root, count(*) files, sum(size) bytes, sum(${COPIED}) copied, sum(iif(${COPIED}, size, 0)) sent FROM entries WHERE kind=0 GROUP BY root`).all().map((/** @type {any} */ r) => [r.root, { copied: { files: Number(r.copied), bytes: Number(r.sent) }, files: Number(r.files), bytes: Number(r.bytes) }])),
         largest: Number(one("SELECT coalesce(max(size),0) n FROM entries WHERE kind=0").n),
         stays: stays.map((/** @type {any} */ s) => ({ ...s, folder: s.folder === 1, made: madeAgain(s.kind) })),
         staysMore: Math.max(0, Number(one("SELECT count(*) n FROM stays").n) - Number(ignored.n) - named.length),
@@ -354,14 +369,14 @@ export function createSource({ file, readers = READERS }) {
     },
     /**
      * A page of the list after a path: `[path, kind, size, mtime, mode, target, check]`, `check` for a file with no
-     * hash kept here, whose bytes the other side's are not to be taken for. @param {{ after?: string }} o
+     * hash kept here, whose bytes the other side's are not to be taken for. What git brings is in none. @param {{ after?: string }} o
      */
     async rows({ after = "" }) {
       /** @type {any[][]} */
       const rows = [];
       let chars = 0;
       let next = "";
-      for (const e of /** @type {Iterable<any>} */ (db.prepare("SELECT path, kind, size, mtime, mode, target, sha IS NULL AS fresh FROM entries WHERE path>? ORDER BY path LIMIT ?").iterate(after, ROWS_PAGE))) {
+      for (const e of /** @type {Iterable<any>} */ (db.prepare(`SELECT path, kind, size, mtime, mode, target, sha IS NULL AS fresh FROM entries WHERE path>? AND ${COPIED} ORDER BY path LIMIT ?`).iterate(after, ROWS_PAGE))) {
         rows.push([e.path, e.kind, e.size, e.mtime, e.mode, e.target, e.kind === FILE && e.fresh ? 1 : 0]);
         chars += e.path.length + 48;
         next = e.path;
@@ -433,7 +448,7 @@ export function createSource({ file, readers = READERS }) {
       return { files, moved };
     },
     /** One digest of everything that goes, as this side read it, for the other side's to be compared with. */
-    digest: () => digestOf(db),
+    digest: () => digestOf(db, COPIED),
     /**
      * What the other machine has taken from here since the project came, or said no to: how it knows each, said before the
      * folders are read, for what changed after that alone to be listed. `start`: the first page of them.
@@ -455,7 +470,14 @@ export function createSource({ file, readers = READERS }) {
      * What went kept as a list of its own, for what changes after to be told by. `without`: what the other machine
      * could not put. @param {{ to: string, facts: Omit<import("./kept-list.js").KeptFacts, "read">, over?: string, without?: string[] }} o
      */
-    keep: (o) => keepList(db, { ...o, facts: { ...o.facts, read: fact.get("read") } }),
+    async keep(o) {
+      // One that git brings was not read here: it is told by its bytes later, as any other.
+      for (let after = "", rows; (rows = /** @type {any[]} */ (db.prepare("SELECT path, size, mtime FROM entries WHERE kind=0 AND sha IS NULL AND path>? ORDER BY path LIMIT ?").all(after, HANDFUL * readers))).length; after = rows[rows.length - 1].path) {
+        const of = new Map(rows.map((r) => [r.path, r]));
+        await hashes(rows, (f) => setSha.run(f.sha, f.path, of.get(f.path).size, of.get(f.path).mtime));
+      }
+      keepList(db, { ...o, facts: { ...o.facts, read: fact.get("read") } });
+    },
     fact,
     async close() {
       await hands.close();
@@ -473,13 +495,13 @@ export function createSource({ file, readers = READERS }) {
 
 /**
  * One digest over a list's entries in their order: every file by its path, size and hash, every folder and link by its
- * path. Both sides' lists are read by it. `open`: how many files have no hash yet. @param {DatabaseSync} db
+ * path. Both sides' lists are read by it. `open`: how many files have no hash yet. @param {DatabaseSync} db @param {string} [which]
  */
-export function digestOf(db) {
+export function digestOf(db, which = "1") {
   const h = createHash("sha256");
   let files = 0;
   let open = 0;
-  for (const e of /** @type {Iterable<any>} */ (db.prepare("SELECT path, kind, size, target, sha FROM entries ORDER BY path").iterate())) {
+  for (const e of /** @type {Iterable<any>} */ (db.prepare(`SELECT path, kind, size, target, sha FROM entries WHERE ${which} ORDER BY path`).iterate())) {
     h.update(`${e.kind}\0${e.path}\0${e.kind === FILE ? e.size : e.kind === FOLDER ? "" : e.target}\0`);
     if (e.kind !== FILE) continue;
     files++;

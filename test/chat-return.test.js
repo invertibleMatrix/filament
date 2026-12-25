@@ -9,8 +9,9 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { branchFor, branchOff, differs, gitThere, goingWith, putRight, stateOf } from "../src/adapters/git/move-repo.js";
-import { gitOf, packGit } from "../src/adapters/git/repo-back.js";
+import { branchFor, branchOff, commitsSince, differs, gitThere, goingWith, putRight, stateOf } from "../src/adapters/git/move-repo.js";
+import { byGit, commitsNamed, hasOf, lfsNamed, packWork, standsAs } from "../src/adapters/git/by-git.js";
+import { gitOf, isIn, packGit } from "../src/adapters/git/repo-back.js";
 import { repoKeyOf } from "../src/app/agent/remote-agents.js";
 import { createReturns } from "../src/app/project-return.js";
 import { moveNote } from "../src/core/move-note.js";
@@ -53,7 +54,7 @@ test("changes brought back by hand meanwhile: the chat's own are not proven, nor
     arrivals: { of: (/** @type {string} */ t) => (t === "t" ? { back: { of: a }, roots: [] } : null) },
     owners: { awayOf: () => ({ standing: "given", to: { id: "far" }, transfer: a }) },
     brings: { busy: (/** @type {string} */ of) => of === a && busy },
-    git: { takeGit: async () => {} },
+    git: { takeGit: async () => {}, linesThere: async () => [] },
     machine: () => ({ id: "s", name: "Studio" }),
   }));
   const { signal } = new AbortController();
@@ -99,7 +100,7 @@ describe("a chat goes back to the machine it came from", () => {
       const g = await goingWith(...a);
       return windows ? { ...g, machine: { ...g.machine, platform: "win32" } } : g;
     };
-    const overrides = { handover: { restMs: 50, againMs: [200], git: { goingWith: going, stateOf, differs, branchFor, gitOf, packGit, repoKeyOf } }, handoverThere: { againMs: [200], git: { gitThere, putRight, stateOf, branchOff: async (/** @type {[string, string]} */ ...a) => { if (noBranch) throw new Error(noBranch); await branchOff(...a); } } } };
+    const overrides = { handover: { restMs: 50, againMs: [200], git: { goingWith: going, stateOf, differs, branchFor, commitsSince, gitOf, packGit, isIn, repoKeyOf, byGit, commitsNamed, lfsNamed, packWork, standsAs } }, handoverThere: { againMs: [200], git: { gitThere, putRight, stateOf, hasOf, gitOf, branchOff: async (/** @type {[string, string]} */ ...a) => { if (noBranch) throw new Error(noBranch); await branchOff(...a); } } } };
     two = await startTwoMachines({ here: { memory: true, configure, overrides }, there: { memory: true, configure, overrides } });
     home = { here: two.there, there: two.here, ...(await pairMachines(two.there, two.here)) };
   });

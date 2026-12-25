@@ -39,9 +39,9 @@ export function moveCalls({ api, bridge }) {
     places: async () => readPlaces(await by({ op: "places" }, "/moves/places"))?.machines ?? [],
     /** One of them, asked now. @param {string} id @returns {Promise<Place | null>} */
     place: async (id) => readPlaces({ machines: [await by({ op: "place", machine: id }, `/moves/places/${encodeURIComponent(id)}`)] })?.machines[0] ?? null,
-    /** The sheet read, or read anew. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[], branch: string }} o  `branch`: a new one's name, "" for none */
+    /** The sheet read, or read anew. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[], branch: string, way: Way | "" }} o  `branch`: a new one's name, "" for none */
     look: ({ machine, ...o }) => by({ op: "look", machine, ...o }, "/moves", post({ ...o, to: { id: machine } })),
-    /** …of a chat that comes back here, read by the machine that has it. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[], branch: string }} o */
+    /** …of a chat that comes back here, read by the machine that has it. @param {{ machine: string, chat: string, transfer: string, folder: string, take: string[], leave: string[], branch: string, way: Way | "" }} o */
     here: ({ machine, ...o }) => by({ op: "here", machine, ...o }, "/moves/here", post({ at: { id: machine }, ...o })),
     /** @param {string} transfer */
     get: (transfer) => api(at(transfer)),
@@ -87,6 +87,33 @@ export function placeWords(p, model) {
 
 /** Something of the project that is not sent, by its path on the wire. `as`: made again there, missing there, or ignored by git, which says neither. @typedef {{ path: string, name: string, sub: string, as: "made" | "missed" | "ignored", none: boolean }} Unsent */
 
+/** How a project comes to a machine that has it already: into its folder there, into a worktree beside that, or as a copy of its own. @typedef {"in" | "beside" | "copy"} Way */
+
+/** What goes of a project's work by git, and beside it. How many commits is not known where that machine has one this has not. @param {any} s  the sheet */
+const byGitWords = ({ clone, project: { copied } }) => [
+  `${clone.commits === null ? "Your commits and" : clone.commits ? `${count(clone.commits, "commit")} and your` : "Your"} uncommitted work, by git`,
+  copied.files ? `${count(copied.files, "file")} git does not track, ${sizeWords(copied.bytes)}` : "",
+].filter(Boolean);
+
+/**
+ * The ways into a machine that has the project already, for one to be picked: `off`, one that is not to be had, `sub` says
+ * why. Null where it has it not, or an older Filament. @param {any} move  its sheet read
+ * @returns {{ head: string, ways: { way: Way, name: string, sub: string, on: boolean, off: boolean }[] } | null}
+ */
+export function waysWords(move) {
+  const { clone: c, branch } = move.sheet;
+  if (!c) return null;
+  const { to, there } = endsOf(move);
+  const not = (/** @type {string} */ why) => `Not now: ${why}`;
+  const goes = branch?.name ? `On the new branch ${branch.name}` : c.commits ? `${c.branch} gets your ${count(c.commits, "commit")}` : `On ${c.branch}`;
+  const ways = [
+    { way: /** @type {const} */ ("in"), name: `In its folder ${there}`, sub: c.no.in ? not(c.no.in) : c.way === "in" ? goes : `${goes}, in ${c.folder}`, off: !!c.no.in },
+    { way: /** @type {const} */ ("beside"), name: "In a folder of its own beside it", sub: c.no.beside ? not(c.no.beside) : `A git worktree. The project's folder ${there} stays as it is`, off: !!c.no.beside },
+    { way: /** @type {const} */ ("copy"), name: "In a copy of its own", sub: "All of the project goes", off: false },
+  ];
+  return { head: `${to} has this project already. The chat works`, ways: ways.map((w) => ({ ...w, on: w.way === c.way })) };
+}
+
 /** The system a machine runs, and the room on the drive the project goes to. @param {any} there */
 export const roomWords = (there) => [there.system, `${sizeWords(there.free)} free on that drive`].filter(Boolean).join(" · ");
 
@@ -112,7 +139,7 @@ export function sheetWords(move) {
   return {
     goes: [
       { head: "The conversation", sub: [count(turns, "turn"), compactions ? count(compactions, "compaction") : "", threads ? `${count(threads, "child thread")} with it` : ""].filter(Boolean).join(" · ") },
-      s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") },
+      s.clone && s.clone.way !== "copy" ? { head: "The project's work", sub: [...byGitWords(s), s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") } : s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") },
       { head: "Its goal, task graph and memories", sub: memories ? `${count(memories, "memory", "memories")} about ${threads ? "these chats" : "this chat"}` : "Exactly as they are" },
       ...(models.length ? [{ head: models.length === 1 ? "Its model" : "Their models", sub: `${models.join(", ")}, as ${at} runs ${models.length === 1 ? "it" : "them"}` }] : []),
       { head: "Its permission mode", sub: s.mode ? permissionWords(s.mode) : `As ${at}'s settings say` },
@@ -187,8 +214,10 @@ export function offerWords(move) {
   const { count: many = 0, bytes = 0 } = s.files.ignored ?? {};
   const ignored = many ? `${out(names("ignored"), "", many)}, ${sizeWords(bytes)} that git ignores` : "";
   const left = [out(names("missed"), "not made again there"), ignored, out(names("made"), "made again there")].filter(Boolean).join("; ");
+  const [with_, stays] = [threads ? `, and ${count(threads, "child thread")}` : "", "The project here stays, and the chat here is then read only."];
+  const into = s.clone?.way === "in" ? `into the project there, at ${s.there.folder}` : `into a git worktree beside the project there, at ${s.there.folder}${s.clone?.no.in ? ` (not into the project's own folder: ${s.clone.no.in})` : ""}`;
   return [
-    { words: `${s.back ? "What changed in its project" : "A copy of its project"} goes with it${threads ? `, and ${count(threads, "child thread")}` : ""}: ${s.project.files ? `${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them` : "nothing since it came here"}, to ${s.there.folder}. The project here stays, and the chat here is then read only.` },
+    s.clone && s.clone.way !== "copy" ? { words: `Its project's work goes with it${with_}: ${byGitWords(s).join(", and ").replace(/^Your/, "your")}, ${into}. ${stays}` } : { words: `${s.back ? "What changed in its project" : "A copy of its project"} goes with it${with_}: ${s.project.files ? `${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them` : "nothing since it came here"}, to ${s.there.folder}. ${stays}` },
     { words: s.beside.length ? `${s.beside.length === 1 ? "Another folder its chats work in goes" : "Other folders its chats work in go"} too: ${besideWords(s.beside)}.` : "" },
     ...(s.branch?.name ? [{ words: newBranchWords(s.branch) }] : []),
     { words: turnsWords(move) },
@@ -277,8 +306,8 @@ export const awayHint = (away) => (away.standing === "held" ? `This chat is on i
 /** …and its row in the left bar, under its name. @param {{ standing: string, to: { name: string } } | null | undefined} away */
 export const awayRowWords = (away) => (!away ? "" : away.standing === "held" ? `going to ${away.to.name}` : `on ${away.to.name}`);
 
-/** The words of the mark by a chat's name where it came here from another machine. @param {{ name: string, at: number } | null | undefined} came */
-export const cameFromWords = (came) => (came ? `Continued here from ${came.name}, ${new Date(came.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "");
+/** The words of the mark by a chat's name where it came here from another machine. @param {{ name: string, at: number, beside?: string, why?: string } | null | undefined} came  `beside`: the project here it was to go into and stands beside, for `why` */
+export const cameFromWords = (came) => (came ? `Continued here from ${came.name}, ${new Date(came.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}${came.why ? `. It works beside ${came.beside}, not in it: ${came.why}` : ""}` : "");
 
 /**
  * The newest move by which a chat of another machine's comes here, its own or its lead's. @param {Iterable<any>} moves  those that say something still (`moveCardOf`)

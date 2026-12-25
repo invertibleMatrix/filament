@@ -58,11 +58,31 @@ export async function chatIn({ here, mine }, name) {
   return { folder, id: String(id), thread: String(started.id), words: [`${name} begins`] };
 }
 
-/** The chat gone on there, nothing broken, and its project changed on both machines since. @param {Two} two @param {string} name @param {Awaited<ReturnType<typeof chatIn>>} chat */
-async function goneThere(two, name, chat) {
+/** @typedef {"in" | "beside" | ""} Way  how the project goes to that machine: into a clone it has, into a worktree beside that, or "", as a copy */
+
+/** That machine has a clone of the project, one commit behind, with a branch of the person's own; `way` "beside", they have work in it as well. @param {Two} two @param {string} name @param {Awaited<ReturnType<typeof chatIn>>} chat @param {Way} way */
+async function cloned(two, name, chat, way) {
+  const clone = join(two.theirs, name);
+  // Both write a text the same, whatever this system's git is told.
+  git(chat.folder, "config", "core.autocrlf", "false");
+  git(two.theirs, "clone", "-q", "-c", "core.autocrlf=false", chat.folder, name);
+  git(clone, "branch", "theirs");
+  if (way === "beside") writeFileSync(join(clone, "crab.txt"), "the person's own\n");
+  const { id } = await ok(two.there, "POST", "/api/sessions", { cwd: clone, model: "m-1", preset: "plain" });
+  await ok(two.there, "POST", `/api/sessions/${id}/turns`, { content: "a chat of theirs", stream: false });
+  writeFileSync(join(chat.folder, "claw.txt"), "a claw\n");
+  git(chat.folder, "add", "claw.txt");
+  git(chat.folder, "commit", "-qm", "claw");
+  writeFileSync(join(chat.folder, "new.txt"), "of nobody's\n");
+  return { clone, stands: () => [git(clone, "status", "--porcelain=v1", "-b"), readFileSync(join(clone, "crab.txt"), "utf8"), git(clone, "rev-parse", "HEAD", "theirs")] };
+}
+
+/** The chat gone on there, nothing broken, and its project changed on both machines since. @param {Two} two @param {string} name @param {Awaited<ReturnType<typeof chatIn>>} chat @param {Way} way */
+async function goneThere(two, name, chat, way) {
   const move = moveOver(two, nextId());
-  const folder = join(two.theirs, name);
-  await move.go((await move.look(chat.id, { folder })).print);
+  const asked = await move.look(chat.id, way ? { way } : { folder: join(two.theirs, name) });
+  const { folder } = asked.sheet.there;
+  await move.go(asked.print);
   await move.until((m) => m.state === "done", "the way there");
   await until(() => ![two.here, two.there].some((m) => existsSync(join(m.dataDir, "moves", move.transfer))), "what was kept of it gone");
   for (const [at, who] of [[chat.folder, "mine"], [folder, "theirs"]]) {
@@ -80,15 +100,17 @@ async function goneThere(two, name, chat) {
  * the two that is: `back`, it is on its way back to the project it left.
  * @param {Two} two @param {string} name @param {{ here?: string, there?: string, cut?: number, full?: { here?: string, there?: string } }} fault
  *   where each machine dies or its disk runs full, or after how many bytes the network is cut, twice as many each time after
- * @param {{ back?: boolean, comes?: boolean }} [o]  `comes`: asked for by the machine it comes to, over the line that one holds: on its way back, or where it never was
+ * @param {{ back?: boolean, comes?: boolean, into?: Way }} [o]  `into`: a clone that machine has is where it goes, or comes back from; `comes`: asked for by the machine it comes to, over the line that one holds: on its way back, or where it never was
  * @returns {Promise<string[]>}  the machines that died, in turn
  */
-export async function broken(two, name, fault, { comes = false, back = comes } = {}) {
+export async function broken(two, name, fault, { comes = false, back = comes, into = "" } = {}) {
   const chat = await chatIn(comes && !back ? { here: two.there, mine: two.theirs } : two, name);
-  const from = back ? await goneThere(two, name, chat) : chat.folder;
+  const its = into ? await cloned(two, name, chat, into) : null;
+  const from = back ? await goneThere(two, name, chat, into) : chat.folder;
+  const theirs = its?.stands();
   const [here, there] = back || comes ? [two.there, two.here] : [two.here, two.there];
   const way = back && !comes ? { here, there, ...two.homeward } : { here: two.here, there: two.there, remote: two.remote, ask: two.ask };
-  const folder = back ? chat.folder : join(comes ? two.mine : two.theirs, name);
+  let folder = back ? chat.folder : join(comes ? two.mine : two.theirs, name);
   /** A word sent in the chat on each machine that runs: who took it. */
   let sent = 0;
   const probe = async () => {
@@ -138,8 +160,10 @@ export async function broken(two, name, fault, { comes = false, back = comes } =
         filled.add(f.machine.name);
       }
       try {
-        if (m ? m.state === "failed" && !m.sheet : (await here.api("/api/moves")).status === 200) await ok(way.here, "POST", comes ? "/api/moves/here" : "/api/moves", { chat: chat.id, transfer: move.transfer, ...(comes ? { at: here.machine } : { to: there.machine }), ways: [{ url: way.there.far, fingerprint: way.remote.fingerprint }], ticket: await move.ticket(), ...(back ? {} : { folder }) });
+        if (m ? m.state === "failed" && !m.sheet : (await here.api("/api/moves")).status === 200) await ok(way.here, "POST", comes ? "/api/moves/here" : "/api/moves", { chat: chat.id, transfer: move.transfer, ...(comes ? { at: here.machine } : { to: there.machine }), ways: [{ url: way.there.far, fingerprint: way.remote.fingerprint }], ticket: await move.ticket(), ...(back ? {} : into ? { way: into } : { folder }) });
         else if (m?.state === "asked") {
+          if (into === "beside" && !back) folder = m.sheet.there.folder;
+          if (!back) assert.equal(m.sheet.clone?.way ?? "", into, name);
           assert.deepEqual([m.sheet.blockers, m.sheet.there.folder, !!m.sheet.back], [[], folder, back], name);
           await move.go(m.print, comes ? { folder } : {});
         } else if (m?.state === "failed" || m?.error) await move.again({ ticket: await move.ticket() });
@@ -175,8 +199,16 @@ export async function broken(two, name, fault, { comes = false, back = comes } =
   assert.equal((await here.api(`/api/sessions/${chat.thread}/turns`, { method: "POST", body: { content: "and you?", stream: false } })).status, 410, name);
   assert.equal((await there.api(`/api/sessions/${chat.thread}/turns`, { method: "POST", body: { content: "and you?", stream: false } })).status, 200, name);
   assert.equal(git(folder, "rev-parse", "HEAD"), git(from, "rev-parse", "HEAD"), name);
-  assert.equal(git(folder, "status", "--porcelain=v1", "-b"), `${git(from, "status", "--porcelain=v1", "-b")}${back ? "\n?? mine.txt" : ""}`, name);
+  // The branch it stands on beside a clone is one of its own name there.
+  const status = (/** @type {string} */ f) => git(f, "status", "--porcelain=v1", "-b").split("\n").slice(into === "beside" ? 1 : 0).join("\n").replace(/^(## \S+?)\.\.\..*/, "$1");
+  assert.equal(status(folder), `${status(from)}${back ? "\n?? mine.txt" : ""}`, name);
   assert.equal(readFileSync(join(folder, "crab.txt"), "utf8"), back ? "theirs\n" : "a bigger crab\n", name);
+  const trees = (/** @type {string} */ f) => git(f, "worktree", "list").split("\n").length; // the thread has one of its own
+  if (its) {
+    if (into === "beside" || back) assert.deepEqual(its.stands(), theirs, `${name}: the person's own work in the clone`);
+    assert.equal(git(its.clone, "rev-parse", "theirs"), git(its.clone, "rev-list", "--max-parents=0", "HEAD"), name);
+    assert.deepEqual([git(its.clone, "for-each-ref", "refs/filament"), trees(its.clone), readdirSync(join(its.clone, ".git")).filter((f) => /filament-|\.lock$/.test(f))], ["", trees(chat.folder) + (into === "beside" ? 1 : 0), []], `${name}: what is left in the clone`);
+  }
   await until(() => ![here, there].some((m) => existsSync(join(m.dataDir, "moves", move.transfer))), `what was kept of ${name} gone`);
   assert.deepEqual([two.mine, two.theirs].flatMap((f) => readdirSync(f)).filter((f) => f.startsWith(`.${name}`)), [], name);
   if (!back) return deaths;

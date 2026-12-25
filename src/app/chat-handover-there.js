@@ -12,10 +12,14 @@
 //
 // A chat that left this machine comes back to the project it left, where that stands still (project-return.js): `stands`
 // says so first, `brought` and `clash` what this machine did to it since, `tips` what its repositories have.
-import { MOVE_WIRE, copyFailure, isTransfer, underOf } from "../core/move-wire.js";
+//
+// One whose repository is here already may come into that one by git (project-clone.js): `look` says which it is and
+// where it can go, `has` what of its commits are here.
+import { MOVE_WIRE, copyFailure, isRef, isSha, isTransfer, underOf } from "../core/move-wire.js";
 import { pathsThere } from "../core/chat-rows.js";
 import { wentHeard } from "../core/move-note.js";
 import { clip } from "../core/text.js";
+import { real } from "../adapters/git/move-repo.js";
 import { badName } from "../adapters/git/places.js";
 import { KEPT_DIR, keptFile, openKept } from "../services/move/kept-list.js";
 import { tryRemoveFileSync } from "../files/remove-tree.js";
@@ -31,24 +35,27 @@ const AGAIN_MS = [30_000, 2 * 60_000, 10 * 60_000];
 export const CHAT_ROOT = "chat";
 /** Where the package is taken in, to be proven, in the transfer's folder. */
 const STAGED = "staged";
+/** How many commits, and files of git LFS, are asked about in one step. */
+const HAS_MOST = 100_000;
 
 /**
  * @typedef {{ role: "there", state: "landing" | "ready" | "opening", at: number, from: { id: string, name: string }, digest?: string, epoch?: number,
- *   ids?: string[], projects?: { folder: string, name: string | null }[], homes?: import("../core/chat-rows.js").Home[], went?: ReturnType<typeof wentHeard>, bare?: string[], windows?: boolean, branch?: { folder: string, name: string, from: string | null, not?: string }, returned?: import("./project-return.js").Returned }} Coming
- *   `bare`: the folders that are git's own alone; `branch`: the new one the chat's own folder is put on, and the one it came on; `windows`: whether the machine it comes from is one; `returned`: what was
- *   done to a project the chat came back to
+ *   ids?: string[], projects?: { folder: string, name: string | null, cwd?: string }[], homes?: import("../core/chat-rows.js").Home[], went?: ReturnType<typeof wentHeard>, bare?: string[], windows?: boolean, wire?: { key: string, was: string[] }[], trees?: import("./project-clone.js").Ours["trees"], asked?: { key: string, name: string } | null, inClone?: { branches: Record<string, string>, left: string[], kept: string[], not: string }, branch?: { folder: string, name: string, from: string | null, not?: string }, returned?: import("./project-return.js").Returned, shared?: import("../core/move-wire.js").Common }} Coming
+ *   `bare`: the folders that are git's own alone; `wire`, `trees`, `asked` and `inClone`: of a project that comes into a clone
+ *   here, how its folders' paths were written there, how each stood, the new branch and whose it is, and what became of them; `branch`: the new one the chat's own folder is put on, and the one it came on; `windows`: whether the machine it comes from is one; `returned`: what was
+ *   done to a project the chat came back to, and `shared`, what its repository has in common with the one there since
  */
 
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, tickets: import("../services/move/tickets.js").Tickets,
- *   records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Coming>>, arrivals: import("./project-arrival.js").Arrivals, returns: import("./project-return.js").Returns,
+ *   records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Coming>>, arrivals: import("./project-arrival.js").Arrivals, returns: import("./project-return.js").Returns, clones: import("./project-clone.js").Clones,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
- *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "gitThere" | "putRight" | "stateOf" | "branchOff">,
+ *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "gitThere" | "putRight" | "stateOf" | "branchOff"> & Pick<typeof import("../adapters/git/by-git.js"), "hasOf"> & Pick<typeof import("../adapters/git/repo-back.js"), "gitOf">,
  *   machine: () => { id: string, name: string }, version: string, system: () => string, resolves: (model: string) => boolean,
  *   opened?: (chats: string[]) => void, now?: () => number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
  *   `resolves`: whether a chat could answer here on a model of that name; `opened`: told of the chats that are this machine's now
  */
-export function createHandoverThere({ dataDir, copiers, tickets, records, arrivals, returns, packages, owners, archive, git, machine, version, system, resolves, opened = () => {}, now = Date.now, againMs = AGAIN_MS, log = () => {} }) {
+export function createHandoverThere({ dataDir, copiers, tickets, records, arrivals, returns, clones, packages, owners, archive, git, machine, version, system, resolves, opened = () => {}, now = Date.now, againMs = AGAIN_MS, log = () => {} }) {
   /** @typedef {{ name: string, n: number, stop: AbortController, over: boolean, out: any, error: any, ended: Promise<void> }} Job */
   /** What is under way for each transfer: one step at a time. @type {Map<string, Job>} */
   const jobs = new Map();
@@ -109,29 +116,57 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
 
   /** Whether the transfer's chats are this machine's, or are becoming so. @param {string} transfer */
   const isOpen = (transfer) => owners.get(transfer)?.standing === "here" || records.read(transfer)?.state === "opening";
-  /** What the project was as it came kept, for what changes here to be told by. @param {string} transfer */
-  const listed = async (transfer) => {
-    const to = keptFile(dataDir, transfer);
-    const a = arrivals.of(transfer);
-    const bare = records.read(transfer)?.bare ?? [];
-    const roots = (a?.roots ?? []).filter((r) => r.kind !== "chat" && !bare.includes(r.key));
-    if (existsSync(to) || !roots.length) return;
+  /** …of one that came into a clone here. @param {string} transfer @param {Coming} r */
+  const kept = async (transfer, r) => {
     try {
-      const { other } = /** @type {import("../services/chat-owner.js").Owned} */ (owners.get(transfer));
-      await copiers.call(transfer, { op: "keep", to, facts: { roots: Object.fromEntries(roots.map((r) => [r.key, r.final])), other, at: now(), marks: false }, ...(a?.back ? { over: a.back.kept } : {}) });
+      await clones.listed(transfer, { other: r.from, left: r.inClone?.left ?? [], kept: r.inClone?.kept ?? [], shared: sharedNow(r) });
     } catch (/** @type {any} */ e) {
       log("error", `[move] what the project was as it came could not be kept: what changes here cannot be brought back by it (${e?.message || e})`);
     }
   };
-  /** What could not be put in the project here, for the other machine's list to say it as this one's does. @param {string} transfer */
-  const leftOf = (transfer) => {
-    const file = keptFile(dataDir, transfer);
-    if (!existsSync(file)) return [];
-    const list = openKept(file);
+  /** The branches a project that came into a clone here has in common with the one it came from. The new one the person asked for is the chat's own. @param {Coming | null} r @returns {import("../core/move-wire.js").Common} */
+  const sharedNow = (r) => {
+    const both = (r?.trees ?? []).flatMap((t) => {
+      const on = r?.inClone?.branches[t.key];
+      return on && t.branch && (t.key !== r?.asked?.key || r?.inClone?.not) ? [{ on, was: t.branch, commit: t.commit }] : [];
+    });
+    return { refs: Object.fromEntries(both.map((b) => [b.on, b.commit])), names: Object.fromEntries(both.filter((b) => b.on !== b.was).map((b) => [b.on, b.was])) };
+  };
+  /** Where a project that came into a clone here stands, in it or beside it; null for another. @param {string} transfer @param {any} facts  its list's, null where none is kept */
+  const standsIn = (transfer, facts) => {
+    const a = arrivals.of(transfer);
+    const at = facts?.clone ? { folder: facts.roots[String(Object.keys(facts.roots).find((k) => !facts.none?.includes(k)))], clone: facts.clone.folder } : a?.clone ? { folder: a.folder, clone: a.clone.folder } : null;
+    return at && { folder: String(at.folder), way: at.folder === at.clone ? "in" : "beside" };
+  };
+  /** What is said of an opening: whether, what could not be put in the project, where that stands, and what the two repositories have in common. The list says it once it is kept: what it was made of goes. @param {string} transfer */
+  const openedAs = (transfer) => {
+    const r = records.read(transfer);
+    const list = keptFile(dataDir, transfer);
+    const facts = existsSync(list) ? priorOf(list) : null;
+    const shared = facts ? facts.shared : r?.inClone ? sharedNow(r) : r?.shared;
+    const stands = standsIn(transfer, facts);
+    return { open: true, left: facts ? facts.left ?? null : [], ...(shared ? { shared } : {}), ...(stands ? { stands } : {}) };
+  };
+  /** What the project was as it came kept, for what changes here to be told by. @param {string} transfer */
+  const listed = async (transfer) => {
+    const to = keptFile(dataDir, transfer);
+    const a = arrivals.of(transfer);
+    const r = records.read(transfer);
+    if (a?.clone && !existsSync(to)) return kept(transfer, /** @type {Coming} */ (r));
+    const bare = r?.bare ?? [];
+    const roots = (a?.roots ?? []).filter((x) => x.kind !== "chat" && !bare.includes(x.key));
+    if (existsSync(to) || !roots.length) return;
     try {
-      return list.facts().left ?? null;
-    } finally {
-      list.close();
+      const { other } = /** @type {import("../services/chat-owner.js").Owned} */ (owners.get(transfer));
+      // Where the two have the chat's branches in common alone, how each stands now is what a change is told by.
+      const { none, clone, take = [] } = a?.back ? priorOf(a.back.kept) : {};
+      const shared = r?.shared;
+      const at = Object.fromEntries(roots.map((r) => [r.key, r.final]));
+      const own = Object.fromEntries(Object.entries(at).filter(([k]) => !none?.includes(k)));
+      const more = { ...(none?.length ? { none } : {}), ...(clone ? { clone, take } : {}), ...(shared ? { shared, git: await git.gitOf(own) } : {}) };
+      await copiers.call(transfer, { op: "keep", to, facts: { roots: at, other, at: now(), marks: false, ...more }, ...(a?.back ? { over: a.back.kept } : {}) });
+    } catch (/** @type {any} */ e) {
+      log("error", `[move] what the project was as it came could not be kept: what changes here cannot be brought back by it (${e?.message || e})`);
     }
   };
   /** What was kept of a transfer that is over goes: where a program holds it, as Filament starts again. @param {string} transfer */
@@ -161,11 +196,21 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     const s = head.back ? returns.standing(String(head.back), ticket.from.id) : null;
     return s && { of: s.of, roots: s.roots, kept: keptFile(dataDir, s.of), was: join(dataDir, KEPT_DIR, ticket.transfer), marks: s.marks };
   };
-  /** @param {import("../services/move/tickets.js").Ticket} ticket @param {any} head */
-  const asking = (ticket, head) => {
+  /** The folders of a project that goes by git, as its machine says them. @param {any} head @returns {import("./project-clone.js").Ours["trees"]} */
+  const treesOf = (head) => (Array.isArray(head.git?.trees) ? head.git.trees : []).map((/** @type {any} */ t) => ({ key: String(t.key), work: t.work === true, branch: branchOf(t.branch), commit: isSha(t.commit) ? t.commit : "" }));
+  /** Whether the person chose a clone here for a project, and not a copy. @param {any} head */
+  const byGit = (head) => !head.back && !!head.git?.clone && ["in", "beside"].includes(head.git.way);
+  /** That clone as the project goes into it: the one found here, never as the other machine says it. @param {any} head @param {import("./project-clone.js").CloneHere | null} c @returns {import("./project-arrival.js").Into | null} */
+  const intoOf = (head, c) =>
+    c && byGit(head) ? { folder: c.folder, main: c.main, by: Object.fromEntries(treesOf(head).map((t) => [t.key, !t.work ? "clone" : t.key === "project" ? head.git.way : "beside"])), names: c.names } : null;
+  /** The clone here a project would go into, looked at now: the one that was named, else the best of them. @param {import("../services/move/tickets.js").Ticket} ticket @param {any} head */
+  const cloneOf = (ticket, head) => clones.look({ repo: String(head.git.repo), trees: treesOf(head) }, { folder: String(head.git.clone?.folder || head.folder || ""), from: ticket.from.name, branch: String(head.git.branch || "") });
+  /** @param {import("../services/move/tickets.js").Ticket} ticket @param {any} head @param {import("./project-clone.js").CloneHere | null} c  the clone found here */
+  const asking = (ticket, head, c) => {
     const back = backTo(ticket, head);
-    const own = [CHAT_ROOT, ...(back ? [GIT_ROOT] : [])].map((key) => ({ key, name: key, kind: /** @type {const} */ ("chat") }));
-    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, repo: String(head.repo || ""), back };
+    const clone = intoOf(head, c);
+    const own = [CHAT_ROOT, ...(back || clone ? [GIT_ROOT] : [])].map((key) => ({ key, name: key, kind: /** @type {const} */ ("chat") }));
+    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, repo: String(head.repo || ""), back, clone };
   };
   /** Everything of a transfer that did not become this machine's gone. @param {string} transfer */
   const dropped = async (transfer) => {
@@ -203,17 +248,27 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     stands: (ticket, head) => step(ticket.transfer, "stands", head, async () => ({ back: await returns.standsNow(String(head.chat), ticket.from.id) })),
     brought: (ticket, head) => step(ticket.transfer, "brought", head, async () => returns.brought(String(head.chat), ticket.from.id, String(head.after || ""))),
     clash: (ticket, head) => step(ticket.transfer, "clash", head, () => returns.clash(String(head.chat), ticket.from.id, Array.isArray(head.rows) ? head.rows : [])),
+    /** Which of a project's commits, and of its files git LFS keeps, a clone here has. */
+    has: (ticket, head) =>
+      step(ticket.transfer, "has", head, async (signal) => {
+        const words = (/** @type {any} */ l, /** @type {RegExp} */ of) => (Array.isArray(l) ? l.slice(0, HAS_MOST).map(String).filter((x) => of.test(x)) : []);
+        const top = arrivals.of(ticket.transfer)?.clone?.folder;
+        if (!top) throw copyFailure("this project comes into no clone here", "BAD");
+        return git.hasOf(top, { shas: words(head.shas, /^[0-9a-f]{40,64}$/), oids: words(head.oids, /^[0-9a-f]{64}$/) }, signal);
+      }),
     tips: (ticket, head) => step(ticket.transfer, "tips", head, (signal) => returns.tips(ticket.transfer, Array.isArray(head.trees) ? head.trees.map(String) : [], signal)),
     /** Whether a project and its chats may come to stand here, and where: nothing is written. */
     look: (ticket, head) =>
       step(ticket.transfer, "look", head, async () => {
         await arrivals.back(ticket.transfer);
-        const c = await arrivals.check({ ...asking(ticket, head), transfer: ticket.transfer, replaces: await inPlaceOf(ticket, head, false) });
+        // Said by a Filament that may send a project by git: the clone it would go into, looked at anew.
+        const clone = head.git && !head.back ? await cloneOf(ticket, head) : null;
+        const c = await arrivals.check({ ...asking(ticket, head, clone), transfer: ticket.transfer, replaces: await inPlaceOf(ticket, head, false) });
         const had = arrivals.of(ticket.transfer);
         const m = machine();
         return {
           wire: MOVE_WIRE, version, branches: true, platform: process.platform, system: system(), machine: { id: m.id, name: m.name },
-          folder: c.folder, instead: c.instead ?? null, free: c.free, need: c.need, places: c.places, notes: c.notes,
+          folder: c.folder, instead: c.instead ?? null, free: c.free, need: c.need, places: c.places, notes: c.notes, ...(head.git ? { clone } : {}),
           // What came of it already takes some of that room itself.
           blockers: [...c.blockers.filter((b) => b.code !== "ROOM" || had?.folder !== c.folder), ...(head.needs ? await git.gitThere(head.needs) : []), ...hereAlready(head.chats || []), ...(head.back ? await returns.blockers(String(head.back), ticket.from.id) : [])],
           models: Object.fromEntries((head.models || []).map((/** @type {string} */ n) => [n, resolves(String(n))])),
@@ -227,8 +282,12 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         const [no] = head.back ? await returns.blockers(String(head.back), ticket.from.id) : [];
         if (no) throw copyFailure(no.words, "CHANGED");
         await returns.drop(t);
+        // The clone the person said yes to, as it is here: what that machine says of it is a look of a while ago.
+        const said = byGit(head) ? String(head.git.clone.folder) : "";
+        const clone = said ? await cloneOf(ticket, head) : null;
+        if (said && (!clone || clone.why || real(clone.folder) !== real(said))) throw copyFailure(`the project in ${said} on ${machine().name} takes the chat no more${clone?.why ? `, as ${clone.why}` : ""}: look at it again`, "CHANGED");
         const replaced = await inPlaceOf(ticket, head, true);
-        const { folder } = await arrivals.land(t, asking(ticket, head));
+        const { folder } = await arrivals.land(t, asking(ticket, head, clone));
         records.write(t, { role: "there", state: "landing", at: now(), from: ticket.from });
         return { folder, replaced };
       }),
@@ -252,18 +311,30 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         const epoch = Number(head.epoch);
         if (!Number.isSafeInteger(epoch) || ids.some((id) => owners.epochOf(id) >= epoch)) throw copyFailure("a chat that came has gone further here since", "EPOCH");
         const came = /** @type {import("./project-arrival.js").Arrival} */ (arrivals.of(t));
-        /** All of it is proven: what an opening needs of it is kept. @param {import("../core/chat-rows.js").Home[]} homes @param {string} folder @param {string[]} [bare] @param {Coming["branch"]} [branch] */
-        const proven = (homes, folder, bare = [], branch) => {
+        /** All of it is proven: what an opening needs of it is kept. @param {import("../core/chat-rows.js").Home[]} homes @param {string} folder @param {string[]} [bare] @param {Coming["branch"]} [branch] @param {Partial<Coming>} [more] */
+        const proven = (homes, folder, bare = [], branch, more = {}) => {
           const there = pathsThere(homes);
           signal.throwIfAborted();
           records.write(t, {
             role: "there", state: "ready", at: now(), from: ticket.from, digest: packed.digest, epoch, ids, homes, went: wentHeard(head.went), bare, windows: head.machine?.platform === "win32", ...(branch ? { branch } : {}),
-            projects: packed.projects.map((p) => ({ folder: String(there(p.cwd || "", folder)), name: p.name })),
+            projects: packed.projects.map((p) => ({ folder: String(there(p.cwd || "", folder)), name: p.name })), ...more,
           });
         };
         /** Every way a folder's path was written there, and where it stands here. @param {ReadonlyMap<string, string>} at */
         const rootsAt = (at) => (Array.isArray(head.roots) ? head.roots : []).map((/** @type {any} */ r) => ({ key: String(r.key), was: /** @type {string[]} */ (r.was.map(String)), now: String(at.get(String(r.key))) }));
         const homesOf = (/** @type {ReturnType<typeof rootsAt>} */ roots) => roots.flatMap((r) => r.was.map((was) => ({ was, now: r.now })));
+        if (came.clone) {
+          const { clone, roots, folder } = await clones.prove(t, { from: ticket.from.name, signal });
+          const wire = rootsAt(new Map(roots.map((r) => [r.key, r.final])));
+          const tree = treesOf(head).find((w) => w.key === head.branch?.tree);
+          const bad = head.branch && badName(String(head.branch.name));
+          if (head.branch && (!tree || bad)) throw copyFailure(tree ? `the new branch has a name git takes for none: ${bad}` : "the new branch is of no repository that came", "BAD");
+          proven(homesOf(wire), folder, [], undefined, {
+            wire: wire.map(({ key, was }) => ({ key, was })), trees: treesOf(head), projects: packed.projects.map((p) => ({ folder, name: p.name, cwd: p.cwd || "" })), asked: head.branch && !head.branch.not ? { key: tree?.key ?? "", name: String(head.branch.name) } : null,
+            ...(head.branch ? { branch: { folder: "", name: String(head.branch.name), from: String(tree?.branch ?? "").replace(/^refs\/heads\//, "") || null, ...(head.branch.not ? { not: clip(head.branch.not, 300) } : {}) } } : {}),
+          });
+          return { digest: packed.digest, states: {}, notes: [], folder, clone: { by: clone.by, why: clone.why ?? "" } };
+        }
         if (came.back) {
           await returns.prove(t, signal);
           proven(homesOf(rootsAt(new Map(came.roots.map((r) => [r.key, r.final])))), came.folder);
@@ -301,7 +372,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       return step(t, "open", head, async () => {
         if (owners.get(t)?.standing === "here") {
           await settled(t);
-          return { open: true, left: leftOf(t) };
+          return openedAs(t);
         }
         const r = records.read(t);
         if (!r || r.state === "landing") throw copyFailure("what came of this chat is not on this machine any more", "GONE");
@@ -329,28 +400,64 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       return { name, from, not: String(e?.message || e) };
     }
   };
+  /**
+   * The projects of chats whose work stands in a clone or beside it (`at`), and the folder each works in where that is
+   * not its project's. @param {string} clone @param {string} at @param {readonly { folder: string, name: string | null }[]} own  each as its work stands
+   */
+  const ofClone = (clone, at, own) => {
+    const main = pathsThere([{ was: at, now: clone }]);
+    const all = own.map((p) => ({ ...p, clone: String(main(p.folder)) }));
+    return {
+      projects: all.map((p) => ({ folder: existsSync(p.clone) ? p.clone : clone, name: p.name })),
+      works: all.map((p) => (p.clone === p.folder ? null : p.folder)),
+    };
+  };
+  /**
+   * Where the chats of a project that came into a clone here stand: the clone is their project, and one whose work
+   * stands beside it works in that. @param {string} transfer @param {Coming} r
+   */
+  const cloned = (transfer, r) => {
+    const a = /** @type {import("./project-arrival.js").Arrival & { clone: import("./project-arrival.js").Into }} */ (arrivals.of(transfer));
+    const at = new Map(a.roots.map((x) => [x.key, x.final]));
+    const homes = (r.wire ?? []).flatMap((w) => w.was.map((was) => ({ was, now: String(at.get(w.key)) })));
+    const there = pathsThere(homes);
+    const { projects, works } = ofClone(a.clone.folder, a.folder, (r.projects ?? []).map((p) => ({ folder: String(there(p.cwd ?? "", a.folder)), name: p.name })));
+    const [key] = Object.entries(a.clone.by).find(([, way]) => way !== "clone") ?? ["project"];
+    return { homes, projects, works, by: { way: a.clone.by[key], clone: a.clone.folder, branch: (r.inClone?.branches[key] ?? "").replace(/^refs\/heads\//, ""), why: a.clone.why ?? "", left: (r.inClone?.left ?? []).map((p) => p.slice(p.indexOf("/") + 1)) } };
+  };
   /** What is `opening` done to its end, from wherever it was. @param {string} transfer @param {Coming} r */
   async function open(transfer, r) {
     const a = archive();
     const ids = /** @type {string[]} */ (r.ids);
     const back = arrivals.of(transfer)?.back;
+    const into = !!arrivals.of(transfer)?.clone;
     try {
-      if (!back) await arrivals.place(transfer);
-      else if (!r.returned) r = records.write(transfer, { ...r, returned: await returns.put(transfer, { of: back.of, from: r.from.name, windows: r.windows === true }) });
+      if (into) r = r.inClone ? r : records.write(transfer, { ...r, inClone: await clones.put(transfer, { from: r.from.name, branch: r.asked ?? null }) });
+      else if (!back) await arrivals.place(transfer);
+      else if (!r.returned) {
+        const { shared, ...returned } = await returns.put(transfer, { of: back.of, from: r.from.name, windows: r.windows === true });
+        r = records.write(transfer, { ...r, returned, ...(shared ? { shared } : {}) });
+      }
     } catch (/** @type {any} */ e) {
       // A folder that came is not here any more: that machine sends it again. Nothing of the chats was taken in before all stood.
       if (e?.code === "GONE") records.write(transfer, { role: "there", state: "landing", at: now(), from: r.from });
       throw e;
     }
-    const projects = (r.projects || []).map((p) => String(a.ensureProject(p.folder, { name: p.name }).id));
-    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: { .../** @type {ReturnType<typeof wentHeard>} */ (r.went), ...(r.branch ? { branch: await branched(r.branch) } : {}), ...(r.returned ? { back: r.returned } : {}) }, back: ids.some(wentFrom) });
+    const its = back && priorOf(back.kept).clone;
+    const at = into ? cloned(transfer, r) : { homes: r.homes || [], ...(its ? ofClone(its.folder, back.roots.project, r.projects ?? []) : { projects: r.projects || [], works: [] }), by: undefined };
+    const projects = at.projects.map((p) => String(a.ensureProject(p.folder, { name: p.name }).id));
+    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, works: at.works, homes: at.homes, went: { .../** @type {ReturnType<typeof wentHeard>} */ (r.went), ...(at.by ? { by: at.by } : {}), ...(r.branch ? { branch: into ? { name: r.branch.name, from: r.branch.from, ...(r.branch.not || r.inClone?.not ? { not: r.branch.not || r.inClone?.not } : {}) } : await branched(r.branch) } : {}), ...(r.returned ? { back: r.returned } : {}) }, back: ids.some(wentFrom) });
     if (apart.length) log("info", `[move] ${apart.length} artifacts of a chat that came are on this machine in another version: each was left as it is here (${apart.slice(0, 5).join(", ")})`);
+    // What it was as it came is told by how it stands before anyone can go on in it.
+    if (into) await listed(transfer);
     owners.take({ transfer, epoch: Number(r.epoch), chats: ids, from: r.from });
     if (back) await returns.over(back.of);
+    await listed(transfer);
+    const said = openedAs(transfer);
     await settled(transfer);
     log("info", `[move] ${ids.length === 1 ? "a chat" : `a chat and ${ids.length - 1} of its threads`} came ${back ? "back " : ""}from ${r.from.name}, with ${back ? `what changed in ${back.roots.project}` : r.projects?.length === 1 ? "its project" : "their projects"}`);
     opened(ids);
-    return { open: true, left: leftOf(transfer) };
+    return said;
   }
 
   /** The openings that wait to be tried again. @type {Map<string, { timer: NodeJS.Timeout, tries: number }>} */
@@ -419,5 +526,18 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     },
   };
 }
+
+/** What a list says of the project it is of. @param {string} file @returns {Partial<import("../services/move/kept-list.js").KeptFacts>} */
+const priorOf = (file) => {
+  if (!existsSync(file)) return {};
+  const list = openKept(file);
+  try {
+    return list.facts();
+  } finally {
+    list.close();
+  }
+};
+/** A branch as another machine names it; "" for none, and for what is none. @param {any} ref */
+const branchOf = (ref) => (isRef(ref) && ref.startsWith("refs/heads/") ? String(ref) : "");
 
 /** @typedef {ReturnType<typeof createHandoverThere>} HandoverThere */

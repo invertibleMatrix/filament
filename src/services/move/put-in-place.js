@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { UNIT_BYTES, copyFailure, foldedPath, foldsNames } from "../../core/move-wire.js";
-import { marksAsWere, openKept, untouched } from "./kept-list.js";
+import { CAME, marksAsWere, openKept, untouched } from "./kept-list.js";
 import { emptied, flushed, moved, nameHere, removeOne, renamesKept } from "./one-file.js";
 import { FILE, FOLDER, GONE, LINK, leadsTo, longPath, modeOf } from "./scan.js";
 
@@ -33,6 +33,8 @@ const HELD = new Set(["EBUSY", "EPERM", "EACCES", "ETXTBSY"]);
 const STOPS = new Set(["ENOSPC", "EDQUOT", "EROFS", "EIO"]);
 /** Where a file that is nobody's any more waits to go with what came: beside it, for one a program runs can be renamed alone. */
 const OLD = ".filament-old";
+/** Where one that came with the line ends of the other machine is, with this one's. */
+const OWN = ".filament-own";
 
 /**
  * Where one stands: not begun, begun, put, left as it is here; being taken back, taken back, left as it was put. One
@@ -67,7 +69,10 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
   db.exec(`CREATE TABLE IF NOT EXISTS plan(path TEXT PRIMARY KEY, kind INTEGER, why TEXT, act TEXT, open INTEGER NOT NULL DEFAULT 0, pair TEXT, twin TEXT, now TEXT, base TEXT, merged TEXT, phase INTEGER,
       state INTEGER NOT NULL DEFAULT 0, round INTEGER NOT NULL DEFAULT 0, put TEXT, left TEXT, aside TEXT) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS folds(f TEXT, path TEXT, gone INTEGER, PRIMARY KEY(f, path)) WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS steps ON plan(state, phase, path);`);
+    CREATE INDEX IF NOT EXISTS steps ON plan(state, phase, path);
+    CREATE TABLE IF NOT EXISTS own(path TEXT PRIMARY KEY, came BLOB, size INTEGER, sha BLOB) WITHOUT ROWID;
+    CREATE VIEW IF NOT EXISTS ${CAME} AS SELECT e.path path, kind, coalesce(o.size, e.size) size, mtime, mode, target, coalesce(o.sha, e.sha) sha, o.sha IS NOT NULL own, e.size cameSize, e.sha cameSha
+      FROM entries e LEFT JOIN own o ON o.path=e.path AND o.came=e.sha AND o.sha IS NOT NULL;`);
   const kept = openKept(into.kept, { write: true });
   /** One touched after this is read, whatever its size and time say. */
   const since = kept.facts().read;
@@ -76,7 +81,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
   const under = (/** @type {Record<string, string>} */ roots, /** @type {string} */ path) => longPath(join(roots[splits(path).key], splits(path).rel));
   const place = (/** @type {string} */ path) => under(into.roots, path);
   const wasAt = (/** @type {string} */ path) => longPath(join(into.was, path));
-  const came = db.prepare("SELECT kind, size, mtime, mode, target, sha FROM entries WHERE path=?");
+  const came = db.prepare(`SELECT kind, size, mtime, mode, target, sha, own, cameSize, cameSha FROM ${CAME} WHERE path=?`);
 
   /** @param {() => void} work */
   const together = (work) => {
@@ -183,8 +188,11 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
     });
   };
 
+  const ownAt = (/** @type {string} */ path) => join(staged()[splits(path).key], OWN, splits(path).rel);
+  /** Where one that came waits, with the line ends it has here. @param {string} path */
+  const waits = (path) => (/** @type {any} */ (came.get(path))?.own ? longPath(ownAt(path)) : under(staged(), path));
   /** Where what is put of one waits: the text both changes were made one in, or what came. @param {any} p */
-  const fromOf = (p) => (p.act === "merge" ? longPath(p.merged) : under(staged(), p.path));
+  const fromOf = (p) => (p.act === "merge" ? longPath(p.merged) : waits(p.path));
   /** One put where the plan has it, what stood there kept. @param {any} p  its row, begun @returns {string}  why it is left, "" where it is put */
   const putOne = (p) => {
     const at = place(p.path);
@@ -405,6 +413,29 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
       AND NOT EXISTS (SELECT 1 FROM plan x WHERE (x.path=?1 OR x.pair=?1) AND x.why='both' AND x.merged IS NULL)`).run(path);
 
   return {
+    /** A page of the files that came whose line ends nobody has looked at yet. @param {{ after?: string, most: number }} o  `most`: the largest that is looked at */
+    unlooked({ after = "", most }) {
+      const rows = /** @type {any[]} */ (db.prepare(`SELECT e.path FROM entries e LEFT JOIN own o ON o.path=e.path AND o.came=e.sha WHERE e.path>? AND e.kind=${FILE} AND e.size<=? AND e.sha IS NOT NULL AND o.path IS NULL ORDER BY e.path LIMIT ${WEIGHED}`).all(after, most));
+      return { paths: rows.map((r) => String(r.path)).filter((p) => into.roots[splits(p).key]), next: rows.length === WEIGHED ? rows[rows.length - 1].path : "" };
+    },
+    /** The files that came by a name, in whatever folder, and where each waits; null for one that is gone there. @param {{ name: string }} o */
+    named({ name }) {
+      const rows = /** @type {any[]} */ (db.prepare(`SELECT path, kind FROM entries WHERE kind IN (${FILE}, ${GONE}) AND substr(path, -length(?1))=?1`).all(`/${name}`));
+      return { files: rows.map((r) => ({ path: String(r.path), at: r.kind === FILE ? under(staged(), r.path) : null })) };
+    },
+    /** Those written as the git here writes them (core/line-ends.js), beside what came; the others stay as they are. @param {{ paths: string[], rules: Record<string, import("../../core/line-ends.js").Rule>, start?: boolean }} o  `start`: what was written before is let go of, for it all came anew */
+    async owned({ paths, rules, start = false }) {
+      if (start) db.exec("DELETE FROM own");
+      const row = db.prepare("SELECT size, mtime, mode, sha FROM entries WHERE path=? AND kind=0");
+      const said = db.prepare("INSERT OR REPLACE INTO own VALUES(?,?,?,?)");
+      const files = paths.map((path) => ({ path, .../** @type {any} */ (row.get(path)) }));
+      const changes = files.filter((f) => rules[f.path]).map((f) => ({ ...f, at: join(staged()[splits(f.path).key], splits(f.path).rel), to: ownAt(f.path), rule: rules[f.path] }));
+      const lots = [];
+      for (let i = 0; i < changes.length; i += HANDFUL) lots.push(changes.slice(i, i + HANDFUL));
+      const made = new Map((await Promise.all(lots.map((lot) => hands.do({ op: "ends", unit: UNIT_BYTES, files: lot, flush: true })))).flatMap((o) => o.files.map((/** @type {any} */ f) => [f.path, f])));
+      together(() => files.forEach((f) => said.run(f.path, f.sha, made.get(f.path)?.size ?? f.size, made.get(f.path)?.sha ?? null)));
+      return {};
+    },
     /**
      * Everything that came weighed against what stands here, a slice at a time: `after`, where the answer before said to
      * go on. Nothing is changed. `anew`: it came once more, and what was put of it before is what stands here.
@@ -420,7 +451,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
         }
       }
       const until = Date.now() + sliceMs;
-      const q = db.prepare("SELECT path, kind, size, mtime, mode, target, sha FROM entries WHERE path>? ORDER BY path LIMIT ?");
+      const q = db.prepare(`SELECT path, kind, size, mtime, mode, target, sha FROM ${CAME} WHERE path>? ORDER BY path LIMIT ?`);
       for (let rows; (rows = /** @type {any[]} */ (q.all(after, WEIGHED))).length; ) {
         await weighed(rows.filter((r) => into.roots[splits(r.path).key])); // what comes beside the project's folders is no part of it
         after = rows[rows.length - 1].path;
@@ -457,7 +488,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
         /** Those the person says which of, by what was said. */
         open: counts(`SELECT act k, count(*) n FROM plan WHERE open=1 AND pair IS NULL GROUP BY act`),
         states: counts(`SELECT CASE state WHEN ${OPEN} THEN act WHEN ${BEGUN} THEN 'begun' WHEN ${DONE} THEN 'put' WHEN ${LEFT} THEN 'left' WHEN ${BACK_BEGUN} THEN 'begun' WHEN ${BACK} THEN 'back' ELSE 'stays' END k, count(*) n FROM plan WHERE ${files} AND act<>'keep' GROUP BY k`),
-        bytes: one(`SELECT coalesce(sum(e.size), 0) n FROM plan p JOIN entries e ON e.path=p.path WHERE p.act='take' AND p.state=0`),
+        bytes: one(`SELECT coalesce(sum(e.size), 0) n FROM plan p JOIN ${CAME} e ON e.path=p.path WHERE p.act='take' AND p.state=0`),
         left: /** @type {any[]} */ (db.prepare(`SELECT path, left why FROM plan WHERE left IS NOT NULL ORDER BY path LIMIT ${PAGE}`).all()).map((r) => ({ path: r.path, why: r.why })),
         /** This machine's own that the other's took the place of, where the chat's is taken: by where they are kept. */
         aside: { files: one("SELECT count(*) n FROM plan WHERE aside IS NOT NULL"), paths: /** @type {any[]} */ (db.prepare(`SELECT aside FROM plan WHERE aside IS NOT NULL ORDER BY path LIMIT ${PAGE}`).all()).map((r) => String(r.aside)) },
@@ -468,7 +499,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
      * @param {{ of: string, after?: string }} o @returns {{ files: Listed[], next: string }}
      */
     page({ of, after = "" }) {
-      const rows = /** @type {any[]} */ (db.prepare(`SELECT p.path, p.why, p.act, p.open, p.now, e.kind, e.size, e.mtime, EXISTS (SELECT 1 FROM plan x WHERE x.pair=p.path) meta, EXISTS (SELECT 1 FROM plan x WHERE (x.path=p.path OR x.pair=p.path) AND x.merged IS NOT NULL) merged FROM plan p JOIN entries e ON e.path=p.path
+      const rows = /** @type {any[]} */ (db.prepare(`SELECT p.path, p.why, p.act, p.open, p.now, e.kind, e.size, e.mtime, EXISTS (SELECT 1 FROM plan x WHERE x.pair=p.path) meta, EXISTS (SELECT 1 FROM plan x WHERE (x.path=p.path OR x.pair=p.path) AND x.merged IS NOT NULL) merged FROM plan p JOIN ${CAME} e ON e.path=p.path
         WHERE p.path>? AND p.pair IS NULL AND ${of === "open" ? "p.open=1" : "p.open=0 AND p.kind<>1 AND p.why=? AND p.state<>3"} ORDER BY p.path LIMIT ${PAGE}`).all(...(of === "open" ? [after] : [after, of])));
       return {
         files: rows.map((r) => {
@@ -483,11 +514,11 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
      * @param {{ after?: string, most: number }} o  `most`: the largest text
      */
     texts({ after = "", most }) {
-      const rows = /** @type {any[]} */ (db.prepare(`SELECT p.path, p.now, p.base FROM plan p JOIN entries e ON e.path=p.path WHERE p.path>? AND p.why='both' AND p.open=1 AND p.state=0 AND e.kind=0 AND e.size<=? ORDER BY p.path LIMIT ${PAGE}`).all(after, most));
+      const rows = /** @type {any[]} */ (db.prepare(`SELECT p.path, p.now, p.base FROM plan p JOIN ${CAME} e ON e.path=p.path WHERE p.path>? AND p.why='both' AND p.open=1 AND p.state=0 AND e.kind=0 AND e.size<=? ORDER BY p.path LIMIT ${PAGE}`).all(after, most));
       return {
         files: rows.flatMap((r) => {
           const [now, base] = [readBack(r.now), readBack(r.base)];
-          return now?.kind === FILE && base?.kind === FILE && now.size <= most && base.sha ? [{ path: r.path, sha: base.sha.toString("hex"), here: place(r.path), there: under(staged(), r.path) }] : [];
+          return now?.kind === FILE && base?.kind === FILE && now.size <= most && base.sha ? [{ path: r.path, sha: base.sha.toString("hex"), here: place(r.path), there: waits(r.path) }] : [];
         }),
         next: rows.length === PAGE ? rows[rows.length - 1].path : "",
       };
@@ -552,7 +583,7 @@ export function createPutting({ db, fact, hands, staged, bootedAt, sliceMs, into
             after: (rows) => kept.set(rows.flatMap((p) => {
               const t = /** @type {any} */ (came.get(p.path));
               const none = { kind: GONE, size: 0, mtime: 0, mode: 0, target: null, sha: null, brought: 1 };
-              return [{ path: p.path, now: t.kind === GONE ? none : { ...t, brought: 1 } }, ...(p.twin ? [{ path: p.twin, now: none }] : [])];
+              return [{ path: p.path, now: t.kind === GONE ? none : { ...t, brought: 1, ...(t.own ? { theirs: { size: t.cameSize, sha: t.cameSha } } : {}) } }, ...(p.twin ? [{ path: p.twin, now: none }] : [])];
             })),
           });
           if (more) return { more };

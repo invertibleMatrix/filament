@@ -191,7 +191,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament chats recovery <id> --json` | Check the latest turn and its account continuation. Wait if busy. When `agent` is set, use `filament agents order <agent>` to review the original account order. Neither command sends a message. |
 | `filament chats workers <id> --json` | List waiting workers and recent decisions. Add `<choice> --model <name>` to preview a worker, then `--confirm <target.version>` to start it. Use `<choice> --cancel` instead to cancel it. |
 | `filament chats move <id>` with `--project <id, name or folder>` (and `--lead <chat>`), `--outside` or `--undo` | Preview the move or undo. With `--lead`, it also becomes a thread of that chat, one in that project, in the same step and with no Undo. Check the folder, settings and memories, then repeat with `--confirm <value>` using the value shown. With `--json`, use `version` for a move or `undo` for Undo. If the desktop app requires your approval, the command exits with 4 and returns a review link (`review` in JSON). An agent can include it in a reply. Open it to review the current preview, then confirm or cancel. Check the result with `filament chats show <id>`. |
-| `filament chats continue <id>` with `--to <machine>` or `--here [--from <machine>]` (and `--folder <path>`, `--branch <name>`, `--take <paths>`, `--no-summary`) · `chats continue <id> --again\|--cancel` | Continue a chat on another paired machine, or here again ([how](#continue-a-chat-on-another-machine)). Alone, it says where the chat is, how a move of it goes, and which machines can take it. With a machine, it prints what goes, what is left out and what is in the way, and the value to repeat it with (`--confirm <value>`). `--branch` puts the copy on a new branch of that name. `--take` sends what the sheet left out, by the names it gives them (commas between, or a JSON list), `--again` and `--cancel` act on a move under way. If the desktop app keeps the yes for you, it exits with 4 and prints a link to the sheet (`review` in JSON). |
+| `filament chats continue <id>` with `--to <machine>` or `--here [--from <machine>]` (and `--where in\|worktree\|copy`, `--folder <path>`, `--branch <name>`, `--take <paths>`, `--no-summary`) · `chats continue <id> --again\|--cancel` | Continue a chat on another paired machine, or here again ([how](#continue-a-chat-on-another-machine)). Alone, it says where the chat is, how a move of it goes, and which machines can take it. With a machine, it prints what goes, what is left out and what is in the way, and the value to repeat it with (`--confirm <value>`). `--branch` puts the copy on a new branch of that name. `--take` sends what the sheet left out, by the names it gives them (commas between, or a JSON list), `--again` and `--cancel` act on a move under way. If the desktop app keeps the yes for you, it exits with 4 and prints a link to the sheet (`review` in JSON). |
 | `filament chats bring <id>` · `chats bring <id> --take\|--keep\|--merge <paths or all>` · `chats bring <id> --put\|--undo\|--cancel` | Bring back what changed in the project of a chat that continues on another machine; the chat stays there. The first lists the changes and the files both machines changed; `--take` picks that machine's of one, `--keep` the one here, `--merge` both changes together (`all`: of those where they fit). `--put` writes them here as uncommitted edits, `--undo` takes them back. |
 | `filament chats` · `chats archived` · `chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>` · `chats archive <id> --threads` · `chats attach <id> --to <lead>` · `chats rename <id> <title>` · `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | Your newest chats (pinned ones marked, a thread as `(thread of <its lead's id>)` and a lead with how many threads it started; `--json` gives `threadOf` and `threads`; `archived` lists the archived); one's turn stopped (`--force`: Force stop; `--check`: only the check Filament runs for its task graph), archived or back, pinned or let go, or renamed, as the sidebar and Stop do (deleting one stays the harness's). `archive` is the page's Archive: a thread's own folder put away and its branch kept, unless it holds uncommitted work; a chat with threads goes alone (Only this chat), the command saying how many stay, and `--threads` takes every thread under it too (Archive all), which `unarchive` brings back with it and names. `detach` makes a thread a chat of its own, its folder and branch kept; a chat that is no thread is refused (exit 2). `attach` makes a chat a thread of `<lead>`, as dropping it on that chat's row does, leaving the lead it had: two levels deep at most and never under its own thread, else refused (exit 2) with why. The two then write each other unasked, so while the desktop app runs it is the app's to make, as a move is; one of another project moves there with `chats move <id> --project <p> --lead <lead>`. A plain new chat starts in **No Project**. For coordinated worktrees use the same `--folder` as the repository preview. If omitted, the source is the terminal folder locally or the newest chat’s folder on the remote machine. For local chats, `--folder .` uses your terminal folder. With `--machine`, use `--folder <full path there>`. The remote server resolves relative paths from its own working folder. Send one its message (a new chat where `--chat` names none, on `--model` or else the model new chats start on while the picker offers it), the reply printed as it comes. The message may come on stdin, and goes as typed, past the questions a send can ask in the harness. Where the agent asks you something — a permission, a question, a sub-agent's call — at a terminal it is asked there, its answers numbered, and the turn goes on; with no terminal (or a form of several questions) the command says so and ends (exit 4), naming the ask's id: answer it in the harness, where the turn waits, or by `POST /api/sessions/<chat>/asks/<ask>/answer`. Ctrl+C stops watching; the turn goes on. A thread that runs on another machine takes no message here: `filament chat` says where it runs and ends (exit 1, not 5), and you write in it on that machine. |
 | `filament threads <chat>` · `threads letters <chat>` · `threads new <chat> [--title <t>] [--tell]` · `threads start <chat> --brief <words> [--title <t>] [--as <orchestrator or agent>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy]` · `threads back <thread>` | A chat's lead, and each thread its agent started: its id and title, whether it waits on you, is at work or rests, the machine it runs on where that is another (its state there, and why where that machine does not answer or it is out of reach), its own branch (for one on another machine, the branch its work comes back onto here), whether it is archived (`--json` gives them whole). `letters` lists the chat's letters with its threads and its lead: when, from or to whom, the subject and the first words. `new` makes an empty thread of that chat, as its menu's New child thread… does: in its folder on its model, named by `--title` or by its first message; `--tell` tells the chat's agent it started, with its id. `start` starts a thread of that chat as its agent's thread tool does, with every field the tool takes (`--on-machine` is the tool's `machine`, since `--machine` names the Filament a command talks to), held to the tool's checks: the chat's switch for the thread tool and how deep threads go. No turn runs to ask you, so your yes comes on the command line: `--yes` for a folder the chat's mode and rules would ask about, as they would its agent's write there (without it the command says which folder and ends, exit 2; one they refuse, in Read only or by a deny rule, stays refused), `--copy` for a project's first copy to another machine (without it the command says how many files and how big, and ends, exit 2). While the desktop app runs on this computer, a copy goes on your press alone, as Run on's send does: ask for the thread in the chat, whose card asks you, or start it from a device paired with full control. A refused start ends with exit 1, never 5: none reads as a busy chat. Once started, it says how to write in the thread: `filament chat --chat <id>`, or on its machine for one there; the chat's agent is told of it once, with its next turn. `back` brings what a thread on another machine changed there onto its branch here now, as Bring back does, waiting for that machine an hour at most: it says what came (git's conflict markers, files kept off the branch) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no branch here or that machine refuses until its next turn ends, 5 where it was cut short (asked again later). An agent's shell reads a chat's threads unasked; its letters, `back` and a start are judged as any command it runs. A letter is written by a chat's agent, with its envelope tool. |
@@ -902,8 +902,8 @@ they run in Chrome on that machine, or nowhere. It needs the same full device ov
 
 ### Continue a chat on another machine
 
-A chat can leave this computer and continue on another of yours: Filament copies its project there, and the chat goes
-with everything it has. Use it when this computer is too busy, or when you go to sit at the other one.
+A chat can leave this computer and continue on another of yours: its project goes with it, by git where that computer
+has it already and as a copy where it has not, and the chat goes with everything it has. Use it when this computer is too busy, or when you go to sit at the other one.
 [Run on](#remote-access-this-filament-from-another-machine) is something else: it starts a *new* chat there, and what
 it changed comes back here.
 
@@ -915,7 +915,8 @@ this feature; one that is too old says so on the sheet.
 sheet lists your machines, each with how idle it is, its free memory and disk and whether the chat's model answers
 there; the one that suits best is marked **Recommended**. Pick one and read what it says:
 
-- **Folder there** is where the copy of the project will stand, with the room on that drive under it: beside your
+- **Studio has this project already**, where that is so: where the chat works there. See the next heading.
+- **Folder there** is where the project will stand, with the room on that drive under it: beside your
   projects there, or in a folder that machine lists for its chats. You can type another place.
 - **New branch**, for a project in git, is empty: the chat goes on on the branch it is on. Write a name, and the copy
   there starts that branch from where yours stands, your uncommitted work with it. Your own branch stays as it is, on
@@ -936,7 +937,26 @@ goes, and so does a new one that git does not ignore.
 
 Where something is in the way, it is said there: that drive has too little room, or the folder has files in it already.
 
-Then press **Continue on Studio**. The project needs no git: without it every file is copied but what the lists above
+**Where the project is there already.** If a clone of the same repository is one of your projects on Studio, only your work
+goes, by git: the commits Studio lacks, what you staged and what you changed, straight from this computer to that one.
+Nothing is pushed to GitHub or any other server, and nothing is fetched from there. The files git does not know go as
+files. The sheet offers three places and picks the first that fits:
+
+- **In its folder there.** The chat works in the project as it stands on Studio, on the same branch, brought forward to
+  where yours is. This is offered only while nothing of yours there can be touched by it: no change that is not
+  committed, no commit yours lacks, the same branch, and no chat at work in it. Otherwise the sheet says why not.
+- **In a folder of its own beside it.** Git makes a worktree next to the project, on the chat's branch or, where that name
+  is taken, one such as `main-from-Laptop`. The project's folder there stays exactly as it is. Type another folder to have
+  it made there.
+- **In a copy of its own.** The whole project goes, as it does to a computer that never had it.
+
+If you begin to work in that folder on Studio while the chat is on its way, the chat goes beside it: the mark by its name
+there says why, and its agent is told. The same holds each time the chat goes there again. What git ignores and Studio has
+already, such as a `.env`, stays as it is there, and the agent is told which. Files git does not know get the line ends that
+git on Studio writes, and get yours back on the way home. A project with submodules, one cloned without its whole history,
+or a chat that works in several repositories goes as a copy.
+
+Then press **Continue on Studio**. A project without git goes too: every file is copied but what the lists above
 leave out. One that the other machine has already, in a clone or an earlier copy of the project or in a project of the
 same name, is not sent again. A second chat of a project goes much faster than the first, and still gets a folder of
 its own. The copy runs beside your work: you can go on writing in the chat, and in any other. Once the files are there,
@@ -980,8 +1000,9 @@ committed. **Undo** on the card takes them back, file by file, except one you ch
 **Continue here.** **Continue here…** on the same copy brings the chat itself home. It comes back into the project it left, with the
 turns made there, and only what changed there travels. Where a file changed on both machines, the chat's version comes
 into place; the one that stood here is kept for 30 days, and the row in the chat that says it came home names the
-folder, as its agent is told. A branch with commits on both sides keeps both: yours gets a second name, such as `main-on-Laptop`. This works from
-this computer alone, even where the other one cannot reach it.
+folder, as its agent is told. A branch with commits on both sides keeps both: yours gets a second name, such as `main-on-Laptop`. From a clone on
+Studio only the chat's own branches come, by the names they have here: your other branches there stay there, and none of
+yours here go. This works from this computer alone, even where the other one cannot reach it.
 
 **Any chat of another machine's, here.** A chat need not have been here first. Sit down at this computer, find the chat
 you left on Studio in the left bar, and choose **Continue here…** from its right-click menu, from its own **⋯** menu
@@ -991,7 +1012,8 @@ row says so, and the menu says why and offers **Try again**. From then on it is 
 from Studio in the same way.
 
 **From a terminal.** `filament chats continue <id> --to Studio` prints the same sheet and the value that says yes to it;
-`--here` brings the chat home, `--here --from Studio` takes one that never was here, and `filament chats bring <id>` brings back the changed files alone. While the desktop app
+`--where in`, `worktree` or `copy` picks the place in a project Studio has already, `--here` brings the chat home,
+`--here --from Studio` takes one that never was here, and `filament chats bring <id>` brings back the changed files alone. While the desktop app
 runs, the yes is yours: the command prints a link instead, which opens the sheet.
 
 **Just ask.** Write it in the chat: "continue this on my MacBook", or "…on a new branch for the claw rework". The agent

@@ -10,14 +10,18 @@
 // machine's again but by a move back, whatever that machine answers, and it is asked until it says it opened them
 // (`given`). No clock decides either. Every state is on the disk before it is acted on, and a start goes on from it.
 //
+// Where that machine has the project's repository already, the project goes into that one by git (adapters/git/by-git.js):
+// into its own folder or beside it, as the person says; what git does not track goes as files all the same.
+//
 // A chat that came here from that machine goes back to the project it left there, where that stands still
 // (project-return.js): what changed here since it came goes alone, by the lists both kept, and what git keeps as commits.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathsThere } from "../core/chat-rows.js";
 import { shortHash } from "../core/hash.js";
-import { MOVE_WIRE, asHeard, copyFailure, foldedPath, foldsNames, isTransfer, noRoom, underOf } from "../core/move-wire.js";
+import { MOVE_WIRE, asHeard, commonThere, copyFailure, foldedPath, foldsNames, isTransfer, noRoom, underOf } from "../core/move-wire.js";
 import { stateWords } from "../core/running-state.js";
 import { IGNORED } from "../core/stays-behind.js";
 import { clip } from "../core/text.js";
@@ -34,6 +38,10 @@ import { chatFamily } from "./sessions/chat-family.js";
 const PACKED = "package";
 /** How the repositories stood as the chats were given, in that folder. */
 const STOOD = "stood.json";
+/** How many files of git LFS one step asks about. */
+const ASKED_MOST = 5000;
+/** How often what goes by git is read again, where a file of it changed as it went. */
+const PACKS = 3;
 /** How many of the files both machines changed a sheet names; the rest are counted. */
 const CLASHES = 500;
 /** How often the chats' work is looked at while it is waited for. */
@@ -63,16 +71,23 @@ const LOCK = Object.freeze({ window: "handover", client: "the move to another ma
  * @typedef {{ code: string, words: string, chat?: string }} Said
  * @typedef {{ role: "here", transfer: string, state: MoveState, at: number, chat: string, to: { id: string, name: string }, ways: Way[], ticket: string, seal: string,
  *   folder: string, take: string[], leave: string[], branch?: string, summary: boolean, n: number, ids: string[], going: Pick<Awaited<ReturnType<typeof import("../adapters/git/move-repo.js").goingWith>>, "roots" | "leave" | "works" | "needs" | "machine"> | null,
- *   line?: boolean, back?: Back | null, sheet: any, print: string, landed?: boolean, digest?: string, left?: string[] | null, error?: { code: string, words: string, files?: any[], more?: number } | null }} Going
+ *   line?: boolean, back?: Back | null, way?: Way_, by?: By | null, unplanned?: boolean, shared?: import("../core/move-wire.js").Common | null, sheet: any, print: string, landed?: boolean, digest?: string, left?: string[] | null, error?: { code: string, words: string, files?: any[], more?: number } | null }} Going
  *   `ticket`, `seal`: sealed with this machine's key; `n`: the number of the last step the other machine was asked, each above the
  *   one before it, from the time the first was: so it knows one come late, whatever became of this record since; `print`: what the person says yes to, in one word;
  *   `branch`: the name of a new one the chat's folder goes on on there;
  *   `left`: what could not be put in the project there, null where that is more than was named;
+ *   `way`: how the person has the project go; `by`: how it goes by git, null where all of it is copied;
  *   `back`: the project it goes back to; `line`: that machine asked for the chat, and is spoken with over the line it holds
  * What stands there of a project whose chat came from there: the transfer it came by, its folder there, by which of its
  * folders each here goes on (`keys`: this machine's path to the key), what the reading of them is told, and what each
- * working folder there is on (`heads`).
- * @typedef {{ of: string, folder: string, keys: Record<string, string>, take: string[], marks: boolean, heads?: Record<string, string> }} Back
+ * working folder there is on (`heads`). Of one that came into a clone here, or goes back into one there: the folders no chat
+ * works in (`none`), those of the clone that are not the chat's (`skip`), and the chat's branches by the names they have there
+ * (`names`), which go alone.
+ * How a project can go: `in` the folder of the clone there, a worktree `beside` that, or a `copy` of its own; "" as the sheet says.
+ * @typedef {"in" | "beside" | "copy" | ""} Way_
+ * One that goes by git: into which clone and which way, its repository's first commit, its folders, and where the chats work in them.
+ * @typedef {{ way: "in" | "beside", clone: import("./project-clone.js").CloneHere, repo: string, trees: import("../adapters/git/by-git.js").WorkTree[], works: string[] }} By
+ * @typedef {{ of: string, folder: string, keys: Record<string, string>, take: string[], marks: boolean, heads?: Record<string, string>, none?: string[], skip?: string[], names?: Record<string, string> | null }} Back
  * @typedef {{ t: Going, stop: AbortController | null, ended: Promise<void>, pressed: { print: string, answer: Promise<any> } | null, progress: any, link: { up: boolean, why: string } | null, waits: any[], words: string | null, toldAt: number, late: NodeJS.Timeout | null, asks: number }} Move
  *   `stop`: ends what is under way for it, null where nothing is: one thing at a time; `pressed`: the person's yes, being weighed
  */
@@ -93,7 +108,7 @@ const GIVEN = new Set(["giving", "given", "done"]);
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Going>>,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
- *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "differs" | "branchFor"> & Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "packGit"> & Pick<typeof import("./agent/remote-agents.js"), "repoKeyOf">,
+ *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "differs" | "branchFor" | "commitsSince"> & Pick<typeof import("../adapters/git/by-git.js"), "byGit" | "commitsNamed" | "lfsNamed" | "packWork" | "standsAs"> & Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "packGit" | "isIn"> & Pick<typeof import("./agent/remote-agents.js"), "repoKeyOf">,
  *   sessions: { leavingOf: (chat: string) => Promise<any>, summaryToLeave: (chat: string, signal: AbortSignal) => Promise<{ made: boolean, words: string | null }>, forgetAgentsOf: (chat: string) => void },
  *   settle: (chat: string) => Promise<void>,
  *   sessionTurns: Pick<import("../services/session-turns.js").SessionTurns, "acquire" | "release">, work: () => import("../core/running-state.js").RunningState,
@@ -224,14 +239,17 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   const sealOf = (/** @type {Going} */ t) => Buffer.from(unseal(t.seal, key()), "base64");
   /** The chats packed as they stand now: again, what changed alone is written. @param {Going} t @param {AbortSignal} signal */
   const pack = (t, signal) => packages.pack(t.ids, { out: packedIn(t), seal: sealOf(t), signal });
+  /** Whether anything of a folder goes. @param {Going} t @param {string} k */
+  const worked = (t, k) => (t.by ? t.by.trees.some((w) => w.key === k && w.work) : !t.going?.roots.some((r) => r.key === k && r.none));
   /** This machine's end of the copy opened on what goes now. @param {Going} t */
   const openCopy = async (t) => {
-    const beside = [{ key: CHAT_ROOT, path: packedIn(t), whole: true }, ...(t.back ? [{ key: GIT_ROOT, path: gitIn(t), whole: true }] : [])];
+    const beside = [{ key: CHAT_ROOT, path: packedIn(t), whole: true }, ...(t.back || t.by ? [{ key: GIT_ROOT, path: gitIn(t), whole: true }] : [])];
     for (const r of beside) mkdirSync(r.path, { recursive: true });
     await copiers.open(t.transfer, {
       role: "source",
       what: {
-        roots: [...(t.going?.roots || []).map(({ key: k, path, whole }) => ({ key: k, path, ...(whole ? { whole } : {}) })), ...beside],
+        // What no chat works in stands for the clone there: nothing of it goes.
+        roots: [...(t.going?.roots || []).filter((r) => worked(t, r.key)).map(({ key: k, path, whole }) => ({ key: k, path, ...(whole ? { whole } : {}), ...(t.by ? { byGit: true } : {}) })), ...beside],
         take: [...new Set([...(t.back?.take ?? []), ...t.take])], leave: [...(t.going?.leave || []), ...t.leave], works: t.going?.works || [],
         ...(t.back ? { since: { file: keptFile(dataDir, t.back.of), marks: t.back.marks, every: true } } : {}),
       },
@@ -263,18 +281,27 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   const headsOf = (back) => Object.fromEntries(Object.entries(back?.heads ?? {}).filter(([, on]) => typeof on === "string").map(([tree, on]) => [tree, clip(on, 260)]));
   /**
    * The project there that this one came from, where it stands still and the person asks for no other folder; null where
-   * the chats go with a whole copy. @param {Move} m @param {readonly { kind: string, path: string }[]} roots  the folders that go @param {AbortSignal} signal @returns {Promise<Back | null>}
+   * the chats go otherwise. @param {Move} m @param {Awaited<ReturnType<typeof family>>} f  who goes, with which folders @param {AbortSignal} signal @returns {Promise<Back | null>}
    */
-  const returning = async (m, roots, signal) => {
+  const returning = async (m, { going: { roots }, works }, signal) => {
     const { back } = await soon(m, signal, (s) => ask(m, { op: "stands", chat: m.t.chat }, s));
     if (!back || !isTransfer(back.of) || (m.t.folder && m.t.folder !== back.folder) || !existsSync(keptFile(dataDir, back.of))) return null;
     const list = openKept(keptFile(dataDir, back.of));
-    const own = list.facts().roots;
+    const { roots: own, none = [], clone, shared, take = [] } = list.facts();
     list.close();
-    if (same(own.project ?? "") !== same(roots.find((r) => r.kind === "project")?.path ?? "")) return null;
+    // A worktree the chat had there that is gone since: it goes by git once more, and gets another.
+    if (shared && Object.entries(own).some(([k, path]) => !none.includes(k) && !back.roots[k] && roots.some((r) => same(r.path) === same(path)))) return null;
+    const project = same(own.project ?? "");
+    if (clone ? !roots.some((r) => same(r.path) === project) : project !== same(roots.find((r) => r.kind === "project")?.path ?? "")) return null;
+    const mine = new Set(Object.entries(own).filter(([k]) => !none.includes(k)).map(([, path]) => same(path)));
+    const skip = clone ? [clone.folder, clone.main].filter((p) => !Object.values(own).some((o) => same(o) === same(p))) : [];
+    const idle = [...skip, ...none.map((k) => own[k])].filter(Boolean);
+    // One that has gone to work in the clone's own folder since has that to take along: it goes as any other.
+    if (works.some((w) => idle.some((p) => pathsThere([{ was: p, now: p }])(w, null) !== null) && ![...mine].some((p) => pathsThere([{ was: p, now: p }])(w, null) !== null))) return null;
+    // Of what git ignores in a clone, what came goes back, which this list names: the rest is this machine's own.
     // Of those that came, the ones that stand there still: another of them goes whole, by a key that list knows nothing of.
     const keys = Object.fromEntries(Object.entries(own).filter(([k]) => back.roots[k]).map(([k, path]) => [same(path), k]));
-    return { of: back.of, folder: String(back.folder), keys, take: Array.isArray(back.take) ? back.take.map(String) : [], marks: back.marks === true, heads: headsOf(back) };
+    return { of: back.of, folder: String(back.folder), keys, take: clone ? take : Array.isArray(back.take) ? back.take.map(String) : [], marks: back.marks === true, heads: headsOf(back), none: none.map((k) => own[k]), skip, names: shared?.names ?? null };
   };
   /**
    * The folders that go by the keys they have there. A bare repository's stays: what it keeps goes as commits.
@@ -282,6 +309,9 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
    */
   const keyed = (g, back) => {
     if (!back) return g;
+    const [skip, none] = [back.skip ?? [], back.none ?? []].map((l) => new Set(l.map(same)));
+    const over = g.roots.filter((r) => skip.has(same(r.path)));
+    g = { ...g, roots: g.roots.filter((r) => !over.includes(r)) };
     const taken = new Set(Object.values(back.keys));
     /** @type {Map<string, string>} */
     const as = new Map();
@@ -298,7 +328,11 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     };
     return {
       ...g,
-      roots: g.roots.filter((r) => !r.whole).map((r) => ({ ...r, key: String(as.get(r.key)) })),
+      // What the chats' words say of the clone is of the project's own folder there.
+      roots: g.roots.filter((r) => !r.whole).map((r) => {
+        const k = String(as.get(r.key));
+        return { ...r, key: k, ...(k === "project" ? { kind: /** @type {const} */ ("project"), spelled: [...r.spelled, ...over.flatMap((o) => o.spelled)] } : {}), ...(none.has(same(r.path)) ? { none: true } : {}) };
+      }),
       leave: g.leave.map((l) => (typeof l === "string" ? named(l) : { ...l, path: named(l.path) })),
       works: g.works.map(named),
     };
@@ -326,14 +360,43 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     }
     return { files, more };
   };
+  /** What the two have in common of the repository, where that is the chat's branches alone. @param {Going} t */
+  const sharedBy = (t) => {
+    if (!t.back?.names) return null;
+    const { at, git: was = null, shared } = factsOf(keptFile(dataDir, t.back.of));
+    return shared ? { ...shared, at, was } : null;
+  };
+  /** How the clone here stands that the chat worked in the very folder of: only where it does so still is that the chat's again. @param {Going} t */
+  const cloneStands = async (t) => {
+    const { clone, roots, none = [] } = factsOf(keptFile(dataDir, String(t.back?.of)));
+    return clone && !none.includes("project") && same(clone.folder) === same(roots.project) ? { as: await git.standsAs(clone.folder) } : {};
+  };
   const treesOf = async (/** @type {Going} */ t) => /** @type {string[]} */ ((await copiers.call(t.transfer, { op: "repositories" })).head.trees);
   /** What git keeps that that machine has not, packed: the folders it was of. @param {Move} m @param {AbortSignal} signal */
   const gitPacked = async (m, signal) => {
     const { t } = m;
     const trees = await treesOf(t);
     const there = await ask(m, { op: "tips", trees }, signal);
-    stood(t, await git.packGit({ trees: Object.fromEntries(trees.map((w) => [w, folderOf(t, w)])), there, at: gitIn(t), signal }));
+    stood(t, { ...(await git.packGit({ trees: Object.fromEntries(trees.map((w) => [w, folderOf(t, w)])), there, at: gitIn(t), signal, shared: sharedBy(t) })), ...(await cloneStands(t)) });
     return trees;
+  };
+  /** What the clone there lacks of the project, packed as it stands now. @param {Move} m @param {AbortSignal} signal */
+  const workPacked = async (m, signal) => {
+    const { t } = m;
+    const by = /** @type {By} */ (t.by);
+    const { why, trees } = await git.byGit({ roots: t.going?.roots ?? [], works: by.works, leave: t.going?.leave ?? [] });
+    if (why) throw copyFailure(`the project cannot go by git any more, as ${why}: look at it again`, "CHANGED");
+    // Which folder there each goes into was settled by those.
+    const own = (/** @type {By["trees"]} */ l) => l.filter((w) => w.work).map((w) => w.key).join();
+    if (own(trees) !== own(by.trees)) throw copyFailure("the chats work in another folder than when you looked: look at it again", "CHANGED");
+    const work = trees.filter((w) => w.work);
+    const large = t.going?.needs.lfs ? await git.lfsNamed(work, signal) : [];
+    const { has } = await ask(m, { op: "has", shas: await git.commitsNamed(work) }, signal);
+    /** @type {string[]} */
+    const held = [];
+    for (let i = 0; i < large.length; i += ASKED_MOST) held.push(...(await ask(m, { op: "has", oids: large.slice(i, i + ASKED_MOST) }, signal)).oids);
+    t.by = { ...by, trees };
+    return (await git.packWork({ trees: work, has, lfs: { any: t.going?.needs.lfs === true, has: held }, at: gitIn(t), signal })).trees;
   };
   /** How the repositories stand as the chats go, kept for what git has there to be joined to it when they come back. @param {Going} t @param {any} g */
   const stood = (t, g) => writeFileSync(join(copiers.folderOf(t.transfer), STOOD), JSON.stringify(g), { flush: true });
@@ -350,7 +413,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       const away = owners.awayOf(id);
       return away?.standing === "given" ? [{ code: "AWAY", chat: id, words: `${nameOf(id)} continues on ${away.to.name} now: move it on from there` }] : [];
     });
-    return { ids: f.ids, going: { roots, leave, works, needs, machine: git_ }, stays, notes, blockers: /** @type {Said[]} */ ([...gone, ...f.blockers.map((b) => ({ code: b.code, words: b.text, chat: b.chat })), ...blockers]) };
+    return { ids: f.ids, going: { roots, leave, works, needs, machine: git_ }, works: f.works, stays, notes, blockers: /** @type {Said[]} */ ([...gone, ...f.blockers.map((b) => ({ code: b.code, words: b.text, chat: b.chat })), ...blockers]) };
   };
   /**
    * What the yes says of branches: the one a new one starts from (`on`), and the one the project there is on, that it
@@ -359,16 +422,51 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
    */
   const branchesOf = (t, own, heads = {}) => {
     const was = own?.on && heads[own.tree];
-    return { ...(t.branch ? { on: own?.on ?? null } : {}), ...(own?.on && was && was !== own.on ? { turns: { from: was, to: own.on } } : {}) };
+    const on = own?.on && (t.back?.names?.[`refs/heads/${own.on}`]?.slice("refs/heads/".length) ?? own.on);
+    return { ...(t.branch ? { on: own?.on ?? null } : {}), ...(on && was && was !== on ? { turns: { from: was, to: on } } : {}) };
   };
   /** What the person says yes to: where it goes, who and which folders go, what they chose of it, and what becomes of the branches. @param {Going} t @param {{ ids: string[], going: Going["going"], folder: string, branches: ReturnType<typeof branchesOf> }} f */
-  const printOf = (t, f) => shortHash(JSON.stringify([t.to.id, f.folder, f.ids, (f.going?.roots || []).map((r) => [r.key, r.path]), t.take, t.leave, ...(t.back ? [t.back.of] : []), ...(t.branch ? [{ branch: t.branch }] : []), ...(Object.keys(f.branches).length ? [f.branches] : [])]), 16);
+  const printOf = (t, f) => shortHash(JSON.stringify([t.to.id, f.folder, f.ids, (f.going?.roots || []).map((r) => [r.key, r.path]), t.take, t.leave, ...(t.back ? [t.back.of] : []), ...(t.by ? [[t.by.way, t.by.clone.folder]] : []), ...(t.branch ? [{ branch: t.branch }] : []), ...(Object.keys(f.branches).length ? [f.branches] : [])]), 16);
   /** The chats' models, by their names there. @param {readonly string[]} ids */
   const modelsOf = (ids) => [...new Set(ids.map((id) => archive().chainSettings(id)?.model?.name || archive().chainHead(id)?.model).filter((n) => typeof n === "string" && n).map((n) => modelAway(String(n))))];
-  /** What the other machine says of taking it. @param {Move} m @param {Awaited<ReturnType<typeof family>>} f @param {{ files: number, bytes: number }} size @param {AbortSignal} signal */
-  const weighed = async (m, f, { files, bytes }, signal) => {
+  /** Said with a step that is of the clone there. @param {Going} t @param {{ repo: string, trees: import("../adapters/git/by-git.js").WorkTree[] } | null} [asked]  where which clone it is is asked */
+  const gitOn = (t, asked = null) => {
+    const { repo, trees } = asked ?? t.by ?? {};
+    if (!repo || !trees) return {};
+    return { git: { repo, trees: trees.map(({ key: k, work: works, branch, commit }) => ({ key: k, work: works, branch, commit })), ...(t.branch ? { branch: t.branch } : {}), ...(!asked && t.by ? { way: t.by.way, clone: t.by.clone } : {}) } };
+  };
+  /**
+   * The clone of the project that machine has, and which ways the project can go into it: what the sheet offers, and the
+   * way it goes (`by`, null for a copy). Null where it has none, or its Filament takes none so.
+   * @param {Move} m @param {Awaited<ReturnType<typeof family>>} f @param {AbortSignal} signal
+   */
+  const waysOf = async (m, f, signal) => {
     const { t } = m;
-    const there = asHeard(await soon(m, signal, (s) => ask(m, { op: "look", folder: t.folder, roots: f.going.roots.map(({ key: k, name, kind }) => ({ key: k, name, kind })), files, bytes, needs: f.going.needs, models: modelsOf(f.ids), chats: f.ids, ...backOf(t) }, s)));
+    const project = f.going.roots.find((r) => r.kind === "project")?.path;
+    const repo = project ? await git.repoKeyOf(project) : "";
+    if (t.back || !project || !repo) return null;
+    const { why, trees } = await git.byGit({ roots: f.going.roots, works: f.works, leave: f.going.leave });
+    /** @type {import("./project-clone.js").CloneHere | null | undefined} */
+    const clone = (await weighed(m, f, { files: 0, bytes: 0 }, signal, { repo, trees })).clone;
+    if (!clone) return null;
+    const none = why ? `on ${machine().name}, ${why}` : clone.why;
+    const lead = trees.find((w) => w.key === "project" && w.work);
+    const no = { in: none || clone.no || (lead && (await git.isIn(project, clone.commit, lead.commit)) ? "" : "it has commits this chat's branch has not"), beside: none };
+    const at = trees.find((w) => w.work)?.top;
+    // Another folder typed is where a worktree goes.
+    const first = !no.in && (!t.folder || same(t.folder) === same(clone.folder)) ? "in" : !no.beside ? "beside" : "copy";
+    const way = t.way === "copy" || (t.way && !no[t.way]) ? t.way : first;
+    return {
+      sheet: { folder: clone.folder, branch: clone.branch.replace(/^refs\/heads\//, ""), way, no, commits: at ? await git.commitsSince(at, clone.commit) : 0 }, bad: clone.bad,
+      by: way === "copy" ? null : /** @type {By} */ ({ way, clone, repo, trees, works: f.works }),
+    };
+  };
+  /** What a move takes of the drive there: git writes what it brings beside the clone, and most of it is there where it goes in. @param {Going} t @param {any} size */
+  const roomFor = (t, size) => (t.by?.way === "in" ? size.copied : { files: size.files, bytes: size.bytes });
+  /** What the other machine says of taking it. @param {Move} m @param {Awaited<ReturnType<typeof family>>} f @param {{ files: number, bytes: number }} size @param {AbortSignal} signal @param {Parameters<typeof gitOn>[1]} [asked] */
+  const weighed = async (m, f, { files, bytes }, signal, asked) => {
+    const { t } = m;
+    const there = asHeard(await soon(m, signal, (s) => ask(m, { op: "look", folder: t.folder, roots: f.going.roots.map(({ key: k, name, kind }) => ({ key: k, name, kind })), files, bytes, needs: f.going.needs, models: modelsOf(f.ids), chats: f.ids, ...gitOn(t, asked), ...backOf(t) }, s)));
     if (there.wire !== MOVE_WIRE) throw copyFailure(`${t.to.name} runs another version of Filament: update the older of the two`, "UPDATE");
     if (there.machine.id !== t.to.id) throw copyFailure(`another machine answers at ${t.to.name}'s address: ${there.machine.name}`, "ANOTHER");
     return there;
@@ -403,9 +501,10 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   async function looking(m, signal) {
     const { t } = m;
     let f = await family(t.chat);
-    t.back = f.going.roots.length ? await returning(m, f.going.roots, signal) : null;
+    t.back = f.going.roots.length ? await returning(m, f, signal) : null;
     if (t.back) f = await family(t.chat, t.back);
-    Object.assign(t, { ids: f.ids, going: f.going });
+    const ways = f.going.roots.length ? await waysOf(m, f, signal) : null;
+    Object.assign(t, { ids: f.ids, going: f.going, by: ways?.by ?? null });
     if (!f.going.roots.length) return set(m, "asked", { print: "", sheet: { blockers: f.blockers, notes: f.notes } });
     await openCopy(t);
     if (t.back) await knowing(m, signal);
@@ -416,26 +515,29 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       tell(m);
     }
     const size = (await copiers.call(t.transfer, { op: "summary" })).head;
-    const there = await weighed(m, f, size, signal);
+    const there = await weighed(m, f, roomFor(t, size), signal);
     // What that system cannot hold is asked of the list once the system is known.
     const { scanned: _, roots, ...files } = (await copiers.call(t.transfer, { op: "summary", platform: there.platform })).head;
     const no = (/** @type {readonly { path: string, why: string }[]} */ list, /** @type {number} */ more, /** @type {string} */ code, /** @type {string} */ words) => (list.length ? [{ code, words: `${list.length + more === 1 ? "one file" : `${list.length + more} files`} ${words}: ${list.slice(0, 3).map((x) => `${x.path} (${x.why})`).join(", ")}` }] : []);
     const away = Object.keys(there.models).filter((n) => !there.models[n]);
     const waiting = t.ids.filter((id) => unapplied(id) > 0);
     // What the person is told of is the projects' alone: the chat's own package is Filament's.
-    const project = f.going.roots.reduce((sum, r) => ({ files: sum.files + (roots[r.key]?.files ?? 0), bytes: sum.bytes + (roots[r.key]?.bytes ?? 0) }), { files: 0, bytes: 0 });
+    const project = f.going.roots.reduce((sum, r) => {
+      const { files: n = 0, bytes = 0, copied = { files: 0, bytes: 0 } } = roots[r.key] ?? {};
+      return { files: sum.files + n, bytes: sum.bytes + bytes, copied: { files: sum.copied.files + copied.files, bytes: sum.copied.bytes + copied.bytes } };
+    }, { files: 0, bytes: 0, copied: { files: 0, bytes: 0 } });
     const own = await branchAt(t, t.branch);
     const branches = branchesOf(t, own, t.back?.heads);
     // `turns`: the folder there goes from the branch it was on to the chat's.
     const back = t.back && { folder: t.back.folder, repositories: (await treesOf(t)).length, ...(branches.turns ? { turns: branches.turns } : {}), ...(await clashing(m, signal)) };
     // A new branch is that machine's to make, in a copy: never where the chat goes back into the project it left.
     const branch = own && !t.back && there.branches === true ? { on: own.on, name: t.branch ?? "" } : null;
-    const noBranch = !t.branch ? "" : branch ? own?.bad : t.back ? `the chat goes back into the project it left, on the branch it has now: it takes no new one` : own ? `${t.to.name} runs an older Filament, which makes no new branch` : "the chat works in no git repository with a commit: there is nothing to make a branch of";
+    const noBranch = !t.branch ? "" : branch ? own?.bad || (t.by && ways?.bad ? `on ${t.to.name}, ${ways.bad}` : "") : t.back ? `the chat goes back into the project it left, on the branch it has now: it takes no new one` : own ? `${t.to.name} runs an older Filament, which makes no new branch` : "the chat works in no git repository with a commit: there is nothing to make a branch of";
     m.progress = null;
     set(m, "asked", {
       print: printOf(t, { ids: f.ids, going: f.going, folder: there.folder, branches }),
       sheet: {
-        files, project, there, back, branch, chats: packed.chats, counts: packed.counts, servers: packed.servers, standing: packed.stays,
+        files, project, there, back, branch, clone: ways?.sheet ?? null, chats: packed.chats, counts: packed.counts, servers: packed.servers, standing: packed.stays,
         // The folders that go beside the project's own: a thread's worktree, another project a thread works in.
         beside: f.going.roots.filter((r) => r.kind !== "project").map((r) => r.name),
         worktrees: f.stays, leaving: await sessions.leavingOf(t.chat),
@@ -505,7 +607,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       const known = new Map((t.going?.roots || []).map((r) => [r.key, r.path]));
       if (f.going.roots.some((r) => known.get(r.key) !== r.path)) throw copyFailure("the chats work in another folder than when you looked: look at it again", "CHANGED");
       const same = f.ids.join() === t.ids.join();
-      Object.assign(t, { ids: f.ids, going: f.going });
+      Object.assign(t, { ids: f.ids, going: f.going, ...(t.by ? { by: { ...t.by, works: f.works } } : {}) });
       if (!same) return false;
       await Promise.all(t.ids.map(settle));
       if (atWork(t.ids, { held: true }).length) return false;
@@ -523,8 +625,9 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   async function proven(m, signal) {
     const { t } = m;
     const from = machine();
-    for (let changed = ""; ; ) {
+    for (let changed = "", packs = 1; ; ) {
       const packed = await pack(t, signal);
+      const works = t.by ? JSON.stringify(await workPacked(m, signal)) : "";
       const trees = t.back ? await gitPacked(m, signal) : [];
       await openCopy(t);
       const copied = await send(m, signal);
@@ -538,7 +641,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       const no = own?.bad && own.on !== t.branch ? own.bad : "";
       if (no && !GIVEN.has(t.state)) throw copyFailure(`${no}, made since you looked: look at it again`, "CHANGED");
       const ready = await ask(m, {
-        op: "ready", digest: packed.digest, seal: sealOf(t).toString("base64"), epoch: owners.get(t.transfer)?.epoch, stays: stayed(t), machine: t.going?.machine,
+        op: "ready", digest: packed.digest, seal: sealOf(t).toString("base64"), epoch: owners.get(t.transfer)?.epoch, stays: stayed(t), machine: t.going?.machine, ...gitOn(t),
         roots: (t.going?.roots || []).map((r) => ({ key: r.key, was: r.spelled })),
         went: {
           at: now(), from: { name: from.name, system: system() }, to: { name: t.to.name, system: t.sheet?.there?.system || "" },
@@ -547,6 +650,16 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
         ...(own && (no || !own.bad) ? { branch: { tree: own.tree, name: t.branch, ...(no ? { not: no } : {}) } } : {}),
       }, signal);
       if (ready.digest !== packed.digest) throw copyFailure(`${t.to.name} did not take the chat in as it was sent`, "DIFFERS");
+      if (t.by) {
+        placed(m, ready.folder, ready.clone?.by?.project);
+        // A program of the person's may have written here as it went: that goes too.
+        if (JSON.stringify(await workPacked(m, signal)) !== works) {
+          if (packs++ < PACKS) continue;
+          throw copyFailure("files of the project keep changing: close the program that writes them", "MOVING");
+        }
+        stood(t, await git.gitOf(Object.fromEntries(t.by.trees.filter((w) => w.work).map((w) => [w.key, w.top])), { signal }));
+        return signal.throwIfAborted();
+      }
       if (t.back) return signal.throwIfAborted(); // joined to what stands there, it need not read as it does here
       const differ = await compared(t, ready.states, signal);
       if (!differ) {
@@ -559,6 +672,13 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       await landed(m, signal);
     }
   }
+  /** Where that machine puts the project, which it says once all of it is there and as it opens the chats: the clone's own folder may have been worked in since the person looked. @param {Move} m @param {any} folder @param {any} by  how it says it stands there */
+  const placed = (m, folder, by) => {
+    const { t } = m;
+    const way = by === "beside" ? "beside" : t.by?.way;
+    if (!t.sheet?.there || folder === t.sheet.there.folder) return;
+    set(m, t.state, { by: /** @type {By} */ ({ ...t.by, way }), sheet: { ...t.sheet, there: { ...t.sheet.there, folder: String(folder) }, clone: { ...t.sheet.clone, way } } });
+  };
   /** Whether git reads each working folder the same on both machines; "" where it does. @param {Going} t @param {Record<string, any>} states @param {AbortSignal} signal */
   const compared = async (t, states, signal) => {
     if (t.going?.needs.git && !Object.keys(states).length) return "it finds no repository there";
@@ -585,6 +705,28 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     owners.hold({ transfer: t.transfer, chats: t.ids, to: t.to });
     owners.give(t.transfer);
   };
+  /**
+   * Where a project that was to go into a clone there goes once that is asked of the chats given already: beside one, else
+   * as a copy, for no other folder of the person's was in what they said yes to. What is there of it now is looked at anew.
+   * @param {Move} m @param {AbortSignal} signal
+   */
+  const planned = async (m, signal) => {
+    const { t } = m;
+    const f = await family(t.chat);
+    // Said first, so a stop meanwhile has it planned again.
+    set(m, t.state, { folder: "", way: "beside", by: null, unplanned: true });
+    const ways = await waysOf(m, f, signal);
+    t.by = ways?.by ?? null;
+    // Its folders are those that were given; what stays here of them may be more by now.
+    if (t.going) t.going = { ...t.going, leave: f.going.leave };
+    await openCopy(t);
+    const pass = `planned ${now()}`;
+    for (let head; !(head = (await copiers.call(t.transfer, { op: "scan", pass })).head).done; ) signal.throwIfAborted();
+    const there = await weighed(m, f, roomFor(t, (await copiers.call(t.transfer, { op: "summary" })).head), signal);
+    const [no] = there.blockers.filter((/** @type {any} */ b) => b.code !== "THERE");
+    if (no) throw copyFailure(no.words, no.code);
+    set(m, t.state, { by: t.by, going: t.going, unplanned: false, sheet: { ...t.sheet, there: { ...t.sheet?.there, folder: there.folder }, clone: ways?.sheet ?? null } });
+  };
   /** The other machine asked to open what it was given, and what this one kept for the move let go of. @param {Move} m @param {AbortSignal} signal */
   async function opened(m, signal) {
     const { t } = m;
@@ -608,6 +750,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       }
       // What came there went before it was opened. The chats stand here as they were given: all of it goes once more.
       log("warn", `[move] what ${t.to.name} was given is not there any more: it is sent again`);
+      if (t.by || t.unplanned) await planned(m, signal);
       await landed(m, signal);
       if (t.back) {
         await openCopy(t);
@@ -616,13 +759,24 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       await proven(m, signal);
       there = await open();
     }
+    if (t.by && there.stands) placed(m, there.stands.folder, there.stands.way);
     log("info", `[move] ${t.ids.length === 1 ? "a chat" : `a chat and ${t.ids.length - 1} of its threads`} continues on ${t.to.name}`);
     const left = there.left === null ? null : Array.isArray(there.left) ? there.left.map(String) : [];
     // Kept before it is said to be over: from then on the person may have it back, or what changed there.
-    await listed({ ...t, left });
-    set(m, "done", { left });
+    const shared = commonThere(there.shared);
+    await listed({ ...t, left, shared });
+    set(m, "done", { left, shared });
     await finished(m);
   }
+  /** What a list says of the project it is of. @param {string} file */
+  const factsOf = (file) => {
+    const list = openKept(file);
+    try {
+      return list.facts();
+    } finally {
+      list.close();
+    }
+  };
   /** What the project was as it went kept, for what changes there to be brought back by. @param {Going} t */
   const listed = async (t) => {
     const to = keptFile(dataDir, t.transfer);
@@ -631,13 +785,14 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     const over = t.back ? keptFile(dataDir, t.back.of) : "";
     try {
       const file = join(copiers.folderOf(t.transfer), STOOD);
-      /** @type {import("../adapters/git/repo-back.js").Git | null} */
-      const g = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+      /** @type {{ as?: any } & Partial<import("../adapters/git/repo-back.js").Git>} */
+      const { as = null, ...g } = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+      const { clone = null } = over ? factsOf(over) : {};
       await copiers.call(t.transfer, {
         op: "keep", to, without: t.left ?? [], ...(over ? { over } : {}),
         facts: {
-          roots: Object.fromEntries(t.going.roots.filter((r) => !r.whole).map((r) => [r.key, r.path])), other: t.to, at: now(), take: [...new Set([...(t.back?.take ?? []), ...t.take])], works: t.going.works,
-          heads: Object.fromEntries(Object.entries(g?.trees ?? {}).map(([w, s]) => [w, s.commit])), git: g,
+          roots: Object.fromEntries(t.going.roots.filter((r) => !r.whole).map((r) => [r.key, r.path])), none: t.going.roots.filter((r) => !worked(t, r.key)).map((r) => r.key), ...(clone ? { clone } : {}), ...(as ? { stood: as } : {}), ...(t.shared ? { shared: t.shared } : {}), other: t.to, at: now(), take: [...new Set([...(t.back?.take ?? []), ...t.take])], works: t.going.works,
+          heads: Object.fromEntries(Object.entries(g.trees ?? {}).map(([w, s]) => [w, s.commit])), git: g.trees ? g : null,
           // Windows keeps no such marks: between it and another system they say nothing.
           marks: process.platform !== "win32" && t.sheet?.there?.platform !== "win32",
         },
@@ -669,7 +824,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     const { t } = m;
     if (!t.landed) set(m, t.state, { landed: true }); // from here on there is something there to let go of
     const project = t.going?.roots.find((r) => r.kind === "project")?.path;
-    const { replaced: gone = [] } = await ask(m, { op: "land", folder: t.sheet.there.folder, roots: rootsOf(t), ...(project && !t.back ? { repo: await git.repoKeyOf(project) } : {}), files: t.sheet.files.files, bytes: t.sheet.files.bytes, ...backOf(t) }, signal);
+    const { replaced: gone = [] } = await ask(m, { op: "land", folder: t.sheet.there.folder, roots: rootsOf(t), ...(project && !t.back ? { repo: await git.repoKeyOf(project) } : {}), ...roomFor(t, t.sheet.files), ...gitOn(t), ...backOf(t) }, signal);
     for (const o of [...moves.values()]) {
       if (o === m || !replaced(o, t.ids)) continue;
       const over = gone.includes(o.t.transfer);
@@ -693,6 +848,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     set(m, "copying");
     await landed(m, signal);
     await pack(t, signal);
+    if (t.by) await workPacked(m, signal);
     await openCopy(t);
     if (t.back) await knowing(m, signal);
     await send(m, signal);
@@ -830,7 +986,12 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     const stands = () => moves.get(t.transfer) === m && t.state === "asked" && t.print === print && !m.stop;
     const f = await family(t.chat, t.back);
     if (!stands()) throw changed();
-    const there = await weighed(m, f, t.sheet.files, new AbortController().signal).catch((e) => {
+    // Which clone it goes into and how is asked as well: that folder may have been worked in since.
+    const { there, by } = await (async () => {
+      const { signal } = new AbortController();
+      const ways = t.by ? await waysOf(m, f, signal) : null;
+      return { by: t.by && (ways?.by ?? null), there: await weighed(m, f, roomFor(t, t.sheet.files), signal) };
+    })().catch((e) => {
       throw stands() ? e : changed();
     });
     // Where it goes back into its project, what that one is on is asked as well: the person was told what it leaves.
@@ -839,7 +1000,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     }) : null;
     const own = await branchAt(t, t.branch);
     if (!stands()) throw changed();
-    if (printOf(t, { ...f, folder: there.folder, branches: branchesOf(t, own, headsOf(still?.back)) }) !== print) {
+    if (printOf({ ...t, by }, { ...f, folder: there.folder, branches: branchesOf(t, own, headsOf(still?.back)) }) !== print) {
       set(m, "look", { at: now() });
       under(m, looking);
       throw refusal(409, "what would go changed since you looked: look at it again", { changed: true });
@@ -910,9 +1071,9 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
      * The sheet of a move, read anew: again as the person picks another folder or what goes. The ticket is one the person
      * opened there for this transfer, else one this Filament opens there now. Answers at once; what it finds is told, and
      * read by `get`. `line`: the other machine asks for the chat, and holds its line.
-     * @param {{ chat: string, transfer: string, to: { id: string, name?: string }, line?: boolean, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[], branch?: string }} o
+     * @param {{ chat: string, transfer: string, to: { id: string, name?: string }, line?: boolean, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[], branch?: string, way?: string }} o
      */
-    async look({ chat, transfer, to: machine, line: called = false, ways: given, ticket: opened, folder = "", take = [], leave = [], branch = "" }) {
+    async look({ chat, transfer, to: machine, line: called = false, ways: given, ticket: opened, folder = "", take = [], leave = [], branch = "", way = "" }) {
       const words = (/** @type {any} */ v) => Array.isArray(v) && v.every((x) => typeof x === "string");
       ready();
       if (!isTransfer(transfer) || typeof machine?.id !== "string" || !machine.id || !words(take) || !words(leave)) throw refusal(400, "chat, transfer and to are required");
@@ -924,7 +1085,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       /** @type {Going} */
       const t = {
         role: "here", transfer, state: "look", at: now(), chat: String(chat), to: { id: String(to.id), name: String(to.name) }, ways: ways.map((w) => ({ url: w.url, fingerprint: w.fingerprint ?? null })),
-        ticket: seal(ticket, key()), seal: had?.t.seal ?? seal(randomBytes(32).toString("base64"), key()), folder: String(folder), take, leave, branch: String(branch || "").trim(), summary: false,
+        ticket: seal(ticket, key()), seal: had?.t.seal ?? seal(randomBytes(32).toString("base64"), key()), folder: String(folder), take, leave, branch: String(branch || "").trim(), way: /** @type {Way_} */ (["in", "beside", "copy"].includes(way) ? way : ""), by: null, summary: false,
         n: now(), ids: [String(chat)], going: null, sheet: null, print: "", ...(called ? { line: true } : {}),
       };
       const m = had ?? kept(t);

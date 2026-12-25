@@ -59,12 +59,14 @@ import { createHandoverThere } from "./app/chat-handover-there.js";
 import { callSteps, createChatCalling } from "./app/chat-calling.js";
 import { createChatHandover } from "./app/chat-handover.js";
 import { bringSteps, createBringBack } from "./app/bring-back.js";
+import { atWorkIn, createClones } from "./app/project-clone.js";
 import { createArrivals } from "./app/project-arrival.js";
 import { createReturns } from "./app/project-return.js";
 import { createMovePlaces } from "./app/move-places.js";
 import { createMoveOffers } from "./app/move-offer.js";
 import { branchFor, branchOff, cloneWith, commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
-import { busyIn, dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
+import { branchThere, byGit, cloneAt, commitsNamed, hasOf, inTheWay, lfsNamed, packWork, putInPlace, standsAs, takeWork, takenBack, tipOf, treeDropped, treeMade, treePlaced, workDropped } from "./adapters/git/by-git.js";
+import { busyIn, dropGit, gitOf, isIn, joinGit, linesThere, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
 import { sweepKept } from "./services/move/kept-list.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
 import { usePinBook } from "./services/machines/key-pins.js";
@@ -5122,9 +5124,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     may: mayWorkIn,
     listed: () => (config.get().agentLoop?.roots || []).map(String),
     closed: () => [dataDir, remoteCopies.root],
+    trees: { treeDropped, workDropped },
     cloneWith,
   });
-  const returns = createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, runMarks, branchFor }, machine: () => machine.get() });
+  const atWork = atWorkIn({ work: () => workNow.look(), archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive) });
+  const clones = createClones({
+    dataDir,
+    copiers: moves.copiers,
+    arrivals,
+    atWork,
+    git: { cloneAt, inTheWay, branchThere, tipOf, takeWork, treeMade, treePlaced, putInPlace, takenBack, gitOf, branchFor },
+  });
+  const returns = createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, busyIn, takeGit, dropGit, joinGit, linesThere, runMarks, branchFor, standsAs }, atWork, machine: () => machine.get() });
   const handoverThere = createHandoverThere({
     dataDir,
     copiers: moves.copiers,
@@ -5132,10 +5143,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     records: createMoveRecords({ dataDir, role: "there", log }),
     arrivals,
     returns,
+    clones,
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
-    git: { gitThere, putRight, stateOf, branchOff },
+    git: { gitThere, putRight, stateOf, branchOff, hasOf, gitOf },
     machine: () => machine.get(),
     version: VERSION,
     system: systemName,
@@ -5155,7 +5167,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
-    git: { goingWith, stateOf, differs, branchFor, gitOf, packGit, repoKeyOf },
+    git: { goingWith, stateOf, differs, branchFor, commitsSince, gitOf, packGit, isIn, repoKeyOf, byGit, commitsNamed, lfsNamed, packWork, standsAs },
     sessions,
     settle: (chainId) => bridge.chatGoing(chainId),
     sessionTurns,

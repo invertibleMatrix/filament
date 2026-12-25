@@ -9,8 +9,11 @@ import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { real } from "../adapters/git/move-repo.js";
 import { ROWS_PAGE, UNIT_BYTES, copyFailure, isWirePath } from "../core/move-wire.js";
 import { removeTree } from "../files/remove-tree.js";
+import { linesOwned } from "./own-lines.js";
 import { renamesKept } from "../services/move/one-file.js";
 import { KEPT_DIR, asItWas, keptFile, openKept, untouched } from "../services/move/kept-list.js";
 import { FILE, GONE, longPath } from "../services/move/scan.js";
@@ -32,10 +35,10 @@ const BRINGING = "changes are being brought back into the project now";
 
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, arrivals: import("./project-arrival.js").Arrivals, owners: import("../services/chat-owner.js").ChatOwners,
- *   brings: { busy: (of: string) => boolean, over: (of: string) => Promise<void> }, git: Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "tipsOf" | "busyIn" | "takeGit" | "dropGit" | "joinGit"> & Pick<typeof import("../adapters/git/move-repo.js"), "runMarks" | "branchFor">,
- *   machine: () => { id: string, name: string } }} o  `brings`: Bring back changes, of the same folders
+ *   brings: { busy: (of: string) => boolean, over: (of: string) => Promise<void> }, git: Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "tipsOf" | "busyIn" | "takeGit" | "dropGit" | "joinGit" | "linesThere"> & Pick<typeof import("../adapters/git/move-repo.js"), "runMarks" | "branchFor"> & Pick<typeof import("../adapters/git/by-git.js"), "standsAs">,
+ *   atWork: (folder: string) => string, machine: () => { id: string, name: string } }} o  `brings`: Bring back changes, of the same folders; `atWork`: why no chat's work may be put in a folder now
  */
-export function createReturns({ dataDir, copiers, arrivals, owners, brings, git, machine }) {
+export function createReturns({ dataDir, copiers, arrivals, owners, brings, git, atWork, machine }) {
   const isDir = (/** @type {string} */ p) => !!statSync(longPath(p), { throwIfNoEntry: false })?.isDirectory();
   /** @template T @param {string} of @param {(list: ReturnType<typeof openKept>) => T} look @returns {T} */
   const listOf = (of, look) => {
@@ -62,6 +65,18 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     const s = standing(chat, from);
     if (!s) throw copyFailure(`the project does not stand on ${machine().name} as the chat left it any more: look at it again`, "CHANGED");
     return s;
+  };
+  /**
+   * Why a project that went into a clone, or from one, is not taken for the chat's as it stands here now; "" where it is.
+   * The clone's own folder is the person's: once anyone has worked in it since, the chat comes to it as it did at first.
+   * @param {Standing} s
+   */
+  const notAsLeft = async (s) => {
+    const { clone, stood, shared, none = [] } = listOf(s.of, (l) => l.facts());
+    if (!clone && !shared) return "";
+    for (const [k, folder] of Object.entries(s.roots)) if (!none.includes(k) && !(await git.branchFor(folder))) return `git reads no repository in ${folder} any more`;
+    if (!clone || real(clone.folder) !== real(s.roots.project) || none.includes("project")) return "";
+    return atWork(clone.folder) || (stood && isDeepStrictEqual(await git.standsAs(clone.folder), stood) ? "" : `${clone.folder} was worked in since`);
   };
   /** Where a repository's folder that comes stands here, by its name on the wire. @param {string} transfer */
   const placeOf = (transfer) => {
@@ -96,7 +111,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     /** …and the branch each of its repositories' folders is on now, for the person to be told which one it leaves. @param {string} chat @param {string} from */
     async standsNow(chat, from) {
       const s = standing(chat, from);
-      if (!s) return null;
+      if (!s || (await notAsLeft(s))) return null;
       const heads = await Promise.all(Object.keys(listOf(s.of, (l) => l.facts()).git?.trees ?? {}).map(async (w) => {
         const [key, ...rest] = w.split("/");
         return [w, s.roots[key] ? (await git.branchFor(join(s.roots[key], ...rest)))?.on : null];
@@ -108,6 +123,8 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
       const s = standing(chat, from);
       if (!s) return [{ code: "CHANGED", words: `the project does not stand on ${machine().name} as the chat left it any more` }];
       if (brings.busy(s.of)) return [{ code: "BRINGING", words: `on ${machine().name}, ${BRINGING}` }];
+      const no = await notAsLeft(s);
+      if (no) return [{ code: "CHANGED", words: `on ${machine().name}, ${no}: look at it again` }];
       const trees = Object.keys(listOf(s.of, (l) => l.facts()).git?.trees ?? {}).flatMap((w) => {
         const [key, ...rest] = w.split("/");
         return s.roots[key] ? [join(s.roots[key], ...rest)] : [];
@@ -157,7 +174,9 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
       const of = String(arrivals.of(transfer)?.back?.of);
       try {
         alone(of);
-        await git.takeGit({ at: gitAt(transfer), place: placeOf(transfer), transfer, signal });
+        const place = placeOf(transfer);
+        await git.takeGit({ at: gitAt(transfer), place, transfer, signal });
+        await linesOwned((op, o) => call(transfer, op, o), (await git.linesThere(gitAt(transfer))).flatMap((t) => (isDir(place(t.wire)) ? [{ ...t, folder: place(t.wire) }] : [])), signal);
         await weigh(transfer, true, signal);
         for (let after = ""; after != null; ) {
           signal.throwIfAborted();
@@ -171,7 +190,7 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
     /**
      * The chat is this machine's, and its project's changes are put where it stands: from wherever it was cut short.
      * @param {string} transfer @param {{ of: string, from: string, windows: boolean }} o  `from`: the other machine's name; `windows`: whether it is one, which keeps no run marks
-     * @returns {Promise<Returned>}
+     * @returns {Promise<Returned & { shared: import("../core/move-wire.js").Common | null }>}  `shared`: what the repository here has in common with the one there, where one of the two is the person's own
      */
     async put(transfer, { of, from, windows }) {
       alone(of);
@@ -184,15 +203,15 @@ export function createReturns({ dataDir, copiers, arrivals, owners, brings, git,
         throw e;
       }
       const place = placeOf(transfer);
-      const base = listOf(of, (l) => l.facts()).git ?? null;
-      const { saved, notes, trees } = await git.joinGit({ at: gitAt(transfer), place, transfer, base, here: machine().name, there: from });
+      const { git: base = null, shared = null } = listOf(of, (l) => l.facts());
+      const { saved, notes, trees, common } = await git.joinGit({ at: gitAt(transfer), place, transfer, base, common: shared, here: machine().name, there: from });
       if (windows && process.platform !== "win32") {
         const made = async (/** @type {string[]} */ paths) => /** @type {string[]} */ ((await call(transfer, "made", { paths })).paths);
         for (const w of trees) await git.runMarks(place(w), { came: async (paths) => (await made(paths.map((p) => `${w}/${p}`))).map((p) => p.slice(w.length + 1)) });
       }
       for (const r of arrivals.of(transfer)?.roots ?? []) if (r.kind !== "chat") renamesKept(r.final);
       const { aside, left } = await call(transfer, "plan");
-      return { was: join(dataDir, KEPT_DIR, transfer), aside: { files: aside.files, paths: aside.paths.slice(0, TOLD) }, saved, notes, left: left.slice(0, TOLD) };
+      return { was: join(dataDir, KEPT_DIR, transfer), aside: { files: aside.files, paths: aside.paths.slice(0, TOLD) }, saved, notes, left: left.slice(0, TOLD), shared: common };
     },
     /** What was taken in of a chat that stays there after all let go of. @param {string} transfer */
     async drop(transfer) {

@@ -16,8 +16,10 @@ const listed = (names, all = names.length) => names.slice(0, NAMED_MAX).join(", 
  * newest turn as it went and when that one last started (`startOf`), each machine by its name and system with the chat's folder on it, where each folder that was
  * copied stood and stands, and the names of what was left behind: made again there (`left`), or not (`held`), or for git's ignoring it, which says neither (`ignored`). `told`: the turn its agent heard of it with.
  * @typedef {{ id: string, at: number, turn: number, start?: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
- *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], ignored?: string[], branch?: { name: string, from: string | null, not?: string }, told?: number, back?: Returned }} WentTo
+ *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], ignored?: string[], branch?: { name: string, from: string | null, not?: string }, told?: number, back?: Returned, by?: Into }} WentTo
  * `branch`: the new one the person asked for there, the one the chat came on, and why git could not make it (`not`).
+ * Where the project was there already (`by`), which way its work came into that one.
+ * @typedef {{ way: string, clone: string, branch: string, why?: string, left?: string[] }} Into  `clone`: its folder; `way`: "in" it, or "beside" it in a worktree on `branch`, and `why` where it was to go in; `left`: what git does not track that was there already, and stayed as it was
  * Where it came back to the project it had left (`back`), whose own changes since were kept beside the chat's: how many
  * files and in which folder, the branches by the names they have now, what could not be put and why.
  * @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
@@ -34,6 +36,17 @@ export function wentHeard(v) {
   const machine = (/** @type {any} */ m) => ({ name: clip(m?.name, 80), system: clip(m?.system, 80) });
   const names = (/** @type {any} */ l) => (Array.isArray(l) ? l.slice(0, KEPT_MAX).map((x) => clip(x, 200)) : []);
   return { at: Number(v?.at) || 0, from: machine(v?.from), to: machine(v?.to), left: names(v?.left), held: names(v?.held), ignored: names(v?.ignored) };
+}
+
+/** The mark of a chat that came here from another machine: which and when, and the project it was to go into where it stands beside that. @param {WentTo} went */
+export const cameFromOf = ({ from, at, by }) => ({ name: from.name, at, ...(by?.why ? { beside: by.clone, why: by.why } : {}) });
+
+/** Which way a chat's work came into the project that was there; "" for a copy of its own. @param {Into | undefined} by */
+function intoWords(by) {
+  if (!by) return "";
+  const left = by.left?.length ? ` These were there already and stay as they were, not as this chat had them: ${listed(by.left)}. Where your work needs the chat's own, say so to the person.` : "";
+  if (by.way === "in") return `The commits and the uncommitted changes of this chat were put into it, at ${by.clone}.${left}`;
+  return `This chat works in a worktree of it that was made beside it${by.branch ? `, on the branch ${by.branch}` : ""}. The project's own folder, ${by.clone}, is as the person had it${by.why ? ` (${by.why})` : ""}: leave it so.`;
 }
 
 /** @param {{ name?: string, system?: string } | undefined} m */
@@ -71,7 +84,8 @@ function machineNote(went) {
   const all = (/** @type {"left" | "held" | "ignored"} */ k) => [...new Set(went.flatMap((w) => (Array.isArray(w[k]) ? w[k].map(String) : [])))];
   const [left, held, ignored] = [all("left"), all("held"), all("ignored")];
   return [
-    `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, where its files were copied.`,
+    `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, ${last.by ? "where the project was already" : "where its files were copied"}.`,
+    ...[intoWords(last.by)].filter(Boolean),
     ...(last.to?.cwd ? [`Work in ${last.to.cwd}.`] : []),
     moved.length ? `Earlier turns name folders as they stood there: ${listed(moved)}. Read each path in them so.` : "Its folders stand at the same paths here.",
     ...[branchWords(last.branch)].filter(Boolean),

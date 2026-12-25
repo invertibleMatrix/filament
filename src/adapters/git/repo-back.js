@@ -14,10 +14,11 @@ import { constants, createReadStream, existsSync, mkdirSync } from "node:fs";
 import { copyFile, link, open, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { copyFailure } from "../../core/move-wire.js";
+import { copyFailure, isRef, isSha } from "../../core/move-wire.js";
 import { removeFile, removeTree } from "../../files/remove-tree.js";
 import { NO_LOCKS, withoutCredentials } from "./inspect.js";
-import { halfDone, nulParts, real, same, settingsIn, writeWhole } from "./move-repo.js";
+import { linesIn } from "./line-ends.js";
+import { branchesHeld, halfDone, nulParts, real, same, settingsIn, writeWhole } from "./move-repo.js";
 import { worktreeList } from "./places.js";
 import { firstLine, git, repoPlaceOf } from "./snapshot.js";
 import { namesCopy } from "./worktree-records.js";
@@ -27,17 +28,18 @@ import { gitBytes } from "./worktree.js";
 const SAID = "git.json";
 const JOINED = "joined.json";
 /** Where the commits that came are held till a branch has them. */
-const ARRIVING = "refs/filament/arriving/";
+export const ARRIVING = "refs/filament/arriving/";
 /** Filament's own names for this machine's dealings with others: no part of a chat's project. */
-const OWN = [ARRIVING, "refs/filament/sent/", "refs/filament/copies/", "refs/filament/back/"];
+const OWN = [ARRIVING, "refs/filament/sent/", "refs/filament/copies/", "refs/filament/back/", "refs/filament/kept/"];
 /** The settings a repository is given by work in it: its remotes, what its branches follow, its modules. */
 const GIVEN = /^(?:remote|branch|submodule|lfs)\./i;
 /** The largest a file is that stands for one git LFS keeps. */
 const POINTER_MOST = 1024;
 /** How long a pack may take, made or taken in; and how long a lock of git's is waited for. */
-const LONG_MS = 12 * 60 * 60_000;
+export const LONG_MS = 12 * 60 * 60_000;
 const LOCK_MS = 20_000;
 const NONE = "0".repeat(40);
+const HEADS = "refs/heads/";
 
 /**
  * A repository as it stands: `trees`, each working folder by its name on the wire, with the one its repository goes by
@@ -46,7 +48,12 @@ const NONE = "0".repeat(40);
  * @typedef {{ repo: string, head: string, commit: string, index: string }} Tree
  * @typedef {{ trees: Record<string, Tree>, refs: Record<string, Record<string, string>>, stashes: Record<string, string[]>, settings: Record<string, [string, string][]> }} Git
  * @typedef {{ trees: Record<string, Tree & { file: string }>, refs: Record<string, string>, stashes: { sha: string, words: string }[], staged: string[], pack: string, lfs: string[],
- *   settings: [string, string][], exclude: string, module: boolean }} Gone  one repository as `packGit` writes it down; `staged`: what is staged, as trees
+ *   settings: [string, string][], exclude: string, module: boolean, some?: boolean, names?: Record<string, string>, stay?: string[], lines?: import("../../core/line-ends.js").Machine | null }} Gone  one repository as `packGit` writes it down; `staged`: what is staged, as trees; `some`: of the chat's branches
+ *   alone, each by the name it has where it goes (`names`: where that is another than its own); `stay`: those made there since that the chat was never on, which do not come; `lines`: what git is told of line ends there
+ * What two repositories have in common where one of them is the person's own: the chat's branches, and the tags on them,
+ * each at the commit both had it on last (`refs`), and by the name it has on the other where that is another (`names`).
+ * @typedef {import("../../core/move-wire.js").Common} Common
+ * …since a time (`at`), and how the one here stood then (`was`). @typedef {Common & { at: number, was: Git | null }} Shared
  * @typedef {{ tree: string, on: string, sha: string }} Staged  what was staged in a folder here, as a tree, the commit it was staged on, and the stash made of it ("" where there is nothing to keep)
  * @typedef {{ saved: { tree: string, name: string, as: string }[], notes: string[], staged: Record<string, Staged> }} Joined
  *   `saved`: this machine's own branches and tags the chat's took the place of; `staged`: what was staged in each folder
@@ -54,7 +61,7 @@ const NONE = "0".repeat(40);
  */
 
 /** What git answers, or its words thrown. @param {string[]} args @param {string} cwd @param {{ input?: any, signal?: AbortSignal, env?: Record<string, string>, long?: boolean }} [o] */
-async function must(args, cwd, { input = null, signal, env, long = false } = {}) {
+export async function must(args, cwd, { input = null, signal, env, long = false } = {}) {
   return outOf(await git(args, { cwd, input, signal, ...(env ? { env } : {}), ...(long ? { timeoutMs: LONG_MS } : {}) }), cwd);
 }
 /** What git answered, where it did. @param {Awaited<ReturnType<typeof git>>} r @param {string} cwd */
@@ -131,10 +138,10 @@ const repoIn = (g, wires) => wires.map((w) => g?.trees[w]?.repo).find((r) => r) 
 
 /**
  * What the repositories here have that the other machine's have not, written into a folder of its own, made anew.
- * @param {{ trees: Record<string, string>, there: Tips, at: string, signal?: AbortSignal }} o  `there`: the other machine's as they stand
+ * @param {{ trees: Record<string, string>, there: Tips, at: string, signal?: AbortSignal, shared?: Shared | null }} o  `there`: the other machine's as they stand
  * @returns {Promise<Git>}  how these stand
  */
-export async function packGit({ trees, there, at, signal }) {
+export async function packGit({ trees, there, at, signal, shared = null }) {
   await removeTree(at);
   mkdirSync(at, { recursive: true });
   const now = await gitOf(trees, { signal });
@@ -145,6 +152,8 @@ export async function packGit({ trees, there, at, signal }) {
     const folder = trees[repo];
     const place = /** @type {{ common: string, gitDir: string }} */ (await repoAt(folder));
     const own = Object.keys(now.trees).filter((w) => now.trees[w].repo === repo);
+    // One that came to be here since is the chats' own, and goes whole.
+    const common = shared && repoIn(shared.was, own) ? shared : null;
     /** @type {Gone["trees"]} */
     const stand = {};
     /** @type {string[]} */
@@ -157,43 +166,114 @@ export async function packGit({ trees, there, at, signal }) {
       await copyFile(index, join(at, file));
       const env = { GIT_INDEX_FILE: join(at, file) };
       await git(["update-index", "--no-split-index", "--no-untracked-cache"], { cwd: trees[w], env });
+      // Its files are the other machine's own, with that one's line ends.
+      if (common) await sizesLet(trees[w], env, signal);
       const tree = await git(["write-tree"], { cwd: trees[w], env });
       if (tree.code !== 0) throw copyFailure(`${trees[w]} has files git holds two versions of, or cannot read: settle them there first (${tree.error || firstLine(tree.err)})`, "UNMERGED");
       staged.push(tree.out);
     }
-    const stashes = await stashesOf(folder);
+    const some = common ? await branchesShared({ trees, own, now, repo, shared: common }) : null;
+    const refs = some ? some.refs : now.refs[repo];
+    if (some) for (const w of own) stand[w].head = some.as.get(stand[w].head) ?? stand[w].head;
+    const stashes = some ? [] : await stashesOf(folder);
     const had = await known(folder, there.tips[repoIn(there, own)] ?? [], signal);
-    const wants = [...new Set([...tipsIn(now, repo), ...staged])].filter((s) => !had.has(s));
+    const wants = [...new Set([...(some ? [...Object.values(refs), ...own.map((w) => now.trees[w].commit)].filter(Boolean) : tipsIn(now, repo)), ...staged])].filter((s) => !had.has(s));
     const pack = wants.length ? `${n}.pack` : "";
     const revs = `${wants.join("\n")}\n${[...had].map((s) => `^${s}\n`).join("")}`;
     if (pack) {
-      const id = await must(["pack-objects", "--revs", "-q", "--delta-base-offset", join(at, `${n}`)], folder, { input: revs, signal, long: true });
+      const id = await must(["-c", "pack.packSizeLimit=0", "pack-objects", "--revs", "-q", "--delta-base-offset", join(at, `${n}`)], folder, { input: revs, signal, long: true });
       await rename(join(at, `${n}-${id}.pack`), join(at, pack));
       for (const end of ["idx", "rev"]) await removeFile(join(at, `${n}-${id}.${end}`));
     }
     const lfs = pack && existsSync(join(place.common, "lfs/objects")) ? await pointers(folder, revs, signal) : [];
-    /** @type {string[]} */
-    const large = [];
-    for (const oid of lfs) {
-      const file = join(place.common, "lfs/objects", oid.slice(0, 2), oid.slice(2, 4), oid);
-      if (!existsSync(file)) continue; // git LFS fetches it from the project's server, as it would have here
-      mkdirSync(join(at, `${n}.lfs`), { recursive: true });
-      await link(file, join(at, `${n}.lfs`, oid)).catch(() => copyFile(file, join(at, `${n}.lfs`, oid)));
-      large.push(oid);
-    }
-    gone.push({ trees: stand, refs: now.refs[repo], stashes, staged, pack, lfs: large, settings: now.settings[repo], exclude: await readFile(join(place.common, "info/exclude"), "utf8").catch(() => ""), module: /[\\/]\.git[\\/]modules[\\/]/i.test(place.gitDir) });
+    const large = await lfsTaken(place.common, lfs, join(at, `${n}.lfs`));
+    gone.push({ trees: stand, refs, ...(some ? { some: true, names: some.names, stay: some.stay } : {}), stashes, staged, pack, lfs: large, settings: some ? [] : now.settings[repo], exclude: some ? "" : await readFile(join(place.common, "info/exclude"), "utf8").catch(() => ""), module: /[\\/]\.git[\\/]modules[\\/]/i.test(place.gitDir), lines: await linesIn(folder) });
   }
   await writeFile(join(at, SAID), JSON.stringify(gone));
   return now;
 }
+/** An empty file, and one git was only told of (`add -N`): its size says nothing of either. */
+const EMPTY = new Set(["e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"]);
+/**
+ * What an index says of its files' sizes let go of: git takes one of another size for changed, unread, and a text has
+ * another where it has other line ends. Those git was told to look at no more stay so. @param {string} folder @param {Record<string, string>} env  of the index @param {AbortSignal} [signal]
+ */
+async function sizesLet(folder, env, signal) {
+  const said = await gitBytes(["ls-files", "-s", "-v", "-z"], { cwd: folder, env, signal });
+  const rows = said.out.toString("latin1").split("\0").flatMap((l) => {
+    const [, mode, sha] = /^H (\d+) ([0-9a-f]+) 0\t/.exec(l) ?? [];
+    return !mode || mode === "160000" || EMPTY.has(sha) ? [] : [`${l.slice(2)}\0`];
+  });
+  const r = said.code === 0 ? await gitBytes(["update-index", "-z", "--index-info"], { cwd: folder, env, input: Buffer.from(rows.join(""), "latin1"), signal }) : said;
+  if (r.code !== 0) throw copyFailure(`git cannot read ${folder}: ${firstLine(r.err)}`, "GIT");
+}
+/**
+ * The branches a chat's folders were on since a time, and are on now, with what changed of them, and the tags made on
+ * them, by the names the other machine has them by. @param {{ trees: Record<string, string>, own: string[], now: Git, repo: string, shared: Shared }} o
+ * @returns {Promise<{ refs: Record<string, string>, as: Map<string, string>, names: Record<string, string>, stay: string[] }>}  `as`: each by its name here; `names`: those that have another there, by that; `stay`: made here since, and no chat's
+ */
+async function branchesShared({ trees, own, now, repo, shared }) {
+  const all = now.refs[repo];
+  const was = shared.was?.refs[repoIn(shared.was, own)] ?? {};
+  const heads = new Set(own.map((w) => now.trees[w].head).filter((h) => h.startsWith(HEADS)));
+  const been = new Set([...heads, ...own.map((w) => String(shared.was?.trees[w]?.head)), ...Object.keys(shared.refs)].filter((b) => b.startsWith(HEADS) && all[b]));
+  for (const w of own) {
+    const said = await git([...NO_LOCKS, "log", "-g", "--date=unix", "--format=%gd%x09%gs", "HEAD", "--"], { cwd: trees[w] });
+    for (const l of said.out.split("\n")) {
+      const [, at, from, to] = /^HEAD@\{(\d+)\}\tcheckout: moving from (\S+) to (\S+)$/.exec(l.trim()) ?? [];
+      if (at && Number(at) * 1000 >= shared.at - 1000) for (const name of [from, to]) if (all[`${HEADS}${name}`]) been.add(`${HEADS}${name}`);
+    }
+  }
+  /** @type {Record<string, string>} */
+  const refs = {};
+  /** @type {Map<string, string>} */
+  const as = new Map();
+  // One that has another name there keeps that: no other takes it.
+  const given = new Set(Object.values(shared.names));
+  for (const name of [...been].sort()) {
+    if (all[name] === was[name] && !heads.has(name)) continue;
+    let to = shared.names[name] ?? name;
+    if (!shared.names[name]) for (let n = 2; given.has(to); n++) to = `${name}-${n}`;
+    given.add(to);
+    as.set(name, to);
+    refs[to] = all[name];
+  }
+  const tags = Object.keys(all).filter((name) => name.startsWith("refs/tags/") && was[name] !== all[name]);
+  if (tags.length)
+    for (const b of been) {
+      const on = new Set((await must([...NO_LOCKS, "for-each-ref", `--merged=${all[b]}`, "--format=%(refname)", "refs/tags"], trees[own[0]])).split("\n").map((l) => l.trim()));
+      for (const name of tags) if (on.has(name)) refs[name] = all[name];
+    }
+  const stay = Object.keys(all).filter((name) => name.startsWith(HEADS) && !was[name] && !been.has(name));
+  return { refs, as, names: Object.fromEntries([...as].filter(([a, b]) => a !== b).map(([a, b]) => [b, a])), stay };
+}
 /** Those of some commits a repository has. @param {string} folder @param {string[]} shas @param {AbortSignal} [signal] */
-async function known(folder, shas, signal) {
+export async function known(folder, shas, signal) {
   if (!shas.length) return new Set();
   const out = await must(["cat-file", "--batch-check=%(objectname) %(objecttype)"], folder, { input: `${[...new Set(shas)].join("\n")}\n`, signal });
   return new Set(out.split("\n").flatMap((l) => (l.endsWith(" missing") ? [] : [l.split(" ")[0]])));
 }
-/** The files git LFS keeps that the commits of a pack name. @param {string} folder @param {string} revs @param {AbortSignal} [signal] */
-async function pointers(folder, revs, signal) {
+/** Where a repository keeps a file of git LFS. @param {string} common @param {string} oid */
+export const lfsFile = (common, oid) => join(common, "lfs/objects", oid.slice(0, 2), oid.slice(2, 4), oid);
+/** Those of some files of git LFS a repository has, laid in a folder to be sent; the others git LFS fetches from the project's server there, as it would have here. @param {string} common @param {string[]} oids @param {string} to */
+export async function lfsTaken(common, oids, to) {
+  const had = oids.filter((oid) => existsSync(lfsFile(common, oid)));
+  if (had.length) mkdirSync(to, { recursive: true });
+  for (const oid of had) await link(lfsFile(common, oid), join(to, oid)).catch(() => copyFile(lfsFile(common, oid), join(to, oid)));
+  return had;
+}
+/** Files of git LFS that came put where a repository keeps them. @param {string} from @param {string[]} oids @param {string} common */
+export async function lfsPut(from, oids, common) {
+  for (const oid of oids) {
+    const to = lfsFile(common, oid);
+    if (existsSync(to)) continue;
+    mkdirSync(dirname(to), { recursive: true });
+    await copyFile(join(from, oid), `${to}.filament-tmp`);
+    await rename(`${to}.filament-tmp`, to);
+  }
+}
+/** The files git LFS keeps that some commits or trees name. @param {string} folder @param {string} revs @param {AbortSignal} [signal] */
+export async function pointers(folder, revs, signal) {
   const names = await gitBytes(["rev-list", "--objects", "--no-object-names", "--stdin"], { cwd: folder, input: Buffer.from(revs), signal });
   const sizes = await gitBytes(["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"], { cwd: folder, input: names.out, signal });
   const small = sizes.out.toString("utf8").split("\n").flatMap((l) => {
@@ -230,8 +310,18 @@ export async function busyIn(folders) {
   return out;
 }
 
-/** @param {string} at @returns {Promise<Gone[]>} */
-const goneIn = async (at) => JSON.parse(await readFile(join(at, SAID), "utf8"));
+/** What the other machine wrote of its repositories, none but what git takes for a name or a commit in it. @param {string} at @returns {Promise<Gone[]>} */
+async function goneIn(at) {
+  /** @type {Gone[]} */
+  const all = JSON.parse(await readFile(join(at, SAID), "utf8"));
+  const none = (/** @type {any} */ v) => v === "" || isSha(v);
+  for (const g of all) {
+    const trees = Object.values(g.trees);
+    if (!Object.entries(g.refs).every(([name, sha]) => isRef(name) && isSha(sha)) || !g.stashes.every((s) => isSha(s.sha)) || !g.staged.every(isSha) || !trees.every((t) => none(t.commit) && (none(t.head) || isRef(t.head)))
+      || ![g.pack, ...trees.map((t) => t.file)].every((f) => /^(?:\d+(?:\.pack|-\d+\.index))?$/.test(f)) || !g.lfs.every((oid) => /^[0-9a-f]{64}$/.test(oid))) throw copyFailure("what came of the project's repositories is none", "BAD");
+  }
+  return all;
+}
 /** The one of a repository's folders that is one here; "" where it is new. @param {Gone} g @param {(wire: string) => string} place */
 async function homeOf(g, place) {
   for (const w of Object.keys(g.trees)) if (await repoAt(place(w))) return place(w);
@@ -240,9 +330,14 @@ async function homeOf(g, place) {
 /** Every commit that came, and what was staged. @param {Gone} g */
 const cameOf = (g) => [...new Set([...Object.values(g.refs), ...g.stashes.map((s) => s.sha), ...Object.values(g.trees).map((t) => t.commit), ...g.staged].filter(Boolean))];
 /** @param {string} at @param {Gone} g @param {string[]} where  git's own words for the repository @param {string} cwd @param {AbortSignal} [signal] */
-async function indexed(at, g, where, cwd, signal) {
-  if (g.pack) await must([...where, "index-pack", "--stdin", "--fix-thin"], cwd, { input: createReadStream(join(at, g.pack)), signal, long: true });
-  const whole = await git([...where, "rev-list", "--objects", "--stdin", "--not", "--all", "--quiet"], { cwd, input: `${cameOf(g).join("\n")}\n`, signal, timeoutMs: LONG_MS });
+const indexed = (at, g, where, cwd, signal) => packTaken({ pack: g.pack && join(at, g.pack), came: cameOf(g), where, cwd, signal });
+/**
+ * A pack taken into a repository, and what came by it proven whole there. @param {{ pack: string, came: string[], where?: string[], cwd: string, signal?: AbortSignal }} o
+ *   `pack`: "" where the repository had it all; `where`: git's own words for the repository
+ */
+export async function packTaken({ pack, came, where = [], cwd, signal }) {
+  if (pack) await must([...where, "index-pack", "--stdin", "--fix-thin"], cwd, { input: createReadStream(pack), signal, long: true });
+  const whole = await git([...where, "rev-list", "--objects", "--stdin", "--not", "--all", "--quiet"], { cwd, input: `${came.join("\n")}\n`, signal, timeoutMs: LONG_MS });
   if (whole.code !== 0) throw copyFailure(`the project's commits did not come whole: ${whole.error || firstLine(whole.err)}`, "GIT");
 }
 
@@ -271,6 +366,8 @@ export async function takeGit({ at, place, transfer, signal }) {
     await removeTree(aside);
   }
 }
+/** What git is told of line ends in each working folder that came, on the machine it came from, and what is staged in it there (`index`, a tree). @param {string} at */
+export const linesThere = async (at) => (await goneIn(at)).flatMap((g) => Object.keys(g.trees).map((wire, i) => ({ wire, lines: g.lines, index: g.staged.length === Object.keys(g.trees).length ? g.staged[i] : "" })));
 /** What `takeGit` holds let go of. @param {{ at: string, place: (wire: string) => string, transfer: string }} o */
 export async function dropGit({ at, place, transfer }) {
   for (const g of await goneIn(at).catch(() => [])) {
@@ -278,24 +375,24 @@ export async function dropGit({ at, place, transfer }) {
     if (home) await letGo(home, transfer);
   }
 }
-/** @param {string} folder @param {string} transfer */
-async function letGo(folder, transfer) {
+/** What is held for a transfer let go of. @param {string} folder @param {string} transfer */
+export async function letGo(folder, transfer) {
   const names = await must(["for-each-ref", "--format=%(refname)", `${ARRIVING}${transfer}/`], folder);
   if (names) await must(["update-ref", "--stdin"], folder, { input: names.split("\n").map((r) => `delete ${r.trim()}\n`).join("") });
 }
 
 /** A machine's name as a part of a branch's. @param {string} name */
-const inRef = (name) => name.normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "the-other";
+export const inRef = (name) => name.normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "the-other";
 /** @param {string} folder @param {string} a @param {string} b  whether b has a in it */
-const isIn = async (folder, a, b) => (await git(["merge-base", "--is-ancestor", a, b], { cwd: folder })).code === 0;
+export const isIn = async (folder, a, b) => (await git(["merge-base", "--is-ancestor", a, b], { cwd: folder })).code === 0;
 
 /**
  * What came joined to what stands here, the files in their place already.
- * @param {{ at: string, place: (wire: string) => string, transfer: string, base: Git | null, here: string, there: string, signal?: AbortSignal }} o
- *   `base`: the repositories as they went; `here`, `there`: the two machines' names
- * @returns {Promise<Joined & { trees: string[] }>}  `trees`: every working folder that came
+ * @param {{ at: string, place: (wire: string) => string, transfer: string, base: Git | null, common?: Common | null, here: string, there: string, signal?: AbortSignal }} o
+ *   `base`: the repositories as they went; `common`: what one of them has in common with the other machine's, where one of the two is the person's own; `here`, `there`: the two machines' names
+ * @returns {Promise<Joined & { trees: string[], common: Common | null }>}  `trees`: every working folder that came; `common`: what the two have in common from now on
  */
-export async function joinGit({ at, place, transfer, base, here, there, signal }) {
+export async function joinGit({ at, place, transfer, base, common: shared = null, here, there, signal }) {
   const told = join(at, JOINED);
   /** @type {Joined} */
   const out = existsSync(told) ? JSON.parse(await readFile(told, "utf8")) : { saved: [], notes: [], staged: {} };
@@ -305,6 +402,7 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
   const modules = [];
   /** @type {string[]} */
   const trees = [];
+  let both = shared;
   for (const [n, g] of (await goneIn(at)).entries()) {
     signal?.throwIfAborted();
     const wires = Object.keys(g.trees);
@@ -336,7 +434,14 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
     await git(["worktree", "repair", ...wires.map(place)], { cwd: home });
     const was = repoIn(base, wires);
     const had = { refs: base?.refs[was] ?? {}, stashes: base?.stashes[was] ?? [], settings: base?.settings[was] ?? [] };
-    const named = await refsJoined({ home, wires: free.map(place), base: had.refs, came: g.refs, here, there, tree: wires[0], out, note, tell });
+    // Of the person's own repository a branch is the chat's by its name alone where the two exchanged it before.
+    const named = await refsJoined({ home, wires: free.map(place), some: g.some === true, base: g.some ? Object.fromEntries(Object.entries(shared?.refs ?? {}).filter(([name]) => g.refs[name])) : had.refs, came: g.refs, here, there, tree: wires[0], out, note, tell });
+    if (g.some) both = commonNow(both, g, named);
+    if (g.stay?.length) {
+      const names = g.stay.filter(isRef).map((b) => b.slice(HEADS.length));
+      note(`${names.length === 1 ? "a branch" : "branches"} made on ${there} since that the chat was never on ${names.length === 1 ? "stays" : "stay"} there: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}`);
+      await tell();
+    }
     for (const w of free) await headJoined({ folder: place(w), base: base?.trees[w] ?? null, came: g.trees[w], file: g.trees[w].file && join(at, g.trees[w].file), named, staged: out.staged[w], here, note, tell, signal });
     for (const w of busy) {
       // What was committed there on no branch has no other name here, where its folder stays on its own.
@@ -349,13 +454,7 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
     const stands = new Set((await stashesOf(home)).map((s) => s.sha));
     for (const s of [...g.stashes].reverse()) if (!stands.has(s.sha) && !had.stashes.includes(s.sha)) await must(["stash", "store", "-q", "-m", s.words || "a stash", s.sha], home);
     await settingsJoined(common, g, had.settings);
-    for (const oid of g.lfs) {
-      const to = join(common, "lfs/objects", oid.slice(0, 2), oid.slice(2, 4), oid);
-      if (existsSync(to)) continue;
-      mkdirSync(dirname(to), { recursive: true });
-      await copyFile(join(at, `${n}.lfs`, oid), `${to}.filament-tmp`);
-      await rename(`${to}.filament-tmp`, to);
-    }
+    await lfsPut(join(at, `${n}.lfs`), g.lfs, common);
     await letGo(home, transfer);
   }
   // A module keeps its commits in the git folder of the project it is one of, as it did there.
@@ -364,7 +463,19 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
     // git says where the project is past any link on the way to it.
     if (repo) await git(["submodule", "absorbgitdirs", relative(real(repo), real(m)).replaceAll("\\", "/")], { cwd: repo });
   }
-  return { ...out, trees };
+  return { ...out, trees, common: both };
+}
+/** What two repositories have in common once some of it came: as it came, by the names it has here (`named`). @param {Common | null} had @param {Gone} g @param {ReadonlyMap<string, string>} named @returns {Common} */
+function commonNow(had, g, named) {
+  const out = { refs: { ...had?.refs }, names: { ...had?.names } };
+  for (const [name, sha] of Object.entries(g.refs)) {
+    const here = named.get(name) ?? name;
+    const there = g.names?.[name] ?? name;
+    out.refs[here] = sha;
+    if (there === here) delete out.names[here];
+    else out.names[here] = there;
+  }
+  return out;
 }
 
 /** What this machine kept of its own is named so in git's lists. @param {string} what @param {string} here */
@@ -405,7 +516,7 @@ async function stagedOf(folder, base, here) {
  * git's records of worktrees at these folders, where there are none, gone: those alone. Another whose folder is missing
  * may be on a drive that is not in. @param {string} common @param {string[]} folders
  */
-async function unrecorded(common, folders) {
+export async function unrecorded(common, folders) {
   const records = join(common, "worktrees");
   for (const name of await readdir(records).catch(() => [])) {
     const record = join(records, name);
@@ -429,12 +540,13 @@ async function attached(home, common, folder, commit, transfer) {
 /**
  * The branches, tags and Filament's own names decided and set. → each of the other machine's by the name it has here,
  * where that is another.
- * @param {{ home: string, wires: string[], base: Record<string, string>, came: Record<string, string>, here: string, there: string, tree: string, out: Joined, note: (words: string) => void, tell: () => Promise<void> }} o  `wires`: the folders that come
+ * @param {{ home: string, wires: string[], some: boolean, base: Record<string, string>, came: Record<string, string>, here: string, there: string, tree: string, out: Joined, note: (words: string) => void, tell: () => Promise<void> }} o  `wires`: the folders that come;
+ *   `some`: one of the two repositories is the person's own, and what `base` does not name was never the chat's here
  */
-async function refsJoined({ home, wires, base, came, here, there, tree, out, note, tell }) {
+async function refsJoined({ home, wires, some, base, came, here, there, tree, out, note, tell }) {
   const now = await refsOf(home);
   /** Branches another working folder of this machine stands on. @type {Set<string>} */
-  const elsewhere = new Set();
+  const elsewhere = new Set(await branchesHeld(/** @type {{ common: string }} */ (await repoAt(home)).common));
   const own = new Set(wires.map((w) => same(real(w))));
   let path = "";
   for (const l of outOf(await worktreeList(home), home).split("\0")) {
@@ -460,16 +572,20 @@ async function refsJoined({ home, wires, base, came, here, there, tree, out, not
     const was = base[name] ?? "", t = came[name] ?? "", h = now[name] ?? "";
     if (t === was || t === h) continue;
     const both = h !== was;
-    if (both && h && (!t || (await isIn(home, t, h)))) continue; // it went on from there
-    if (elsewhere.has(name) && h) {
+    /** Whether one is a branch that went on from another: a tag never does. @param {string} a @param {string} b */
+    const grew = async (a, b) => !name.startsWith("refs/tags/") && (await isIn(home, a, b));
+    if (both && h && (!t || (await grew(t, h)))) continue; // it went on from there
+    const other = some && !was && h && !(await grew(h, t));
+    if (h && (elsewhere.has(name) || other)) {
       if (!t) continue;
       const as = free(`${name}-from-${inRef(there)}`, t);
       put(as, t);
       named.set(name, as);
-      note(`${name.replace(/^refs\/heads\//, "")} is checked out in another folder here and stays as it is: what ${there} has of it is ${as.replace(/^refs\/heads\//, "")}`);
+      const short = (/** @type {string} */ ref) => ref.replace(/^refs\/(?:heads|tags)\//, "");
+      note(`${short(name)} ${elsewhere.has(name) ? "is checked out in another folder here" : "is another one here"} and stays as it is: what ${there} has of it is ${short(as)}`);
       continue;
     }
-    if (both && h && /^refs\/(?:heads|tags)\//.test(name) && !(await isIn(home, h, t))) {
+    if (both && h && /^refs\/(?:heads|tags)\//.test(name) && !(await grew(h, t))) {
       const as = free(`${name}-on-${inRef(here)}`, h);
       put(as, h);
       const s = { tree, name: name.replace(/^refs\/(?:heads|tags)\//, ""), as: as.replace(/^refs\/(?:heads|tags)\//, "") };
@@ -507,7 +623,7 @@ async function branched(folder, commit, to, here) {
 async function headJoined({ folder, base, came, file, named, staged, here, note, tell, signal }) {
   const now = await standing(folder, signal);
   const to = named.get(came.head) ?? came.head;
-  if (came.head !== base?.head && now.head !== to) {
+  if (to !== base?.head && now.head !== to) {
     const as = now.head.startsWith("refs/") ? "" : await branched(folder, now.commit, came.commit, here);
     if (as) note(`the commits made in ${folder} on no branch are kept as ${as}`);
     await tell();
@@ -524,19 +640,7 @@ async function headJoined({ folder, base, came, file, named, staged, here, note,
   await removeFile(beside);
   await copyFile(file, beside);
   await onDrive(beside);
-  for (const until = Date.now() + LOCK_MS; ; await sleep(200)) {
-    try {
-      await link(beside, lock).catch((e) => {
-        if (e?.code === "EEXIST") throw e;
-        return copyFile(beside, lock, constants.COPYFILE_EXCL); // a drive that gives a file one name alone
-      });
-      break;
-    } catch (/** @type {any} */ e) {
-      if (e?.code !== "EEXIST") throw e;
-      if (await alike(beside, lock)) break; // this one's own, where it was cut short
-      if (Date.now() > until) throw copyFailure(`git is at work in ${folder}, by its file ${lock}: wait for it, or remove that file if no git runs`, "HELD");
-    }
-  }
+  await lockTaken({ beside, lock, folder });
   try {
     // From here no git stages anything: what was since it was read is the person's as well.
     const tree = await stagedTree(folder);
@@ -560,6 +664,24 @@ async function headJoined({ folder, base, came, file, named, staged, here, note,
   if (r.error || r.code > 1) throw copyFailure(`git cannot read ${folder}: ${r.error || firstLine(r.err)}`, "GIT");
 }
 
+/**
+ * git's lock of a folder's index taken, by a file of this one's own that is whole already: from there on no git changes
+ * that index. @param {{ beside: string, lock: string, folder: string, ms?: number }} o  `beside`: that file; `ms`: how long another's is waited for
+ */
+export async function lockTaken({ beside, lock, folder, ms = LOCK_MS }) {
+  for (const until = Date.now() + ms; ; await sleep(200)) {
+    try {
+      return await link(beside, lock).catch((e) => {
+        if (e?.code === "EEXIST") throw e;
+        return copyFile(beside, lock, constants.COPYFILE_EXCL); // a drive that gives a file one name alone
+      });
+    } catch (/** @type {any} */ e) {
+      if (e?.code !== "EEXIST") throw e;
+      if (await alike(beside, lock)) return; // this one's own, where it was cut short
+      if (Date.now() > until) throw copyFailure(`git is at work in ${folder}, by its file ${lock}: wait for it, or remove that file if no git runs`, "HELD");
+    }
+  }
+}
 /** @param {string} file */
 async function onDrive(file) {
   const f = await open(file, "r+");

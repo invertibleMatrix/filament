@@ -88,21 +88,21 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
      * The staged chats put in this machine's archive and their files in their stores, by the transfer that brought them:
      * asked again, it goes on from where it was, and is done once. → whether they were put there now, and the artifacts
      * of theirs that this machine has otherwise, each left as it is here.
-     * @param {{ at: string, ids: readonly string[], transfer: string, projects: string[], homes: import("../../core/chat-rows.js").Home[],
+     * @param {{ at: string, ids: readonly string[], transfer: string, projects: string[], works?: (string | null)[], homes: import("../../core/chat-rows.js").Home[],
      *   went?: Omit<import("../../core/move-note.js").WentTo, "id" | "homes" | "turn" | "told">, back?: boolean, signal?: AbortSignal }} o
      *   `ids`: the package's chats, and `projects`, what each of its projects is here, both in its order; `homes`: each
      *   folder the chats worked in, and where that stands here; `went`: the machines it went between, and what stayed
      *   behind, for each chat's agent; `back`: chats that left this machine come back, and each takes the place of the
      *   copy that was kept to read
      */
-    async settle({ at, ids, transfer, projects, homes, went, back = false, signal }) {
+    async settle({ at, ids, transfer, projects, works = [], homes, went, back = false, signal }) {
       const a = archive();
       const came = await readdir(join(at, "files", "artifacts")).catch(() => /** @type {string[]} */ ([]));
       /** @type {{ put: boolean, apart: string[] }} */
       let done;
       let put = true;
       try {
-        done = (await hand("settle", { at, ids, transfer, projects, homes, went, back, stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
+        done = (await hand("settle", { at, ids, transfer, projects, works, homes, went, back, stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
         put = done.put;
       } finally {
         // Cut short, it may have written some of it: what each knew before is read again. Put there already, a chat may be at work by now.

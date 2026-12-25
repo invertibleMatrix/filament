@@ -114,7 +114,7 @@ import { commandsOf } from "../agent/commands.js";
 import { IDLE_BESIDE_WAKE_LINE, WAKE_HELD, WAKE_ROOM, WAKE_WALL_MS, WORD_ABOUTS, isWakeMessage, letterWakeLine, wakeLineFor } from "./wake.js";
 import { DRIVE_MS, afterTurn, driveOf, goalRoundLine, goalRoundOf, haltLine, wordsOf } from "../../core/goal-drive.js";
 import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
-import { machinesAt, ranElsewhere } from "../../core/move-note.js";
+import { cameFromOf, machinesAt, ranElsewhere } from "../../core/move-note.js";
 import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.js";
 import { createStretches, goesOn } from "./stretch.js";
 import { heldRuns, stopRuns } from "./turn-stop.js";
@@ -9963,7 +9963,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // Another machine's chat now, or on its way there (services/chat-owner.js): kept to read here.
       ...(owners?.awayOf(chain.id) ? { away: owners.awayOf(chain.id) } : {}),
       // …or this machine's by a move: the machine it came from last, for the mark by its name.
-      ...(Array.isArray(chain.meta?.machines) && chain.meta.machines.length ? { cameFrom: { name: chain.meta.machines.at(-1).from.name, at: chain.meta.machines.at(-1).at } } : {}),
+      ...(Array.isArray(chain.meta?.machines) && chain.meta.machines.length ? { cameFrom: cameFromOf(chain.meta.machines.at(-1)) } : {}),
       // A team's own chat, kept to read since Teams became orchestrators (`turn` refuses one there): the chat it worked
       // for, which its page's bar opens.
       ...(chain.kind === "team" ? { pastTeam: { main: archive().mainOf(chain.id) || null } } : {}),

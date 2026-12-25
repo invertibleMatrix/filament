@@ -27,9 +27,9 @@ function kept(meta, client, name) {
 /**
  * @param {Pick<import("../../services/memory/archive.js").Archive, "chainHead" | "getProject" | "metaOf" | "threadsOf">} archive
  * @param {string} id @param {{ flowsOf?: (chat: string) => readonly any[] }} [o]  `flowsOf`: a chat's flows
- * @returns {{ ids: string[], projects: { id: string, cwd: string, name: string }[], folders: string[], blockers: FamilyBlocker[] } | null}
+ * @returns {{ ids: string[], projects: { id: string, cwd: string, name: string }[], folders: string[], works: string[], blockers: FamilyBlocker[] } | null}
  *   `ids`: the chat first, each thread under its starter, the oldest first; `projects`: its own first; `folders`: none
- *   in another of them. Null for no such chat
+ *   in another of them; `works`: those of them a chat works in, a project whose chats all work elsewhere not among them. Null for no such chat
  */
 export function chatFamily(archive, id, { flowsOf = () => [] } = {}) {
   if (!archive.chainHead(id)) return null;
@@ -46,6 +46,8 @@ export function chatFamily(archive, id, { flowsOf = () => [] } = {}) {
   const projects = new Map();
   /** @type {string[]} */
   const at = [];
+  /** @type {string[]} */
+  const works = [];
   for (const chat of ids) {
     const meta = archive.metaOf(chat, ["cwd", "places", "tree", "threadTree", "flowBox", "remoteThread", "native", "agentDevice", "agentFrom", "visitor", "copy", "worktreeSet", "pendingProjectMove"]) || {};
     const head = archive.chainHead(chat);
@@ -57,7 +59,9 @@ export function chatFamily(archive, id, { flowsOf = () => [] } = {}) {
       projects.set(project, { id: project, cwd: String(p.cwd), name: String(p.name || "") });
       at.push(String(p.cwd));
     }
-    at.push(...worksIn(meta, flowsOf(chat)));
+    const own = worksIn(meta, flowsOf(chat));
+    at.push(...own);
+    works.push(...own, ...(meta?.tree?.worktree || meta?.cwd ? [] : [projects.get(project)?.cwd ?? ""]).filter(Boolean));
   }
-  return { ids, projects: [...projects.values()], folders: outermost(at), blockers };
+  return { ids, projects: [...projects.values()], folders: outermost(at), works: [...new Set(works)], blockers };
 }

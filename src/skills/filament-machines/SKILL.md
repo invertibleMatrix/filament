@@ -129,16 +129,19 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 
 ## Continue on another machine: this chat goes there
 
-- The chat moves whole (child threads, memories, task graph, goal, mode) with a **copy** of its project: uncommitted
-  work too, no git needed. The project here stays. Only one machine can write in the chat. **Run on**, below, starts a
-  new chat instead.
+- The chat moves whole (child threads, memories, task graph, goal, mode) with its project, uncommitted work too: by git
+  where that machine has it already, else as a **copy**. The project here stays. Only one machine can write in the
+  chat. **Run on**, below, starts a new chat instead.
 - **⋯** › **Continue on another machine…**, or a right-click on its row: a sheet with each machine and how loaded it
   is, the folder there, what goes, stays and is left out (folders made again there, secrets' files, what git ignores; a
   tick sends one, **All of it** everything git ignores; in the CLI `--take <path>`, `--take :ignored`).
   It needs that machine paired as **Full**, or **Full control** on; nobody presses anything there. A thread goes with
   its lead: detach it first to move it alone.
+- **The project is there already** (a clone): the sheet offers *In its folder there* (or says
+  why not), *In a folder of its own beside it* (a worktree) and *In a copy of its own* (CLI `--where in|worktree|copy`). No
+  push or pull; home again only the chat's own branches come.
 - The chat works on while files copy; the move waits for its turn to end, survives restarts, and is cancelled or tried
-  again on the card over the box. A coding agent starts a new session there from the conversation.
+  again on the card over the box. A coding agent starts a new session there.
 - The copy left here has **Open on <machine>**, **Bring back changes** (files alone, uncommitted, with **Undo**) and
   **Continue here…** (the chat comes home with what changed there; where both changed a file, the chat's stands and
   the one here is kept 30 days).
@@ -149,10 +152,10 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - Asked about another chat, or with no thread tool: `filament chats search <words>` finds its id, then `filament chats continue <id> --to
   <machine>` or `--here` (`--from <machine>` for one that never was here); `filament chats bring <id>` for the files alone. Exit 4 with a link: give that link
   unchanged, the person's press opens the sheet. A move of the chat you are in waits for your turn to end: say so and
-  end it. Never offer a move as a way to keep a warm cache: the first message there is read whole.
+  end it. A move never keeps a warm cache: the first message there is read whole.
 - Its branch goes as it is. For a new one there, write its name in the sheet's **New branch** (`--branch <name>`): it
-  starts at the same commit with the uncommitted work on it, and the old branch stays as it is. Once the chat is home,
-  the project here stands on the chat's branch. Not offered on the way home, nor for a project without git.
+  starts at the same commit with the uncommitted work on it. Once the chat is home, the project here stands on it. Not
+  offered on the way home, nor without git.
 
 ## Continue here: a chat of another machine's comes to this one
 
@@ -242,7 +245,7 @@ there (skill **filament-servers**). An older machine opens its whole page instea
 | `filament desk hide\|show <machine>` (its chats in this computer's left bar) | no |
 | `filament pair`, `connect`, `disconnect`, `devices` and `open` (pairing and devices; skill **filament-remote-access**) | as there |
 | `filament chats continue <id>` (where it is, which machines can take it) | yes |
-| `filament chats continue <id> --to <machine>\|--here [--from <machine>]`, then `--confirm <value>`; `--again`, `--cancel` | no |
+| `filament chats continue <id> --to <machine>\|--here [--from <machine>] [--where in\|worktree\|copy]`, then `--confirm <value>`; `--again`, `--cancel` | no |
 | `filament chats bring <id>`, then `--put`; `--undo` | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
 

@@ -258,7 +258,7 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   move: (p) => {
     /** @type {Record<string, string | string[] | boolean>} */
     const q = {};
-    for (const k of ["op", "machine", "chat", "transfer", "bring", "folder", "branch"]) if (typeof p?.[k] === "string") q[k] = p[k];
+    for (const k of ["op", "machine", "chat", "transfer", "bring", "folder", "branch", "way"]) if (typeof p?.[k] === "string") q[k] = p[k];
     for (const k of ["take", "leave"]) if (Array.isArray(p?.[k])) q[k] = p[k].map(String);
     if (p?.comes === true) q.comes = true;
     return ipcRenderer.invoke("filament:chat-move", q);

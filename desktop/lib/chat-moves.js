@@ -103,12 +103,12 @@ export function createChatMoves({ machines, here, ...io }) {
     // With no ticket of this window's, this computer's Filament opens one by its own access, where it has any.
     const by = way ? { ways: way.ways, ticket: way.ticket } : {};
     if (p.op === "again" || p.op === "cancel") return answered(await here(`/moves/${p.transfer}/${p.op}`, { method: "POST", body: by }));
-    const { chat, folder, take, leave, branch } = p;
+    const { chat, folder, take, leave, branch, way: into } = p;
     const a = answered(await (p.op === "bring"
       ? here(`/moves/${p.transfer}/bring`, { method: "POST", body: { bring: p.bring, ...by } })
       : p.op === "here"
-        ? here("/moves/here", { method: "POST", body: { chat, transfer: p.transfer, at: way?.to ?? { id: p.machine }, ...by, folder, take, leave, branch } })
-        : here("/moves", { method: "POST", body: { chat, transfer: p.transfer, ...(way ?? { to: { id: p.machine } }), folder, take, leave, branch } })));
+        ? here("/moves/here", { method: "POST", body: { chat, transfer: p.transfer, at: way?.to ?? { id: p.machine }, ...by, folder, take, leave, branch, way: into } })
+        : here("/moves", { method: "POST", body: { chat, transfer: p.transfer, ...(way ?? { to: { id: p.machine } }), folder, take, leave, branch, way: into } })));
     // Neither has access: what stands in this window's way is said, for that is the access the person gives it.
     const code = a.json?.code;
     if (got && "words" in got && (code === "UNPAIRED" || code === "AWAY" || (code === "ACCESS" && got.answers))) return { ...a, words: got.words };
