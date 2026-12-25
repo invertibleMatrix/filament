@@ -2839,11 +2839,24 @@ test("the app's page's bridge hands the app every step's fields, Pair's machine 
   vm.runInNewContext(src, { require: (/** @type {string} */ m) => (m === "electron" ? electron : null) });
   await bridge.filamentRail.add({ op: "pair", link: "https://box.tail1234.ts.net", code: "ABCD-EFGH", fingerprint: "AA:BB", expect: "m-box", more: "dropped" });
   await bridge.filamentRail.add({ op: "check", link: "https://box.tail1234.ts.net" });
+  // What it is to be, said by the sheet itself: each choice arrives as the app reads it (the drive of 12-26: the
+  // machine's id was dropped here, and the app said "Nothing is being added now." to every one).
+  const page = { module: { exports: /** @type {any} */ ({}) } };
+  vm.runInNewContext(readFileSync(new URL("../desktop/rail-page.js", import.meta.url), "utf8"), page);
+  const { addFlow } = page.module.exports;
+  for (const as of /** @type {const} */ (["own", "window"])) {
+    const flow = addFlow(bridge.filamentRail, () => {});
+    flow.choose({ ok: true, id: "m-new", name: "Studio", kind: "desktop", brings: [], unreached: true });
+    flow.pick(as);
+    await flow.go({ network: true, startAgents: true });
+  }
   await bridge.filamentRail.tailnet("ignored");
   // Read as JSON: the preload's objects are its own context's.
   assert.deepEqual(JSON.parse(JSON.stringify(invoked)), [
     ["filament:rail-add", { op: "pair", link: "https://box.tail1234.ts.net", code: "ABCD-EFGH", fingerprint: "AA:BB", expect: "m-box" }],
     ["filament:rail-add", { op: "check", link: "https://box.tail1234.ts.net", code: "", fingerprint: "" }],
+    ["filament:rail-add", { op: "join", link: "", code: "", fingerprint: "", id: "m-new", as: "own", network: true }],
+    ["filament:rail-add", { op: "join", link: "", code: "", fingerprint: "", startAgents: true, id: "m-new", as: "window" }],
     ["filament:rail-tailnet", null],
   ]);
   // (s3d) Update all machines: nothing of the page's goes with it.

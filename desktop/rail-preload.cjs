@@ -26,9 +26,9 @@ contextBridge.exposeInMainWorld("filamentRail", {
   /**
    * One step of the Add sheet — `check` who answers at the address, `pair` with the code — answered by the app.
    * `expect`: at Pair, the machine Continue showed — another answering there now is refused (lib/rail.js `add`). `join`:
-   * what the machine just paired is to be, `as` one of yours, a rented server, or this window's alone; `network`: this
+   * what the machine just paired (`id`) is to be, `as` one of yours, a rented server, or this window's alone; `network`: this
    * computer opened to your machines too.
-   * @param {{ op: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, as?: string, network?: boolean }} input @returns {Promise<any>}
+   * @param {{ op: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, id?: string, as?: string, network?: boolean }} input @returns {Promise<any>}
    */
   add: (input) =>
     ipcRenderer.invoke("filament:rail-add", {
@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld("filamentRail", {
       fingerprint: String(input?.fingerprint || ""),
       ...(input?.expect ? { expect: String(input.expect) } : {}),
       ...(input?.startAgents === true ? { startAgents: true } : {}),
+      ...(input?.id ? { id: String(input.id) } : {}),
       ...(input?.as ? { as: String(input.as) } : {}),
       ...(input?.network === true ? { network: true } : {}),
     }),
