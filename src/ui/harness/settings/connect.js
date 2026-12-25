@@ -170,7 +170,7 @@ export function renderConnect(body, cb = {}, io = {}) {
         waits ? kit.note(`Saved: ${hostAndPort(server.host, server.port)}. Filament listens at ${hostAndPort(at.host, at.port)} until it restarts (About › Restart Filament).`, "warn") : null,
         kit.field("server.host", {
           label: "Listens on",
-          desc: `${otherHost ? `Now ${host || "empty"}, as Filament's configuration says: it stays until you pick one. ` : ""}This computer only keeps Filament to this machine; every network address lets other machines reach it too. Takes effect after a restart. For a phone or another computer, Settings › Remote access pairs it with a code.`,
+          desc: `${otherHost ? `Now ${host || "empty"}, as Filament's configuration says: it stays until you pick one. ` : ""}This computer only keeps Filament to this machine; every network address lets other machines reach it too. Takes effect after a restart. For a phone or another computer, Settings › Machines pairs it with a code.`,
           control: segment(m, HOSTS, host, (v) => { if (v !== host) void kit.setField("server.host", v); }, "Listens on"),
         }),
         // Open beyond this machine with no agentLoop.roots: the server's words (`exposed` on /state).

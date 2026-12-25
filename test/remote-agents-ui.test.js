@@ -1,19 +1,22 @@
 // @ts-check
-// Settings › Remote access: agents' pills on both machines (the remote-agents plan's f-ui), on one card per machine (the
-// owner's redesign of 11-09). On the machine worked on, another machine's agents' device is on that machine's card, as
-// what it may do here — never listed as Full —, with a pill for each thing they may do here, each PATCHing its grant,
-// its whole meaning in its title; a browser or a command line is listed apart, with none. In the desktop app, each card
-// has a line "What this machine may do on <machine>" with its Agents pill, "Let this Filament's agents work on <machine>": Electron
-// main mints the agents' device there with the window's sign-in, keeps its token in this Filament's machine store
-// (services/machines `keep`), switches its grant there, and the page hears the outcome alone. A browser shows nothing new.
+// Settings › Machines: what agents may do on both machines (the remote-agents plan's f-ui), in one machine's details. On
+// the machine worked on, another machine's agents' device is in that machine's details, as what it may do here, and never
+// listed as full: a switch for each thing they may do here, each PATCHing its grant, its whole meaning in its title. A
+// browser or a command line is listed apart, with none. In the desktop app, the details have a line for what this
+// machine may do there, which opens to its switches, Run my chats there first: Electron main mints the agents' device
+// there with the window's sign-in, keeps its token in this Filament's machine store (services/machines `keep`), switches
+// its grant there, and the page hears the outcome alone. A browser shows nothing new.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { banners, byClass, every, flip, groupsIn, hasClass, isOn, isStill, listed, openMachines, pick, pickKey, press, pressAt, rowAround, rowAt, sectionOf, settle, stateIn, subOf, switchesIn, switchOf, unfoldThere } from "./helpers/machines-page.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
-import { renderRemote, deviceWords, machinesOf, FILTER_FROM, GRANT_ROWS, thereWords, fullLabel } from "../src/ui/harness/settings/remote.js";
+import { FILTER_FROM } from "../src/ui/harness/settings/machines.js";
+import { deviceKey, machinesOf } from "../src/ui/harness/settings/machine-cards.js";
+import { BROWSER_LABEL, GRANT_ROWS, THERE_LABEL, deviceWords, mayWords, thereWords } from "../src/ui/harness/settings/machine-words.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { REMOTES_FILE, readRemotes } from "../src/services/machines/remotes.js";
 import { isSealed } from "../src/services/config/secrets.js";
@@ -22,9 +25,6 @@ import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const T0 = Date.parse("2026-11-08T12:00:00Z");
 const PRINT = `${"AB:".repeat(31)}CD`;
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-};
 /** A data folder of its own, removed after. @param {import("node:test").TestContext} t */
 const folder = (t) => {
   const d = mkdtempSync(join(tmpdir(), "filament-agents-ui-"));
@@ -32,48 +32,20 @@ const folder = (t) => {
   return d;
 };
 
-/** Every node under `el` a test picks. @param {any} el @param {(n: any) => boolean} pick @returns {any[]} */
-const every = (el, pick) => {
-  /** @type {any[]} */
-  const out = [];
-  /** @param {any} n */
-  const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (pick(n)) out.push(n);
-    for (const k of n.kids || []) walk(k);
-  };
-  walk(el);
-  return out;
-};
-/** @param {any} n @param {string} cls */
-const hasClass = (n, cls) => String(n.attrs?.class || "").split(/\s+/).includes(cls);
-const labels = (/** @type {any} */ el) => every(el, (n) => hasClass(n, "settings-row-label")).map((n) => textOf(n));
-/** The machines' cards, by their names. @param {any} el */
-const cards = (el) => every(el, (n) => hasClass(n, "rset-card-name")).map((n) => textOf(n));
-/** A machine's card by its key. @param {any} el @param {string} key */
-const cardOf = (el, key) => {
-  const c = every(el, (n) => n.attrs?.["data-card"] === key)[0];
-  assert.ok(c, `a card "${key}"`);
-  return c;
-};
-/** The listed lines' titles: each card's ways, and the browsers and command lines. @param {any} el */
-const names = (el) => every(el, (n) => hasClass(n, "rset-name")).map((n) => textOf(n));
-/** A listed line by its title. @param {any} el @param {string} name */
-const itemOf = (el, name) => {
-  const r = every(el, (n) => hasClass(n, "rset-item")).find((n) => textOf(every(n, (k) => hasClass(k, "rset-name"))[0]) === name);
-  assert.ok(r, `an item "${name}" in: ${names(el).join(", ")}`);
-  return r;
-};
-/** The pills under `el`. @param {any} el */
-const pills = (el) => every(el, (n) => hasClass(n, "rset-pill"));
-/** A pill by what it says to a screen reader. @param {any} el @param {string} aria */
-const pillOf = (el, aria) => {
-  const b = pills(el).find((n) => n.attrs["aria-label"] === aria);
-  assert.ok(b, `a pill "${aria}" in: ${pills(el).map((n) => n.attrs["aria-label"]).join(", ")}`);
-  return b;
-};
-/** A line's own words, under its title. @param {any} el */
-const lines = (el) => every(el, (n) => hasClass(n, "rset-line"));
+/** What a machine may do on this one: its card in the details. @param {any} body @param {string} name */
+const letsOf = (body, name) => sectionOf(body, `On Workstation, ${name} may`);
+/** The grants that have a switch under `el`, in order. @param {any} el @returns {string[]} */
+const grantsIn = (el) => every(el, (n) => n.attrs?.["data-grant"]).map((n) => n.attrs["data-grant"]);
+/** What this machine may do on the one picked, opened. @param {any} body @param {string} name */
+const mayThere = (body, name) => unfoldThere(body, name, "Workstation");
+/** The quiet line under a switch's words. @param {any} el @param {string} name */
+const underOf = (el, name) => subOf(rowAround(el, switchOf(el, name)));
+/** What a switch says it does, whole. @param {any} el @param {string} name */
+const titleOf = (el, name) => rowAround(el, switchOf(el, name)).attrs.title;
+/** The filter over the list, none where it has none. @param {any} el */
+const filterOf = (el) => every(el, (n) => n.attrs?.["aria-label"] === "Filter the machines and devices")[0] ?? null;
+/** The list's names after this computer's own. @param {any} body */
+const others = (body) => listed(body).slice(1);
 
 /**
  * The page over scripted routes: the devices as the server lists them, a grant PATCHed as it keeps it, a device revoked.
@@ -87,8 +59,6 @@ async function open(o = {}) {
   let devices = structuredClone(o.devices || []);
   /** @type {[string, string, any][]} */
   const calls = [];
-  /** @type {[string, string | undefined][]} */
-  const toasts = [];
   /** @type {any[]} */
   const asked = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
@@ -133,20 +103,13 @@ async function open(o = {}) {
     }
     throw Object.assign(new Error(`no route ${method} ${path}`), { status: 404, body: { error: `no route ${path}` } });
   };
-  const body = /** @type {any} */ (fakeH("div", {}));
-  renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, {
-    bus: () => () => {},
-    h: fakeH,
+  const { body, toasts } = await openMachines({
     api,
-    copy: async () => {},
     confirm: async (/** @type {any} */ q) => (asked.push(q), o.confirm ?? true),
     now: () => T0 + 120_000,
-    every: () => () => {},
-    go: () => {},
     app: o.app ?? null,
     ...(o.pickKeys ? { pickKeys: o.pickKeys } : {}),
   });
-  await settle();
   return { body, calls, toasts, asked, devices: () => devices };
 }
 
@@ -154,184 +117,167 @@ const FULL = { id: "d-laptop", name: "Laptop", scope: "full", kind: "browser", g
 const VIEW = { id: "d-phone", name: "Phone", scope: "view", kind: "browser", grants: { agents: false, models: false, browser: false }, createdAt: T0 - 8, lastSeenAt: null, lastSeenFrom: null, revokedAt: null };
 const AGENTS = { id: "d-agents", name: "Filament agents on Laptop", scope: "agent", kind: "agents", of: "d-laptop", grants: { agents: true, models: false, browser: false }, createdAt: T0, lastSeenAt: null, lastSeenFrom: null, revokedAt: null };
 
-// (fails before: yes — every device not view-only was listed as full, an agents' device among them, with no grant to switch)
-test("on the machine worked on: another machine's agents' device is on its machine's card, as what it may do here, a pill for each grant that PATCHes it, its whole meaning in its title; a view-only browser is listed apart, with none", async () => {
+test("on the machine worked on: another machine's agents' device is in its machine's details, as what it may do here, a switch for each grant that PATCHes it, its whole meaning in its title; a view-only browser is listed apart, with none", async () => {
   // Listed newest first, as the server lists them: the agents' device still goes with its full device.
   const p = await open({ devices: [AGENTS, VIEW, FULL] });
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"], "no row of its own for a device or a grant");
-  assert.deepEqual(cards(p.body), ["Laptop"]);
-  assert.deepEqual(names(p.body), ["What Laptop may do on this machine", "Phone"], "the card's one way here, then the browser apart");
-  assert.deepEqual(GRANT_ROWS.map((g) => [g.short, g.label]), [["Agents", "Agents may work here"], ["Run on", "Your chats on it may run here"], ["Models", "Its chats may use this machine's models"], ["Without asking", "May run without asking"], ["Coding agents", "May use coding agents here"], ["Full control", "Full control: its agents act here as you"]], "browser gets its pill once something reads it");
-  assert.equal(deviceWords(AGENTS, T0), "Agents · not seen yet", "never said full");
-  const laptop = itemOf(p.body, "What Laptop may do on this machine");
-  assert.match(textOf(laptop), /^What Laptop may do on this machine\|Laptop's app opens this machine in its window · seen 2 min ago\|/);
-  assert.equal(lines(laptop)[0].attrs.title, "Its agents have not worked here yet.");
-  // A pill each, for the agents' device alone, named short; its whole meaning in its title. None for the view-only one.
-  assert.deepEqual(pills(p.body).map((s) => [textOf(s), s.attrs["aria-label"], s.attrs["aria-pressed"]]), [
-    ["Agents", "Agents may work here (Filament agents on Laptop)", "true"],
-    ["Run on", "Your chats on it may run here (Filament agents on Laptop)", "true"],
-    ["Models", "Its chats may use this machine's models (Filament agents on Laptop)", "false"],
-    ["Without asking", "May run without asking (Filament agents on Laptop)", "false"],
-    ["Coding agents", "May use coding agents here (Filament agents on Laptop)", "false"],
-    ["Full control", "Full control: its agents act here as you (Filament agents on Laptop)", "false"],
+  assert.deepEqual(groupsIn(p.body), [["This computer", ["Workstation"]], ["They open this one", ["Laptop"]], ["Browsers and command lines", ["Phone"]]], "no entry of its own for an agents' device");
+  assert.deepEqual(GRANT_ROWS.map((g) => [g.grant, g.label]), [["agents", "Run its chats here"], ["copies", "Run chats I send from it"], ["codingAgents", "Use my coding agents"], ["models", "Use my models and keys"], ["unasked", "Act without asking"], ["full", "Full control"]], "browser gets its switch once something reads it");
+  assert.deepEqual([mayWords(AGENTS), deviceWords(AGENTS, T0)], ["Its agents' own sign-in", "Not used yet"], "never said full");
+  const laptop = await pick(p.body, "Laptop");
+  assert.deepEqual(stateIn(p.body, "Laptop"), ["Seen 2 min ago", "off"]);
+  assert.equal(textOf(rowAt(laptop, "Last here")), "Last here|2 min ago");
+  // A switch each, for the agents' device alone, named for its machine; its whole meaning in its title.
+  assert.deepEqual(switchesIn(laptop).map((s) => [s, isOn(switchOf(laptop, s))]), [
+    ["Run its chats here (Laptop)", true],
+    ["Use my coding agents (Laptop)", false],
+    ["Use my models and keys (Laptop)", false],
+    ["Act without asking (Laptop)", false],
+    ["Full control (Laptop)", false],
   ]);
-  assert.equal(pillOf(p.body, "Its chats may use this machine's models (Filament agents on Laptop)").attrs.title, "Laptop's chats may use the models set up here, on this machine's keys, sign-ins or its own GPU; never its coding agents. Usage counts what they spend.");
-  assert.equal(pillOf(p.body, "Agents may work here (Filament agents on Laptop)").attrs.title, "Laptop's agents may start chats here and run commands as you, in your project folders. What they ask comes to you on Laptop.");
-  assert.equal(pills(itemOf(p.body, "Phone")).length, 0);
+  assert.deepEqual(grantsIn(letsOf(p.body, "Laptop")), ["agents", "codingAgents", "models", "unasked", "full"], "all of them under what it may do here");
+  assert.equal(titleOf(laptop, "Use my models and keys (Laptop)"), "Laptop's chats may use the models set up here, on this machine's keys, sign-ins or its own GPU; never its coding agents. Usage counts what they spend.");
+  assert.equal(titleOf(laptop, "Run its chats here (Laptop)"), "Laptop's agents may start chats here and run commands as you, in your project folders. What they ask comes to you on Laptop.");
+  assert.deepEqual(switchesIn(await pick(p.body, "Phone")), [], "none for the view-only one");
 
-  // A pill pressed: its grant PATCHed alone, and the pill says what the server kept.
-  const agents = "Agents may work here (Filament agents on Laptop)";
-  pillOf(p.body, agents).attrs.onclick();
-  await settle();
+  // A switch pressed: its grant PATCHed alone, and the switch says what the server kept.
+  const agents = "Run its chats here (Laptop)";
+  await flip(await pick(p.body, "Laptop"), agents);
   assert.deepEqual(p.calls.filter(([m]) => m === "PATCH"), [["PATCH", "/remote/devices/d-agents", { grants: { agents: false } }]]);
-  assert.equal(pillOf(p.body, agents).attrs["aria-pressed"], "false");
-  pillOf(p.body, agents).attrs.onclick();
-  await settle();
+  assert.equal(isOn(switchOf(p.body, agents)), false);
+  // Run its chats here holds the chats sent from it: their own switch stands while it is off alone.
+  assert.equal(isOn(switchOf(p.body, "Run chats I send from it (Laptop)")), false);
+  await flip(p.body, agents);
   assert.deepEqual(p.calls.filter(([m]) => m === "PATCH").at(-1), ["PATCH", "/remote/devices/d-agents", { grants: { agents: true } }]);
-  assert.equal(pillOf(p.body, agents).attrs["aria-pressed"], "true");
-  // Its models: a pill of their own, PATCHed alone (the remote-agents plan's m-door).
-  pillOf(p.body, "Its chats may use this machine's models (Filament agents on Laptop)").attrs.onclick();
-  await settle();
+  assert.equal(isOn(switchOf(p.body, agents)), true);
+  assert.ok(!grantsIn(p.body).includes("copies"), "held again");
+  // Its models: a switch of their own, PATCHed alone (the remote-agents plan's m-door).
+  await flip(p.body, "Use my models and keys (Laptop)");
   assert.deepEqual(p.calls.filter(([m]) => m === "PATCH").at(-1), ["PATCH", "/remote/devices/d-agents", { grants: { models: true } }]);
-  assert.equal(pillOf(p.body, "Its chats may use this machine's models (Filament agents on Laptop)").attrs["aria-pressed"], "true");
+  assert.equal(isOn(switchOf(p.body, "Use my models and keys (Laptop)")), true);
 
-  // Revoke, the card's one: its window and its agents both, said so; once revoked its pills go, and Forget stands.
-  buttonsOf(itemOf(p.body, "What Laptop may do on this machine")).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  assert.equal(p.asked[0].title, "Revoke Laptop?");
-  assert.equal(p.asked[0].description, "Its app and its agents are signed out of this machine at once. To undo, pair it again with a code.");
+  // Unlinked, the machine's one end: its window and its agents both, said so; then its switches go, and Forget stands.
+  await press(await pick(p.body, "Laptop"), "Unlink…");
+  assert.equal(p.asked[0].title, "Unlink Laptop?");
+  assert.equal(p.asked[0].description, "Its app and its agents are signed out of this computer at once. To undo, pair it again with a code.");
   assert.deepEqual(p.calls.filter(([m]) => m === "DELETE"), [["DELETE", "/remote/devices/d-laptop", undefined]]);
-  assert.deepEqual(p.toasts.at(-1), ["Laptop is revoked", undefined]);
-  assert.equal(pills(p.body).length, 0);
-  assert.match(textOf(itemOf(p.body, "What Laptop may do on this machine")), /Revoked 2 min ago · pair it again with a code to undo/);
+  assert.deepEqual(p.toasts.at(-1), ["Laptop is unlinked", undefined]);
+  assert.deepEqual(switchesIn(p.body), []);
+  assert.deepEqual(stateIn(p.body, "Laptop"), ["Unlinked 2 min ago", "off"]);
+  assert.equal(textOf(letsOf(p.body, "Laptop")), "Nothing: unlinked 2 min ago. Add it again with a code to undo.");
   // Forgotten: its agents' device, revoked with it, goes from the list with it.
-  buttonsOf(itemOf(p.body, "What Laptop may do on this machine")).find((b) => textOf(b) === "Forget").attrs.onclick();
-  await settle();
-  assert.deepEqual(cards(p.body), []);
-  assert.deepEqual(names(p.body), ["Phone"]);
+  await press(await pick(p.body, "Laptop"), "Forget");
+  assert.deepEqual(groupsIn(p.body), [["This computer", ["Workstation"]], ["Browsers and command lines", ["Phone"]]]);
+
+  // Its agents here at another time than its app: said beside it.
+  const worked = await open({ devices: [{ ...AGENTS, lastSeenAt: T0 - 60 * 60_000 }, FULL] });
+  assert.equal(textOf(rowAt(await pick(worked.body, "Laptop"), "Last here")), "Last here|its agents 1 h ago|2 min ago");
 });
 
-// (fails before: yes — the card said nothing of the copies another machine's agents work in here, and nothing cleared them)
-test("on the machine worked on: the copies its agents work in here are on its card, how many, their size and their folder; Clear copies asks, clears, and the line goes", async () => {
+test("on the machine worked on: the copies its agents work in here are in its details, how many, their size and their folder; Clear asks, clears, and the line goes", async () => {
   const folder = "/Users/kai/Filament copies/From Laptop";
+  const copiesOf = (/** @type {any} */ el) => subOf(rowAt(el, "Copies from Laptop") ?? { kids: [] });
   const p = await open({ devices: [{ ...AGENTS, copies: { count: 3, bytes: 1.25 * 1024 ** 3, folder } }, FULL] });
-  const laptop = itemOf(p.body, "What Laptop may do on this machine");
-  assert.ok(textOf(laptop).includes(`Copies from Laptop: 3, 1.3 GB, in ${folder}`), textOf(laptop));
-  const button = buttonsOf(laptop).find((b) => textOf(b) === "Clear copies");
-  assert.ok(button, "Clear copies on the card");
-  button.attrs.onclick();
-  await settle();
-  assert.deepEqual([p.asked[0].title, p.asked[0].description, p.asked[0].confirmLabel], ["Clear Laptop's copies?", "Its 3 copies on this machine are deleted, with the chats its agents worked in there: one at work there stops. The next time they work here, Laptop sends a new copy.", "Clear copies"]);
+  const laptop = await pick(p.body, "Laptop");
+  assert.equal(copiesOf(laptop), `3 copies, 1.3 GB, in ${folder}`);
+  await press(laptop, "Clear Laptop's copies");
+  assert.deepEqual([p.asked[0].title, p.asked[0].description, p.asked[0].confirmLabel], ["Clear Laptop's copies?", "Its 3 copies on this computer are deleted, with the chats its agents worked in there: one at work there stops. The next time they work here, Laptop sends a new copy.", "Clear copies"]);
   assert.deepEqual(p.calls.filter(([m]) => m === "POST"), [["POST", "/remote/devices/d-agents/copies/clear", undefined]]);
   assert.deepEqual(p.toasts.at(-1), ["Laptop's copies are cleared: 1.3 GB freed", undefined]);
-  assert.doesNotMatch(textOf(itemOf(p.body, "What Laptop may do on this machine")), /Copies from/);
-  assert.equal(buttonsOf(itemOf(p.body, "What Laptop may do on this machine")).some((b) => textOf(b) === "Clear copies"), false);
-  // Asked and not confirmed: nothing cleared. None kept: no line, no button.
+  assert.equal(rowAt(await pick(p.body, "Laptop"), "Copies from Laptop"), null);
+  assert.equal(pressAt(p.body, "Clear Laptop's copies"), null);
+  // Asked and not confirmed: nothing cleared. None kept: no line, no press.
   const kept = await open({ confirm: false, devices: [{ ...AGENTS, copies: { count: 1, bytes: 5 * 1024 ** 2, folder } }, FULL] });
-  assert.match(textOf(itemOf(kept.body, "What Laptop may do on this machine")), /Copies from Laptop: 1, 5 MB, in /);
-  buttonsOf(itemOf(kept.body, "What Laptop may do on this machine")).find((b) => textOf(b) === "Clear copies").attrs.onclick();
-  await settle();
-  assert.equal(kept.asked[0].description, "Its copy on this machine is deleted, with the chats its agents worked in there: one at work there stops. The next time they work here, Laptop sends a new copy.");
+  assert.equal(copiesOf(await pick(kept.body, "Laptop")), `1 copy, 5 MB, in ${folder}`);
+  await press(kept.body, "Clear Laptop's copies");
+  assert.equal(kept.asked[0].description, "Its copy on this computer is deleted, with the chats its agents worked in there: one at work there stops. The next time they work here, Laptop sends a new copy.");
   assert.deepEqual(kept.calls.filter(([m]) => m === "POST"), []);
-  // (fails before: yes — s2a: a Clear deleted the person's chats in copies placed for them unsaid) Named first.
+  // The person's chats in copies placed for them go too: named first (s2a).
   const yours = await open({ confirm: false, devices: [{ ...AGENTS, copies: { count: 2, bytes: 0, folder, chats: [{ id: "c1", title: "Fix the widgets" }, { id: "c2", title: "" }] } }, FULL] });
-  buttonsOf(itemOf(yours.body, "What Laptop may do on this machine")).find((b) => textOf(b) === "Clear copies").attrs.onclick();
-  await settle();
-  assert.equal(yours.asked[0].description, "Its 2 copies on this machine are deleted, with the chats its agents worked in there: one at work there stops. Your 2 chats running there from Laptop are deleted too: “Fix the widgets”, “Untitled chat”. The next time they work here, Laptop sends a new copy.");
+  await press(await pick(yours.body, "Laptop"), "Clear Laptop's copies");
+  assert.equal(yours.asked[0].description, "Its 2 copies on this computer are deleted, with the chats its agents worked in there: one at work there stops. Your 2 chats running there from Laptop are deleted too: “Fix the widgets”, “Untitled chat”. The next time they work here, Laptop sends a new copy.");
   const none = await open({ devices: [AGENTS, FULL] });
-  assert.doesNotMatch(textOf(itemOf(none.body, "What Laptop may do on this machine")), /Copies from/);
-  // (fails before: yes — the review of s2a: a revoked machine's copies were said nowhere, and nothing cleared them but its
-  // app paired again) Revoked, its copies left are said, and Clear stands beside Forget.
+  assert.doesNotMatch(textOf(await pick(none.body, "Laptop")), /Copies from/);
+  // Unlinked, its copies left are said, and Clear stands beside Forget (the review of s2a).
   const gone = await open({ confirm: false, devices: [{ ...AGENTS, revokedAt: T0, copies: { count: 2, bytes: 5 * 1024 ** 2, folder, chats: [{ id: "c1", title: "Fix the widgets" }] } }, { ...FULL, revokedAt: T0 }] });
-  const revoked = itemOf(gone.body, "What Laptop may do on this machine");
-  assert.ok(textOf(revoked).includes(`Copies from Laptop left: 2, 5 MB, in ${folder}. Its app paired again takes them back, unless it keeps copies of its own here; else they go a week after last used.`), textOf(revoked));
-  assert.deepEqual(buttonsOf(revoked).map(textOf), ["Clear copies", "Forget"]);
-  buttonsOf(revoked).find((b) => textOf(b) === "Clear copies").attrs.onclick();
-  await settle();
+  const unlinked = await pick(gone.body, "Laptop");
+  assert.equal(copiesOf(unlinked), `2 copies, 5 MB, in ${folder}. Paired again it takes them back; else they go a week after last used`);
+  assert.deepEqual(buttonsOf(unlinked).map((b) => textOf(b)), ["Clear…", "Forget"]);
+  await press(unlinked, "Clear Laptop's copies");
   assert.match(gone.asked[0].description, /Your chat running there from Laptop is deleted too: “Fix the widgets”/);
   const bare = await open({ devices: [{ ...AGENTS, revokedAt: T0 }, { ...FULL, revokedAt: T0 }] });
-  assert.deepEqual(buttonsOf(itemOf(bare.body, "What Laptop may do on this machine")).map(textOf), ["Forget"], "none kept: Forget alone");
+  assert.deepEqual(buttonsOf(await pick(bare.body, "Laptop")).map((b) => textOf(b)), ["Forget"], "none kept: Forget alone");
   // Its old pairing revoked beside the app paired again, listed apart: its copies there, said, with their Clear.
   const old = { ...FULL, id: "d-laptop-old", machine: "m-laptop", createdAt: T0 - 50, revokedAt: T0 - 5 };
   const oldAgents = { ...AGENTS, id: "d-agents-old", of: "d-laptop-old", from: "Laptop", revokedAt: T0 - 5, copies: { count: 1, bytes: 0, folder } };
   const beside = await open({ devices: [{ ...AGENTS, from: "Laptop" }, { ...FULL, machine: "m-laptop" }, oldAgents, old] });
-  const apart = itemOf(beside.body, "Laptop");
-  assert.match(textOf(apart), /Copies from Laptop left: 1, /);
-  assert.deepEqual(buttonsOf(apart).map(textOf), ["Clear copies", "Forget"]);
+  const apart = await pickKey(beside.body, deviceKey(old));
+  assert.match(copiesOf(apart), /^1 copy, /);
+  assert.deepEqual(buttonsOf(apart).map((b) => textOf(b)), ["Clear…", "Forget"]);
 });
 
 test("a grant the server would not keep is said, and the list read again", async () => {
   const p = await open({ devices: [FULL, AGENTS], patchFails: true });
   const reads = p.calls.filter(([, path]) => path === "/remote/devices").length;
-  pillOf(p.body, "Agents may work here (Filament agents on Laptop)").attrs.onclick();
-  await settle();
+  await flip(await pick(p.body, "Laptop"), "Run its chats here (Laptop)");
   assert.deepEqual(p.toasts.at(-1), ["Not changed: the device list could not be saved", "err"]);
   assert.equal(p.calls.filter(([, path]) => path === "/remote/devices").length, reads + 1);
-  assert.equal(pillOf(p.body, "Agents may work here (Filament agents on Laptop)").attrs["aria-pressed"], "true");
+  assert.equal(isOn(switchOf(p.body, "Run its chats here (Laptop)")), true);
 });
 
-// (fails before: yes — the f-ui hunt's: a read of the list begun before a grant's save, landing after it, put the pill back)
-test("a grant's save outranks a read of the list begun before its answer: the pill stays as the server keeps it, and what else that read says stands", async () => {
+test("a grant's save outranks a read of the list begun before its answer: the switch stays as the server keeps it, and what else that read says stands", async () => {
   /** @type {{ on: boolean, out: (() => void)[] }} */
   const held = { on: false, out: [] };
   const p = await open({ devices: [FULL, VIEW, AGENTS], held });
-  const agents = "Agents may work here (Filament agents on Laptop)";
-  // Phone revoked: the list read again, its answer held; the pill pressed meanwhile.
+  const agents = "Run its chats here (Laptop)";
+  // Phone signed out: the list read again, its answer held; the switch pressed meanwhile.
+  await pick(p.body, "Phone");
   held.on = true;
-  buttonsOf(itemOf(p.body, "Phone")).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
+  await press(p.body, "Sign it out…");
   assert.equal(held.out.length, 1, "the read is out");
-  pillOf(p.body, agents).attrs.onclick();
-  await settle();
-  assert.equal(pillOf(p.body, agents).attrs["aria-pressed"], "false");
+  await flip(await pick(p.body, "Laptop"), agents);
+  assert.equal(isOn(switchOf(p.body, agents)), false);
   /** @type {() => void} */ (held.out.shift())();
   await settle();
-  assert.equal(pillOf(p.body, agents).attrs["aria-pressed"], "false", "the read from before the save holds its grant no more");
-  assert.ok(buttonsOf(itemOf(p.body, "Phone")).some((b) => textOf(b) === "Forget"), "Phone revoked, as that read says");
+  assert.equal(isOn(switchOf(p.body, agents)), false, "the read from before the save holds its grant no more");
+  assert.ok(pressAt(await pick(p.body, "Phone"), "Forget"), "Phone signed out, as that read says");
   // A read begun after the save: the list as the server has it, the save's answer let go.
   held.on = false;
   p.devices().find((d) => d.id === "d-agents").grants.agents = true;
-  buttonsOf(itemOf(p.body, "Phone")).find((b) => textOf(b) === "Forget").attrs.onclick();
-  await settle();
-  assert.equal(pillOf(p.body, agents).attrs["aria-pressed"], "true", "pressed elsewhere since: the server's word");
+  await press(p.body, "Forget");
+  await pick(p.body, "Laptop");
+  assert.equal(isOn(switchOf(p.body, agents)), true, "pressed elsewhere since: the server's word");
 });
 
-// (fails before: yes — the swarm's review of 11-10: a read of the list that failed after one that worked drew no machine
-// and no device, as if none were paired)
-test("a read of the list that fails after one that worked keeps the cards as last read, and says so; the next that works says the list again", async () => {
+test("a read of the list that fails after one that worked keeps the list as last read, and says so; the next that works says it again", async () => {
   const readFails = { on: false };
+  /** What the list says could not be read, and why. @param {any} body */
+  const unread = (body) => byClass(body, "mch-none").filter((n) => hasClass(n, "is-warn")).map((n) => [textOf(n), n.attrs.title]);
   const p = await open({ devices: [FULL, VIEW, AGENTS], readFails });
-  assert.deepEqual(cards(p.body), ["Laptop"]);
+  assert.deepEqual(others(p.body), ["Laptop", "Phone"]);
+  assert.deepEqual(unread(p.body), []);
   readFails.on = true;
-  buttonsOf(itemOf(p.body, "Phone")).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  assert.deepEqual(cards(p.body), ["Laptop"], "the cards stay");
-  assert.ok(itemOf(p.body, "Phone"), "and the browsers");
-  assert.match(textOf(p.body), /The machines and devices paired here could not be read again just now: the network went away. They show as last read./);
+  await press(await pick(p.body, "Phone"), "Sign it out…");
+  assert.deepEqual(others(p.body), ["Laptop", "Phone"], "the machines stay, and the browsers");
+  assert.deepEqual(unread(p.body), [["Shown as last read: it could not be read again just now", "the network went away"]]);
   readFails.on = false;
-  // As last read, Phone is not revoked: pressed again, the list read anew says it is.
-  buttonsOf(itemOf(p.body, "Phone")).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  assert.doesNotMatch(textOf(p.body), /could not be read/);
-  assert.ok(buttonsOf(itemOf(p.body, "Phone")).some((b) => textOf(b) === "Forget"));
+  // As last read, Phone is not signed out: pressed again, the list read anew says it is.
+  await press(p.body, "Sign it out…");
+  assert.deepEqual(unread(p.body), []);
+  assert.ok(pressAt(p.body, "Forget"));
   // The first read failing: nothing was read, and that is said as before.
   const first = await open({ devices: [FULL, AGENTS], readFails: { on: true } });
-  assert.deepEqual(cards(first.body), []);
-  assert.match(textOf(first.body), /The machines and devices paired here could not be read: the network went away/);
+  assert.deepEqual(others(first.body), []);
+  assert.match(textOf(first.body), /Who is paired here could not be read: the network went away/);
 });
 
-// (fails before: yes — the swarm's review of 11-10: two grants pressed together were sent together, and the answer of the
-// first, read after the second's, put the second's pill back while the server kept it on)
-test("two grants of one device pressed together are saved one after the other: each pill as the server keeps it, whatever order the answers come in", async () => {
+test("two grants of one device pressed together are saved one after the other: each switch as the server keeps it, whatever order the answers come in", async () => {
   /** @type {{ on: boolean, out: (() => void)[] }} */
   const patchHeld = { on: true, out: [] };
   const p = await open({ devices: [FULL, AGENTS], patchHeld });
-  const models = "Its chats may use this machine's models (Filament agents on Laptop)";
-  const unasked = "May run without asking (Filament agents on Laptop)";
-  pillOf(p.body, models).attrs.onclick();
-  await settle();
-  pillOf(p.body, unasked).attrs.onclick();
-  await settle();
+  const models = "Use my models and keys (Laptop)";
+  const unasked = "Act without asking (Laptop)";
+  await flip(await pick(p.body, "Laptop"), models);
+  await flip(p.body, unasked);
   // The newest answer out let go first, each time.
   while (patchHeld.out.length) {
     /** @type {() => void} */ (patchHeld.out.pop())();
@@ -339,13 +285,11 @@ test("two grants of one device pressed together are saved one after the other: e
   }
   const kept = p.devices().find((d) => d.id === "d-agents").grants;
   assert.deepEqual([kept.models, kept.unasked], [true, true], "the server keeps both");
-  assert.deepEqual([pillOf(p.body, models).attrs["aria-pressed"], pillOf(p.body, unasked).attrs["aria-pressed"]], ["true", "true"]);
+  assert.deepEqual([isOn(switchOf(p.body, models)), isOn(switchOf(p.body, unasked))], [true, true]);
   assert.equal(p.calls.filter(([m]) => m === "PATCH").length, 2);
 });
 
-// (fails before: yes — the remote access redesign: a machine's app device, its agents' device and this window's line to
-// it were three lines in three places)
-test("one card per machine: its app's device and its agents' on one card, by the machine's id where its claim kept one, else by name; this window's line to it on the same card; a second app device of one machine, a browser, a command line and an agents' device revoked alone listed apart", async () => {
+test("one entry per machine: its app's device and its agents' in one, by the machine's id where its claim kept one, else by name; this window's line to it in the same one; a second app device of one machine, a browser, a command line and an agents' device revoked alone listed apart", async () => {
   const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
   const app = { ...FULL, id: "d-mbp", name: "Filament app on MacBook Pro", machine: ID };
   const old = { ...app, id: "d-mbp-old", createdAt: T0 - 50, revokedAt: T0 - 5 };
@@ -375,131 +319,140 @@ test("one card per machine: its app's device and its agents' on one card, by the
   assert.equal(machinesOf([app], [{ ...rows[0], id: "m-other", name: "MacBook Pro" }]).cards[0].row, null);
 
   const p = await open({ devices, app: bridge(rows).app });
-  assert.deepEqual(cards(p.body), ["MBP", "ubuntu DESKTOP", "Raspberry Pi", "Build box"]);
-  const mbp = cardOf(p.body, ID);
-  assert.deepEqual(names(mbp), ["What MBP may do on this machine", "What this machine may do on MBP"], "what it may do here, what this machine may do there");
-  assert.match(textOf(mbp), /^MBP\|Connected\|/);
-  assert.equal(pills(itemOf(mbp, "What MBP may do on this machine")).length, GRANT_ROWS.length);
-  assert.equal(pillOf(mbp, "Let this Filament's agents work on MBP").attrs["aria-pressed"], "true");
-  const ubu = cardOf(p.body, "name:ubuntu desktop");
-  assert.match(textOf(itemOf(ubu, "What ubuntu DESKTOP may do on this machine")), /Its agents can't work here yet: on ubuntu DESKTOP, press Agents under "What this machine may do on Workstation"\./);
-  assert.match(textOf(cardOf(p.body, "m-box")), /^Build box\|Not reachable: Build box doesn't answer\. Check it's on, with Filament open\.\|/);
-  assert.ok(hasClass(itemOf(cardOf(p.body, "m-box"), "What Build box may do on this machine"), "is-muted"), "paired here no way: said so, quietly");
-  assert.deepEqual(names(p.body).slice(-4), ["Command line on build-box", "Phone", "Filament app on MacBook Pro", "Filament agents on Studio"]);
-  assert.ok(buttonsOf(itemOf(p.body, "Filament agents on Studio")).some((b) => textOf(b) === "Forget"), "revoked alone: forgotten from here");
+  assert.deepEqual(groupsIn(p.body).slice(1), [
+    ["Only in this window", ["MBP", "ubuntu DESKTOP", "Build box"]],
+    ["They open this one", ["Raspberry Pi"]],
+    ["Browsers and command lines", ["Command line on build-box", "Phone", "Filament app on MacBook Pro", "Filament agents on Studio"]],
+  ]);
+  const mbp = await pick(p.body, "MBP");
+  assert.deepEqual(byClass(mbp, "mch-sec").map((n) => textOf(n)), ["On Workstation, MBP may", "On MBP, Workstation may", "In this window"], "what it may do here, what this machine may do there");
+  assert.deepEqual(stateIn(p.body, "MBP"), ["Online", "up"]);
+  assert.deepEqual(grantsIn(letsOf(p.body, "MBP")), GRANT_ROWS.map((g) => g.grant).filter((g) => g !== "copies"));
+  assert.equal(isOn(switchOf(await mayThere(p.body, "MBP"), `${THERE_LABEL} (MBP)`)), true);
+  await pick(p.body, "ubuntu DESKTOP");
+  assert.match(textOf(letsOf(p.body, "ubuntu DESKTOP")), /Its chats can't run here yet: on ubuntu DESKTOP, in Settings › Machines, switch on Run my chats there for Workstation\./);
+  await pick(p.body, "Build box");
+  assert.deepEqual(stateIn(p.body, "Build box"), ["No answer", "warn"]);
+  assert.deepEqual(banners(p.body), ["Build box does not answer. Check that it is on, with Filament open.|Try again"]);
+  assert.equal(textOf(letsOf(p.body, "Build box")), "Nothing: it is not paired with this computer.", "paired here no way: said so");
+  assert.ok(pressAt(await pick(p.body, "Filament agents on Studio"), "Forget"), "revoked alone: forgotten from here");
 
-  // A card of its agents alone: Revoke says so, and signs out its agents' device.
-  const raspberry = itemOf(cardOf(p.body, "name:raspberry pi"), "What Raspberry Pi may do on this machine");
-  assert.match(textOf(raspberry), /Its agents' own sign-in here · not seen yet/);
-  buttonsOf(raspberry).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  assert.equal(p.asked.at(-1).description, "Its agents are signed out of this machine at once, and what they have open here ends. They come back when Agents is turned on again on Raspberry Pi.");
+  // One of its agents alone: its end says so, and signs out its agents' device.
+  const raspberry = await pick(p.body, "Raspberry Pi");
+  assert.equal(textOf(rowAt(raspberry, "Last here")), "Last here|Not yet");
+  await press(raspberry, "Unlink…");
+  assert.equal(p.asked.at(-1).description, "Its agents are signed out of this computer at once, and what they have open here ends. They come back when it is let run its chats here again, on Raspberry Pi.");
   assert.deepEqual(p.calls.filter(([m]) => m === "DELETE").at(-1), ["DELETE", "/remote/devices/d-pi-agents", undefined]);
-  assert.ok(buttonsOf(itemOf(p.body, "Filament agents on Raspberry Pi")).some((b) => textOf(b) === "Forget"), "revoked: listed apart, to forget");
+  assert.ok(pressAt(await pick(p.body, "Filament agents on Raspberry Pi"), "Forget"), "revoked: listed apart, to forget");
 });
 
-// (fails before: yes — the review of rd-ui: a machine paired again from a window that kept its old sign-in had its card
-// take the new device, the agents that came in by the old one shown nowhere, and an app paired before rd-id beside one
-// after it was two cards)
-test("one machine's two app devices: the card takes the one its agents came in by, the other listed apart with its own agents' pills; one paired before the claim named the machine joins its card's leftovers; Revoke says what it signs out; a view-only window's hint; the window's own card says so", async () => {
+test("a machine whose agents alone have a sign-in here is said so, and one unlinked opens nothing: neither says it opens this computer", async () => {
+  // Its app's device forgotten already: its window opens nothing here.
+  const p = await open({ devices: [{ ...AGENTS, from: "Laptop" }, { ...FULL, id: "d-desk", name: "Filament app on Desk", revokedAt: T0 }] });
+  const laptop = textOf(await pick(p.body, "Laptop"));
+  assert.match(laptop, /Its agents' own sign-in/);
+  assert.doesNotMatch(laptop, /It opens this computer/);
+  assert.doesNotMatch(textOf(await pick(p.body, "Desk")), /It opens this computer/);
+});
+
+test("one machine's two app devices: its entry takes the one its agents came in by, the other listed apart with its own agents' switches; one paired before the claim named the machine joins its leftovers; each end says what it signs out; a view-only window's hint; the window's own entry says so", async () => {
   const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
   const older = { ...FULL, id: "d-old-app", name: "Filament app on Mac mini", machine: ID, createdAt: T0 - 90 };
   const newer = { ...FULL, id: "d-new-app", name: "Filament app on Mac mini", machine: ID, createdAt: T0 - 10 };
   const olderAgents = { ...AGENTS, id: "d-old-agents", name: "Filament agents on Mac mini", of: "d-old-app", from: "Mac mini", grants: { agents: true, full: true } };
+  const switches = GRANT_ROWS.map((g) => g.grant).filter((g) => g !== "copies");
   // Listed newest first, as the server lists them.
   const p = await open({ devices: [newer, olderAgents, older] });
-  assert.deepEqual(cards(p.body), ["Mac mini"]);
+  assert.deepEqual(groupsIn(p.body).slice(1), [["They open this one", ["Mac mini"]], ["Browsers and command lines", ["Filament app on Mac mini"]]]);
   assert.deepEqual(machinesOf([newer, olderAgents, older]).cards.map((c) => [c.app.id, c.agents?.id]), [["d-old-app", "d-old-agents"]]);
-  assert.equal(pills(itemOf(p.body, "What Mac mini may do on this machine")).length, GRANT_ROWS.length, "its agents' pills on the card");
-  assert.match(textOf(itemOf(p.body, "What Mac mini may do on this machine")), /Full control: Mac mini's agents act here as you/);
-  assert.equal(pills(itemOf(p.body, "Filament app on Mac mini")).length, 0, "the new one, apart, has none of its own");
-  // The new one's Revoke: its window alone.
-  buttonsOf(itemOf(p.body, "Filament app on Mac mini")).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  assert.equal(p.asked.at(-1).description, "Its token stops now, and what it has open here — a terminal, the live view — closes. It pairs again with a new code.");
+  const mini = await pick(p.body, "Mac mini");
+  assert.deepEqual(grantsIn(mini), switches, "its agents' switches in its details");
+  assert.deepEqual([isOn(switchOf(mini, "Full control (Mac mini)")), underOf(mini, "Full control (Mac mini)")], [true, "acts here as you, in any folder"]);
+  // The new one, apart, has none of its own, and its end is its window's alone.
+  const spare = await pick(p.body, "Filament app on Mac mini");
+  assert.deepEqual(switchesIn(spare), []);
+  await press(spare, "Sign it out…");
+  assert.equal(p.asked.at(-1).description, "It stops now, and what it has open here (a terminal, the live view) closes. It comes back with a new code.");
 
-  // Both with agents: the card takes the newest, the window's sign-in now; the one apart shows its own, and its Revoke
+  // Both with agents: the entry takes the newest, the window's sign-in now; the one apart shows its own, and its end
   // says both go.
   const newerAgents = { ...olderAgents, id: "d-new-agents", of: "d-new-app", grants: { agents: true } };
   const two = await open({ devices: [newerAgents, newer, olderAgents, older] });
-  const apart = itemOf(two.body, "Filament app on Mac mini");
-  assert.match(textOf(apart), /Mac mini's agents work here by this sign-in too: Revoke signs both out\./);
-  assert.equal(pillOf(apart, "Agents may work here (Filament agents on Mac mini)").attrs["data-grant"], "agents");
-  assert.equal(pills(apart).length, GRANT_ROWS.length);
-  buttonsOf(apart).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  assert.equal(two.asked.at(-1).title, "Revoke Mac mini?");
-  assert.equal(two.asked.at(-1).description, "Its app and its agents are signed out of this machine at once. To undo, pair it again with a code.");
+  const apart = await pick(two.body, "Filament app on Mac mini");
+  const its = sectionOf(two.body, "By it, Mac mini's agents may");
+  assert.deepEqual(grantsIn(its), switches, "Mac mini's agents work here by this sign-in too");
+  assert.equal(switchOf(its, "Run its chats here (Mac mini)").attrs["data-grant"], "agents");
+  await press(apart, "Sign it out…");
+  assert.equal(two.asked.at(-1).title, "Unlink Mac mini?");
+  assert.equal(two.asked.at(-1).description, "Its app and its agents are signed out of this computer at once. To undo, pair it again with a code.");
   assert.deepEqual(two.calls.filter(([m]) => m === "DELETE").at(-1), ["DELETE", "/remote/devices/d-old-app", undefined]);
 
-  // Paired before the claim named the machine, revoked, beside one after: one card.
+  // Paired before the claim named the machine, revoked, beside one after: one machine.
   const before = { ...FULL, id: "d-before", name: "Filament app on Mac mini", createdAt: T0 - 200, revokedAt: T0 - 100 };
   const one = await open({ devices: [newer, before] });
-  assert.deepEqual(cards(one.body), ["Mac mini"]);
-  assert.match(textOf(itemOf(one.body, "Filament app on Mac mini")), /revoked/);
-  // A card with no agents: its Revoke signs its window out, said so.
-  buttonsOf(itemOf(one.body, "What Mac mini may do on this machine")).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  assert.equal(one.asked.at(-1).description, "Its app is signed out of this machine at once. To undo, pair it again with a code.");
+  assert.deepEqual(groupsIn(one.body).slice(1), [["They open this one", ["Mac mini"]], ["Browsers and command lines", ["Filament app on Mac mini"]]]);
+  assert.equal(stateIn(one.body, "Filament app on Mac mini")[0], "Signed out 2 min ago");
+  // One with no agents: its end signs its window out, said so.
+  await press(await pick(one.body, "Mac mini"), "Unlink…");
+  assert.equal(one.asked.at(-1).description, "Its app is signed out of this computer at once. To undo, pair it again with a code.");
 
-  // A view-only window: no press there lets its agents in.
+  // A view-only window: no switch there lets its agents in.
   const view = await open({ devices: [{ ...newer, scope: "view" }] });
-  assert.match(textOf(itemOf(view.body, "What Mac mini may do on this machine")), /Its agents can't work here: its app is paired view-only\. Pair it again with a full code to let them\./);
-  assert.doesNotMatch(textOf(view.body), /press Agents/);
+  await pick(view.body, "Mac mini");
+  assert.match(textOf(letsOf(view.body, "Mac mini")), /^Look at this computer, and change nothing\. Add it again with a full code to let its chats run here\./);
+  assert.doesNotMatch(textOf(view.body), /switch on Run my chats there/);
 
-  // Opened from that machine's window: its own card says so.
+  // Opened from that machine's window: its own entry says so.
   const far = await open({ devices: [newer], state: { viewer: "remote", device: { id: "d-new-app", name: newer.name, scope: "full" } } });
-  assert.deepEqual(names(far.body), ["What Mac mini (this device) may do on Workstation"]);
+  assert.deepEqual(others(far.body), ["Mac mini (this device)"]);
+  await pick(far.body, "Mac mini (this device)");
+  assert.ok(letsOf(far.body, "Mac mini"), "what it may do on Workstation");
 });
 
-// (fails before: yes — the owner's of 11-08: a switch row for each thing on each machine, two hundred for a hundred
-// machines; no filter)
-test("a long list: from FILTER_FROM machines, or browsers and command lines, a filter by name over each, typed into, the list alone drawn again; none matching, said; a list made short again filters by nothing", async () => {
+test("a long list: from FILTER_FROM machines and devices on, a filter by name over it, typed into, the list alone drawn again; none matching, said; a list made short again filters by nothing", async () => {
   const many = Array.from({ length: FILTER_FROM }, (_, i) => ({ ...FULL, id: `d-${i}`, name: i === 3 ? "Studio" : `Laptop ${i}` }));
   const p = await open({ devices: many });
-  const field = every(p.body, (n) => n.attrs?.["data-filter"] === "devices")[0];
-  assert.ok(field, "a filter over the devices");
-  assert.equal(field.attrs.placeholder, `Filter ${FILTER_FROM} devices`);
+  const field = filterOf(p.body);
+  assert.ok(field, "a filter over the list");
+  assert.equal(field.attrs.placeholder, "Filter");
   const asked = p.calls.length;
   field.attrs.oninput({ target: { value: "stud" } });
-  assert.deepEqual(names(p.body), ["Studio"]);
-  assert.equal(every(p.body, (n) => n.attrs?.["data-filter"] === "devices")[0], field, "the field itself stays");
+  assert.deepEqual(others(p.body), ["Studio"]);
+  assert.equal(filterOf(p.body), field, "the field itself stays");
   assert.equal(p.calls.length, asked, "nothing read again: the list alone drawn");
   field.attrs.oninput({ target: { value: "nothing like it" } });
-  assert.deepEqual(names(p.body), []);
-  assert.match(textOf(p.body), /No devices named so\./);
+  assert.deepEqual(others(p.body), []);
+  assert.match(textOf(p.body), /None is named so\./);
   // Fewer: no filter.
   const few = await open({ devices: many.slice(0, FILTER_FROM - 1) });
-  assert.equal(every(few.body, (n) => n.attrs?.["data-filter"]).length, 0);
+  assert.equal(filterOf(few.body), null);
 
-  // (fails before: yes — the review of ui-machines: a list made short with a filter typed kept filtering, its field
-  // gone, "No devices named so." with nothing to clear it)
+  // Made short with a filter typed: its field gone, nothing filters it still.
   const short = await open({ devices: many });
-  every(short.body, (n) => n.attrs?.["data-filter"] === "devices")[0].attrs.oninput({ target: { value: "Laptop 7" } });
-  assert.deepEqual(names(short.body), ["Laptop 7"]);
-  buttonsOf(itemOf(short.body, "Laptop 7")).find((b) => textOf(b) === "Revoke").attrs.onclick();
-  await settle();
-  buttonsOf(itemOf(short.body, "Laptop 7")).find((b) => textOf(b) === "Forget").attrs.onclick();
-  await settle();
-  assert.equal(every(short.body, (n) => n.attrs?.["data-filter"]).length, 0, "too few for a field");
-  assert.equal(names(short.body).length, FILTER_FROM - 1, "and none filtered out");
+  filterOf(short.body).attrs.oninput({ target: { value: "Laptop 7" } });
+  assert.deepEqual(others(short.body), ["Laptop 7"]);
+  await press(await pick(short.body, "Laptop 7"), "Sign it out…");
+  await press(short.body, "Forget");
+  assert.equal(filterOf(short.body), null, "too few for a field");
+  assert.equal(others(short.body).length, FILTER_FROM - 1, "and none filtered out");
 
-  // The machines, the same: found by a card's name, a pill pressed draws it again with what was typed kept.
+  // The machines, the same: found by name, a switch pressed draws the page again with what was typed kept.
   const apps = Array.from({ length: FILTER_FROM }, (_, i) => ({ ...FULL, id: `d-${i}`, name: `Filament app on ${i === 3 ? "Workbench" : `Box ${i}`}` }));
   const m = await open({ devices: [...apps, { ...AGENTS, of: "d-3", name: "Filament agents on Workbench" }] });
-  const cardsField = every(m.body, (n) => n.attrs?.["data-filter"] === "machines")[0];
-  assert.equal(cardsField.attrs.placeholder, `Filter ${FILTER_FROM} machines`);
-  cardsField.attrs.oninput({ target: { value: "WORK" } });
-  assert.deepEqual(cards(m.body), ["Workbench"]);
-  pillOf(m.body, "Agents may work here (Filament agents on Workbench)").attrs.onclick();
-  await settle();
-  assert.equal(every(m.body, (n) => n.attrs?.["data-filter"] === "machines")[0].attrs.value, "WORK");
-  assert.deepEqual(cards(m.body), ["Workbench"]);
-  // The window's own machines count among them.
+  const typed = filterOf(m.body);
+  typed.attrs.oninput({ target: { value: "WORKB" } });
+  assert.deepEqual(others(m.body), ["Workbench"]);
+  await flip(await pick(m.body, "Workbench"), "Run its chats here (Workbench)");
+  assert.equal(m.calls.filter(([method]) => method === "PATCH").length, 1);
+  assert.equal(filterOf(m.body), typed);
+  assert.deepEqual(others(m.body), ["Workbench"]);
+  // The window's own machines count among them, beside the devices.
   const rows = Array.from({ length: FILTER_FROM }, (_, i) => ({ id: `m-${i}`, name: i === 5 ? "Mac mini" : `Box ${i}`, on: false, kept: false, ready: true, words: null }));
   const app = await open({ app: bridge(rows).app });
-  every(app.body, (n) => n.attrs?.["data-filter"] === "machines")[0].attrs.oninput({ target: { value: "MAC" } });
-  assert.deepEqual(cards(app.body), ["Mac mini"]);
+  filterOf(app.body).attrs.oninput({ target: { value: "MAC" } });
+  assert.deepEqual(others(app.body), ["Mac mini"]);
+  const both = await open({ devices: many.slice(0, FILTER_FROM - 1), app: bridge(rows.slice(5, 6)).app });
+  assert.ok(filterOf(both.body), "machines and devices counted together");
 });
 
 /**
@@ -531,92 +484,96 @@ const bridge = (rows, o = {}) => {
   };
 };
 
-// (fails before: yes — the app's page had Add a machine alone: no switch let this Filament's agents work on another machine)
-test("in the desktop app: each machine's card has a line for this machine there, its Agents pill moved by the app; Forget where a token is kept and the machine does not answer; what stands in the way said, the pill still; a browser shows nothing new", async () => {
+test("in the desktop app: each machine has a line for this machine there, its Run my chats there moved by the app; Forget where a token is kept and the machine does not answer; what stands in the way said, the switch still; a browser shows nothing new", async () => {
   const b = bridge([
     { id: "m-mac", name: "Mac mini", on: false, kept: false, ready: true, words: null },
     { id: "m-box", name: "Build box", on: false, kept: false, ready: false, words: "Build box does not answer: nothing listens at https://10.0.0.5:20343." },
   ]);
   const p = await open({ app: b.app });
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Add a machine", "New code"]);
-  assert.deepEqual(cards(p.body), ["Mac mini", "Build box"]);
-  assert.deepEqual(names(cardOf(p.body, "m-mac")), ["What Mac mini may do on this machine", "What this machine may do on Mac mini"]);
-  assert.match(textOf(itemOf(p.body, "What Mac mini may do on this machine")), /Not paired with this machine/);
-  const agents = "Let this Filament's agents work on Mac mini";
-  const mac = itemOf(p.body, "What this machine may do on Mac mini");
-  assert.equal(pillOf(mac, agents).attrs.title, thereWords("Mac mini"), "its whole meaning in its title");
+  const forgets = (/** @type {any} */ el) => buttonsOf(el).filter((x) => String(x.attrs["aria-label"]).startsWith("Forget"));
+  assert.deepEqual(groupsIn(p.body), [["This computer", ["Workstation"]], ["Only in this window", ["Mac mini", "Build box"]]]);
+  assert.equal(isStill(pressAt(p.body, "Add a machine or a device")), false);
+  await pick(p.body, "Mac mini");
+  assert.match(textOf(letsOf(p.body, "Mac mini")), /it is not paired with this computer/);
+  const agents = `${THERE_LABEL} (Mac mini)`;
+  const mac = await mayThere(p.body, "Mac mini");
+  assert.equal(titleOf(mac, agents), thereWords("Mac mini"), "its whole meaning in its title");
   assert.equal(thereWords("Mac mini"), "This machine's agents may start chats on Mac mini and run commands there as you. What they ask comes to you here.");
-  assert.equal(textOf(pillOf(mac, agents)), "Agents");
-  assert.ok(!buttonsOf(mac).some((x) => String(x.attrs["aria-label"]).startsWith("Forget")), "nothing kept: nothing to forget");
-  const box = itemOf(p.body, "What this machine may do on Build box");
-  assert.match(textOf(box), /Build box does not answer: nothing listens at/);
-  assert.equal(pillOf(box, "Let this Filament's agents work on Build box").attrs.disabled, "", "a machine that does not answer: its pill stays");
-  assert.match(pillOf(box, "Let this Filament's agents work on Build box").attrs.title, /Build box does not answer/, "and its title says why");
+  assert.deepEqual([isOn(switchOf(mac, agents)), isStill(switchOf(mac, agents))], [false, false]);
+  assert.deepEqual(forgets(mac), [], "nothing kept: nothing to forget");
+  await pick(p.body, "Build box");
+  const box = await mayThere(p.body, "Build box");
+  assert.equal(isStill(switchOf(box, `${THERE_LABEL} (Build box)`)), true, "a machine that does not answer: its switch stays");
+  assert.equal(underOf(box, `${THERE_LABEL} (Build box)`), "Build box does not answer: nothing listens at https://10.0.0.5:20343.", "and its line says why");
 
-  pillOf(mac, agents).attrs.onclick();
-  await settle();
+  await pick(p.body, "Mac mini");
+  await flip(await mayThere(p.body, "Mac mini"), agents);
   assert.deepEqual(b.calls.filter((c) => c[0] === "on"), [["on", "m-mac", true]]);
   assert.deepEqual(p.toasts.at(-1), ["This Filament's agents may work on Mac mini", undefined]);
-  const on = itemOf(p.body, "What this machine may do on Mac mini");
-  assert.equal(pillOf(on, agents).attrs["aria-pressed"], "true");
-  assert.ok(!buttonsOf(on).some((x) => String(x.attrs["aria-label"]).startsWith("Forget")), "kept and answering: Agents switches it off");
+  const on = await mayThere(p.body, "Mac mini");
+  assert.equal(isOn(switchOf(on, agents)), true);
+  assert.equal(forgets(on).length, 1, "kept: it may be forgotten too, which a refused Run on asks for (run-on.js `copyRefusal`)");
 
   // Kept, and not answering: Forget, asked first, by the app.
   const quiet = bridge([{ id: "m-mac", name: "Mac mini", on: false, kept: true, ready: false, away: "quiet", words: "Mac mini does not answer." }]);
   const q = await open({ app: { ...quiet.app, agentsFull: async () => ({}) } });
-  // (fails before: yes — the swarm's review of 11-10: a machine that does not answer drew its Agents and Full control off,
-  // where each may still be on there, and Forget beside them read as letting go of nothing live)
-  for (const label of [agents, fullLabel("Mac mini")]) {
-    const unknown = pillOf(q.body, label);
-    assert.equal(unknown.attrs["aria-pressed"], "mixed", label);
-    assert.match(String(unknown.attrs.class), /\bis-unknown\b/, label);
-    assert.equal(unknown.attrs.title, "Mac mini does not answer. Whether it is on there is unknown until it answers.", label);
-  }
+  const full = "Full control there (Mac mini)";
+  await pick(q.body, "Mac mini");
+  // Each may still be on there: said not known, never as switched off, with Forget beside them.
+  const unknown = await mayThere(q.body, "Mac mini");
+  for (const name of [agents, full]) assert.deepEqual([isStill(switchOf(unknown, name)), underOf(unknown, name)], [true, "not known until it answers"], name);
   const notKept = await open({ app: { ...bridge([{ id: "m-mac", name: "Mac mini", on: false, kept: false, ready: false, away: "quiet", words: "Mac mini does not answer." }]).app, agentsFull: async () => ({}) } });
-  assert.equal(pillOf(notKept.body, agents).attrs["aria-pressed"], "false", "no device kept here: off, as it is");
-  buttonsOf(itemOf(q.body, "What this machine may do on Mac mini")).find((x) => x.attrs["aria-label"] === "Forget this Filament's agents on Mac mini").attrs.onclick();
-  await settle();
+  await pick(notKept.body, "Mac mini");
+  const off = await mayThere(notKept.body, "Mac mini");
+  assert.deepEqual([isOn(switchOf(off, agents)), underOf(off, agents)], [false, "once it answers"], "no device kept here: off, as it is");
+  await press(unknown, "Forget this Filament's agents on Mac mini");
   assert.match(q.asked.at(-1).title, /Forget this Filament's agents on Mac mini\?/);
   assert.deepEqual(quiet.calls.at(-1), ["forget", "m-mac"]);
   assert.deepEqual(q.toasts.at(-1), ["Forgotten here, and revoked on Mac mini", undefined]);
-  assert.equal(pillOf(q.body, agents).attrs["aria-pressed"], "false");
+  const forgot = await mayThere(q.body, "Mac mini");
+  assert.deepEqual([isOn(switchOf(forgot, agents)), underOf(forgot, agents), forgets(forgot).length], [false, "once it answers", 0]);
 
   // A browser, and another machine's page: nothing new.
   const plain = await open();
-  assert.ok(!labels(plain.body).includes("Add a machine") && !pills(plain.body).length, "a browser has no app");
-  const far = await open({ app: bridge([{ id: "m-mac", name: "Mac mini", on: false, kept: false, ready: true, words: null }]).app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
-  assert.ok(!labels(far.body).includes("Add a machine") && !pills(far.body).length, "another machine's page drives no window of this one's");
+  assert.deepEqual([others(plain.body), switchesIn(plain.body)], [[], []], "a browser has no app");
+  const idle = bridge([{ id: "m-mac", name: "Mac mini", on: false, kept: false, ready: true, words: null }]);
+  const far = await open({ app: idle.app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
+  assert.deepEqual([others(far.body), switchesIn(far.body), idle.calls], [["Laptop (this device)"], [], []], "another machine's page drives no window of this one's");
+  assert.equal(isStill(pressAt(far.body, "Add a machine or a device")), true);
 });
 
-// (fails before: yes — the review of ui-machines: with its Browser on, a machine's line said the link alone, and what
-// the machine said of this Filament's device there — revoked there — was said nowhere)
-test("a machine's own words are on its line and in its Agents pill's title, its browser link's in its Browser pill's; a line that warns is said so", async () => {
+test("a machine's own words are under its Run my chats there, its browser link's in its browser switch's title", async () => {
   const revoked = "Its agents' device on Mac mini was revoked there: switched on, Mac mini makes a new one.";
   const linked = "Connected: Mac mini's chats open their pages in this app.";
-  const p = await open({ app: { ...bridge([
-    { id: "m-mac", name: "Mac mini", on: false, kept: true, ready: true, words: revoked, browser: true, browserLink: "connected", browserWords: linked },
-    { id: "m-box", name: "Build box", on: false, kept: false, ready: false, words: "Build box does not answer: nothing listens at https://10.0.0.5:20343." },
-  ]).app, browserOn: async () => null } });
-  const mac = itemOf(p.body, "What this machine may do on Mac mini");
-  assert.equal(textOf(lines(mac)[0]), revoked);
-  assert.ok(pillOf(mac, "Let this Filament's agents work on Mac mini").attrs.title.endsWith(revoked));
-  assert.ok(pillOf(mac, "Let Mac mini use this app's browser").attrs.title.endsWith(linked));
-  assert.equal(hasClass(lines(mac)[0], "is-warn"), false);
-  assert.equal(hasClass(lines(itemOf(p.body, "What this machine may do on Build box"))[0], "is-warn"), true);
+  const p = await open({ app: { ...bridge([{ id: "m-mac", name: "Mac mini", on: false, kept: true, ready: true, words: revoked, browser: true, browserLink: "connected", browserWords: linked }]).app, browserOn: async () => null } });
+  await pick(p.body, "Mac mini");
+  const mac = await mayThere(p.body, "Mac mini");
+  assert.equal(underOf(mac, `${THERE_LABEL} (Mac mini)`), revoked);
+  assert.ok(titleOf(letsOf(p.body, "Mac mini"), `${BROWSER_LABEL} (Mac mini)`).endsWith(linked));
+  assert.deepEqual(banners(p.body), [], "nothing stands in its way: no warning");
 });
 
-// (fails before: yes — the hunt on s4c: its card said "Not reachable: Studio doesn't answer. Check it's on", and its line
-// that its changes wait until it answers, where it answered on a wire this app does not speak)
-test("a machine on a wire this app does not speak: its card says which side to update, never that it does not answer; its line, warned, that its changes wait for that update", async () => {
+test("what stands in a machine's way that is not its silence is a warning over its details, before its line is opened", async () => {
+  // As the app says it of a sign-in gone, a view-only one or a tailnet login (desktop/lib/reach.js): no `away`.
+  const why = "This app reaches Build box by your tailnet login, not as a paired device: pair it with a code from its Settings › Machines, and this switch moves.";
+  const p = await open({ app: bridge([{ id: "m-box", name: "Build box", on: false, kept: false, ready: false, words: why }]).app });
+  await pick(p.body, "Build box");
+  assert.ok(banners(p.body).some((w) => w.startsWith(why)), `said over: ${textOf(sectionOf(p.body, "On Build box, Workstation may"))}; in the list: ${stateIn(p.body, "Build box")[0]}; banners: ${banners(p.body).length}`);
+});
+
+test("a machine on a wire this app does not speak: its details say which side to update, never that it does not answer; its switch, that it waits for that update", async () => {
   const why = "Studio runs Filament 9.0.0, too new for this app: update this app.";
   const quiet = { id: "m-box", name: "Build box", on: false, kept: true, ready: false, away: "quiet", words: "Build box does not answer." };
   const p = await open({ app: bridge([{ id: "m-studio", name: "Studio", on: false, kept: true, ready: false, away: "quiet", update: true, words: why }, quiet]).app });
-  assert.ok(textOf(cardOf(p.body, "m-studio")).startsWith(`Studio|${why}|`), textOf(cardOf(p.body, "m-studio")));
-  const line = lines(itemOf(p.body, "What this machine may do on Studio"))[0];
-  assert.deepEqual([textOf(line), hasClass(line, "is-warn")], ["Changes wait for that update", true]);
-  assert.match(textOf(cardOf(p.body, "m-box")), /^Build box\|Not reachable: Build box doesn't answer\./, "one that does not answer: said as that");
-  const away = lines(itemOf(p.body, "What this machine may do on Build box"))[0];
-  assert.deepEqual([textOf(away), hasClass(away, "is-warn")], ["Changes wait until it answers", false]);
+  const studio = await pick(p.body, "Studio");
+  assert.deepEqual(stateIn(p.body, "Studio"), ["Update needed", "warn"]);
+  assert.deepEqual(banners(p.body), [`${why}|Try again`]);
+  assert.doesNotMatch(textOf(studio), /does not answer|No answer/);
+  assert.equal(underOf(await mayThere(p.body, "Studio"), `${THERE_LABEL} (Studio)`), "not known until that update");
+  await pick(p.body, "Build box");
+  assert.deepEqual(stateIn(p.body, "Build box"), ["No answer", "warn"]);
+  assert.match(banners(p.body)[0], /^Build box does not answer\./, "one that does not answer: said as that");
+  assert.equal(underOf(await mayThere(p.body, "Build box"), `${THERE_LABEL} (Build box)`), "not known until it answers");
 });
 
 test("an outcome that went wrong is said as the app said it", async () => {
@@ -624,10 +581,10 @@ test("an outcome that went wrong is said as the app said it", async () => {
     on: (id) => ({ id, name: "Mac mini", on: false, kept: false, ready: false, words: "This app's sign-in on Mac mini is gone.", said: "Not switched on: This app's sign-in on Mac mini is gone.", failed: true }),
   });
   const p = await open({ app: b.app });
-  pillOf(p.body, "Let this Filament's agents work on Mac mini").attrs.onclick();
-  await settle();
+  await pick(p.body, "Mac mini");
+  await flip(await mayThere(p.body, "Mac mini"), `${THERE_LABEL} (Mac mini)`);
   assert.deepEqual(p.toasts.at(-1), ["Not switched on: This app's sign-in on Mac mini is gone.", "err"]);
-  assert.match(textOf(itemOf(p.body, "What this machine may do on Mac mini")), /sign-in on Mac mini is gone/);
+  assert.match(textOf(sectionOf(p.body, "On Mac mini, Workstation may")), /sign-in on Mac mini is gone/);
 });
 
 // (fails before: yes — the store kept a machine only by claiming a pairing's code)
@@ -811,7 +768,7 @@ test("main's switch with fakes: on mints the agents' device with the window's si
 
 // (fails before: yes — the mint was sent no name, so the machine named this Filament's agents for the app's device there,
 // "Filament agents on Filament app on DESKTOP-1", and their chats "From Filament app on DESKTOP-1's agents")
-test("main's switch sends this machine's own name with the mint, as its Settings › Remote access › This machine says it", async (t) => {
+test("main's switch sends this machine's own name with the mint, as its Settings › Machines says it", async (t) => {
   const there = scripted();
   const { flow } = flowOver(t, there, { ownName: () => " DESKTOP-1 " });
   assert.equal((await flow.set("m-mac", true)).on, true);
@@ -856,7 +813,7 @@ test("a machine gone onto a wire this app does not speak: its row says which sid
   const row = (await flow.list()).find((x) => x.id === "m-mac");
   assert.deepEqual([row?.ready, row?.away, row?.update, row?.words, row?.kept], [false, "quiet", true, why, true]);
   const gone = await flow.forget("m-mac");
-  assert.equal(gone.said, `Forgotten here. Mac mini was sent nothing (${why.replace(/\.$/, "")}): it stays listed there until it is revoked in its Settings › Remote access.`);
+  assert.equal(gone.said, `Forgotten here. Mac mini was sent nothing (${why.replace(/\.$/, "")}): it stays listed there until it is revoked in its Settings › Machines.`);
   assert.deepEqual([gone.failed, gone.kept, store.list().length, there.calls.length], [true, false, 0, asked], "nothing sent there");
 });
 
@@ -970,7 +927,7 @@ test("main's switch says what stands in the way, and moves nothing: no answer, t
   assert.match(String(gone.words), /This app's sign-in on Mac mini is gone — revoked there, or signed out: pair it again with Add a machine/);
   // (fails before: yes — s4f: one that lapsed unused there was said revoked)
   const lapsed = (await flowOver(t, scripted({ me: { status: 403, json: { error: "this device went unused here for 90 days…", lapsed: true, days: 90, pair: "/ui/pair.html" } } })).flow.list())[0];
-  assert.equal(lapsed.words, "This app's sign-in on Mac mini ran out: it went unused there for 90 days. Pair it again with Add a machine and a code from its Settings › Remote access.");
+  assert.equal(lapsed.words, "This app's sign-in on Mac mini ran out: it went unused there for 90 days. Pair it again with Add a machine and a code from its Settings › Machines.");
   assert.equal(lapsed.ready, false);
   const view = (await flowOver(t, scripted({ me: { status: 200, json: { who: "device", device: { ...VIEW } } } })).flow.list())[0];
   assert.match(String(view.words), /paired with Mac mini view-only: a full device lets this Filament's agents in/);
@@ -990,7 +947,7 @@ test("main's switch says what stands in the way, and moves nothing: no answer, t
   /** No sign-in at the tunnel's address: Add kept it with no device there. @param {string} origin */
   const unsigned = (origin) => !origin.startsWith("http://127.0.0.1");
   const bare = (await flowOver(t, asLocal(["tunnel-device"]), { machine: { routes: [TUNNEL] }, signedAt: unsigned }).flow.list())[0];
-  assert.equal(bare.words, "This app reaches Mac mini through a tunnel where it is no paired device: remove it from the machines list and add it again by its ssh:// address — Pair makes a code there over SSH; where the Filament app runs there, by the link its Settings › Remote access shows —, and this switch moves.");
+  assert.equal(bare.words, "This app reaches Mac mini through a tunnel where it is no paired device: remove it from the machines list and add it again by its ssh:// address — Pair makes a code there over SSH; where the Filament app runs there, by the link its Settings › Machines shows —, and this switch moves.");
   const before = (await flowOver(t, asLocal([]), { machine: { routes: [TUNNEL] } }).flow.list())[0];
   assert.equal(before.words, "Filament on Mac mini takes this app through a tunnel for its own computer, never as a paired device: update it there (its ⋯ in the machines list), and this switch moves.");
   // (fails before: yes — the review of s0b: a sign-in the tunnel's machine no longer knows read as quiet)
@@ -1125,7 +1082,7 @@ test("the new-chat menu's machines: each one's projects read there as the window
 // (fails before: no — it pins Settings' words, which the new-chat menu's reach leaves as they were)
 test("Settings' switch keeps its own words for a tailnet login and a view-only pairing", async (t) => {
   const tailnet = scripted({ me: { status: 200, json: { who: "tailnet", machine: { id: "m-mac", name: "Mac mini" } } } });
-  assert.match(String((await flowOver(t, tailnet).flow.list())[0].words), /by your tailnet login, not as a paired device: pair it with a code from its Settings › Remote access, and this switch moves\.$/);
+  assert.match(String((await flowOver(t, tailnet).flow.list())[0].words), /by your tailnet login, not as a paired device: pair it with a code from its Settings › Machines, and this switch moves\.$/);
   const viewOnly = scripted({ me: { status: 200, json: { who: "device", device: { ...FULL, scope: "view" }, machine: { id: "m-mac", name: "Mac mini" } } } });
   assert.match(String((await flowOver(t, viewOnly).flow.list())[0].words), /view-only: a full device lets this Filament's agents in\./);
 });
@@ -1275,14 +1232,13 @@ test("main's card: a machine's coding agents' sign-ins as it lists them; Copy ke
   assert.match(String(added.said), /^Copied to Mac mini: Anthropic\. Not copied: Claude work \(Mac mini's provider "\w+" at that address took Anthropic's key in this copy/);
 });
 
-// (fails before: yes — s3c)
-test("the page's card: its coding agents' line, an email masked; Sign in there opens that machine's Settings › Coding agents in its page here; Copy keys lists this computer's providers with a key, the ticked go by the app, its words said", async () => {
+test("a machine's coding agents: their line, an email masked; Sign in there opens that machine's Settings › Coding agents in its page here; Copy keys lists this computer's providers with a key, the ticked go by the app, its words said", async () => {
   /** @type {any[][]} */
   const did = [];
   const agents = [{ name: "Claude Code", state: "in", who: "me@example.com" }, { name: "Codex", state: "out", who: null }];
   /** Whether the machine's coding agents were read as the app answers. */
   let read = true;
-  // The Agents switch's answer, as the app gives it (machine-agents.js `granted`): its sign-ins never read.
+  // The switch's answer, as the app gives it (machine-agents.js `granted`): its sign-ins never read.
   const b = bridge([{ id: "m-mac", name: "Mac mini", on: false, kept: false, ready: true, words: null, agents }], { on: (id, on) => ({ id, name: "Mac mini", on, kept: true, ready: true, words: null }) });
   const app = {
     ...b.app,
@@ -1302,38 +1258,32 @@ test("the page's card: its coding agents' line, an email masked; Sign in there o
   /** @type {(string[] | null)[]} */
   const picks = [["anthropic"], [], null];
   const p = await open({ app, upstreams, pickKeys: async (o) => (sheets.push(o), picks.shift() ?? null) });
-  const signIns = "Coding agents there: Claude Code signed in as m••@example.com · Codex nobody signed in";
-  assert.ok(lines(itemOf(p.body, "What this machine may do on Mac mini")).some((l) => textOf(l) === signIns));
+  const signIns = "Claude Code signed in as m••@example.com · Codex nobody signed in";
+  assert.equal(subOf(rowAt(await pick(p.body, "Mac mini"), "Coding agents there")), signIns);
   // (the hunt on s3c) A switch's answer, which never read the sign-ins, leaves their line and Sign in there standing.
-  pillOf(itemOf(p.body, "What this machine may do on Mac mini"), "Let this Filament's agents work on Mac mini").attrs.onclick();
-  await settle();
+  await flip(await mayThere(p.body, "Mac mini"), `${THERE_LABEL} (Mac mini)`);
   assert.deepEqual(b.calls.filter((c) => c[0] === "on"), [["on", "m-mac", true]]);
-  const mac = itemOf(p.body, "What this machine may do on Mac mini");
-  const said = lines(mac).map((l) => textOf(l));
-  assert.ok(said.includes(signIns), said.join(" | "));
-  const btns = buttonsOf(mac);
-  btns.find((x) => textOf(x) === "Sign in there…").attrs.onclick();
-  btns.find((x) => textOf(x) === "Copy keys…").attrs.onclick();
-  await settle();
+  const mac = await pick(p.body, "Mac mini");
+  assert.equal(subOf(rowAt(mac, "Coding agents there")), signIns);
+  await press(mac, "Sign in there…");
+  await press(mac, "Copy keys…");
   assert.deepEqual(did, [["open", "m-mac", "#/settings/agents"], ["copy", "m-mac", ["anthropic"]]]);
   assert.deepEqual(sheets.map((s) => [s.name, s.providers.map((/** @type {any} */ u) => u.id)]), [["Mac mini", ["anthropic"]]], "an API's provider with a key it can read alone");
   assert.ok(p.toasts.some(([msg]) => msg === "Copied to Mac mini: Anthropic"), JSON.stringify(p.toasts));
   // (the review of s3c) Copy with none ticked is said; Cancel says nothing; neither sends a thing.
-  const copyBtn = () => buttonsOf(itemOf(p.body, "What this machine may do on Mac mini")).find((x) => textOf(x) === "Copy keys…");
-  copyBtn().attrs.onclick();
-  await settle();
+  await press(p.body, "Copy keys…");
   assert.ok(p.toasts.some(([msg]) => msg === "No key copied: none was ticked"), JSON.stringify(p.toasts));
   const toasts = p.toasts.length;
-  copyBtn().attrs.onclick();
-  await settle();
+  await press(p.body, "Copy keys…");
   assert.deepEqual([did.length, p.toasts.length], [2, toasts]);
   // An answer that could not read its coding agents leaves no line standing from before.
   read = false;
   picks.push(["anthropic"]);
-  copyBtn().attrs.onclick();
-  await settle();
-  assert.ok(!lines(itemOf(p.body, "What this machine may do on Mac mini")).some((l) => textOf(l).startsWith("Coding agents there")));
+  await press(p.body, "Copy keys…");
+  assert.equal(rowAt(p.body, "Coding agents there"), null);
   // All signed in: no Sign in there; a browser (no copyKeys in its bridge) has no Copy keys.
   const all = await open({ app: { ...bridge([{ id: "m-mac", name: "Mac mini", on: false, kept: false, ready: true, words: null, agents: [agents[0]] }]).app, openOn: app.openOn } });
-  assert.deepEqual(buttonsOf(itemOf(all.body, "What this machine may do on Mac mini")).map((x) => textOf(x)).filter((x) => /Sign in|Copy keys/.test(x)), []);
+  const signedIn = await pick(all.body, "Mac mini");
+  assert.ok(rowAt(signedIn, "Coding agents there"));
+  assert.deepEqual(buttonsOf(signedIn).map((x) => textOf(x)).filter((x) => /Sign in|Copy keys/.test(x)), []);
 });

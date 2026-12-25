@@ -1,6 +1,6 @@
 // @ts-check
 // Another machine's chats' browser in this app (b-remote, the owner's design of 11-08): with "Let <machine> use this
-// app's browser" on (Settings › Remote access › Machines, kept in the app's own machines.json, lib/machines.js),
+// app's browser" on (Settings › Machines, kept in the app's own machines.json, lib/machines.js),
 // the agent's pages for the person's chats on that machine are real pages of this app — the agent there drives them over
 // a link this app holds to that machine's browser host (src/http/admin/browser.js `HOST_PATH`), and the person sees them
 // drawn natively over the Browser pane of that machine's harness in the window (main.js, lib/rail.js). The link is made
@@ -311,7 +311,7 @@ export function createMachineBrowsers({ machines, cookieOf, keep, pagesFor, pick
     const cookie = await cookieOf(m.partition, origin).catch(() => "");
     if (!still()) return;
     if (!cookie)
-      return refuse(k, route.kind === "ssh" ? `This app holds no sign-in on ${m.name} through its SSH tunnel: remove it from the machines list and add it again by its ssh:// address — Pair makes a code there over SSH.` : `This app holds no sign-in on ${m.name}: pair it again with Add a machine and a code from its Settings › Remote access.`);
+      return refuse(k, route.kind === "ssh" ? `This app holds no sign-in on ${m.name} through its SSH tunnel: remove it from the machines list and add it again by its ssh:// address — Pair makes a code there over SSH.` : `This app holds no sign-in on ${m.name}: pair it again with Add a machine and a code from its Settings › Machines.`);
     let ended = false;
     try {
       /** @type {Socket | null} */
@@ -368,7 +368,7 @@ export function createMachineBrowsers({ machines, cookieOf, keep, pagesFor, pick
             k.pages.closeAll();
             log(`machines: ${m.name}'s link for this app's browser went (${why})`);
           }
-          if (status === 401) return refuse(k, `${m.name} does not know this app's sign-in any more — revoked there, or signed out: pair it again with Add a machine and a code from its Settings › Remote access.`);
+          if (status === 401) return refuse(k, `${m.name} does not know this app's sign-in any more — revoked there, or signed out: pair it again with Add a machine and a code from its Settings › Machines.`);
           if (status === 403) return refuse(k, `${m.name} refused this app's browser: ${why}`);
           later(k, was ? "" : status ? `${m.name} answered ${status}: ${why}` : why);
         },
@@ -448,7 +448,7 @@ export function createMachineBrowsers({ machines, cookieOf, keep, pagesFor, pick
      */
     set(id, on) {
       const m = keep(String(id), on === true);
-      if (!m) return { id: String(id), browser: false, browserLink: "off", browserWords: "This window keeps no such machine now: open Settings › Remote access again.", said: "No such machine in this window", failed: true };
+      if (!m) return { id: String(id), browser: false, browserLink: "off", browserWords: "This window keeps no such machine now: open Settings › Machines again.", said: "No such machine in this window", failed: true };
       if (on && held.get(m.id)?.refused) end(m.id);
       sync();
       log(`machines: ${m.name} ${on ? "may" : "may no longer"} use this app's browser`);

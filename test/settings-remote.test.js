@@ -1,18 +1,21 @@
 // @ts-check
-// Settings › Remote access and the pairing page (the owner's remote Filament of 11-06, Part 1): this machine's name; a
-// pairing started here — a code, counted down, a link for each address another machine reaches it at, the tailnet's
-// first, each with its QR code for a phone, Full or View-only — closed by the device that claims it or by its time; the devices paired, with when each was last seen,
-// Revoke and Forget; read from another machine, pairing is this machine's and the device it is signs itself out. The
+// Settings › Machines as this computer is reached and shared, and the pairing page (the owner's remote Filament of
+// 11-06, Part 1; one page in place of Remote access since 12-25): this computer picked, with its network, its tailnet
+// and what a program here needs; a code made here from Add — counted down, a link for each address another machine
+// reaches this one at, the tailnet's first, with a QR code for a phone, everything or only look — closed by the device
+// that claims it, by its time or with its sheet; the devices paired, with when each was last here, Sign it out and
+// Forget; read from another machine, a code is that machine's to make and the device it is signs itself out. The
 // pairing page's words and link; and the harness, opened by a browser no one paired, sends it to the pairing page.
 // DOM-free: the fake `h`, a scripted `api`, a clock and a timer the test turns.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { renderRemote, leftWords, deviceWords, expiryWords, NEW_KEY_WORDS, linksOf, RAN_OUT_UNREAD_WORDS, SEARCH_ROWS, onTailnet, qrSvg, QR_MODULE, QR_TAILNET_WORDS, QR_LAN_WORDS } from "../src/ui/harness/settings/remote.js";
+import { textOf } from "./helpers/fake-dom.js";
+import { byClass, detailOf, entryAt, every, flip, groupsIn, isOn, isStill, listed, openMachines, pick, press, pressAt, rowAt, sectionOf, settle, stateIn, subOf, switchOf, unfold, unfoldThere } from "./helpers/machines-page.js";
+import { leftWords, deviceWords, expiryWords, NEW_KEY_WORDS, linksOf, RAN_OUT_UNREAD_WORDS, SEARCH_ROWS, onTailnet, qrSvg, QR_MODULE, QR_TAILNET_WORDS, QR_LAN_WORDS } from "../src/ui/harness/settings/machine-words.js";
 import { qrcode } from "../src/ui/harness/vendor/qr/qrcode.mjs";
 import { pairLinks } from "../src/http/admin/remote.js";
-import { SECTIONS, PAGE_ROWS } from "../src/ui/harness/settings/page.js";
+import { MOVED, SECTIONS, PAGE_ROWS } from "../src/ui/harness/settings/page.js";
 import { readFileSync } from "node:fs";
 import { codeOf, deviceName, claimWords, clearWords, givenName, goesTo, inTheClear, mountPair, LOOK_PATH, NO_NAME_WORDS, SLOW_NAME_WORDS, opensAt, pageMove, pageNameOf, printOf, printWords } from "../src/ui/pair.js";
 import { startApp } from "./helpers/app.js";
@@ -21,52 +24,50 @@ import { mockTimers } from "./helpers/clock.js";
 const T0 = Date.parse("2026-11-06T12:00:00Z");
 /** A pairing's link as the network's listener makes it: https, the code and the certificate's fingerprint. */
 const LINK = `https://192.168.1.20:20343/ui/pair.html#code=ABCD-EFGH&fp=${"AB".repeat(32)}`;
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-};
 
-/** Every node under `el` carrying a class. @param {any} el @param {string} cls @returns {any[]} */
-const all = (el, cls) => {
-  /** @type {any[]} */
-  const out = [];
-  /** @param {any} n */
-  const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (String(n.attrs?.class || "").split(/\s+/).includes(cls)) out.push(n);
-    for (const k of n.kids || []) walk(k);
-  };
-  walk(el);
-  return out;
+/** What Add offers, as its sheet says each. */
+const COMPUTER = "A computer with Filament";
+const DEVICE = "A phone or a browser";
+const SERVER = "A server without Filament";
+/** The Add sheet over the page, none where it is closed. @param {any} body */
+const sheetOf = (body) => byClass(byClass(body, "mch-over")[0], "mch-sheet")[0] ?? null;
+/** What Add offers, by its words, none where it offers no such thing. @param {any} body @param {string} label */
+const choiceAt = (body, label) => byClass(sheetOf(body), "is-go").find((n) => textOf(byClass(n, "mch-l")[0]) === label) ?? null;
+/** Add opened. @param {any} body */
+const openAdd = (body) => press(body, "Add a machine or a device");
+/** Add opened and one of what it offers pressed: for a computer, a phone or a browser, a code is made at once. @param {any} body @param {string} [label] */
+const add = async (body, label = DEVICE) => {
+  await openAdd(body);
+  const c = choiceAt(body, label);
+  assert.ok(c, `"${label}" in: ${textOf(sheetOf(body))}`);
+  c.attrs.onclick();
+  await settle();
 };
-/** Every node under `el` carrying one of the classes, in the page's order. @param {any} el @param {string[]} classes @returns {any[]} */
-const anyOf = (el, classes) => {
-  /** @type {any[]} */
-  const out = [];
-  /** @param {any} n */
-  const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (String(n.attrs?.class || "").split(/\s+/).some((c) => classes.includes(c))) out.push(n);
-    for (const k of n.kids || []) walk(k);
-  };
-  walk(el);
-  return out;
+/** The code the sheet shows, "" where it shows none. @param {any} body */
+const codeIn = (body) => textOf(byClass(sheetOf(body), "mch-code")[0]);
+/** The line under the code: how long it is good, a timer that no screen reader reads out each second, or that it is over, which one does. @param {any} body */
+const statusIn = (body) => every(sheetOf(body), (n) => n.attrs?.role === "timer" || n.attrs?.role === "status")[0];
+/** The time the code has left, as the sheet says it now: drawn, then moved in its place. @param {any} body */
+const leftIn = (body) => {
+  const at = statusIn(body)?.kids[1];
+  return at?.textContent ?? textOf(at);
 };
-/** The rows' labels and the listed devices' names, in the page's order. */
-const labels = (/** @type {any} */ el) => anyOf(el, ["settings-row-label", "rset-name"]).map((n) => textOf(n));
-/** A row by its label, or a listed device by its name. @param {any} el @param {string} label */
-const rowOf = (el, label) => {
-  const r = anyOf(el, ["settings-row", "rset-item"]).find((n) => textOf(anyOf(n, ["settings-row-label", "rset-name"])[0]) === label);
-  assert.ok(r, `a row "${label}" in: ${labels(el).join(", ")}`);
+/** The texts with a Copy that says it copies `what`, in the page's order. @param {any} el @param {string} what */
+const copies = (el, what) => byClass(el, "mch-copy").filter((n) => pressAt(n, `Copy ${what}`)).map((n) => textOf(n));
+/** The code's links in the sheet. @param {any} body */
+const linksIn = (body) => copies(sheetOf(body), "the link");
+/** The QR codes in sight. @param {any} body */
+const qrsIn = (body) => byClass(body, "mch-qr");
+/** Every word under a node, what shows on hover among them. @param {any} el */
+const saidIn = (el) => [textOf(el), ...every(el, (n) => n.attrs?.title).map((n) => String(n.attrs.title))].join("|");
+/** A row of the one picked, that must be there. @param {any} body @param {string} label */
+const rowOf = (body, label) => {
+  const r = rowAt(detailOf(body), label);
+  assert.ok(r, `a row "${label}" in: ${textOf(detailOf(body))}`);
   return r;
 };
-/** A button by its name or words. @param {any} el @param {string} name */
-const button = (el, name) => {
-  const b = buttonsOf(el).find((x) => x.attrs["aria-label"] === name || textOf(x) === name);
-  assert.ok(b, `a button "${name}" in: ${buttonsOf(el).map((x) => x.attrs["aria-label"] || textOf(x)).join(", ")}`);
-  return b;
-};
-/** A Copy pressed, its press handed its button as the page's is: the button that shows the check. @param {any} b */
-const pressCopy = (b) => b.attrs.onclick({ currentTarget: b });
+/** What the sheet says where nothing brings another machine here yet. */
+const UNREACHED = /Nothing on your network reaches this computer yet\. Turn it on/;
 
 /**
  * The page over scripted routes: a Filament that pairs, lists and revokes devices as the server does — its open codes
@@ -75,12 +76,13 @@ const pressCopy = (b) => b.attrs.onclick({ currentTarget: b });
  * Firewall answers (`allow`); none: a schema without it.
  * `devicesFail`: whether the list's read fails now, as a restart or a dropped connection fails it. `devicesHold`: a
  * promise the list's answer, made as it is asked, waits for before it lands (none: at once); `pairHold`, a code's.
- * @param {{ state?: Record<string, any>, devices?: any[], devicesRefused?: boolean, devicesFail?: () => boolean, devicesHold?: () => Promise<unknown> | null, pairHold?: () => Promise<unknown> | null, links?: string[], confirm?: boolean, skew?: number, codes?: { id: string, scope: string, leftMs: number }[],
+ * `pairFail`: whether a code is refused now.
+ * @param {{ state?: Record<string, any>, devices?: any[], devicesRefused?: boolean, devicesFail?: () => boolean, devicesHold?: () => Promise<unknown> | null, pairHold?: () => Promise<unknown> | null, pairFail?: () => boolean, links?: string[], confirm?: boolean, skew?: number, codes?: { id: string, scope: string, leftMs: number }[],
  *   lan?: { enabled?: boolean, state: (cfg: { enabled: boolean, port: number }, fresh: boolean) => any, allow?: () => any, newKey?: () => any },
- *   tailnet?: { serve?: boolean, trustOwnLogin?: boolean, state: (cfg: { serve: boolean, trustOwnLogin: boolean, port: number }, fresh: boolean) => any, retry?: (cfg: any) => any }, app?: any, machines?: boolean, qr?: () => Promise<any>,
- *   sshSetup?: (o: any) => unknown, machineMap?: (o: any) => any }} [o]
+ *   tailnet?: { serve?: boolean, trustOwnLogin?: boolean, state: (cfg: { serve: boolean, trustOwnLogin: boolean, port: number }, fresh: boolean) => any, retry?: (cfg: any) => any }, app?: any, qr?: () => Promise<any>,
+ *   sshSetup?: (o: any) => unknown, start?: string }} [o]
  *   `app`: the desktop app's bridge, where the page runs in it. `qr`: the QR encoder's load (none: the vendored one, at once).
- *   `sshSetup`: the setup sheet's opening, recorded
+ *   `sshSetup`: the setup sheet's opening, recorded. `start`: what the page opens on
  */
 async function open(o = {}) {
   /** server.lan as kept. */
@@ -106,14 +108,10 @@ async function open(o = {}) {
   };
   /** @type {[string, string, any][]} */
   const calls = [];
-  /** @type {[string, string | undefined][]} */
-  const toasts = [];
   /** @type {string[]} */
   const copied = [];
   /** @type {[string, any][]} */
   const copiedAs = [];
-  /** @type {string[]} */
-  const went = [];
   /** @type {(() => void)[]} */
   const timers = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
@@ -160,6 +158,7 @@ async function open(o = {}) {
     if (path === "/remote/pair" && method === "POST") {
       const held = o.pairHold?.();
       if (held) await held;
+      if (o.pairFail?.()) throw Object.assign(new Error("refused"), { status: 503, body: { error: "Filament is restarting" } });
       const links = o.links ?? [LINK];
       const c = { id: `c${++made}`, code: made === 1 ? "ABCD-EFGH" : `WXYZ-000${made}`, scope: init.body.scope, expiresAt: st() + 300_000 };
       // The server keeps five codes open: a sixth lets the oldest go (services/devices.js OPEN_CODES).
@@ -188,10 +187,7 @@ async function open(o = {}) {
     if (path === "/remote/sign-out") return { ok: true };
     throw Object.assign(new Error(`no route ${method} ${path}`), { status: 404, body: { error: `no route ${path}` } });
   };
-  const body = /** @type {any} */ (fakeH("div", {}));
-  const io = {
-    h: fakeH,
-    bus: () => () => undefined,
+  const { body, toasts, went } = await openMachines({
     api,
     // The page's copy (lib/clipboard.js, pinned by clipboard.test.js) says each: here, what it names and the button pressed.
     copy: async (/** @type {string} */ s, /** @type {any} */ how) => {
@@ -207,15 +203,10 @@ async function open(o = {}) {
         if (i >= 0) timers.splice(i, 1);
       };
     },
-    go: (/** @type {string} */ p) => void went.push(p),
     app: o.app ?? null,
-    machines: o.machines,
-    machineMap: o.machineMap,
     qr: o.qr ?? (async () => qrcode),
     ...(o.sshSetup ? { sshSetup: o.sshSetup } : {}),
-  };
-  renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, io);
-  await settle();
+  }, o.start ? { start: o.start } : {});
   return {
     body,
     calls,
@@ -239,153 +230,172 @@ async function open(o = {}) {
       codes.push(c);
       return c.id;
     },
+    /** Every code open closed by another window. */
+    closeElsewhere: () => void (codes = []),
     /** The codes the server holds open now. */
     openIds: () => (sweep(), codes.map((c) => c.id)),
     timers,
   };
 }
 
-test("Machines and Remote access sit together under Filament after Connect other apps", () => {
+test("Machines is one page, under Filament after Connect other apps, and Remote access's address leads to it", () => {
   const ids = SECTIONS.map((s) => s.id);
   assert.equal(ids.indexOf("machines"), ids.indexOf("connect") + 1);
-  assert.equal(ids.indexOf("remote"), ids.indexOf("machines") + 1);
   assert.deepEqual(SECTIONS.find((s) => s.id === "machines"), { id: "machines", group: "Filament", label: "Machines", icon: "monitor" });
-  assert.deepEqual(SECTIONS.find((s) => s.id === "remote"), { id: "remote", group: "Filament", label: "Remote access", icon: "globe" });
-  assert.equal(PAGE_ROWS.remote, SEARCH_ROWS);
+  assert.ok(!ids.includes("remote"), "one page, not two");
+  assert.equal(MOVED.remote, "machines", "a link to #/settings/remote opens it");
+  assert.equal(PAGE_ROWS.machines, SEARCH_ROWS);
 });
 
-// (fails before: yes — the page said nothing of this computer's calls without the owner key: /state had no `ownerless`)
 test("this computer's read says the calls that came without the owner key, and from which programs; a read without it says nothing", async () => {
   const p = await open({ state: { ownerless: { count: 3, refused: true, programs: [{ agent: "curl/8.4.0", count: 2, lastAt: T0 }, { agent: "python-requests/2.32", count: 1, lastAt: T0 }] } } });
-  assert.deepEqual(labels(p.body).slice(0, 3), ["This machine", "Programs on this computer", "Calls without the owner key"]);
-  const row = textOf(rowOf(p.body, "Calls without the owner key"));
-  assert.match(row, /3 calls since Filament started came from a program here without its owner key, refused: curl\/8\.4\.0 \(2\), python-requests\/2\.32 \(1\)/);
-  assert.match(row, /owner\.key/);
-  assert.match(row, /a browser pairs with filament open/);
-  const legacy = await open({ state: { ownerless: { count: 1, refused: false, programs: [{ agent: "curl/8.4.0", count: 1, lastAt: T0 }] } } });
-  assert.match(textOf(rowOf(legacy.body, "Calls without the owner key")), /without its owner key, answered all the same: curl/);
-  const none = await open({ state: { ownerless: { count: 0, programs: [] } } });
-  assert.match(textOf(rowOf(none.body, "Calls without the owner key")), /No program on this computer reached Filament's admin API, run socket, terminal or browser's host without its owner key or a pairing/);
+  const row = rowOf(p.body, "Programs on this computer");
+  assert.match(subOf(row), / · 3 calls without it refused$/);
+  assert.match(row.attrs.title, /3 calls since Filament started came from a program here without its owner key, refused: curl\/8\.4\.0 \(2\), python-requests\/2\.32 \(1\)/);
+  assert.match(row.attrs.title, /owner\.key/);
+  assert.match(row.attrs.title, /a browser pairs with filament open/);
+  const legacy = rowOf((await open({ state: { ownerless: { count: 1, refused: false, programs: [{ agent: "curl/8.4.0", count: 1, lastAt: T0 }] } } })).body, "Programs on this computer");
+  assert.match(subOf(legacy), / · 1 call without it answered$/);
+  assert.match(legacy.attrs.title, /without its owner key, answered all the same: curl/);
+  const none = rowOf((await open({ state: { ownerless: { count: 0, programs: [] } } })).body, "Programs on this computer");
+  assert.doesNotMatch(subOf(none), /call/);
+  assert.match(none.attrs.title, /No program on this computer reached Filament's admin API, run socket, terminal or browser's host without its owner key or a pairing/);
   const elsewhere = await open({ state: { viewer: "remote" } });
-  assert.ok(!labels(elsewhere.body).includes("Calls without the owner key"), "another machine's read carries none");
-  assert.ok(!labels(elsewhere.body).includes("Programs on this computer"), "nor what a program here needs");
+  assert.equal(rowAt(detailOf(elsewhere.body), "Programs on this computer"), null, "another machine's read carries none, nor what a program here needs");
 });
 
-// (fails before: yes — s0c: nothing said, or set, what a program on this computer needs)
-test("Programs on this computer: Owner key by default, said in words; Any program sets server.loopbackTrust legacy, said as every account's", async () => {
+test("Programs on this computer: Owner key by default, said in words; Any sets server.loopbackTrust legacy, said as every account's", async () => {
   const p = await open({ state: { ownerless: { count: 0, programs: [] } } });
   const trust = rowOf(p.body, "Programs on this computer");
-  assert.match(textOf(trust), /any other program here is refused/);
-  assert.equal(button(trust, "Owner key").attrs["aria-selected"], "true", "the schema's own, where the config names none");
-  button(trust, "Any program").attrs.onclick();
-  await settle();
+  assert.equal(subOf(trust), "Need your owner key to use Filament");
+  assert.match(trust.attrs.title, /any other program here is refused/);
+  assert.equal(pressAt(trust, "Owner key").attrs["aria-checked"], "true", "the schema's own, where the config names none");
+  await press(trust, "Any");
   assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2]?.set, { "server.loopbackTrust": "legacy" });
   const open2 = await open({ state: { ownerless: { count: 0, programs: [] }, config: { server: { loopbackTrust: "legacy" } } } });
   const said = rowOf(open2.body, "Programs on this computer");
-  assert.equal(button(said, "Any program").attrs["aria-selected"], "true");
-  assert.match(textOf(said), /every other account on this computer/);
+  assert.equal(pressAt(said, "Any").attrs["aria-checked"], "true");
+  assert.equal(subOf(said), "Any program here uses Filament as you, with no key");
+  assert.match(said.attrs.title, /every other account on this computer/);
 });
 
-// (fails before: yes — Settings had no Remote access: nothing paired another machine)
-test("a pairing here: Full or View-only, its code and links with Copy, counted down; the device that claims it closes it", async () => {
+test("a code made here: everything or only look, its link and a command line's with Copy, counted down; the device that claims it closes it, and is the one picked", async () => {
   const p = await open();
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"]);
-  assert.match(textOf(rowOf(p.body, "This machine")), /Workstation/);
-  assert.match(textOf(p.body), /No other machine is paired with this one yet\.\|Browsers and command lines\|No browser or command line is paired yet\./);
-  button(p.body, "View-only").attrs.onclick();
-  await settle();
-  assert.equal(button(p.body, "View-only").attrs["aria-selected"], "true", "the scope picked shows");
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  assert.deepEqual(p.calls.find(([m, path]) => m === "POST" && path === "/remote/pair")?.[2], { scope: "view" });
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for", "Links"]);
-  assert.match(textOf(rowOf(p.body, "Code")), /ABCD-EFGH/);
-  assert.match(textOf(rowOf(p.body, "Code")), /For a view-only device: it reads\. Type it on the other machine's pairing page, or open a link below there\./);
-  assert.equal(all(p.body, "rset-left")[0].kids.join(""), "5:00");
-  assert.ok(textOf(p.body).includes(`Or in its terminal: filament connect ${LINK}`));
-  assert.ok(!textOf(p.body).includes("Through an SSH tunnel"), "said only where nothing reaches this machine");
-  const [toLink, toCode] = [button(rowOf(p.body, "Links"), "Copy the link"), button(rowOf(p.body, "Code"), "Copy the code")];
-  pressCopy(toLink);
-  pressCopy(toCode);
-  await settle();
-  assert.deepEqual(p.copied, [LINK, "ABCD-EFGH"]);
-  assert.deepEqual(p.copiedAs, [["the link", toLink], ["the code", toCode]], "each said by the page's copy, as the check on the icon pressed");
+  assert.deepEqual(groupsIn(p.body), [["This computer", ["Workstation"]]]);
+  assert.match(textOf(p.body), /No other machine or device yet\. Add one, and you open this computer from it\./);
+  await add(p.body);
+  await press(sheetOf(p.body), "Only look");
+  assert.equal(pressAt(sheetOf(p.body), "Only look").attrs["aria-checked"], "true", "the scope picked shows");
+  const asked = p.calls.filter(([m, path]) => m === "POST" && path === "/remote/pair").map(([, , b]) => b);
+  assert.deepEqual(asked, [{ scope: "full" }, { scope: "view" }], "a code is of one scope: another picked makes another");
+  assert.deepEqual(p.openIds(), ["c2"], "and ends the one before");
+  assert.equal(codeIn(p.body), "WXYZ-0002");
+  await press(sheetOf(p.body), "Copy the code");
+  assert.deepEqual([p.copied.pop(), p.copiedAs.pop()?.[0]], ["WXYZ-0002", "the code"]);
+  assert.ok(textOf(sheetOf(p.body)).includes("or open the link there"));
+  assert.equal(leftIn(p.body), "5:00");
+  assert.deepEqual(copies(sheetOf(p.body), "the command"), [`filament connect ${LINK}`]);
+  assert.doesNotMatch(textOf(sheetOf(p.body)), UNREACHED, "said only where nothing reaches this computer");
+  const toLink = pressAt(sheetOf(p.body), "Copy the link");
+  await press(sheetOf(p.body), "Copy the link");
+  assert.deepEqual(p.copied, [LINK]);
+  assert.deepEqual(p.copiedAs, [["the link", toLink]], "said by the page's copy, as the check on the icon pressed");
   await p.pass(3000);
-  assert.equal(all(p.body, "rset-left")[0].textContent, "4:57", "counted down each second");
+  assert.equal(leftIn(p.body), "4:57", "counted down each second");
   p.claim("MacBook");
   await p.pass(2000);
   assert.ok(p.toasts.some(([m]) => m === "MacBook is paired"), JSON.stringify(p.toasts));
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "MacBook", "New code"], "the code closed, the device listed");
-  assert.match(textOf(rowOf(p.body, "MacBook")), /Browser · view-only · not seen yet/);
+  assert.equal(sheetOf(p.body), null, "the sheet closed with its code");
+  assert.deepEqual(groupsIn(p.body), [["This computer", ["Workstation"]], ["Browsers and command lines", ["MacBook"]]], "the device listed");
+  assert.deepEqual(stateIn(p.body, "MacBook"), ["Not used yet · view-only", ""]);
+  assert.equal(entryAt(p.body, "MacBook").attrs["aria-current"], "true", "and picked, to look at next");
+  assert.match(textOf(rowOf(p.body, "May do")), /View-only: reads, changes nothing/);
   assert.equal(p.timers.length, 0, "no timer left running");
 });
 
-test("a code nobody claims runs out at 0:00; Cancel ends it; with no address another machine reaches, the page says how to share", async () => {
+test("a code nobody claims runs out at 0:00, and another is made from there; Cancel ends it; with no address another machine reaches, the sheet says how to share", async () => {
   const p = await open({ links: [] });
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for", "Not reachable yet"]);
-  assert.doesNotMatch(textOf(rowOf(p.body, "Code")), /open a link/, "no link to open");
-  assert.match(textOf(rowOf(p.body, "Not reachable yet")), /Turn it on for your network/);
+  await add(p.body, COMPUTER);
+  assert.equal(codeIn(p.body), "ABCD-EFGH");
+  assert.deepEqual(linksIn(p.body), []);
+  assert.doesNotMatch(textOf(sheetOf(p.body)), /this link/, "no link to open");
+  assert.match(textOf(sheetOf(p.body)), UNREACHED);
   await p.pass(300_000);
-  assert.ok(p.toasts.some(([m]) => /^The code ran out/.test(m)));
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"]);
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  button(rowOf(p.body, "Good for"), "Cancel").attrs.onclick();
-  await settle();
+  assert.equal(codeIn(p.body), "");
+  assert.equal(textOf(statusIn(p.body)), "The code ran out.");
+  assert.equal(p.timers.length, 0);
+  await press(sheetOf(p.body), "Make a new code");
+  assert.equal(codeIn(p.body), "WXYZ-0002");
+  await press(sheetOf(p.body), "Cancel");
   assert.ok(p.calls.some(([m, path]) => m === "DELETE" && path === "/remote/pair?id=c2"), "its own code, by its id");
   assert.deepEqual(p.openIds(), []);
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"], "no code it showed is said as open elsewhere");
+  assert.equal(sheetOf(p.body), null);
+  assert.doesNotMatch(textOf(p.body), /made earlier/, "no code it showed is said as open elsewhere");
   assert.equal(p.timers.length, 0);
 });
 
-// (fails before: yes — any device paired since the code was shown closed it, Cancel closed every code, a code left open
-// was never said again, and a double press opened two)
-test("the page knows its own code: another code's claim leaves it open, Cancel ends it alone, codes left open are said and closed, one press one code", async () => {
+test("the page knows its own code: another code's claim leaves it open, closing its sheet ends it alone, codes open elsewhere are said and closed, one press one code", async () => {
   const p = await open();
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(p.body);
   const a = p.openElsewhere();
   const b = p.openElsewhere();
   await p.pass(2000);
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for", "Links", "Codes open"]);
-  assert.match(textOf(rowOf(p.body, "Codes open")), /^Codes open\|2 codes made earlier — in another window, by filament pair, or here before the page was opened again — are still open, the newest good for 4:58\./);
+  assert.equal(codeIn(p.body), "ABCD-EFGH");
+  assert.match(textOf(sheetOf(p.body)), /2 codes made earlier are still open/);
   p.claim("Phone", a);
   await p.pass(2000);
   assert.ok(!p.toasts.some(([m]) => /Phone is paired/.test(m)), "another code's claim is not this one's");
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Phone", "Code", "Good for", "Links", "Codes open"], "its code stays, the device is listed");
-  button(rowOf(p.body, "Good for"), "Cancel").attrs.onclick();
-  await settle();
-  assert.deepEqual(p.openIds(), [b], "Cancel ends this page's code alone");
-  assert.match(textOf(rowOf(p.body, "Codes open")), /^Codes open\|A code made earlier/);
-  button(rowOf(p.body, "Codes open"), "Close it").attrs.onclick();
-  await settle();
-  assert.deepEqual(p.openIds(), []);
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Phone", "New code"]);
+  assert.equal(codeIn(p.body), "ABCD-EFGH", "its code stays");
+  assert.deepEqual(listed(p.body), ["Workstation", "Phone"], "the device is listed");
+  assert.equal(entryAt(p.body, "Phone").attrs["aria-current"], null, "and not picked: nobody waits for it here");
+  assert.match(textOf(sheetOf(p.body)), /A code made earlier is still open/);
+  await press(sheetOf(p.body), "Close");
+  assert.deepEqual(p.openIds(), [b], "closing the sheet ends this page's code alone");
+  await add(p.body);
+  assert.match(textOf(sheetOf(p.body)), /A code made earlier is still open/);
+  await press(sheetOf(p.body), "Close it");
+  assert.deepEqual(p.openIds(), ["c4"], "the one made elsewhere closed, this sheet's own left open");
+  assert.doesNotMatch(textOf(sheetOf(p.body)), /made earlier/);
+  assert.equal(codeIn(p.body), "WXYZ-0004");
 
-  const again = await open({ codes: [{ id: "left", scope: "full", leftMs: 120_000 }] });
-  assert.match(textOf(rowOf(again.body, "Codes open")), /A code made earlier .* is still open, the newest good for 2:00\./, "a code left open is said on coming back");
-  const make = button(rowOf(again.body, "New code"), "Make a code");
+  // A press takes what it pressed away at once, so a double press finds nothing to press again; and one that lands
+  // twice all the same leaves one code open.
+  const again = await open();
+  await openAdd(again.body);
+  const make = choiceAt(again.body, DEVICE);
   make.attrs.onclick();
-  make.attrs.onclick();
+  assert.equal(choiceAt(again.body, DEVICE), null);
   await settle();
   assert.equal(again.calls.filter(([m, path]) => m === "POST" && path === "/remote/pair").length, 1, "one press, one code");
+  const twice = await open();
+  await openAdd(twice.body);
+  const both = choiceAt(twice.body, DEVICE);
+  both.attrs.onclick();
+  both.attrs.onclick();
+  await settle();
+  assert.equal(twice.openIds().length, 1, "one code open");
   const remote = await open({ state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } }, codes: [{ id: "x", scope: "full", leftMs: 60_000 }] });
-  assert.ok(!labels(remote.body).includes("Codes open"), "another machine is told of no code");
+  assert.doesNotMatch(textOf(remote.body), /made earlier/, "another machine is told of no code");
 });
 
-// (fails before: yes — the page counted the server's expiresAt on its own clock: ten minutes behind, the code ran out at
-// once; ten ahead, it counted from 15:00 and never saw its claim)
+// A code this page does not show is still a way in: the page said so as it opened, before the person asked for one more.
+test("a code left open is said on coming back, before another is made, and closed from there", async () => {
+  const p = await open({ codes: [{ id: "left", scope: "full", leftMs: 120_000 }] });
+  assert.match(textOf(p.body), /A code made earlier is still open/);
+  await press(p.body, "Close it");
+  assert.deepEqual(p.openIds(), []);
+  const five = await open({ codes: ["a", "b", "c", "d", "e"].map((id) => ({ id, scope: "full", leftMs: 200_000 })) });
+  assert.match(textOf(five.body), /5 codes made earlier are still open/);
+});
+
 test("the countdown and the claim follow the server's own time, whatever the page's clock says", async () => {
   for (const skew of [-10 * 60_000, 10 * 60_000]) {
     const p = await open({ skew });
-    button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-    await settle();
-    assert.equal(all(p.body, "rset-left")[0].kids.join(""), "5:00", `skew ${skew}`);
+    await add(p.body);
+    assert.equal(leftIn(p.body), "5:00", `skew ${skew}`);
     await p.pass(3000);
-    assert.equal(all(p.body, "rset-left")[0].textContent, "4:57", `skew ${skew}`);
-    assert.ok(!p.toasts.some(([m]) => /ran out/.test(m)), `skew ${skew}: not run out`);
+    assert.equal(leftIn(p.body), "4:57", `skew ${skew}`);
+    assert.equal(codeIn(p.body), "ABCD-EFGH", `skew ${skew}: not run out`);
     p.claim("MacBook");
     await p.pass(2000);
     assert.ok(p.toasts.some(([m]) => m === "MacBook is paired"), `skew ${skew}: ${JSON.stringify(p.toasts)}`);
@@ -393,51 +403,44 @@ test("the countdown and the claim follow the server's own time, whatever the pag
   }
 });
 
-// (fails before: yes — the review of p1-review: a claim in the code's last seconds, after its last look, was said as run
-// out and its device was not listed; a sixth code let the oldest go on the server, and the page still said it open; a
-// list that could not be read ended a code still open)
 test("a claim in the code's last seconds is said as paired, its device listed; a sixth code reads the open codes again; a list that fails ends no code", async () => {
   const p = await open();
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(p.body);
   await p.pass(298_000);
   p.claim("MacBook");
   await p.pass(2000);
   assert.ok(p.toasts.some(([m]) => m === "MacBook is paired"), JSON.stringify(p.toasts));
-  assert.ok(!p.toasts.some(([m]) => /ran out/.test(m)), "not run out");
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "MacBook", "New code"], "the device listed");
+  assert.equal(sheetOf(p.body), null, "not run out");
+  assert.deepEqual(listed(p.body), ["Workstation", "MacBook"], "the device listed");
+  assert.equal(entryAt(p.body, "MacBook").attrs["aria-current"], "true");
   assert.equal(p.timers.length, 0);
 
   const five = await open({ codes: ["a", "b", "c", "d", "e"].map((id) => ({ id, scope: "full", leftMs: 200_000 })) });
-  assert.match(textOf(rowOf(five.body, "Codes open")), /^Codes open\|5 codes made earlier/);
-  button(rowOf(five.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(five.body);
   assert.deepEqual(five.openIds(), ["b", "c", "d", "e", "c1"], "the server keeps five");
-  assert.match(textOf(rowOf(five.body, "Codes open")), /^Codes open\|4 codes made earlier/, "the one it let go is not said as open");
+  assert.match(textOf(sheetOf(five.body)), /4 codes made earlier are still open/, "the one it let go is not said as open");
 
   // The list failing from the code's making on, its read just after it too: still no news of the code.
   let failing = false;
   const flaky = await open({ devicesFail: () => failing });
   failing = true;
-  button(rowOf(flaky.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(flaky.body);
   await flaky.pass(4000);
   assert.ok(!flaky.toasts.some(([m]) => /no longer open/.test(m)), JSON.stringify(flaky.toasts));
-  assert.ok(labels(flaky.body).includes("Code"), "its code still shows");
+  assert.equal(codeIn(flaky.body), "ABCD-EFGH", "its code still shows");
   failing = false;
   flaky.claim("Phone");
   await flaky.pass(2000);
   assert.ok(flaky.toasts.some(([m]) => m === "Phone is paired"), JSON.stringify(flaky.toasts));
 });
 
-// (fails before: yes — the review of fx-pair-settings: an older read of the list, answered after a newer one, stood
-// for it - the device just paired gone from the list, the code it took said open)
 test("an older read of the list, answered after a newer one, stands for nothing", async () => {
   let hold = false;
   let release = () => {};
-  const p = await open({ devicesHold: () => (hold ? ((hold = false), new Promise((r) => (release = () => r(undefined)))) : null) });
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  let making = false;
+  const once = () => (hold ? ((hold = false), new Promise((r) => (release = () => r(undefined)))) : null);
+  const p = await open({ devicesHold: once, pairHold: () => (making ? new Promise(() => {}) : null) });
+  await add(p.body);
   hold = true;
   await p.pass(2000);
   p.claim("Phone");
@@ -445,17 +448,19 @@ test("an older read of the list, answered after a newer one, stands for nothing"
   assert.ok(p.toasts.some(([m]) => m === "Phone is paired"), JSON.stringify(p.toasts));
   release();
   await settle();
-  // Drawn again by a choice that reads nothing: the list as the newer read said it.
-  button(p.body, "View-only").attrs.onclick();
-  await settle();
-  assert.ok(labels(p.body).includes("Phone"), labels(p.body).join(", "));
-  assert.ok(!labels(p.body).includes("Codes open"), "the code it took is not said as open");
+  // Drawn again by presses that read nothing — an entry picked, a code asked for and not made yet: the list as the
+  // newer read said it.
+  await pick(p.body, "Workstation");
+  assert.deepEqual(listed(p.body), ["Workstation", "Phone"]);
+  making = true;
+  await add(p.body);
+  assert.match(textOf(sheetOf(p.body)), /Making a code…/);
+  assert.doesNotMatch(textOf(sheetOf(p.body)), /made earlier/, "the code it took is not said as open");
 
   // One that failed, landing after a newer one that read the list, says nothing of the list either.
   let failNext = false;
-  const q = await open({ devicesFail: () => failNext && !(failNext = false), devicesHold: () => (hold ? ((hold = false), new Promise((r) => (release = () => r(undefined)))) : null) });
-  button(rowOf(q.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  const q = await open({ devicesFail: () => failNext && !(failNext = false), devicesHold: once });
+  await add(q.body);
   [failNext, hold] = [true, true];
   await q.pass(2000);
   q.claim("Tablet");
@@ -463,16 +468,11 @@ test("an older read of the list, answered after a newer one, stands for nothing"
   assert.ok(q.toasts.some(([m]) => m === "Tablet is paired"), JSON.stringify(q.toasts));
   release();
   await settle();
-  button(q.body, "View-only").attrs.onclick();
-  await settle();
-  assert.ok(labels(q.body).includes("Tablet"), labels(q.body).join(", "));
-  assert.doesNotMatch(textOf(q.body), /Filament is restarting/, "no failure said of a list read since");
+  await pick(q.body, "Workstation");
+  assert.deepEqual(listed(q.body), ["Workstation", "Tablet"]);
+  assert.doesNotMatch(saidIn(q.body), /as last read|Filament is restarting/, "no failure said of a list read since");
 });
 
-// (fails before: yes — the review of fx-pair-settings: a read was dropped as soon as a newer one began, so where every
-// read took longer than the look none landed and a device that paired was not seen until the code's end; the code was
-// drawn only once the list read after its making answered; a code's links came from a listener read made before it, of
-// an address the machine no longer had; at the code's end a list that could not be read was said as "ran out")
 test("reads slower than the look still land; a code is drawn before its list read answers, with its own links; an unread end says it cannot tell", async () => {
   // Every read of the list answers 3 s after it is asked; the look asks every 2.
   /** @type {{ r: (v?: unknown) => void, at: number }[]} */
@@ -480,8 +480,7 @@ test("reads slower than the look still land; a code is drawn before its list rea
   let clock = 0;
   let slowOn = false;
   const slow = await open({ devicesHold: () => (slowOn ? new Promise((r) => queue.push({ r, at: clock + 3000 })) : null) });
-  button(rowOf(slow.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(slow.body);
   slowOn = true;
   slow.claim("Phone");
   for (let i = 0; i < 10 && !slow.toasts.some(([m]) => m === "Phone is paired"); i++) {
@@ -495,19 +494,18 @@ test("reads slower than the look still land; a code is drawn before its list rea
   assert.ok(clock <= 6000, `seen within a look and a read: ${clock} ms`);
   for (const q of queue) q.r();
 
-  // The code drawn while the list read after its making has not answered — the page drawn as it was asked
-  // ("Starting…") before the code came.
+  // The code drawn while the list read after its making has not answered.
   let hold = false;
   let release = () => {};
   let pairGo = () => {};
   const drawn = await open({ devicesHold: () => (hold ? ((hold = false), new Promise((r) => (release = () => r(undefined)))) : null), pairHold: () => new Promise((r) => (pairGo = () => r(undefined))) });
   hold = true;
-  button(rowOf(drawn.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  assert.ok(!labels(drawn.body).includes("Code"), "asked, not made yet");
+  await add(drawn.body);
+  assert.equal(codeIn(drawn.body), "", "asked, not made yet");
+  assert.match(textOf(sheetOf(drawn.body)), /Making a code…/);
   pairGo();
   await settle();
-  assert.ok(labels(drawn.body).includes("Code"), labels(drawn.body).join(", "));
+  assert.equal(codeIn(drawn.body), "ABCD-EFGH");
   release();
   await settle();
 
@@ -521,30 +519,27 @@ test("reads slower than the look still land; a code is drawn before its list rea
     state: async (/** @type {{ enabled: boolean, port: number }} */ cfg) => ({ on: true, port: cfg.port, listening: { port: cfg.port }, error: null, fingerprint: FP, addresses: [`https://${addr}:${cfg.port}`], platform: "linux", firewall: null }),
   };
   const moved = await open({ lan, links: [NEW_LINK] });
+  assert.match(subOf(rowOf(moved.body, "On my network")), /192\.168\.1\.20/, "read before the code");
   addr = "10.0.0.7";
-  button(rowOf(moved.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  const links = textOf(rowOf(moved.body, "Links"));
-  assert.ok(links.includes(NEW_LINK) && !links.includes("192.168.1.20"), `the code's own, not the read before it: ${links}`);
+  await add(moved.body);
+  assert.deepEqual(linksIn(moved.body), [NEW_LINK], "the code's own, not the read before it");
 
-  // The list read at the code's end could not be read: whether a device took it is not said either way.
+  // The list read at the code's end could not be read: that it cannot tell whether a device took it is said.
   let failing = false;
   const unread = await open({ devicesFail: () => failing });
-  button(rowOf(unread.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(unread.body);
   await unread.pass(298_000);
   failing = true;
   await unread.pass(2000);
   assert.ok(unread.toasts.some(([m]) => m === RAN_OUT_UNREAD_WORDS), JSON.stringify(unread.toasts));
-  assert.ok(!unread.toasts.some(([m]) => /^The code ran out/.test(m)), "not said as run out");
 
-  // A page left while the end's read was on its way says nothing.
+  // A page left while the end's read was on its way says nothing, of a device that took the code either.
   let endHold = false;
   let endGo = () => {};
   const left = await open({ devicesHold: () => (endHold ? ((endHold = false), new Promise((r) => (endGo = () => r(undefined)))) : null) });
-  button(rowOf(left.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(left.body);
   await left.pass(299_000);
+  left.claim("Phone");
   endHold = true;
   await left.pass(1000);
   const before = left.toasts.length;
@@ -552,6 +547,32 @@ test("reads slower than the look still land; a code is drawn before its list rea
   endGo();
   await settle();
   assert.equal(left.toasts.length, before, JSON.stringify(left.toasts.slice(before)));
+});
+
+test("a code is said as run out only where it ran out unclaimed: not where its end could not be read, nor closed in another window, nor refused in its making", async () => {
+  /** What the sheet says under the place of the code, for each way it shows none. @type {Record<string, string>} */
+  const said = {};
+  let failing = false;
+  const unread = await open({ devicesFail: () => failing });
+  await add(unread.body);
+  await unread.pass(298_000);
+  failing = true;
+  await unread.pass(2000);
+  said.unread = textOf(statusIn(unread.body));
+
+  const closed = await open();
+  await add(closed.body);
+  closed.closeElsewhere();
+  await closed.pass(2000);
+  assert.ok(closed.toasts.some(([m]) => m === "The code is no longer open: it was used, or closed in another window"), JSON.stringify(closed.toasts));
+  said.closed = textOf(statusIn(closed.body));
+
+  const refused = await open({ pairFail: () => true });
+  await add(refused.body);
+  assert.deepEqual(refused.toasts, [["No code: Filament is restarting", "err"]]);
+  said.refused = textOf(statusIn(refused.body));
+
+  assert.deepEqual(Object.entries(said).filter(([, words]) => /ran out/.test(words)).map(([way]) => way), [], JSON.stringify(said));
 });
 
 // (fails before: yes — linksOf was not; pinned to the server's own pairLinks)
@@ -563,8 +584,6 @@ test("a code's links on the page are the server's: each address, the code and th
   assert.deepEqual(linksOf({ ...net, fingerprint: null }, "X"), [], "no certificate: none");
 });
 
-// (fails before: yes — the review of p1-review: a code's links were the ones its making said, so the network turned on
-// while it showed brought none)
 test("the network turned on while a code shows brings the code's links, as the server makes them; turned off takes them", async () => {
   const FP = `${"AB:".repeat(31)}AB`;
   const lan = {
@@ -574,24 +593,21 @@ test("the network turned on while a code shows brings the code's links, as the s
         : { on: false, port: cfg.port, listening: null, error: null, fingerprint: null, addresses: [], platform: "linux", firewall: null },
   };
   const p = await open({ lan, links: [] });
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  assert.ok(!labels(p.body).includes("Links"));
-  assert.ok(labels(p.body).includes("Not reachable yet"));
-  button(p.body, "Reach this machine on my network").attrs.onclick();
-  await settle();
-  assert.ok(labels(p.body).includes("Links"), labels(p.body).join(", "));
-  assert.ok(textOf(rowOf(p.body, "Links")).includes(LINK), textOf(rowOf(p.body, "Links")));
-  assert.ok(textOf(p.body).includes(`Or in its terminal: filament connect ${LINK}`));
-  button(p.body, "Reach this machine on my network").attrs.onclick();
-  await settle();
-  assert.ok(!labels(p.body).includes("Links"), "off: none");
-  assert.ok(labels(p.body).includes("Not reachable yet"));
+  await add(p.body);
+  assert.deepEqual(linksIn(p.body), []);
+  assert.match(textOf(sheetOf(p.body)), UNREACHED);
+  await flip(detailOf(p.body), "On my network");
+  assert.deepEqual(linksIn(p.body), [LINK]);
+  assert.deepEqual(copies(sheetOf(p.body), "the command"), [`filament connect ${LINK}`]);
+  assert.doesNotMatch(textOf(sheetOf(p.body)), UNREACHED);
+  await flip(detailOf(p.body), "On my network");
+  assert.deepEqual(linksIn(p.body), [], "off: none");
+  assert.match(textOf(sheetOf(p.body)), UNREACHED);
 });
 
-// (fails before: yes — nothing turned a listener on for the network, said its certificate, or read Windows Firewall)
 test("On my network: off until turned on; on, its port, its addresses and the certificate's fingerprint with Copy, and Windows Firewall with Allow, asked here alone; a port in use is said", async () => {
   const FP = `${"AB:".repeat(31)}AB`;
+  const NEW_FP = `${"CD:".repeat(31)}EF`;
   let fw = { open: false, fix: true, words: "Windows Firewall lets no other machine reach port 20343 yet." };
   let busy = false;
   /** @type {boolean[]} */
@@ -609,67 +625,80 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
     allow: () => ((fw = { open: true, fix: false, words: "Windows Firewall lets the machines on this network reach port 20343." }), { ok: true, firewall: fw }),
     newKey: () => ({ fingerprint: NEW_FP }),
   };
-  const NEW_FP = `${"CD:".repeat(31)}EF`;
   const p = await open({ lan });
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Reach this machine on my network", "New code"], "off: the switch alone");
+  const net = () => rowOf(p.body, "On my network");
+  assert.equal(subOf(net()), "Off: nothing on your network reaches this computer");
+  assert.deepEqual([isOn(switchOf(net(), "On my network")), byClass(detailOf(p.body), "mch-more").length], [false, 0], "off: the switch alone");
   /** @type {() => void} */
   let go = () => {};
   held = { promise: new Promise((r) => (go = r)), go };
-  button(p.body, "Reach this machine on my network").attrs.onclick();
-  await settle();
+  await flip(detailOf(p.body), "On my network");
   assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2].set, { "server.lan.enabled": true });
-  assert.match(textOf(p.body), /Reading where it listens…/, "what was read of it off is not what it is now");
+  assert.equal(subOf(net()), "Reading where it listens…", "what was read of it off is not what it is now");
   held = null;
   go();
   await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Reach this machine on my network", "Port", "Addresses", "Certificate", "Certificate key", "Windows Firewall", "New code"]);
-  assert.equal(button(p.body, "Reach this machine on my network").attrs["aria-checked"], "true");
-  assert.match(textOf(rowOf(p.body, "Addresses")), /https:\/\/192\.168\.1\.20:20343\|.*https:\/\/10\.0\.0\.7:20343/);
-  assert.ok(textOf(rowOf(p.body, "Certificate")).includes(FP));
-  pressCopy(button(rowOf(p.body, "Certificate"), "Copy the fingerprint"));
-  await settle();
+  assert.equal(isOn(switchOf(net(), "On my network")), true);
+  assert.equal(subOf(net()), "Windows Firewall lets no other machine reach port 20343 yet.", "what stands in the way, on the row itself");
+  await unfold(p.body, "On my network");
+  assert.deepEqual(copies(detailOf(p.body), "the address"), ["https://192.168.1.20:20343", "https://10.0.0.7:20343"]);
+  assert.equal(every(rowOf(p.body, "Port"), (n) => n.tag === "input")[0].value, "20343");
+  assert.deepEqual(copies(rowOf(p.body, "Certificate"), "the fingerprint"), [FP]);
+  await press(rowOf(p.body, "Certificate"), "Copy the fingerprint");
   assert.deepEqual(p.copied, [FP]);
   assert.match(textOf(rowOf(p.body, "Windows Firewall")), /lets no other machine reach port 20343 yet/);
-  button(rowOf(p.body, "Windows Firewall"), "Allow").attrs.onclick();
-  await settle();
+  await press(net(), "Allow");
   assert.ok(p.calls.some(([m, path]) => m === "POST" && path === "/remote/lan/firewall"));
   assert.ok(p.toasts.some(([m]) => m === "Windows Firewall lets this network reach Filament"), JSON.stringify(p.toasts));
   assert.match(textOf(rowOf(p.body, "Windows Firewall")), /lets the machines on this network reach port 20343/);
-  button(rowOf(p.body, "Windows Firewall"), "Check again").attrs.onclick();
-  await settle();
+  assert.deepEqual([subOf(net()), pressAt(net(), "Allow")], ["192.168.1.20:20343 · the firewall lets it through", null]);
+  await press(rowOf(p.body, "Windows Firewall"), "Check again");
   assert.equal(fresh.at(-1), true, "Check again reads the firewall afresh");
-  // (fails before: yes — s4g: there was no way to make the key anew) New key, on this computer, once the person said so.
-  assert.match(textOf(rowOf(p.body, "Certificate key")), /Renewing the certificate keeps its key, so paired devices go on/);
-  button(rowOf(p.body, "Certificate key"), "New key…").attrs.onclick();
-  await settle();
+  // New key, on this computer, once the person said so.
+  assert.match(pressAt(rowOf(p.body, "Certificate"), "New key…").attrs.title, /renewing the certificate keeps it, a new one has every device pair again/);
+  await press(rowOf(p.body, "Certificate"), "New key…");
   assert.ok(p.calls.some(([m, path]) => m === "POST" && path === "/remote/lan/new-key"));
-  assert.ok(textOf(rowOf(p.body, "Certificate")).includes(NEW_FP), "the new certificate's fingerprint");
+  assert.deepEqual(copies(rowOf(p.body, "Certificate"), "the fingerprint"), [NEW_FP], "the new certificate's fingerprint");
   assert.ok(p.toasts.some(([m]) => m === "A new key and certificate: pair each device again"), JSON.stringify(p.toasts));
   assert.match(NEW_KEY_WORDS, /Every machine and command line paired over the network pinned the old one: each stops reaching this machine there until it pairs again with a new code\./);
   const kept = await open({ lan: { ...lan, enabled: true }, confirm: false });
-  button(rowOf(kept.body, "Certificate key"), "New key…").attrs.onclick();
-  await settle();
+  await unfold(kept.body, "On my network");
+  await press(rowOf(kept.body, "Certificate"), "New key…");
   assert.ok(!kept.calls.some(([, path]) => path === "/remote/lan/new-key"), "said no: nothing asked");
-  // A port another program holds: said, and nothing more drawn for it.
+  // A port another program holds: said, and the port to change with it; no address nor certificate of one that does not listen.
   busy = true;
-  button(p.body, "Reach this machine on my network").attrs.onclick();
-  await settle();
-  button(p.body, "Reach this machine on my network").attrs.onclick();
-  await settle();
-  assert.match(textOf(p.body), /It does not listen: port 20343 is in use by another program: choose another port\./);
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Reach this machine on my network", "Port", "New code"]);
+  await flip(detailOf(p.body), "On my network");
+  await flip(detailOf(p.body), "On my network");
+  assert.equal(subOf(net()), "It does not listen: port 20343 is in use by another program: choose another port");
+  assert.ok(rowAt(detailOf(p.body), "Port"));
+  assert.deepEqual(["Address", "Addresses", "Certificate"].filter((l) => rowAt(detailOf(p.body), l)), []);
 
   // Read from a full device on another machine: no Allow — Windows asks the person at this machine.
   busy = false;
   fw = { open: false, fix: true, words: "Windows Firewall lets no other machine reach port 20343 yet." };
   const far = await open({ lan: { ...lan, enabled: true }, state: { viewer: "remote", device: { id: "d1", name: "Laptop", scope: "full" } } });
+  await unfold(far.body, "On my network");
   assert.match(textOf(rowOf(far.body, "Windows Firewall")), /Allow it on Workstation itself: Windows asks the person there to confirm\./);
-  assert.ok(!buttonsOf(rowOf(far.body, "Windows Firewall")).some((b) => textOf(b) === "Allow"));
-  assert.ok(!labels(far.body).includes("Certificate key"), "a new key is made on this computer alone");
+  assert.equal(pressAt(far.body, "Allow"), null);
+  assert.deepEqual(copies(rowOf(far.body, "Certificate"), "the fingerprint"), [FP]);
+  assert.equal(pressAt(far.body, "New key…"), null, "a new key is made on this computer alone");
   // A view-only device sees none of it.
   const view = await open({ lan: { ...lan, enabled: true }, devicesRefused: true, state: { viewer: "remote", device: { id: "d2", name: "Phone", scope: "view" } } });
-  assert.ok(!labels(view.body).includes("Reach this machine on my network"));
+  assert.equal(rowAt(detailOf(view.body), "On my network"), null);
   assert.ok(!view.calls.some(([, path]) => path.startsWith("/remote/lan")), "nor asks for it");
+});
+
+// The server reads the firewall only while it listens (GET /remote/lan): off, or its port taken, no read is on its way.
+test("a network listener that is off, or did not start, is not said to be reading Windows Firewall", async () => {
+  const lan = { state: async (/** @type {{ enabled: boolean, port: number }} */ cfg) => ({ on: cfg.enabled, port: cfg.port, listening: null, error: cfg.enabled ? `port ${cfg.port} is in use by another program: choose another port` : null, fingerprint: null, addresses: [], platform: "win32", firewall: null }) };
+  /** @type {string[]} */
+  const reading = [];
+  for (const enabled of [false, true]) {
+    const p = await open({ lan: { ...lan, enabled } });
+    await unfold(p.body, "On my network");
+    if (/Reading what it lets through/.test(textOf(detailOf(p.body)))) reading.push(enabled ? "its port taken" : "off");
+  }
+  assert.deepEqual(reading, []);
 });
 
 const TS_NAME = "desktop-1.tail5e6f7a.ts.net";
@@ -680,14 +709,13 @@ const tsState = (cfg, more = {}) => ({
   funnel: false, error: null, enable: null, unread: null, platform: "win32", ...more,
 });
 
-// (fails before: yes — nothing shared this Filament on a tailnet: tailscale serve was the person's to run by hand)
-test("Machines joins the two directions by ID, changes grants only here and opens the other side there", async () => {
+test("a machine picked joins the two directions by its id: what it may do here changes here alone, what this one may do there is changed there", async () => {
   let reads = 0, adds = 0;
   /** @type {string[][]} */
   const opened = [];
   /** @type {[string, boolean][]} */
   const browser = [];
-  const p = await open({ machines: true, devices: [
+  const p = await open({ devices: [
     { id: "d1", name: "Studio", kind: "browser", machine: "studio", scope: "full" },
     { id: "a1", name: "Studio agents", from: "Studio", scope: "agent", of: "d1", grants: { agents: true } },
   ], app: {
@@ -704,56 +732,49 @@ test("Machines joins the two directions by ID, changes grants only here and open
     openOn: (.../** @type {string[]} */ args) => opened.push(args),
   } });
   assert.equal(reads, 1);
-  assert.equal(all(p.body, "mnet-node").length, 2);
-  assert.match(textOf(p.body), /Offline/);
-  button(p.body, "List").attrs.onclick();
-  await settle();
-  assert.equal(button(p.body, "List").attrs["aria-checked"], "true");
-  assert.equal(button(p.body, "Map").attrs["aria-checked"], "false");
-  button(p.body, "Inspect Studio").attrs.onclick();
-  await settle();
-  const panel = all(p.body, "mnet-inspector")[0];
-  assert.match(textOf(panel), /Studio lets this machine/);
-  assert.match(textOf(panel), /This machine lets Studio/);
-  assert.match(textOf(panel), /Run chats there · use its coding agents\|—\|Models and keys · without asking · full control/);
-  assert.equal(button(panel, "Run its chats here (Studio)").attrs.role, "switch");
-  assert.equal(button(panel, "Run its chats here (Studio)").attrs["aria-checked"], "true");
-  assert.equal(button(panel, "Act without asking (Studio)").attrs["aria-checked"], "false");
-  button(panel, "Use my models and keys (Studio)").attrs.onclick();
-  await settle();
+  assert.deepEqual(groupsIn(p.body), [["This computer", ["Workstation"]], ["Only in this window", ["Studio", "Portable"]]]);
+  assert.deepEqual([stateIn(p.body, "Studio"), stateIn(p.body, "Portable")], [["Online", "up"], ["No answer", "warn"]]);
+  await press(p.body, "Map");
+  assert.equal(byClass(p.body, "mnet-node").length, 2);
+  assert.deepEqual(["List", "Map"].map((l) => pressAt(p.body, l).attrs["aria-checked"]), ["false", "true"]);
+  await press(p.body, "List");
+  assert.equal(byClass(p.body, "mnet-node").length, 0);
+  assert.deepEqual(["List", "Map"].map((l) => pressAt(p.body, l).attrs["aria-checked"]), ["true", "false"]);
+  await pick(p.body, "Studio");
+  const here = () => sectionOf(p.body, "On Workstation, Studio may");
+  const there = await unfoldThere(p.body, "Studio", "Workstation");
+  assert.ok(rowAt(there, "Run chats, use its coding agents"), `what it lets this one do, and nothing else: ${textOf(there)}`);
+  assert.equal(subOf(rowAt(there, "Set on Studio")), "Use its coding agents: yes · act without asking: no");
+  assert.deepEqual(["Run its chats here (Studio)", "Act without asking (Studio)"].map((l) => isOn(switchOf(here(), l))), [true, false]);
+  await flip(here(), "Use my models and keys (Studio)");
   assert.deepEqual(p.calls.filter(([m]) => m === "PATCH"), [["PATCH", "/remote/devices/a1", { grants: { models: true } }]]);
-  button(p.body, "Use my browser (Studio)").attrs.onclick();
-  await settle();
+  assert.equal(isOn(switchOf(here(), "Use my models and keys (Studio)")), true);
+  await flip(here(), "Use my browser (Studio)");
   assert.deepEqual(browser, [["studio", true]]);
-  assert.equal(button(p.body, "Use my browser (Studio)").attrs["aria-checked"], "true");
+  assert.equal(isOn(switchOf(here(), "Use my browser (Studio)")), true);
   assert.equal(p.calls.filter(([m]) => m === "PATCH").length, 1, "the browser belongs to the app, separate from agent grants");
-  button(p.body, "Change on Studio").attrs.onclick();
+  await press(p.body, "Change on Studio");
   assert.deepEqual(opened, [["studio", "#/settings/machines"]]);
-  button(p.body, "Close inspector").attrs.onclick();
-  await settle();
-  assert.equal(all(p.body, "mnet-inspector").length, 0);
-  button(p.body, "Refresh").attrs.onclick();
-  await settle();
+  const narrow = () => byClass(p.body, "is-picked").length;
+  assert.equal(narrow(), 1);
+  await press(p.body, "All machines");
+  assert.equal(narrow(), 0, "a narrow page goes back to its list");
+  await press(p.body, "Ask your machines again");
   assert.equal(reads, 2);
-  button(p.body, "Add a machine…").attrs.onclick();
-  await settle();
+  await add(p.body, COMPUTER);
   assert.deepEqual(p.calls.filter(([m]) => m === "POST").map(([, path]) => path), ["/remote/pair"], "the sheet opens with its code");
-  assert.equal(textOf(all(p.body, "mnet-code")[0]), "ABCD-EFGH");
-  button(p.body, "Enter a code instead…").attrs.onclick();
+  assert.equal(codeIn(p.body), "ABCD-EFGH");
+  await press(sheetOf(p.body), "Enter a code…");
   assert.equal(adds, 1);
-  await settle();
-  assert.equal(all(p.body, "mnet-link").length, 0);
+  assert.equal(sheetOf(p.body), null);
   assert.equal(p.calls.filter(([m]) => m === "DELETE").length, 1, "and its code goes with it");
-  button(p.body, "Add a machine…").attrs.onclick();
-  await settle();
-  button(p.body, "Cancel").attrs.onclick();
-  await settle();
-  assert.equal(all(p.body, "mnet-code").length, 0);
+  await add(p.body, COMPUTER);
+  await press(sheetOf(p.body), "Cancel");
+  assert.equal(sheetOf(p.body), null);
   assert.equal(p.calls.filter(([m]) => m === "DELETE").length, 2);
 });
 
-// (fails before: yes — the sheet gave a code no machine could reach, and Share it… left it for another page)
-test("Add a machine on one nothing reaches yet: the network turned on and Windows Firewall opened from the sheet, its code and its link in sight", async () => {
+test("Add a computer on one nothing reaches yet: the network turned on and Windows Firewall opened from the sheet, its code and its link in sight", async () => {
   let fw = { open: false, fix: true, words: "Windows Firewall lets no other machine reach port 20343 yet." };
   const print = `${"AB:".repeat(31)}CD`;
   const lan = {
@@ -763,57 +784,57 @@ test("Add a machine on one nothing reaches yet: the network turned on and Window
         : { on: false, port: cfg.port, listening: null, error: null, fingerprint: null, addresses: [], platform: "win32", firewall: null },
     allow: () => ((fw = { open: true, fix: false, words: "Windows Firewall lets the machines on this network reach port 20343." }), { ok: true, firewall: fw }),
   };
-  const p = await open({ machines: true, lan, links: [], devices: [], app: { addMachine: () => {}, machineMap: async () => ({ checkedAt: Date.now(), nodes: [], edges: [] }) } });
-  button(p.body, "Add a machine…").attrs.onclick();
-  await settle();
-  const sheet = () => all(p.body, "mnet-link")[0];
-  assert.match(textOf(sheet()), /Other machines can't reach this one yet/);
-  button(sheet(), "Turn on").attrs.onclick();
-  await settle();
+  const p = await open({ lan, links: [], devices: [], app: { addMachine: () => {}, machineMap: async () => ({ at: T0, nodes: [] }) } });
+  await add(p.body, COMPUTER);
+  const sheet = () => sheetOf(p.body);
+  assert.match(textOf(sheet()), UNREACHED);
+  await press(sheet(), "Turn on");
   assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2].set, { "server.lan.enabled": true });
-  assert.equal(textOf(all(sheet(), "mnet-code")[0]), "ABCD-EFGH", "the same code");
-  assert.match(textOf(sheet()), /https:\/\/192\.168\.1\.20:20343\/ui\/pair\.html#code=ABCD-EFGH/);
+  assert.equal(codeIn(p.body), "ABCD-EFGH", "the same code");
+  assert.match(linksIn(p.body).join(" "), /^https:\/\/192\.168\.1\.20:20343\/ui\/pair\.html#code=ABCD-EFGH&fp=\w+$/);
   assert.match(textOf(sheet()), /lets no other machine reach port 20343 yet/);
-  button(sheet(), "Allow").attrs.onclick();
-  await settle();
-  assert.doesNotMatch(textOf(sheet()), /Firewall|can't reach/);
+  await press(sheet(), "Allow");
+  assert.doesNotMatch(textOf(sheet()), /Firewall|reaches this computer yet/);
 });
 
-test("the Machines inspector identifies the remote viewer and the machine giving it access", async () => {
+test("the machine a page is read from is said as this device, and what it may do as the read machine's to let", async () => {
   const device = { id: "d", name: "Laptop", scope: "full", machine: "laptop", kind: "browser" };
-  const p = await open({ machines: true, state: { viewer: "remote", device }, devices: [device] });
-  button(p.body, "Inspect Laptop").attrs.onclick();
-  await settle();
-  assert.match(textOf(all(p.body, "mnet-inspector")[0]), /Workstation lets Laptop \(this device\)/);
+  const p = await open({ state: { viewer: "remote", device }, devices: [device] });
+  assert.deepEqual(groupsIn(p.body), [["The machine you view", ["Workstation"]], ["They open this one", ["Laptop (this device)"]]]);
+  const el = await pick(p.body, "Laptop (this device)");
+  assert.equal(textOf(byClass(el, "mch-hd")[0].kids[1].kids[0]), "Laptop (this device)");
+  assert.ok(sectionOf(p.body, "On Workstation, Laptop may"));
 });
 
-test("a remote Machines page never probes the desktop or offers a code here", async () => {
-  let probes = 0;
-  const p = await open({ machines: true, devicesRefused: true, state: { viewer: "remote", device: { id: "d", scope: "view" } },
-    app: { machineMap: async () => probes++, agentMachines: async () => probes++, addMachine: () => probes++ } });
-  assert.equal(probes, 0);
-  assert.equal(all(p.body, "mnet-add").length, 0);
-  assert.equal(all(p.body, "mnet-node").length, 0);
-  assert.ok(!textOf(p.body).includes("Make a code"));
+test("a page read by a device never probes the desktop or offers a code here", async () => {
+  for (const viewer of ["remote", "local"]) {
+    let probes = 0;
+    const p = await open({ devicesRefused: true, start: "add", state: { viewer, device: { id: "d", name: "Phone", scope: "view" } },
+      app: { machineMap: async () => probes++, agentMachines: async () => probes++, machineLoads: async () => probes++, addMachine: () => probes++ } });
+    assert.equal(isStill(pressAt(p.body, "Add a machine or a device")), true);
+    assert.equal(sheetOf(p.body), null, "nor where its address asks for Add");
+    assert.deepEqual(listed(p.body), ["Workstation", "Phone (this device)"], "it reads no other");
+    await press(p.body, "Map");
+    assert.deepEqual([byClass(p.body, "mnet-node").length, byClass(p.body, "mnet-add").length], [0, 0]);
+    assert.ok(!p.calls.some(([, path]) => path.startsWith("/remote/pair")));
+    assert.equal(probes, 0, viewer);
+  }
 });
 
-test("Machines and Remote access hide tailnet identities, addresses and pairing links until shown", async () => {
-  for (const machines of [false, true]) {
-    const p = await open({ machines, tailnet: { serve: true, state: (cfg) => tsState(cfg) }, links: [`https://${TS_NAME}/ui/pair.html#code=ABCD-EFGH`] });
-    if (machines) button(p.body, "Add a machine…").attrs.onclick();
-    await settle();
-    if (!machines) button(p.body, "Make a code").attrs.onclick();
-    await settle();
-    assert.doesNotMatch(textOf(p.body), /tail5e6f7a|owner@example/);
-    assert.equal(all(p.body, "rset-qr").length, 0);
-    button(p.body, "Show tailnet").attrs.onclick();
-    await settle();
-    assert.ok(textOf(p.body).includes(TS_NAME));
-    assert.equal(all(p.body, "rset-qr").length, machines ? 0 : 1, "a picture for a phone, on Remote access alone");
-    button(p.body, "Hide tailnet").attrs.onclick();
-    await settle();
-    assert.doesNotMatch(textOf(p.body), /tail5e6f7a|owner@example/);
-    assert.equal(all(p.body, "rset-qr").length, 0);
+test("this computer's details and a code's sheet hide tailnet identities, addresses and pairing links until shown", async () => {
+  for (const kind of [DEVICE, COMPUTER]) {
+    const p = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg) }, links: [`https://${TS_NAME}/ui/pair.html#code=ABCD-EFGH`] });
+    await unfold(p.body, "Over Tailscale");
+    await add(p.body, kind);
+    assert.doesNotMatch(saidIn(p.body), /tail5e6f7a|owner@example/);
+    assert.equal(qrsIn(p.body).length, 0);
+    await press(sheetOf(p.body), "Show tailnet");
+    assert.ok(textOf(sheetOf(p.body)).includes(TS_NAME));
+    assert.ok(textOf(detailOf(p.body)).includes(TS_NAME));
+    assert.equal(qrsIn(p.body).length, kind === DEVICE ? 1 : 0, "a picture for a phone, where the code is for one");
+    await press(sheetOf(p.body), "Hide tailnet");
+    assert.doesNotMatch(saidIn(p.body), /tail5e6f7a|owner@example/);
+    assert.equal(qrsIn(p.body).length, 0);
     await p.pass(1000);
   }
 });
@@ -824,45 +845,46 @@ test("tailnet lookup and retry errors keep private addresses hidden", async () =
     state: (cfg) => tsState(cfg, { name: "", address: null, artifacts: null, error: `Cannot reach ${TS_NAME}` }),
     retry: () => { throw new Error(`Cannot reach ${TS_NAME}`); },
   } });
-  assert.ok(!textOf(p.body).includes(TS_NAME));
-  button(p.body, "Try again").attrs.onclick();
-  await settle();
+  await unfold(p.body, "Over Tailscale");
+  assert.match(subOf(rowOf(p.body, "Over Tailscale")), /^Cannot reach …$/);
+  assert.ok(!saidIn(p.body).includes(TS_NAME));
+  await press(rowOf(p.body, "Over Tailscale"), "Try again");
   assert.ok(p.toasts.length && !p.toasts[0][0].includes(TS_NAME));
-  button(p.body, "Show tailnet").attrs.onclick();
-  await settle();
+  await press(detailOf(p.body), "Show tailnet");
   assert.ok(textOf(p.body).includes(TS_NAME));
 });
 
-test("On my tailnet: off, Show reveals the address to be; on, its address with Copy, where its artifacts are, and Trust my own tailnet login; a code's links carry it", async () => {
+test("Over Tailscale: off, Show reveals the address to be; on, its address with Copy, where its artifacts are, and My own login; a code's links carry it", async () => {
   const p = await open({ tailnet: { state: (cfg) => tsState(cfg) }, links: [] });
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "New code"], "off: the switch alone");
-  assert.ok(!textOf(p.body).includes(TS_NAME));
-  button(p.body, "Show tailnet").attrs.onclick();
-  await settle();
-  assert.match(textOf(rowOf(p.body, "Share on my tailnet")), /an https address on your tailnet, https:\/\/desktop-1\.tail5e6f7a\.ts\.net\./);
-  button(p.body, "Share on my tailnet").attrs.onclick();
-  await settle();
+  const tail = () => rowOf(p.body, "Over Tailscale");
+  assert.match(subOf(tail()), /^Off: turn on to reach it from anywhere you are signed in to Tailscale$/);
+  assert.deepEqual([isOn(switchOf(tail(), "Over Tailscale")), byClass(detailOf(p.body), "mch-more").length], [false, 0], "off: the switch alone");
+  await unfold(p.body, "Over Tailscale");
+  assert.ok(!saidIn(p.body).includes(TS_NAME));
+  assert.match(textOf(rowOf(p.body, "Address")), /Hidden/);
+  await press(rowOf(p.body, "Address"), "Show tailnet");
+  assert.match(textOf(rowOf(p.body, "Address")), /https:\/\/desktop-1\.tail5e6f7a\.ts\.net/);
+  await flip(detailOf(p.body), "Over Tailscale");
   assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2].set, { "server.tailscale.serve": true });
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
-  assert.match(textOf(rowOf(p.body, "Tailnet address")), /Its artifacts are at https:\/\/desktop-1\.tail5e6f7a\.ts\.net:8443\./);
-  pressCopy(button(rowOf(p.body, "Tailnet address"), "Copy the address"));
-  await settle();
+  assert.equal(subOf(tail()), TS_NAME);
+  assert.equal(rowOf(p.body, "Address").attrs.title, `Artifacts are at https://${TS_NAME}:8443.`);
+  await press(rowOf(p.body, "Address"), "Copy the address");
   assert.deepEqual(p.copied, [`https://${TS_NAME}`]);
-  assert.match(textOf(rowOf(p.body, "Trust my own tailnet login")), /signed in to Tailscale as owner@example\.com drives this Filament without pairing; while the Filament app runs, a browser there answers asks once it is paired with a code/);
-  button(p.body, "Trust my own tailnet login").attrs.onclick();
-  await settle();
+  const own = "My own login comes in without a code";
+  assert.match(rowOf(p.body, "My own login").attrs.title, /signed in to Tailscale as owner@example\.com drives this Filament without pairing; while the Filament app runs, a browser there answers asks once it is paired with a code/);
+  assert.equal(isOn(switchOf(detailOf(p.body), own)), false);
+  await flip(detailOf(p.body), own);
   assert.deepEqual(p.calls.filter(([m, path]) => m === "PATCH" && path === "/config/fields").at(-1)?.[2].set, { "server.tailscale.trustOwnLogin": true });
+  assert.equal(isOn(switchOf(detailOf(p.body), own)), true);
   // A code made now links the tailnet, with no fingerprint; the terminal's line names it.
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
+  await add(p.body);
   const link = `https://${TS_NAME}/ui/pair.html#code=ABCD-EFGH`;
-  assert.ok(textOf(rowOf(p.body, "Links")).includes(link), textOf(rowOf(p.body, "Links")));
-  assert.ok(textOf(p.body).includes(`Or in its terminal: filament connect ${link}`));
+  assert.deepEqual(linksIn(p.body), [link]);
+  assert.deepEqual(copies(sheetOf(p.body), "the command"), [`filament connect ${link}`]);
   // Off: its link goes.
-  button(p.body, "Share on my tailnet").attrs.onclick();
-  await settle();
-  assert.ok(!labels(p.body).includes("Links"), labels(p.body).join(", "));
-  assert.ok(labels(p.body).includes("Not reachable yet"));
+  await flip(detailOf(p.body), "Over Tailscale");
+  assert.deepEqual(linksIn(p.body), []);
+  assert.match(textOf(sheetOf(p.body)), UNREACHED);
   await p.pass(1000);
 });
 
@@ -903,135 +925,176 @@ test("a link's QR code: every dark module the encoder made, inside a quiet zone 
   assert.equal(onTailnet(`https://${TS_NAME}/ui/pair.html#code=ABCD-EFGH`), true);
 });
 
-// (fails before: yes — the same)
-test("a code's links: the tailnet's first, each with its QR code and what a phone says of it; an encoder that will not load leaves them words", async () => {
+test("a code's links: the tailnet's first, with its QR code and what a phone says of it, and the network's its own where that one is hidden; an encoder that will not load leaves them words", async () => {
   // The page loads the vendored encoder by its own address, as the served page does.
-  const loaded = await import(new URL(QR_MODULE, new URL("../src/ui/harness/settings/remote.js", import.meta.url)).href);
+  const loaded = await import(new URL(QR_MODULE, new URL("../src/ui/harness/settings/machine-code.js", import.meta.url)).href);
   assert.equal(loaded.qrcode, qrcode);
   const tail = `https://${TS_NAME}/ui/pair.html#code=ABCD-EFGH`;
   /** @type {(() => void)[]} */
   const comes = [];
   const p = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg) }, links: [LINK], qr: () => new Promise((r) => comes.push(() => r(qrcode))) });
-  button(p.body, "Show tailnet").attrs.onclick();
-  await settle();
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  const blocks = () => all(rowOf(p.body, "Links"), "rset-link");
-  assert.deepEqual(blocks().map((b) => textOf(b)), [tail, LINK], "the tailnet's first: a phone opens it with no warning");
-  assert.ok(textOf(p.body).includes(`Or in its terminal: filament connect ${tail}`));
-  assert.equal(all(p.body, "rset-qr").length, 0, "words alone while the encoder loads");
+  await unfold(p.body, "Over Tailscale");
+  await press(detailOf(p.body), "Show tailnet");
+  await add(p.body);
+  assert.deepEqual(linksIn(p.body), [tail, LINK], "the tailnet's first: a phone opens it with no warning");
+  assert.deepEqual(copies(sheetOf(p.body), "the command"), [`filament connect ${tail}`]);
+  assert.equal(qrsIn(p.body).length, 0, "words alone while the encoder loads");
   assert.equal(comes.length, 1, "the encoder asked for once");
   comes[0]();
   await settle();
-  const codes = all(p.body, "rset-qr");
-  assert.deepEqual(codes.map((c) => c.attrs["aria-label"]), ["QR code of the link on your tailnet", "QR code of the link on your network"]);
-  assert.deepEqual(codes.map((c) => c.attrs.html), [qrSvg(qrcode, tail), qrSvg(qrcode, LINK)], "each link's own code");
-  assert.deepEqual(all(p.body, "rset-qr-said").map((s) => textOf(s)), [QR_TAILNET_WORDS, QR_LAN_WORDS]);
-  // Cancelled and made again: the encoder already here, the codes drawn at once, not asked for again.
-  button(rowOf(p.body, "Good for"), "Cancel").attrs.onclick();
-  await settle();
-  button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  assert.equal(all(p.body, "rset-qr").length, 2);
+  /** The one QR code in sight: what it is said to be, what it draws, and the words beside it. */
+  const qr = () => {
+    const at = qrsIn(p.body);
+    assert.equal(at.length, 1);
+    return [at[0].attrs["aria-label"], at[0].attrs.html, [QR_TAILNET_WORDS, QR_LAN_WORDS].filter((w) => textOf(sheetOf(p.body)).includes(w))];
+  };
+  assert.deepEqual(qr(), ["QR code of the link on your tailnet", qrSvg(qrcode, tail), [QR_TAILNET_WORDS]], "the first link's own code");
+  await press(sheetOf(p.body), "Hide tailnet");
+  assert.deepEqual(linksIn(p.body), [LINK]);
+  assert.deepEqual(qr(), ["QR code of the link on your network", qrSvg(qrcode, LINK), [QR_LAN_WORDS]]);
+  // Closed and made again: the encoder already here, the code drawn at once, not asked for again.
+  await press(sheetOf(p.body), "Close");
+  await add(p.body);
+  assert.equal(qrsIn(p.body).length, 1);
   assert.equal(comes.length, 1);
   await p.pass(1000);
 
   const broken = await open({ links: [LINK], qr: async () => { throw new Error("no module"); } });
-  button(rowOf(broken.body, "New code"), "Make a code").attrs.onclick();
-  await settle();
-  assert.deepEqual(all(rowOf(broken.body, "Links"), "rset-link").map((b) => textOf(b)), [LINK], "the link still there to copy");
-  assert.equal(all(broken.body, "rset-qr").length, 0);
+  await add(broken.body);
+  assert.deepEqual(linksIn(broken.body), [LINK], "the link still there to copy");
+  assert.equal(qrsIn(broken.body).length, 0);
   assert.equal(broken.toasts.length, 0, "nothing said: the link's words are enough");
   await broken.pass(1000);
 });
 
-// (fails before: yes — the same)
-test("On my tailnet: not installed, signed out, or what Tailscale asks for, said — its address to open, and Try again", async () => {
+test("Over Tailscale: not installed, signed out, or what Tailscale asks for, said — its address to open, and Try again", async () => {
+  const lineOf = (/** @type {any} */ p) => subOf(rowOf(p.body, "Over Tailscale"));
   const none = await open({ tailnet: { state: () => ({ installed: false, on: false, name: "", running: false }) } });
-  assert.match(textOf(none.body), /Tailscale is not installed on Workstation: install it from https:\/\/tailscale\.com\/download, sign in, then turn this on\./);
+  assert.equal(lineOf(none), "Tailscale is not installed on this computer");
+  await unfold(none.body, "Over Tailscale");
+  assert.deepEqual(copies(rowOf(none.body, "Tailscale"), "the address"), ["https://tailscale.com/download"]);
+  assert.equal(rowOf(none.body, "Tailscale").attrs.title, "Install it, sign in, then turn this on.");
   const out = await open({ tailnet: { state: (cfg) => tsState(cfg, { running: false, state: "NeedsLogin", stateSaid: "signed out", name: "" }) } });
-  assert.match(textOf(out.body), /Tailscale is signed out on Workstation: sign in from its icon, then turn this on\./);
+  assert.equal(lineOf(out), "Tailscale is signed out here: sign in from its icon");
   const ASK = "https://login.tailscale.com/f/serve?node=nT3st";
   let enabled = false;
   const asks = (/** @type {any} */ cfg) => (enabled ? tsState(cfg) : tsState(cfg, { address: null, artifacts: null, listening: null, enable: ASK, error: `Tailscale asks for it to be turned on for your tailnet first: open ${ASK}, turn it on, then turn this on again` }));
   const p = await open({ tailnet: { serve: true, state: asks, retry: asks } });
-  button(p.body, "Show tailnet").attrs.onclick();
-  await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "Turn it on", "Tailscale", "Trust my own tailnet login", "New code"]);
-  assert.match(textOf(p.body), /Tailscale asks for it to be turned on for your tailnet first/);
-  pressCopy(button(rowOf(p.body, "Turn it on"), "Copy the address"));
-  await settle();
+  await unfold(p.body, "Over Tailscale");
+  assert.match(lineOf(p), /^Tailscale asks for it to be turned on for your tailnet first/);
+  assert.ok(!saidIn(p.body).includes(ASK), "its address names the machine: hidden with the rest");
+  await press(detailOf(p.body), "Show tailnet");
+  await press(rowOf(p.body, "Turn it on"), "Copy the address");
   assert.deepEqual(p.copied, [ASK]);
   enabled = true;
-  button(rowOf(p.body, "Tailscale"), "Try again").attrs.onclick();
-  await settle();
+  await press(rowOf(p.body, "Over Tailscale"), "Try again");
   assert.ok(p.calls.some(([m, path]) => m === "POST" && path === "/remote/tailscale/retry"));
   assert.ok(p.toasts.some(([m]) => m === `Shared on your tailnet at https://${TS_NAME}`), JSON.stringify(p.toasts));
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
+  assert.deepEqual([lineOf(p), copies(rowOf(p.body, "Address"), "the address")], [TS_NAME, [`https://${TS_NAME}`]]);
+  assert.equal(rowAt(detailOf(p.body), "Turn it on"), null);
+  assert.equal(pressAt(p.body, "Try again"), null);
   // HTTPS off for the tailnet, or Funnel on for it: said.
+  const plain = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg, { https: false }) } });
+  assert.equal(lineOf(plain), "HTTPS certificates are off for your tailnet");
   const warn = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg, { https: false, funnel: true }) } });
-  assert.match(textOf(warn.body), /HTTPS certificates are off for your tailnet: turn them on in its admin console, https:\/\/login\.tailscale\.com\/admin\/dns\./);
-  assert.match(textOf(warn.body), /Funnel is on for it: anyone on the internet reaches this address/);
+  assert.match(lineOf(warn), /^Funnel is on: anyone on the internet reaches its address/);
+  await unfold(warn.body, "Over Tailscale");
+  assert.deepEqual(copies(rowOf(warn.body, "Certificates"), "the address"), ["https://login.tailscale.com/admin/dns"]);
+  assert.match(rowOf(warn.body, "Certificates").attrs.title, /Turn HTTPS certificates on in your tailnet's admin console/);
   // A view-only device sees none of it, nor asks.
   const view = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg) }, devicesRefused: true, state: { viewer: "remote", device: { id: "d2", name: "Phone", scope: "view" } } });
-  assert.ok(!labels(view.body).includes("Share on my tailnet"));
+  assert.equal(rowAt(detailOf(view.body), "Over Tailscale"), null);
   assert.ok(!view.calls.some(([, path]) => path.startsWith("/remote/tailscale")));
 });
 
-// (fails before: yes — the owner's Mac of 11-09: the share's own read and the page's look failed alike, and both were said)
-test("On my tailnet: a read that failed is said once where the share's own read failed alike; a look that failed apart, said beside it", async () => {
+test("read from another machine, a Tailscale signed out there is said as that machine's", async () => {
+  const p = await open({ tailnet: { state: (cfg) => tsState(cfg, { running: false, state: "NeedsLogin", stateSaid: "signed out", name: "" }) }, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
+  assert.match(subOf(rowOf(p.body, "Over Tailscale")), /^Tailscale is signed out on Workstation/);
+});
+
+test("Over Tailscale: a read that failed is said once where the share's own read failed alike; a look that failed apart, said beside it", async () => {
   const WHY = "Tailscale does not answer here: The Tailscale GUI failed to start";
   const alike = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg, { address: null, artifacts: null, listening: null, error: WHY, unread: WHY }) } });
+  await unfold(alike.body, "Over Tailscale");
   assert.equal(textOf(alike.body).split(WHY).length - 1, 1, textOf(alike.body));
+  // Shared, and its last look failed: the look's why is the row's line, its address still there.
   const apart = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg, { unread: "it did not answer" }) } });
-  assert.match(textOf(apart.body), /Tailscale could not be read: it did not answer/);
+  await unfold(apart.body, "Over Tailscale");
+  await press(detailOf(apart.body), "Show tailnet");
+  assert.equal(subOf(rowOf(apart.body, "Over Tailscale")), "it did not answer");
+  assert.deepEqual(copies(rowOf(apart.body, "Address"), "the address"), [`https://${TS_NAME}`]);
+  // Each failed of its own: the share's is the line, the look's said under it.
+  const both = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg, { address: null, artifacts: null, listening: null, error: WHY, unread: "it did not answer" }) } });
+  await unfold(both.body, "Over Tailscale");
+  assert.equal(subOf(rowOf(both.body, "Over Tailscale")), WHY);
+  assert.match(textOf(detailOf(both.body)), /Tailscale could not be read: it did not answer/);
 });
 
-test("the devices: last seen and from where; Revoke asks, then revokes; a revoked one is forgotten", async () => {
+test("the devices: last here and from where; Sign it out asks, then ends it; one signed out is forgotten", async () => {
   const p = await open({ devices: [{ id: "d1", name: "Phone", scope: "view", kind: "browser", createdAt: T0 - 86_400_000, lastSeenAt: T0 - 5 * 60_000, lastSeenFrom: "100.88.1.2", revokedAt: null }] });
-  assert.match(textOf(rowOf(p.body, "Phone")), /Browser · view-only · seen 5 min ago from 100\.88\.1\.2/);
-  button(rowOf(p.body, "Phone"), "Revoke").attrs.onclick();
-  await settle();
+  assert.deepEqual(stateIn(p.body, "Phone"), ["5 min ago · view-only", ""]);
+  assert.match(textOf(await pick(p.body, "Phone")), /Last here 5 min ago from 100\.88\.1\.2/);
+  assert.match(textOf(rowOf(p.body, "May do")), /View-only: reads, changes nothing/);
+  await press(detailOf(p.body), "Sign Phone out…");
   assert.ok(p.calls.some(([m, path]) => m === "DELETE" && path === "/remote/devices/d1"));
-  assert.ok(p.toasts.some(([m]) => m === "Phone is revoked"));
-  assert.match(textOf(rowOf(p.body, "Phone")), /revoked just now/);
-  button(rowOf(p.body, "Phone"), "Forget").attrs.onclick();
-  await settle();
+  assert.ok(p.toasts.some(([m]) => m === "Phone is signed out"));
+  assert.match(textOf(detailOf(p.body)), /Signed out just now/);
+  assert.match(textOf(rowOf(p.body, "May do")), /Nothing any more/);
+  await press(detailOf(p.body), "Forget");
   assert.ok(p.calls.some(([m, path]) => m === "DELETE" && path === "/remote/devices/d1?forget=1"));
-  assert.match(textOf(p.body), /No other machine is paired with this one yet\.\|Browsers and command lines\|No browser or command line is paired yet\./);
+  assert.deepEqual(listed(p.body), ["Workstation"]);
+  assert.match(textOf(p.body), /No other machine or device yet\./);
   const kept = await open({ confirm: false, devices: [{ id: "d2", name: "Tablet", scope: "full", kind: "cli", createdAt: T0, lastSeenAt: null, revokedAt: null }] });
-  button(rowOf(kept.body, "Tablet"), "Revoke").attrs.onclick();
-  await settle();
-  assert.ok(!kept.calls.some(([m]) => m === "DELETE"), "asked, and declined: nothing revoked");
+  await press(await pick(kept.body, "Tablet"), "Sign Tablet out…");
+  assert.ok(!kept.calls.some(([m]) => m === "DELETE"), "asked, and declined: nothing ended");
 });
 
-test("read from another machine: pairing is that machine's, this device signs itself out; a view-only device sees no list", async () => {
+test("read from another machine: a code is that machine's to make, this device signs itself out", async () => {
   const me = { id: "d9", name: "Laptop", scope: "full" };
   const p = await open({ state: { viewer: "remote", device: me }, devices: [{ ...me, kind: "browser", createdAt: T0, lastSeenAt: T0, lastSeenFrom: "100.88.1.2", revokedAt: null }] });
-  assert.deepEqual(labels(p.body), ["This machine", "This device", "Map and list", "Laptop (this device)"]);
-  assert.match(textOf(p.body), /A pairing starts on Workstation itself: open Filament there/);
-  assert.ok(!buttonsOf(p.body).some((b) => textOf(b) === "Make a code"), "no pairing from here");
-  button(rowOf(p.body, "This device"), "Sign out").attrs.onclick();
-  await settle();
+  assert.deepEqual(groupsIn(p.body), [["The machine you view", ["Workstation"]], ["Browsers and command lines", ["Laptop (this device)"]]]);
+  const adds = pressAt(p.body, "Add a machine or a device");
+  assert.equal(isStill(adds), true, "no code from here");
+  assert.match(adds.attrs.title, /A code is made on Workstation itself: open Filament there/);
+  assert.equal(subOf(rowOf(p.body, "This device")), "You reach Workstation as Laptop. It does everything you can.");
+  await press(rowOf(p.body, "This device"), "Sign out…");
   assert.ok(p.calls.some(([m, path]) => m === "POST" && path === "/remote/sign-out"));
   assert.deepEqual(p.went, ["/ui/pair.html"]);
   const view = await open({ state: { viewer: "remote", device: { id: "d8", name: "Phone", scope: "view" } }, devicesRefused: true });
-  assert.match(textOf(view.body), /A view-only device sees no list of machines or devices\./);
-  assert.match(textOf(rowOf(view.body, "This device")), /view-only: it reads/);
+  assert.equal(subOf(rowOf(view.body, "This device")), "You reach Workstation as Phone. It only looks.");
 });
 
-test("the words: time left, a device's line", () => {
+// Its own line comes from /state, which says no time it was last here.
+test("a view-only device, whose list holds itself alone, is told that it sees no other, and is not said as never used", async () => {
+  const p = await open({ state: { viewer: "remote", device: { id: "d8", name: "Phone", scope: "view" } }, devicesRefused: true });
+  assert.deepEqual(listed(p.body), ["Workstation", "Phone (this device)"]);
+  assert.deepEqual({ told: /A view-only device sees no list of machines or devices\./.test(textOf(p.body)), unused: /Not used yet/.test(textOf(p.body)) }, { told: true, unused: false });
+});
+
+test("the words: time left, a device's line in the list, when it ends", () => {
   assert.deepEqual([leftWords(300_000), leftWords(61_500), leftWords(999), leftWords(-5)], ["5:00", "1:02", "0:01", "0:00"]);
-  assert.equal(deviceWords({ kind: "cli", scope: "full", lastSeenAt: T0 - 3 * 3_600_000, lastSeenFrom: null }, T0), "Command line · full · seen 3 h ago");
-  assert.equal(deviceWords({ kind: "browser", scope: "view", lastSeenAt: null }, T0), "Browser · view-only · not seen yet");
-  // (fails before: yes — s4f: nothing said a device lapses unused)
+  assert.equal(deviceWords({ scope: "full", lastSeenAt: T0 - 3 * 3_600_000 }, T0), "3 h ago");
+  assert.equal(deviceWords({ scope: "view", lastSeenAt: null }, T0), "Not used yet · view-only");
   const at = Date.UTC(2027, 1, 21, 12);
   const day = new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  assert.equal(expiryWords(at, at - 1), `expires ${day} if unused`);
-  assert.equal(deviceWords({ kind: "browser", scope: "full", lastSeenAt: at - 3_600_000, lastSeenFrom: "192.0.2.4", expiresAt: at }, at - 60_000), `Browser · full · seen 59 min ago from 192.0.2.4 · expires ${day} if unused`);
-  assert.equal(deviceWords({ kind: "cli", scope: "view", lastSeenAt: null, expiresAt: at }, at), "Command line · view-only · not seen yet · expired: it went unused, pair it again");
-  assert.equal(deviceWords({ kind: "browser", scope: "full", lastSeenAt: null, revokedAt: at - 60_000, expiresAt: null }, at), "Browser · full · revoked 1 min ago", "revoked: nothing lapses");
+  assert.equal(expiryWords(at, at - 1), `${day}, if unused`);
+  assert.equal(expiryWords(at, at), "Ran out: it went unused, pair it again");
+  assert.equal(deviceWords({ scope: "full", lastSeenAt: at - 3_600_000, expiresAt: at }, at - 60_000), "59 min ago", "not ended yet: when it does is its details' to say");
+  assert.equal(deviceWords({ scope: "view", lastSeenAt: null, expiresAt: at }, at), "Ran out unused");
+  assert.equal(deviceWords({ scope: "full", lastSeenAt: null, revokedAt: at - 60_000, expiresAt: null }, at), "Signed out 1 min ago", "signed out: nothing lapses");
   assert.deepEqual([expiryWords(null, at), expiryWords(undefined, at)], ["", ""], "an agents' device, or a Filament from before");
+});
+
+test("a device's details say from where it came, what it may do and when it ends unused; one that ran out says so", async () => {
+  const at = Date.UTC(2027, 1, 21, 12);
+  const day = new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const of = (/** @type {any} */ d) => ({ kind: "browser", scope: "full", createdAt: T0, lastSeenAt: T0 - 59 * 60_000, lastSeenFrom: "192.0.2.4", revokedAt: null, ...d });
+  const p = await open({ devices: [of({ id: "d1", name: "Phone", expiresAt: at }), of({ id: "d2", name: "Terminal", kind: "cli", scope: "view", lastSeenAt: null, expiresAt: T0 })] });
+  assert.match(textOf(await pick(p.body, "Phone")), /Last here 59 min ago from 192\.0\.2\.4/);
+  assert.match(textOf(rowOf(p.body, "May do")), /Full: does everything you can/);
+  assert.ok(textOf(rowOf(p.body, "Ends")).includes(`${day}, if unused`));
+  await pick(p.body, "Terminal");
+  assert.match(textOf(rowOf(p.body, "Ends")), /Ran out: it went unused, pair it again/);
 });
 
 test("the pairing page: the code a link's fragment carries, this device's name from its browser, a refusal in words", () => {
@@ -1113,8 +1176,8 @@ test("the pairing page over https: the person compares the browser's certificate
   assert.equal(printOf("#code=ABCD-EFGH&fp=ABCD"), "", "a part of one is none");
   assert.equal(printOf("#code=ABCD-EFGH"), "");
   assert.equal(printWords("http:", fp, "Workstation"), "", "no certificate over plain http (this machine, an SSH tunnel)");
-  assert.match(printWords("https:", fp, "Workstation"), /^Check the certificate first: your browser's certificate details for this page \(the warning sign or padlock in the address bar › Certificate\) must show this SHA-256 fingerprint, which Settings › Remote access shows on Workstation and the link carries\. Another means something else answered: close the page\.$/);
-  assert.match(printWords("https:", "", "Workstation"), /must show the SHA-256 fingerprint Settings › Remote access shows on Workstation\./);
+  assert.match(printWords("https:", fp, "Workstation"), /^Check the certificate first: your browser's certificate details for this page \(the warning sign or padlock in the address bar › Certificate\) must show this SHA-256 fingerprint, which Settings › Machines shows on Workstation and the link carries\. Another means something else answered: close the page\.$/);
+  assert.match(printWords("https:", "", "Workstation"), /must show the SHA-256 fingerprint Settings › Machines shows on Workstation\./);
 
   const p = await pairPage({ protocol: "https:", hash: `#code=ABCD-EFGH&fp=${hex}` });
   assert.equal(p.loc.hash, "", "the code and the fingerprint are off the address");
@@ -1122,7 +1185,7 @@ test("the pairing page over https: the person compares the browser's certificate
   assert.match(p.el("pair-print-words").textContent, /on Workstation and the link carries/);
   assert.deepEqual([p.el("pair-print-fp").textContent, p.el("pair-print-fp").hidden], [fp, false]);
   const typed = await pairPage({ protocol: "https:" });
-  assert.match(typed.el("pair-print-words").textContent, /must show the SHA-256 fingerprint Settings › Remote access shows on Workstation/);
+  assert.match(typed.el("pair-print-words").textContent, /must show the SHA-256 fingerprint Settings › Machines shows on Workstation/);
   assert.equal(typed.el("pair-print-fp").hidden, true, "no link, no fingerprint of its own to show");
   typed.loc.hash = `#code=WXYZ-2345&fp=${hex}`;
   typed.heard.hashchange();
@@ -1146,7 +1209,7 @@ test("the pairing page over plain http from another machine sends no code: it sa
     [true, true, false, false, false, false],
   );
   assert.equal(claimWords(403, { error: "pairing goes over https", https: true }, "Workstation"), clearWords("Workstation"), "the server's refusal over plain http is said as that, not as a wrong code");
-  assert.match(clearWords("Workstation"), /^This page came over plain http, which anyone on the network can read: a code typed here would be theirs too\. On Workstation, turn on Settings › Remote access › Reach this machine on my network, and open the https address it shows/);
+  assert.match(clearWords("Workstation"), /^This page came over plain http, which anyone on the network can read: a code typed here would be theirs too\. On Workstation, turn on Settings › Machines › On my network, and open the https address it shows/);
   const far = await pairPage({ hostname: "192.168.1.20", hash: "#code=ABCD-EFGH" });
   assert.equal(far.loc.hash, "", "the link's code is off the address all the same");
   assert.deepEqual([far.el("pair-form").hidden, far.el("pair-said").textContent, far.el("pair-said").err], [true, clearWords("Workstation"), true]);
@@ -1325,7 +1388,7 @@ test("the pairing page: a link's code read and taken off the address, a link ope
   assert.deepEqual(tailnet.loc.went, ["/ui/harness.html"]);
   // (fails before: yes — s4f: a browser whose pairing lapsed unused met the page as one never paired)
   const lapsed = await pairPage({ refused: { error: "this device went unused here for 60 days…", lapsed: true, days: 60, pair: "/ui/pair.html" } });
-  assert.equal(lapsed.el("pair-lead").textContent, "This browser went unused on Workstation for 60 days, so its pairing ran out. Type a new code from Settings › Remote access on that machine to pair it again.");
+  assert.equal(lapsed.el("pair-lead").textContent, "This browser went unused on Workstation for 60 days, so its pairing ran out. Type a new code from Settings › Machines on that machine to pair it again.");
   assert.equal(lapsed.el("pair-form").hidden, false, "the form stays, to pair again");
   assert.equal((await pairPage()).el("pair-lead").textContent, "", "one never paired: the page's own lead");
 });
@@ -1375,48 +1438,35 @@ test("a browser no one paired that opens the harness or the console is sent to t
   }
 });
 
-// (fails before: yes — nothing in the app put another machine on its window's rail)
-test("in the desktop app, This computer's page adds another machine to its window: Add a machine opens the app's sheet; not in a browser, nor on another machine's page", async () => {
+test("in the desktop app, Add on this computer's page enters another machine's code: its sheet leads to the app's; not in a browser, nor on another machine's page", async () => {
   let asked = 0;
   const app = { addMachine: () => void asked++ };
   const p = await open({ app });
-  assert.match(textOf(rowOf(p.body, "Add a machine")), /Pair this window with another machine: paste a link from its Settings › Remote access, type its address and code, or type ssh:\/\/ and a Host of your SSH config\. It then shows in the machines menu at the top/);
-  button(rowOf(p.body, "Add a machine"), "Add a machine…").attrs.onclick();
+  await add(p.body, COMPUTER);
+  assert.match(textOf(sheetOf(p.body)), /On the other computer, open Settings › Machines › Add › A computer with Filament, press Enter a code and type this one\./);
+  await press(sheetOf(p.body), "Enter a code…");
   assert.equal(asked, 1);
-  assert.ok(!labels((await open()).body).includes("Add a machine"), "a browser has no app's sheet");
+  assert.deepEqual([sheetOf(p.body), p.openIds()], [null, []], "the app's sheet takes this one's place, and its code goes");
+  const page = await open();
+  await add(page.body, COMPUTER);
+  assert.equal(pressAt(sheetOf(page.body), "Enter a code…"), null, "a browser has no app's sheet");
   const far = await open({ app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
-  assert.ok(!labels(far.body).includes("Add a machine"), "another machine's page drives no window of this one's");
+  assert.equal(isStill(pressAt(far.body, "Add a machine or a device")), true, "another machine's page drives no window of this one's");
 });
 
-test("in the desktop app, This computer's page sets a machine up over SSH: its row opens the setup sheet; not where the app makes no setup, nor on another machine's page", async () => {
+test("in the desktop app, Add on this computer's page sets a machine up over SSH: a server without Filament opens the setup sheet; not where the app makes no setup, nor on another machine's page", async () => {
   /** @type {any[]} */
   const opened = [];
   const app = { addMachine: () => {}, sshSetup: async () => null };
   const p = await open({ app, sshSetup: (/** @type {any} */ o) => opened.push(o) });
-  assert.match(textOf(rowOf(p.body, "Set up a machine over SSH")), /A Linux machine you reach with SSH, with no Filament yet: install it there, run it as a service, and pair this window with it, step by step\./);
-  button(rowOf(p.body, "Set up a machine over SSH"), "Set up over SSH…").attrs.onclick();
+  await add(p.body, SERVER);
   assert.deepEqual(opened, [{}], "opened once, with no host typed: the sheet's copies say themselves (lib/clipboard.js)");
-  assert.ok(!labels((await open({ app: { addMachine: () => {} } })).body).includes("Set up a machine over SSH"), "an app that makes no setup offers none");
+  assert.equal(sheetOf(p.body), null, "in Add's place");
+  assert.ok(!p.calls.some(([, path]) => path.startsWith("/remote/pair")), "no code for it");
+  const none = await open({ app: { addMachine: () => {} } });
+  await openAdd(none.body);
+  assert.ok(choiceAt(none.body, COMPUTER));
+  assert.equal(choiceAt(none.body, SERVER), null, "an app that makes no setup offers none");
   const far = await open({ app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
-  assert.ok(!labels(far.body).includes("Set up a machine over SSH"), "another machine's page sets up nothing from this window");
-});
-
-test("Remote access opens the Machines page, and reads no map itself", async () => {
-  let calls = 0;
-  const app = { machineMap: async () => { calls++; return {}; } };
-  const p = await open({ app });
-  assert.match(textOf(rowOf(p.body, "Map and list")), /Every machine on one page, with what each may do\./);
-  const g = /** @type {any} */ (globalThis);
-  const was = g.location;
-  g.location = { hash: "" };
-  try {
-    button(rowOf(p.body, "Map and list"), "Open Machines").attrs.onclick();
-    assert.equal(g.location.hash, "#/settings/machines");
-  } finally {
-    if (was === undefined) delete g.location;
-    else g.location = was;
-  }
-  const phone = await open({ app, state: { device: { id: "phone", name: "Phone", scope: "view" } } });
-  assert.ok(!labels(phone.body).includes("Map and list"), "a view-only device sees no machines");
-  assert.equal(calls, 0);
+  assert.equal(isStill(pressAt(far.body, "Add a machine or a device")), true, "another machine's page sets up nothing from this window");
 });

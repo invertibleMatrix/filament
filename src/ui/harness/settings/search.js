@@ -114,7 +114,7 @@ export function schemaHits(sections, rows, schema, state) {
         where,
         desc: r?.desc ?? plain(leaf.description),
         words: secret ? path : `${path} ${valueWords(getDotted(cfg, path))}`,
-        go: { section, selector: `[data-path=${quoted(path)}]` },
+        go: { section, selector: `[data-path=${quoted(path)}]`, ...(r?.start ? { start: r.start } : {}) },
       });
     };
     for (const r of list) {
@@ -224,8 +224,8 @@ export function findHits(hits, query) {
 }
 
 /** The kinds of row a result lights, and the labels it is found by. */
-const ROWS = ".settings-row, .prov-crow, .mcps-row, .mrow, .cag-card, .cag-item, .tset-card, .inst-how-item, .inst-how-more, .set-tr";
-const LABELS = ".settings-row-label, .prov-crow-label, .inst-how-name, .inst-how-more-title, .set-tr-name, .nset-h";
+const ROWS = ".settings-row, .prov-crow, .mcps-row, .mrow, .cag-card, .cag-item, .tset-card, .inst-how-item, .inst-how-more, .set-tr, .mch-r, .mch .pt-r, .mch-kv, .mch-foot";
+const LABELS = ".settings-row-label, .prov-crow-label, .inst-how-name, .inst-how-more-title, .set-tr-name, .nset-h, .mch-l, .mch-gh, .mch-foot .pt-btn";
 
 /** A result opened on another page, held until that page takes it (`takeJump`). @type {Jump | null} */
 let held = null;

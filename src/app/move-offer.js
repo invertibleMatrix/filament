@@ -29,7 +29,7 @@ export function createMoveOffers({ own, known, mayGo, mark, unmark, told }) {
       all.set(key, m);
     }
     if (want && [here.id, here.name].some((n) => n.toLowerCase() === want)) throw refused(`the chat is on ${here.name} already`);
-    if (!all.size) throw refused("this Filament knows no other machine: the person pairs one in Settings › Remote access");
+    if (!all.size) throw refused("this Filament knows no other machine: the person pairs one in Settings › Machines");
     const names = `it knows ${[...all.values()].map((m) => m.name).join(", ")}`;
     if (!want) throw refused(`say which machine: ${names}`);
     const exact = [...all.values()].filter((m) => m.names.includes(want));

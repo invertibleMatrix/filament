@@ -534,16 +534,16 @@ export const ADMIN_PRESS_REFUSED =
  * door over loopback and says the login itself. A browser paired once over the tailnet presses with its device.
  */
 export const TAILNET_PRESS_REFUSED =
-  "while the Filament app runs, an answer to an ask, and what a chat may run unasked, come from its window or a paired device: a tailnet login presses nothing while it runs, as a program on that machine could say the login itself. Pair this browser once: make a code in the app's Settings › Remote access there, and open its tailnet link here";
+  "while the Filament app runs, an answer to an ask, and what a chat may run unasked, come from its window or a paired device: a tailnet login presses nothing while it runs, as a program on that machine could say the login itself. Pair this browser once: make a code in the app's Settings › Machines there, and open its tailnet link here";
 /** What this computer's caller, a tailnet login or the admin token without the app's key is told as it pairs or sets a grant (`doorRefused`). */
 export const DOOR_REFUSED =
-  "while the Filament app runs, a pairing's code, and what another machine's agents may do here, come from its window, with the key the app holds: this came without it — from another program here, over the tailnet or with the admin token — make it in the app's Settings › Remote access";
+  "while the Filament app runs, a pairing's code, and what another machine's agents may do here, come from its window, with the key the app holds: this came without it — from another program here, over the tailnet or with the admin token — make it in the app's Settings › Machines";
 /** What an IDE's page the app allowed is told as it pairs, sets a grant or reads the keys (devices.js `allowed`). */
 export const IDE_DOOR_REFUSED =
   "an IDE the Filament app allowed answers asks and approves what chats run; a pairing, another machine's grants and the keys other apps call Filament with come from the app's window: do it there";
 /** What a device a program on this computer paired without the app's key is told as it presses (devices.js `pressless`). */
 export const PRESSLESS_REFUSED =
-  "while the Filament app runs on this machine, a device paired without its key presses nothing — an ask's answer, an Allow, what a chat may run unasked: a program here paired this one, not the app's Settings › Remote access. Pair it again from there, in the Filament app";
+  "while the Filament app runs on this machine, a device paired without its key presses nothing — an ask's answer, an Allow, what a chat may run unasked: a program here paired this one, not the app's Settings › Machines. Pair it again from there, in the Filament app";
 /** The shortest key taken: the app's is 32 random bytes, said in base64url. */
 const PRESS_KEY_MIN = 32;
 /**
@@ -704,7 +704,7 @@ export function modelsDevice(req, devices) {
   if (device.scope !== "agent")
     return { status: 403, why: `${device.name} is the person's own device: this machine's models answer another machine's chats, by the device of its agents, its grant switched on` };
   if (device.grants.models !== true)
-    return { status: 403, why: `${device.name} may not use this machine's models: its grant is switched on in Settings › Remote access — by this computer, or a full device paired with it` };
+    return { status: 403, why: `${device.name} may not use this machine's models: its grant is switched on in Settings › Machines — by this computer, or a full device paired with it` };
   return { device };
 }
 

@@ -147,8 +147,8 @@ export function agentRefusal(method, path, pattern, device) {
   const row = pattern ? `${method} ${pattern}` : "";
   if (row === AGENT_ME_ROW) return null;
   if (device.grants?.agents !== true && device.grants?.copies === true && copyRows.has(row)) return null;
-  if (device.grants?.agents !== true) return `${device.name} may not run agents here: its grant is switched on in Settings › Remote access — by this computer, or a full device paired with it`;
-  if (row === FULL_ROW) return device.grants.full === true ? null : `${device.name} may not bring a chat here: switch on Full control for it in Settings › Remote access`;
+  if (device.grants?.agents !== true) return `${device.name} may not run agents here: its grant is switched on in Settings › Machines — by this computer, or a full device paired with it`;
+  if (row === FULL_ROW) return device.grants.full === true ? null : `${device.name} may not bring a chat here: switch on Full control for it in Settings › Machines`;
   return agentRows.has(row) ? null : `another machine's agents start and follow chats here; ${method} ${path} is more than that`;
 }
 
@@ -929,7 +929,7 @@ export function remoteRoutes(a) {
         // A code that came in the clear is anyone's on the way: it closes unclaimed, before a reader can claim it over https.
         if (!sealedWay(r.req)) {
           const spoiled = devices.spoil(b?.code);
-          return sendJson(r.res, 403, { error: `pairing goes over https${spoiled ? ", and this code came over plain http, so it is closed" : ""}: on the machine Filament runs on, turn on Settings › Remote access › Reach this machine on my network, open the https address it shows and make a new code`, https: true });
+          return sendJson(r.res, 403, { error: `pairing goes over https${spoiled ? ", and this code came over plain http, so it is closed" : ""}: on the machine Filament runs on, turn on Settings › Machines › On my network, open the https address it shows and make a new code`, https: true });
         }
         const page = !!lowerHeaders(r.req.headers).origin;
         // The device this one replaces, where the claim carries the token of one that lapsed unused: it goes once this is paired.
@@ -959,7 +959,7 @@ export function remoteRoutes(a) {
       }),
     ],
     [
-      // The network's listener (Settings › Remote access › Reach this machine on my network): asked for or not, where it
+      // The network's listener (Settings › Machines › On my network): asked for or not, where it
       // listens, why it does not, its certificate's fingerprint and addresses, and — on Windows, while it listens —
       // what the firewall lets through (`?fresh=1` reads it again; `?firewall=0` reads it not: another machine's app
       // learning its ways, desktop/lib/learn-routes.js, asks no PowerShell run of it).
@@ -996,7 +996,7 @@ export function remoteRoutes(a) {
       }),
     ],
     [
-      // New key (Settings › Remote access › Certificate key): the network listener's key made anew, and a certificate it
+      // New key (Settings › Machines › On my network): the network listener's key made anew, and a certificate it
       // signs — renewal keeps the key (lan-tls.js `lanIdentity`), this alone changes it. Every machine and command line
       // paired over the network pinned the old one and pairs again, so it is this computer's to ask for. The artifacts'
       // network address, which serves the same pair, reads it again at once (the review of s4g).
@@ -1014,7 +1014,7 @@ export function remoteRoutes(a) {
       }),
     ],
     [
-      // Share on my tailnet (Settings › Remote access): asked for or not, Tailscale's state here — installed, signed in,
+      // Over Tailscale (Settings › Machines): asked for or not, Tailscale's state here — installed, signed in,
       // this machine's name, the tailnet's HTTPS —, whether and where it is served, and why not (`?fresh=1` reads it again).
       "GET",
       "/remote/tailscale",
@@ -1067,7 +1067,7 @@ export function remoteRoutes(a) {
     [
       // A full device mints its own machine's agents a device here: `{ device, token }`, the token this once. Its grants
       // are off until this machine's managers switch them on; a second mint replaces the first (devices.js `mintAgents`).
-      // `{ from? }`: the machine's own name, as its Settings › Remote access › This machine says it — the chats its agents
+      // `{ from? }`: the machine's own name, as its Settings › Machines says it — the chats its agents
       // start here are said to be from it.
       "POST",
       "/remote/agent-device",
@@ -1122,11 +1122,11 @@ export function remoteRoutes(a) {
           if (!was) return sendJson(r.res, 404, { error: "no such device" });
           if (was.scope === "view") return sendJson(r.res, 403, { error: "a view-only device holds no grant: it reads" });
           if (was.scope !== "agent") return sendJson(r.res, 400, { error: "a full device drives this Filament as you do and holds no grant: its machine's agents have a device of their own here, whose grants these are" });
-          if (was.revokedAt != null) return sendJson(r.res, 409, { error: `${was.name} is revoked: no token of theirs comes in, and its grants are set no more. Their machine gets a new one as Agents is pressed on this machine's line in its Settings › Remote access` });
+          if (was.revokedAt != null) return sendJson(r.res, 409, { error: `${was.name} is revoked: no token of theirs comes in, and its grants are set no more. Their machine gets a new one as Run my chats there is switched on for this machine in its Settings › Machines` });
           const bad = grantsRefusal(b.grants);
           if (bad) return sendJson(r.res, 400, { error: bad });
           if (b.grants.full === true && (b.grants.agents ?? was.grants.agents) !== true)
-            return sendJson(r.res, 400, { error: `Full control is on top of Agents: switch Agents on for ${was.name} first, then Full control` });
+            return sendJson(r.res, 400, { error: `Full control is on top of Run its chats here: switch that on for ${was.name} first, then Full control` });
           const set = devices.grant(id, b.grants);
           if (set?.unsaved) return sendJson(r.res, 500, { error: `${set.name}'s grants hold until Filament restarts: the device list could not be saved (${set.unsaved}). Set them again once the data folder can be written.`, device: set });
           a.log?.("info", `remote: ${was.name}'s grants on: ${GRANTS.filter((k) => set?.grants[k]).join(", ") || "none"}`);

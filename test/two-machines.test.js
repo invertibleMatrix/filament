@@ -33,7 +33,7 @@ test("two Filaments on one machine: each its own data folder, ports, machine and
     // both at once — Windows tries a refused connection again for some two seconds).
     const ip = lanIps()[0];
     if (ip) await Promise.all([here, there].map((m) => assert.rejects(certificateAt(`https://${ip}:${m.lan.port}`), Error, `${m.machine.name} at ${ip}`)));
-    // The link Settings › Remote access shows there, and the machine as here keeps it.
+    // The link Settings › Machines shows there, and the machine as here keeps it.
     const hex = there.lan.fingerprint.replace(/:/g, "");
     assert.match(two.link, new RegExp(`^${there.far}/ui/pair\\.html#code=[A-Z2-9]{4}-[A-Z2-9]{4}&fp=${hex}$`));
     const kept = readRemotes(here.dataDir);

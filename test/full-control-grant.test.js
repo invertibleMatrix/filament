@@ -131,7 +131,7 @@ test("the grant route: Full control refused without Agents, in words; switched o
     // Without Agents: refused in words, nothing set.
     const early = await there.api(path, { method: "PATCH", body: { grants: { full: true } } });
     assert.equal(early.status, 400);
-    assert.match((await early.json()).error, /Full control is on top of Agents/);
+    assert.match((await early.json()).error, /Full control is on top of Run its chats here/);
     const listed = await (await there.api("/api/remote/devices")).json();
     assert.equal(listed.devices.find((/** @type {any} */ d) => d.id === m.device.id)?.grants.full, false);
     // On top of Agents: on.

@@ -74,7 +74,7 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   Filament, or its removal, stands: the IDE writes it again only when its own address changes. The Filament tool
   window's ⋮ › **Let Filament's Agents Use the IDE's Tools** turns it off for every folder, and on again. While the
   desktop app runs, the IDE adds it with its page's sign-in, which presses for you where the IDE was paired with a code
-  from the app's Settings › Remote access; one paired without the app is told *Filament didn't add Rider's tools*.
+  from the app's Settings › Machines; one paired without the app is told *Filament didn't add Rider's tools*.
 
 ## Giving an MCP client event access
 

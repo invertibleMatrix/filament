@@ -148,11 +148,11 @@
 <div id="sheet">
   <form class="card" id="add-form" role="dialog" aria-modal="true" aria-labelledby="add-title" novalidate autocomplete="off">
     <h1 id="add-title">Add a machine</h1>
-    <p class="quiet" id="add-lead">On that machine, open Settings › Remote access, turn on Reach this machine on my network or Share on my tailnet, and make a code: paste its link here, or its address and the code. A machine you reach by SSH needs no code: type ssh:// and its Host. While this window holds its tunnel, the tunnel's port on this computer reaches that Filament for every program here, not this window alone.</p>
+    <p class="quiet" id="add-lead">On that machine, open Settings › Machines, switch on On my network or Over Tailscale, and press Add for a code: paste its link here, or its address and the code. A machine you reach by SSH needs no code: type ssh:// and its Host. While this window holds its tunnel, the tunnel's port on this computer reaches that Filament for every program here, not this window alone.</p>
     <div class="box" id="add-peers" hidden><p class="quiet" id="add-peers-said"></p><div class="peers" id="add-peers-list"></div></div>
     <label id="add-link-row">Address or link<input id="add-link" type="text" spellcheck="false" placeholder="https://192.168.1.20:20343, the pairing link, or ssh://user@host"></label>
     <label id="add-code-row">Code<input id="add-code" type="text" spellcheck="false" placeholder="ABCD-EFGH — the link carries it"></label>
-    <div class="box" id="add-print" hidden><p>Its certificate's SHA-256 fingerprint. Settings › Remote access on that machine must show the same:</p><code id="add-print-fp"></code></div>
+    <div class="box" id="add-print" hidden><p>Its certificate's SHA-256 fingerprint. Settings › Machines on that machine must show the same:</p><code id="add-print-fp"></code></div>
     <div class="box" id="add-who" hidden><b id="add-who-name"></b><code id="add-who-print"></code><p class="quiet" id="add-who-kept" hidden>It is in this window already: pairing again replaces this window's sign-in there.</p></div>
     <div id="add-choose" role="radiogroup" aria-labelledby="add-title" hidden>
       <label class="as"><input type="radio" name="add-as" id="add-as-own" value="own"><span><b>One of my machines</b><span class="quiet">All your machines open it, and it opens all of them. Agents on each can work on the others. You add it once, here.</span></span></label>

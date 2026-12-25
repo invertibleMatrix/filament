@@ -1,7 +1,7 @@
 // @ts-check
 // Adding a machine to the window (the owner's remote Filament of 11-06, Part 3): what the window's Add sheet asks before
 // anything goes to the machine, and the claim that pairs this window with it. `checkMachine` reads the address or the
-// link Settings › Remote access shows there (cli/remotes.js `pairingOf`): plain http goes to this machine alone (an SSH
+// link Settings › Machines shows there (cli/remotes.js `pairingOf`): plain http goes to this machine alone (an SSH
 // tunnel's localhost), and an address typed with no scheme for another machine is the network listener's https; its
 // certificate is the link's fingerprint, or one an authority signed (tailscale serve's), or else the one it serves read
 // and said for the person to compare with the one that machine shows — nothing is sent before they say it is the same;
@@ -105,9 +105,9 @@ export async function checkMachine(input, { fetchImpl = fetch, certificate = cer
       if (!certRefused(e)) return { ok: false, words: `No Filament answers at ${url}: is the machine on, Filament running there, and its address one this computer reaches? (${e?.message || e})` };
       try {
         const seen = await certificate(url);
-        return { ok: false, ask: "fingerprint", url, seen, words: `The certificate at ${url} has this SHA-256 fingerprint. Does Settings › Remote access on that machine show the same?` };
+        return { ok: false, ask: "fingerprint", url, seen, words: `The certificate at ${url} has this SHA-256 fingerprint. Does Settings › Machines on that machine show the same?` };
       } catch (/** @type {any} */ e2) {
-        return { ok: false, words: `No Filament answers at ${url}: is the machine on, and Reach this machine on my network turned on there? (${e2?.message || e2})` };
+        return { ok: false, words: `No Filament answers at ${url}: is the machine on, with On my network switched on in its Settings › Machines? (${e2?.message || e2})` };
       }
     }
   }
@@ -132,7 +132,7 @@ export async function checkMachine(input, { fetchImpl = fetch, certificate = cer
     return { ok: true, url, code, fingerprint: pin, route, machine };
   } catch (/** @type {any} */ e) {
     if (wrong)
-      return { ok: false, words: `Another certificate answered at ${url} than the one ${input?.fingerprint ? "you compared" : "its link names"}: nothing was sent. Something else answers at that address — or that machine's certificate was made anew: paste the link its Settings › Remote access shows now.` };
+      return { ok: false, words: `Another certificate answered at ${url} than the one ${input?.fingerprint ? "you compared" : "its link names"}: nothing was sent. Something else answers at that address — or that machine's certificate was made anew: paste the link its Settings › Machines shows now.` };
     return { ok: false, words: gapSaid(e) ?? String(e?.message || e) };
   }
 }
@@ -176,7 +176,7 @@ export async function pairOverSsh(alias, machine, { ssh = runSsh } = {}) {
   return { words: run.why || said.replace(/^filament pair: /, "") || `filament pair on ${alias} ended with code ${run.code}.` };
 }
 
-/** The name this window is paired by on the other machine, which its Settings › Remote access lists. */
+/** The name this window is paired by on the other machine, which its Settings › Machines lists. */
 export const deviceNameHere = (host = computerName()) => `Filament app on ${host}`.slice(0, 64);
 
 /**
@@ -184,7 +184,7 @@ export const deviceNameHere = (host = computerName()) => `Filament app on ${host
  * for its partition, never a token: the status and the answer's JSON. `again`: a machine paired already signs this
  * window's old device out there first, so pairing again leaves no second sign-in standing (the review of p3-add); a
  * sign-out refused — that device revoked already — is no reason not to claim. `machine`: this computer's own Filament's
- * id, by which that machine's Settings › Remote access shows this window's device and this computer's agents' with it.
+ * id, by which that machine's Settings › Machines shows this window's device and this computer's agents' with it.
  * @param {string} code @param {string} name @param {{ again?: boolean, machine?: string | null }} [o]
  */
 export const claimScript = (code, name, { again = false, machine = null } = {}) => {

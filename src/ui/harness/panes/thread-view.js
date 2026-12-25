@@ -44,7 +44,7 @@ export function watchThread(api, via, id, there, direct) {
       const ask = ["lost", "expired", "full"].includes(page.state);
       status.textContent = {
         opening: "Checking access…",
-        pending: `Waiting for approval on ${name} in Settings › Remote access › Thread views. Requests expire after five minutes.`,
+        pending: `Waiting for approval on ${name} in Settings › Machines › Chats others may watch. Requests expire after five minutes.`,
         lost: `Access requires approval on ${name}. Request a 15-minute view of this thread’s messages and replies.`,
         expired: "The 15-minute view has ended.",
         disconnected: `Reconnect to ${via} to watch this thread.`,

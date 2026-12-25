@@ -2,7 +2,7 @@
 // The machines of this computer's tailnet that run Filament, for the window's Add sheet (the owner's remote Filament of
 // 11-06, Part 2, p2-tailscale): Tailscale's command line says which of the tailnet's machines are online, and each is
 // asked who answers at its https address — /.well-known/filament, cookie-less, all at once, `PEER_MS` each, its answer
-// read to `PEER_BYTES` at most — where a Filament that shares itself on the tailnet (Settings › Remote access › Share
+// read to `PEER_BYTES` at most — where a Filament that shares itself on the tailnet (Settings › Machines › Share
 // on my tailnet) answers with its id. Each is named as Tailscale names it — its host name, and its owner where that is
 // not you —, never by what it says of itself: a machine of the tailnet may say it is another. Your own machines are
 // asked first. A press in the sheet fills the address; who answers there is asked again by the sheet's Continue, as for
@@ -101,5 +101,5 @@ export async function tailnetFilaments({ cli = () => findCli(), exec = runCli, a
     }),
   );
   const found = /** @type {TailnetFilament[]} */ (looks.filter(Boolean));
-  return { found, words: found.length ? "" : "No machine of your tailnet answers as a Filament: on the one to add, turn on Share on my tailnet in Settings › Remote access." };
+  return { found, words: found.length ? "" : "No machine of your tailnet answers as a Filament: on the one to add, turn on Over Tailscale in Settings › Machines." };
 }

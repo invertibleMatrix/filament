@@ -1,6 +1,6 @@
 ---
 name: filament-remote-agents
-description: Load it when a sub-agent, thread, command or model is to run on another machine, or the person asks what one machine may do on another. It covers the agent and thread tools' machine, background commands there, models lent between machines, the grants on a machine's card (Agents, Run on, Models, Without asking, Coding agents, Full control), and watching a thread that runs elsewhere.
+description: Load it when a sub-agent, thread, command or model is to run on another machine, or the person asks what one machine may do on another. It covers the agent and thread tools' machine, background commands there, models lent between machines, what each machine lets another do (Run its chats here, Run chats I send from it, Use my models and keys, Act without asking, Use my coding agents, Full control), and watching a thread that runs elsewhere.
 ---
 
 # Agents on another machine, and what each machine allows
@@ -57,23 +57,24 @@ machine list warns that speed cannot be passed, update Filament there before usi
   connection stops nothing; where that machine does not answer for 6 minutes, the command is ended here and a stop
   sent there.
 - Each runs in this chat's permission mode there, as far as that machine allows: Full access runs unasked only where
-  **Without asking** or **Full control** is on; otherwise it acts as Edit automatically. Its asks come to the
+  **Act without asking** or **Full control** is on; otherwise it acts as Edit automatically. Its asks come to the
   person's chat as "On Studio, it asks to run …" with **Allow** / **Deny**: only the person's press answers.
 - A sub-agent silent for 5 minutes is said unreachable; it may still be running there.
-- **Models**: with **Models** on, that machine's models appear in the picker under a tab named for it
+- **Models**: with **Use its models and keys** on, that machine's models appear in the picker under a tab named for it
   (`studio/llama3.3`). Not lent: coding agents' models and models lent from a third machine.
-- **Copy keys…** on a machine's card copies chosen provider keys there (nothing ticked at first); **Sign in there…**
+- **Copy keys…** on a machine's details copies chosen provider keys there (nothing ticked at first); **Sign in there…**
   opens that machine's Settings › Coding agents in place.
 
 ## What a machine lets the others do
 
-On each machine, Settings › Remote access › Machines › the other machine's card:
+On each machine, Settings › Machines, the other machine picked:
 
-- Line *What <machine> may do on this machine* (the person's grants to it): **Agents** (holds **Run on**), **Run on**,
-  **Models**, **Without asking**, **Coding agents**, **Full control** (asks first; holds Without asking and Coding
-  agents), then **Clear copies** and **Revoke**.
-- Line *What this machine may do on <machine>*: **Agents**, **Models**, **Full control**, **Browser** (the chat's
-  browser there), **Sign in there…**, **Copy keys…**.
+- *On <this one>, <machine> may* (the person's grants to it): **Run its chats here** (holds the next), **Run chats I
+  send from it** (Run on), **Use my coding agents**, **Use my models and keys**, **Act without asking**, **Full
+  control** (asks first; holds Act without asking and Use my coding agents), **Use my browser** (the browser of the
+  person's chats there); its copies with **Clear…**; **Unlink…** at the end.
+- *On <machine>, <this one> may*, a line that opens: **Run my chats there**, **Use its models and keys**, **Full
+  control**, and what only that machine sets, with **Change there**. Under *In this window*: **Sign in there…**.
 - Everything starts off. Another machine's agents never reach Settings, keys, providers, pairing, devices, the
   terminal or the person's chats, and a chat they started sends no sub-agent or command on to a third machine and
   uses no third machine's models, Full control included.
@@ -85,23 +86,23 @@ On each machine, Settings › Remote access › Machines › the other machine's
   leaves out places there. Credential folders hold keys, a cloud's or a forge's tokens, a keyring, a browser's profile,
   and each coding agent's sign-in, as Filament's catalogue of agents names its folder (`~/.claude`, `~/.codex`,
   `~/.cursor`, `~/.grok`, `~/.gemini`, `~/.copilot`, `~/.qoder`, `~/.config/glm-acp-agent`…).
-- **Without asking**: `auto` runs their work unasked, and such a command can do whatever the person's account there
-  can. **Coding agents**: their chats run on that machine's coding agents and sign-ins; Codex's sandbox and Cursor's
+- **Act without asking**: `auto` runs their work unasked, and such a command can do whatever the person's account there
+  can. **Use my coding agents**: their chats run on that machine's coding agents and sign-ins; Codex's sandbox and Cursor's
   own tools read without asking, as far as the person's account can, and so does Claude Code inside its folder. Codex
   still reads the person's `~/.codex/AGENTS.md` and `~/.codex/skills` there; Cursor's command line loads
   `~/.cursor/mcp.json`. Either only for a machine of yours.
 - **Full control**: their chats start in any folder but Filament's data folder and get the person's MCP servers,
   skills and memory there. A command they run can read and change Filament's keys and `owner.key`, and, on a server
   with no app, pair a device of its own that outlasts Full control. Only for a machine of yours.
-- Switching **Agents** off stops their running turns and commands, and refuses their next call; **Full control** off
+- Switching **Run its chats here** off stops their running turns and commands, and refuses their next call; **Full control** off
   stops them too, and their next turn is fenced again.
 
 ## Watching a delegated thread
 
 A laptop paired with a desktop can **Watch** a thread the desktop started on a build server. The server’s owner
-approves one device and one thread in **Settings › Remote access › Thread views**. A view lasts up to 15 minutes.
+approves one device and one thread in **Settings › Machines › Chats others may watch**. A view lasts up to 15 minutes.
 After a disconnect the viewer tries to read again. If either machine lacks thread views, connect to the host
-directly. **Open directly** uses a separate pairing with the host. Use **Add a machine** first if needed.
+directly. **Open directly** uses a separate pairing with the host. Use Settings › Machines › **Add** first if needed.
 See **filament-threads** for the CLI commands and history controls.
 
 ## Common problems

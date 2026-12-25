@@ -123,7 +123,7 @@ async function add(r, words) {
   const brings = theirs.json.machines.filter((/** @type {Member} */ m) => m.mark !== mine.json.mark && !had.has(m.mark)).map((/** @type {Member} */ m) => m.name);
   const lines = [as === "own" ? `${row.name} is one of your machines now: each of them opens it, and it opens them.` : `${row.name} is a server you rent: your machines open it, and it opens none of them.`];
   if (brings.length) lines.push(`With it: ${brings.join(", ")}.`);
-  if (as === "own" && !mine.json.ways?.length) lines.push("Your other machines do not reach this one yet: `filament settings set server.lan.enabled true` opens it to them on your network (Settings › Remote access says more).");
+  if (as === "own" && !mine.json.ways?.length) lines.push("Your other machines do not reach this one yet: `filament settings set server.lan.enabled true` opens it to them on your network (Settings › Machines says more).");
   return { json: { name: row.name, mark: done.mark, yours: as, added: true, brings }, lines };
 }
 

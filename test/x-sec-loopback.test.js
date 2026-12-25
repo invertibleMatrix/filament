@@ -198,7 +198,7 @@ describe("the loopback door, on a Filament served on the tailnet", () => {
       const r = await viaTailnet(path, { method: "POST", body });
       assert.equal(r.status, 403, `${what}: ${r.text}`);
       assert.match(String(r.json?.error), /a tailnet login presses nothing while it runs/, what);
-      assert.match(String(r.json?.error), /Settings › Remote access/, `${what}: where to pair`);
+      assert.match(String(r.json?.error), /Settings › Machines/, `${what}: where to pair`);
       assert.equal(r.json?.press, true, what);
     }
     const paired = await viaTailnet("/api/sessions/c1/asks/r1/answer", { method: "POST", headers: { cookie: full.cookie }, body: { allow: true } });
@@ -245,7 +245,7 @@ describe("the loopback door, on a Filament served on the tailnet", () => {
     const out = [];
     const code = await runCli(["pair"], { dataDir: shim.dataDir, out: (s) => out.push(s), err: (s) => err.push(s), write: () => {} });
     assert.equal(code, EXIT.failed, `${out.join("\n")}\n${err.join("\n")}`);
-    assert.match(err.join("\n"), /the Filament app runs here, and makes the code while it runs: in it, Settings › Remote access › Pair with a code › Make a code/);
+    assert.match(err.join("\n"), /the Filament app runs here, and makes the code while it runs: in it, Settings › Machines › Add/);
     assert.deepEqual(out, []);
     assert.deepEqual(await pending(), []);
   });
@@ -257,7 +257,7 @@ describe("the loopback door, on a Filament served on the tailnet", () => {
     const code = await runCli(["open", "--no-open"], { dataDir: shim.dataDir, out: (s) => out.push(s), err: () => {}, write: () => {} });
     assert.equal(code, EXIT.ok, out.join("\n"));
     assert.match(out[0], /\/ui\/harness\.html$/);
-    assert.equal(out[1], "The Filament app runs here, and pairs a browser with its tray's Open in browser: use that, or type a code from the app's Settings › Remote access on the page this opens.");
+    assert.equal(out[1], "The Filament app runs here, and pairs a browser with its tray's Open in browser: use that, or type a code from the app's Settings › Machines on the page this opens.");
     assert.deepEqual(await pending(), []);
   });
 

@@ -476,7 +476,7 @@ export async function openHere(client, r, toConsole = false) {
   // This command line's device is no browser's: the page there asks this browser to pair (the hunt of p1-cli).
   if (client.remote) {
     r.out(url);
-    r.out(`This browser is not paired with ${client.remote.name}: the page asks for a code — Settings › Remote access there makes one (or run \`filament pair\` on ${client.remote.name}).`);
+    r.out(`This browser is not paired with ${client.remote.name}: the page asks for a code — Settings › Machines there makes one (or run \`filament pair\` on ${client.remote.name}).`);
     return openPage(url, r.flags);
   }
   // This computer's own: a code made for the browser that opens the link, claimed on loopback alone, so its page
@@ -489,7 +489,7 @@ export async function openHere(client, r, toConsole = false) {
   });
   if (!p?.code) {
     r.out(url);
-    r.out("The Filament app runs here, and pairs a browser with its tray's Open in browser: use that, or type a code from the app's Settings › Remote access on the page this opens.");
+    r.out("The Filament app runs here, and pairs a browser with its tray's Open in browser: use that, or type a code from the app's Settings › Machines on the page this opens.");
     return openPage(url, r.flags);
   }
   // Its page moves on to this Filament's own name under localhost, where the browser opens it (src/ui/pair.js
@@ -1928,16 +1928,16 @@ export const COMMANDS = [
   {
     name: "pair",
     usage: "pair [--view]",
-    summary: "Pair another machine with this Filament: a code, and a link to open there (Settings › Remote access shows the same)",
-    more: "The code is good for five minutes and one claim. On the other machine, open the link in a browser, or run `filament connect <link>` there. The device it makes drives this Filament as you do; --view makes one that reads alone. Run it on the machine Filament runs on: another machine starts no pairing here. While the Filament app runs, the code is made in it, in Settings › Remote access.",
+    summary: "Pair another machine with this Filament: a code, and a link to open there (Settings › Machines shows the same)",
+    more: "The code is good for five minutes and one claim. On the other machine, open the link in a browser, or run `filament connect <link>` there. The device it makes drives this Filament as you do; --view makes one that reads alone. Run it on the machine Filament runs on: another machine starts no pairing here. While the Filament app runs, the code is made in it, in Settings › Machines.",
     async run(r) {
       // This machine's own Filament, FILAMENT_MACHINE or not: a machine pairs devices with itself (the hunt of p1-cli).
-      if (r.flags.machine || r.flags.url) throw new CliError("pair runs on the machine Filament runs on: run it there, or use Settings › Remote access on it", EXIT.usage);
+      if (r.flags.machine || r.flags.url) throw new CliError("pair runs on the machine Filament runs on: run it there, or use Settings › Machines on it", EXIT.usage);
       const client = await connect(r.dataDir, { signal: r.signal });
       /** @type {any} */
       const p = await client.post("/remote/pair", { scope: r.flags.view === true ? "view" : "full" }).catch((/** @type {any} */ e) => {
         // While the desktop app holds its key, its window makes the code (http/guards.js `doorRefused`): this is a program here.
-        if (e?.body?.press) throw new CliError("the Filament app runs here, and makes the code while it runs: in it, Settings › Remote access › Pair with a code › Make a code (HTTP 403)", EXIT.failed, e.body);
+        if (e?.body?.press) throw new CliError("the Filament app runs here, and makes the code while it runs: in it, Settings › Machines › Add (HTTP 403)", EXIT.failed, e.body);
         throw e;
       });
       if (json(r, p)) return;
@@ -1947,14 +1947,14 @@ export const COMMANDS = [
         r.out(pairLinkWords(p).join("\n"));
         if (p.hostOnly) r.out(p.hostOnly);
       } else
-        r.out(`No other machine reaches Filament on the network yet: turn on Settings › Remote access › Reach this machine on my network, and run this again for its links. Through tailscale serve or an SSH tunnel, open the pairing page at that address and type the code, or run there: filament connect <that address> ${p.code}`);
+        r.out(`No other machine reaches Filament on the network yet: turn on Settings › Machines › On my network, and run this again for its links. Through tailscale serve or an SSH tunnel, open the pairing page at that address and type the code, or run there: filament connect <that address> ${p.code}`);
     },
   },
   {
     name: "connect",
     usage: "connect <link> | connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>] | connect <one of your machines>",
-    summary: "Connect this command line to the Filament on another machine, by the link its `filament pair` or Settings › Remote access shows, or by its name where it is one of yours",
-    more: "One of your machines (`filament machines`) is connected by its name, with no code, by your key here. The device token it is handed is kept in remotes.json in this machine's data folder (yours alone to read) and never said. Then any command goes there with --machine <its name> (or --url <its address>, or FILAMENT_MACHINE): filament status --machine <name>. The machine at the address is asked who it is first, so the token goes to the one it was paired with alone. Over the network it is https: the link carries the certificate's fingerprint, and this command line trusts that certificate alone; an https address without the link takes --fingerprint, the one Settings › Remote access shows there (with none, the certificate's is said and nothing is sent). Plain http is for an address on this machine (an SSH tunnel).",
+    summary: "Connect this command line to the Filament on another machine, by the link its `filament pair` or Settings › Machines shows, or by its name where it is one of yours",
+    more: "One of your machines (`filament machines`) is connected by its name, with no code, by your key here. The device token it is handed is kept in remotes.json in this machine's data folder (yours alone to read) and never said. Then any command goes there with --machine <its name> (or --url <its address>, or FILAMENT_MACHINE): filament status --machine <name>. The machine at the address is asked who it is first, so the token goes to the one it was paired with alone. Over the network it is https: the link carries the certificate's fingerprint, and this command line trusts that certificate alone; an https address without the link takes --fingerprint, the one Settings › Machines shows there (with none, the certificate's is said and nothing is sent). Plain http is for an address on this machine (an SSH tunnel).",
     async run(r) {
       const link = need(r.words[0], "connect <link> | connect <address> <code> | connect <one of your machines>");
       const row = (await connectYours(r, r.words.join(" "))) ?? await connectTo(r.dataDir, link, { code: flagValue(r.flags, "code") || r.words[1] || "", name: flagValue(r.flags, "name") || "", fingerprint: flagValue(r.flags, "fingerprint") || "" });
@@ -1969,7 +1969,7 @@ export const COMMANDS = [
     summary: "The Filaments on other machines: yours, those you rent and those this command line is connected to; --load, how loaded each is now; add one to yours, or remove one from all of them",
     more: [
       "A machine added on one of yours is every other's: no code is typed again, on any of them.",
-      "add <link> --mine     a machine of yours, by the link its `filament pair` or Settings › Remote access shows: each",
+      "add <link> --mine     a machine of yours, by the link its `filament pair` or Settings › Machines shows: each",
       "                      opens the other. A machine connected already is added by its name",
       "add <link> --rented   a server you rent or share: your machines open it, and it opens none of them",
       "remove <machine>      from all of your machines, for good: none opens it, and it opens none. --lost says it was",
@@ -1978,7 +1978,7 @@ export const COMMANDS = [
       "                      stay by --keep-brought",
       "shut-out <machine>    out of this machine alone; let-in takes that back",
       "leave                 this machine out of yours, before you sell it or give it away",
-      "While the Filament app runs, who is yours is changed in its window: Settings › Remote access, and Add a machine in",
+      "While the Filament app runs, who is yours is changed in its window: Settings › Machines, and Add a machine in",
       "the machines menu.",
       "--load asks this machine and each of them how busy its CPUs are, the memory a program can still take and the room on its disks, to choose where work goes; one that does not answer says why.",
     ].join("\n"),
@@ -1994,7 +1994,7 @@ export const COMMANDS = [
     async run(r) {
       const gone = await disconnect(r.dataDir, need(r.words[0], "disconnect <machine>"));
       if (json(r, { machine: gone.remote.name, signedOut: gone.signedOut, why: gone.why })) return;
-      r.out(gone.signedOut ? `Signed out of ${gone.remote.name}, and forgot it.` : `Forgot ${gone.remote.name}. It could not be told (${gone.why}): the device stays listed there until it is revoked in its Settings › Remote access.`);
+      r.out(gone.signedOut ? `Signed out of ${gone.remote.name}, and forgot it.` : `Forgot ${gone.remote.name}. It could not be told (${gone.why}): the device stays listed there until it is revoked in its Settings › Machines.`);
     },
   },
   {

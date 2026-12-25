@@ -1,11 +1,11 @@
 // @ts-check
-// Reach this machine on my network (the owner's remote Filament of 11-06, Part 2 — the first route): an https listener
+// On my network (the owner's remote Filament of 11-06, Part 2 — the first route): an https listener
 // on a port of its own, on every address of this machine, beside the loopback listener, which stays as it is. Its
 // certificate is self-signed (core/x509.js), made the first time it is turned on and kept in <dataDir>/lan-tls/ — the
 // key readable by this user alone — so its fingerprint stays the same for every device that pinned it, until it is
 // renewed a month before its 825 days run out, by the same key: a device learned that key at its pinned connections
 // (services/machines/key-pins.js) and takes the new certificate by it. A browser shows its warning once; the person compares the fingerprint
-// it shows with the one Settings › Remote access shows here, and pairs. Over it, Filament's pages, its API, its event
+// it shows with the one Settings › Machines shows here, and pairs. Over it, Filament's pages, its API, its event
 // stream and its sockets answer the devices paired with this machine (and the pairing page anyone); the model
 // endpoints, MCP, an app's hooks and an artifact's address answer on this machine alone, so turning it on opens no
 // door for a coding agent's folder or an inbound key (front-door.js `lanDoor`; turn.js `exposedListener` reads only
@@ -121,7 +121,7 @@ export const lanNames = (h = hostname()) => {
  * The listener's key and certificate: those kept, while they read, belong together and have more than a month left;
  * else a certificate made and kept (`made`) — signed by the key kept, where one reads and belonged to the certificate
  * (`renewed`), so its public key, which every device learned at its pinned connections (services/machines/key-pins.js),
- * stays, and no device pairs again; by a new key where none did, or `newKey` asks for one (Settings › Remote access ›
+ * stays, and no device pairs again; by a new key where none did, or `newKey` asks for one (Settings › Machines ›
  * New key), which every device must then be paired with anew. Its names are this machine's — localhost, its host name
  * and that name on the local network (.local) — and its addresses as they are now: a browser that opens it by another
  * address warns of the name too, and a pinning client never reads names. An address that moves makes none anew: every
@@ -516,7 +516,7 @@ export async function allowThroughFirewall({ port, also = [], exe = RUNTIME.exec
   const inner = [
     "$ErrorActionPreference = 'Stop'",
     `Get-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`,
-    `New-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -Description ${quoted("Filament's https listener, for the devices paired with it (Settings › Remote access)")} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${ports.join(",")} -Profile Private,Domain -RemoteAddress LocalSubnet | Out-Null`,
+    `New-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -Description ${quoted("Filament's https listener, for the devices paired with it (Settings › Machines)")} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${ports.join(",")} -Profile Private,Domain -RemoteAddress LocalSubnet | Out-Null`,
     `Get-NetFirewallApplicationFilter -Program ${quoted(exe)} -ErrorAction SilentlyContinue | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and [string]$_.Enabled -eq 'True' -and [string]$_.Profile -match 'Any|Private|Domain' } | Disable-NetFirewallRule`,
   ].join("\n");
   const encoded = Buffer.from(inner, "utf16le").toString("base64");

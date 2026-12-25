@@ -667,7 +667,7 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * The machines whose chats the bar leaves out: the data folder's (state.js `deskHidden`), which the filter menu's
    * Machines — This computer's alone is every machine left out —, a machine's ⋯ in the app's machines menu, its card in
-   * Settings › Remote access and `filament desk` move. One truth, so each of them says the same.
+   * Settings › Machines and `filament desk` move. One truth, so each of them says the same.
    */
   const hiddenMachines = () => deskHidden();
   /**
@@ -754,7 +754,7 @@ export function createSidebar(host, cb, rail = null) {
     draw();
   }
   // The page's copy of the configuration moved (state.js): read again as another window, the app's machines menu,
-  // Settings › Remote access or `filament desk` moved them, or moved by the page's own write, this bar's among them.
+  // Settings › Machines or `filament desk` moved them, or moved by the page's own write, this bar's among them.
   onConfigMoved(() => {
     if ([...hiddenMachines()].sort().join(" ") !== hiddenDrawn) hiddenMoved();
   });

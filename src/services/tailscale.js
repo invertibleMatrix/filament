@@ -627,7 +627,7 @@ export function createTailnetShare({ handler, upgrade, artifacts, log = () => {}
     /**
      * Share as server.tailscale says: on, its doors at its port and tailscale serve asked to serve them; off, its own
      * serve taken back. Off from the start, Tailscale is not asked anything; the same asked again — any other setting
-     * saved, Trust my own tailnet login too, which the guards read as it is saved — asks it nothing either, even after a
+     * saved, My own login too, which the guards read as it is saved — asks it nothing either, even after a
      * failure: `retry` asks again. A change waits for the one before it. Trust taken back: every connection through the
      * doors ends at once — a page, its events, a terminal your login held open —, those still let in asked anew.
      * @param {{ serve?: boolean, trustOwnLogin?: boolean, port?: number } | undefined} ts  server.tailscale
@@ -645,7 +645,7 @@ export function createTailnetShare({ handler, upgrade, artifacts, log = () => {}
     /** Asked again as it stands — after the person turned on what Tailscale asked for: on, it is served again. */
     retry: () => (closed || !want.serve ? chain : then(step)),
     /**
-     * What a page shows (Settings › Remote access): Tailscale read again where the last read is older than `LOOK_MS`,
+     * What a page shows (Settings › Machines): Tailscale read again where the last read is older than `LOOK_MS`,
      * or `fresh` — after the changes asked for so far, and before the next, never beside one.
      * @param {{ fresh?: boolean }} [o] @returns {Promise<TailnetState>}
      */

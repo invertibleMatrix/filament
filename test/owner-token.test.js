@@ -19,7 +19,7 @@ import { loopbackPost } from "../src/services/loopback.js";
 import { connect } from "../src/cli/client.js";
 import { LISTENING_FILE } from "../src/cli/listening.js";
 import { foundAt } from "../desktop/lib/start.js";
-import { ownerlessWords } from "../src/ui/harness/settings/remote.js";
+import { ownerlessWords } from "../src/ui/harness/settings/machine-words.js";
 import { safeEnv } from "../src/adapters/tools/hands.js";
 import { agentEnv } from "../src/adapters/agents/agent-process.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";

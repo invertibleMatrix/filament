@@ -65,7 +65,7 @@ contextBridge.exposeInMainWorld("filamentApp", {
    * @param {{ color: string, symbolColor: string }} c
    */
   titleBar: (c) => ipcRenderer.send("filament:title-bar", { color: String(c?.color || ""), symbolColor: String(c?.symbolColor || "") }),
-  /** Settings › Remote access's Add a machine: the app's Add sheet opened over the harness's window (lib/rail.js). */
+  /** Settings › Machines' Add a machine: the app's Add sheet opened over the harness's window (lib/rail.js). */
   addMachine: () => ipcRenderer.send("filament:add-machine"),
   /** The same sheet opened at what one of the window's machines is to be: one of yours, or a server you rent. → why not, or "". @param {string} id @returns {Promise<{ words: string } | null>} */
   chooseMachine: (id) => ipcRenderer.invoke("filament:group-choose", String(id)),
@@ -86,7 +86,7 @@ contextBridge.exposeInMainWorld("filamentApp", {
     return () => ipcRenderer.removeListener("filament:ssh-setup-open", heard);
   },
   /**
-   * Settings › Remote access's other machines (the remote-agents plan's f-ui): each this window keeps, and whether this
+   * Settings › Machines' other machines (the remote-agents plan's f-ui): each this window keeps, and whether this
    * Filament's agents may work there, as that machine says — read by the app with its sign-in there, which this page
    * never holds (lib/machine-agents.js `AgentsRow`). @returns {Promise<{ machines: any[] } | null>}
    */

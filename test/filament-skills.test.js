@@ -20,6 +20,7 @@ import { FLOW_LIMITS } from "../src/core/flow.js";
 import { MAY_WORDS, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
 import { CARD_LIMITS, CARD_VIEWS } from "../src/services/agent-cards.js";
 import { SUBAGENT_VIEW_WORDS } from "../src/core/context-words.js";
+import { BROWSER_LABEL, GRANT_ROWS, LEFT_BAR_LABEL, MODELS_LABEL, THERE_LABEL } from "../src/ui/harness/settings/machine-words.js";
 import { PAGE_ROWS, SECTIONS } from "../src/ui/harness/settings/page.js";
 import { THREAD_SWITCHED_OFF, THREAD_TOOL_THERE } from "../src/app/agent/thread-tool.js";
 import { THREAD_LIMITS } from "../src/core/threads.js";
@@ -299,7 +300,8 @@ test("filament-machines tells the work across machines by the words on the page:
 test("filament-remote-agents has the agent tool's fields for another machine and every grant, and the skills around it point to it", () => {
   const body = skillOf("filament-remote-agents").body;
   for (const f of ["machine", "cwd", "list_machines", "changes"]) assert.ok(body.includes(`\`${f}`), f);
-  for (const g of ["Agents", "Run on", "Models", "Without asking", "Coding agents", "Full control", "Browser"]) assert.ok(body.includes(`**${g}**`), g);
+  const flat = body.replace(/\s+/g, " ");
+  for (const g of [...GRANT_ROWS.map((x) => x.label), THERE_LABEL, MODELS_LABEL, BROWSER_LABEL]) assert.ok(flat.includes(`**${g}**`), g);
   for (const name of ["filament-machines", "filament-remote-access", "filament-servers", "filament-settings", "filament-threads", "filament-agents", "filament-coding-agents"])
     assert.match(skillOf(name).body, /\*\*filament-remote-agents\*\*/, `${name} points to it`);
 });
@@ -384,16 +386,16 @@ test("filament-coding-agents names every agent Filament knows by its model names
   assert.match(setup, /`filament desk \[list\]`, `desk hide\\\|show <machine>`/, "and has room for filament desk");
 });
 
-// (fails before: yes — x112: pairing, the ways in and devices filled filament-machines to its cap; they get a skill of
-// their own, held to the Remote access page's rows and to every form and flag of the commands that pair)
-test("filament-remote-access names each Remote access row but a machine's card and SSH setup, every pairing command's forms and flags, and the skills around it point to it", () => {
+// Pairing, the ways in and devices have a skill of their own (x112), held to the Machines page's rows but those of one
+// machine's switches (filament-remote-agents, filament-machines), and to every form and flag of the commands that pair.
+test("filament-remote-access names each row of Settings › Machines but a machine's switches, every pairing command's forms and flags, and the skills around it point to it", () => {
   const body = skillOf("filament-remote-access").body;
   const flat = body.replace(/\s+/g, " ");
-  const others = new Set(["Machines", "Set up a machine over SSH"]);
-  for (const r of PAGE_ROWS.remote) {
+  const others = new Set([...GRANT_ROWS.map((x) => x.label), BROWSER_LABEL, LEFT_BAR_LABEL, "Say when a machine is overloaded"]);
+  for (const r of PAGE_ROWS.machines) {
     if (others.has(r.label)) continue;
     if (r.path) assert.ok(body.includes(`\`${r.path}\``), `the skill names ${r.path}`);
-    else assert.ok(body.includes(`**${r.label}**`) || body.includes(`**${r.label}…**`), `the skill names the row ${r.label}`);
+    else assert.ok(flat.includes(`**${r.label}**`) || flat.includes(`**${r.label}…**`), `the skill names the row ${r.label}`);
   }
   for (const name of ["pair", "connect", "disconnect", "devices", "open"]) {
     const usage = String(COMMANDS.find((c) => c.name === name)?.usage);

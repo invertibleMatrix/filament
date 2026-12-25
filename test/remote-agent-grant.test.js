@@ -209,7 +209,7 @@ test("another machine's agents: a full device mints them a device here, off unti
     assert.equal((await agents("/api/remote/me")).status, 403, "its token fails");
     assert.equal((await two.ask("/api/remote/me")).status, 200, "the full device goes on");
     // Minted again after a revoke: its grants start off — a mint undoes no revoke. Switched on, with `models` too, by
-    // here's full device: a manager there. Minted with here's own name, as its Settings › Remote access › This machine
+    // here's full device: a manager there. Minted with here's own name, as its Settings › Machines
     // says it: the device is named for it, not for the full device ("Filament app on …" for the desktop app's).
     const third = await (await two.ask("/api/remote/agent-device", { method: "POST", headers: JSON_TYPE, body: JSON.stringify({ from: " Studio\n" }) })).json();
     assert.deepEqual(third.device.grants, OFF);

@@ -174,7 +174,7 @@ describe("a machine's link for this app's browser", () => {
     assert.equal(t.made[0].destroyed, 1, "the refused link's pages let go");
     t.dials[1].onClose({ status: 401, why: "the browser's host on another machine is the desktop app of a device paired with this Filament, by its sign-in" });
     await t.settle();
-    assert.deepEqual(t.mb.rowOf("m-box"), { id: "m-box", browser: true, browserLink: "refused", browserWords: "Workstation does not know this app's sign-in any more — revoked there, or signed out: pair it again with Add a machine and a code from its Settings › Remote access." });
+    assert.deepEqual(t.mb.rowOf("m-box"), { id: "m-box", browser: true, browserLink: "refused", browserWords: "Workstation does not know this app's sign-in any more — revoked there, or signed out: pair it again with Add a machine and a code from its Settings › Machines." });
     assert.equal(t.made[1].closed, 0, "it never opened: no page to close");
     assert.deepEqual(t.waits, []);
     // Paired again: its ways and its partition read anew, dialled again.
@@ -237,7 +237,7 @@ describe("a machine's link for this app's browser", () => {
     assert.equal(t.waits.length, n);
   });
 
-  // (fails before: yes — the owner's of 11-09: Settings › Remote access said Connecting… from the press on, the link up
+  // (fails before: yes — the owner's of 11-09: Settings › Machines said Connecting… from the press on, the link up
   // 34 ms after; nothing told it)
   test("each move of a link's state is said through `changed`, once: up, down and trying again, refused; a retry with the same words says nothing new", async () => {
     const t = rig({ list: [box({ browser: true })] });
@@ -314,7 +314,7 @@ describe("a machine's link for this app's browser", () => {
     q.mb.sync();
     await q.settle();
     assert.deepEqual(q.dials, []);
-    assert.equal(q.mb.rowOf("m-box").browserWords, "This app holds no sign-in on Workstation: pair it again with Add a machine and a code from its Settings › Remote access.");
+    assert.equal(q.mb.rowOf("m-box").browserWords, "This app holds no sign-in on Workstation: pair it again with Add a machine and a code from its Settings › Machines.");
     assert.deepEqual(q.waits, []);
   });
 

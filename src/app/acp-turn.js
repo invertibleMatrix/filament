@@ -587,7 +587,7 @@ export function createAcpTurn(deps) {
       const device = deps.devices?.get?.(agentDevice) ?? null;
       if (!device || device.revokedAt != null || !heldGrant(device, "codingAgents")) {
         const who = device?.name || "another machine's agents";
-        const said = `${who} may not use coding agents here: ${body.model} is ${upstream.name || upstream.id}, a coding agent on this machine's own sign-in. "Coding agents", pressed on their machine's card in Settings › Remote access › Machines on this machine, lets them.`;
+        const said = `${who} may not use coding agents here: ${body.model} is ${upstream.name || upstream.id}, a coding agent on this machine's own sign-in. Use my coding agents, switched on for their machine in Settings › Machines here, lets them.`;
         sendJson(res, 403, errorBody(format, 403, said));
         finish(rec, { status: "error", httpStatus: 403, error: said });
         return;

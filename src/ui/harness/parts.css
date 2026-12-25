@@ -71,7 +71,7 @@ button.pt-chip.is-blue:hover { background: color-mix(in oklab, var(--color-sys-b
 .pt-strip-ic svg { width: 15px; height: 15px; }
 .pt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; }
 /* A name of the person's own is as long as it is: the button wraps rather than runs past its card. */
-:is(.pt-acts, .mnet-inspector) .pt-btn { flex-shrink: 1; max-width: 100%; height: auto; min-height: 26px; padding-block: 4px; line-height: 1.3; overflow-wrap: anywhere; white-space: normal; text-align: start; }
+.pt-acts .pt-btn { flex-shrink: 1; max-width: 100%; height: auto; min-height: 26px; padding-block: 4px; line-height: 1.3; overflow-wrap: anywhere; white-space: normal; text-align: start; }
 
 :is(.pt-btn, .pt-x, .pt-seg-b, .pt-sw, button.pt-chip):focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: 2px; }
-@media (pointer: coarse) { .pt-btn { height: 34px; padding: 0 13px; } :is(.pt-acts, .mnet-inspector) .pt-btn { min-height: 34px; } .pt-x { width: 34px; height: 34px; } .pt-seg-b { padding: 8px 12px; } }
+@media (pointer: coarse) { .pt-btn { height: 34px; padding: 0 13px; } .pt-acts .pt-btn { min-height: 34px; } .pt-x { width: 34px; height: 34px; } .pt-seg-b { padding: 8px 12px; } }

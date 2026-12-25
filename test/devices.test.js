@@ -177,7 +177,7 @@ test("a token finds its device until it is revoked; last seen moves, written onc
   }));
 
 // (fails before: yes — the remote access redesign: a full device forgotten left its agents' device, revoked with it, on
-// the list, where Settings › Remote access shows it on no card)
+// the list, where Settings › Machines shows it on no card)
 test("a full device forgotten takes its machine's agents' device, revoked with it, off the list too; another device's stays", () =>
   inDir((dir) => {
     const { devices } = world(dir);
@@ -240,7 +240,7 @@ test("a device keeps its code's id across a restart; a claim the file cannot kee
     assert.equal(after.list().length, 2);
   }));
 
-// (fails before: yes — a device kept no machine, so Settings › Remote access could not show a machine's app and its
+// (fails before: yes — a device kept no machine, so Settings › Machines could not show a machine's app and its
 // agents on one card)
 test("a claim from a machine's app keeps that machine's id, lowercased, across a restart; anything that is no id is kept as none", () =>
   inDir((dir) => {

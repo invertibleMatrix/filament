@@ -16,7 +16,7 @@ const ANSWER_MS = 5000;
  */
 
 /** What a machine this Filament keeps no way into is refused with. */
-const unpaired = () => Object.assign(new Error("this Filament is paired with no such machine: pair them in Settings › Remote access"), { status: 404, extra: { code: "UNPAIRED" } });
+const unpaired = () => Object.assign(new Error("this Filament is paired with no such machine: pair them in Settings › Machines"), { status: 404, extra: { code: "UNPAIRED" } });
 
 /** @param {{ machines: import("../services/machines/index.js").Machines, own: () => { id: string, name: string } }} o  `own`: this machine */
 export function createMovePlaces({ machines, own }) {

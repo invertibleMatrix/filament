@@ -21,7 +21,7 @@ const PICK_AFTER_MS = 800;
  *   `first`: the machine picked as the sheet opens, and no other in its place where it cannot take the chat;
  *   `branch`: a new branch asked for there already;
  *   `hear`: the events feed while the sheet is open (lib/bus.js \`onBus\`); `onGoing`: the move, once it is on its way;
- *   `onPair`: Settings › Remote access, where no machine is kept
+ *   `onPair`: Settings › Machines, where no machine is kept
  */
 export function moveOnSheet({ chat, comes = null, first = "", branch = "", calls, newTransfer, hear, onGoing, onPair, pickAfterMs = PICK_AFTER_MS }) {
   /** @type {Map<string, { name: string, place: import("./lib/run-on.js").Place | null, row: HTMLElement, input: HTMLInputElement, why: HTMLElement, best: HTMLElement }>} */

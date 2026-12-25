@@ -1,7 +1,7 @@
 // @ts-check
 // Other machines' chats in this computer's left bar (the owner's of 12-02): every machine's listed by default, and one
 // left out where the person says so — in the left bar's Machines, a machine's ⋯ in the app's machines menu, its card in
-// Settings › Remote access or `filament desk` — kept for the data folder (`ui.desk.hidden`), so each of those places
+// Settings › Machines or `filament desk` — kept for the data folder (`ui.desk.hidden`), so each of those places
 // says the same and a move made in one holds in the others. Each move is made against the configuration as it stands,
 // read again where another write moved it meanwhile.
 import { test, describe } from "node:test";
@@ -187,7 +187,7 @@ describe("the page's move (state.js `setDeskHidden`)", () => {
       assert.deepEqual([...deskHidden()], ["m1"]);
     }));
 
-  // (fails before: yes — the card in Settings › Remote access and the left bar each drew the page's copy as it stood
+  // (fails before: yes — the machine's switch in Settings › Machines and the left bar each drew the page's copy as it stood
   // when they last drew, and neither heard the other move it)
   test("what hears the configuration hears each move of the page's own, at once; a hearer that throws keeps none of the others from it; one let go hears no more", () =>
     withPage(async () => {

@@ -294,7 +294,7 @@ export function validateConfig(cfg) {
   const ids = new Set();
   if (!Number.isInteger(cfg.server?.port) || cfg.server.port < 1 || cfg.server.port > 65535)
     errors.push("server.port must be 1-65535");
-  // The network listener's port (Settings › Remote access), with its artifacts' at the one after it: one the listener
+  // The network listener's port (Settings › Machines), with its artifacts' at the one after it: one the listener
   // reads as it is (lan-tls.js `lanPortOf`), or none is saved. On, it is neither the loopback listener's nor the one before
   // it; off, its default may be either, and a save of anything else goes on.
   const lan = cfg.server?.lan;
@@ -306,7 +306,7 @@ export function validateConfig(cfg) {
     else if (lan.enabled === true && lan.port !== 0 && lan.port + 1 === cfg.server.port)
       errors.push(`server.lan.port ${lan.port} puts the artifacts' network address, at the port after it, on server.port (${cfg.server.port}): choose another, or 0 for any free one`);
   }
-  // The tailnet's door (Settings › Remote access › Share on my tailnet), with its artifacts' at the one after it: none of
+  // The tailnet's door (Settings › Machines › Over Tailscale), with its artifacts' at the one after it: none of
   // the loopback listener's nor, while it is on, the network listener's and its artifacts'.
   const ts = cfg.server?.tailscale;
   if (ts && ts.port !== undefined) {
@@ -356,7 +356,7 @@ export function validateConfig(cfg) {
         (u.authStyle || "auto") !== "auto" && "authStyle",
       ].filter(Boolean);
       if (set.length)
-        errors.push(`${at} (${u.id || "?"}) is another machine's models, which takes no ${set.join(", ")}: its address, certificate and token are kept in Settings › Remote access, and its path and headers are the wire's own`);
+        errors.push(`${at} (${u.id || "?"}) is another machine's models, which takes no ${set.join(", ")}: its address, certificate and token are kept in Settings › Machines, and its path and headers are the wire's own`);
       continue;
     }
     const base = u.baseUrl || UPSTREAM_TYPES[u.type]?.baseUrl;

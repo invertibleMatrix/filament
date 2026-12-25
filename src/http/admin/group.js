@@ -101,7 +101,7 @@ export function groupRoutes(a) {
         g.hear(b, { by: who.mark });
         const m = g.member(who.mark);
         if (!m) return sendJson(r.res, 403, { error: "that machine is none of yours here", unknown: true });
-        if (m.blocked) return sendJson(r.res, 403, { error: `${nameOf(m)} is shut out on ${here?.name || "that machine"}: let it in again in Settings › Remote access there`, blocked: true });
+        if (m.blocked) return sendJson(r.res, 403, { error: `${nameOf(m)} is shut out on ${here?.name || "that machine"}: let it in again in Settings › Machines there`, blocked: true });
         const answer = { machine: here, role: m.role, works: m.works, news: g.news(who.mark) };
         if (who.as === "window") {
           if (m.role !== "own" || !m.persons.includes(who.person)) return sendJson(r.res, 403, { error: `${here?.name || "That machine"} does not know the key your Filament app keeps on ${nameOf(m)}: add ${nameOf(m)} again from another of your machines`, person: true });
@@ -171,8 +171,8 @@ export function groupRoutes(a) {
         if (b?.as !== "own" && b?.as !== "rented") return sendJson(r.res, 400, { error: `as is "own" or "rented", not ${JSON.stringify(b?.as ?? null)}` });
         const from = r.who?.kind === "device" ? a.devices?.get(r.who.device.id) : null;
         const id = from && a.devices.machineOf(from.id);
-        if (from && !from.member && !id) return sendJson(r.res, 403, { error: "this window was paired without saying which machine it is on: pair it again with a code from Settings › Remote access here, then add it" });
-        if (from && (from.member ? markOf(String(b.who?.key ?? "")) !== from.member : id !== b.who?.card?.id)) return sendJson(r.res, 403, { error: "this window was opened for one machine, and only that one is added in it: pair the other with a code from Settings › Remote access here, then add it" });
+        if (from && !from.member && !id) return sendJson(r.res, 403, { error: "this window was paired without saying which machine it is on: pair it again with a code from Settings › Machines here, then add it" });
+        if (from && (from.member ? markOf(String(b.who?.key ?? "")) !== from.member : id !== b.who?.card?.id)) return sendJson(r.res, 403, { error: "this window was opened for one machine, and only that one is added in it: pair the other with a code from Settings › Machines here, then add it" });
         const before = markOf(g.key());
         if (b.renew === true) g.renew({ spare: r.who?.device?.id });
         await personHere();

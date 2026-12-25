@@ -361,7 +361,7 @@ const deskPending = [];
 /**
  * Other machines whose chats stay out of this computer's left bar (`ui.desk.hidden`, the data folder's,
  * src/core/desk-hidden.js), as the page last read it with its own moves not answered yet over it: the left bar's
- * Machines, a machine's ⋯ in the machines menu, its card in Settings › Remote access and `filament desk` move it. Their
+ * Machines, a machine's ⋯ in the machines menu, its details in Settings › Machines and `filament desk` move it. Their
  * ids, in lower case. @returns {Set<string>}
  */
 export const deskHidden = () => new Set(deskAfter(deskListOf(state.config), deskPending));

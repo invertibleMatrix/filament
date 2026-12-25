@@ -5071,7 +5071,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       twin.once("error", failed);
       twin.listen(port, other);
     });
-  // Reach this machine on my network (the owner's remote Filament of 11-06, Part 2): an https listener of its own,
+  // On my network (the owner's remote Filament of 11-06, Part 2): an https listener of its own,
   // behind the network's door (front-door.js `lanDoor`), with the run socket, the terminal's stream and the browser host
   // — there a viewer's app's alone, by its full device's sign-in (b-remote). On and off as server.lan says, once
   // Filament listens.
@@ -5098,7 +5098,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     ...(overrides.lanHost ? { host: overrides.lanHost } : {}),
   });
-  // Share on my tailnet (the owner's remote Filament of 11-06, Part 2): tailscale serve hands Filament's pages, behind
+  // Over Tailscale (the owner's remote Filament of 11-06, Part 2): tailscale serve hands Filament's pages, behind
   // the network's door, and the artifacts' network address to doors of their own on loopback — on and off as
   // server.tailscale says, once Filament listens; its sockets as the network's. Tests answer for Tailscale's command line.
   const tailnet = createTailnetShare({
@@ -5608,7 +5608,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           if (exposed) log("warn", exposed);
           // Any program here let in with no key is said as it starts (http/guards.js `loopbackTrusted`).
           if (loopbackTrusted(config.get().server))
-            log("warn", 'server.loopbackTrust is "legacy": any program on this computer — another account\'s too — reaches Filament\'s admin API as you, with no key. Settings › Remote access sets it back to the owner key.');
+            log("warn", 'server.loopbackTrust is "legacy": any program on this computer — another account\'s too — reaches Filament\'s admin API as you, with no key. Settings › Machines sets it back to the owner key.');
           // The bash hand's spill files a Filament that was killed before its stop left behind, past their 30 minutes.
           const swept = sweepSpills();
           if (swept) log("info", `removed ${swept} command output file${swept === 1 ? "" : "s"} an earlier Filament left in the temp folder`);
@@ -5643,7 +5643,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // start that fails.
           const lanUp = Promise.all([lan.apply(config.get().server?.lan), artLan.apply(config.get().server?.lan)]);
           // The tailnet, where server.tailscale asks for it: Tailscale's command line may take its while, which the start
-          // never waits on — Settings › Remote access says how it went.
+          // never waits on — Settings › Machines says how it went.
           void tailnet.apply(config.get().server?.tailscale);
           const embedUp = embed.apply(embedNow);
           afterListening(answering).then(

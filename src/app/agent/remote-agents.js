@@ -115,11 +115,11 @@ const FOLLOW_TRIES = 5;
  */
 export const unreachableWords = (machine) => `unreachable: it may still be running on ${machine}`;
 /**
- * Why a machine takes no chat of the person's (Run on): this Filament's agents' device there has neither grant. Agents
- * on that machine's card here switches it on, Run on with it; Run on alone is that machine's switch, on this one's card.
+ * Why a machine takes no chat of the person's (Run on): this Filament's agents' device there has neither grant. Run my
+ * chats there, switched here, brings Run on with it; Run chats I send from it alone is that machine's own switch.
  * @param {string} machine
  */
-const noRunOnWords = (machine) => `${machine} lets no chat of yours run there: switch Agents on for it on its card in Settings › Remote access here, or Run on for this machine in ${machine}'s`;
+const noRunOnWords = (machine) => `${machine} lets no chat of yours run there: switch on Run my chats there for it in Settings › Machines here, or Run chats I send from it for this machine in ${machine}'s`;
 /**
  * How long a turn's stream may say nothing at all before it counts as dropped and its run's events are read instead: a
  * network that loses its packets without a word holds a socket open for good. The other Filament pings every 15 s of
@@ -429,7 +429,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
   /** The kept ones, named for a refusal's words. */
   const keptWords = () => {
     const all = kept();
-    return all.length ? `the machines this Filament's agents may work on: ${all.map((m) => m.name).join(", ")}` : "no machine is kept for this Filament's agents: pair one in Settings › Remote access, and let its agents work there";
+    return all.length ? `the machines this Filament's agents may work on: ${all.map((m) => m.name).join(", ")}` : "no machine is kept for this Filament's agents: pair one in Settings › Machines, and let its agents work there";
   };
   /**
    * The agents' machine `which` names — by its name, its id or its address —, else refused in words that list the kept.
@@ -446,7 +446,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
    * @param {import("../../services/machines/remotes.js").Machine} m @param {any} e
    */
   const refusedWords = (m, e) => {
-    if (e?.body?.grant === "agents") return `${m.name} lets this Filament's agents work there no more: its grant is switched off there — switch it on in Settings › Remote access on ${m.name}`;
+    if (e?.body?.grant === "agents") return `${m.name} lets this Filament's agents work there no more: its grant is switched off there — switch it on in Settings › Machines on ${m.name}`;
     return wordsThere(e?.message || e, ERROR_CHARS);
   };
   /**
@@ -557,7 +557,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      */
     async machinesText({ folder = null } = {}) {
       const all = kept();
-      if (!all.length) return "No machine is kept for this Filament's agents: pair one in Settings › Remote access, and let its agents work there.";
+      if (!all.length) return "No machine is kept for this Filament's agents: pair one in Settings › Machines, and let its agents work there.";
       const remote = folder ? ((await remoteOf(folder).catch(() => null))?.url ?? null) : null;
       const lines = await Promise.all(
         all.map(async (m) => {

@@ -60,7 +60,7 @@ export async function factsOf(ask) {
 export function moveRefusal(me, name) {
   const d = me?.who === "device" ? me.device : null;
   if (d?.scope !== "full" && !(d?.scope === "agent" && d.grants?.agents === true && d.grants?.full === true))
-    return `${name} gives this machine no full access: pair with it as Full, or switch on Full control for it, in Settings › Remote access`;
+    return `${name} gives this machine no full access: pair with it as Full, or switch on Full control for it, in Settings › Machines`;
   if (!Array.isArray(me.desk) || !me.desk.includes("move")) return `${name} runs an older Filament, which takes no chats: update it there`;
   return null;
 }

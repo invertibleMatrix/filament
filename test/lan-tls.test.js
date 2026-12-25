@@ -1,5 +1,5 @@
 // @ts-check
-// Reach this machine on my network (the owner's remote Filament of 11-06, Part 2): an https listener of its own beside
+// On my network (the owner's remote Filament of 11-06, Part 2): an https listener of its own beside
 // the loopback one, its self-signed certificate made once and kept, its door keeping the model endpoints, MCP, hooks
 // and artifacts to this machine; a device pairs over it with a Secure cookie and drives, and plain http from the
 // network pairs nothing and carries no device. Another machine stands here as a TLS request over loopback that a proxy
@@ -609,7 +609,7 @@ test("plain http from the network pairs nothing: the claim is refused in words, 
   const plain = await claim({ remoteAddress: "192.168.1.9" }, read.code);
   assert.equal(plain.status, 403);
   assert.equal(plain.json.https, true);
-  assert.match(plain.json.error, /^pairing goes over https, and this code came over plain http, so it is closed: on the machine Filament runs on, turn on Settings › Remote access › Reach this machine on my network/);
+  assert.match(plain.json.error, /^pairing goes over https, and this code came over plain http, so it is closed: on the machine Filament runs on, turn on Settings › Machines › On my network/);
   assert.deepEqual(devices.pending().map((c) => c.id), [other.id], "the code read on the way is closed; another stays open");
   const late = await claim({ remoteAddress: "192.168.1.66", encrypted: true }, read.code);
   assert.equal(late.status, 403, "whoever read it on the way claims nothing over https");

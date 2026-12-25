@@ -171,7 +171,7 @@ test("who is refused there's models over the network: an agents' device without 
     const words = async (r) => (await r.json())?.error?.message || "";
     const off = await s.call("/v1/messages", { body });
     assert.equal(off.status, 403);
-    assert.match(await words(off), /Filament agents on Laptop may not use this machine's models: its grant is switched on in Settings › Remote access/);
+    assert.match(await words(off), /Filament agents on Laptop may not use this machine's models: its grant is switched on in Settings › Machines/);
     assert.equal((await s.call("/v1/models")).status, 403, "nor the list");
     // The person's own devices: theirs is the console, never another machine's chats.
     const full = await s.call("/v1/messages", { body, key: s.remote.token });

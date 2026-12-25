@@ -140,7 +140,7 @@ export const portOf = (loc) => loc.port || (loc.protocol === "https:" ? "443" : 
 
 /** Why a page another machine opened shows no artifact: its Filament serves them on the network to none. */
 export const NO_NETWORK_WORDS =
-  "An artifact opens here once the machine Filament runs on serves its artifacts on the network: there, turn on Settings › Remote access › Reach this machine on my network. Until then, open it on that machine.";
+  "An artifact opens here once the machine Filament runs on serves its artifacts on the network: there, turn on Settings › Machines › On my network. Until then, open it on that machine.";
 
 /**
  * Whether this page can hold an artifact in a frame (AFC-67): where the server said its artifacts are on the network's

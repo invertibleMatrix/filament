@@ -995,7 +995,7 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
     "string",
     "",
     "The paired machine whose models this upstream offers (type `filament`): its id, as this machine keeps it.",
-    "One this machine keeps an agents' device for (Settings › Remote access › Machines), whose grant `models` is on there. Its address, its certificate and the device's token are read from remotes.json at each call, never kept in config.json; its models are the ones that answer there by an API — never a coding agent of that machine's.",
+    "One this machine keeps an agents' device for (Settings › Machines), whose grant `models` is on there. Its address, its certificate and the device's token are read from remotes.json at each call, never kept in config.json; its models are the ones that answer there by an API — never a coding agent of that machine's.",
   ),
   baseUrl: p(
     "string",
@@ -1013,7 +1013,7 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
     "string",
     "",
     "Where this upstream's key came from: another machine's Filament app that copied it here, and the day.",
-    "Set by that machine's Copy keys (its Settings › Remote access), shown beside the key in Settings › Providers; a key set here clears it. Never the key itself.",
+    "Set by that machine's Copy keys (its Settings › Machines), shown beside the key in Settings › Providers; a key set here clears it. Never the key itself.",
   ),
   authStyle: p(
     "enum",
@@ -1198,13 +1198,13 @@ export const SERVER = group("Listener and access control.", {
     "boolean",
     true,
     "Require an inbound key on the model endpoints.",
-    "The settings UI and admin API answer this computer, the devices paired in Settings › Remote access and `adminToken` alone, whatever this says.",
+    "The settings UI and admin API answer this computer, the devices paired in Settings › Machines and `adminToken` alone, whatever this says.",
   ),
   adminToken: p(
     "secret",
     "",
     "Token that lets a script on another machine call the admin API, sent as `x-filament-admin` or a Bearer token.",
-    "Leave empty for none: this computer and the full devices paired in Settings › Remote access administer Filament still — a view-only one reads. A browser on another machine pairs instead.",
+    "Leave empty for none: this computer and the full devices paired in Settings › Machines administer Filament still — a view-only one reads. A browser on another machine pairs instead.",
   ),
   loopbackTrust: p(
     "enum",
@@ -1249,21 +1249,21 @@ export const SERVER = group("Listener and access control.", {
     { itemType: "enum", options: EFFORT_LEVELS },
   ),
   // A group after the leaves: PARAMETERS.md says a group's leaves under its own heading, and what follows under the group's.
-  lan: group("Reach this machine on my network (Settings › Remote access): an https listener of its own for the devices paired with this machine.", {
+  lan: group("On my network (Settings › Machines): an https listener of its own for the devices paired with this machine.", {
     enabled: p(
       "boolean",
       false,
       "Listen on this machine's network addresses, over https.",
-      "On: Filament listens on every address of this machine at `port`, over https with a certificate of its own — self-signed, made the first time and kept in the data folder's `lan-tls` folder — beside the loopback listener, which stays as it is. Its pages, API, stream and sockets answer the devices paired in Settings › Remote access and the pairing page anyone; the model endpoints, MCP, an app's hooks and artifacts answer on this machine alone. A browser warns of the certificate once: its fingerprint must be the one Settings › Remote access shows. Takes effect at once.",
+      "On: Filament listens on every address of this machine at `port`, over https with a certificate of its own — self-signed, made the first time and kept in the data folder's `lan-tls` folder — beside the loopback listener, which stays as it is. Its pages, API, stream and sockets answer the devices paired in Settings › Machines and the pairing page anyone; the model endpoints, MCP, an app's hooks and artifacts answer on this machine alone. A browser warns of the certificate once: its fingerprint must be the one Settings › Machines shows. Takes effect at once.",
     ),
     port: p("number", 20343, "Port for the network listener.", "Its own port, never the loopback listener's. Takes effect at once; a Windows Firewall rule Filament made names the port it was made for."),
   }),
-  tailscale: group("Share on my tailnet (Settings › Remote access): `tailscale serve` gives this Filament an https address on your tailnet.", {
+  tailscale: group("Over Tailscale (Settings › Machines): `tailscale serve` gives this Filament an https address on your tailnet.", {
     serve: p(
       "boolean",
       false,
       "Serve this Filament on your tailnet with tailscale serve.",
-      "On: Filament asks Tailscale's command line to serve https://<this machine>.<your tailnet>.ts.net — its certificate one an authority signs — to a door of its own on loopback at `port`, and the artifacts at port 8443 of that name. It never takes an https port you serve something else on, and turned off takes back its own alone. Its pages, API, stream and sockets answer the devices paired in Settings › Remote access, and the pairing page anyone on the tailnet; the model endpoints, MCP and an app's hooks answer on this machine alone. Needs Tailscale installed and signed in here, and HTTPS turned on for the tailnet. Takes effect at once.",
+      "On: Filament asks Tailscale's command line to serve https://<this machine>.<your tailnet>.ts.net — its certificate one an authority signs — to a door of its own on loopback at `port`, and the artifacts at port 8443 of that name. It never takes an https port you serve something else on, and turned off takes back its own alone. Its pages, API, stream and sockets answer the devices paired in Settings › Machines, and the pairing page anyone on the tailnet; the model endpoints, MCP and an app's hooks answer on this machine alone. Needs Tailscale installed and signed in here, and HTTPS turned on for the tailnet. Takes effect at once.",
     ),
     trustOwnLogin: p(
       "boolean",
@@ -2097,9 +2097,9 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         itemType: "string",
       }),
     }),
-    desk: group("Other machines' chats in this computer's left bar (the desk: the app's machines menu, Settings › Remote access).", {
+    desk: group("Other machines' chats in this computer's left bar (the desk: the app's machines menu, Settings › Machines).", {
       overload: p("boolean", true, "Say when a machine is overloaded while chats work on it.", "On: a card at the left bar's foot says it once — memory all but gone for 30 seconds, CPUs full for 5 minutes, or a disk all but full — with the chats that take the most, each with Move…. One card for every machine the bar lists. Off: this window says none, and this machine tells the others none of its own."),
-      hidden: p("array", [], "The machines whose chats stay out of the left bar, by their Filament ids.", "Empty: the left bar lists every machine's chats and what needs you there beside this computer's, each machine the app keeps. A machine named here: its chats, its rows in Now and Needs you, and its results in Ctrl+K stay out of the left bar, but for a Run on chat of this computer's whose changes wait to come back; the machines menu still lists it with what waits on you there, pressing it opens its page with all its chats, Run on still weighs it, and it is still watched and still notifies. The left bar's Machines filter (its This computer's alone is every machine named), its ⋯ in the machines menu (Show chats in the left bar), its card in Settings › Remote access (Left bar), and `filament desk show|hide <machine>` write it.", {
+      hidden: p("array", [], "The machines whose chats stay out of the left bar, by their Filament ids.", "Empty: the left bar lists every machine's chats and what needs you there beside this computer's, each machine the app keeps. A machine named here: its chats, its rows in Now and Needs you, and its results in Ctrl+K stay out of the left bar, but for a Run on chat of this computer's whose changes wait to come back; the machines menu still lists it with what waits on you there, pressing it opens its page with all its chats, Run on still weighs it, and it is still watched and still notifies. The left bar's Machines filter (its This computer's alone is every machine named), its ⋯ in the machines menu (Show chats in the left bar), its card in Settings › Machines (Left bar), and `filament desk show|hide <machine>` write it.", {
         itemType: "string",
       }),
     }),

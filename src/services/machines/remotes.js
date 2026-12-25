@@ -1,7 +1,7 @@
 // @ts-check
 // The Filaments on other machines this data folder is paired with as a device (the owner's remote Filament of 11-06,
 // Part 1), which the command line drives and this Filament's own agents reach (index.js). Each is connected once —
-// `filament connect <link>`, the link `filament pair` or Settings › Remote access shows on that machine, its code in the
+// `filament connect <link>`, the link `filament pair` or Settings › Machines shows on that machine, its code in the
 // fragment — and kept in <dataDir>/remotes.json (0600): its address, its machine's id and name, what it lets this device
 // do, and the device token its claim handed out, which nothing says. The token is sealed there with the data folder's
 // secret.key, as config.json's secrets are, unless `server.encryptSecrets` is off; one kept plain, from before, is sealed
@@ -258,7 +258,7 @@ export function pairingOf(link, typed = "") {
     u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text) && !onThisMachine(u.href)) u = new URL(`https://${text}`);
   } catch {
-    throw new CliError(`not an address: ${text || "(none)"} — give the link Filament's Settings › Remote access shows on the other machine`, EXIT.usage);
+    throw new CliError(`not an address: ${text || "(none)"} — give the link Filament's Settings › Machines shows on the other machine`, EXIT.usage);
   }
   if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) throw new CliError(`not a Filament's address: ${text}`, EXIT.usage);
   const frag = new URLSearchParams(u.hash.slice(1));
@@ -284,7 +284,7 @@ export const certRefused = (e) => {
 
 /** What plain http to another machine is refused with: a code or a token sent there is anyone's on the network. @param {string} url */
 export const plainWords = (url) =>
-  `${url} is plain http to another machine, where anyone on the network reads what is sent: give the https link Settings › Remote access shows there (Reach this machine on my network), or reach it through an SSH tunnel or tailscale serve`;
+  `${url} is plain http to another machine, where anyone on the network reads what is sent: give the https link Settings › Machines › Add shows there, once On my network is on, or reach it through an SSH tunnel or tailscale serve`;
 
 /**
  * Who answers at `url`: its /.well-known/filament, asked before anything is sent there — a redirect followed nowhere,
@@ -312,7 +312,7 @@ export async function machineAt(url, { fetchImpl = fetch, timeoutMs = 5000, wire
     // Something answered, with another certificate than the one pinned: said as that, not as no one there. Each carries
     // what failed (`cause`), for a caller that says it in words of its own (providers/filament.js `reach`).
     for (let x = e, n = 0; x && n < 5; x = x.cause, n++)
-      if (x.code === "FILAMENT_PIN") throw Object.assign(new CliError(`${x.message}. If that machine's certificate was made anew, connect again with the link its Settings › Remote access shows.`, EXIT.noFilament), { cause: x });
+      if (x.code === "FILAMENT_PIN") throw Object.assign(new CliError(`${x.message}. If that machine's certificate was made anew, connect again with the link its Settings › Machines shows.`, EXIT.noFilament), { cause: x });
     throw Object.assign(new CliError(`No Filament answers at ${url}: is the machine on, Filament running there, and its address one this machine reaches? (${e?.message || e})`, EXIT.noFilament), { cause: e });
   }
   if (typeof j?.id !== "string" || !j.id) throw new CliError(`What answers at ${url} is no Filament (it did not say who it is)`, EXIT.noFilament);
@@ -343,7 +343,7 @@ export async function connectTo(dataDir, link, { code: typed = "", name = "", fi
   const { url, code, fingerprint: linked } = pairingOf(link, typed);
   // The keys behind the certificates pinned are learned in this data folder (key-pins.js).
   usePinBook(dataDir);
-  if (!code) throw new CliError(`no code: open Settings › Remote access on that machine (or run \`filament pair\` there) and give its link, or the address and the code`, EXIT.usage);
+  if (!code) throw new CliError(`no code: open Settings › Machines on that machine (or run \`filament pair\` there) and give its link, or the address and the code`, EXIT.usage);
   if (url.startsWith("http:") && !onThisMachine(url)) throw new CliError(plainWords(url), EXIT.usage);
   const pin = url.startsWith("https:") ? printOf(given || linked) : "";
   let vouched = true;
@@ -363,9 +363,9 @@ export async function connectTo(dataDir, link, { code: typed = "", name = "", fi
     try {
       seen = await certificate(url);
     } catch (/** @type {any} */ e) {
-      throw new CliError(`No Filament answers at ${url}: is the machine on, and Reach this machine on my network turned on there? (${e?.message || e})`, EXIT.noFilament);
+      throw new CliError(`No Filament answers at ${url}: is the machine on, with On my network switched on in its Settings › Machines? (${e?.message || e})`, EXIT.noFilament);
     }
-    throw new CliError(`The certificate at ${url} has the fingerprint ${seen}. If Settings › Remote access on that machine shows the same, connect again with --fingerprint ${seen} — or give the link it shows, which carries it. Another means something else answered. Nothing was sent.`, EXIT.usage);
+    throw new CliError(`The certificate at ${url} has the fingerprint ${seen}. If Settings › Machines on that machine shows the same, connect again with --fingerprint ${seen} — or give the link it shows, which carries it. Another means something else answered. Nothing was sent.`, EXIT.usage);
   }
   const f = fetchImpl ?? (pin ? pinnedFetch(pin) : fetch);
   const who = await machineAt(url, { fetchImpl: f });
@@ -639,8 +639,8 @@ export async function connectRemote(dataDir, which, { fetchImpl: given, signal, 
       // revoked, it pairs again. Either way that machine knows this device no more (`known: false`): pairing again makes
       // another.
       const unused = Number.isInteger(j?.days) && j.days > 0 ? `for ${j.days} days` : "too long";
-      if (j?.lapsed === true) throw Object.assign(new CliError(`${row.name} takes this device no more: it went unused there ${unused}, so its pairing ran out. Connect again with the link its Settings › Remote access shows (filament connect <link>).`, EXIT.failed), { known: false });
-      throw Object.assign(new CliError(`${row.name} no longer knows this device — revoked there, or signed out: connect again with the link its Settings › Remote access shows (filament connect <link>).`, EXIT.failed), { known: false });
+      if (j?.lapsed === true) throw Object.assign(new CliError(`${row.name} takes this device no more: it went unused there ${unused}, so its pairing ran out. Connect again with the link its Settings › Machines shows (filament connect <link>).`, EXIT.failed), { known: false });
+      throw Object.assign(new CliError(`${row.name} no longer knows this device — revoked there, or signed out: connect again with the link its Settings › Machines shows (filament connect <link>).`, EXIT.failed), { known: false });
     }
     if (!r.ok) throw new CliError(`${row.name} answered HTTP ${r.status}`, EXIT.failed);
     state = JSON.parse(await bodyText(r, ANSWER_MAX, row.name, "GET /state"));
@@ -740,7 +740,7 @@ export async function disconnect(dataDir, which, { fetchImpl, agents = false } =
   let signedOut = false;
   /** @type {string | null} */
   let why = null;
-  if (row.device.scope === "agent") why = `an agents' device does not sign itself out: it stays listed on ${row.name} until it is revoked in its Settings › Remote access`;
+  if (row.device.scope === "agent") why = `an agents' device does not sign itself out: it stays listed on ${row.name} until it is revoked in its Settings › Machines`;
   else
     try {
       signedOut = await signOut(dataDir, which, fetchImpl);

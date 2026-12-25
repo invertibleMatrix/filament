@@ -1,6 +1,6 @@
 // @ts-check
 // The pairing page (the owner's remote Filament of 11-06, Part 1): where another machine's browser claims the code that
-// Settings › Remote access, or `filament pair`, made on the machine Filament runs on. A link carries the code in its
+// Settings › Machines, or `filament pair`, made on the machine Filament runs on. A link carries the code in its
 // fragment, which no request sends: the page reads it and takes it off the address, says which machine it pairs with
 // (/.well-known/filament), and claims it — POST /api/remote/claim, its Origin this page's — answered with an HttpOnly
 // cookie the page never sees. Paired, it opens the harness. An unpaired browser that opens the harness lands here
@@ -12,7 +12,7 @@
 export const codeOf = (hash) => String(new URLSearchParams(String(hash || "").replace(/^#/, "")).get("code") || "").trim();
 
 /**
- * The certificate's fingerprint a link's fragment carries (`&fp=`, its 64 hex digits, from Settings › Remote access on
+ * The certificate's fingerprint a link's fragment carries (`&fp=`, its 64 hex digits, from Settings › Machines on
  * the machine itself), as browsers show one — `AB:CD:…` — or "" where it carries none that whole.
  * @param {string} hash
  */
@@ -32,8 +32,8 @@ export function printWords(protocol, print, machine) {
   if (protocol !== "https:") return "";
   const where = "your browser's certificate details for this page (the warning sign or padlock in the address bar › Certificate) must show";
   return print
-    ? `Check the certificate first: ${where} this SHA-256 fingerprint, which Settings › Remote access shows on ${machine} and the link carries. Another means something else answered: close the page.`
-    : `Check the certificate first: ${where} the SHA-256 fingerprint Settings › Remote access shows on ${machine}. Another means something else answered: close the page.`;
+    ? `Check the certificate first: ${where} this SHA-256 fingerprint, which Settings › Machines shows on ${machine} and the link carries. Another means something else answered: close the page.`
+    : `Check the certificate first: ${where} the SHA-256 fingerprint Settings › Machines shows on ${machine}. Another means something else answered: close the page.`;
 }
 
 /**
@@ -50,7 +50,7 @@ export function inTheClear(loc) {
 
 /** What the page says instead of a form, in the clear (`inTheClear`). @param {string} machine */
 export const clearWords = (machine) =>
-  `This page came over plain http, which anyone on the network can read: a code typed here would be theirs too. On ${machine}, turn on Settings › Remote access › Reach this machine on my network, and open the https address it shows — or its link.`;
+  `This page came over plain http, which anyone on the network can read: a code typed here would be theirs too. On ${machine}, turn on Settings › Machines › On my network, and open the https address it shows — or its link.`;
 
 /**
  * A device's name from its browser — "Chrome on macOS", say — which the person may change before pairing.
@@ -85,7 +85,7 @@ export function claimWords(status, body, machine, now = Date.now()) {
     return `Too many wrong codes: try again in ${s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`}.`;
   }
   if (status === 403 && body?.https) return clearWords(machine);
-  if (status === 403) return `That code is wrong or has run out. Make a new one on ${machine} (Settings › Remote access) and type it here.`;
+  if (status === 403) return `That code is wrong or has run out. Make a new one on ${machine} (Settings › Machines) and type it here.`;
   return `Not paired: ${body?.error || `HTTP ${status}`}`;
 }
 
@@ -293,7 +293,7 @@ export async function mountPair({ doc = document, fetchImpl = fetch, loc = locat
         $("pair-lead").textContent = `This browser is paired with ${machine} as ${me.device?.name}: opening Filament…`;
         loc.assign(then);
       } else if (me?.who === "tailnet") {
-        // Your own tailnet login, where this machine trusts it (Settings › Remote access › Share on my tailnet).
+        // Your own tailnet login, where this machine trusts it (Settings › Machines › Over Tailscale).
         $("pair-lead").textContent = `This browser is signed in to Tailscale as ${me.login}, whom ${machine} trusts: opening Filament…`;
         loc.assign(then);
       } else $("pair-lead").textContent = `This is ${machine} itself: its Filament needs no pairing here.`;
@@ -308,7 +308,7 @@ export async function mountPair({ doc = document, fetchImpl = fetch, loc = locat
     }
     const unused = Number.isInteger(j?.days) && j.days > 0 ? `for ${j.days} days` : "too long";
     if (j?.lapsed === true)
-      $("pair-lead").textContent = `This browser went unused on ${machine} ${unused}, so its pairing ran out. Type a new code from Settings › Remote access on that machine to pair it again.`;
+      $("pair-lead").textContent = `This browser went unused on ${machine} ${unused}, so its pairing ran out. Type a new code from Settings › Machines on that machine to pair it again.`;
   } catch {}
   if (inTheClear(loc)) {
     form.hidden = true;

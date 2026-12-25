@@ -156,9 +156,9 @@ test("a loop chat's agent call is judged by who it launches now, its tools the s
     const unnamed = await result("ask nobody");
     assert.match(unnamed.said, /`nobody` is not one you may ask\. This session's agent may ask: `product` \(Product\) — or launch a builder or a reviewer sub-agent\./);
     const machine = await result("on the Mac");
-    assert.match(machine.said, /no machine \\"Mac\\" for this Filament's agents — no machine is kept for this Filament's agents: pair one in Settings › Remote access/);
+    assert.match(machine.said, /no machine \\"Mac\\" for this Filament's agents — no machine is kept for this Filament's agents: pair one in Settings › Machines/);
     const listed = await result("list the machines");
-    assert.ok(listed.said.includes("No machine is kept for this Filament's agents: pair one in Settings › Remote access, and let its agents work there."), listed.said);
+    assert.ok(listed.said.includes("No machine is kept for this Filament's agents: pair one in Settings › Machines, and let its agents work there."), listed.said);
     assert.ok(chat.rounds.some(b => subs.has(b)), "a sub-agent ran");
     const main = chat.rounds.filter(b => !subs.has(b));
     assert.deepEqual([...new Set(main.map(b => JSON.stringify(b.tools)))], [tools], "the chat's tools the same throughout");

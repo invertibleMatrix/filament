@@ -129,19 +129,16 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Set up an app** | A block to copy for Claude Code, Codex or an SDK |
 | **Other agents** | Memory's door for other agents (`/mcp/memory`) |
 | Advanced | `server.allowedHosts`, `server.advertiseEffortSuffixes` |
-| Remote access › **This machine**, **This device** | Its name; sign out |
-| **Programs on this computer** | `server.loopbackTrust`: what a program on this computer needs to be let in |
-| **Calls without the owner key** | How many calls came without it (a count) |
-| **Reach this machine on my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Certificate**, **Certificate key**, **Windows Firewall** |
-| **Share on my tailnet**, **Trust my own tailnet login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
-| **Machines** | A card for each machine with what each lets the other do: skill **filament-remote-agents** |
-| Machines › **Machine map** | Every machine; select one to change what it may do here or unlink it: skill **filament-machines** |
-| **Say when a machine is overloaded** | `ui.desk.overload` (on): that skill |
-| **Map and list** | Opens **Settings › Machines** |
-| **Thread views** | A device’s read-only view of a remote thread here: skill **filament-remote-access** |
-| **Add a machine**, **Leave your machines**, **Browsers and command lines**, **New code** | Pairing and devices: skill **filament-remote-access** |
-| **Set up a machine over SSH** | Skill **filament-servers** |
-| **Machines** › a machine's **Left bar** | `ui.desk.hidden`: the machines whose chats this computer's left bar leaves out (all listed by default); `filament desk` |
+| Machines › **On my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Windows Firewall**, **Certificate** |
+| **Over Tailscale**, **My own login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
+| **Programs on this computer** | `server.loopbackTrust`: what a program on this computer needs to be let in, and how many called without the key |
+| **Chats others may watch** | A device’s read-only view of a remote thread here: skill **filament-remote-access** |
+| **Say when a machine is overloaded** | `ui.desk.overload` (on): skill **filament-machines** |
+| **Leave your machines**, **This device** | This computer taken out of the person's machines; sign out: skill **filament-remote-access** |
+| Add › **A computer with Filament**, **A phone or a browser**, **A server without Filament** | Pairing: skill **filament-remote-access**; SSH setup: **filament-servers** |
+| A machine › **Run its chats here**, **Run chats I send from it**, **Use my coding agents**, **Use my models and keys**, **Act without asking**, **Full control**, **Use my browser** | What it may do here: skill **filament-remote-agents** |
+| **List its chats in the left bar** | `ui.desk.hidden`: the machines whose chats this computer's left bar leaves out (all listed by default); `filament desk` |
+| **Browsers and command lines** | Each sign-in, with when it ends and **Sign it out…** |
 | Agent loop › **Roots** | `agentLoop.roots`: the folders it may work in |
 | **Reader model** | `agentLoop.readerModel`: who reads for `delegate_read` |
 | Result cap, tree snapshots | `agentLoop.resultCapChars`, `agentLoop.treeSnapshots` |

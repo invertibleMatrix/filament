@@ -542,7 +542,7 @@ describe("Connect other apps", () => {
     const picks = () => buttonsOf(rowOf(p.body, "Listens on")).filter((b) => b.attrs.role === "tab").map((b) => [textOf(b), b.attrs.title, b.attrs["aria-selected"]]);
     assert.deepEqual(picks(), [["This computer only", "127.0.0.1", "true"], ["Every network address", "0.0.0.0", "false"]]);
     assert.equal(tags(row, "input").length, 0, "no field of text");
-    assert.match(textOf(all(row, "settings-row-desc")[0]), /Takes effect after a restart\. For a phone or another computer, Settings › Remote access pairs it with a code\.$/);
+    assert.match(textOf(all(row, "settings-row-desc")[0]), /Takes effect after a restart\. For a phone or another computer, Settings › Machines pairs it with a code\.$/);
     button(row, "This computer only").dispatch("click");
     await settle();
     assert.deepEqual(p.writes(), [], "the one it is writes nothing");
@@ -1014,6 +1014,6 @@ describe("Memory's engine and settings", () => {
 // (fails before: yes — the group was "Data and statistics", with Records in it; and since the owner's of 11-05, it had
 // no Experimental)
 test("Settings' last group is Filament's own pages, and Records is the console's", () => {
-  assert.deepEqual(SECTIONS.filter((s) => s.group === "Filament").map((s) => s.id), ["connect", "machines", "remote", "agent-loop", "space", "data", "usage", "import", "features", "experimental", "about"]);
+  assert.deepEqual(SECTIONS.filter((s) => s.group === "Filament").map((s) => s.id), ["connect", "machines", "agent-loop", "space", "data", "usage", "import", "features", "experimental", "about"]);
   assert.ok(!SECTIONS.some((s) => s.id === "records"));
 });

@@ -335,7 +335,7 @@ test("there's grant off, or here's device revoked: here says the machine offline
     assert.equal((await (await s.there.api("/api/requests?limit=40")).json()).requests.length, recsBefore);
     const direct = await s.here.post("/v1/messages", message("workstation/m-1", "Directly?"));
     assert.equal(direct.status, 502);
-    assert.match((await direct.json()).error.message, /Workstation said: Filament agents on Laptop may not use this machine's models: its grant is switched on in Settings › Remote access/);
+    assert.match((await direct.json()).error.message, /Workstation said: Filament agents on Laptop may not use this machine's models: its grant is switched on in Settings › Machines/);
 
     // On again: the next call there answers, and the machine is offline no more.
     await s.grant(true);
@@ -484,7 +484,7 @@ test("another machine's upstream takes no address, key, headers, models path or 
   for (const [field, value] of /** @type {[string, any][]} */ ([["baseUrl", "https://elsewhere.example"], ["apiKey", "sk-mine"], ["headers", { "x-api-key": "sk-mine" }], ["modelsPath", "/api/config"], ["authStyle", "bearer"]])) {
     const errors = errorsOf({ ...machine, [field]: value });
     assert.equal(errors.length, 1, `${field}: ${errors.join(" | ")}`);
-    assert.match(errors[0], new RegExp(`\\(workstation\\) is another machine's models, which takes no ${field}: its address, certificate and token are kept in Settings › Remote access, and its path and headers are the wire's own`));
+    assert.match(errors[0], new RegExp(`\\(workstation\\) is another machine's models, which takes no ${field}: its address, certificate and token are kept in Settings › Machines, and its path and headers are the wire's own`));
   }
 });
 
@@ -666,7 +666,7 @@ test("a machine kept at a plain-http address on this computer — an SSH tunnel 
     await s.grant(false);
     const off = await s.here.post("/v1/messages", message("workstation/m-1", "Still?"));
     assert.equal(off.status, 502);
-    assert.match((await off.json()).error.message, /Workstation said: Filament agents on Laptop may not use this machine's models: its grant is switched on in Settings › Remote access/);
+    assert.match((await off.json()).error.message, /Workstation said: Filament agents on Laptop may not use this machine's models: its grant is switched on in Settings › Machines/);
     await s.grant(true);
     const back = await s.here.post("/v1/messages", message("workstation/m-1", "Back?"));
     assert.equal(back.status, 200, await back.clone().text());
@@ -689,7 +689,7 @@ test("a certificate other than the one pinned is said as that; the machine's off
     await offer(s);
     const r = await s.here.post("/v1/messages", message("workstation/m-1", "Still you?"));
     assert.equal(r.status, 502);
-    assert.match((await r.json()).error.message, /Workstation: its certificate changed — the certificate at 127\.0\.0\.1:\d+ is [0-9A-F:]{95}, not the one .* pinned .*If that machine's was made anew, pair it again from its Settings › Remote access/);
+    assert.match((await r.json()).error.message, /Workstation: its certificate changed — the certificate at 127\.0\.0\.1:\d+ is [0-9A-F:]{95}, not the one .* pinned .*If that machine's was made anew, pair it again from its Settings › Machines/);
     assert.match(String(offlineWords("workstation")), /^Workstation: its certificate changed/);
     const cfg = (await (await s.here.api("/api/state")).json()).config;
     const put = await s.here.api("/api/config", { method: "PUT", body: { ...cfg, upstreams: cfg.upstreams.filter((/** @type {any} */ u) => u.id !== "workstation"), routes: cfg.routes.filter((/** @type {any} */ r) => r.upstream !== "workstation") } });

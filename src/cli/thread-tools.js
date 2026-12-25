@@ -211,7 +211,7 @@ async function threadViews(client, action, words, flags) {
   }
   const path = "/sessions/" + enc(id) + "/thread-view";
   const json = action === "request-view" ? await client.post(path, {}) : await client.get(path + (before ? "?before=" + before : ""));
-  if (json.state === "pending") return { json, lines: ["Request pending. The host owner can allow it in Settings › Remote access › Thread views."] };
+  if (json.state === "pending") return { json, lines: ["Request pending. The host owner can allow it in Settings › Machines › Chats others may watch."] };
   const activity = json.asking ? "waiting for a decision on the host" : json.busy || json.goesOn ? "working" : "idle";
   const lines = [`Read only · ${activity} · ${Math.ceil(json.leftMs / 1000)} seconds remaining`];
   for (const t of json.turns) {

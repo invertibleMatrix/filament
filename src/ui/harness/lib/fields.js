@@ -3,6 +3,7 @@
 // HS-D4, HC-85): a text field and a text area kept when left or on Enter (Ctrl+Enter in the area, where Enter is a new
 // line) and put back by Esc or by a refusal; segmented buttons; a switch. Each takes its look from settings.css.
 import { h } from "../../lib/dom.js";
+import { redrawing } from "./keep-focus.js";
 
 /**
  * A text field kept on Enter or when left; Esc puts it back, and so does a save that answers false.
@@ -49,7 +50,8 @@ function keep(f, value, save, commits) {
     if (commits(e)) { e.preventDefault(); void commit(); }
     else if (e.key === "Escape") { e.preventDefault(); f.value = was; }
   };
-  f.onblur = () => void commit();
+  // A redraw that takes the field away blurs it, though nobody left it: what is half typed is not kept.
+  f.onblur = () => void (redrawing() || commit());
   return f;
 }
 

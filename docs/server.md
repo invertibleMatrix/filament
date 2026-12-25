@@ -26,8 +26,8 @@ It runs on:
   Mac, reached over SSH with Remote Login on ([section 11](#11-a-mac)). Not an Intel Mac.
 
 **The agent's browser.** A chat's browser is the desktop app of whoever drives the chat
-([Which machine's browser a chat uses](GUIDE.md#the-agents-browser)). In your laptop's app, Settings › Remote access ›
-Machines, the **Browser** pill on the server's card, makes it the browser of the chats you drive on the server:
+([Which machine's browser a chat uses](GUIDE.md#the-agents-browser)). In your laptop's app, pick the server in Settings ›
+Machines and switch on **Use my browser**: that makes it the browser of the chats you drive on the server:
 their pages open on your laptop, and their `localhost` is the server's, so the agent's dev server on the server opens
 at `http://localhost:5173` there. Without that, or while your laptop's app is away, the server runs Chrome or Chromium
 headless, if it has one: `sudo apt install chromium` on Debian or Ubuntu (or Google Chrome's .deb, or
@@ -36,12 +36,12 @@ When your laptop's app goes mid-turn, the pages it held open again in that Chrom
 
 ## 2. Install
 
-**From the Filament app on your laptop**, sections 2 to 5 are one sheet: Settings › Remote access › **Set up over
-SSH…**, then `you@server` or a Host of your SSH config. It runs each step below on the server over SSH — install (this
+**From the Filament app on your laptop**, sections 2 to 5 are one sheet: Settings › Machines › **Add** › **A server
+without Filament**, then `you@server` or a Host of your SSH config. It runs each step below on the server over SSH — install (this
 app's version, or the newest release where this app's has no server build), the service with lingering, the coding
 agents installed there connected and memory on, the tailnet or the network, the pairing — and says each as it goes;
 what only you answer (a host key, a password, `sudo`) runs in a terminal on the sheet. Run again, it does only what is
-missing. Signing its coding agents in and giving it keys are on its card afterwards (section 3)
+missing. Signing its coding agents in and giving it keys are on its details there afterwards (section 3)
 ([Setting a machine up over SSH](GUIDE.md#remote-access-this-filament-from-another-machine)). By hand, on the server:
 
 ```sh
@@ -110,8 +110,8 @@ A model needs either a provider's key or a coding agent:
 `filament status` says what runs, what can answer, and who each agent is signed in as. `filament agents` lists the
 coding agents it finds, and `filament agents install <id>` installs one or prints the line that does.
 
-**From the Filament app on your laptop**, once it is paired (section 5), the server's card in Settings › Remote access ›
-Machines says who each coding agent there is signed in as. **Sign in there…** opens the server's own Settings › Coding
+**From the Filament app on your laptop**, once it is paired (section 5), the server's details in Settings ›
+Machines say who each coding agent there is signed in as. **Sign in there…** opens the server's own Settings › Coding
 agents in the app; **Copy keys…** sends the providers' keys you tick from your laptop to the server, and no others. A
 key the server holds already under another name is left as it is, and said.
 
@@ -146,7 +146,7 @@ container's restart policy, or `tmux` or `screen`. `filament stop` stops it; not
 
 ## 5. Reach it from your laptop
 
-A server has no browser of its own, so its Settings › Remote access is opened from your laptop, or set with
+A server has no browser of its own, so its Settings › Machines is opened from your laptop, or set with
 `filament settings` on the server. Pick one way in.
 
 **Programs on the server.** Filament answers a program on the server by its owner key: `owner.key` in the data
@@ -156,7 +156,7 @@ as. `filament settings set server.loopbackTrust legacy` lets every program on th
 account's too; Filament says so as it starts, and `filament doctor` warns while it is on and counts the calls that came
 without the key.
 
-**SSH, from the Filament app.** On your laptop: Settings › Remote access › **Add a machine…**, and type `ssh://` and the
+**SSH, from the Filament app.** On your laptop: Settings › Machines › **Add** › **A computer with Filament** › **Enter a code…**, and type `ssh://` and the
 server's Host from your SSH config, or `ssh://you@server`. The app holds the tunnel itself, with your SSH keys and
 agent (it never asks for a password, and the server's host key must be known already). No code to type: **Pair** runs
 `filament pair` on the server over SSH and claims its code through the tunnel, so the app is a full device there — its
@@ -216,15 +216,15 @@ it prints the certificate's fingerprint too. On your laptop, open a link in a br
 certificate, check that the fingerprint it shows is the one printed; a tailnet link opens with no warning); or paste it
 into the Filament app's **Add a machine…**, which then asks what the server is to you: **A server I rent, or share**
 shows it on all your machines and lets it open none of them; or run `filament connect <link>`, or
-`filament machines add <link> --rented` for all of them. The server's Settings › Remote access,
-opened from a paired device, shows each link with a QR code for a phone's camera. Then any command goes there with
+`filament machines add <link> --rented` for all of them. The code is made on the server
+itself, whose Settings › Machines, opened from a paired device, lists what is paired. Then any command goes there with
 `--machine <name>`: `filament status --machine build-box`. `filament devices` on the server lists what is paired, and
 `filament devices revoke <device>` stops one.
 
 ## 6. Let your laptop's agents work there
 
 Your laptop's Filament can let its agents start chats in the server's projects, send them turns and follow them. In
-the Filament app on the laptop: Settings › Remote access › Machines, the **Agents** pill on the server's card.
+the Filament app on the laptop: Settings › Machines, pick the server, and switch on **Run my chats there**.
 It needs the app paired with the server as a full device — over the network, the tailnet, or by `ssh://`, where
 **Pair** makes the device over SSH. Through an SSH tunnel your laptop's agents reach the server while the app runs,
 holding the tunnel, as their device. The tunnel's port on your laptop is open to every program there, and the server
@@ -234,7 +234,7 @@ What their chats may do there, and what they never touch, is in
 [Another machine's agents](GUIDE.md#remote-access-this-filament-from-another-machine). In short: they start in the
 folders of your projects and chats on the server, never a home folder, the data folder or a credentials folder; they
 take words, pictures, documents, a model, effort and a permission mode, and no other setting; a sub-agent's chat runs in
-the mode of the chat that sent it, *auto* only with **Without asking** or **Full control** on for their device, with
+the mode of the chat that sent it, *auto* only with **Act without asking** or **Full control** on for their device, with
 memory off; so does a single command. A command or a chat sent with no mode, from a Filament that sends none, runs in the server's own mode:
 
 ```sh
@@ -242,16 +242,16 @@ filament settings set agentLoop.permissions edit    # read-only, edit, ask or au
 ```
 
 Even in `auto` their commands ask first, as in `edit`, and Filament runs no command task or check of theirs, until
-**Without asking** is pressed on the laptop's card in the server's Settings › Remote access › Machines. Their
-chats don't run on the server's coding agents (Claude Code, Codex, Cursor) until **Coding agents** is on there too.
+**Act without asking** is switched on for the laptop in the server's Settings › Machines. Their chats don't run on the
+server's coding agents (Claude Code, Codex, Cursor) until **Use my coding agents** is on there too.
 
-**Full control**, the last pill on their line, lets them act on the server as you: any folder but the data folder,
+**Full control**, the last of their switches, lets them act on the server as you: any folder but the data folder,
 *auto* unasked, the server's MCP servers, skills and memory, and its coding agents as yours (what stays shut is in
 [Another machine's agents](GUIDE.md#remote-access-this-filament-from-another-machine)). The laptop's app switches it
-on the server's card in Settings › Remote access › Machines, as it does Agents. A command they run can read
+in Settings › Machines, where the server is picked, as it does **Run my chats there**. A command they run can read
 and change whatever Filament's account on the server can, its keys and Filament's owner key among it, and so reach
 Filament there as the server's owner: with no app on the server, that is pairing a device of its own, which outlasts Full control. A
-command **Without asking** lets run unasked can do the same. Switch either on only for a server that is yours.
+command **Act without asking** lets run unasked can do the same. Switch either on only for a server that is yours.
 
 Your laptop's agents then send sub-agents there and run commands there — one check, or the same check on every machine —
 and the asks of both come to your chat on the laptop

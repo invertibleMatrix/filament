@@ -1726,7 +1726,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       if ("words" in got) return keepSsh(c, id, had, got.words, input?.stay === true);
       c = { ...c, code: got.code };
     }
-    if (!c.code) return { ok: false, words: `Type the code Settings › Remote access shows on ${c.machine.name}.` };
+    if (!c.code) return { ok: false, words: `Type the code Settings › Machines shows on ${c.machine.name}.` };
     const same = (/** @type {any} */ r) => r.kind === c.route.kind && r.url === c.route.url;
     // A certificate it was never paired with, at a host it was reached at, is met in a partition anew: the one it had
     // may hold a refusal of it — its page met it there before this pairing — and holds the old certificate's yes, both
@@ -2086,8 +2086,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const { id } = m;
     const g = await Promise.resolve(group?.goes(id)).catch(() => null);
     if (gone) return;
-    const back = !g?.ok ? "" : g.named ? ` One of your machines goes by its id: that one is opened here by itself. To remove it from all of them, use Settings › Remote access.` : m.member && g.unread ? " This computer lost its list of your machines, so it stays one of theirs: remove it on another of them, or here once one is added again." : "";
-    const yes = await confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.${back}`, yes: "Remove" });
+    const back = !g?.ok ? "" : g.named ? ` One of your machines goes by its id: that one is opened here by itself. To remove it from all of them, use Settings › Machines.` : m.member && g.unread ? " This computer lost its list of your machines, so it stays one of theirs: remove it on another of them, or here once one is added again." : "";
+    const yes = await confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Machines). This Filament's agents work there no more.${back}`, yes: "Remove" });
     if (!yes || gone) return;
     // Read before the machine goes: its agents' device is revoked with the sign-in cleared below.
     const agentsGone = Promise.resolve(letAgentsGo(id)).catch((/** @type {any} */ e) => log(`rail: machine ${id}'s agents' access stays (${e?.message || e})`));

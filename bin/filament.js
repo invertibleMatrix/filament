@@ -191,7 +191,7 @@ async function start(dataDir) {
     // Where the start's time went, in no words of the person's: the next slow start says which part was slow.
     const s = (/** @type {number} */ ms) => `${(ms / 1000).toFixed(1)} s`;
     console.log(`  started in  : ${s(took.ready)} — its code loaded at ${s(codeAt)}, listening at ${s(took.listening)}, memory open at ${s(took.memory)}`);
-    // Reach this machine on my network (Settings › Remote access): its addresses and the certificate a browser shows.
+    // On my network (Settings › Machines): its addresses and the certificate a browser shows.
     if (lan?.listening) console.log(`  network     : ${lan.addresses.join(", ") || `port ${lan.listening.port}, on no network yet`} (certificate ${lan.fingerprint})`);
     else if (lan?.error) console.log(`  network     : not listening: ${lan.error}`);
     if (engine?.state === "installing") console.log("  memory      : installing its engine in the background; the console shows how far it is");

@@ -85,7 +85,7 @@ const ask = (port, path, { method = "GET", headers = {}, body } = {}) =>
   });
 
 /**
- * A device paired from this machine — from the app's Settings › Remote access, whose writes carry the key — and claimed
+ * A device paired from this machine — from the app's Settings › Machines, whose writes carry the key — and claimed
  * by another machine's page: its headers there.
  * @param {number} port @param {"full" | "view"} scope
  */

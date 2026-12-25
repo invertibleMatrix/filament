@@ -121,7 +121,7 @@ test("filament pair here, connect there, then --machine: status, a chat with no 
     assert.equal(said.code, EXIT.ok, said.all);
     const code = said.out.join("\n").match(/^Code ([A-Z2-9]{4}-[A-Z2-9]{4}) — a full device/)?.[1];
     assert.ok(code, said.all);
-    assert.match(said.all, /No other machine reaches Filament on the network yet: turn on Settings › Remote access › Reach this machine on my network/);
+    assert.match(said.all, /No other machine reaches Filament on the network yet: turn on Settings › Machines › On my network/);
     assert.equal((await run(laptop, ["pair"])).code, EXIT.noFilament, "the laptop runs no Filament to pair with");
     // The link the pairing page takes, its code in the fragment.
     const paired = await run(laptop, ["connect", `${proxy.url}/ui/pair.html#code=${code}`, "--name", "Work laptop"]);
@@ -152,7 +152,7 @@ test("filament pair here, connect there, then --machine: status, a chat with no 
     // (fails before: yes — the hunt of p1-cli: open --machine opened a page this browser was not paired for, unsaid)
     const opened = await run(laptop, ["open", "--machine", name, "--no-open"]);
     assert.equal(opened.code, EXIT.ok, opened.all);
-    assert.deepEqual(opened.out, [`${proxy.url}/ui/harness.html`, `This browser is not paired with ${name}: the page asks for a code — Settings › Remote access there makes one (or run \`filament pair\` on ${name}).`]);
+    assert.deepEqual(opened.out, [`${proxy.url}/ui/harness.html`, `This browser is not paired with ${name}: the page asks for a code — Settings › Machines there makes one (or run \`filament pair\` on ${name}).`]);
     // (fails before: yes — the hunt of p1-cli: pair took FILAMENT_MACHINE, and asked the other machine, which pairs none
     // from afar) This machine's own, whatever the variable says; --machine refused.
     process.env.FILAMENT_MACHINE = name;
@@ -254,7 +254,7 @@ test("over the network: connect pins the certificate its link carries; with none
     assert.match(plain.all, /http:\/\/192\.168\.1\.20:20300 is plain http to another machine, where anyone on the network reads what is sent/);
     const bare = await run(laptop, ["connect", at, code]);
     assert.equal(bare.code, EXIT.usage);
-    assert.ok(bare.all.includes(`The certificate at ${at} has the fingerprint ${lan.fingerprint}. If Settings › Remote access on that machine shows the same, connect again with --fingerprint ${lan.fingerprint}`), bare.all);
+    assert.ok(bare.all.includes(`The certificate at ${at} has the fingerprint ${lan.fingerprint}. If Settings › Machines on that machine shows the same, connect again with --fingerprint ${lan.fingerprint}`), bare.all);
     const wrong = await run(laptop, ["connect", `${at}/ui/pair.html#code=${code}&fp=${"00".repeat(32)}`]);
     assert.equal(wrong.code, EXIT.noFilament);
     assert.match(wrong.all, /not the one this command line pinned .*: nothing was sent/);
@@ -440,7 +440,7 @@ test("a machine that takes this command line's device no more because it went un
       /** @type {any} */ (async (/** @type {string} */ url) => (new URL(url).pathname === "/.well-known/filament" ? json(200, { id, name: "Studio", version: "0.9.90" }) : json(403, refusal)));
     await assert.rejects(
       connectRemote(dataDir, "Studio", { fetchImpl: studio({ error: "this device went unused here for 30 days…", lapsed: true, days: 30, pair: "/ui/pair.html" }) }),
-      (/** @type {any} */ e) => e.message === "Studio takes this device no more: it went unused there for 30 days, so its pairing ran out. Connect again with the link its Settings › Remote access shows (filament connect <link>)." && e.code === EXIT.failed,
+      (/** @type {any} */ e) => e.message === "Studio takes this device no more: it went unused there for 30 days, so its pairing ran out. Connect again with the link its Settings › Machines shows (filament connect <link>)." && e.code === EXIT.failed,
     );
     await assert.rejects(connectRemote(dataDir, "Studio", { fetchImpl: studio({ error: "admin API answers…", pair: "/ui/pair.html" }) }), /Studio no longer knows this device — revoked there, or signed out/);
   } finally {

@@ -248,12 +248,12 @@ export function whyWords(p, { here, last, running = 0, model = "" }) {
  * @returns {{ pick: Place | null, why: string }}
  */
 export function autoPick(places, { running = new Map(), model = "" } = {}) {
-  if (!places?.machines.length) return { pick: null, why: "No machine is kept for this Filament's agents: switch Agents on for one on its card in Settings › Remote access" };
+  if (!places?.machines.length) return { pick: null, why: "No machine is kept for this Filament's agents: switch on Run my chats there for one in Settings › Machines" };
   const here = places.here;
   const ok = places.machines.filter((p) => usable(p, here));
   if (!ok.length) {
     const away = places.machines.filter((p) => !p.answers);
-    return { pick: null, why: away.length === places.machines.length ? "No machine answers now" : "No machine that answers takes a chat of yours: update Filament there, or switch Agents on for it in Settings › Remote access" };
+    return { pick: null, why: away.length === places.machines.length ? "No machine answers now" : "No machine that answers takes a chat of yours: update Filament there, or switch on Run my chats there for it in Settings › Machines" };
   }
   const scored = ok.map((p, i) => ({ p, i, n: pointsOf(p, { here, running: running.get(p.id) || 0, model }) }));
   scored.sort((a, b) => b.n - a.n || (b.p.id === places.last ? 1 : 0) - (a.p.id === places.last ? 1 : 0) || a.i - b.i);
@@ -324,7 +324,7 @@ export function copyRefusal(place, me) {
   const who = me.json?.who;
   if (who !== "device") return `This app reaches ${place.name} ${who === "tailnet" ? "by your tailnet login" : "through a tunnel"}, not as a paired Full device, and your chat in a copy there starts from one: pair ${place.name} as Full with Add a machine`;
   if (place.maker && me.json?.device !== place.maker)
-    return `This window is not the device that made this Filament's agents' device on ${place.name}, and your chat in a copy there starts from that one: on ${place.name}'s card in Settings › Remote access, press Forget, then switch Agents on for it again`;
+    return `This window is not the device that made this Filament's agents' device on ${place.name}, and your chat in a copy there starts from that one: in Settings › Machines, pick ${place.name}, press Forget… under what this computer may do there, then switch on Run my chats there again`;
   return "";
 }
 

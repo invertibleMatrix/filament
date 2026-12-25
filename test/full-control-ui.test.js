@@ -1,59 +1,43 @@
 // @ts-check
-// Full control's switches (the owner's YOLO mode of 11-09, fc-ui). On the machine worked on, Settings › Remote access ›
-// Machines: a machine's card, its line on this machine has a Full control pill, still until Agents is on, asking first before
-// it goes on; while it is on, Without asking and Coding agents show on, and still: it holds them. In the desktop app, on
-// each other machine's line: a Full control pill, still until Agents is on there, asking first, which Electron main
-// switches as that device's grant `full` there with the window's sign-in (lib/machine-agents.js `full`).
+// Full control's switches (the owner's YOLO mode of 11-09, fc-ui). On the machine worked on, in Settings › Machines:
+// another machine's details have a Full control switch, still until Run its chats here is on, asking first before it
+// goes on; while it is on, Act without asking and Use my coding agents show on, and still: it holds them. In the desktop
+// app, among what this machine may do there: a Full control switch, still until Run my chats there is on, asking first,
+// which Electron main switches as that device's grant `full` there with the window's sign-in (lib/machine-agents.js `full`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { renderRemote, fullConfirmWords, fullLabel, fullWords } from "../src/ui/harness/settings/remote.js";
+import { textOf } from "./helpers/fake-dom.js";
+import { byClass, flip, isOn, isStill, openMachines, pick, rowAround, sectionOf, subOf, switchOf, unfoldThere } from "./helpers/machines-page.js";
+import { fullConfirmWords, fullWords } from "../src/ui/harness/settings/machine-words.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createMachineAgents } from "../desktop/lib/machine-agents.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const T0 = Date.parse("2026-11-09T12:00:00Z");
 const PRINT = `${"AB:".repeat(31)}CD`;
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+/** A switch as it stands: on or off, still or not, and the quiet line under its words. @param {any} el @param {string} name */
+const stands = (el, name) => {
+  const s = switchOf(el, name);
+  return [isOn(s), isStill(s), subOf(rowAround(el, s))];
 };
-/** Every node under `el` a test picks. @param {any} el @param {(n: any) => boolean} pick @returns {any[]} */
-const every = (el, pick) => {
-  /** @type {any[]} */
-  const out = [];
-  /** @param {any} n */
-  const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (pick(n)) out.push(n);
-    for (const k of n.kids || []) walk(k);
-  };
-  walk(el);
-  return out;
-};
-/** @param {any} n @param {string} cls */
-const hasClass = (n, cls) => String(n.attrs?.class || "").split(/\s+/).includes(cls);
-/** A pill by what it says to a screen reader. @param {any} el @param {string} aria */
-const pillOf = (el, aria) => {
-  const b = every(el, (n) => hasClass(n, "rset-pill")).find((n) => n.attrs["aria-label"] === aria);
-  assert.ok(b, `a pill "${aria}"`);
-  return b;
-};
+/** What a switch says it does, whole. @param {any} el @param {string} name */
+const titleOf = (el, name) => rowAround(el, switchOf(el, name)).attrs.title;
 
 // ---- a machine on this one ---------------------------------------------------------------------------------------
 
 /** Another machine's agents' device, its grants given. @param {Record<string, boolean>} grants */
 const agentsDevice = (grants) => ({ id: "d-agents", name: "Filament agents on Laptop", scope: "agent", kind: "agents", of: "d-laptop", grants: { agents: false, models: false, browser: false, unasked: false, codingAgents: false, full: false, ...grants }, createdAt: T0, lastSeenAt: null, lastSeenFrom: null, revokedAt: null });
 const FULL_DEVICE = { id: "d-laptop", name: "Laptop", scope: "full", kind: "browser", grants: { agents: false, models: false, browser: false, unasked: false, codingAgents: false, full: false }, createdAt: T0 - 9, lastSeenAt: T0, lastSeenFrom: "192.168.1.9", revokedAt: null };
-const FULL = "Full control: its agents act here as you (Filament agents on Laptop)";
-const ASK = "May run without asking (Filament agents on Laptop)";
-const CODERS = "May use coding agents here (Filament agents on Laptop)";
+const FULL = "Full control (Laptop)";
+const ASK = "Act without asking (Laptop)";
+const CODERS = "Use my coding agents (Laptop)";
 
 /**
- * The page on this machine over scripted routes: its device list, a grant PATCHed as the server keeps it; the confirm
- * answers `yes` and says what it was asked. @param {any} agents @param {boolean} yes
+ * The page on this machine over scripted routes, the other machine picked: its device list, a grant PATCHed as the server
+ * keeps it; the confirm answers `yes` and says what it was asked. @param {any} agents @param {boolean} yes
  */
 async function devicesPage(agents, yes) {
   let devices = [agents, FULL_DEVICE];
@@ -75,48 +59,38 @@ async function devicesPage(agents, yes) {
     }
     throw Object.assign(new Error(`no route ${method} ${path}`), { status: 404, body: { error: `no route ${path}` } });
   };
-  const body = /** @type {any} */ (fakeH("div", {}));
-  const confirm = async (/** @type {any} */ o) => (asked.push(o), yes);
-  renderRemote(body, { onToast: () => {} }, { h: fakeH, bus: () => () => {}, api, copy: async () => {}, confirm, now: () => T0, every: () => () => {}, go: () => {}, app: null });
-  await settle();
+  const { body } = await openMachines({ api, confirm: async (/** @type {any} */ o) => (asked.push(o), yes), now: () => T0 });
+  await pick(body, "Laptop");
   return { body, patches: () => sent.filter(([m]) => m === "PATCH"), asked };
 }
 
-// (fails before: yes — no Full control pill: their device's grant `full` had no switch here)
-test("a machine on this one: Full control waits for Agents, asks first, PATCHes `full` alone, and then shows Without asking and Coding agents on and still", async () => {
+test("a machine on this one: Full control waits for Run its chats here, asks first, PATCHes `full` alone, and then shows Act without asking and Use my coding agents on and still", async () => {
   const off = await devicesPage(agentsDevice({ agents: false }), true);
-  const waits = pillOf(off.body, FULL);
-  assert.equal(textOf(waits), "Full control");
-  assert.deepEqual([waits.attrs.disabled, waits.attrs["aria-pressed"]], ["", "false"], "still until Agents is on");
-  assert.match(waits.attrs.title, /Turn on Agents first\.$/);
+  assert.deepEqual(stands(off.body, FULL), [false, true, "needs Run its chats here"], "still until Run its chats here is on");
 
   const no = await devicesPage(agentsDevice({ agents: true }), false);
-  assert.equal(pillOf(no.body, FULL).attrs.disabled, undefined);
-  pillOf(no.body, FULL).attrs.onclick();
-  await settle();
+  assert.deepEqual(stands(no.body, FULL), [false, false, "acts here as you, in any folder"]);
+  await flip(no.body, FULL);
   assert.equal(no.asked.length, 1);
-  assert.deepEqual([no.asked[0].title, no.asked[0].description, no.asked[0].confirmLabel], ["Full control for Laptop?", fullConfirmWords("Laptop's agents", "this machine"), "Switch on"], "named for its machine, as its card is");
-  assert.match(no.asked[0].description, /can read and change whatever your account on this machine can, Filament's own keys and settings among it, and what it changes stays when you switch Full control off\. Switch it on only for a machine of yours\./);
+  assert.deepEqual([no.asked[0].title, no.asked[0].description, no.asked[0].confirmLabel], ["Full control for Laptop?", fullConfirmWords("Laptop's agents", "this computer"), "Switch on"], "named for its machine, as its details are");
+  assert.match(no.asked[0].description, /can read and change whatever your account on this computer can, Filament's own keys and settings among it, and what it changes stays when you switch Full control off\. Switch it on only for a machine of yours\./);
   assert.deepEqual(no.patches(), [], "declined: nothing PATCHed");
+  assert.equal(isOn(switchOf(no.body, FULL)), false);
 
   const yes = await devicesPage(agentsDevice({ agents: true }), true);
-  pillOf(yes.body, FULL).attrs.onclick();
-  await settle();
+  await flip(yes.body, FULL);
   assert.deepEqual(yes.patches(), [["PATCH", "/remote/devices/d-agents", { grants: { full: true } }]]);
-  assert.equal(pillOf(yes.body, FULL).attrs["aria-pressed"], "true");
+  assert.deepEqual(stands(yes.body, FULL), [true, false, "acts here as you, in any folder"], "said under it while it is on");
+  assert.match(titleOf(yes.body, FULL), /Laptop's agents act here as you, in any folder but Filament's own, .+, without asking\./);
   for (const held of [ASK, CODERS]) {
-    const p = pillOf(yes.body, held);
-    assert.deepEqual([p.attrs["aria-pressed"], p.attrs.disabled], ["true", ""], held);
-    assert.match(p.attrs.title, /On while Full control is on\.$/, held);
-    assert.ok(hasClass(p, "is-held") && every(p, (n) => hasClass(n, "rset-pill-lock")).length === 1, `${held}: a lock after its name, never dimmed as one switched off`);
+    assert.deepEqual(stands(yes.body, held), [true, true, "on while Full control is on"], `${held}: held on, and said why it is still`);
+    assert.match(titleOf(yes.body, held), /On while Full control is on\.$/, held);
   }
-  assert.match(textOf(yes.body), /Full control: Laptop's agents act here as you, in any folder, without asking\./, "said on its line while it is on");
   // Off, at once: no ask.
-  pillOf(yes.body, FULL).attrs.onclick();
-  await settle();
+  await flip(yes.body, FULL);
   assert.equal(yes.asked.length, 1);
   assert.deepEqual(yes.patches().at(-1), ["PATCH", "/remote/devices/d-agents", { grants: { full: false } }]);
-  assert.deepEqual([ASK, CODERS].map((a) => [pillOf(yes.body, a).attrs["aria-pressed"], pillOf(yes.body, a).attrs.disabled]), [["false", undefined], ["false", undefined]], "their own pills again");
+  assert.deepEqual([ASK, CODERS].map((a) => stands(yes.body, a)), [[false, false, ""], [false, false, ""]], "their own switches again");
 });
 
 // ---- the app's other machines -----------------------------------------------------------------------------------
@@ -145,7 +119,7 @@ function scripted(devices) {
       const d = one ? devices.find((x) => x.id === decodeURIComponent(one[1])) : null;
       if (one && !d) return answer(404, { error: "no such device" });
       if (d && method === "PATCH") {
-        if (body.grants.full === true && d.grants.agents !== true) return answer(400, { error: `Full control is on top of Agents: switch Agents on for ${d.name} first, then Full control` });
+        if (body.grants.full === true && d.grants.agents !== true) return answer(400, { error: `Full control is on top of Run its chats here: switch that on for ${d.name} first, then Full control` });
         Object.assign(d.grants, body.grants);
         return answer(200, { device: d });
       }
@@ -171,7 +145,7 @@ const flowOver = (t, there, kept) => {
 };
 
 // (fails before: yes — the flow had no `full`, and its rows said nothing of the grant)
-test("main's Full control switch: on PATCHes the agents' device's grant `full` alone there, off PATCHes it false; the list carries it; refused without Agents, and said where no device is kept", async (t) => {
+test("main's Full control switch: on PATCHes the agents' device's grant `full` alone there, off PATCHes it false; the list carries it; refused without Run my chats there, and said where no device is kept", async (t) => {
   const there = scripted([listed("d-agents", { agents: true })]);
   const flow = flowOver(t, there, "d-agents");
   assert.equal((await flow.list())[0].full, false);
@@ -185,14 +159,14 @@ test("main's Full control switch: on PATCHes the agents' device's grant `full` a
   const bare = scripted([listed("d-agents", { agents: false })]);
   const refused = await flowOver(t, bare, "d-agents").full("m-mac", true);
   assert.deepEqual([refused.failed, refused.full], [true, false]);
-  assert.match(String(refused.said), /^Not switched on: Full control is on top of Agents/);
+  assert.match(String(refused.said), /^Not switched on: Full control is on top of Run its chats here/);
 
   const unkept = await flowOver(t, scripted([]), null).full("m-mac", true);
   assert.match(String(unkept.said), /^Not switched on: this Filament's agents have no device on Mac mini yet\. Let them work there first, and Full control can be switched on there\.$/);
 });
 
 /**
- * The page in the app over the bridge: the machines main would answer; the confirm answers `yes`.
+ * The page in the app over the bridge, Mac mini picked: the machines main would answer; the confirm answers `yes`.
  * @param {any[]} rows @param {boolean} yes
  */
 async function machinesPage(rows, yes) {
@@ -200,8 +174,6 @@ async function machinesPage(rows, yes) {
   const bridge = [];
   /** @type {any[]} */
   const asked = [];
-  /** @type {[string, string | undefined][]} */
-  const toasts = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
     if (path === "/schema") return { config: {} };
     if (path === "/state") return { version: "9.9.9", machine: { id: "m-here", name: "Laptop" }, viewer: "local", device: null, config: {} };
@@ -217,39 +189,37 @@ async function machinesPage(rows, yes) {
     agentsFull: async (/** @type {string} */ id, /** @type {boolean} */ on) => (bridge.push(["full", id, on]), { ...rows.find((x) => x.id === id), full: on }),
     agentsForget: async (/** @type {string} */ id) => ({ ...rows.find((x) => x.id === id), on: false, kept: false }),
   };
-  const body = /** @type {any} */ (fakeH("div", {}));
-  const confirm = async (/** @type {any} */ o) => (asked.push(o), yes);
-  renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, { h: fakeH, bus: () => () => {}, api, copy: async () => {}, confirm, now: () => T0, every: () => () => {}, go: () => {}, app });
-  await settle();
+  const { body, toasts } = await openMachines({ api, confirm: async (/** @type {any} */ o) => (asked.push(o), yes), now: () => T0, app });
+  await pick(body, "Mac mini");
   return { body, bridge, asked, toasts };
 }
 
 const MAC = { id: "m-mac", name: "Mac mini", on: true, models: false, full: false, kept: true, ready: true, words: null };
 
-// (fails before: yes — the other machines' lines had no Full control)
-test("the app's other machines: Full control waits for Agents there, asks first, switches the grant there by the app, and goes off without asking", async () => {
+test("the app's other machines: Full control waits for Run my chats there, asks first, switches the grant there by the app, and goes off without asking", async () => {
+  const FULL_THERE = "Full control there (Mac mini)";
+  /** What this machine may do there, as its line says it before it opens. @param {any} body */
+  const lineOf = (body) => textOf(byClass(byClass(sectionOf(body, "On Mac mini, Laptop may"), "mch-fold")[0], "mch-l")[0]);
   const waits = await machinesPage([{ ...MAC, on: false, kept: false }], true);
-  const still = pillOf(waits.body, fullLabel("Mac mini"));
-  assert.deepEqual([textOf(still), still.attrs.disabled, still.attrs["aria-pressed"]], ["Full control", "", "false"]);
-  assert.match(still.attrs.title, /^Press Agents first: Full control is on top of it\./);
+  assert.deepEqual(stands(await unfoldThere(waits.body, "Mac mini"), FULL_THERE), [false, true, "needs Run my chats there"]);
 
   const no = await machinesPage([MAC], false);
-  assert.equal(pillOf(no.body, fullLabel("Mac mini")).attrs.title, fullWords("Mac mini"));
-  pillOf(no.body, fullLabel("Mac mini")).attrs.onclick();
-  await settle();
+  const asks = await unfoldThere(no.body, "Mac mini");
+  assert.equal(titleOf(asks, FULL_THERE), fullWords("Mac mini"));
+  await flip(asks, FULL_THERE);
   assert.deepEqual([no.asked[0]?.title, no.asked[0]?.description], ["Full control on Mac mini?", fullConfirmWords("This Filament's agents", "Mac mini")]);
   assert.deepEqual(no.bridge, [], "declined: nothing switched");
 
   const yes = await machinesPage([MAC], true);
-  pillOf(yes.body, fullLabel("Mac mini")).attrs.onclick();
-  await settle();
+  assert.equal(lineOf(yes.body), "Run chats");
+  await flip(await unfoldThere(yes.body, "Mac mini"), FULL_THERE);
   assert.deepEqual(yes.bridge, [["full", "m-mac", true]]);
-  assert.equal(pillOf(yes.body, fullLabel("Mac mini")).attrs["aria-pressed"], "true");
+  assert.deepEqual(stands(yes.body, FULL_THERE), [true, false, "acts there as you, in any folder"]);
   assert.deepEqual(yes.toasts.at(-1), ["This Filament's agents act on Mac mini as you", undefined]);
-  assert.match(textOf(yes.body), /Full control: this machine's agents act on Mac mini as you, in any folder, without asking\./, "said on its line while it is on");
-  pillOf(yes.body, fullLabel("Mac mini")).attrs.onclick();
-  await settle();
+  assert.equal(lineOf(yes.body), "Run chats, act there as you", "said on its line while it is on, opened or not");
+  await flip(yes.body, FULL_THERE);
   assert.equal(yes.asked.length, 1, "off asks nothing");
   assert.deepEqual(yes.bridge.at(-1), ["full", "m-mac", false]);
-  assert.equal(pillOf(yes.body, fullLabel("Mac mini")).attrs["aria-pressed"], "false");
+  assert.equal(isOn(switchOf(yes.body, FULL_THERE)), false);
+  assert.equal(lineOf(yes.body), "Run chats");
 });

@@ -10,8 +10,8 @@ skill **filament-machines**. What one machine lets another do: the skill **filam
 
 ## In six lines
 
-1. The easy way is the desktop app: Settings › Remote access › **Set up over SSH…** installs, runs, connects and
-   pairs a machine, step by step, and says each line the person must run themselves.
+1. The easy way is the desktop app: Settings › Machines › **Add** › **A server without Filament** installs, runs,
+   connects and pairs a machine, step by step, and says each line the person must run themselves.
 2. By hand: the installer's one line, then `filament service install`, then a way in, then `filament pair`.
 3. A `sudo` line, an administrator's PowerShell, a password and a host key are the person's to run and answer. Say
    the line; never run one with a password in it.
@@ -110,16 +110,16 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
   laptop: open a link, paste it in the app's **Add a machine…**, or `filament connect <link>`. The app's **Add a
   machine…** also takes `ssh://host`: its **Pair** runs `filament pair` over SSH and claims the code. Where the
   Filament app runs on the server, it makes its codes in its own window, and `ssh://` adds the server with no device.
-- **The laptop's agents there**: once paired as Full, the server's card in the app's Settings › Remote access ›
-  Machines: **Agents**, then as needed **Without asking**, **Coding agents** and **Full control** (acts as the person,
-  only on a server they own). With no mode sent, a chat there runs in the server's `agentLoop.permissions`.
+- **The laptop's agents there**: once paired as Full, the server picked in the app's Settings › Machines: **Run my
+  chats there**, and **Full control** (acts as the person, only on a server they own); **Act without asking** and **Use
+  my coding agents** are switched in the server's own, by **Change there**. With no mode sent, a chat there runs in the server's `agentLoop.permissions`.
 - Under **Full control** a command of theirs can read and change the server's keys and owner key and, with no app on
-  the server, pair a device of its own that outlasts Full control; so can a command **Without asking** lets run
+  the server, pair a device of its own that outlasts Full control; so can a command **Act without asking** lets run
   unasked.
 
 ## Set up over SSH, from the desktop app
 
-Settings › Remote access › **Set up over SSH…**: each step is skipped where it is done already, and a machine set
+Settings › Machines › **Add** › **A server without Filament**: each step is skipped where it is done already, and a machine set
 up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
 
 1. **Reach it over SSH**: a host key not known yet opens a terminal to accept it; a changed one is refused (check it,

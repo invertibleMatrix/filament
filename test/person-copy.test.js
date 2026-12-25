@@ -82,7 +82,7 @@ test("a copy placed for the person: kept past 2 h idle and a new launch, never l
 
   assert.deepEqual(await s.place(device, { project: "widgets", commit: b.commit, for: "agents" }), { status: 400, error: 'for is "person", a copy for your own chat, or none' });
   // Agents off (the grant Copies alone): a launch's copy is refused, the person's placed.
-  assert.deepEqual(await s.place(device, { project: "widgets", commit: b.commit }, { agents: false }), { status: 403, error: "this machine lets that machine's agents send copies for your own chats alone: Agents is off in Settings › Remote access" });
+  assert.deepEqual(await s.place(device, { project: "widgets", commit: b.commit }, { agents: false }), { status: 403, error: "this machine lets that machine's agents send copies for your own chats alone: Run its chats here is off in Settings › Machines" });
   const mine = await s.place(device, { project: "widgets", commit: b.commit, for: "person" }, { agents: false });
   assert.ok("copy" in mine, JSON.stringify(mine));
   assert.equal(mine.owned, true);
@@ -117,7 +117,7 @@ test("a copy placed for the person: kept past 2 h idle and a new launch, never l
   assert.equal(back.unchanged, false);
   assert.ok(back.files >= 1, JSON.stringify(back));
   assert.deepEqual(await s.back(device, { copy: mine.copy, chat: "another" }), { status: 409, error: "that copy here is another chat's" });
-  assert.deepEqual(await s.back(device, { copy: launch.copy, chat: "x" }, { agents: false }), { status: 403, error: "this machine lets that machine's agents read back copies of your own chats alone: Agents is off in Settings › Remote access" });
+  assert.deepEqual(await s.back(device, { copy: launch.copy, chat: "x" }, { agents: false }), { status: 403, error: "this machine lets that machine's agents read back copies of your own chats alone: Run its chats here is off in Settings › Machines" });
   // A turn running in it: read once it ends.
   assert.equal(copies.lease(mine.copy, "chat-p"), "");
   assert.equal((/** @type {any} */ (await s.back(device, { copy: mine.copy, chat: "chat-p" }))).status, 409);
@@ -286,7 +286,7 @@ test("room: the person's copy is never let go for it while its chat is there, an
   assert.equal(copies.bind(own.copy.id, "chat-p"), true);
   copies.release(own.copy.id);
   const next = copies.take(laptop.agents, "widgets");
-  assert.deepEqual(next, { ok: false, why: "Laptop has 1 copies on this machine, 1 of them your own chats', the most it keeps: no more is made until one goes, or they are cleared in Settings › Remote access" });
+  assert.deepEqual(next, { ok: false, why: "Laptop has 1 copies on this machine, 1 of them your own chats', the most it keeps: no more is made until one goes, or they are cleared in Settings › Machines" });
   assert.equal(copies.get(own.copy.id)?.owned, true);
   // Kept: read back as the person's.
   assert.equal(createCopies({ dataDir: data, root, devices }).get(own.copy.id)?.owned, true);

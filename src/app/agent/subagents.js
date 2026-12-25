@@ -2399,7 +2399,7 @@ export const VISITORS_CHAT_MACHINES = "this chat is a website visitor's: its sub
  * refusal begins: their commands ask first here, and a command task or a check has nobody to ask.
  */
 export const AGENTS_ASK =
-  "another machine's agents started this chat, and their commands here ask first (\"Without asking\" is off on their machine's card in this machine's Settings › Remote access › Machines)";
+  "another machine's agents started this chat, and their commands here ask first (\"Act without asking\" is off for their machine in this machine's Settings › Machines)";
 
 /**
  * Why the agent's call may not send its sub-agent to another machine, in words; "" where it may: a follow-up goes on

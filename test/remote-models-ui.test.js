@@ -1,9 +1,9 @@
 // @ts-check
 // Another machine's models, switched on here and picked in the composer (the remote-agents plan's m-ui). In the desktop
-// app, on each other machine's line, its Models pill, "Use <machine>'s models in this Filament's chats", pressed once
-// this Filament's agents' device is kept there: Electron main switches that device's grant `models` there with the
-// window's sign-in (lib/machine-agents.js `models`), and the page adds this Filament's upstream of them (POST
-// /api/upstreams, type `filament`), or removes it — Forget removes it too. The pill is on where both are so, or where
+// app's Settings › Machines, under what this computer may do on the machine picked, its switch Use its models and keys,
+// moved once this Filament's agents' device is kept there: Electron main switches that device's grant `models` there
+// with the window's sign-in (lib/machine-agents.js `models`), and the page adds this Filament's upstream of them (POST
+// /api/upstreams, type `filament`), or removes it — Forget removes it too. The switch is on where both are so, or where
 // the grant cannot be read (the machine does not answer, nothing is kept there) and the upstream is here: a press takes
 // it out, and a removal refused here moves nothing there. `/api/models` marks such a machine's rows with it, and why
 // it is offline; the picker's tab for them is named for the machine with a dot, green or amber, the words why on its
@@ -14,10 +14,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp } from "./helpers/app.js";
-import { renderRemote, modelsLabel, modelsWords } from "../src/ui/harness/settings/remote.js";
+import { banners, every, flip, hasClass, isOn, isStill, openMachines, pick, press, pressAt, rowAround, rowAt, subOf, switchOf, unfoldThere } from "./helpers/machines-page.js";
+import { MODELS_LABEL, modelsWords } from "../src/ui/harness/settings/machine-words.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createMachineAgents } from "../desktop/lib/machine-agents.js";
 import { bindUi, state as runtimeState } from "../src/ui/runtime.js";
@@ -27,42 +28,11 @@ import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const T0 = Date.parse("2026-11-08T12:00:00Z");
 const PRINT = `${"AB:".repeat(31)}CD`;
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-};
 /** A data folder of its own, removed after. @param {import("node:test").TestContext} t */
 const folder = (t) => {
   const d = mkdtempSync(join(tmpdir(), "filament-models-ui-"));
   t.after(() => removeTreeSync(d));
   return d;
-};
-/** Every node under `el` a test picks. @param {any} el @param {(n: any) => boolean} pick @returns {any[]} */
-const every = (el, pick) => {
-  /** @type {any[]} */
-  const out = [];
-  /** @param {any} n */
-  const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (pick(n)) out.push(n);
-    for (const k of n.kids || []) walk(k);
-  };
-  walk(el);
-  return out;
-};
-/** @param {any} n @param {string} cls */
-const hasClass = (n, cls) => String(n.attrs?.class || "").split(/\s+/).includes(cls);
-const labels = (/** @type {any} */ el) => every(el, (n) => hasClass(n, "settings-row-label")).map((n) => textOf(n));
-/** A pill by what it says to a screen reader. @param {any} el @param {string} aria */
-const pillOf = (el, aria) => {
-  const b = every(el, (n) => hasClass(n, "rset-pill")).find((n) => n.attrs["aria-label"] === aria);
-  assert.ok(b, `a pill "${aria}"`);
-  return b;
-};
-/** A listed machine by its name. @param {any} el @param {string} name */
-const itemOf = (el, name) => {
-  const r = every(el, (n) => hasClass(n, "rset-item")).find((n) => textOf(every(n, (k) => hasClass(k, "rset-name"))[0]) === name);
-  assert.ok(r, `an item "${name}"`);
-  return r;
 };
 
 // ---- main's flow ------------------------------------------------------------------------------------------------
@@ -160,11 +130,18 @@ test("main's models switch says what stands in the way, and moves nothing: no de
   assert.deepEqual([unknown.failed, unknown.ready, unknown.models], [true, false, false]);
 });
 
-// ---- the page's pill --------------------------------------------------------------------------------------------
+// ---- the page's switch ------------------------------------------------------------------------------------------
+
+/** What this computer may do on a machine, once it is picked: the line that says it, opened to its switches. @param {any} body @param {string} name */
+const thereOn = async (body, name) => {
+  await pick(body, name);
+  return unfoldThere(body, name);
+};
 
 /**
- * The page over scripted routes and the app's bridge: the machines main would answer, this Filament's upstreams.
- * `refuse`: how many removals of an upstream this Filament refuses first, as a route of the person's naming it does.
+ * The page over scripted routes and the app's bridge, Mac mini picked and its switches in sight: the machines main would
+ * answer, this Filament's upstreams. `refuse`: how many removals of an upstream this Filament refuses first, as a route
+ * of the person's naming it does.
  * @param {{ rows: any[], ups?: any[], models?: (id: string, on: boolean) => any, postFails?: boolean, refuse?: number }} o
  */
 async function open(o) {
@@ -175,8 +152,6 @@ async function open(o) {
   const bridge = [];
   /** @type {[string, string, any][]} */
   const calls = [];
-  /** @type {[string, string | undefined][]} */
-  const toasts = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
     const method = init.method || "GET";
     calls.push([method, path, init.body]);
@@ -215,148 +190,142 @@ async function open(o) {
       return got;
     },
   };
-  const body = /** @type {any} */ (fakeH("div", {}));
-  renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, {
-    bus: () => () => {},
-    h: fakeH, api, copy: async () => {}, confirm: async () => true, now: () => T0, every: () => () => {}, go: () => {}, app,
-  });
-  await settle();
-  return { body, calls, toasts, bridge, ups: () => ups };
+  const { body, toasts } = await openMachines({ api, app, now: () => T0 });
+  await thereOn(body, "Mac mini");
+  return {
+    body, calls, toasts, bridge, ups: () => ups,
+    /** Mac mini's switch as the page has it now: on or off, and whether it waits. */
+    models: () => [isOn(switchOf(body, MODELS)), isStill(switchOf(body, MODELS))],
+    /** The quiet line under it. */
+    says: () => subOf(rowAround(body, switchOf(body, MODELS))),
+  };
 }
 
 const MAC = { id: "m-mac", name: "Mac mini", on: true, models: false, kept: true, ready: true, words: null };
-const MODELS = modelsLabel("Mac mini");
+const MODELS = "Use its models and keys (Mac mini)";
 /** This Filament's upstream of Mac mini's models. */
 const UP = { id: "mac-mini", name: "Mac mini", type: "filament", machine: "m-mac" };
 /** Why a removal is refused, as the server says it (providers.js `remove`). */
 const ROUTE_NAMES = "A route of yours names Mac mini: mac-mini/glm-5.3. Remove it too, or change it in the console first.";
 
-// (fails before: yes — a machine row had the agents' switch alone: nothing used its models here)
-test("the page's pill: on a machine whose agents' device is kept, Models; on, the app switches the grant there and this Filament adds its upstream; off, the grant off and the upstream removed; still where nothing is kept, said why", async () => {
+test("the page's switch: on a machine whose agents' device is kept, Use its models and keys; on, the app switches the grant there and this Filament adds its upstream; off, the grant off and the upstream removed; still where nothing is kept, said why", async () => {
   const p = await open({ rows: [MAC, { id: "m-box", name: "Build box", on: false, models: false, kept: false, ready: true, words: null }] });
-  assert.ok(labels(p.body).includes("Add a machine"), labels(p.body).join(", "));
-  const box = pillOf(itemOf(p.body, "What this machine may do on Build box"), modelsLabel("Build box"));
-  assert.deepEqual([box.attrs.disabled, box.attrs["aria-pressed"]], ["", "false"], "nothing kept on Build box: its Models pill still");
-  assert.match(box.attrs.title, /^Press Agents first: Build box lends its models to this Filament's agents' device there\./);
-  assert.equal(MODELS, "Use Mac mini's models in this Filament's chats");
-  assert.equal(textOf(pillOf(p.body, MODELS)), "Models");
-  assert.equal(pillOf(p.body, MODELS).attrs.title, modelsWords("Mac mini"), "its whole meaning in its title");
-  assert.match(modelsWords("Mac mini"), /^Mac mini's models join the model picker here, on its keys and sign-ins: your conversation goes to Mac mini for each call\. Needs Agents\.$/, "and why it waits for Agents");
-  assert.equal(pillOf(p.body, MODELS).attrs["aria-pressed"], "false");
+  assert.ok(pressAt(p.body, "Add a machine or a device") && !isStill(pressAt(p.body, "Add a machine or a device")), "a machine is added from here");
+  const there = await thereOn(p.body, "Build box");
+  const box = switchOf(there, "Use its models and keys (Build box)");
+  assert.deepEqual([isStill(box), isOn(box)], [true, false], "nothing kept on Build box: its switch still");
+  assert.equal(subOf(rowAround(there, box)), "needs Run my chats there", "said why");
+  const mac = await thereOn(p.body, "Mac mini");
+  assert.equal(MODELS_LABEL, "Use its models and keys");
+  assert.equal(rowAt(mac, MODELS_LABEL), rowAround(mac, switchOf(mac, MODELS)), "said beside its switch");
+  assert.equal(switchOf(mac, MODELS).attrs.title, modelsWords("Mac mini"), "its whole meaning in its title");
+  assert.match(modelsWords("Mac mini"), /^Mac mini's models join the model picker here, on its keys and sign-ins: your conversation goes to Mac mini for each call\.$/);
+  assert.deepEqual([p.models(), p.says()], [[false, false], ""], "off, and it moves: nothing to say of it");
 
-  pillOf(p.body, MODELS).attrs.onclick();
-  await settle();
+  await flip(p.body, MODELS);
   assert.deepEqual(p.bridge.filter((c) => c[0] === "models"), [["models", "m-mac", true]]);
   assert.deepEqual(p.calls.filter(([m]) => m === "POST"), [["POST", "/upstreams", { type: "filament", machine: "m-mac" }]], "the grant first, then the upstream here");
   assert.deepEqual(p.toasts.at(-1), ["Mac mini's models are in the model picker", undefined]);
-  assert.equal(pillOf(p.body, MODELS).attrs["aria-pressed"], "true");
+  assert.deepEqual(p.models(), [true, false]);
 
-  pillOf(p.body, MODELS).attrs.onclick();
-  await settle();
+  await flip(p.body, MODELS);
   assert.deepEqual(p.bridge.filter((c) => c[0] === "models").at(-1), ["models", "m-mac", false]);
   assert.deepEqual(p.calls.filter(([m]) => m === "DELETE"), [["DELETE", "/upstreams/mac-mini", undefined]]);
   assert.deepEqual(p.ups(), []);
   assert.deepEqual(p.toasts.at(-1), ["Mac mini's models left the model picker", undefined]);
-  assert.equal(pillOf(p.body, MODELS).attrs["aria-pressed"], "false");
+  assert.deepEqual(p.models(), [false, false]);
 });
 
-// (fails before: yes — no switch read the grant beside this Filament's upstream)
-test("the page's pill where grant and upstream disagree shows off, and a press makes both so: the grant on with no upstream adds it; an upstream with the grant off adds none again", async () => {
+test("the page's switch where grant and upstream disagree shows off, and a press makes both so: the grant on with no upstream adds it; an upstream with the grant off adds none again", async () => {
   const lent = await open({ rows: [{ ...MAC, models: true }] });
-  assert.equal(pillOf(lent.body, MODELS).attrs["aria-pressed"], "false", "lent there, not added here");
-  pillOf(lent.body, MODELS).attrs.onclick();
-  await settle();
+  assert.deepEqual(lent.models(), [false, false], "lent there, not added here");
+  await flip(lent.body, MODELS);
   assert.deepEqual(lent.bridge.filter((c) => c[0] === "models"), [["models", "m-mac", true]]);
   assert.equal(lent.calls.filter(([m, path]) => m === "POST" && path === "/upstreams").length, 1);
-  assert.equal(pillOf(lent.body, MODELS).attrs["aria-pressed"], "true");
+  assert.deepEqual(lent.models(), [true, false]);
 
   const added = await open({ rows: [MAC], ups: [{ id: "mac", name: "Mac mini", type: "filament", machine: "M-MAC" }] });
-  assert.equal(pillOf(added.body, MODELS).attrs["aria-pressed"], "false", "added here, not lent there");
-  pillOf(added.body, MODELS).attrs.onclick();
-  await settle();
+  assert.deepEqual(added.models(), [false, false], "added here, not lent there");
+  await flip(added.body, MODELS);
   assert.deepEqual(added.bridge.filter((c) => c[0] === "models"), [["models", "m-mac", true]]);
   assert.equal(added.calls.filter(([m]) => m === "POST").length, 0, "the upstream there already is left");
-  assert.equal(pillOf(added.body, MODELS).attrs["aria-pressed"], "true");
+  assert.deepEqual(added.models(), [true, false]);
 });
 
-test("the page's pill: a grant refused is said and nothing is added; an add refused is said; a machine not ready has it still; Forget removes the upstream here", async () => {
+test("the page's switch: a grant refused is said and nothing is added; an add refused is said; a machine not ready has it still; Forget removes the upstream here", async () => {
   const refused = await open({ rows: [MAC], models: (id) => ({ ...MAC, id, said: "Not switched on: Mac mini does not answer: nothing listens at https://192.0.2.9:20343.", failed: true }) });
-  pillOf(refused.body, MODELS).attrs.onclick();
-  await settle();
+  await flip(refused.body, MODELS);
   assert.deepEqual(refused.toasts.at(-1), ["Not switched on: Mac mini does not answer: nothing listens at https://192.0.2.9:20343.", "err"]);
   assert.equal(refused.calls.filter(([m]) => m === "POST").length, 0);
 
   const noAdd = await open({ rows: [MAC], postFails: true });
-  pillOf(noAdd.body, MODELS).attrs.onclick();
-  await settle();
+  await flip(noAdd.body, MODELS);
   assert.deepEqual(noAdd.toasts.at(-1), ["Mac mini lends its models, and this Filament did not add them: No machine \"m-mac\" is kept for this Filament's agents", "err"]);
-  assert.equal(pillOf(noAdd.body, MODELS).attrs["aria-pressed"], "false");
+  assert.deepEqual(noAdd.models(), [false, false]);
 
   const still = await open({ rows: [{ ...MAC, ready: false, words: "Mac mini does not answer." }] });
-  assert.equal(pillOf(still.body, MODELS).attrs.disabled, "");
+  assert.deepEqual(still.models(), [false, true]);
 
   // Forget where the machine cannot be reached by the token kept here.
-  const forget = await open({ rows: [{ ...MAC, models: true, ready: false, away: "quiet", words: "Mac mini does not answer." }], ups: [{ id: "mac-mini", name: "Mac mini", type: "filament", machine: "m-mac" }] });
-  assert.equal(pillOf(forget.body, MODELS).attrs["aria-pressed"], "true");
-  buttonsOf(itemOf(forget.body, "What this machine may do on Mac mini")).find((b) => b.attrs["aria-label"] === "Forget this Filament's agents on Mac mini").attrs.onclick();
-  await settle();
+  const forget = await open({ rows: [{ ...MAC, models: true, ready: false, away: "quiet", words: "Mac mini does not answer." }], ups: [UP] });
+  assert.deepEqual(forget.models(), [true, false]);
+  await press(forget.body, "Forget this Filament's agents on Mac mini");
   assert.deepEqual(forget.bridge.at(-1), ["forget", "m-mac"]);
   assert.deepEqual(forget.calls.filter(([m]) => m === "DELETE"), [["DELETE", "/upstreams/mac-mini", undefined]]);
   assert.deepEqual(forget.toasts.at(-1), ["Forgotten here, and revoked on Mac mini", undefined]);
-  assert.deepEqual([pillOf(forget.body, MODELS).attrs["aria-pressed"], pillOf(forget.body, MODELS).attrs.disabled], ["false", ""], "nothing kept: its Models pill off, and still");
+  assert.deepEqual(forget.models(), [false, true], "nothing kept: its models' switch off, and still");
 });
 
-// (fails before: yes — the pill was still while the machine did not answer, and showed off: its models stayed in the
-// picker, offline, with no way here to take them out)
-test("the page's pill while the machine does not answer: on where this Filament has added its models, and a press takes them out of the picker at once, the grant there said not switched off", async () => {
-  const away = { ...MAC, ready: false, models: false, words: "Mac mini does not answer: nothing listens at https://192.0.2.9:20343." };
+test("the page's switch while the machine does not answer: on where this Filament has added its models, and a press takes them out of the picker at once, the grant there said not switched off", async () => {
+  const away = { ...MAC, ready: false, models: false, away: "quiet", words: "Mac mini does not answer: nothing listens at https://192.0.2.9:20343." };
   const p = await open({ rows: [away], ups: [UP], models: (id, on) => ({ ...away, id, said: `Not switched ${on ? "on" : "off"}: ${away.words}`, failed: true }) });
-  const pill = () => pillOf(p.body, MODELS);
-  assert.deepEqual([pill().attrs["aria-pressed"], pill().attrs.disabled ?? null], ["true", null], "added here: on, and it moves");
-  assert.equal(pill().attrs.title, `${modelsWords("Mac mini")} ${away.words} A press takes its models out of the model picker here at once.`);
+  assert.deepEqual(p.models(), [true, false], "added here: on, and it moves");
+  assert.equal(switchOf(p.body, MODELS).attrs.title, modelsWords("Mac mini"));
+  assert.match(banners(p.body).join("\n"), /^Mac mini does not answer\./, "that it does not answer is said over them all");
 
-  pill().attrs.onclick();
-  await settle();
+  await flip(p.body, MODELS);
   assert.deepEqual(p.calls.filter(([m]) => m === "DELETE"), [["DELETE", "/upstreams/mac-mini", undefined]]);
   assert.deepEqual(p.ups(), []);
   assert.deepEqual(p.bridge.filter((c) => c[0] === "models"), [["models", "m-mac", false]], "the grant asked off there too");
   assert.deepEqual(p.toasts.at(-1), [`Mac mini's models left the model picker. Not switched off: ${away.words}`, "err"]);
-  assert.deepEqual([pill().attrs["aria-pressed"], pill().attrs.disabled], ["false", ""], "off, and still until it answers");
+  assert.deepEqual(p.models(), [false, true], "off, and still until it answers");
 });
 
-// (fails before: yes — the grant went off there first, and a removal refused here left the pill off with the models
-// still in the picker: a press switched the grant on again; after Forget the pill was off and still)
-test("the page's pill: a removal refused here is said and moves nothing there, the pill pressed, so a press asks again; after Forget, one refused leaves it pressed too", async () => {
+// One that answers, this window no paired device there (desktop/lib/reach.js), is not one that is off: what mends it is in
+// the app's own words.
+test("a machine that answers, and that this window is no paired device of, says so where its switches wait, never that it does not answer", async () => {
+  const words = "This app reaches Mac mini by your tailnet login, not as a paired device: pair it with a code from its Settings › Machines, and this switch moves.";
+  const p = await open({ rows: [{ ...MAC, on: false, ready: false, words }], ups: [UP] });
+  const there = textOf(await unfoldThere(p.body, "Mac mini"));
+  assert.ok(there.includes(words), `what stands in the way, in: ${there}`);
+  assert.doesNotMatch(there, /until (it|Mac mini) answers/);
+});
+
+test("the page's switch: a removal refused here is said and moves nothing there, the switch on, so a press asks again; after Forget, one refused leaves it on too", async () => {
   const p = await open({ rows: [{ ...MAC, models: true }], ups: [UP], refuse: 1 });
-  const pill = () => pillOf(p.body, MODELS);
-  assert.equal(pill().attrs["aria-pressed"], "true");
-  pill().attrs.onclick();
-  await settle();
+  assert.deepEqual(p.models(), [true, false]);
+  await flip(p.body, MODELS);
   assert.deepEqual(p.toasts.at(-1), [`Mac mini's models stay in the model picker: ${ROUTE_NAMES}`, "err"]);
   assert.deepEqual(p.bridge.filter((c) => c[0] === "models"), [], "the grant there left on");
-  assert.deepEqual([pill().attrs["aria-pressed"], pill().attrs.disabled ?? null], ["true", null], "pressed: a press asks again");
+  assert.deepEqual(p.models(), [true, false], "on: a press asks again");
 
-  pill().attrs.onclick();
-  await settle();
+  await flip(p.body, MODELS);
   assert.deepEqual(p.calls.filter(([m]) => m === "DELETE").length, 2);
   assert.deepEqual(p.ups(), []);
   assert.deepEqual(p.bridge.filter((c) => c[0] === "models"), [["models", "m-mac", false]]);
   assert.deepEqual(p.toasts.at(-1), ["Mac mini's models left the model picker", undefined]);
-  assert.equal(pill().attrs["aria-pressed"], "false");
+  assert.deepEqual(p.models(), [false, false]);
 
   const f = await open({ rows: [{ ...MAC, models: true, ready: false, away: "quiet", words: "Mac mini does not answer." }], ups: [UP], refuse: 1 });
-  buttonsOf(itemOf(f.body, "What this machine may do on Mac mini")).find((b) => b.attrs["aria-label"] === "Forget this Filament's agents on Mac mini").attrs.onclick();
-  await settle();
+  await press(f.body, "Forget this Filament's agents on Mac mini");
   assert.deepEqual(f.toasts.at(-1), [`Forgotten here, and revoked on Mac mini. Mac mini's models stay in the model picker: ${ROUTE_NAMES}`, "err"]);
-  const left = pillOf(f.body, MODELS);
-  assert.deepEqual([left.attrs["aria-pressed"], left.attrs.disabled ?? null], ["true", null], "its models still here: pressed, and it moves");
-  assert.match(left.attrs.title, /This Filament keeps no agents' device on Mac mini now: its models answer nothing here, and a press takes them out of the model picker\.$/);
-  left.attrs.onclick();
-  await settle();
+  assert.deepEqual(f.models(), [true, false], "its models still here: on, and it moves");
+  assert.equal(f.says(), "They answer nothing here now: switch it off to take them out of the picker");
+  await flip(f.body, MODELS);
   assert.deepEqual(f.ups(), []);
   assert.deepEqual(f.bridge.filter((c) => c[0] === "models"), [], "nothing kept there to switch");
   assert.deepEqual(f.toasts.at(-1), ["Mac mini's models left the model picker", undefined]);
-  assert.deepEqual([pillOf(f.body, MODELS).attrs["aria-pressed"], pillOf(f.body, MODELS).attrs.disabled], ["false", ""]);
+  assert.deepEqual(f.models(), [false, true]);
 });
 
 // ---- the model list and the picker ------------------------------------------------------------------------------
@@ -564,6 +533,6 @@ test("the console offers no filament type to pick, and shows a machine's upstrea
   assert.match(textOf(card), /Workstation/);
   assert.match(textOf(card), /Another machine/);
   assert.match(textOf(card), /workstation\//);
-  assert.match(textOf(card), /Settings › Remote access › Machines: the Models pill under "What this machine may do on Workstation"\./);
+  assert.match(textOf(card), /It is switched on and off in the app's Settings › Machines: pick Workstation, and Use its models and keys under what this computer may do there\./);
   assert.equal(every(card, (n) => n.tag === "input" || n.tag === "select" || n.tag === "textarea").length, 0, "nothing to edit");
 });

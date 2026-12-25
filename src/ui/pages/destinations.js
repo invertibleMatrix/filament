@@ -647,7 +647,7 @@ const sdkPanel = (u) => {
     };
     // Another machine's models (the remote-agents plan's m-ui): read here, never edited. Its machine's address,
     // certificate and token are this Filament's machine store's, never config.json's, and it is added and removed by
-    // Settings › Remote access's switch in the app — so it is no type to pick on a card either.
+    // Settings › Machines' switch in the app — so it is no type to pick on a card either.
     const machineCard = (u) => {
       const pr = prefixRouteOf(c, u.id);
       const prefix = pr ? pr.match.slice(0, -2) : "";
@@ -659,13 +659,13 @@ const sdkPanel = (u) => {
           u.enabled === false ? h("span", { class: "pill warn" }, "disabled") : h("span", { class: "pill ok" }, "enabled")),
         h("div", { class: "card-body" },
           h("p", {}, `${name}'s models, through this Filament's agents' device there: they run on ${name}'s keys and sign-ins, and each call goes there.`),
-          h("p", { class: "muted small" }, `Its address, certificate and token are kept in this Filament's machine store, never in this configuration. It is switched on and off in the app's Settings › Remote access › Machines: the Models pill under "What this machine may do on ${name}".`),
+          h("p", { class: "muted small" }, `Its address, certificate and token are kept in this Filament's machine store, never in this configuration. It is switched on and off in the app's Settings › Machines: pick ${name}, and Use its models and keys under what this computer may do there.`),
           h("p", { class: "muted small mono" }, `machine ${u.machine || "?"}`)));
     };
     c.upstreams.forEach((u, i) => {
       if (u.id !== state.selUp) return;
       if (types[u.type]?.machine) return void list.append(machineCard(u));
-      // A machine's models come from Settings › Remote access alone: never a type to pick here (it needs a kept machine).
+      // A machine's models come from Settings › Machines alone: never a type to pick here (it needs a kept machine).
       const typeSel = h("select", {}, ...Object.entries(types).filter(([k, v]) => !v.machine || k === u.type).map(([k, v]) => h("option", { value: k, selected: k === u.type ? "" : null }, v.label)));
       // From one kind of coding agent to another, the command is the new kind's own (Codex runs `codex app-server`).
       typeSel.onchange = () => { const was = types[u.type]; u.type = typeSel.value; const t = types[u.type]; if (!u.baseUrl || Object.values(types).some((x) => x.baseUrl === u.baseUrl)) u.baseUrl = t.baseUrl; if (t.agent && was?.agent && t !== was) { const d = state.schema.upstream.acp; u.acp = { ...u.acp, command: t.agentDefaults?.command ?? d.command.default, args: t.agentDefaults?.args ?? d.args.default }; } markDirty(); render(); };

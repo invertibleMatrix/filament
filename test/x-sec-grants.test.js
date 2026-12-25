@@ -1,10 +1,10 @@
 // @ts-check
 // What another machine's agents' device may do here past starting chats, each off until this machine's person switches
-// it on under the device in Settings › Remote access (the owner's xd-grants), and never by the device itself:
-// "May run without asking" (`unasked`) — off, this machine's Auto is judged as Edit for their chats, Filament's loop
+// it on for their machine in Settings › Machines (the owner's xd-grants), and never by the device itself:
+// Act without asking (`unasked`) — off, this machine's Auto is judged as Edit for their chats, Filament's loop
 // and a coding agent's alike, and for their commands through the exec route, so what Edit asks about asks, and the ask
-// goes to the person at their machine; a switch moved mid-run reaches the next judgement — and "May use coding agents
-// here" (`codingAgents`) — off, their chat refuses a coding agent's model in words naming the switch, before the agent
+// goes to the person at their machine; a switch moved mid-run reaches the next judgement — and Use my coding agents
+// (`codingAgents`) — off, their chat refuses a coding agent's model in words naming the switch, before the agent
 // starts, for its own model and its sub-agents'; on, Claude Code starts with no user-level MCP servers
 // (`--strict-mcp-config`, settings from the project and the local file alone). Two real Filaments
 // (helpers/two-machines.js) for the chats; the exec rows over a real device store; Settings over the fake DOM.
@@ -18,13 +18,13 @@ import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { FAKE_ACP_AGENT, TEST_ENVIRONMENT, anthropicReply, fakeUpstream, parseSse } from "./helpers/app.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { every, flip, isOn, openMachines, pick, rowAround, sectionOf, switchesIn, switchOf } from "./helpers/machines-page.js";
 import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createDevices, GRANTS } from "../src/services/devices.js";
 import { execRoutes } from "../src/http/admin/exec.js";
 import { createRouter } from "../src/http/router.js";
-import { renderRemote, GRANT_ROWS } from "../src/ui/harness/settings/remote.js";
+import { GRANT_ROWS } from "../src/ui/harness/settings/machine-words.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
@@ -211,7 +211,7 @@ describe("another machine's agents' chats, under this machine's switches for the
   });
 
   // (fails before: yes — the agents' chat ran the command in Auto, with no one asked)
-  test("May run without asking off: in Auto, their chat's command asks as in Edit, and the ask is theirs to show; the person's own chat runs it; on, theirs runs; switched off mid-run, the next call asks", async () => {
+  test("Act without asking off: in Auto, their chat's command asks as in Edit, and the ask is theirs to show; the person's own chat runs it; on, theirs runs; switched off mid-run, the next call asks", async () => {
     const mine = join(project, "person-ran.txt");
     await (async () => {
       const id = await personChat();
@@ -259,7 +259,7 @@ describe("another machine's agents' chats, under this machine's switches for the
   });
 
   // (fails before: yes — their chat's mode was refused at its start, so it ran in this machine's own; the owner's of 11-10)
-  test("their chat starts in the mode they send, the sending chat's: Edit asks though this machine is in Auto, and Full access without Without asking still asks", async () => {
+  test("their chat starts in the mode they send, the sending chat's: Edit asks though this machine is in Auto, and Full access with Act without asking off still asks", async () => {
     /** @param {string} mode */
     const chatIn = async (mode) => {
       const r = await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, preset: "plain", settings: { loop: { permissions: mode } } } });
@@ -278,14 +278,14 @@ describe("another machine's agents' chats, under this machine's switches for the
       assert.equal((await theirAsks(id))[0]?.kind, "permission");
       const ran = join(project, "sent-auto.txt");
       await theirTurn(await chatIn("auto"), runs(ran));
-      assert.equal(existsSync(ran), true, "Full access, as sent, runs it with Without asking on");
+      assert.equal(existsSync(ran), true, "Full access, as sent, runs it with Act without asking on");
     } finally {
       await grant({ unasked: false });
     }
     const capped = join(project, "sent-auto-capped.txt");
     const id = await chatIn("auto");
     await theirTurn(id, runs(capped));
-    assert.equal(existsSync(capped), false, "Full access, as sent, runs as Edit with Without asking off");
+    assert.equal(existsSync(capped), false, "Full access, as sent, runs as Edit with Act without asking off");
     assert.equal((await theirAsks(id))[0]?.kind, "permission");
   });
 
@@ -337,18 +337,18 @@ describe("another machine's agents' chats, under this machine's switches for the
   });
 
   // (fails before: yes — their chat on a coding agent started it, with the person's own MCP servers and settings)
-  test("May use coding agents here off: their chat on a coding agent, and their sub-agent on one, are refused in words naming the pill, and the agent never starts; on, Claude Code opens with no user-level MCP servers; the person's chat opens as it does", async () => {
+  test("Use my coding agents off: their chat on a coding agent, and their sub-agent on one, are refused in words naming the switch, and the agent never starts; on, Claude Code opens with no user-level MCP servers; the person's chat opens as it does", async () => {
     const id = await theirChat(CODER);
     const r = await agents(`${S(id)}/turns`, { method: "POST", body: { content: "hello", stream: false } });
     const said = await r.text();
     assert.equal(r.status, 403, said);
     assert.match(said, /may not use coding agents here/);
-    assert.match(said, /\\?"Coding agents\\?", pressed on their machine's card in Settings › Remote access › Machines on this machine, lets them\./);
+    assert.match(said, /Use my coding agents, switched on for their machine in Settings › Machines here, lets them\./);
     // Their loop's sub-agent on one: refused the same, as its run starts.
     const sub = await theirChat();
     await theirTurn(sub, `CALLS<<${JSON.stringify([["agent", { description: "Code it", prompt: "SUBCODER hello", model: CODER, run_in_background: false }]])}>>`);
     const result = calls.findLast((c) => c.first.includes("SUBCODER") && c.results.length);
-    assert.match(String(result?.results[0]), /\\?"Coding agents\\?", pressed on their machine's card in Settings › Remote access › Machines/, JSON.stringify(result?.results));
+    assert.match(String(result?.results[0]), /Use my coding agents, switched on for their machine in Settings › Machines/, JSON.stringify(result?.results));
     assert.deepEqual(opened(), [], "the coding agent never opened a session for them");
 
     // The person's own chat on it: opened as it is, the person's settings and servers its own.
@@ -372,9 +372,9 @@ describe("another machine's agents' chats, under this machine's switches for the
     }
   });
 
-  // (fails before: yes — Full control was no grant: their chat on a coding agent was refused without Coding agents, and
+  // (fails before: yes — Full control was no grant: their chat on a coding agent was refused without that grant, and
   // opened fenced with it)
-  test("Full control: their chat on a coding agent runs with Coding agents off, and Claude Code opens as the person's does; switched off, the same chat's next turn opens it fenced again", async () => {
+  test("Full control: their chat on a coding agent runs with Use my coding agents off, and Claude Code opens as the person's does; switched off, the same chat's next turn opens it fenced again", async () => {
     await grant({ full: true });
     try {
       const id = await theirChat(CODER);
@@ -447,7 +447,7 @@ describe("another machine's agents' chats, under this machine's switches for the
   });
 
   // (fails before: yes — the coding agent's request to run a command was allowed in Auto, with no one asked)
-  test("May run without asking off: a coding agent's request in their chat asks in Auto, and their Deny keeps it from running; on, it runs unasked", async () => {
+  test("Act without asking off: a coding agent's request in their chat asks in Auto, and their Deny keeps it from running; on, it runs unasked", async () => {
     await grant({ codingAgents: true });
     try {
       const id = await theirChat(CODER);
@@ -609,7 +609,7 @@ const standIn = () => {
 const execDir = mkdtempSync(join(tmpdir(), "filament-xgrants-exec-"));
 after(() => removeDirs(execDir));
 
-test("May run without asking off: their exec asks in Auto, as in Edit; this machine's person's runs; on, theirs runs; off again, their next one asks", async () => {
+test("Act without asking off: their exec asks in Auto, as in Edit; this machine's person's runs; on, theirs runs; off again, their next one asks", async () => {
   const dir = execDir;
   const devices = createDevices({ dataDir: null });
   const full = devices.claim(devices.startPairing({ scope: "full" }).code, { name: "Laptop" });
@@ -657,38 +657,7 @@ test("May run without asking off: their exec asks in Auto, as in Edit; this mach
   await again.done;
 });
 
-/** Every node under `el` a test picks. @param {any} el @param {(n: any) => boolean} pick @returns {any[]} */
-const every = (el, pick) => {
-  /** @type {any[]} */
-  const out = [];
-  /** @param {any} n */
-  const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (pick(n)) out.push(n);
-    for (const k of n.kids || []) walk(k);
-  };
-  walk(el);
-  return out;
-};
-/** @param {any} n @param {string} cls */
-const hasClass = (n, cls) => String(n.attrs?.class || "").split(/\s+/).includes(cls);
-/** A listed line by its title. @param {any} el @param {string} name */
-const itemOf = (el, name) => {
-  const r = every(el, (n) => hasClass(n, "rset-item")).find((n) => textOf(every(n, (k) => hasClass(k, "rset-name"))[0]) === name);
-  assert.ok(r, `an item "${name}"`);
-  return r;
-};
-/** The pills under `el`. @param {any} el */
-const pills = (el) => every(el, (n) => hasClass(n, "rset-pill"));
-/** A pill by what it says to a screen reader. @param {any} el @param {string} aria */
-const pillOf = (el, aria) => {
-  const b = pills(el).find((n) => n.attrs["aria-label"] === aria);
-  assert.ok(b, `a pill "${aria}"`);
-  return b;
-};
-
-// (fails before: yes — the agents' device had two switches, for its agents and its models)
-test("Settings › Remote access: on the line for what a machine's agents may do here, Without asking and Coding agents, a pill each, what each does in its title, each PATCHing its grant alone", async () => {
+test("Settings › Machines: among what a machine's agents may do here, Act without asking and Use my coding agents, a switch each, what each does in its title, each PATCHing its grant alone", async () => {
   const T0 = Date.parse("2026-11-08T12:00:00Z");
   const FULL = { id: "d-laptop", name: "Laptop", scope: "full", kind: "browser", grants: { agents: false, models: false, browser: false, unasked: false, codingAgents: false }, createdAt: T0 - 9, lastSeenAt: T0, lastSeenFrom: "192.168.1.9", revokedAt: null };
   const AGENTS = { id: "d-agents", name: "Filament agents on Laptop", scope: "agent", kind: "agents", of: "d-laptop", grants: { agents: true, models: false, browser: false, unasked: false, codingAgents: false }, createdAt: T0, lastSeenAt: null, lastSeenFrom: null, revokedAt: null };
@@ -710,29 +679,25 @@ test("Settings › Remote access: on the line for what a machine's agents may do
     }
     throw Object.assign(new Error(`no route ${method} ${path}`), { status: 404, body: { error: `no route ${path}` } });
   };
-  const body = /** @type {any} */ (fakeH("div", {}));
-  renderRemote(body, { onToast: () => {} }, { h: fakeH, bus: () => () => {}, api, copy: async () => {}, confirm: async () => true, now: () => T0 + 120_000, every: () => () => {}, go: () => {}, app: null });
-  const settle = async () => {
-    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-  };
-  await settle();
-  assert.deepEqual(GRANT_ROWS.slice(-3, -1).map((g) => g.grant), ["unasked", "codingAgents"]);
-  const ASK = "May run without asking (Filament agents on Laptop)";
-  const CODERS = "May use coding agents here (Filament agents on Laptop)";
-  const ask = pillOf(body, ASK);
-  assert.equal(textOf(ask), "Without asking");
-  assert.match(ask.attrs.title, /^Laptop's sub-agents, and the single commands Laptop sends, run here without asking when the chat on Laptop that sent them is in Full access\. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run\.$/);
-  const coders = pillOf(body, CODERS);
-  assert.equal(textOf(coders), "Coding agents");
-  assert.match(coders.attrs.title, /on their sign-ins here, without your own MCP servers; Cursor still loads its own\.$/);
-  assert.deepEqual([ask, coders].map((s) => s.attrs["aria-pressed"]), ["false", "false"]);
-  assert.deepEqual(pills(itemOf(body, "What Laptop may do on this machine")).map((s) => s.attrs["aria-label"]).filter((a) => a.endsWith("(Filament agents on Laptop)")).length, 6, "every pill its agents' device's");
-  ask.attrs.onclick();
-  await settle();
+  const { body } = await openMachines({ api, now: () => T0 + 120_000 });
+  const laptop = await pick(body, "Laptop");
+  /** What a switch says it does, whole. @param {string} name */
+  const titleOf = (name) => rowAround(laptop, switchOf(laptop, name)).attrs.title;
+  const ASK = "Act without asking (Laptop)";
+  const CODERS = "Use my coding agents (Laptop)";
+  assert.match(titleOf(ASK), /^Laptop's sub-agents, and the single commands Laptop sends, run here without asking when the chat on Laptop that sent them is in Full access\. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run\.$/);
+  assert.match(titleOf(CODERS), /on their sign-ins here, without your own MCP servers; Cursor still loads its own\.$/);
+  assert.deepEqual([ASK, CODERS].map((s) => isOn(switchOf(laptop, s))), [false, false]);
+  // Every switch its agents' device's, and none elsewhere: a grant each, in the page's order. Run its chats here holds
+  // the chats sent from it, whose own switch stands while it is off.
+  const lets = sectionOf(body, "On Workstation, Laptop may");
+  assert.deepEqual(every(lets, (n) => n.attrs?.["data-grant"]).map((n) => n.attrs["data-grant"]), GRANT_ROWS.map((g) => g.grant).filter((g) => g !== "copies"));
+  assert.deepEqual(GRANT_ROWS.map((g) => g.grant).filter((g) => g === "unasked" || g === "codingAgents"), ["codingAgents", "unasked"]);
+  assert.deepEqual(switchesIn(laptop), switchesIn(lets));
+  await flip(body, ASK);
   assert.deepEqual(sent.filter(([m]) => m === "PATCH").at(-1), ["PATCH", "/remote/devices/d-agents", { grants: { unasked: true } }]);
-  assert.equal(pillOf(body, ASK).attrs["aria-pressed"], "true");
-  pillOf(body, CODERS).attrs.onclick();
-  await settle();
+  assert.equal(isOn(switchOf(body, ASK)), true);
+  await flip(body, CODERS);
   assert.deepEqual(sent.filter(([m]) => m === "PATCH").at(-1), ["PATCH", "/remote/devices/d-agents", { grants: { codingAgents: true } }]);
-  assert.equal(pillOf(body, CODERS).attrs["aria-pressed"], "true");
+  assert.equal(isOn(switchOf(body, CODERS)), true);
 });

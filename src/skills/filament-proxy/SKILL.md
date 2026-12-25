@@ -59,7 +59,7 @@ description: Load it when the person asks to connect a tool to Filament, route a
   least_latency, least_cost, quota_aware), `enabled`, its own `rules`. A plain-name route with fallbacks is a
   **virtual model** (**New virtual model**).
 - An **upstream** (a provider): type `openai-compatible`, `anthropic-compatible`, `openai`, `anthropic`, `acp` (a
-  coding agent), `codex`, `cursor-sdk`, `qoder`, `filament` (another machine's models, through its **Models** pill);
+  coding agent), `codex`, `cursor-sdk`, `qoder`, `filament` (another machine's models, by **Use its models and keys**);
   `baseUrl`, `apiKey`, `headers`, `models`, `hiddenModels`,
   `discoverModels`, `pricing`, `rules`.
 - `wireApi` (OpenAI-style upstreams): `auto`, `chat-completions` or `responses`. On `auto` the OpenAI API itself (an

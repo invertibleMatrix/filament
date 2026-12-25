@@ -14,7 +14,7 @@ import { isSealed } from "../../services/config/secrets.js";
 import { ownerKeySent, pressedWithKey } from "../guards.js";
 
 /** What any other caller is told. */
-export const COPY_REFUSED = "Only the Filament app on this computer copies its providers' keys to another machine: from Settings › Remote access, a machine's Copy keys.";
+export const COPY_REFUSED = "Only the Filament app on this computer copies its providers' keys to another machine: from Settings › Machines, a machine's Copy keys…";
 /** The most providers one copy names. */
 export const COPY_MOST = 50;
 /** The providers whose key goes: an API's, the kinds another machine adds (app/providers.js `add`). */

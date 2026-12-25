@@ -78,7 +78,7 @@ const tooLong = (n) =>
  * @param {string} name @param {any} e
  */
 const refusedWords = (name, e) =>
-  e?.body?.grant === "agents" ? `${name} lets this Filament's agents work there no more: its grant is switched off there — switch it on in Settings › Remote access on ${name}` : wordsThere(e?.message || e, WHY_CHARS);
+  e?.body?.grant === "agents" ? `${name} lets this Filament's agents work there no more: its grant is switched off there — switch it on in Settings › Machines on ${name}` : wordsThere(e?.message || e, WHY_CHARS);
 
 /**
  * The permission card a command's ask there is answered on in this chat (asks.js `fromJudged`, as the loop's card and a

@@ -385,7 +385,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
       const group = transferSet(b?.group);
       if ((b?.group !== undefined || b?.prepare !== undefined) && (!group || !b.repo || b.commit !== undefined || (b.prepare !== undefined && b.prepare !== true)))
         return { status: 400, error: "A workspace needs a valid repository list and a request id." };
-      if (!person && !agents) return { status: 403, error: "this machine lets that machine's agents send copies for your own chats alone: Agents is off in Settings › Remote access" };
+      if (!person && !agents) return { status: 403, error: "this machine lets that machine's agents send copies for your own chats alone: Run its chats here is off in Settings › Machines" };
       const w = where(device, b?.project, b?.repo);
       if ("status" in w) return w;
       if (group) {
@@ -533,7 +533,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
         return { id: goes(device, { copy: id, chat, commit: k.commit, kept: true, dir: bundled.dir, file: bundled.file, bytes: bundled.bytes, sha256: bundled.sha256 }), ...said, bytes: bundled.bytes, sha256: bundled.sha256 };
       }
       if (!c || copies.copyAt(device, c.folder)?.id !== id) return { status: 404, error: `no copy ${id.slice(0, 60)} of this machine's here: it was cleared, or left idle until it went` };
-      if (!agents && !c.owned) return { status: 403, error: "this machine lets that machine's agents read back copies of your own chats alone: Agents is off in Settings › Remote access" };
+      if (!agents && !c.owned) return { status: 403, error: "this machine lets that machine's agents read back copies of your own chats alone: Run its chats here is off in Settings › Machines" };
       // A copy the person owns is never another launch's: its chat is the one started there, or none yet.
       if (c.owned && c.chat !== chat) return { status: 409, error: c.chat ? "that copy here is another chat's" : "no chat was started in that copy here yet" };
       if (!c.chat || c.chat !== chat) return { status: 410, error: "its copy here went to a newer launch of its project once its chat let it go, and nothing is kept of what it changed there any more" };

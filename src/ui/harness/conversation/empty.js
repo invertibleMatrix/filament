@@ -170,7 +170,7 @@ export const VIEW_ONLY_START_WORDS = "This device is view-only: it reads this Fi
  * chosen), the draft's choice (`get`, `set`: This computer "", a machine's id, or Auto), the machines as this computer
  * reads them for the folder (`places`, kept a moment; `tried`: a read of them ended, answered or not), the chats at
  * work on each (`running`) and the chat's model, which Auto weighs, the machine Auto's chip names as it paints (`saw`,
- * "" none), and Settings › Remote access, where a machine's Run on is switched on.
+ * "" none), and Settings › Machines, where a machine's Run on is switched on.
  * @typedef {{ on: () => boolean, get: () => string, set: (choice: string, name: string) => void, places: (folder: string, fresh?: boolean) => Promise<import("../lib/run-on.js").Places | null>,
  *   known: (folder: string) => import("../lib/run-on.js").Places | null, tried: (folder: string) => boolean, running: () => ReadonlyMap<string, number>, model: () => string,
  *   saw?: (id: string) => void, settings: () => void }} RunOnHooks
@@ -495,8 +495,8 @@ export function createEmptyState(cb) {
             ? [{ key: "unread", label: "Your machines could not be read", desc: "Open this menu again to read them anew", icon: "network", disabled: true }]
             : [{ key: "reading", label: "Reading your machines…", icon: "network", disabled: true }]),
         { type: "separator" },
-        // Run on comes with Agents on the machine's card here; Run on alone is that machine's switch, on this one's card there.
-        { key: "settings", label: "Let your chats run on a machine…", desc: "Settings › Remote access: Agents on its card, for what this machine may do there", icon: "settings", onClick: () => r.settings() },
+        // Run on comes with Run my chats there, this computer's switch; Run chats I send from it alone is that machine's.
+        { key: "settings", label: "Let your chats run on a machine…", desc: "Settings › Machines: Run my chats there, once you pick it", icon: "settings", onClick: () => r.settings() },
       ];
     };
     const m = menu(items(r.known(folder)), { anchor: runOnChip, side: "top", align: "start", width: 320 });

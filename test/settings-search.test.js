@@ -21,6 +21,7 @@ import { renderMemoryAboutYou } from "../src/ui/harness/settings/memory-about-yo
 import { renderMemoryEngine } from "../src/ui/harness/settings/memory-engine.js";
 import { renderExperimental } from "../src/ui/harness/settings/experimental.js";
 import { mountContext } from "../src/ui/harness/settings/context.js";
+import { BROWSER_LABEL, GRANT_ROWS, LEFT_BAR_LABEL } from "../src/ui/harness/settings/machine-words.js";
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const settle = async () => {
@@ -140,7 +141,6 @@ describe("the words: each page's rows (HS-D68)", () => {
       context: ["context.js", "../panes/context-how.js"],
       memory: ["memory.js", "memory-chats.js", "memory-about-you.js", "memory-engine.js"],
       connect: ["connect.js"],
-      remote: ["remote.js"],
       "agent-loop": ["agent-loop.js"],
       space: ["space.js"],
       data: ["data-privacy.js"],
@@ -173,6 +173,18 @@ describe("the words: each page's rows (HS-D68)", () => {
       for (const r of list.filter((x) => x.path)) assert.ok(code.includes(`kit.field("${r.path}"`), `${section}: ${r.path} is listed but not drawn`);
       for (const r of list.filter((x) => x.group)) assert.ok(code.includes(`kit.group("${r.group}"`), `${section}: ${r.group} is listed but not drawn`);
     }
+  });
+
+  // Machines' rows are made of parts of its own (machine-parts.js), its list beside their words.
+  test("the Machines page's list names each setting and each way to add its code draws, and nothing it does not", () => {
+    const words = read("src/ui/harness/settings/machine-words.js");
+    const code = ["here", "code", "detail", "cards", "acts"].map((f) => read(`src/ui/harness/settings/machine-${f}.js`)).join("\n") + words.slice(words.indexOf("export const agoWords"));
+    const list = /** @type {any[]} */ (ROWS.machines);
+    const drawn = [...code.matchAll(/\bpath: "([a-z][^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual([...new Set(drawn)].sort(), list.flatMap((r) => r.path || []).sort());
+    for (const [, l] of code.matchAll(/\bone\("[a-z]+", "([^"]+)"/g)) assert.ok(list.some((r) => r.label === l && r.start === "add"), `"${l}" is drawn but not in its list`);
+    for (const { label } of [...GRANT_ROWS, { label: BROWSER_LABEL }, { label: LEFT_BAR_LABEL }]) assert.ok(list.some((r) => r.label === label && r.start === "machine"), `"${label}" is drawn but not in its list`);
+    for (const l of list.flatMap((r) => [r.label, ...(r.also || [])].slice(-1))) assert.ok(code.includes(`"${l}"`), `"${l}" is in its list but not in its code`);
   });
 
   // (fails before: yes — HC-115, the Context section's parts)

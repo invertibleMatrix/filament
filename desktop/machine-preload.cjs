@@ -8,7 +8,7 @@
 // machine's id, opened there where the window has it (a thread's lead). The same `filamentMachines`
 // This computer's page has (harness-preload.cjs), so one chip serves both. And its Browser pane's `filamentBrowser`
 // (b-remote), the shape This computer's page has: a chat's page this app holds for that machine — its browser switched
-// on in Settings › Remote access — drawn over the pane, parked, and the developer's hand on it; a tab the app holds
+// on in Settings › Machines — drawn over the pane, parked, and the developer's hand on it; a tab the app holds
 // not is refused, and the pane shows the page as that machine casts it. Nothing else of the app's: no other machine's
 // name, no other bridge (lib/rail.js). Given to the machines' views alone; the app hears it only from the view
 // showing's main frame (lib/rail.js `hearsPage`, `machinePane`). CommonJS: a sandboxed preload is no module.

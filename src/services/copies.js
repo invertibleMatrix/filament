@@ -11,7 +11,7 @@
 // (`keepState`: `KEPT_MAX` a machine, a week; the review of 11-11) —; idle a week, it goes. One a thread of a chat on
 // that machine works in is held for it while the thread stands (`threadHeld`). A machine keeps at most
 // `MAX_COPIES` copies and `MAX_BYTES` here: the oldest idle ones go first, and a make with none idle is refused in words.
-// The person clears a machine's copies from its card in Settings › Remote access; the chats that machine's agents worked
+// The person clears a machine's copies in Settings › Machines, where it is picked; the chats that machine's agents worked
 // in there go with them (`onCleared`). What a machine sends (cp-send: each project's mirror, its sends coming in) is kept
 // apart, in `.mirrors` in the copies folder (`storeOf`), out of every machine's agents' reach: Filament's own git reads
 // it. It counts in the machine's room, goes with its copies when cleared, and a project's goes once it has no copy and
@@ -543,9 +543,9 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     const kept = threads ? `, ${threads} of them held for threads of its chats until those are archived` : "";
     if (copy && count >= maxCopies)
       return owns
-        ? `${m.name} has ${count} copies on this machine${yours}${kept}${aside}, the most it keeps: no more is made until one goes, or they are cleared in Settings › Remote access`
+        ? `${m.name} has ${count} copies on this machine${yours}${kept}${aside}, the most it keeps: no more is made until one goes, or they are cleared in Settings › Machines`
         : `${m.name}'s agents have ${count} copies${held ? "" : " in use"} on this machine, the most it keeps for them${kept}${aside}: no more is made until one is let go`;
-    if (size > maxBytes) return `${m.name}'s copies${held || owns ? "" : " in use"}${more ? " and this send" : ""} take ${gib(size)} on this machine, past the ${gib(maxBytes)} kept for them${yours}${kept}${aside}: clear them in Settings › Remote access`;
+    if (size > maxBytes) return `${m.name}'s copies${held || owns ? "" : " in use"}${more ? " and this send" : ""} take ${gib(size)} on this machine, past the ${gib(maxBytes)} kept for them${yours}${kept}${aside}: clear them in Settings › Machines`;
     if (gone.length) void letGo(m.key, gone, "room");
     return "";
   };
@@ -696,7 +696,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       if (!make) return { ok: true, folder };
       const kept = machines[m.key];
       const had = kept.stores?.[name];
-      if (!had && Object.keys(kept.stores ?? {}).length >= STORES_MAX) return { ok: false, why: `${m.name} sends ${STORES_MAX} projects here, the most this machine keeps: clear its copies in Settings › Remote access` };
+      if (!had && Object.keys(kept.stores ?? {}).length >= STORES_MAX) return { ok: false, why: `${m.name} sends ${STORES_MAX} projects here, the most this machine keeps: clear its copies in Settings › Machines` };
       try {
         mkdirSync(folder, { recursive: true });
       } catch (/** @type {any} */ e) {

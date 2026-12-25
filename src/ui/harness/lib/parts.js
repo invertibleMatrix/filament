@@ -35,7 +35,7 @@ export const toggle = (m, o) => m("button", {
   ...(o.title && { title: o.title }), ...(o.disabled && { disabled: "" }), ...o.attrs, onclick: () => o.onChange(!o.on),
 });
 
-/** A grouped list's row that switches one thing: its words, a quiet line under them, and the switch, said by `name` where the words alone are not enough. @param {H} m @param {{ label: string, name?: string, sub?: string, on: boolean, onChange: (on: boolean) => void, disabled?: boolean, class?: string, title?: string, attrs?: any }} o */
+/** A grouped list's row that switches one thing: its words, a quiet line under them, and the switch, said by `name` where the words alone are not enough. @param {H} m @param {{ label: any, name?: string, sub?: string, on: boolean, onChange: (on: boolean) => void, disabled?: boolean, class?: string, title?: string, attrs?: any }} o */
 export const switchRow = (m, o) => m("div", { class: "pt-r", ...(o.title && { title: o.title }) }, words(m, o.label, o.sub), toggle(m, { ...o, label: o.name || o.label }));
 
 /** What a row says: its words and a quiet line under them. @param {H} m @param {any} label @param {any} [sub] */

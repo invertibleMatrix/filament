@@ -233,7 +233,7 @@ describe("one project's Space fed by every machine", () => {
       assert.equal(off.status, 403);
       const j = await off.json();
       assert.equal(j.grant, "agents");
-      assert.match(j.error, /may not run agents here: its grant is switched on in Settings › Remote access/);
+      assert.match(j.error, /may not run agents here: its grant is switched on in Settings › Machines/);
     } finally {
       await grant(true);
     }

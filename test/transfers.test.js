@@ -749,7 +749,7 @@ test("a send there, robust: two opens of one are one transfer; its commit asked 
   assert.deepEqual(await s.commit("agents", one.id), taken, "asked again: the same answer");
   assert.deepEqual(await s.open("agents", send), { id: one.id, have: b.bytes, done: taken }, "opened again: taken already");
 
-  room = "Laptop's copies in use and this send take 21.0 GB on this machine, past the 20.0 GB kept for them: clear them in Settings › Remote access";
+  room = "Laptop's copies in use and this send take 21.0 GB on this machine, past the 20.0 GB kept for them: clear them in Settings › Machines";
   assert.deepEqual(await s.open("agents", { project: "p", bytes: 5, sha256: "1".repeat(64) }), { status: 413, error: room });
   room = "";
 
@@ -1106,7 +1106,7 @@ test("a store being removed is refused for a moment, made again once it is gone;
   assert.ok(copies.storeOf(device, "widgets").ok, "gone: made again");
 
   for (let n = 1; n < STORES_MAX; n++) assert.ok(copies.storeOf(device, `p${n}`).ok);
-  assert.deepEqual(copies.storeOf(device, "one-more"), { ok: false, why: `Laptop sends ${STORES_MAX} projects here, the most this machine keeps: clear its copies in Settings › Remote access` });
+  assert.deepEqual(copies.storeOf(device, "one-more"), { ok: false, why: `Laptop sends ${STORES_MAX} projects here, the most this machine keeps: clear its copies in Settings › Machines` });
   assert.ok(copies.storeOf(device, "p1").ok, "one it keeps is still its");
 });
 

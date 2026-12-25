@@ -923,8 +923,8 @@ async function run() {
             if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message: "Paired, but the agents link is incomplete", detail, noLink: true });
           };
           void agentsThere.set(id, true, { pairing: true }).then((result) => {
-            if (result.failed || !result.on) warn(result.said || "Review this machine in Settings › Remote access.");
-          }, () => warn("Review this machine in Settings › Remote access."));
+            if (result.failed || !result.on) warn(result.said || "Review this machine in Settings › Machines.");
+          }, () => warn("Review this machine in Settings › Machines."));
         },
         // Each change of the machines kept reaches all that follows them at once (`keptAnew`): the links of their chats'
         // browsers, this Filament's agents' ways, the desk's streams, the tray and This computer's page — its colour or
@@ -1878,7 +1878,7 @@ async function run() {
       return r.ok ? { load: await r.json() } : r.status === 404 ? { old: true } : null;
     },
   });
-  // This Filament's agents on each of them (the remote-agents plan's f-ui): Settings › Remote access's switch, its calls
+  // This Filament's agents on each of them (the remote-agents plan's f-ui): Settings › Machines' switch, its calls
   // made here with that sign-in, the agents' device's token kept in this Filament's machine store — never the page's.
   // Its own name goes with them (the Filament here keeps it in machine.json, services/machine.js): that machine says its
   // agents' chats are from it.
@@ -1948,7 +1948,7 @@ async function run() {
     cookieOf,
     keep: (id, on) => setMachineBrowser(machinesFile, id, on, { log: (line) => log.line(line) }),
     log: (line) => log.line(line),
-    // Each link's state as it moves, to the harness pages of this app's own Filament: Settings › Remote access says it.
+    // Each link's state as it moves, to the harness pages of this app's own Filament: Settings › Machines says it.
     changed: (row) => {
       for (const w of harnessWindows()) if (paneHears(true, w.webContents.getURL(), origin)) w.webContents.send("filament:browser-link", row);
     },
@@ -2376,7 +2376,7 @@ async function run() {
     }
     rail.openAdd();
   });
-  // Settings › Remote access's other machines, from Filament's page in a harness window alone: each as it stands there,
+  // Settings › Machines' other machines, from Filament's page in a harness window alone: each as it stands there,
   // and this Filament's agents let work on one, or not, its models lent here, or not, Full control there, or not, or its
   // agents' device forgotten —
   // the page hears the outcome.

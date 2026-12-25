@@ -216,7 +216,7 @@ test("app.js: a screen asked for on the chat alone opens the whole page at it, e
 
 test("the address the whole page opens at is the route asked for, rebuilt — every screen's", async () => {
   const { parseRoute, routeFor, isScreen } = await import("../src/ui/harness/lib/router.js");
-  for (const h of ["#/settings/general", "#/settings/remote", "#/control-room/abc", "#/artifacts", "#/artifacts/x1", "#/library/skills", "#/library/connectors", "#/space/p1", "#/space/p1/board", "#/your-space"]) {
+  for (const h of ["#/settings/general", "#/settings/machines", "#/control-room/abc", "#/artifacts", "#/artifacts/x1", "#/library/skills", "#/library/connectors", "#/space/p1", "#/space/p1/board", "#/your-space"]) {
     const r = parseRoute(h);
     assert.ok(isScreen(r.kind), h);
     assert.equal(routeFor(r), h);

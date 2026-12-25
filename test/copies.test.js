@@ -293,7 +293,7 @@ test("a machine's room: past its copies, the oldest idle one goes and its chats 
   at += 10;
   copies.release(c2.copy.id);
   const d = copies.take(pc.agents, "d");
-  assert.deepEqual(d, { ok: false, why: "DESKTOP-1's copies in use take 2 MB on this machine, past the 1 MB kept for them: clear them in Settings › Remote access" });
+  assert.deepEqual(d, { ok: false, why: "DESKTOP-1's copies in use take 2 MB on this machine, past the 1 MB kept for them: clear them in Settings › Machines" });
   assert.equal(copies.list().length, 2, "nothing let go for a make refused");
   at += 10;
   copies.release(b.copy.id);

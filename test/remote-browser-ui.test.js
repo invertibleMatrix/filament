@@ -1,62 +1,37 @@
 // @ts-check
-// Settings › Remote access › Machines in the desktop app (b-remote): on each machine's card, its line "What this machine may do on
-// <machine>" has a Browser pill, "Let <machine> use this app's browser" — off at first, switched by the app
-// (harness-preload.cjs `filamentApp.browserOn`), which keeps it in its own machines.json and makes or lets go the link;
-// its link's state a dot on the pill, its words in the pill's title, a refusal said on the line. Switched on where this
-// app is a full device there and the machine answers, as the Agents pill is; switched off at any time. What it does said
-// whole in its title. Agents, Models and Forget, whose answers carry no browser switch, leave it and its dot as they
-// are. A browser, and another machine's page, show nothing new.
-// (fails before: yes — the page had no switch for another machine's chats' browser)
+// Settings › Machines in the desktop app (b-remote): under what a machine may do on this computer, its switch Use my
+// browser — off at first, switched by the app (harness-preload.cjs `filamentApp.browserOn`), which keeps it in its own
+// machines.json and makes or lets go the link; its link's state on the switch (`data-link`), its words in the switch's
+// title and, while it is not connected, under it. Switched on where this app is a full device there and the machine
+// answers, as Run my chats there is; switched off at any time. What it does said whole in its title. What this computer
+// may do there and Forget, whose answers carry no browser switch, leave it and its link as they are. A browser, and
+// another machine's page, show nothing of it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { renderRemote, browserLabel, browserWords } from "../src/ui/harness/settings/remote.js";
+import { textOf } from "./helpers/fake-dom.js";
+import { flip, isOn, isStill, listed, openMachines, pick, press, rowAround, sectionOf, settle, subOf, switchAt, switchOf, switchesIn, unfoldThere } from "./helpers/machines-page.js";
+import { browserWords } from "../src/ui/harness/settings/machine-words.js";
 
 const T0 = Date.parse("2026-11-08T12:00:00Z");
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+/** A machine's browser switch, by what it says to a screen reader. @param {string} name */
+const browserOf = (name) => `Use my browser (${name})`;
+/** A machine's browser switch once it is picked. @param {any} body @param {string} name */
+const browserAt = async (body, name) => {
+  await pick(body, name);
+  return switchOf(sectionOf(body, `On Laptop, ${name} may`), browserOf(name));
 };
-/** Every node under `el` a test picks. @param {any} el @param {(n: any) => boolean} pick @returns {any[]} */
-const every = (el, pick) => {
-  /** @type {any[]} */
-  const out = [];
-  /** @param {any} n */
-  const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (pick(n)) out.push(n);
-    for (const k of n.kids || []) walk(k);
-  };
-  walk(el);
-  return out;
-};
-/** @param {any} n @param {string} cls */
-const hasClass = (n, cls) => String(n.attrs?.class || "").split(/\s+/).includes(cls);
-/** The machines' cards, by their names. @param {any} el */
-const names = (el) => every(el, (n) => hasClass(n, "rset-card-name")).map((n) => textOf(n));
-/** A machine's line "What this machine may do on <name>". @param {any} el @param {string} name */
-const itemOf = (el, name) => {
-  const r = every(el, (n) => hasClass(n, "rset-item")).find((n) => textOf(every(n, (k) => hasClass(k, "rset-name"))[0]) === `What this machine may do on ${name}`);
-  assert.ok(r, `an item "${name}" in: ${names(el).join(", ")}`);
-  return r;
-};
-/** The pills under `el`. @param {any} el */
-const pills = (el) => every(el, (n) => hasClass(n, "rset-pill"));
-/** A machine's pill by what it says to a screen reader, none where it has none. @param {any} el @param {string} aria */
-const pillOf = (el, aria) => pills(el).find((n) => n.attrs["aria-label"] === aria) ?? null;
-/** The dot on a pill: its state, none where it has none. @param {any} pill */
-const dotOf = (pill) => every(pill, (n) => hasClass(n, "rset-dot"))[0]?.attrs.class.replace(/^rset-dot is-/, "") ?? null;
+/** Its link's state, none where it is off. @param {any} s */
+const linkOf = (s) => s.attrs["data-link"] ?? null;
 
-/** The page, its devices none, the app's bridge as given. @param {{ app?: any, state?: Record<string, any> }} [o] */
+/** The page, its devices none unless given, the app's bridge as given. @param {{ app?: any, state?: Record<string, any>, devices?: any[] }} [o] */
 async function open(o = {}) {
-  /** @type {[string, string | undefined][]} */
-  const toasts = [];
-  /** This Filament's upstreams of other machines' models, as Models adds and removes them. @type {any[]} */
+  /** This Filament's upstreams of other machines' models, as Use its models and keys adds and removes them. @type {any[]} */
   let ups = [];
   const api = async (/** @type {string} */ path, /** @type {any} */ init = {}) => {
     const method = init.method || "GET";
     if (path === "/schema") return { config: {} };
     if (path === "/state") return { version: "9.9.9", machine: { id: "m-1", name: "Laptop" }, viewer: "local", device: null, config: {}, ...(o.state || {}) };
-    if (path === "/remote/devices") return { devices: [], pending: [] };
+    if (path === "/remote/devices") return { devices: structuredClone(o.devices || []), pending: [] };
     if (path === "/upstreams" && method === "GET") return { upstreams: structuredClone(ups) };
     if (path === "/upstreams" && method === "POST") {
       const u = { id: "mac-mini", name: "Mac mini", type: "filament", machine: init.body.machine };
@@ -70,20 +45,7 @@ async function open(o = {}) {
     }
     throw Object.assign(new Error(`no route ${path}`), { status: 404, body: { error: `no route ${path}` } });
   };
-  const body = /** @type {any} */ (fakeH("div", {}));
-  renderRemote(body, { onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => void toasts.push([msg, kind]) }, {
-    bus: () => () => {},
-    h: fakeH,
-    api,
-    copy: async () => {},
-    confirm: async () => true,
-    now: () => T0,
-    every: () => () => {},
-    go: () => {},
-    app: o.app ?? null,
-  });
-  await settle();
-  return { body, toasts };
+  return openMachines({ api, now: () => T0, app: o.app ?? null });
 }
 
 /**
@@ -114,108 +76,103 @@ const bridge = (rows, o = {}) => {
 const MAC = { id: "m-mac", name: "Mac mini", on: false, kept: false, ready: true, words: null, browser: false, browserLink: "off", browserWords: null };
 const BOX = { id: "m-box", name: "Build box", on: false, kept: false, ready: false, words: "This app reaches Build box through a tunnel where it is no paired device: remove it from the machines list and add it again by its ssh:// address — Pair makes a code there over SSH —, and this switch moves.", browser: false, browserLink: "off", browserWords: null };
 
-test("each other machine's line with its Browser pill, off at first; a press sends it to the app, the outcome said and the link's state drawn; off again at a press", async () => {
+test("each other machine's switch Use my browser, off at first; a press sends it to the app, the outcome said and the link's state drawn; off again at a press", async () => {
   const b = bridge([MAC, BOX]);
   const p = await open({ app: b.app });
-  assert.deepEqual(names(p.body), ["Mac mini", "Build box"]);
-  assert.equal(browserLabel("Mac mini"), "Let Mac mini use this app's browser");
-  const pill = pillOf(itemOf(p.body, "Mac mini"), "Let Mac mini use this app's browser");
-  assert.equal(pill.attrs.title, browserWords("Mac mini"), "its whole meaning in its title");
+  assert.deepEqual(listed(p.body), ["Laptop", "Mac mini", "Build box"]);
+  const first = await browserAt(p.body, "Mac mini");
+  assert.equal(first.attrs.title, browserWords("Mac mini"), "its whole meaning in its title");
   assert.match(browserWords("Mac mini"), /^Web pages agents open for your chats on Mac mini show in this app, signed in to nothing of yours, where you watch them and take them over\. Off, they open in Chrome on Mac mini\.$/);
-  assert.deepEqual([textOf(pill), pill.attrs["aria-pressed"], pill.attrs.disabled ?? null, dotOf(pill)], ["Browser", "false", null, null]);
+  assert.deepEqual([textOf(rowAround(p.body, first)), isOn(first), isStill(first), linkOf(first)], ["Use my browser", false, false, null]);
 
-  pill.attrs.onclick();
-  await settle();
+  await flip(p.body, browserOf("Mac mini"));
   assert.deepEqual(b.calls, [["browser", "m-mac", true]]);
   assert.deepEqual(p.toasts.at(-1), ["The agent's pages for your chats on Mac mini open in this app", undefined]);
-  const on = pillOf(p.body, "Let Mac mini use this app's browser");
-  assert.equal(on.attrs["aria-pressed"], "true");
-  assert.equal(dotOf(on), "wait", "its link's state: connecting");
-  assert.match(on.attrs.title, /Connecting to Mac mini…$/, "said in its pill's title");
-  assert.doesNotMatch(textOf(itemOf(p.body, "Mac mini")), /Connecting/, "its line keeps to what to do");
-  assert.equal(pillOf(p.body, "Let this Filament's agents work on Mac mini").attrs["aria-pressed"], "false", "the Agents pill untouched");
+  const on = await browserAt(p.body, "Mac mini");
+  assert.equal(isOn(on), true);
+  assert.equal(linkOf(on), "connecting", "its link's state");
+  assert.match(on.attrs.title, /Connecting to Mac mini…$/, "said in its title");
+  assert.equal(subOf(rowAround(p.body, on)), "Connecting to Mac mini…", "and under it until it is connected");
+  assert.equal(isOn(switchOf(await unfoldThere(p.body, "Mac mini"), "Run my chats there (Mac mini)")), false, "this computer's chats there untouched");
 
-  on.attrs.onclick();
-  await settle();
+  await flip(p.body, browserOf("Mac mini"));
   assert.deepEqual(b.calls.at(-1), ["browser", "m-mac", false]);
   assert.deepEqual(p.toasts.at(-1), ["The agent's pages for your chats on Mac mini no longer open in this app", undefined]);
-  assert.equal(pillOf(p.body, "Let Mac mini use this app's browser").attrs["aria-pressed"], "false");
-  assert.doesNotMatch(textOf(itemOf(p.body, "Mac mini")), /Connecting/);
+  const off = await browserAt(p.body, "Mac mini");
+  assert.deepEqual([isOn(off), linkOf(off)], [false, null]);
+  assert.doesNotMatch(textOf(p.body), /Connecting/);
 });
 
-test("where this app is no full device there — an SSH tunnel alone —: the pill stays off, said why; one on, refused there, says so and still switches off", async () => {
-  const refused = { ...MAC, ready: false, words: "Mac mini does not know this app's sign-in any more.", browser: true, browserLink: "refused", browserWords: "Mac mini does not know this app's sign-in any more — revoked there, or signed out: pair it again with Add a machine and a code from its Settings › Remote access." };
+test("where this app is no full device there — an SSH tunnel alone —: the switch stays off, said why; one on, refused there, says so and still switches off", async () => {
+  const refused = { ...MAC, ready: false, words: "Mac mini does not know this app's sign-in any more.", browser: true, browserLink: "refused", browserWords: "Mac mini does not know this app's sign-in any more — revoked there, or signed out: pair it again with Add a machine and a code from its Settings › Machines." };
   const b = bridge([refused, BOX]);
   const p = await open({ app: b.app });
-  const box = pillOf(p.body, "Let Build box use this app's browser");
-  assert.equal(box.attrs.disabled, "", "no way to switch it on");
-  assert.match(textOf(itemOf(p.body, "Build box")), /through a tunnel where it is no paired device/);
+  const box = await browserAt(p.body, "Build box");
+  assert.deepEqual([isOn(box), isStill(box)], [false, true], "no way to switch it on");
+  assert.match(subOf(rowAround(p.body, box)), /through a tunnel where it is no paired device/);
   assert.match(box.attrs.title, /through a tunnel where it is no paired device/, "its title says why");
-  const mac = pillOf(p.body, "Let Mac mini use this app's browser");
-  assert.equal(mac.attrs["aria-pressed"], "true");
-  assert.equal(mac.attrs.disabled ?? null, null, "on: it always switches off");
-  assert.equal(dotOf(mac), "bad");
-  assert.match(textOf(itemOf(p.body, "Mac mini")), /revoked there, or signed out: pair it again/);
-  mac.attrs.onclick();
-  await settle();
+  const mac = await browserAt(p.body, "Mac mini");
+  assert.deepEqual([isOn(mac), isStill(mac)], [true, false], "on: it always switches off");
+  assert.equal(linkOf(mac), "refused");
+  assert.match(subOf(rowAround(p.body, mac)), /revoked there, or signed out: pair it again/);
+  await flip(p.body, browserOf("Mac mini"));
   assert.deepEqual(b.calls, [["browser", "m-mac", false]]);
 });
 
 test("an outcome that went wrong is said as the app said it", async () => {
-  const b = bridge([MAC], { on: (id) => ({ id, browser: false, browserLink: "off", browserWords: "This window keeps no such machine now: open Settings › Remote access again.", said: "No such machine in this window", failed: true }) });
+  const b = bridge([MAC], { on: (id) => ({ id, browser: false, browserLink: "off", browserWords: "This window keeps no such machine now: open Settings › Machines again.", said: "No such machine in this window", failed: true }) });
   const p = await open({ app: b.app });
-  pillOf(p.body, "Let Mac mini use this app's browser").attrs.onclick();
-  await settle();
+  await pick(p.body, "Mac mini");
+  await flip(p.body, browserOf("Mac mini"));
   assert.deepEqual(p.toasts.at(-1), ["No such machine in this window", "err"]);
-  assert.equal(pillOf(p.body, "Let Mac mini use this app's browser").attrs["aria-pressed"], "false");
+  assert.equal(isOn(switchOf(p.body, browserOf("Mac mini"))), false);
 });
 
-// (fails before: yes — the app's answer to Agents, Models and Forget carries no browser switch, and the machine's row was
-// taken whole from it: the Browser pill showed off, its dot gone, while the app kept the link on)
-test("Agents, Models and Forget keep the Browser pill's state and its dot: the app's answer to each says nothing of the browser", async () => {
+test("what this computer may do there and Forget keep the browser switch's state and its link: the app's answer to each says nothing of the browser", async () => {
   const linked = { ...MAC, on: true, models: false, kept: true, browser: true, browserLink: "connected", browserWords: "The agent's pages for your chats on Mac mini open in this app." };
   const b = bridge([linked]);
-  /** The machine as main answers Agents, Models and Forget (machine-agents.js `AgentsRow`): no browser switch in it. @param {any} o */
+  /** The machine as main answers its chats, its models and Forget (machine-agents.js `AgentsRow`): no browser switch in it. @param {any} o */
   const row = (o) => ({ id: "m-mac", name: "Mac mini", on: true, models: false, kept: true, ready: true, words: null, ...o });
   b.app.agentsOn = async (/** @type {string} */ _id, /** @type {boolean} */ on) => row({ on });
-  // It stops answering as Models is switched: Forget shows on its line.
+  // It stops answering as its models are switched on: Forget shows.
   b.app.agentsModels = async (/** @type {string} */ _id, /** @type {boolean} */ on) => row({ models: on, ready: false, away: "quiet", words: "Mac mini does not answer." });
   b.app.agentsForget = async () => row({ on: false, models: false, kept: false, said: "Forgotten here, and revoked on Mac mini" });
   const p = await open({ app: b.app });
-  const browser = () => pillOf(p.body, "Let Mac mini use this app's browser");
-  const kept = () => [browser().attrs["aria-pressed"], dotOf(browser()), /open in this app\./.test(browser().attrs.title)];
-  assert.deepEqual(kept(), ["true", "ok", true]);
+  await pick(p.body, "Mac mini");
+  await unfoldThere(p.body, "Mac mini");
+  const browser = () => switchOf(p.body, browserOf("Mac mini"));
+  const kept = () => [isOn(browser()), linkOf(browser()), /open in this app\./.test(browser().attrs.title)];
+  assert.deepEqual(kept(), [true, "connected", true]);
 
-  pillOf(p.body, "Let this Filament's agents work on Mac mini").attrs.onclick();
-  await settle();
-  assert.equal(pillOf(p.body, "Let this Filament's agents work on Mac mini").attrs["aria-pressed"], "false", "Agents switched off");
-  assert.deepEqual(kept(), ["true", "ok", true], "after Agents");
+  await flip(p.body, "Run my chats there (Mac mini)");
+  assert.equal(isOn(switchOf(p.body, "Run my chats there (Mac mini)")), false, "its chats there switched off");
+  assert.deepEqual(kept(), [true, "connected", true], "after Run my chats there");
 
-  pillOf(p.body, "Use Mac mini's models in this Filament's chats").attrs.onclick();
-  await settle();
-  assert.equal(pillOf(p.body, "Use Mac mini's models in this Filament's chats").attrs["aria-pressed"], "true", "Models switched on");
-  assert.deepEqual(kept(), ["true", "ok", true], "after Models");
+  await flip(p.body, "Use its models and keys (Mac mini)");
+  assert.equal(isOn(switchOf(p.body, "Use its models and keys (Mac mini)")), true, "its models switched on");
+  assert.deepEqual(kept(), [true, "connected", true], "after Use its models and keys");
 
-  every(itemOf(p.body, "Mac mini"), (n) => n.attrs?.["aria-label"] === "Forget this Filament's agents on Mac mini")[0].attrs.onclick();
-  await settle();
+  await press(p.body, "Forget this Filament's agents on Mac mini");
   assert.deepEqual(p.toasts.at(-1), ["Forgotten here, and revoked on Mac mini", undefined]);
-  assert.deepEqual(kept(), ["true", "ok", true], "after Forget");
+  assert.deepEqual(kept(), [true, "connected", true], "after Forget");
   assert.deepEqual(b.calls, [], "the browser's switch never asked");
 });
 
-test("an app that lends no browser, a browser, and another machine's page: no Browser pill", async () => {
+test("an app that lends no browser, a browser, and another machine's page: no switch Use my browser", async () => {
   const older = await open({ app: bridge([MAC], { hosts: false }).app });
-  assert.ok(pillOf(older.body, "Let this Filament's agents work on Mac mini"));
-  assert.equal(pillOf(older.body, "Let Mac mini use this app's browser"), null, "an app with no browserOn");
-  assert.doesNotMatch(textOf(older.body), /Browser: /, "nor said over the list");
-  assert.equal(pills((await open()).body).length, 0, "a browser has no app");
-  const far = await open({ app: bridge([MAC]).app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
-  assert.equal(pills(far.body).length, 0, "another machine's page drives no window of this one's");
+  await pick(older.body, "Mac mini");
+  assert.ok(switchOf(await unfoldThere(older.body, "Mac mini"), "Run my chats there (Mac mini)"));
+  assert.equal(switchAt(older.body, browserOf("Mac mini")), null, "an app with no browserOn");
+  assert.doesNotMatch(textOf(older.body), /Use my browser/, "nor said anywhere");
+  // Mac mini's own app paired here, so it is in the list with no window's line to it.
+  const devices = [{ id: "d1", name: "Filament app on Mac mini", scope: "full", kind: "browser", machine: "m-mac", revokedAt: null }];
+  const browser = await open({ devices });
+  assert.deepEqual(switchesIn(await pick(browser.body, "Mac mini")), [], "a browser has no app");
+  const far = await open({ devices, app: bridge([MAC]).app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
+  assert.deepEqual(switchesIn(await pick(far.body, "Mac mini")), [], "another machine's page drives no window of this one's");
 });
 
-// (fails before: yes — the owner's of 11-09: a press drew Connecting… and it stayed so, the link up 34 ms later, until
-// Settings was opened again)
-test("a link's state as it moves is said on its machine's line, without the page read again; a machine not listed is left; a page left stops hearing it", async () => {
+test("a link's state as it moves is said on its machine's switch, without the page read again; a machine not listed is left; a page left stops hearing it", async () => {
   const b = bridge([MAC, BOX]);
   /** @type {((row: any) => void)[]} */
   const hears = [];
@@ -223,19 +180,20 @@ test("a link's state as it moves is said on its machine's line, without the page
   b.app.onBrowserLink = (/** @type {(row: any) => void} */ fn) => (hears.push(fn), () => void unheard++);
   const p = await open({ app: b.app });
   assert.equal(hears.length, 1, "heard from the start");
-  pillOf(itemOf(p.body, "Mac mini"), "Let Mac mini use this app's browser").attrs.onclick();
-  await settle();
-  assert.equal(dotOf(pillOf(p.body, "Let Mac mini use this app's browser")), "wait");
+  await pick(p.body, "Mac mini");
+  await flip(p.body, browserOf("Mac mini"));
+  assert.equal(linkOf(switchOf(p.body, browserOf("Mac mini"))), "connecting");
   hears[0]({ id: "m-mac", browser: true, browserLink: "connected", browserWords: "Connected: the agent's pages for your chats on Mac mini open in this app." });
   await settle();
-  const on = pillOf(p.body, "Let Mac mini use this app's browser");
-  assert.equal(dotOf(on), "ok", "connected");
+  const on = switchOf(p.body, browserOf("Mac mini"));
+  assert.equal(linkOf(on), "connected");
   assert.match(on.attrs.title, /Connected: the agent's pages for your chats on Mac mini open in this app\.$/);
   assert.doesNotMatch(on.attrs.title, /Connecting to/);
-  assert.equal(on.attrs["aria-pressed"], "true");
+  assert.equal(subOf(rowAround(p.body, on)), "", "connected: nothing more to say under it");
+  assert.equal(isOn(on), true);
   hears[0]({ id: "m-gone", browser: true, browserLink: "connected", browserWords: "Connected." });
   await settle();
-  assert.deepEqual(names(p.body), ["Mac mini", "Build box"], "one not listed: nothing added");
+  assert.deepEqual(listed(p.body), ["Laptop", "Mac mini", "Build box"], "one not listed: nothing added");
   /** @type {any} */ (p.body).isConnected = false;
   hears[0]({ id: "m-mac", browser: true, browserLink: "connecting", browserWords: "Connecting to Mac mini…" });
   assert.equal(unheard, 1, "the page left: no longer heard");

@@ -37,10 +37,10 @@ export const TOKEN_PREFIX = "fdt_";
 export const UNUSED_DAYS = 90;
 export const UNUSED_MS = UNUSED_DAYS * 86_400_000;
 /** What a caller whose device lapsed so is told (`lapsed`; http/admin/index.js): it pairs again, nothing was revoked. */
-export const LAPSED_WORDS = `this device went unused here for ${UNUSED_DAYS} days, so its pairing ran out: pair it again with a code from Settings › Remote access on the machine it reaches`;
+export const LAPSED_WORDS = `this device went unused here for ${UNUSED_DAYS} days, so its pairing ran out: pair it again with a code from Settings › Machines on the machine it reaches`;
 /**
  * A Filament's id as a claim says it (services/machine.js: a UUID), lowercased; "" for anything else. Settings ›
- * Remote access shows by it which machine a device's app runs on; nothing is let in or granted by it.
+ * Machines shows by it which machine a device's app runs on; nothing is let in or granted by it.
  * @param {unknown} s
  */
 export const machineIdOf = (s) => (typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.trim()) ? s.trim().toLowerCase() : "");

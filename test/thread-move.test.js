@@ -55,7 +55,7 @@ test("the machine is found as the person says it: by id, by name, by words of it
   offers.drop("c1");
   assert.deepEqual(told, [["c1", null]], "put away once, the page is told once");
   const alone = createMoveOffers({ own: () => ({ id: "m-pc", name: "Desk PC" }), known: () => [], mayGo: async () => "", mark: (c) => c, unmark: () => false, told: () => {} });
-  await assert.rejects(alone.offer("c1", { machine: "box" }), /knows no other machine: the person pairs one in Settings › Remote access/);
+  await assert.rejects(alone.offer("c1", { machine: "box" }), /knows no other machine: the person pairs one in Settings › Machines/);
 });
 
 test("the call: an offer starts no thread and asks for no folder; the guide says it where a machine can be named", async () => {

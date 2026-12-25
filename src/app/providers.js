@@ -248,7 +248,7 @@ export function createProviders({ config, usage = null, now = Date.now, machines
    */
   const addMachine = (b, { refuse = null } = {}) => {
     const which = String(b.machine ?? "").trim();
-    if (!which) throw failure(400, "Name the machine whose models it offers: one this Filament's agents work on (Settings › Remote access)");
+    if (!which) throw failure(400, "Name the machine whose models it offers: one this Filament's agents work on (Settings › Machines)");
     /** A name two machines share is refused in the store's words, which say each by its id. @param {boolean} agents */
     const found = (agents) => {
       try {
@@ -264,8 +264,8 @@ export function createProviders({ config, usage = null, now = Date.now, machines
       throw failure(
         400,
         theirs
-          ? `${theirs.name} is paired with this machine for you, not for its agents: let this machine's agents work there (Settings › Remote access › Machines), then add its models`
-          : `No machine "${which}" is kept for this Filament's agents — ${all.length ? `those kept: ${all.join(", ")}` : "none is: pair one in Settings › Remote access › Machines"}`,
+          ? `${theirs.name} is paired with this machine for you, not for its agents: let this machine's agents work there (Settings › Machines), then add its models`
+          : `No machine "${which}" is kept for this Filament's agents — ${all.length ? `those kept: ${all.join(", ")}` : "none is: pair one in Settings › Machines"}`,
       );
     }
     const cfg = config.get();
@@ -377,7 +377,7 @@ export function createProviders({ config, usage = null, now = Date.now, machines
       }
       if (isMachineUpstream(u)) {
         const other = Object.keys(p).find((k) => !MACHINE_FIELDS.has(k));
-        if (other) throw failure(400, `${u.name || u.id} is another machine's models: its ${other} is that machine's, kept in Settings › Remote access`);
+        if (other) throw failure(400, `${u.name || u.id} is another machine's models: its ${other} is that machine's, kept in Settings › Machines`);
       }
       if (Number.isInteger(base) && base !== config.version()) {
         const diff = changedSince(config, /** @type {number} */ (base), id);

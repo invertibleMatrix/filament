@@ -110,7 +110,7 @@ export function moveRoutes(a) {
       "/moves/tickets",
       guard(async (r) => {
         if (r.who?.kind !== "device" || !fullAccess(a.devices, r.who.device.id))
-          return sendJson(r.res, 403, { error: "a project is copied here by a machine paired with this one with full access: pair it so in Settings › Remote access", pair: true });
+          return sendJson(r.res, 403, { error: "a project is copied here by a machine paired with this one with full access: pair it so in Settings › Machines", pair: true });
         if (!a.moves) return sendJson(r.res, 503, { error: "this Filament takes no copies" });
         const b = await r.json();
         const name = String(b?.from?.name || r.who.device.name || "").slice(0, 80);

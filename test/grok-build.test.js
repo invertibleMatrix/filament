@@ -1328,7 +1328,7 @@ describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agen
     shim = await startApp({
       memory: true,
       configure: (cfg, { dataDir }) => {
-        // As Settings › Remote access keeps it: a laptop paired whole, its machine's agents' device, Coding agents on.
+        // As Settings › Machines keeps it: a laptop paired whole, its machine's agents' device, Coding agents on.
         const devices = createDevices({ dataDir });
         const full = /** @type {any} */ (devices.claim(devices.startPairing({ scope: "full" }).code, { name: "Laptop" }));
         const minted = /** @type {any} */ (devices.mintAgents(full.device.id));

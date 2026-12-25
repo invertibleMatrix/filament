@@ -1,5 +1,5 @@
 // @ts-check
-// This Filament's agents on the window's other machines (the remote-agents plan's f-ui): Settings › Remote access's one
+// This Filament's agents on the window's other machines (the remote-agents plan's f-ui): Settings › Machines' one
 // switch a machine, "Let this Filament's agents work on <machine>", and under it, once their device is kept, "Use
 // <machine>'s models in this Filament's chats" (the remote-agents plan's m-ui). Every call is made here, in Electron
 // main, as the
@@ -93,7 +93,7 @@ const gone = (r) => r.status === 404 || r.status === 409;
  *   `machines`: the machines the window keeps, read now; `cookieOf`: the Cookie header the machine's partition sends that
  *   origin; `keepSignIn`: the sign-in an answer sent again, kept there (watch.js `storeSignIn`); `store`: this Filament's
  *   machine store (services/machines `createMachines`); `ownName`: this machine's name, as
- *   its Settings › Remote access › This machine says it — the machine's chats from this Filament's agents are said to be
+ *   its Settings › Machines says it — the machine's chats from this Filament's agents are said to be
  *   from it, not from the app's device there ("Filament app on DESKTOP-1"); `keysOut`: the providers' keys named, open,
  *   as this computer's Filament hands them to the app alone (http/admin/keys-copy.js) — thrown, in words, where it does not
  */
@@ -289,7 +289,7 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
   /** A machine by its id, kept in the window now. @param {string} id */
   const machineOf = (id) => machines().find((m) => !m.local && m.id === String(id).toLowerCase()) ?? null;
   /** No such machine: the page's list is older than the window's. @param {string} id @returns {AgentsRow} */
-  const none = (id) => ({ id: String(id), name: String(id), on: false, models: false, full: false, kept: false, ready: false, words: "This window keeps no such machine now: open Settings › Remote access again.", said: "No such machine in this window", failed: true });
+  const none = (id) => ({ id: String(id), name: String(id), on: false, models: false, full: false, kept: false, ready: false, words: "This window keeps no such machine now: open Settings › Machines again.", said: "No such machine in this window", failed: true });
 
   /** One machine's changes one after the other: two presses never mint two devices. @type {Map<string, Promise<unknown>>} */
   const queue = new Map();
@@ -325,7 +325,7 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
     const kept = keptOf(m);
     /** A grant asked of a device there. @param {string} id @param {boolean} on */
     const grant = (id, on) => r.send(`/remote/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: { grants: pairing ? { agents: true, codingAgents: true, models: false, browser: false, unasked: false, full: false, copies: false } : { agents: on } } }).catch((/** @type {any} */ e) => ({ status: 0, json: { error: String(e?.message || e) } }));
-    if (pairing && kept) return { ...await standing(m, r), failed: true, said: "An earlier agents link is still kept. Review it in Settings › Remote access." };
+    if (pairing && kept) return { ...await standing(m, r), failed: true, said: "An earlier agents link is still kept. Review it in Settings › Machines." };
     if (kept) {
       const g = await grant(kept.device.id, true);
       // Still standing there: its grant is on, nothing minted, and its row takes the way this window's pairing reached
@@ -501,7 +501,7 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
         await store.forget(kept);
         log(`machines: this Filament's agents' device on ${m.name} let go${left ? `, not revoked there: ${left}` : ", revoked there"}`);
         const after = "row" in r ? { ...r.row, kept: false } : await standing(m, r);
-        return { ...after, said: left ? `Forgotten here. ${left}: it stays listed there until it is revoked in its Settings › Remote access.` : `Forgotten here, and revoked on ${m.name}`, ...(left ? { failed: /** @type {const} */ (true) } : {}) };
+        return { ...after, said: left ? `Forgotten here. ${left}: it stays listed there until it is revoked in its Settings › Machines.` : `Forgotten here, and revoked on ${m.name}`, ...(left ? { failed: /** @type {const} */ (true) } : {}) };
       });
     },
   };

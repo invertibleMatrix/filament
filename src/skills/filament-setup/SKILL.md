@@ -175,7 +175,7 @@ the table above.
   app** opens it), and the IDE shows which to press. The right number lets the IDE answer asks, Allow calls and change
   modes for you, as the app's window does — never pair devices, grant other machines or read keys; a wrong one turns
   the ask away, as it may be another program asking in the IDE's name. **Not now** leaves it as it was; **Type a code
-  instead** in the IDE takes a code from the app's Settings › Remote access. An IDE used before the app was installed
+  instead** in the IDE takes a code from the app's Settings › Machines. An IDE used before the app was installed
   asks so as the app takes its Filament over.
 - The IDE does what it does better: a file opens in its editor, Changes' diff in its diff viewer, a terminal in its
   Terminal; its unsaved files are saved as Filament's page takes the focus (where its own setting saves on switching

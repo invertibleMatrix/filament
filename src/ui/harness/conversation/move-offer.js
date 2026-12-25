@@ -78,7 +78,7 @@ function card({ to, branch = "" }, on, kept, fresh) {
     void on.reach(to.id).then((r) => {
       if (gone) return;
       if (r.here) return show([{ words: `That is the computer you are at. The chat comes to it with a copy of its project${branch ? `, on the new branch ${branch} once you name it there` : ""}, and the chat here is then read only.` }], [press("Continue here…", on.onHere, { variant: "default" }), notNow()]);
-      if (!r.to) return show([{ words: `Nothing here reaches ${to.name}. Sit down at it and choose Continue here… from this chat's menu there, or pair the two in Settings › Remote access.`, as: "err" }], [press("Pick a machine…", () => on.onDetails("", branch), { variant: "outline" }), notNow()]);
+      if (!r.to) return show([{ words: `Nothing here reaches ${to.name}. Sit down at it and choose Continue here… from this chat's menu there, or pair the two in Settings › Machines.`, as: "err" }], [press("Pick a machine…", () => on.onDetails("", branch), { variant: "outline" }), notNow()]);
       l = on.look({ machine: r.to.id, branch, paint });
       void l.look();
     }, (e) => void (gone || show([{ words: String(e?.message || e), as: "err" }], [details(), notNow()])));

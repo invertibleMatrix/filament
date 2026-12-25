@@ -2021,7 +2021,7 @@ try {
 
     // ---- 33: Add a machine (the owner's remote Filament of 11-06, Part 3): another Filament reached on the network over
     // https, its certificate pinned by the fingerprint its pairing link carries. The app with no machine kept opens the Add
-    // sheet from Settings › Remote access's bridge, takes the link that Filament's own pairing made, says who answers, and
+    // sheet from Settings › Machines' bridge, takes the link that Filament's own pairing made, says who answers, and
     // pairs: the claim is made from that machine's own page in its view, so the cookie lands in its partition — its harness
     // opens there paired, never at the pairing page —, the machine shows with its chip and is kept with its pinned way, and
     // that Filament lists this window as a browser device.

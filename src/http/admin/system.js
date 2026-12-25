@@ -199,7 +199,7 @@ export function systemRoutes(a) {
           // One a website let into the whole of Filament: the website whose page shows this one, and until when.
           ...(r.who?.kind === "device" && r.who.visit ? { visit: { site: r.who.site, until: r.who.device.expiresAt } } : {}),
           // This computer's calls without its owner key since this start, and the programs that made them
-          // (services/owner.js): this computer's to read, which Settings › Remote access and `filament doctor` say —
+          // (services/owner.js): this computer's to read, which Settings › Machines and `filament doctor` say —
           // refused under `server.loopbackTrust` "token", answered under "legacy".
           ...(r.who?.kind === "local" && a.owner ? { ownerless: { ...a.owner.said(), refused: !loopbackTrusted(config.get().server) } } : {}),
           // Filament's port at the other loopback address held by another program, in words (server.js `holdTwin`): no

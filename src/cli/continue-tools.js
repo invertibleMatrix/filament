@@ -141,7 +141,7 @@ async function machineNamed(client, name) {
   const said = machines.filter((/** @type {any} */ m) => m.id === name || m.name.toLowerCase() === name.toLowerCase());
   if (said.length === 1) return said[0];
   if (said.length) throw new CliError(`${said.length} machines are named ${name}: give one's id (${said.map((/** @type {any} */ m) => m.id).join(", ")})`, EXIT.usage);
-  throw new CliError(machines.length ? `No machine named ${name} takes chats from here. There are: ${machines.map((/** @type {any} */ m) => m.name).join(", ")}` : "This Filament is paired with no other machine: Settings › Remote access › Pair a machine.", EXIT.usage);
+  throw new CliError(machines.length ? `No machine named ${name} takes chats from here. There are: ${machines.map((/** @type {any} */ m) => m.name).join(", ")}` : "This Filament is paired with no other machine: Settings › Machines › Add.", EXIT.usage);
 }
 
 /** `filament chats continue`. @param {Run} r @param {any} client @param {string} id */
@@ -173,7 +173,7 @@ export async function runContinue(r, client, id) {
     r.out(title);
     if (move) return void r.out(moveWords(move));
     if (row.away) return void r.out(`It continues on ${row.away.to.name} now, and is read only here. chats continue ${id} --here brings it back; chats bring ${id} brings back what changed in its project alone.`);
-    r.out(places.length ? places.map((/** @type {any} */ p) => `  ${p.name}: ${p.words || ["it can continue there", freeWords(p)].filter(Boolean).join(": ")}`).join("\n") : "This Filament is paired with no other machine: Settings › Remote access › Pair a machine.");
+    r.out(places.length ? places.map((/** @type {any} */ p) => `  ${p.name}: ${p.words || ["it can continue there", freeWords(p)].filter(Boolean).join(": ")}`).join("\n") : "This Filament is paired with no other machine: Settings › Machines › Add.");
     if (places.some((/** @type {any} */ p) => p.answers && !p.words)) r.out(`See what would go with filament chats continue ${id} --to <machine>`);
     return;
   }

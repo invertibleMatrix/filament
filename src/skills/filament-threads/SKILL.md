@@ -78,12 +78,12 @@ Refused in words before the person is asked, where no answer of theirs would let
 ## A thread on another machine
 
 `machine` starts it on a machine paired for Filament's agents (the `agent` tool's `list_machines: true` lists them)
-that lets this machine's **Agents** in (skill **filament-remote-agents**):
+that lets this one's agents run chats there (skill **filament-remote-agents**):
 
 - **Its model**: the one named, else this chat's, where it answers there; never another picked quietly. A `provider`
   is refused with `machine`: `list_models` with `machine` lists the models that answer there.
 - **Its mode**: this chat's, as far as that machine lets this one's agents (Full access runs unasked only where
-  **Without asking** or **Full control** is on there). This chat's rules that refuse or ask, refused commands, second
+  **Act without asking** or **Full control** is on there). This chat's rules that refuse or ask, refused commands, second
   look, tools switched off, learning and indexing off go with it; allow rules and added folders stay here, as that
   machine judges its own, and the answer says how many.
 - **Its folder**: a copy of this chat's folder sent there, or `folder` names one there. A copy carries the files
@@ -185,7 +185,7 @@ that lets this machine's **Agents** in (skill **filament-remote-agents**):
 
 On a device paired with the machine that started a remote thread, choose **Watch** on its card or stand-in.
 **Request view** asks the owner of the machine running it to allow this device to read the thread for 15 minutes.
-The owner can respond in **Settings › Remote access › Thread views**. Pending requests expire after five minutes.
+The owner can respond in **Settings › Machines › Chats others may watch**. Pending requests expire after five minutes.
 The page shows messages, replies and activity. **Older** reads an earlier page. Reconnecting reads the page again.
 To reply or answer a question, use **Open directly** with a separate direct pairing that permits it.
 

@@ -3009,7 +3009,7 @@ function runOnRunning() {
 }
 /**
  * Run on's hooks for the Start (empty.js `RunOnHooks`): the draft's choice, held on it — the chat shown, before its first
- * send —; the machines; Settings › Remote access, where a machine's Run on is switched on.
+ * send —; the machines; Settings › Machines, where a machine's Run on is switched on.
  * @type {import("./conversation/empty.js").RunOnHooks}
  */
 const runOnHooks = {
@@ -3047,7 +3047,7 @@ const runOnHooks = {
     }
   },
   settings: () => {
-    location.hash = routeFor("settings", { section: "remote" });
+    location.hash = routeFor("settings", { section: "machines" });
   },
 };
 /**
@@ -8169,7 +8169,7 @@ function openMoveOn(chat, comes = null, first = "", branch = "") {
       moveHeard(move);
       if (chatOf(state.currentId)?.chainId !== chat.id) toast(`${chat.title ? `“${chat.title}”` : "The chat"} is on its way ${comes ? "here" : `to ${move.to.name}`}`);
     },
-    onPair: () => void (location.hash = routeFor("settings", { section: "remote" })),
+    onPair: () => void (location.hash = routeFor("settings", { section: "machines" })),
   });
 }
 

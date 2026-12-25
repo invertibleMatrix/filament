@@ -246,7 +246,7 @@ export async function machineProcess({ name, upstream, overrides = {} }) {
 
 /**
  * `from` pairs with `to`: a code started on `to` by its own computer, its link — `to`'s address on the network, the code
- * and its certificate's fingerprint, as Settings › Remote access shows it — claimed by `from` over https pinned to it,
+ * and its certificate's fingerprint, as Settings › Machines shows it — claimed by `from` over https pinned to it,
  * and the device token kept in `from`'s remotes.json, sealed. `name`: the device's, else `from`'s machine name. `from`
  * may be any Filament: only its data folder is read.
  * @param {{ dataDir: string, machine?: { name: string } }} from @param {Pick<Machine, "api" | "machine" | "lan" | "far">} to

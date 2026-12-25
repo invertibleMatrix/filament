@@ -2759,7 +2759,7 @@ describe("the tailnet's machines (p2-tailscale)", () => {
     assert.match((await look({ out: "", timedOut: true })).got.words, /^Tailscale could not be read here: it did not answer/);
     const none = await look({ status: { ...STATUS, Peer: { d: STATUS.Peer.d } } });
     assert.deepEqual([none.got.words, none.asked], ["No other machine of your tailnet is online.", []]);
-    assert.match((await look()).got.words, /^No machine of your tailnet answers as a Filament: on the one to add, turn on Share on my tailnet/);
+    assert.match((await look()).got.words, /^No machine of your tailnet answers as a Filament: on the one to add, turn on Over Tailscale/);
   });
 
   test("a tailnet of hundreds — exit nodes, machines shared in —: yours asked first, no more than PEERS_MAX", async () => {
@@ -3286,7 +3286,7 @@ describe("the app's page", () => {
     assert.equal(shown.at(-1).phase, "ready");
     assert.equal(shown.at(-1).who.name, "Studio");
     await flow.go();
-    assert.match(shown.at(-1).words, /^Type the code Settings › Remote access shows on Studio/, "no code: asked for before a pairing");
+    assert.match(shown.at(-1).words, /^Type the code Settings › Machines shows on Studio/, "no code: asked for before a pairing");
     flow.edit("192.168.0.9:20343", "ABCD-EFGH");
     answers.push({ ok: false, words: "That code is wrong or has run out." });
     await flow.go();

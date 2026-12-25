@@ -4,7 +4,7 @@
 // each with whether its chats are listed in the left bar or left out, and a machine's chats listed or left out. The
 // machines are the app's (its machines file, `<dataDir>/desktop/machines.json`, read alone: the file is the app's to
 // write); the switch is the data folder's `ui.desk.hidden` (src/core/desk-hidden.js), moved against the configuration as
-// it stands, as the left bar, Settings › Remote access and the machines menu move it.
+// it stands, as the left bar, Settings › Machines and the machines menu move it.
 import { DESK_HIDDEN, deskHiddenOf, moveDeskHidden } from "../core/desk-hidden.js";
 import { appMachinesFile, appMachinesOf } from "../services/machines/app-machines.js";
 import { machineMap } from "../services/machines/map.js";

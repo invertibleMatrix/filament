@@ -2,7 +2,7 @@
 // The app's page's script (rail.html): draws the state the app sends — the popover's rows built and escaped by the app
 // (lib/rail.js railState), each machine's gauges set in them as they come — and asks the app to show the machine picked, a
 // machine's menu (its ⋯ or a right-click), what its buttons do, Settings › Machines, the popover closed (Escape, a press
-// outside it), and the Add sheet: the address or the link Settings › Remote access
+// outside it), and the Add sheet: the address or the link Settings › Machines
 // shows on the other machine, and its code; who answers there, and its certificate's fingerprint to compare where
 // nothing vouches for it; then the pairing, which the app makes — or, for ssh://<alias>, the tunnel the app holds, and
 // no code: ssh's own sign-in let this computer in. Above the fields, the machines of this computer's tailnet that run
@@ -295,11 +295,11 @@ function addFlow(bridge, show) {
     async go({ byEnter = false, startAgents = false, network = false } = {}) {
       if (busy) return;
       if (phase === "choose") return join({ network, startAgents });
-      if (!link.trim()) return view("Paste the link, or type the address, that Settings › Remote access shows on the other machine.", true);
+      if (!link.trim()) return view("Paste the link, or type the address, that Settings › Machines shows on the other machine.", true);
       if (phase === "compare" && byEnter) return view("Compare the fingerprint with the one that machine shows, then press It is the same — or Not the same.");
       if (phase === "compare") print = seen;
       const op = phase === "ready" ? "pair" : "check";
-      if (op === "pair" && !who?.ssh && !who?.code && !code.trim()) return view(`Type the code Settings › Remote access shows on ${who?.name || "that machine"}.`, true);
+      if (op === "pair" && !who?.ssh && !who?.code && !code.trim()) return view(`Type the code Settings › Machines shows on ${who?.name || "that machine"}.`, true);
       busy = true;
       const g = gen;
       view(op !== "pair" ? "Asking who answers there…" : who?.ssh ? `Pairing with ${who.name} over SSH…` : `Pairing with ${who?.name || "the machine"}…`);
@@ -367,7 +367,7 @@ function paintSheet(doc, v) {
       b.disabled = v.busy || (!!o.old && what !== "window");
     }
     $("add-as-old").hidden = !o.old;
-    $("add-as-old").textContent = o.old ? `Filament on ${o.name} is from before your machines could be one group: update it there, then add it from Settings › Remote access.` : "";
+    $("add-as-old").textContent = o.old ? `Filament on ${o.name} is from before your machines could be one group: update it there, then add it from Settings › Machines.` : "";
     $("add-brings").hidden = !o.brings.length || v.as === "window";
     $("add-brings").textContent = o.brings.length ? `${o.name} brings ${named(o.brings)}: ${o.brings.length > 1 ? "they become yours" : "it becomes yours"} here too.` : "";
     $("add-network-row").hidden = v.as !== "own" || !o.unreached;

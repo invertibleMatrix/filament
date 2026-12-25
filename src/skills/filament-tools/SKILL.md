@@ -207,7 +207,7 @@ library connectors` and `filament library plugins`: the skill **filament-connect
   Looking runs; acting (click, type, press, select, evaluate) asks once per site in Edit automatically and in Ask
   before changes, is refused in Read-only, runs in Full access. The Browser pane: **Take over**, **Give back**; its ⋯
   takes a site's yes back. A page opens in the desktop app of whoever sent the chat's newest message while that app is
-  linked (another device's app only with its **Browser** pill on), else this machine's app, else headless Chrome here
+  linked (another device's app only with **Use my browser** on there), else this machine's app, else headless Chrome here
   (`FILAMENT_CHROME`). Chats on the same host share one browser profile and its sign-ins.
   Each chat has its own tabs. Ask the person to take over for a secret they did not provide for
   this page. The browser never opens

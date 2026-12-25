@@ -195,21 +195,21 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament chats bring <id>` · `chats bring <id> --take\|--keep\|--merge <paths or all>` · `chats bring <id> --put\|--undo\|--cancel` | Bring back what changed in the project of a chat that continues on another machine; the chat stays there. The first lists the changes and the files both machines changed; `--take` picks that machine's of one, `--keep` the one here, `--merge` both changes together (`all`: of those where they fit). `--put` writes them here as uncommitted edits, `--undo` takes them back. |
 | `filament chats` · `chats archived` · `chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>` · `chats archive <id> --threads` · `chats attach <id> --to <lead>` · `chats rename <id> <title>` · `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | Your newest chats (pinned ones marked, a thread as `(thread of <its lead's id>)` and a lead with how many threads it started; `--json` gives `threadOf` and `threads`; `archived` lists the archived); one's turn stopped (`--force`: Force stop; `--check`: only the check Filament runs for its task graph), archived or back, pinned or let go, or renamed, as the sidebar and Stop do (deleting one stays the harness's). `archive` is the page's Archive: a thread's own folder put away and its branch kept, unless it holds uncommitted work; a chat with threads goes alone (Only this chat), the command saying how many stay, and `--threads` takes every thread under it too (Archive all), which `unarchive` brings back with it and names. `detach` makes a thread a chat of its own, its folder and branch kept; a chat that is no thread is refused (exit 2). `attach` makes a chat a thread of `<lead>`, as dropping it on that chat's row does, leaving the lead it had: two levels deep at most and never under its own thread, else refused (exit 2) with why. The two then write each other unasked, so while the desktop app runs it is the app's to make, as a move is; one of another project moves there with `chats move <id> --project <p> --lead <lead>`. A plain new chat starts in **No Project**. For coordinated worktrees use the same `--folder` as the repository preview. If omitted, the source is the terminal folder locally or the newest chat’s folder on the remote machine. For local chats, `--folder .` uses your terminal folder. With `--machine`, use `--folder <full path there>`. The remote server resolves relative paths from its own working folder. Send one its message (a new chat where `--chat` names none, on `--model` or else the model new chats start on while the picker offers it), the reply printed as it comes. The message may come on stdin, and goes as typed, past the questions a send can ask in the harness. Where the agent asks you something — a permission, a question, a sub-agent's call — at a terminal it is asked there, its answers numbered, and the turn goes on; with no terminal (or a form of several questions) the command says so and ends (exit 4), naming the ask's id: answer it in the harness, where the turn waits, or by `POST /api/sessions/<chat>/asks/<ask>/answer`. Ctrl+C stops watching; the turn goes on. A thread that runs on another machine takes no message here: `filament chat` says where it runs and ends (exit 1, not 5), and you write in it on that machine. |
 | `filament threads <chat>` · `threads letters <chat>` · `threads new <chat> [--title <t>] [--tell]` · `threads start <chat> --brief <words> [--title <t>] [--as <orchestrator or agent>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy]` · `threads back <thread>` | A chat's lead, and each thread its agent started: its id and title, whether it waits on you, is at work or rests, the machine it runs on where that is another (its state there, and why where that machine does not answer or it is out of reach), its own branch (for one on another machine, the branch its work comes back onto here), whether it is archived (`--json` gives them whole). `letters` lists the chat's letters with its threads and its lead: when, from or to whom, the subject and the first words. `new` makes an empty thread of that chat, as its menu's New child thread… does: in its folder on its model, named by `--title` or by its first message; `--tell` tells the chat's agent it started, with its id. `start` starts a thread of that chat as its agent's thread tool does, with every field the tool takes (`--on-machine` is the tool's `machine`, since `--machine` names the Filament a command talks to), held to the tool's checks: the chat's switch for the thread tool and how deep threads go. No turn runs to ask you, so your yes comes on the command line: `--yes` for a folder the chat's mode and rules would ask about, as they would its agent's write there (without it the command says which folder and ends, exit 2; one they refuse, in Read only or by a deny rule, stays refused), `--copy` for a project's first copy to another machine (without it the command says how many files and how big, and ends, exit 2). While the desktop app runs on this computer, a copy goes on your press alone, as Run on's send does: ask for the thread in the chat, whose card asks you, or start it from a device paired with full control. A refused start ends with exit 1, never 5: none reads as a busy chat. Once started, it says how to write in the thread: `filament chat --chat <id>`, or on its machine for one there; the chat's agent is told of it once, with its next turn. `back` brings what a thread on another machine changed there onto its branch here now, as Bring back does, waiting for that machine an hour at most: it says what came (git's conflict markers, files kept off the branch) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no branch here or that machine refuses until its next turn ends, 5 where it was cut short (asked again later). An agent's shell reads a chat's threads unasked; its letters, `back` and a start are judged as any command it runs. A letter is written by a chat's agent, with its envelope tool. |
-| `filament desk map [--json]` | Lists saved desktop connections and incoming app and agent access on this computer. To check live routes, load and available models, open **Settings › Machines** on the local desktop and choose **Refresh**. |
-| `filament desk` · `desk hide <machine>` · `desk show <machine>` | The other machines this computer's desktop app drives (read from its own machines file), each with whether its chats and threads are listed in the app's left bar — every machine's are by default —, `--json` too. `hide` leaves a machine's chats out of the bar, Now, Needs you and Ctrl+K, as the left bar's Machines, its **⋯** in the machines menu and its **Left bar** pill in Settings › Remote access do; `show` lists them again. A machine is named by its name or its id; a name two machines share is refused with their ids, and one left out that the app no longer drives is said and shown again by its id. It moves the data folder's `ui.desk.hidden` against the setting as it stands, so a move made meanwhile elsewhere holds. It is this computer's left bar: `--machine` is refused. An agent's shell lists them unasked; `hide` and `show` are judged as any command it runs. |
+| `filament desk map [--json]` | Lists saved desktop connections and incoming app and agent access on this computer. To check live routes, load and available models, open **Settings › Machines** on the local desktop and press the refresh mark at its top. |
+| `filament desk` · `desk hide <machine>` · `desk show <machine>` | The other machines this computer's desktop app drives (read from its own machines file), each with whether its chats and threads are listed in the app's left bar — every machine's are by default —, `--json` too. `hide` leaves a machine's chats out of the bar, Now, Needs you and Ctrl+K, as the left bar's Machines, its **⋯** in the machines menu and its **List its chats in the left bar** in Settings › Machines do; `show` lists them again. A machine is named by its name or its id; a name two machines share is refused with their ids, and one left out that the app no longer drives is said and shown again by its id. It moves the data folder's `ui.desk.hidden` against the setting as it stands, so a move made meanwhile elsewhere holds. It is this computer's left bar: `--machine` is refused. An agent's shell lists them unasked; `hide` and `show` are judged as any command it runs. |
 | `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
 | `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` | Library › Agents from the command line: the worker agents, then the orchestrators. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--servers a,b\|none\|all`, `--may-run`, `--from <tag>` to copy one), or with `--orchestrator` an orchestrator (`--models` its backing models, `--workers-models a,b`, `--ask <tags>\|none\|default`, `--only on\|off`, `--parallel on\|off`, `--one-writer on\|off`); `edit` takes the same flags, and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card as JSON (each model's effort, an orchestrator's per-worker overrides). `use <tag> on\|off` is the page's *Your agent may use it*, for worker agents. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, one more agent your agent may use by itself, and an orchestrator given more workers to ask or its file-editing workers started with no card are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library workflows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved workflows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`, `--tools-off a,b`: its tools no agent is given) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note, `--tools-off ""` gives every tool back); `on`, `off`, `inherit` (the place's switch taken back alone), `test` (connects and lists its tools), `remove` (on one that comes from beneath, all the place says of it: its switch, account, loading and note), `tidy` (takes out of the place's list what its chats cannot read). `where <name>`, for skills and plugins too, says where it stands at every place (all chats, each Space, each project), and why. `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off\|inherit <id>`. `workflows draft <key> --chat <id> <goal>` puts a saved workflow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages — so is a removal, a reset or a fix that starts a server there or beneath (one switched off at the place, or one a list the chats could not read held back); sign-ins and installs stay the pages'. |
 | `filament embed` · `embed keys` · `embed example <folder>` | Your website shows the chat ([how](#your-website-shows-the-chat-visitors-by-signed-tickets)): whether the door for its visitors is open, where, for which websites and what keeps it shut; a key pair for its tickets; and a small example website that runs as it is. |
 | `filament pack` · `pack save <folder>` · `pack check <folder>` · `pack use <folder or none>` | A team of agents as a folder ([Packs](#packs-a-team-of-agents-as-a-folder)): saved from your Library (`--agent <tag>` opens chats, `--agents`, `--name`, `--lock on` or `--lock agent`, `--connectors`, `--settings`), read and judged, and the one this Filament starts with from its next start, your press while the desktop app runs. `save` and `check` need no Filament running. `filament start --pack <folder>` loads one for that start. |
 | `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. On a chat whose turn runs, a change of `model.name`, `model.effort`, `model.fast`, `model.flex` or `model.window` says the switch that turn may follow; `--now` switches it at its next step (`--carry <form>`: what a move to another engine or account carries), as the card over the box does. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
-| `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
+| `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Machines lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Machines; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
 | `filament service install` · `service status` · `service logs` · `service uninstall` | On a Linux server: run Filament under systemd's user manager — started at boot, and again 3 s after it ends by itself. `install` writes `~/.config/systemd/user/filament.service` (no root) running the installed Filament by its stable path (`~/.local/share/filament/current`, so an update starts at the next restart) on this data folder, with `--port` where given; a Filament run by hand is stopped first, once no turn runs. Starting at boot with no one logged in needs lingering — `loginctl enable-linger $USER`, which it checks and says. `status` (`--json`) says whether it runs and starts at boot, what it runs, lingering and its log's last lines; `logs` follows the log (journalctl). Refused where there is no systemd user manager (WSL without systemd, a container). On a Windows host installed by `install.ps1`: Task Scheduler's task `\Filament\Filament`, registered from `<data folder>\service\task.xml` to start at boot with no one logged in, as you without your password (S4U: it reaches no network share, and Credential Manager is closed to it). Registering and removing it takes an administrator: a PowerShell opened as administrator, or SSH as one. Its runner starts Filament again 3 s after it ends by itself, less and less often where it ends as it starts; its log is `<data folder>\service\server.log`, which `logs` follows. `status --json` has Linux's keys. One task a machine: a task another data folder's is refused. With it installed, `filament start`, `stop` and `restart` go through it. On a Mac installed by `install.sh`: launchd's LaunchAgent `~/Library/LaunchAgents/com.filamentdev.server.plist` (no root), its runner starting Filament as a Windows host's does, at login; `install` writes its LaunchDaemon beside the runner's files and says the one `sudo` line that installs it, which starts Filament at boot with no one logged in. `status --json` has Linux's keys, `linger` saying whether the LaunchDaemon is installed, and `bootLine` its `sudo` line where the one installed is none or another. `filament start`, `stop` and `restart` go through its runner, with no `sudo`. With the app, on a Mac or a Windows PC, the Filament app starts at logon. |
-| `filament pair [--view]` | On the machine Filament runs on — its own Filament, whatever `FILAMENT_MACHINE` says: a code good for five minutes and one claim, with a link for each address the network's listener answers at (Settings › Remote access › Reach this machine on my network) and the tailnet's where Filament is served there — what Settings › Remote access makes. Reached another way, an SSH tunnel say, there is no link: `connect` takes the address and the code. A link on the network comes with the certificate's fingerprint, which the browser's warning must show; a tailnet link has none. While the Filament app runs there, the code is made in the app instead (Settings › Remote access › Pair with a code › Make a code). The device it pairs drives this Filament as you do; `--view` pairs one that reads alone (see [Remote access](#remote-access-this-filament-from-another-machine)). |
+| `filament pair [--view]` | On the machine Filament runs on — its own Filament, whatever `FILAMENT_MACHINE` says: a code good for five minutes and one claim, with a link for each address the network's listener answers at (Settings › Machines › On my network) and the tailnet's where Filament is served there — what Settings › Machines › Add makes. Reached another way, an SSH tunnel say, there is no link: `connect` takes the address and the code. A link on the network comes with the certificate's fingerprint, which the browser's warning must show; a tailnet link has none. While the Filament app runs there, the code is made in the app instead (Settings › Machines › Add). The device it pairs drives this Filament as you do; `--view` pairs one that reads alone (see [Remote access](#remote-access-this-filament-from-another-machine)). |
 | `filament update [--check \| --version <v> \| --back] [--force \| --wait]` | On a Linux server or a Mac installed by `install.sh`, or a Windows host installed by `install.ps1`: the newest release of the kind installed, its SHA-512 checked, `current` pointed at it, and the Filament its service runs (systemd, a Windows host's scheduled task, or a Mac's launchd) restarted on it once no turn runs (`--force`: now; `--wait`: wait for the turn). `--check` only says whether one is out, `--version` takes that release and `--back` goes to the version kept before. A version that does not come up is left for the one before ([Filament on a server](server.md#7-update-and-roll-back)). |
 | `filament connect <link>` · `connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` · `connect <one of your machines>` | On another machine: connect its command line to the Filament the link names; one of your machines (`filament machines`) is connected by its name, with no code. That Filament is asked who it is first, the code claimed, and the device's token kept in this machine's data folder (`remotes.json`, yours alone to read), never printed. Over https it trusts the certificate the link names, or `--fingerprint`, and no other; an address with no scheme is https, and plain http goes to an address on the machine itself alone. Connected to that machine already, the device it had signs out there; one that says a kept machine's id from another address takes its place only where the two are shown to be one machine: the kept address, asked with the token kept for it, lists the device just claimed, or, where it no longer answers as itself, the new address lists the device kept for it. The token just claimed goes to the address it was claimed at alone. Else two machines may say one id, the device just claimed signs out, and `filament disconnect` comes first. |
 | `--machine <name>` · `--url <address>` | Send any command to a machine `connect` connected (`FILAMENT_MACHINE` does the same): `filament status --machine Workstation`. Its token goes only to the machine it was paired with — another answering at that address is refused (exit 3) — and a device revoked there is said so, with how to connect again. `setup` and `pair` run on their own machine, `stop` quits no other machine's app, and `chat` needs no inbound key there — a plain new chat without `--folder` starts in **No Project** on that machine. Give the full path there to choose a folder. `open` says the browser pairs on its own. |
-| `filament machines [--load]` · `machines add <link or machine> --mine \| --rented` · `machines remove <machine> [--lost] [--with-brought \| --keep-brought]` · `machines shut-out <machine>` · `machines let-in <machine>` · `machines leave` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices kept here (`agent` in the `as` column), with which are yours (`yes`), rented (`rented`) or neither (`no`), and yours it is not connected to yet. `add` makes one yours, or a server you rent, on every one of your machines at once; `remove` takes one from all of them, for good (`--lost`: it was lost or stolen; the machines only it brought go with it by `--with-brought` or stay by `--keep-brought`, and one of the two must be said); `shut-out` keeps it from this one alone; `leave` takes this one out (see [Your machines, added once](#remote-access-this-filament-from-another-machine)). While the desktop app runs, these five are done in its window. `--load` says how loaded this machine and each of them is now (CPUs in use, the memory a program can still take, the room on its disks); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by Revoke on this machine's card in that machine's Settings › Remote access, or, while it does not answer, by **Forget** on the line *What this machine may do on <machine>* in the app's. |
+| `filament machines [--load]` · `machines add <link or machine> --mine \| --rented` · `machines remove <machine> [--lost] [--with-brought \| --keep-brought]` · `machines shut-out <machine>` · `machines let-in <machine>` · `machines leave` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices kept here (`agent` in the `as` column), with which are yours (`yes`), rented (`rented`) or neither (`no`), and yours it is not connected to yet. `add` makes one yours, or a server you rent, on every one of your machines at once; `remove` takes one from all of them, for good (`--lost`: it was lost or stolen; the machines only it brought go with it by `--with-brought` or stay by `--keep-brought`, and one of the two must be said); `shut-out` keeps it from this one alone; `leave` takes this one out (see [Your machines, added once](#remote-access-this-filament-from-another-machine)). While the desktop app runs, these five are done in its window. `--load` says how loaded this machine and each of them is now (CPUs in use, the memory a program can still take, the room on its disks); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by **Unlink…** for this machine in that machine's Settings › Machines, or, while it does not answer, by **Forget…** under *On <machine>, <this one> may* in the app's. |
 | `filament devices` · `devices revoke <device>` · `devices rename <device> <name>` | The devices paired with this Filament — this computer's browsers paired by `filament open`, other machines' browsers, apps and command lines, and their agents' devices — with what each may do and when it was last seen; revoke one (its token stops, and what it holds open closes) or rename it. |
 | `filament help <command>` | One command's words in full. `--json` gives a command's answer as JSON. Its exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser), 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (`filament start`), 7 another machine has the data folder (`filament start --machine-number`), 130 stopped. |
 | `filament print-key` | Print the current inbound API key — masked, unless `--reveal` at a terminal. From a checkout, `node bin/filament.js print-key`, as for `where` and `doctor`. |
@@ -247,7 +247,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `remote-sends.json` | The projects each of your machines was sent a copy of with your yes, for a sub-agent or a thread there, so a project's first copy to a machine is asked once whoever sends it. Delete it and the next copy of each project to each machine asks again. |
 | `remote-threads-owed.json` | What this Filament owes the machines its threads run on, where they did not answer: a thread's chat there to archive or bring back, as you archived, deleted, detached or brought back its stand-in here, and what a start whose answer never came made there, by the key that start carried. Each goes as that machine answers, also after a restart, and leaves the file once that machine took it, or never will. |
 | `chat-owners/`, `moves/`, `moves-kept/` | Chats continued on another machine: which machine each may be written on, what a move under way has done so far, so it goes on after a restart, and how the project stood when it left, so the way back brings only what changed. In `moves-kept/` are also your own versions of files a returning chat replaced, each for 30 days. Delete none of them while a chat is on another machine: this one would no longer know where the chat is. |
-| `lan-tls/` | The certificate Reach this machine on my network serves, and its key (readable by its owner alone): made the first time it is turned on, and renewed a month before its 825 days run out with the same key, a Filament that runs all along included (it looks once a day) — a new fingerprint, which each paired machine and command line that reached it since this version takes by its key (`key-pins.json`). Settings › Remote access › Certificate key › **New key…** makes the key anew: every machine and command line paired over the network pairs again, and a browser warns once more. |
+| `lan-tls/` | The certificate On my network serves, and its key (readable by its owner alone): made the first time it is turned on, and renewed a month before its 825 days run out with the same key, a Filament that runs all along included (it looks once a day) — a new fingerprint, which each paired machine and command line that reached it since this version takes by its key (`key-pins.json`). **New key…**, beside Certificate under Settings › Machines › On my network, makes the key anew: every machine and command line paired over the network pairs again, and a browser warns once more. |
 | `key-pins.json` | The public key behind each certificate this computer pinned on another machine's network address, learned at each connection the pinned certificate made: the command line, this Filament's agents and the desktop app take that machine's renewed certificate by it. |
 | `runs/` | Each run's events (`<id>.jsonl`), which bring a turn back after a reload, kept for `observability.runEvents.retentionDays`; `runs/images/` holds the pictures the calls' cards show. |
 | `changes-kept/` | The first files of a turn's changes card (`turns/`) and of a run's files card (`runs/`), where reading them from git took a second or more, so a restart shows them without reading git again: each kept while what it was read from stays as it was, up to 256 of each. A chat's go when it is deleted; a run's once unread for `observability.runEvents.retentionDays`, at the next start or the next one kept. An update of Filament reads each from git once more. Safe to delete: the next open reads git again. |
@@ -271,24 +271,37 @@ closes its agents, finishes writing the request log and closes idle connections.
 
 ### Machines
 
-Open **Settings › Machines** and select a computer in **Map** or **List**. The inspector shows both directions.
-You can change what that computer may do here. Choose **Change on** to open its settings for the other direction.
-**Unlink** revokes its incoming pairing here. A connection saved in the other direction is separate.
+**Settings › Machines** is one page for every machine and device: this computer first, then **Your machines**, the
+**Servers you rent**, those **Only in this window**, those that open this one, and **Browsers and command lines**. A dot
+and a few words say how each is now: *Online · 2 running*, *No answer · seen 3 h ago*. Pick one and its details stand
+beside the list; on a narrow window they take its place, with **All machines** to go back. **Map** shows the same
+machines with the links between them, and how loaded each is.
 
-Choose **Add a machine** or focus a machine and press **L**. You can also drag **+** between this computer and
-a peer. The sheet makes a one-time code as it opens. On the other computer choose **Add a machine**, then
-**Enter a code instead…**, and check the computer name before **Pair**. For a new full desktop pairing, leave the
-checkbox on to allow agents on the connecting computer to run chats and commands in projects there and use coding
-agent sign-ins. Clear it to pair just the app. Model and key access, browser access and acting without asking stay
-off for that agent link. A view-only code always stays view-only. Closing the sheet closes a code nobody used.
-If no other machine can reach this one yet, the sheet says so and turns it on in place: **Turn on** for your network,
-**Share on my tailnet** where Tailscale runs, and **Allow** for Windows Firewall. The link then shows beside the code.
+- **This computer** holds how your other devices reach it (**On my network**, **Over Tailscale**; press a row for its
+  address, port and certificate), what programs here need, and which chats others may watch.
+- **Another machine** has two parts. *On Laptop, Studio may* is what that machine may do here, a switch each. *On
+  Studio, Laptop may* is what this one may do there: press the line for its switches. What only that machine sets is
+  said, with **Change there** to open its own Settings. A line at the top says what is wrong, with what mends it.
+- **A browser or a command line** says what it may do, when it was last here and when it ends, with **Sign it out…**.
 
-A machine that signed this one out shows **Sign in again**. Make a code on it, then press **Pair again…** in its
-inspector here and enter that code. It keeps its place, name and settings.
+**Add** has three ways. **A computer with Filament** makes a one-time code: on that computer open Settings › Machines ›
+**Add** › **A computer with Filament**, press **Enter a code…**, and check the computer's name before **Pair**. For a new
+full desktop pairing, leave the checkbox on to let agents on the connecting computer run chats and commands in projects
+there and use its coding agents' sign-ins. Clear it to pair just the app. Models, keys, your browser and acting without
+asking stay off for that agent link. **A phone or a browser** shows a QR code to scan and a link, for a device that does
+everything you can or one that only looks. **A server without Filament** is set up over SSH. Closing the sheet closes a
+code nobody used. If nothing can reach this computer yet, the sheet says so and turns it on in place: your network, or
+your tailnet where Tailscale runs, and **Allow** for Windows Firewall. The link then shows with the code. On the map,
+press **L** on a machine, or drag its **+**, to link it with another.
 
-**Show** reveals your tailnet name and pairing link on this page or under **Remote access**. **Hide** conceals
-them again, including the QR code.
+A machine that signed this one out says so. Make a code on it, then press **Pair again…** there and enter that code. It
+keeps its place, name and settings.
+
+On another machine's page, turning off a way in, or changing its port, asks first: this page may be coming in that way, and
+then only that machine's own window sets it back.
+
+Your tailnet's name, address and links stay hidden until you press **Show**, with the QR code; **Hide** conceals them
+again.
 
 ### Remote access: this Filament from another machine
 
@@ -301,25 +314,25 @@ panes and views. A tablet shows the list beside the chat where both fit.
 
 **Reaching it.** Filament listens on this computer alone (`127.0.0.1`) until you share it:
 
-- **Your network.** Turn on Settings › Remote access › Reach this machine on my network (`server.lan.enabled`). At once,
+- **Your network.** Turn on Settings › Machines › **On my network** (`server.lan.enabled`). At once,
   and with no restart, Filament also listens on this machine's network addresses over https, at a port of its own
-  (`server.lan.port`, 20343) — `https://192.168.1.20:20343` say; the row lists each address. Its certificate is
+  (`server.lan.port`, 20343) — `https://192.168.1.20:20343` say; the row, opened, lists each address. Its certificate is
   Filament's own, made the first time and kept in the data folder's `lan-tls` folder: no authority vouches for it, so
   the other machine's browser warns once. Before you go on past the warning, open the certificate's details there and
   compare its SHA-256 fingerprint with the one Certificate shows here; another fingerprint means something else
   answered. It is renewed a month before its 825 days run out, with the same key, while Filament runs too (a key file
   that is deleted while it runs is written again from the key it listens with): the machines and command lines
   paired here learned that key at their connections, and go on (one that never connected while the old certificate
-  stood pairs again); a browser warns once more. **Certificate key › New key…** makes a new key (only for
+  stood pairs again); a browser warns once more. **New key…**, beside the certificate, makes a new key (only for
   one that may have been copied): every machine and command line paired over the network then pairs again. On Windows the row says what Windows Firewall lets through, and Allow makes a rule for its ports — on Private
   and Domain networks, from your local subnet — after Windows asks you to confirm; a network Windows calls Public lets nothing in
   until you make it Private. This address serves Filament's pages to the devices paired with it, and its artifacts at
   the next port, 20344 (*Artifacts: pages the agent keeps*); the model endpoints, MCP and an app's hooks still answer
   on this machine alone. Plain http on the network pairs nothing — the
   `server.host` setting is for apps that call the model endpoints, not for remote access.
-- **Tailscale.** **Share on my tailnet** (`server.tailscale.serve`) has `tailscale serve` hand your tailnet's requests
+- **Tailscale.** **Over Tailscale** (`server.tailscale.serve`) has `tailscale serve` hand your tailnet's requests
   on to Filament over https, at `https://<machine>.<tailnet>.ts.net`, while Filament keeps listening on this machine
-  alone. **Trust my own tailnet login** lets in your own machines on the tailnet without pairing; while the desktop
+  alone. **My own login**, under it, lets in your own machines on the tailnet without pairing; while the desktop
   app runs, a browser let in so answers no ask until it is paired once ([Security](#15-security)).
 - **An SSH tunnel.** `ssh -L 20300:127.0.0.1:20300 you@this-machine` on the other machine, then
   `http://127.0.0.1:20300` there. A tunnel's port is open to every program on that machine, and a request through it
@@ -329,12 +342,12 @@ panes and views. A tablet shows the list beside the chat where both fit.
   app*, below). `filament open --no-open` here says a one-time link that pairs the browser there by name: opened at the
   tunnel's own address and port, its page moves on to the name there, and the browser is this computer's own browser there.
 
-**Pairing.** Every other caller gets in by pairing once. On this machine, open Settings › Remote access, choose Full or
-View-only under Pair with a code and press Make a code (or run `filament pair`, `--view` for view-only, where the desktop
-app is not running: while it runs, its window makes the code). The code is good for
+**Pairing.** Every other caller gets in by pairing once. On this machine, open Settings › Machines, press **Add** and
+**A phone or a browser**, and choose **Do everything I can** or **Only look** (or run `filament pair`, `--view` for one
+that only looks, where the desktop app is not running: while it runs, its window makes the code). The code is good for
 five minutes and one claim, and comes with a link for each address another machine reaches it at, each carrying the
 code. The tailnet link comes first once you press **Show**. Each local network address carries the
-certificate's fingerprint too. Under each link is its QR code, for a phone's camera: a phone on your tailnet opens its
+certificate's fingerprint too. The first link's QR code is for a phone's camera: a phone on your tailnet opens its
 link with no warning, while one on the network's address shows its browser's certificate warning first, the fingerprint
 in its details the one to compare. `filament pair` says that fingerprint where a network link is listed, and none for the
 tailnet's link alone. On the other machine, open a link in a browser — or open Filament's address, which sends a
@@ -370,10 +383,9 @@ more: its page goes to the pairing page, which says its pairing ran out, and `fi
 say the same — pair it again with a new code. Expiring revokes nothing: the device stays listed until you revoke it,
 or pair it again, which signs the old one out (and its machine's agents' device with it). Each use moves its day on,
 whichever way it comes in (a browser your tailnet login lets in moves the day of the device whose cookie it carries),
-and Settings › Remote access says, beside when it was last seen, when it expires if unused (*expires Feb 21, 2027 if
-unused*). The 90 days count from the device's last use, its pairing, or the first start of a Filament that counts
+and Settings › Machines says, on the device you pick, when that is (*Ends Feb 21, 2027, if unused*). The 90 days count from the device's last use, its pairing, or the first start of a Filament that counts
 them, whichever is latest. Another machine's agents' device never expires:
-Revoke ends it.
+**Unlink…** ends it.
 A command line pairs with `filament connect <link>`: it trusts the certificate the link names and no other, so nothing
 reaches a machine that answers with another; given an https address without the link, it connects where an authority
 signed the certificate (tailscale serve's), and otherwise says the certificate's fingerprint and sends nothing until you
@@ -381,11 +393,11 @@ pass `--fingerprint` with the one Settings shows. Plain http goes only to an add
 tunnel). Then any command goes there with `--machine <name>` ([Command line](#command-line)). Neither a code nor a
 device's token is taken over plain http from another machine: the pairing page opened that way sends no code, and a
 code that came that way anyhow is closed, so whoever read it on the way cannot claim it. A code made and not claimed — in another
-window, or by `filament pair` — shows under Codes open, where it can be closed. Five wrong codes from one address in
+window, or by `filament pair` — is said in the Add sheet, where it can be closed. Five wrong codes from one address in
 five minutes, or twenty from all, and the pairing page says when to try again.
 
-- **Full** drives this Filament as you do: chats, agents, the terminal, Settings.
-- **View-only** reads: the chats and their turns, the task graph, traffic and usage, and the folders your chats work
+- **Full** (*Do everything I can*) drives this Filament as you do: chats, agents, the terminal, Settings.
+- **View-only** (*Only look*) reads: the chats and their turns, the task graph, traffic and usage, and the folders your chats work
   in — never Filament's data folder, nor a folder no chat works in, nor one a chat works in that is a home folder,
   holds one, or is a drive's root, which would open everything under it. It sends nothing and changes nothing. Its page
   says so where the box, New chat and the terminal's + would be, and offers none of them, nor anything else that writes
@@ -399,15 +411,13 @@ five minutes, or twenty from all, and the pairing page says when to try again.
 Whatever the device, three things stay on this machine: the inbound keys (a chat's turn from a paired page needs none),
 `filament setup`, and pairing itself — a code is made here alone.
 
-**Seeing and revoking.** Settings › Remote access lists what is paired. Under **Machines**, a card for each other
-machine: its state — connected, not reachable, paired —, the line *What <machine> may do on this machine* (its app's
-sign-in, when it was last seen, its agents' pills), and in the desktop app the line *What this machine may do on
-<machine>*. Under **Browsers and command lines**, the rest, with what each may do, when
-it was last seen and from where. Revoke stops a device's token at once and closes what it holds open — a terminal, the
-live view — and its open page goes back to the pairing page; on a machine's card it signs out its app and its agents
-together. A device revoked can then be forgotten. A device signs itself out
-from its own Settings › Remote access (This device → Sign out), a command line with `filament disconnect <machine>`, and
-`filament devices` lists, renames and revokes them at a terminal.
+**Seeing and signing out.** Settings › Machines lists what is paired: another machine with its app's sign-in and what its
+agents may do, and under **Browsers and command lines** the rest, each with what it may do, when it was last here and from
+where. **Sign it out…** stops a device's token at once and closes what it holds open — a terminal, the live view — and
+its open page goes back to the pairing page; a machine's **Unlink…** signs out its app and its agents together. One
+signed out can then be forgotten (**Forget**). A device signs itself out from its own page's Settings › Machines (This
+device › **Sign out…**), a command line with `filament disconnect <machine>`, and `filament devices` lists, renames and
+revokes them at a terminal.
 
 **What opens where.** On a paired device's page the folders are the other machine's, and what would open a window
 opens nowhere on its screen: **Browse…** (Open folder…, Add project, New Space, the settings' folder lists) shows that
@@ -417,8 +427,9 @@ Code's and Cursor's Remote - SSH), once the page's address names the SSH alias i
 offers **Copy path** alone.
 
 **Driving other machines from the app.** The desktop app's window drives other machines' Filament beside this one:
-Settings › Remote access › **Add a machine…** (or **Add a machine…** at the end of the machines menu, once one is kept) opens a sheet.
-Paste the link that machine's own Settings › Remote access shows for a new code — or type its address and the code —
+Settings › Machines › **Add** › **A computer with Filament** › **Enter a code…** (or **Add a machine…** at the end of the
+machines menu, once one is kept) opens a sheet. Paste the link that machine's own **Add** shows with its code — or type
+its address and the code —
 and **Continue**: the app asks who answers there before it sends anything. A link carries the certificate's
 fingerprint, which pins it; an address of a `tailscale serve` machine needs none; an address on the network with no
 link shows the certificate's fingerprint for you to compare with the one that machine shows — **Not the same** sends
@@ -433,42 +444,42 @@ alone, as the sheet says.
 **Your machines, added once.** Once it is paired, the sheet asks what the machine is to you:
 
 - **One of my machines**: all your machines open it, and it opens all of them. You add it here once, and it shows in
-  the app on each of the others by itself, with no code typed there. Agents on each may work on the others (**Agents**
-  and **Coding agents** start on; everything else on its card starts off).
+  the app on each of the others by itself, with no code typed there. Agents on each may work on the others (**Run its
+  chats here** and **Use my coding agents** start on; every other switch starts off).
 - **A server I rent, or share**: all your machines open it. It opens none of them, and learns only their names, never
   where they are.
 - **Only this computer opens it**: your other machines do not see it.
 
-**Let my machines open this computer on my network**, ticked, turns on **Reach this machine on my network** where
+**Let my machines open this computer on my network**, ticked, turns on **On my network** where
 nothing reaches this computer yet; only paired machines get in. A machine already in the window is added the same way
-from its card: **Add to your machines…**. Its Filament must know of this too: with an older one, only this computer
+from its details: **Add to your machines…**. Its Filament must know of this too: with an older one, only this computer
 opens it until it is updated.
 
 No account and no server of ours holds the list. Each machine has a key of its own and one of yours, which the app
 keeps sealed by your system's own key store, and each add and each removal is signed with yours: every machine checks that
 for itself, and passes the news on to the next one it meets, so a machine that was off catches up as it comes back.
 
-Settings › Remote access says on each machine's card what it is to you, and why it does not answer:
+Settings › Machines says of each machine what it is to you, and why it does not answer:
 
 - **Shut out here…** keeps it from this computer alone, with any machine only it brought, until **Let it in again**.
 - **Remove…** takes it from all your machines, for good. Say whether it is not used any more, or lost or stolen: its
   word then counts nowhere. The machines it alone brought are listed there. Tick those that should go too; with
   **Lost or stolen** they are ticked for you, since whoever has the machine can add one of theirs. Added again, a
   machine takes new keys.
-- **Leave…**, under the cards, takes this computer out before you sell it or give it away. The machines you added on it stay.
+- **Leave your machines…**, on this computer's own details, takes it out before you sell it or give it away. The machines you added on it stay.
 
-A window that has a machine at an address the machine does not say is its own says so on the card, and opens it by the
+A window that has a machine at an address the machine does not say is its own says so on its details, and opens it by the
 address it does say once you remove the one here: which machine answers is proved by its key, never by a name.
 
 If your key on this computer can no longer be opened (the system's key store was cleared, say), the page says that your
 other machines do not know the new one. Nothing can be removed from here then, until you add one of them again: **Add
-again…** on its card, or **Add a machine…**.
+again…** on its details, or **Add**.
 
 If a machine is lost or stolen, remove it soon, and then check what it could reach. A machine of yours that is off
 hears of the removal when it next meets one that has heard, and until then it still lets the lost one in. What the lost
 one copied stays on it, so also sign out its coding agents, change the providers' keys it held, and take back its
 access to your repositories: Filament cannot do that from here. One that left your machines by itself is no longer listed
-to remove: on each machine it was once paired with by a code, revoke its devices in Settings › Remote access. Whoever has
+to remove: on each machine it was once paired with by a code, unlink it in Settings › Machines. Whoever has
 it may have added a machine of theirs before it left, so remove any on the list that you do not know.
 
 On a machine with no app, a server say, your key there is a file in its data folder, and `filament machines add`,
@@ -477,7 +488,7 @@ only it brought: `--with-brought` removes them too, `--keep-brought` keeps them.
 you do not trust that far is one to add as a server you rent: its word on your other machines counts for nothing.
 
 **Setting a machine up over SSH.** A Linux machine, a Windows host (x64, with Windows' own OpenSSH Server) or a Mac with
-Apple silicon (macOS 13.5 or newer, with Remote Login on) you reach with SSH that has no Filament yet — a server, a cloud VM — is set up from the app: Settings › Remote access › **Set up over SSH…** (or **Set it up over SSH…** under the
+Apple silicon (macOS 13.5 or newer, with Remote Login on) you reach with SSH that has no Filament yet — a server, a cloud VM — is set up from the app: Settings › Machines › **Add** › **A server without Filament** (or **Set it up over SSH…** under the
 Add sheet's fields, which takes the `ssh://` host typed there). Type `user@host` or a Host of your SSH config and
 **Set up**: the sheet runs each step there over SSH, with your keys and your SSH config, and says each as it goes —
 *Reach it over SSH* (what the machine is, and what Filament's installer needs that it lacks), *Install Filament* (this
@@ -535,7 +546,7 @@ is not your chats' — a game — raises none, nor does one with no other machin
 machine is overloaded** (`ui.desk.overload`) turns it off.
 
 This window is listed on the other machine as
-*Filament app on* this computer's name, and Revoke there signs it out. A machine whose certificate is renewed keeps
+*Filament app on* this computer's name, and **Unlink…** there signs it out. A machine whose certificate is renewed keeps
 its key, which this window learned at its connections, so it goes on with no pairing; one given a **New key** there is
 paired again the same way, from a new link: its old sign-in there is signed out as the new one is made. Every
 machine's **⋯** in the menu (or a right-click on it), This computer's too, holds **Colour** and **Icon** (Desktop,
@@ -550,7 +561,7 @@ page of it open, no SSH tunnel — until you pick it again (or **Connect Studio*
 takes you to another. One whose Filament is too old or too new for this app says which to update, at once: **Update
 Filament on** it (below), with **Open its page** to
 use it meanwhile, or **Update this app**, which opens Settings › About here. It opens as usual once the two work
-together. Its card in Settings › Remote access and the tray say the same, its switches there waiting for that update;
+together. Its details in Settings › Machines and the tray say the same, its switches there waiting for that update;
 `filament connect`, `--machine` and Add a machine say it too, and send nothing, and a call to the models it lends here
 is refused in those words, nothing sent there (a machine updated onto another version meanwhile is found so within a
 minute). `filament disconnect` still signs out there, so its sign-in stops.
@@ -588,8 +599,8 @@ when the way it was on stops answering. The app's own watch of the machine takes
 and keeps the way it has where none better answers; an SSH tunnel brought up while its ways were asked that no page or
 watch took, and none asked for since, ends after two minutes.
 
-A machine paired once gains the ways it says it has. Paired as a Full device, the app reads its network addresses (Reach
-this machine on my network) and its tailnet address (Share on my tailnet), and keeps them as ways to it beside yours:
+A machine paired once gains the ways it says it has. Paired as a Full device, the app reads its network addresses (On
+my network) and its tailnet address (Over Tailscale), and keeps them as ways to it beside yours:
 paired over the tailnet, it is reached on the home network once you are home. A network address is kept pinned to the
 certificate the machine names, and only where it was read over the tailnet, an SSH tunnel this app holds, or the network
 over its pinned certificate: never over an address on the internet. They are read again every ten minutes while the app
@@ -653,7 +664,7 @@ bar, Now, Needs you and Ctrl+K, while its chip in the machines menu still counts
 that machine. A Run on chat of yours there whose changes wait to come back stays all the same, its **Bring back** with
 it, until they are back; Run on's Auto weighs the work on it as on any machine. Which are out is the data folder's
 (`ui.desk.hidden`), so every window of the app says the same, and the same switch is a machine's **⋯ › Show chats in
-the left bar**, its **Left bar** pill in Settings › Remote access › Machines and `filament desk hide|show <machine>`
+the left bar**, its **List its chats in the left bar** in Settings › Machines and `filament desk hide|show <machine>`
 (`filament desk` lists each); a move in one shows in the others at once. **Group by** gains
 **Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, and in the
 Archived view, the other machines' chats show in Now alone. A chat of theirs under Pinned or a project wears its mark
@@ -691,15 +702,14 @@ a page's address says it for that window. It hides, and decides nothing about wh
 
 **Another machine's agents.** A Filament can let another Filament's agents work on it: start chats in its projects,
 send them turns and follow them. They come in by a device of their own, apart from yours, named for the machine whose
-agents they are, as its Settings › Remote access › This machine names it (else for your device that made it):
+agents they are, as its Settings › Machines names it (else for your device that made it):
 *Filament agents on Laptop*, say. No code pairs it: a full device makes it for its own machine (the desktop app does,
-below), and it starts with nothing allowed. On the machine worked on, Settings › Remote access › Machines shows it on
-that machine's card, on the line *What <machine> may do on this machine*, with a pill for each thing it may do here (its whole
-meaning on its tooltip),
-**Agents** first, then **Run on** (a copy for your own chat, below), **Models** (their chats use this machine's models,
-[below](#models-from-your-other-machines)), **Without asking**, **Coding agents** and **Full control**, each off until this
-computer or a full device paired with it presses it; the agents' device switches nothing itself. With Agents on,
-their chats:
+below), and it starts with nothing allowed. On the machine worked on, pick the other in Settings › Machines: under *On
+Studio, Laptop may* stands a switch for each thing it may do here, its whole meaning on its tooltip — **Run its chats
+here** first, then **Run chats I send from it** (a copy for your own chat, below), **Use my coding agents**, **Use my
+models and keys** (their chats use this machine's models, [below](#models-from-your-other-machines)), **Act without
+asking** and **Full control** —, each off until this computer or a full device paired with it switches it on; the agents'
+device switches nothing itself. With **Run its chats here** on, their chats:
 
 - start inside a folder `agentLoop.roots` lists, where it lists any, else inside the folders of your own projects and
   chats on that machine — never a home folder or what holds one, a drive's root, Filament's data folder, a folder on
@@ -719,11 +729,11 @@ their chats:
   API](#admin-api-api)), so it comes to the person in the chat that launched them. *Auto* (Full access) is judged as *edit* for them —
   their commands ask, in their chats on Filament's own agent or on a coding agent, their sub-agents and single commands
   run there, and Filament runs no command task or check of theirs, nor lifts an ask for a command a brief grants —
-  until **Without asking**, another pill on their device's line, is on: then *auto* runs their work as it runs
+  until **Act without asking**, another switch of theirs, is on: then *auto* runs their work as it runs
   yours, and a command run unasked can do whatever your account there can, as under Full control below. A change
   reaches their next call. Other modes are as they are;
-- never run on that machine's coding agents until its **Coding agents** pill is on: their turn
-  on Claude Code, Codex or Cursor is refused before the agent starts, naming the pill. On,
+- never run on that machine's coding agents until its **Use my coding agents** is on: their turn
+  on Claude Code, Codex or Cursor is refused before the agent starts, naming the switch. On,
   they run on those agents' sign-ins there, given none of the MCP servers that machine keeps for an agent or a chat.
   Claude Code then starts with Filament's own MCP server alone and reads the project's `.claude/settings.json` and
   `settings.local.json`, never yours — not your hooks, plugins, user `CLAUDE.md` or `apiKeyHelper` — and without its
@@ -738,8 +748,8 @@ their chats:
   `.git` there, by its name or through a link, is refused where the agent asks before it (Claude Code's Read and Grep
   do past its folder), and Filament's own Glob and Grep, where the agent works through them, stay in those folders by
   the same rule; a language server's answer, the loop's too, leaves out its places there — but
-  under *auto* with **Without asking**; Codex's sandbox and Cursor's own tools read without asking, as far as your
-  account there can, and so does Claude Code inside its folder, so switch **Coding agents** on only for a machine of yours.
+  under *auto* with **Act without asking**; Codex's sandbox and Cursor's own tools read without asking, as far as your
+  account there can, and so does Claude Code inside its folder, so switch **Use my coding agents** on only for a machine of yours.
   Nothing of theirs that Filament judges touches Filament's data folder, which holds its owner key, `secret.key`, its
   config, the devices paired and the machines it reaches: a call that names it, or a folder that holds it (a search of
   your home folder, a `cd` up to `AppData`) — a command by its path in any way a shell says one, through a variable
@@ -751,15 +761,15 @@ their chats:
   that one file with its read tool, by its path, and nothing else there. Under
   *auto*, their reads never land in it and their searches leave its files out. What never reaches Filament is not
   judged: Codex's sandbox and Cursor's own tools read the data folder too, as far as your account can.
-  Its words are read, not run: a program of theirs that makes the name itself, which **Without asking** lets run
+  Its words are read, not run: a program of theirs that makes the name itself, which **Act without asking** lets run
   unasked, reads what you can;
-- act as you once **Full control** is on with Agents: the last pill on their device's line, which asks first in
-  words that say what it crosses, and goes off with Agents. Their chats then run as yours do there: offered
+- act as you once **Full control** is on with **Run its chats here**: the last of their switches, which asks first in
+  words that say what it crosses, and goes off with it. Their chats then run as yours do there: offered
   Filament's tools that reach past a folder (artifacts, the Space, threads, workflows, the browser, skills, the web), that
   machine's MCP servers, skills and your instruction files, with memory as your chats have it, their sub-agents' too;
   in any folder but Filament's data folder, a home folder and a credentials folder among them; in the mode they start
-  in, with *auto* as yours, command tasks and checks run and a brief's grants lift asks, as if **Without asking** and
-  **Coding agents** were on; and on its coding agents as your chats start them, with your MCP servers and settings
+  in, with *auto* as yours, command tasks and checks run and a brief's grants lift asks, as if **Act without asking** and
+  **Use my coding agents** were on; and on its coding agents as your chats start them, with your MCP servers and settings
   there. What stays shut: their chats send no sub-agent or command on to a third machine nor use its models, what
   they say is never your word to memory, and their device itself still reaches no Settings, keys, providers, pairing,
   devices, terminal or chat of yours. A command they run is yours, though: it can read and change whatever your
@@ -773,7 +783,7 @@ That rule is one wherever they read without Full control, judged by the path's n
 resolves it, so a link inside the folder opens nothing its own name would not: their chat's read, search and listing
 refuse such a path and report no file of one, and a command that names one, or searches every file of a folder that
 holds one (`grep -r`, `rg --hidden`), is no read — it asks, or is refused in *read-only* —, until *auto* with
-**Without asking** runs their commands unread. A file
+**Act without asking** runs their commands unread. A file
 their chat keeps behind its task graph (`tasks keep`) comes from its own folder alone, never a credentials folder in
 it, whatever `agentLoop.roots` lists; with Full control, from any folder your chats keep from but Filament's data folder.
 
@@ -819,9 +829,9 @@ still counts in the 12 copies and 20 GB. Once they are deleted, or none came, it
 after its chats last worked there, the chats with it. One copy holds one chat started there: a second start there once
 the first ran a turn is refused; one before that takes the copy, and the first chat, which never ran, is deleted. A
 turn of a chat whose copy went is refused in words: Run on sends a fresh one with your next new chat there. The
-**Run on** pill on that machine's line lets it do this with **Agents** off — send copies, place them for
-your chats, read back what changed —, and nothing more: no chat or command of its agents runs here by it. Agents holds
-Run on while it is on. **Clear copies** names your chats it would delete with the copies — *Your chat running there
+**Run chats I send from it** lets that machine do this with **Run its chats here** off — send copies, place them for
+your chats, read back what changed —, and nothing more: no chat or command of its agents runs here by it. **Run its chats here** holds
+it while it is on. **Clear…** names your chats it would delete with the copies — *Your chat running there
 from Laptop is deleted too: “Fix the widgets”.* — before it asks. Its copies stay that machine's when its app is
 paired again — after a revoke, a pairing that ran out unused, or a new key —: the app paired again takes them as it
 makes its agents' device here again (Run on or Agents switched on for this machine there), and Bring back, a new chat
@@ -837,13 +847,13 @@ and one that cannot come through stops it with a choice per file, nothing writte
 In the desktop app, a new chat's Start says where it runs, beside its project: *Start a new chat in widgets on
 **This computer***. Press it for **This computer**, each machine this Filament's agents keep a device on — Agents
 switched on for it here, now or before — (each says whether it answers, how idle it is and why it would or would not
-take your chat: one whose Agents and Run on are both off there takes none), or **Auto**, which picks the
+take your chat: one that lets neither your agents' chats nor those you send run there takes none), or **Auto**, which picks the
 idlest of them that takes a chat of yours — a clean clone at your commit counts most, then any clone, how idle it is,
 its memory free and the chats at work there; your model not answering there counts against it; a tie goes where the
 project ran last — and says its pick on the chip, *Auto → Studio*, and why on its hover. **Let your chats run on a
-machine…** opens Settings › Remote access: **Agents** on that machine's card, on its line *What this machine may do on
-Studio*, lets your chats run there, Run on with it. Run on alone is switched on the other machine: **Run on** on this
-computer's card there. The choice is the new chat's, and the send never changes it: a machine you
+machine…** opens Settings › Machines: pick that machine, and **Run my chats there**, under *On Studio, Laptop may*, lets
+your chats run there, Run on with it. Run on alone is switched on the other machine: **Run chats I send from it**, for
+this computer, there. The choice is the new chat's, and the send never changes it: a machine you
 named that does not answer is said so, and your message is back in the box; machines that could not be read are said
 so too, and read again at the send. Auto holds the machine its chip named while that machine still takes your chat,
 though another grows idler meanwhile; one that no longer takes it is replaced at the send, which says which and why,
@@ -858,7 +868,7 @@ folder's place in it —; else in a copy of this folder sent with your work, ask
 many files and how much, the first of those in no commit, what stays here and why, Git LFS's), and named here, so what
 it changes can come back. A copy goes only from the app paired with that machine as the Full device that made this
 Filament's agents' device there: a tailnet login or a tunnel with no device there is told so before anything is
-sent, and another device of yours is told to press Forget on that machine's card and switch Agents on for it again. The
+sent, and another device of yours is told to pick that machine in Settings › Machines, press **Forget…** and switch on **Run my chats there** again. The
 chat starts on your model; where that machine does not have it, the send says so and names the model it would start
 on, and nothing goes until you send again. Then the message goes, and the chat opens in
 place. A message that did not go leaves the chat standing there and your words back in the box: send them again, and
@@ -890,31 +900,30 @@ closes and a notice says *Applied only in part*, naming the files to check by ha
 was. The next round brings only what changed since the last one. The desk keeps 200 Run on chats' records; past that,
 the oldest already brought back, or whose copy went, is let go, never one still placed or running.
 
-In the desktop app, each machine added to the app has a card in Settings › Remote access › Machines, and on it the
-line *What this machine may do on <machine>*, with a pill for each thing this Filament may do there — what each does on its
-tooltip; a filter stands over many cards. Its **Agents** pill lets this Filament's agents work on that machine: on, it has that machine
+In the desktop app, pick a machine in Settings › Machines: under *On <machine>, <this one> may* is a line that opens to a
+switch for each thing this Filament may do there — what each does on its tooltip; a filter stands over a long list.
+**Run my chats there** lets this Filament's agents work on that machine: on, it has that machine
 make the agents' device through the app's own sign-in there — no second code —, keeps its token in this data folder's
-`remotes.json` beside your own device for that machine, never in its place, and switches Agents on there. Off switches
-it off there; **Forget**, on the line while that machine does not answer, revokes it there where it can and lets the
-token go. While it does not answer, Agents and Full control are dashed: on or off there, unknown until it answers. Its
-**Full control** pill, once Agents
-is on, switches Full control on there (above), after asking in words that say what it crosses; off switches it off.
-Each read of the card and each switch keeps the address and certificate the app reaches the machine by now, so the
+`remotes.json` beside your own device for that machine, never in its place, and switches **Run its chats here** on there.
+Off switches it off there; **Forget…**, shown while that machine does not answer, revokes it there where it can and lets
+the token go. While it does not answer, that switch and Full control say *not known until it answers*. **Full control**,
+once **Run my chats there** is on, switches Full control on there (above), after asking in words that say what it
+crosses; off switches it off. Each read of the page and each switch keeps the address and certificate the app reaches the machine by now, so the
 agents' sub-agents, commands and models follow a machine that moved. Its agents keep every other way the app has to the
 machine too, the ones it says it has among them, kept as the app starts and as they are learned. Where the address
 kept does not answer as that machine within a second and a half, its other ways are asked at once — yours by where they
 reach, then the home network's it said, an address on this computer such as an SSH tunnel's end last — and the first
 that answers as it is its address from then on: a machine that is off is said so in one wait. A sub-agent's stream
 that is already running stays on the way it started on; the next call moves. A read of the list that fails after one that
-worked leaves the cards as last read, and says so. Beside that line, in a group of its own, each card's **Left bar** pill
-says whether that machine's chats are listed in this computer's left bar, on by default and moved whether it answers or
-not: the same switch as the left bar's Machines and its **⋯** in the machines menu (above), redrawn as either moves it.
+worked leaves the list as last read, and says so. Under *In this window*, **List its chats in the left bar** says whether
+that machine's chats are listed in this computer's left bar, on by default and moved whether it answers or not: the same
+switch as the left bar's Machines and its **⋯** in the machines menu (above), redrawn as either moves it.
 It needs the app paired there as a full
 device — over the network, the tailnet, or by `ssh://`, where Add's **Pair** makes the device over SSH; added through a
-tunnel with no device there, the machine's line says to add it again by `ssh://`. Through an SSH tunnel the agents
+tunnel with no device there, the page says to add it again by `ssh://`. Through an SSH tunnel the agents
 reach the machine while the app runs here, holding the tunnel, with the machine connected in its window — the agents'
 failure says so where it is not — and its port on this computer is open to every program
-here, and the machine answers one that sends no device's token as itself: there Agents' grants fence your agents'
+here, and the machine answers one that sends no device's token as itself: there those switches fence your agents'
 device, not the tunnel. The app ends a tunnel two minutes after a better way takes its place; the agents then go by
 that way, which they keep too.
 Switch it on only where you would let your agents work as freely as here: an agent with a shell on this computer can
@@ -922,7 +931,7 @@ use this computer's sign-ins to the other machine. Your chats here then send sub
 ([Your agents on your other machines](#your-agents-on-your-other-machines)) and run commands there
 ([A command on another machine](#a-command-on-another-machine)).
 
-**Sign-ins and keys there.** Where the app is a full device on the machine, its card also lists that machine's coding
+**Sign-ins and keys there.** Where the app is a full device on the machine, its details also list that machine's coding
 agents and whether someone is signed in to each. Where one of them has nobody signed in, or its state is not known,
 **Sign in there…** opens that machine's Settings › Coding agents in its
 page here: a sign-in runs there as it would at that machine, its terminal in the sheet, and where the agent offers a
@@ -939,12 +948,12 @@ before the app, hands it no key. Your keys travel only when you copy them: this
 machine's secret.key, its sign-ins and its memory never go, and only the app may ask this machine for a key that way
 — never a page, a device, the command line or a program here.
 
-To stop them, Revoke the agents' device on the machine worked on (or `filament devices revoke`, or revoke the full
+To stop them, **Unlink…** the machine they come from on the one worked on (or `filament devices revoke`, or revoke the full
 device it came by): its token stops, and its chats' turns and sub-agents stop with what it holds open. Agents
 switched off does the same while their device stays paired: their running turns, sub-agents, task graphs, background
 shells and commands stop, and their next call is refused.
 
-On each machine's line, the **Browser** pill (off until pressed) opens the agent's pages for
+On each machine's details, **Use my browser** (off until switched on) opens the agent's pages for
 your chats on that machine in this app, signed in to nothing of yours, in a profile of their own for each machine; off,
 they run in Chrome on that machine, or nowhere. It needs the same full device over the network or the tailnet: see
 [The agent's browser](#the-agents-browser).
@@ -1082,14 +1091,14 @@ GPU. It works there, in that machine's clone of your project, and its report com
 sub-agent's does. What its chat may do on that machine is in
 [Another machine's agents](#remote-access-this-filament-from-another-machine); this is your side of it.
 
-**Switching a machine on.** In the desktop app: Settings › Remote access › Machines, the **Agents** pill on the line
-*What this machine may do on <machine>* of its card. The same press switches **Agents** on there, under your app's device; that machine's Settings › Remote
-access switches it off or revokes it. **Full control** beside it lets your agents act there as you, in any folder, with
+**Switching a machine on.** In the desktop app: Settings › Machines, pick it, and switch on **Run my chats there** under
+*On <machine>, <this one> may*. The same press switches **Run its chats here** on there, for this machine; that machine's
+Settings › Machines switches it off or unlinks it. **Full control** beside it lets your agents act there as you, in any folder, with
 *auto* unasked and your MCP servers and memory there
 ([Another machine's agents](#remote-access-this-filament-from-another-machine)): a cleanup, a build, an upload, as you
 would at that machine. It needs the machine added to the app as a full device — over the network, the
-tailnet, or by `ssh://`, which pairs one over SSH; through a tunnel with no device there, the machine's line says so. The sub-agent's chat
-runs in your chat's permission mode, *auto* only with **Without asking** or **Full control** on there
+tailnet, or by `ssh://`, which pairs one over SSH; through a tunnel with no device there, the page says so. The sub-agent's chat
+runs in your chat's permission mode, *auto* only with **Act without asking** or **Full control** on there
 ([Filament on a server](server.md#6-let-your-laptops-agents-work-there)).
 
 **Asking for it.** In plain words, naming the machine:
@@ -1122,7 +1131,7 @@ runs in your chat's permission mode, *auto* only with **Without asking** or **Fu
    place beside the left bar: a message you send there is a turn of that chat's, and while it runs one from here is
    refused as busy. A thread gone from the list takes its **Open on** with it.
    On Studio, its chat stands in the sidebar with whose agents started it under
-   its name (*From Laptop's agents*, by this machine's name in Settings › Remote access › This machine), and the agents'
+   its name (*From Laptop's agents*, by this machine's name in Settings › Machines), and the agents'
    mark in its header.
 5. Its report comes back to your chat. In its own copy, what it changed there comes back with it as each turn ends:
    **Apply** takes it into your folder as a sub-agent's on this machine does, a file you changed meanwhile merged with
@@ -1171,7 +1180,7 @@ hour, as after a turn. Where Studio's Filament cannot send a copy's change back,
 sends nothing: its changes stay in that copy, its report saying what it changed, until Studio is updated.
 
 **What it asks.** Its chat on Studio starts in your chat's permission mode, which decides what asks there; in *auto*,
-with **Without asking** or **Full control** on there, nothing does, and without either *auto* asks as *edit* does. An ask shows in your chat
+with **Act without asking** or **Full control** on there, nothing does, and without either *auto* asks as *edit* does. An ask shows in your chat
 as that sub-agent's ask, its words naming the machine (*On Studio, it asks to run …*), with **Allow** and **Deny**,
 or a question's choices. Only your press goes to Studio: never your agent, its tools or its sub-agents, a
 switch of this chat's mode (*auto* included), or words alone, which deny. Unanswered, it waits there until
@@ -1235,7 +1244,7 @@ back a report.
    its git remote; with none, the call is refused in words before anything runs. The command runs in that folder, in
    Studio's shell, for up to an hour.
 3. Your chat's permission mode judges it there, as it stands when the call is made, with Studio's own rules, as far
-   as Studio lets your agents go: *auto* runs it only where Studio's **Without asking** (or **Full control**) is on
+   as Studio lets your agents go: *auto* runs it only where Studio's **Act without asking** (or **Full control**) is on
    for them, and is *edit* there otherwise. A Studio whose Filament does not take your chat's mode judges it in its own. What it
    asks shows in your chat as a permission card naming the machine, the command and whose mode asks, and waits for
    your **Allow** or **Deny**: never your agent, its tools, its sub-agents or a switch of this chat's mode — a switch
@@ -1253,7 +1262,7 @@ and stops one nobody read that long. Where Studio does not answer for 6 minutes,
 ended here in words that say so, and a stop is sent there.
 
 **What it may not do.** It is refused in words from a read-only chat, by a deny rule of this chat, for a machine not
-paired for agents (the ones that are, named), one that does not answer or whose **Agents** pill is off, and
+paired for agents (the ones that are, named), one that does not answer or does not let your agents run chats there, and
 from a chat another machine's agents started here: commands do not hop from machine to machine. Its changes stay on
 Studio, and so do its files: say in the task what to commit and push there. Studio keeps eight such commands running
 for this Filament at most, and writes each to its own log — who, where, what and how it ended, never its output.
@@ -1324,12 +1333,12 @@ machine's permission mode asks, in your chat, as above.
 Your chats here can use the models another paired machine has set up — the desktop with the GPU running Ollama or LM
 Studio, the work machine with the company's key — while the chat, its tools and its memory stay here.
 
-**Switching it on.** In the desktop app, Settings › Remote access › Machines: the **Models** pill on the line
-*What this machine may do on <machine>*, pressed once its **Agents** pill has made your agents' device there. On, it switches that machine's
-**Models** on for your agents' device there, through the app's own sign-in, and adds the machine here as a source of
+**Switching it on.** In the desktop app, Settings › Machines: pick the machine, and switch on **Use its models and keys**
+under *On <machine>, <this one> may*, once **Run my chats there** has made your agents' device there. On, it switches that
+machine's **Use my models and keys** on for your agents' device there, through the app's own sign-in, and adds the machine here as a source of
 models (an upstream of type `filament`, its prefix the machine's name: *workstation/llama3.3*). Off undoes both;
-**Forget** takes the source away too. Without the desktop app, the machine's own Settings › Remote access › Machines
-has the pill, on this machine's card, and `POST /api/upstreams
+**Forget…** takes the source away too. Without the desktop app, the machine's own Settings › Machines has the switch, for
+this machine, and `POST /api/upstreams
 { "type": "filament", "machine": "<its id>" }` adds the source ([Admin API](#admin-api-api)).
 
 **Picking one.** The composer's model picker has a tab for the machine, named for it, with a dot: green while it
@@ -1341,7 +1350,7 @@ answers, amber while it does not, with why under its list. Its models say *On Wo
 
 **What goes where.** Each call carries the conversation as the model needs it, to that machine, over https alone —
 the network or the tailnet, its certificate pinned — with your agents' device's token; never this machine's keys,
-sign-ins or memory (a key goes only where you copy it: Copy keys on that machine's card). The model runs on that machine's keys, sign-ins or local GPU, and its Usage counts what it
+sign-ins or memory (a key goes only where you copy it: that machine's **Copy keys…**). The model runs on that machine's keys, sign-ins or local GPU, and its Usage counts what it
 spends, not yours. That machine keeps no memory of it: no briefing rides it, and nothing of the conversation is
 filed there.
 
@@ -1525,7 +1534,7 @@ An upstream is a destination. Nine types:
 | `codex` | Codex, OpenAI's coding agent, driven through its app-server (see next section). | Your ChatGPT sign-in, or an API key |
 | `cursor-sdk` | Cursor's agent through its official SDK, with a Cursor API key, where Settings › Experimental turns it on (see "Cursor, and its SDK behind Experimental"). | API key |
 | `qoder` | Your Qoder account's cloud models, no CLI needed (see [Subscriptions](#8-subscriptions-and-accounts)). | Account login or personal token |
-| `filament` | Another machine's models, made by the **Models** pill on that machine's card (see [Your other machines](#2-install-start-stop)). | This machine's agents' device there |
+| `filament` | Another machine's models, made by **Use its models and keys** in Settings › Machines (see [Your other machines](#2-install-start-stop)). | This machine's agents' device there |
 
 **Servers that only speak the Responses API.** Some OpenAI models and some newer servers offer `/v1/responses` but no
 `/v1/chat/completions`. Set the upstream's `wireApi` to `responses`, or leave it on `auto`. On `auto`, the OpenAI API
@@ -2762,10 +2771,10 @@ browsing. It is the same page the browser tab shows, served by the same running 
 copied, so a fix in the tree is live in that window on the next reload (Ctrl+R). The window opens at the one-time link
 `filament open --no-open` makes, so it is paired as this computer's own at Filament's own name, and its profile keeps
 the pairing: a window paired already goes straight on, its link's code left to run out unused. Such links for a browser
-on this computer push out only one another, never a code made in Settings › Remote access for another machine. Where no link can be
+on this computer push out only one another, never a code made in Settings › Machines for another machine. Where no link can be
 made (the Filament app holds its key, which makes links with its tray's Open in browser alone), the window opens at
 Filament's own name all the same: one paired already goes straight on, and one not yet paired asks for a code from
-Settings › Remote access, which pairs it at that name. The launcher finds a running Filament where its
+Settings › Machines, which pairs it at that name. The launcher finds a running Filament where its
 `listening.json` says, else at its config's port, by its `/health`, which answers without the owner key, and starts one
 only where none answers (`-NoStart` waits instead), for the data folder it names, known by its full path whatever its
 case. It waits up to three minutes for it to answer (`-WaitSeconds`), a line every ten seconds while it does — a first
@@ -2806,7 +2815,7 @@ Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin
   calls and change modes for you — and add its own tools (below) — as the app's window does; an IDE still to pair is
   handed a code that pairs it so. The number is what tells your IDE from another program asking in its name: a wrong
   one turns the ask away. The IDE says where to look, with **Open the Filament app**; **Not now** leaves it as it was,
-  asked again on your word, and **Type a code instead** takes a code from the app's Settings › Remote access. That is
+  asked again on your word, and **Type a code instead** takes a code from the app's Settings › Machines. That is
   how an IDE you used before the app keeps working once the app takes its Filament over (`POST /api/remote/ide-asks`,
   below). An IDE let in so still pairs no device, grants nothing to another machine and reads no keys: those stay
   the app's window's.
@@ -2847,7 +2856,7 @@ others listed in section 3) to tie a chat together, `x-filament-cwd` to name the
 ### Admin API (`/api/*`)
 
 Answered to this computer (a loopback request that no proxy handed on, with the owner key, the desktop app's window
-session or a browser here's full pairing — any such request where `server.loopbackTrust` is `legacy`: [Security](#15-security)), your own machines on the tailnet where **Trust my own tailnet login** is on, a paired device (a browser's cookie, a command
+session or a browser here's full pairing — any such request where `server.loopbackTrust` is `legacy`: [Security](#15-security)), your own machines on the tailnet where **My own login** (Over Tailscale) is on, a paired device (a browser's cookie, a command
 line's Bearer token: see [Remote access](#remote-access-this-filament-from-another-machine); a view-only one reads
 alone, and another machine's agents' device reaches its own chats alone), and `server.adminToken` sent as `x-filament-admin` or a Bearer token; anyone else is refused (403, with the
 pairing page named as `pair`): a program here without the owner key with `ownerKey: true`, a device unused for 90 days
@@ -2890,10 +2899,10 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `POST /api/remote/pair`, `GET`/`DELETE /api/remote/pair` | A pairing code (`{ "scope": "full" \| "view" }`), with the machine, the network listener's addresses, the certificate's fingerprint and a link for each; `here: true`, a browser here's code, with no network link (409 `loopbackTaken` where another program holds Filament's port at the other loopback address); the codes open; close one (`?id=`, as Settings does), or every one with none. This computer alone. |
 | `POST /api/remote/ide-asks`, `GET /api/remote/ide-asks`, `POST /api/remote/ide-asks/:id`, `POST /api/remote/ide-asks/:id/take` | An IDE here asks to press as the app's window does (`{ name }`; its page's sign-in names its device, or it is still to pair) → `{ id, secret, match }`, 409 where no app holds a key; the asks waiting, for the app's window alone (`{ asks: [{ id, name, paired, choices }], held }`, no secret); its answer `{ pick }` (the number the IDE shows; another turns the ask away, 409) or `{ allow: false }`, with the app's press key alone; the asker takes the answer by its secret (`{ state: waiting\|allowed\|declined\|wrong, code?, pageHost? }`) until it expires. This computer alone. `GET /api/remote/me` tells this computer `held`, `presses` and the browser here its sign-in names. |
 | `POST /api/remote/claim` | Claim a code (`{ code, name }`), answered before the caller is known, as `/api/group/hello` and `/api/group/enter` alone are too: a page gets its device's cookie, a command line (no `Origin`) its token, once. Over https, or from this machine (a proxy here, an SSH tunnel), alone: plain http from another machine is refused. A browser here's code is claimed on loopback, at this Filament's own name alone. |
-| `GET /api/remote/lan[?fresh=1][&firewall=0]`, `POST /api/remote/lan/firewall` | Reach this machine on my network: whether it is on, where it listens or why not, the certificate's fingerprint, the addresses, and on Windows what the firewall lets through (`fresh` reads it again; `firewall=0` reads it not, as another machine's app learning its ways asks); and Filament's firewall rule for the port, made once Windows asks the person at this machine to confirm (this computer alone). |
+| `GET /api/remote/lan[?fresh=1][&firewall=0]`, `POST /api/remote/lan/firewall` | On my network: whether it is on, where it listens or why not, the certificate's fingerprint, the addresses, and on Windows what the firewall lets through (`fresh` reads it again; `firewall=0` reads it not, as another machine's app learning its ways asks); and Filament's firewall rule for the port, made once Windows asks the person at this machine to confirm (this computer alone). |
 | `POST /api/remote/lan/new-key` | New key: the network listener's key and certificate made anew and served at once, its artifacts' address too (this computer alone); every machine and command line paired over the network pairs again. Answers the listener's state, its new fingerprint in it. |
 | `POST /api/owner/session` | A browser session for the desktop app's windows, for a call from this computer with the owner key alone (`x-filament-owner`, [Security](#15-security)): `{ token }`, which the app adds to its windows' calls to Filament's own address and port (`x-filament-owner-session`); any other call is refused (403). |
-| `POST /api/key-copies` | `{ ids }`: those providers' keys, open, for the desktop app to copy to another machine (Settings › Remote access › a machine's Copy keys). It answers the app's main process alone — the app's press key and the owner key itself on the call —; a page, a device, the command line and any other program are refused (403). Never logged. |
+| `POST /api/key-copies` | `{ ids }`: those providers' keys, open, for the desktop app to copy to another machine (Settings › Machines › a machine's Copy keys…). It answers the app's main process alone — the app's press key and the owner key itself on the call —; a page, a device, the command line and any other program are refused (403). Never logged. |
 | `GET /api/remote/me`, `POST /api/remote/sign-out` | Who calls (`local`, `admin`, `tailnet` with its `login`, or `device`, with the device), this machine, the addresses its page opens for another machine's app (`pages`) and what it does for another machine's desk (`desk`: `remote-key`, its chats' and projects' lists saying their repository's remote with `?remotes=1`; `person-copy`, a chat of yours started in a copy placed for it, Run on; `tunnel-device`, a device's token through an SSH tunnel taken as that device's); a device signs itself out. A device's call through a tunnel says `device`. |
 | `GET /api/remote/devices`, `PATCH`/`DELETE /api/remote/devices/<id>[?forget=1]` | The devices paired; rename one (`{ name }`), or switch an agents' device's grant (`{ "grants": { "agents": true } }`; `copies` is Run on); an agents' device's `copies` says what its machine keeps here, your chats in its copies among it (`chats`); revoke it (the agents of one of your machines: that machine is shut out here too, or they would let themselves in again), or forget one revoked. This computer, the admin token or a full device. |
 | `GET /api/remote-work`, `GET /api/remote-work/places?folder=`, `POST /api/remote-work`, `POST /api/remote-work/<id>/chat`, `POST /api/remote-work/<id>/check`, `POST /api/remote-work/<id>/back`, `DELETE /api/remote-work/<id>` | Run on, from this machine: `places` says where a chat in the folder may run — the folder in git (`here`), each machine kept for this Filament's agents (whether it answers and takes a chat of yours in a copy, its CPUs and load, memory, models and clones of the repository, what its grants let this Filament read), and the one it went to last (`last`). `{ machine, folder }` sends the folder's repository — uncommitted work and files in no commit with it, what stays here as a sub-agent's copy leaves it — to a machine kept for this Filament's agents, whose **Run on** or **Agents** is on there, and has it placed there for a chat of yours (`work.cwd`, where your device there starts it). The first send of a repository to a machine answers 409 with `ask` (the files, those in no commit, what stays here, and how many files Git LFS keeps, whose content stays here); the same body with `allow: { ask }`, that ask's `id`, sends it — its size is measured before any bundle is built, and it names the first 200 files in no commit and counts them all —, and a later send asks again only for a new file in no commit, or for LFS. `…/chat` `{ chat }` names the chat started there; `…/check` `{ seen? }` looks at what it changed there that the folder has not taken — the files, how each would come in, those that would stop it and the capture (`at`), nothing written; kept on the record as `waiting`, with `seen`, the chat's newest moment there the desk saw —; `…/back` brings what it changed into the folder as uncommitted edits, from where the last bring back left it — a file both sides changed stops it, nothing written (409 `conflicts` and `at`, the capture they came with), until `choices` by path (`yours`, `its`, `both`) or `overlap` (`markers`, `mine`) names a way with that `at` — changed there since, it says `moved` with what stops it now, nothing written; a file the folder will not take says so in `error`, nothing written and no choice to make (`partial` and `stuck`, the files to check by hand, where it could not all be put back); put back there as it went, the folder goes back too; 410 once its copy there went, or the folder here; 409 with `kind: "runs"` while a turn of its chat still runs there. A send or a bring back runs while its call stays open: one closed stops it. `DELETE` forgets it here, and its copy there stays that machine's to clear. Sends and bring backs are presses. |
@@ -2928,7 +2937,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
   holds its port at both, so no other program answers its name over the other (where one does, `filament doctor` names
   it, and no browser here pairs) —, and nothing outside this computer can reach it. Set
   `server.host` to `0.0.0.0` only if you mean to share the model endpoints, and keep `requireAuth` on. Shared for
-  remote access — Reach this machine on my network, `tailscale serve`, an SSH tunnel — another machine's browser or
+  remote access — On my network, `tailscale serve`, an SSH tunnel — another machine's browser or
   command line gets in by pairing alone, for as long as you leave it paired and it reaches this Filament at least once
   every 90 days ([Remote access](#remote-access-this-filament-from-another-machine)).
 - **Remote access is encrypted.** The network's listener is https alone, its certificate checked by the person against
@@ -2939,7 +2948,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
   connection on, cutting none that is open. While it runs it never makes a key of its own accord: a key file that is
   deleted or no longer reads is written again from the key it listens with, said in the log. A renewal that fails is
   said in the log and tried again the next day, the listener serving the certificate it has meanwhile.
-  **Certificate key › New key…** makes a new key, and every machine and command line paired over the network then
+  **New key…**, beside Certificate, makes a new key, and every machine and command line paired over the network then
   pairs again.
 - **Inbound keys** protect the model endpoints and are compared in constant time. Rotate them from Settings. The model endpoints and MCP answer only to a Host header that names this machine, as the console does (421 in the client's own error shape): a client that calls Filament by another name — a reverse proxy's, a LAN host name, Docker's `host.docker.internal` — needs it in `server.allowedHosts`.
 - **A client keeps to its own conversation**: `x-filament-chain`, which names a Filament session, is Filament's own header, and a client's is dropped (said on the record). **A client keeps to its own project's memory** unless it sends the owner key or the admin token — a client on this
@@ -3003,7 +3012,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   written or switched on, a connector added and a plugin switched on in Settings; a coding agent's program, its
   arguments, its environment, its home or its own MCP servers in the configuration; the listener opened beyond this
   computer, or its address moved to another beyond it (`server.host`, `server.lan.enabled`, `server.tailscale.serve`,
-  **Trust my own tailnet login** — `filament settings set server.lan.enabled true` among them); the model endpoints'
+  **My own login** — `filament settings set server.lan.enabled true` among them); the model endpoints'
   key no longer asked (`server.requireAuth` off), a host name added to those a browser may reach Filament under
   (`server.allowedHosts`), and the web hands let reach this computer's own and the network's private addresses
   (`agentLoop.web.allowPrivate`); the Cursor SDK
@@ -3037,14 +3046,14 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   tab on this computer and the command line among them: answer in the app's window. A paired full device — your other
   machine's
   page through an SSH tunnel among them — answers without the key, if its pairing was started in the app's
-  **Settings › Remote access**: a device paired from a code made without the app's key, and the agents' device it
+  **Settings › Machines**: a device paired from a code made without the app's key, and the agents' device it
   mints, answer nothing while the app runs, and the refusal says so — pair it again from the app. Nor does the admin
   token while the app runs: a program here can read it from the config, or set
-  it there. Nor does a tailnet login **Trust my own tailnet login** lets in: any program on your other machines signed
+  it there. Nor does a tailnet login **My own login** lets in: any program on your other machines signed
   in to your tailnet carries it. Filament believes that login only as `tailscale serve` hands it on, below a path its
   serve config alone holds (kept in Filament's data folder too): a program here that reaches the tailnet's door at this
   computer's own address and says the login itself is no one's there. A browser on your other machine reads and chats over the
-  tailnet without pairing; to answer from it, pair it once: make a code in the app's Settings › Remote access and open its
+  tailnet without pairing; to answer from it, pair it once: make a code in the app's Settings › Machines and open its
   tailnet link there.
   Where no app started this Filament — a server, Filament started on its own (`filament start`), one the app attached
   to — there is no press key: an answer or a setting goes through from any caller Filament knows (the owner key, a
@@ -3089,9 +3098,9 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   refused anywhere else, and a browser that cannot open that name (Safari) pairs nothing
   ([Remote access](#remote-access-this-filament-from-another-machine)). A client of memory's door with an inbound key,
   which every agent here may hold, reads its own project's sessions alone. Its calls to the admin API, the run socket,
-  a terminal and the browser's host are counted by the name it gives itself (its user agent) — **Calls
-  without the owner key** in Settings › Remote access, and `filament doctor`, say how many came since Filament started
-  and from which programs, its first call said in the log. **Programs on this computer** › **Any program** there
+  a terminal and the browser's host are counted by the name it gives itself (its user agent) — **Programs
+  on this computer** in Settings › Machines, and `filament doctor`, say how many came since Filament started
+  and from which programs, its first call said in the log. **Any** there
   (`legacy`) lets every program here in with no key — every other account on this computer, and whatever hands calls
   on over its loopback, too —, said in the log as Filament starts and by `filament doctor`; only this computer sets it —
   never a device, a tailnet login or the admin token —, and while the app runs, its window alone. A script of yours that calls the admin API sends the key from `owner.key`, read at each
@@ -3100,11 +3109,11 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   of yours. Another machine's agents' chats never touch the data folder that holds it, without **Full control**
   ([Their chats](#remote-access-this-filament-from-another-machine)): a call that names it, or a folder that holds it,
   is refused in words. What
-  that cannot stop: a program of theirs that **Without asking** lets run, which makes the name itself, Codex's sandbox
+  that cannot stop: a program of theirs that **Act without asking** lets run, which makes the name itself, Codex's sandbox
   and Cursor's own tools, which read without asking Filament, and a program that stops the desktop app and answers at
   its port.
 - **While the desktop app runs, pairing and another machine's agents' grants are its window's too.** A pairing code
-  (Make a code, `filament pair`) and a pill on another machine's agents' line (Agents, Full control and the rest) let
+  (**Add**, `filament pair`) and a switch for what another machine's agents may do here (Run its chats here, Full control and the rest) let
   another machine in, so they need the app's press key as an answer does, from this computer's programs, a tailnet
   login and the admin token alike: any program on your other machines signed in to your tailnet carries that login,
   and a program here can read the admin token from the config. Without it they are refused (HTTP 403), and `filament
@@ -3306,7 +3315,7 @@ longer kept is "Filament (its own calls)".
 | "This browser cannot open <machine>'s own name for Filament" | The browser cannot open a name under `.localhost` (Safari cannot). | Open the link in Chrome, Firefox or Edge, or use the Filament app. |
 | "<machine> did not answer at its own name for Filament in time" | Filament did not answer at its own name within five seconds: the computer is busy, or the browser is slow to open the name. | Open the link again in a moment; where it comes back each time, open it in Chrome, Firefox or Edge, or use the Filament app. |
 | "The Filament at … did not take the owner key in …" | The `filament` command line reads another data folder than the one that Filament runs from. | `--data-dir` names the folder it runs from. |
-| `filament doctor` says another program holds Filament's port at this computer's other loopback address | A program answers Filament's port at `[::1]` or `127.0.0.1`, whichever Filament could not take; no browser here pairs while it does, and one paired before was let go as Filament started (Settings › Remote access lists it revoked). | Stop that program, or set `server.port` to a free port and restart Filament. |
+| `filament doctor` says another program holds Filament's port at this computer's other loopback address | A program answers Filament's port at `[::1]` or `127.0.0.1`, whichever Filament could not take; no browser here pairs while it does, and one paired before was let go as Filament started (Settings › Machines lists it revoked). | Stop that program, or set `server.port` to a free port and restart Filament. |
 | "no route matches" | No route's pattern fits the model name. | Check the Routes page's "Try a model name" box; add or reorder a route. |
 | The agent replies, but a note says "… is not a model X offers" | The name after the prefix is not one of the agent's ids. | Use a name from the cheat sheet or `/v1/models`. |
 | Your tool loses the connection and reconnects a few seconds later, repeatedly | Filament was restarted while the chat was flowing through it (a code update, or the app's Restart); the app brings it back within seconds. | Restart when nothing is in flight; a restart waits for in-flight turns (up to 20 s). |
@@ -3343,7 +3352,7 @@ sizes and shapes, not text). Bodies are redacted of secrets before they are stor
 
 **Can I run it for my whole network?** Yes. For a tool on another machine that calls the model endpoints, set
 `server.host` to `0.0.0.0` and keep `requireAuth` on: it uses an inbound key. To drive Filament from another machine's
-browser or command line, turn on Settings › Remote access › Reach this machine on my network and pair there: it drives
+browser or command line, turn on Settings › Machines › On my network and pair there: it drives
 Filament as you do, or only reads it, over https ([Remote access](#remote-access-this-filament-from-another-machine)).
 If the other machine calls Filament by a name rather than its address, add that name to `allowedHosts`.
 
@@ -3377,7 +3386,7 @@ gets the earlier turns handed over once; going back from an agent strips its uns
 | Fast mode | Anthropic's research preview that serves Opus at higher output speed for a higher price. |
 | Inbound key | The key your tools show to Filament. Different from upstream API keys. |
 | Owner key | `owner.key` in the data folder, made anew at each start: how Filament knows a program on this computer is you. The desktop app and the `filament` command line send it ([Security](#15-security)). |
-| Paired device | A browser, app or command line that claimed a pairing code: Filament answers it by its token or cookie, and Settings › Remote access lists it ([Remote access](#remote-access-this-filament-from-another-machine)). |
+| Paired device | A browser, app or command line that claimed a pairing code: Filament answers it by its token or cookie, and Settings › Machines lists it ([Remote access](#remote-access-this-filament-from-another-machine)). |
 | Route | A model-name pattern mapped to an upstream and a model there. |
 | Seeding | Handing a chat's earlier turns to an agent session that is new. |
 | Upstream | A destination: a provider, a router, an account, or a local agent. |
@@ -7521,7 +7530,7 @@ sidebar's **Artifacts** entry lists them all: All or Pinned, a search over title
 a filter by type, project and the model that made it, by month. Filament keeps them in the data folder's `artifacts/`.
 
 **From another machine.** A `.art.localhost` name is this machine's own, so a paired device reaches the artifacts at
-an address of their own on the network: with Reach this machine on my network on, `https://<this machine's
+an address of their own on the network: with On my network on, `https://<this machine's
 address>:20344/<name>/` — the network port's next, its certificate the same — answers this machine and the devices
 paired with it alone (a view-only device reads each as a still preview, and its opening one is no view of it), and the
 harness there frames and links them at it. Windows Firewall's **Allow** opens both ports. Every artifact of the machine
@@ -7693,8 +7702,8 @@ server](server.md#1-what-a-server-runs).
 
 **Which machine's browser a chat uses.** A chat's browser is the desktop app of whoever drives the chat, the one who
 sent its newest message: from this computer (or with the admin token, or your own tailnet login), this machine's app;
-from a paired full device, that device's own desktop app while it is connected — it connects only with that
-machine's **Browser** pill on there (below). Where that app is not connected, the chat uses this machine's
+from a paired full device, that device's own desktop app while it is connected — it connects only with **Use
+my browser** on there for that machine (below). Where that app is not connected, the chat uses this machine's
 app, and with no app connected, Chrome or Chromium on this machine, headless. A view-only device never
 drives a chat, and another machine's agents' chats use this machine's browser, never their machine's app. Pages open
 stay where they opened when someone else takes the chat over; that person's new pages open in their own app. When an
@@ -7707,8 +7716,8 @@ sign-ins went. With no browser to open them in, the pages wait for one. When an 
 they open again in it the same way, and keeps the rest; it stops once it holds no page and this machine's app is
 connected.
 
-**Your chats on another machine, in this app.** In the desktop app, Settings › Remote access › Machines, the
-**Browser** pill on the line *What this machine may do on <machine>* — off until you press it — makes this app the browser of the chats you drive on
+**Your chats on another machine, in this app.** In the desktop app, pick the machine in Settings › Machines:
+**Use my browser**, under *On <this one>, <machine> may* — off until you switch it on — makes this app the browser of the chats you drive on
 that machine: its agent opens their pages here, real pages of this app, and that machine's Browser pane in this window
 draws them where it stands, live, to use and **Take over** as here; a page this app does not hold, the pane casts. They
 are signed in to nothing of yours: each machine has a profile of its own in this app, apart from this computer's agent
@@ -8900,7 +8909,7 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   project made for its folder, where no other chat is in it, and the folders it created, while they are empty. The
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
 - **On another machine.** In a chat of yours the tool also takes `machine`, paired or not; where a machine of yours is
-  paired for Filament's agents and lets this one's **Agents** in (Remote access), your agent can start the thread
+  paired for Filament's agents and lets this one's work there (**Run my chats there**, Settings › Machines), your agent can start the thread
   there: a chat of its own on that machine, on the model it names or your chat's, where that model answers there —
   never another picked quietly; a
   provider named is refused, as is a model that does not answer there, with that machine's models. It runs in your
@@ -9073,8 +9082,8 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   its branch now, as Bring back does; past 65 minutes, or behind a bring back already under way, it exits 5 (busy),
   saying to try again later.
 - **Watch through another machine.** If your laptop is paired with a desktop that started a thread on a build server,
-  choose **Watch** on the thread card or stand-in, then **Request view**. On the build server open **Settings › Remote
-  access › Thread views**, check the requesting device, desktop and thread, then choose **Allow 15 minutes** or **Deny**.
+  choose **Watch** on the thread card or stand-in, then **Request view**. On the build server open **Settings ›
+  Machines › Chats others may watch**, check the requesting device, desktop and thread, then choose **Allow 15 minutes** or **Deny**.
   Requests expire after five minutes. **End view** stops sharing early. The viewer shows messages, replies and current
   activity. **Older** reads earlier turns. If you lose the connection it hides the text and tries to read again.
   For replies, tools or decisions, pair with the server using **Add a machine** and use **Open directly**. Your
@@ -10773,7 +10782,7 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
 - **Connect other apps**: Filament's address without and with `/v1`, each with Copy and the apps that take it; where
   it listens — **This computer only** (`127.0.0.1`) or **Every network address** (`0.0.0.0`); another address the
   configuration holds is shown and kept until you pick one — and its port, which take effect after a restart (the page
-  says so while they wait; for a phone or another computer, Settings › Remote access pairs it instead); the inbound keys,
+  says so while they wait; for a phone or another computer, Settings › Machines pairs it instead); the inbound keys,
   masked — **Copy** puts one on the clipboard and nowhere else, **Make a new key** puts a new one first and the four
   before it keep working; whether apps must send a key; a block to copy for Claude Code, Codex or an SDK, which
   names your key and never holds it; memory's door for other agents; and under Advanced the extra host names and the

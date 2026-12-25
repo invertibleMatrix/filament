@@ -1,5 +1,5 @@
 // @ts-check
-// Share on my tailnet (the owner's remote Filament of 11-06, Part 2; services/tailscale.js): one switch has Tailscale's
+// Over Tailscale (the owner's remote Filament of 11-06, Part 2; services/tailscale.js): one switch has Tailscale's
 // command line serve this Filament at https://<machine>.<tailnet>.ts.net, to doors of its own on loopback; the guards
 // let the tailnet's name in at that door alone, and — where it is trusted — a machine signed in to the tailnet as this
 // one is. Tailscale here is a stand-in that keeps a serve config as the real one does, run through the exec seam.

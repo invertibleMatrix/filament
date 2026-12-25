@@ -1,5 +1,5 @@
 // @ts-check
-// Vendors the QR encoder Settings › Remote access draws a pairing link's code with (the remote desk of 11-22, s4e):
+// Vendors the QR encoder Settings › Machines draws a pairing link's code with (the remote desk of 11-22, s4e):
 // qrcode-generator, Kazuhiko Arase's, MIT, at the exact version below — its ES module copied verbatim into
 // `src/ui/harness/vendor/qr/qrcode.mjs`, and its licence beside it (the package ships its MIT notice in the module's
 // head, and no LICENSE file: the one written here is that notice's licence, its copyright line as the module says it).

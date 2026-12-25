@@ -454,7 +454,7 @@ describe("a background command on another machine", () => {
     try {
       const id2 = await chat("auto");
       await turn(id2, "CASE:there TAG:g1 make the file there");
-      assert.match(String(seen("g1", 1)?.last), /Workstation lets this Filament's agents work there no more: its grant is switched off there — switch it on in Settings › Remote access on Workstation/);
+      assert.match(String(seen("g1", 1)?.last), /Workstation lets this Filament's agents work there no more: its grant is switched off there — switch it on in Settings › Machines on Workstation/);
       assert.equal(existsSync(join(thereRepo, "ran-g1.txt")), false);
     } finally {
       await grant(true);

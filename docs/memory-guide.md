@@ -2588,7 +2588,7 @@ A change rolled back leaves no row. The feed keeps 30 days.
 
 An agent that follows memory opens the stream with `?project=`, keeps the last `id`, and reads the card of a claim it
 cares about when a change names it. Like every admin route, it answers this computer, a device paired in
-Settings › Remote access (a command line's token as a bearer token), or `server.adminToken` as a bearer token:
+Settings › Machines (a command line's token as a bearer token), or `server.adminToken` as a bearer token:
 
 ```bash
 curl -N "http://127.0.0.1:<port>/api/memory/claims/stream?project=<id>"

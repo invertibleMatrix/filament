@@ -8,7 +8,7 @@
 // proxy (http/guards.js `ownerOf`), and is taken out of the request as it is read, so no route, record or log holds it
 // — never an environment, an argument or an answer either. This computer's calls without it, or a pairing, are no one's
 // (`server.loopbackTrust` "token", the schema's own), or answered all the same where it is "legacy"; either way they are
-// counted by the program that sent them (`tokenless`), which Settings › Remote access and `filament doctor` say.
+// counted by the program that sent them (`tokenless`), which Settings › Machines and `filament doctor` say.
 import { removeFileSync } from "../files/remove-tree.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";

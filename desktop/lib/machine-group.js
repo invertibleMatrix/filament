@@ -118,7 +118,7 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
     const lan = await ask("/remote/lan");
     if (!lan.json?.firewall?.fix) return "";
     const f = await ask("/remote/lan/firewall", { method: "POST", body: {}, ms: ASKED_MS });
-    return f.status === 200 && f.json?.firewall?.open !== false ? "" : `Windows still keeps your machines from opening this computer: ${f.status === 200 ? f.json?.firewall?.words : refusal(f)}. Settings › Remote access lets them in.`;
+    return f.status === 200 && f.json?.firewall?.open !== false ? "" : `Windows still keeps your machines from opening this computer: ${f.status === 200 ? f.json?.firewall?.words : refusal(f)}. Settings › Machines lets them in.`;
   }
 
   /**
@@ -138,7 +138,7 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
       try {
         await openHere();
       } catch (/** @type {any} */ e) {
-        words = `This computer could not be opened to your machines: ${e?.message || e}. Settings › Remote access says more.`;
+        words = `This computer could not be opened to your machines: ${e?.message || e}. Settings › Machines says more.`;
       }
     const taken = await introduce({ here: ask, there: askThere(r), as, name: m.name, mark: there.json.mark, gone: mine.json.gone });
     if (!taken.ok) return taken;

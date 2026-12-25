@@ -276,7 +276,7 @@ export function filamentDestination(upstream, { machines, inFlight, silentMs = S
    */
   const unanswered = (e) =>
     e?.code === "FILAMENT_PIN"
-      ? gone(`${named}: its certificate changed — ${e.message}. If that machine's was made anew, pair it again from its Settings › Remote access`, e)
+      ? gone(`${named}: its certificate changed — ${e.message}. If that machine's was made anew, pair it again from its Settings › Machines`, e)
       : gone(`${named} did not answer: ${e?.cause?.code || e?.code || e?.message || e}`, e);
   /** A redirect, which a call never follows: the machine offline, said with where it sent the call. @param {Response} r */
   const redirectGone = (r) => {

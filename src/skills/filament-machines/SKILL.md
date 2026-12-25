@@ -75,12 +75,12 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - The menu's first line opens the **Machines page**. Each machine has buttons under its gauges: **New chat** (on that
   machine), **Update…** or **Cancel update**, **In the left bar** (its chats listed here or left out), and
   **Disconnect** or **Connect**. A press on its name shows that machine whole.
-- The page, **Settings › Machines**: Map and List show both directions of each link. Select a machine to open its
-  inspector beside the map or at the bottom on a phone. Switches change what this machine allows. **Change on**
-  opens the other machine's settings. **Add a machine** or **L** opens a sheet with a one-time code. On the other
-  machine, choose **Add a machine**, then **Enter a code instead…**. On a new full desktop pairing, review the chats and
-  coding agents checkbox before **Pair**. Model access, browser access and acting without asking stay off.
-  **Show** reveals the tailnet name and link. **Refresh** checks every machine again.
+- The page, **Settings › Machines**, lists this computer, **Your machines**, **Servers you rent** and every browser.
+  Pick one: its details say what is wrong, a switch for each thing it may do here and, in a line that opens, for
+  each thing this one may do there. **Map** shows the links and loads.
+  **Add** › **A computer with Filament** makes a one-time code; on the other computer the same, then **Enter a code…**.
+  On a new full desktop pairing, review the chats and coding agents checkbox before **Pair**. Models, the browser and
+  acting without asking stay off. **Show** reveals the tailnet name and link; the round arrow asks them all again.
 - `filament desk map` reads saved links and incoming grants locally. Unknown access needs a desktop check.
 
 ## The desk
@@ -94,7 +94,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   fits, name. A chat and its threads are one group, wherever each runs; a pinned one is under **Pinned**.
   **Group by › Machine** groups them. A machine that does not answer keeps its rows, greyed.
 - **Left bar**: every machine's chats are listed by default. The filter's **Machines**, a machine's **⋯ › Show chats
-  in the left bar**, its **Left bar** pill in Settings › Remote access and `filament desk hide|show <machine>` leave one
+  in the left bar**, **List its chats in the left bar** in Settings › Machines and `filament desk hide|show <machine>` leave one
   out or list it again (`ui.desk.hidden`, one setting for all four; the filter's This computer alone leaves out all).
   Left out, its chats leave the list, Now and Ctrl+K, but for a Run on chat whose changes wait to come back; its chip
   still counts what waits, and picking it opens that machine. `filament desk` lists each.
@@ -174,7 +174,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 
 - The Start's chip reads "Start a new chat in <project> on **This computer**". Its menu: **This computer**, **Auto**,
   each machine this Filament's agents keep a device on (its hover says why it would or would not take the chat),
-  **Let your chats run on a machine…** (Settings › Remote access here). Desktop app only, and the chat needs a folder.
+  **Let your chats run on a machine…** (Settings › Machines here). Desktop app only, and the chat needs a folder.
 - **Auto** picks by a clean clone at your commit, how idle and how free the machine is, how many chats work there, and
   whether your model answers there; the chip says "Auto → Studio" and why.
 - **Where it runs**: a clean clone there at your commit, with nothing uncommitted here, runs the chat in that clone;
@@ -195,8 +195,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   would use. The first message is words alone: files, a brief, `/workflow`, `/plan`, `/goal`, `/steer-fork` and
   @names are refused. So are a new worktree in **Works in** and a chat handed from a Space.
 - One copy holds one chat. A turn of a chat whose copy went is refused; the next new chat there sends a fresh copy.
-- The machine must allow it. Here: **Agents** on its card, on the line "What this machine may do on <name>" (Run on
-  comes with it). Or on it: this computer's card, **Run on** alone.
+- The machine must allow it: here, **Run my chats there** on its details (Run on comes with it); or on that machine,
+  **Run chats I send from it** for this one, which allows Run on alone.
 
 ## Bring back: a Run on chat's changes, here
 
@@ -223,7 +223,7 @@ there (skill **filament-servers**). An older machine opens its whole page instea
 
 ## Common problems
 
-- **Sign in again** on a machine: it signed this one out. Make a code there, then **Pair again…** in its inspector
+- **Signed out** by a machine: it signed this one out. Make a code there, then **Pair again…** on its details
   here; it keeps its place and settings.
 - **"Why does it say offline?"**: the machines menu says why under its name, and its hover says more. Then check, on
   that machine: it is awake, Filament is open there, and it is on the same network, tailnet or tunnel as when it was
