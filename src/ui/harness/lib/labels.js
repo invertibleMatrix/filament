@@ -813,6 +813,13 @@ export const chatTagWords = (text) => String(text || "").replace(CHAT_LINK, (_, 
 /** The skills' names the page has read (the `$` list's reads, `noteSkillNames`): what a sent `$<name>` chips by. */
 const skillNames = new Set();
 let skillsRead = false;
+/**
+ * The skills a list or a picker offers: all but Filament's own that its index, filament-skill, leads to (`guide`), which
+ * an agent loads by name as it needs one (the owner's of 12-26). One turned on somewhere shows there, to turn off.
+ * @template {{ guide?: boolean, on?: { on?: boolean } }} S @param {readonly S[] | null | undefined} skills @returns {S[]}
+ */
+export const listedSkills = (skills) => (skills || []).filter((s) => !s?.guide || s.on?.on === true);
+
 /** The page read the skills: their names, as each is called — yours, and the plugins' `<plugin>:<name>`. @param {Iterable<string>} names */
 export function noteSkillNames(names) {
   for (const n of names) if (n) skillNames.add(String(n));

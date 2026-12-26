@@ -943,6 +943,14 @@ describe("Library › Agents", () => {
     }
   });
 
+  // (fails before: yes — the owner's of 12-26: "in agents page i should only get the meta filament-skill to choose")
+  test("Add skills offers Filament's index and none it leads to; one the card has already stands there, to take out", async () => {
+    const library = [{ name: "pdf", description: "PDFs" }, { name: "filament-skill", description: "How Filament works", shipped: true }, { name: "filament-memory", description: "Memory", shipped: true, guide: true }, { name: "filament-tools", description: "Tools", shipped: true, guide: true }];
+    const p = await open({ saved: [{ ...SECURITY, skills: [{ name: "filament-tools", load: "demand" }] }], library });
+    /** @type {any} */ (btn(cardOf(p.body, "security"), "Edit")).dispatch("click");
+    assert.deepEqual([...addSkills(p, p.editor()).names()].sort(), ["filament-skill", "filament-tools", "pdf"]);
+  });
+
   // (fails before: yes — the owner's of 12-23: "there is no way to search the skills, what if there were so so many")
   test("Add skills over a long Library: yours before Filament's; a search holds every word in a name or in what it is for, a name first; the arrows and Enter tick; a search that finds none says so", async () => {
     const many = Array.from({ length: 200 }, (_, i) => ({ name: `team-skill-${i}`, description: i === 150 ? "Tag a release and cut the notes" : "One of many" }));

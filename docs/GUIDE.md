@@ -1350,10 +1350,9 @@ is unsure. One without a clone of the project gets a `cwd` from you, or no
 run: your agent does not clone a repository there unasked.
 
 **One check on every machine.** *Run the tests on all my machines* — Filament ships a skill for it,
-*run-everywhere*. Like every skill Filament ships but its index it is on nowhere until you turn it on (Library › Skills), so your
+*run-everywhere*. Like every skill Filament ships but its index it is on nowhere and in no list, so your
 agent learns of it where it lists your machines, and from the index, *filament-skill*: `list_machines` ends by naming it, and the agent loads it with its
-skill tool before the runs, which turns nothing on. Tag `$run-everywhere` in your message to have it loaded at once,
-or turn it on where you want every agent to know it. It tells your agent to:
+skill tool before the runs, which turns nothing on. Write `$run-everywhere` in your message to have it loaded at once. It tells your agent to:
 
 1. List the machines first, then run on each that answers and has a clone of the project, and on this one.
 2. Make every run test this machine's commit, and print the commit it ran at. A clone there is left as it is: each
@@ -3941,7 +3940,8 @@ visit. **Show for** picks the place the list shows — All chats, a Space of you
 where a change goes. The box at the top, **Always on in** the place, holds its skills as tags, how many, and about how
 many tokens their lines add to every message; with none, it says every skill below still works when you tag it. Then
 three groups, one search over them: **Yours**, the skills you added or made; **From your plugins**, on wherever their
-plugin is on; and **Comes with Filament**, Filament's own, read-only, as tags (**Show as a list** gives them rows). A
+plugin is on; and **Comes with Filament**, Filament's own, read-only: **filament-skill** alone, the index that leads an
+agent to every other how-to about Filament, which it loads by name as it needs one. A
 row is named by its tag (`$pdf`, which opens its page), with where it came from (*Made in Filament*, *From git*, *From
 Claude Code's folder*, *From a folder*) and, for a place, where its state there comes from (*as Work*, *Filament's
 default*) or where else it is always on; its description in one line; its **Where** button; and **⋯** with

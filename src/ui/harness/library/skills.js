@@ -5,7 +5,8 @@
 // list is a view: Show for (lib/show-for.js) picks the place whose chats it shows, and each row's Where button
 // (lib/where.js) says in words where it is always on and opens every place's switch, so no switch writes to a place a
 // picker above had set. Three groups: yours (Copy, Open, Update from git, Remove from Filament in ⋯), those your
-// plugins bring (on wherever their plugin is), and Filament's own; the search goes over all three. The list draws in
+// plugins bring (on wherever their plugin is), and Filament's own index, which leads to the rest of its how-tos
+// (lib/labels.js `listedSkills`); the search goes over all three. The list draws in
 // place (dom.js `morphChildren`), so a Where popover stays open over the redraw its write asks for. Add skill, and a
 // first visit's three ways to add one, open Add a skill (library/add-skill.js) on a tab: a link or a folder, what the
 // coding agents keep, or a new one written here; what it adds is on nowhere, tagged when needed. A first visit shows
@@ -20,6 +21,7 @@ import { changeWords, showFor } from "../lib/show-for.js";
 import { pluginItem, skillItem, whereButton, whereButtonWords } from "../lib/where.js";
 import { browseFolder } from "../lib/folder-browse.js";
 import { openAddSkill, repoWords } from "./add-skill.js";
+import { listedSkills } from "../lib/labels.js";
 import { routeFor } from "../lib/router.js";
 
 /**
@@ -124,19 +126,6 @@ export function agentsCard(agents) {
 export const byName = (a, b) => a.name.localeCompare(b.name, "en", { ignorePunctuation: true }) || a.name.localeCompare(b.name);
 
 /**
- * Under Filament's own skills as tags: which are always on at the place shown, and that the rest work when tagged.
- * @param {{ name: string, on?: { on: boolean, from: string | null } }[]} shipped @param {string} [shown]
- */
-export function shippedHint(shipped, shown = "all") {
-  const on = shipped.filter((s) => s.on?.on);
-  const open = "Open one to read it or change where it's on.";
-  if (!on.length) return `Each works when you tag it. ${open}`;
-  const why = on.every((s) => s.on?.from === "filament") ? " by Filament's default" : shown === "all" ? "" : " here";
-  const rest = on.length < shipped.length ? "; the rest work when you tag them." : ".";
-  return `${andWords(on.map((s) => `$${s.name}`))} ${on.length === 1 ? "is" : "are"} always on${why}${rest} ${open}`;
-}
-
-/**
  * What Remove from Filament… says first, by where the skill came from; a made one's page names its books.
  * @param {{ kind: string, from: string, fromWords?: string, books?: any[] }} s
  */
@@ -217,8 +206,6 @@ export function renderSkills(body, cb = {}, io = {}) {
   /** The skills whose Update from git is under way: ⋯ says so, and takes no second press. @type {Set<string>} */
   const updating = new Set();
   let filter = "";
-  /** Filament's own as rows, each with its Where button, rather than tags. */
-  let shippedRows = false;
   /** What the coding agents keep on this computer, read while you have no skills of your own. @type {any[] | null} */
   let found = null;
   const whereIo = { h: m, ...(io.popover ? { popover: io.popover } : {}) };
@@ -253,7 +240,7 @@ export function renderSkills(body, cb = {}, io = {}) {
 
   const yours = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind !== "shipped" && s.kind !== "pack").sort(byName);
   const packs = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind === "pack").sort(byName);
-  const shipped = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind === "shipped").sort(byName);
+  const shipped = () => listedSkills(/** @type {any[]} */ (data?.skills)).filter((s) => s.kind === "shipped").sort(byName);
   const placeLabel = () => (picked ? picked.name : "All chats");
   const open = (/** @type {string} */ name) => go(routeFor("library", { page: "skills", scope: name }));
 
@@ -484,10 +471,8 @@ export function renderSkills(body, cb = {}, io = {}) {
       pluginsHit.length ? m("section", { class: "skl-sec", "data-key": "plugins" }, secHead("From your plugins", "on wherever their plugin is on"), ...pluginsHit.map(pluginEl)) : null,
       oursHit.length
         ? m("section", { class: "skl-sec", "data-key": "shipped" },
-            secHead("Comes with Filament", `${ours.length} · how-tos about Filament itself, read-only`, q ? null : btn(m, shippedRows ? "Show as tags" : "Show as a list", "ghost", () => { shippedRows = !shippedRows; draw(); }, { key: "as" })),
-            shippedRows || q
-              ? m("div", { class: "skl-list", "data-key": "rows" }, ...oursHit.map(rowEl))
-              : m("div", { class: "skl-ship", "data-key": "tags" }, m("div", { class: "skl-tags is-box" }, ...ours.map(tagEl)), m("p", { class: "skl-hint" }, shippedHint(ours, shown))))
+            secHead("Comes with Filament", "leads agents to every how-to about Filament itself, read-only"),
+            m("div", { class: "skl-list" }, ...oursHit.map(rowEl)))
         : null,
       q && !mineHit.length && !theirsHit.length && !oursHit.length && !pluginsHit.length ? m("p", { class: "mcps-quiet", "data-key": "none" }, "No skill holds those words.") : null,
     ].filter(Boolean));

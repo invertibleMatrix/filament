@@ -146,8 +146,8 @@ export function agentCardRoutes(a) {
   const told = (tag) => events.publish("config", { type: "agents-changed", tag });
   /** @type {ReturnType<typeof import("../../app/skill-store.js").createSkillStore> | null} */
   const skillStore = a.skillStore ?? null;
-  /** The Library's skills a card may carry, for the editor's Skills: those whose folder is there, by name and what each is for, those that ship marked. */
-  const library = () => (skillStore ? skillStore.list().filter((s) => s.there).map((s) => ({ name: s.name, description: s.description, ...(s.previous && s.previous !== s.name ? { previous: s.previous } : {}), ...(s.kind === "shipped" ? { shipped: true } : {}) })) : []);
+  /** The Library's skills a card may carry, for the editor's Skills: those whose folder is there, by name and what each is for, those that ship marked, and those the index leads to (`guide`). */
+  const library = () => (skillStore ? skillStore.list().filter((s) => s.there).map((s) => ({ name: s.name, description: s.description, ...(s.previous && s.previous !== s.name ? { previous: s.previous } : {}), ...(s.kind === "shipped" ? { shipped: true } : {}), ...(s.guide ? { guide: true } : {}) })) : []);
   /**
    * How far a card lets file-editing workers start with nobody asked: none, one at a time, side by side. A card that says
    * nothing of it leaves it to Settings › Experimental's switch, on for every chat. @param {any} card

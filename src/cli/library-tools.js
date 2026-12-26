@@ -409,10 +409,12 @@ export async function runSkills(client, r) {
   if (sub === "list") {
     /** @type {any} */
     const all = await client.get(`/skills?place=${enc(place.scope)}`);
-    const rows = (all.skills || []).map((/** @type {any} */ s) => [s.name, skillOn(s.on), s.fromWords || s.kind || "", oneLine(s.description, 70)]);
+    // Filament's own but its index go unlisted, as on the page: the index leads to them.
+    const led = (all.skills || []).filter((/** @type {any} */ s) => s.guide && !s.on?.on).length;
+    const rows = (all.skills || []).filter((/** @type {any} */ s) => !s.guide || s.on?.on).map((/** @type {any} */ s) => [s.name, skillOn(s.on), s.fromWords || s.kind || "", oneLine(s.description, 70)]);
     const plugins = (all.plugins || []).map((/** @type {any} */ p) => `  ${p.title || p.name} (${p.on ? "on" : "off"}): ${[...(p.skills || []), ...(p.commands || [])].join(", ")}`);
     return {
-      lines: [`Skills at ${all.place?.label || place.words} (${all.count ?? "?"} of at most ${all.most ?? "?"} reach a chat there):`, table([["NAME", "HERE", "FROM", "WHAT IT IS FOR"], ...rows]), ...(plugins.length ? ["From plugins:", ...plugins] : [])],
+      lines: [`Skills at ${all.place?.label || place.words} (${all.count ?? "?"} of at most ${all.most ?? "?"} reach a chat there):`, table([["NAME", "HERE", "FROM", "WHAT IT IS FOR"], ...rows]), ...(led ? [`filament-skill leads to ${led} more of Filament's own, each loaded by its name.`] : []), ...(plugins.length ? ["From plugins:", ...plugins] : [])],
       json: all,
     };
   }

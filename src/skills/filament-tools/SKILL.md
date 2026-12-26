@@ -157,7 +157,8 @@ library connectors` and `filament library plugins`: the skill **filament-connect
   button says where it is always on ("Always on · off in Lumen", or "When tagged") and opens every place's switch, with
   **Reset** (`skills.on`; a chat's own settings switch one for that chat alone). Three groups, one search: yours (⋯: **Copy**, **Open**,
   **Update from git**, **Remove from Filament…**), those your plugins bring (on wherever their plugin is), and
-  Filament's own. **How skills work** says it in a few lines.
+  Filament's own index, **filament-skill** (the rest of Filament's own are in no list: it leads to them, by name).
+  **How skills work** says it in a few lines.
 - **Add skill** opens **Add a skill** on three tabs: **From a link or folder** (a git address, copied and fetched again
   by Update from git, or a folder read where it stands, every skill it holds), **From your agents** (what Claude Code,
   Codex and Cursor keep on this computer, none ticked, **Tick all** per agent, a project's own `.claude/skills` on

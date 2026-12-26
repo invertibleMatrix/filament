@@ -482,7 +482,6 @@
 .skl-ao-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font-size: var(--text-ui-base); color: var(--aq-label); }
 .skl-ao-say { margin: 0; font-size: var(--text-ui-xs); line-height: 1.5; color: var(--aq-label-2); }
 .skl-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; }
-.skl-tags.is-box { margin: 0; padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
 .skl-tag {
   display: inline-flex; align-items: center; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: var(--aq-control);
   font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--aq-label); white-space: nowrap; cursor: pointer;
@@ -527,8 +526,6 @@
 .skl-plugin + .skl-plugin { margin-top: 10px; }
 .skl-plugin-h { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; border-radius: 12px 12px 0 0; background: color-mix(in srgb, var(--aq-label) 2.5%, transparent); }
 .skl-plugin-name { font-size: var(--text-ui-base); color: var(--aq-label); }
-.skl-ship { display: flex; flex-direction: column; gap: 6px; }
-.skl-hint { margin: 0; font-size: var(--text-ui-xs); line-height: 1.45; color: var(--aq-label-2); }
 /* A first visit: three ways to add a skill, then How skills work. */
 .skl-adds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .skl-add-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }

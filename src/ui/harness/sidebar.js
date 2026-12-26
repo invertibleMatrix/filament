@@ -27,7 +27,7 @@ import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, deskHidden, listedProjectName, onConfigMoved, setDeskHidden, state } from "./state.js";
 import { thereLine, thereState } from "./lib/threads-pane.js";
-import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadOfWords, threadsFolded, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, possessive, sideChatsUnder, projectCountWords } from "./lib/labels.js";
+import { listedSkills, sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadOfWords, threadsFolded, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, possessive, sideChatsUnder, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
@@ -1317,7 +1317,7 @@ export function createSidebar(host, cb, rail = null) {
   async function readSkillsCount() {
     const mine = ++skillsAsked;
     const skills = await api("/skills?place=all").catch(() => null);
-    if (mine === skillsAsked) paintCount("skills", skills ? (Array.isArray(skills.skills) ? skills.skills.length : 0) : null);
+    if (mine === skillsAsked) paintCount("skills", skills ? (Array.isArray(skills.skills) ? listedSkills(skills.skills).length : 0) : null);
   }
   /** The reads of the memories' count asked: an answer to one asked before the last is let go. */
   let memoryAsked = 0;

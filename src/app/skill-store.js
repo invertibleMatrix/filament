@@ -34,7 +34,8 @@ import { replaceFileSync } from "../files/replace-file.js";
  * A skill as the page shows it: a record's words, or one Filament ships (`shipped`, from `filament`) or a pack brings
  * (`pack`), with its SKILL.md's description and whether its folder is still there.
  * @typedef {{ name: string, previous?: string, kind: SkillRecord["kind"] | "shipped" | "pack", from: string, fromWords: string, path: string,
- *   description: string, there: boolean, at: number, url?: string, ref?: string, sha?: string, hides?: boolean }} SkillView
+ *   description: string, there: boolean, at: number, url?: string, ref?: string, sha?: string, hides?: boolean, guide?: true }} SkillView
+ *   `guide`: one of Filament's own its index (filament-skill) leads to, which an agent loads by name: listed nowhere;
  *   `hides`: a pack's, where one of yours has its name, which is back once Filament starts without the pack
  */
 
@@ -344,7 +345,9 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
     };
   };
   /** The skills Filament ships. */
-  const shipped = folderOf(shippedDir, { kind: "shipped", from: "filament", fromWords: FROM_WORDS.filament });
+  const shippedNow = folderOf(shippedDir, { kind: "shipped", from: "filament", fromWords: FROM_WORDS.filament });
+  /** @returns {SkillView[]} */
+  const shipped = () => shippedNow().map((s) => (SKILLS_ON_SHIPPED.some((x) => x.name === s.name) ? s : { ...s, guide: true }));
   /** The pack's. */
   const packed = folderOf(pack?.dir ?? null, { kind: "pack", from: "pack", fromWords: `the pack ${pack?.name}` });
   /** Whether the pack holds a skill of a name, which then hides yours. @param {string} name */

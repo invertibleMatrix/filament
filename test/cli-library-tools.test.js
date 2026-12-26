@@ -143,17 +143,19 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     assert.deepEqual((await run(["library", "skills", "show", former])).out, show.out);
     const listing = async () => (await run(["library", "skills", "--chat", chat])).text;
     const before = await listing();
-    assert.match(before, /\nfilament-workflows +off /);
-    assert.doesNotMatch(before, /\nfilament-flows +/);
+    // Off, it is in no list: the index leads to it (the owner's of 12-26).
+    assert.match(before, /\nfilament-skill +on /);
+    assert.doesNotMatch(before, /\nfilament-(workflows|flows) +/);
+    assert.match(before, /\nfilament-skill leads to \d+ more of Filament's own, each loaded by its name\./);
     // A chat saved before the rename still has the old spelling.
     assert.equal((await shim.api(`/api/sessions/${chat}/settings`, { method: "PATCH", body: { patch: { skills: { on: [{ name: former }] } } } })).status, 200);
     assert.match(await listing(), /\nfilament-workflows +on here /);
     assert.equal((await run(["library", "skills", "off", current, "--chat", chat])).code, 0);
-    assert.match(await listing(), /\nfilament-workflows +off /);
+    assert.doesNotMatch(await listing(), /\nfilament-workflows +/);
     assert.equal((await run(["library", "skills", "on", former, "--chat", chat])).code, 0);
     assert.match(await listing(), /\nfilament-workflows +on here /);
     assert.equal((await run(["library", "skills", "inherit", current, "--chat", chat])).code, 0);
-    assert.match(await listing(), /\nfilament-workflows +off /);
+    assert.doesNotMatch(await listing(), /\nfilament-workflows +/);
   });
 
   test("a new default honors a chat's former Workflow opt-out in Settings and its fingerprint", async () => {

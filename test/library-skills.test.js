@@ -7,7 +7,7 @@
 // (fails before: Library › Abilities stood here; skills were a switch and a folder list in Settings › Instructions)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { agentsCard, bringsWords, metaWords, overWords, removeWords, renderSkills, shippedHint, skillsPlace, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
+import { agentsCard, bringsWords, metaWords, overWords, removeWords, renderSkills, skillsPlace, updatedWords, whereWords } from "../src/ui/harness/library/skills.js";
 import { bookLine, filesShown, noTextLine, pageSpans, partsWords, readOnlyWords, renderSkillPage, sourceLine, webOf } from "../src/ui/harness/library/skill-page.js";
 import { openAddToSkill } from "../src/ui/harness/library/skill-add.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
@@ -127,11 +127,6 @@ describe("the words (pure)", () => {
     assert.deepEqual(agentsCard([{ label: "Claude Code", skills: [free, free] }, { label: "Codex", skills: [free, { added: true }] }, { label: "Cursor", skills: [] }]), { n: 3, words: "Claude Code and Codex keep 3 skills on this computer, each for itself. Bring them in and every agent gets them." });
     assert.equal(agentsCard([{ label: "Codex", skills: [free] }])?.words, "Codex keeps 1 skill on this computer, each for itself. Bring them in and every agent gets them.");
     assert.equal(agentsCard([{ label: "Codex", skills: [{ added: true }, { added: false, clash: "x" }] }]), null, "none to add: no card");
-    const guide = { name: "filament-guide", on: { on: true, from: "filament" } };
-    const memory = { name: "filament-memory", on: { on: false, from: null } };
-    assert.equal(shippedHint([guide, memory]), "$filament-guide is always on by Filament's default; the rest work when you tag them. Open one to read it or change where it's on.");
-    assert.equal(shippedHint([memory]), "Each works when you tag it. Open one to read it or change where it's on.");
-    assert.equal(shippedHint([{ ...memory, on: { on: true, from: null } }, guide], "project:shop"), "$filament-memory and $filament-guide are always on here. Open one to read it or change where it's on.");
     assert.equal(updatedWords("alpha", { changed: true, before: "aaa", now: "bbb", added: [{ name: "gamma" }, { name: "delta" }] }), "alpha is up to date: aaa → bbb. New in it: gamma, delta.");
     assert.equal(updatedWords("alpha", { changed: false, before: "aaa", now: "aaa" }), "alpha was up to date already.");
     assert.equal(removeWords({ kind: "linked", from: "codex", fromWords: "Codex" }), "The files stay in Codex's folder; Codex keeps loading it.");
@@ -267,7 +262,6 @@ describe("the list", () => {
     await flush();
     assert.deepEqual(p.asks[0], { title: "Remove pack from Filament?", description: "It goes off every chat. Filament's copy goes.", confirmLabel: "Remove", destructive: true });
     assert.ok(p.calls.some((c) => c.method === "DELETE" && c.path === "/skills/pack"));
-    button(p.body, "Show as a list").dispatch("click");
     labelled(p.body, "More for filament-guide")[0].dispatch("click");
     assert.deepEqual(p.menus.at(-1).items.map((/** @type {any} */ i) => i.label || i.type), ["Copy $filament-guide", "Open"]);
   });
@@ -304,7 +298,7 @@ describe("the list", () => {
     await flush();
     const order = (/** @type {any} */ el) => textOf(el).match(/\$[\w-]+/g);
     assert.deepEqual(order(keyed(p.body, "yours")), ["$game-art", "$game_rules", "$zeta"]);
-    assert.deepEqual(order(keyed(p.body, "shipped").querySelector("skl-tags")), ["$filament-agents", "$filament_notes", "$filament-tools"]);
+    assert.deepEqual([...new Set(order(keyed(p.body, "shipped")))], ["$filament-agents", "$filament_notes", "$filament-tools"]);
   });
 
   // (fails before: yes — Hunter's finds: a place whose list could not be read kept the last place's switches, which
@@ -331,7 +325,7 @@ describe("the list", () => {
   test("the search goes over every skill, yours, your plugins' by their words and Filament's own; the field stays the one typed in", async () => {
     const many = Array.from({ length: 13 }, (_, i) => skill({ name: `skill-${i}`, description: i === 3 ? "Ship a build" : "Other work" }));
     const plugins = [{ id: "linear@m", name: "linear", title: "Linear", skills: ["linear:triage", "linear:cycle"], commands: ["linear:standup"], about: { skills: { "linear:triage": "Sort the inbox", "linear:cycle": "Plan a cycle" }, commands: { "linear:standup": "Write the standup" } }, on: true, places: [] }];
-    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [...many, skill({ kind: "shipped", from: "filament", name: "filament-memory", description: "What memory keeps" })], plugins, count: many.length }) : undefined) });
+    const p = pageWith({ reply: (path) => (path.startsWith("/skills?") ? listOf({ skills: [...many, skill({ kind: "shipped", from: "filament", name: "filament-skill", description: "What memory keeps" }), { ...skill({ kind: "shipped", from: "filament", name: "filament-memory", description: "What memory keeps" }), guide: true, on: { on: false, here: false, from: null } }], plugins, count: many.length }) : undefined) });
     renderSkills(p.body, { onToast: p.onToast, acts: p.acts }, p.io);
     await flush();
     const field = p.body.querySelector("skl-filter");
@@ -341,8 +335,8 @@ describe("the list", () => {
     field.dispatch("input", { target: { value: "ship" } });
     assert.equal(p.body.querySelector("skl-filter"), field, "the same field, still in the page");
     assert.deepEqual(names(), ["$skill-3"]);
-    field.dispatch("input", { target: { value: "$filament-memory" } });
-    assert.deepEqual(names(), ["$filament-memory"], "Filament's own, as a row");
+    field.dispatch("input", { target: { value: "memory" } });
+    assert.deepEqual(names(), ["$filament-skill"], "Filament's own, as a row: its index, never those it leads to");
     field.dispatch("input", { target: { value: "inbox" } });
     assert.deepEqual(names(), ["$linear:triage"], "a plugin's skill by its words");
     field.dispatch("input", { target: { value: "linear" } });

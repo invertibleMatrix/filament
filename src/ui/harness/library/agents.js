@@ -1244,7 +1244,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         h: m,
         ...(io.popover ? { popover: io.popover } : {}),
         what: "skill",
-        items: library(),
+        // Filament's own but its index stand only where the card has them already: the index leads to the rest.
+        items: library().filter((/** @type {any} */ s) => !s.guide || skillsOn().includes(s.name.toLowerCase())),
         on: () => new Set(skillsOn()),
         toggle: (name) => {
           const at = skillsOn().indexOf(name.toLowerCase());

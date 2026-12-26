@@ -181,6 +181,10 @@ describe("Library › Skills through Filament", () => {
     assert.deepEqual(books.on, { place: "all", label: "all chats", on: true, here: true, from: null });
     assert.deepEqual(list.place, { place: "all", label: "all chats", projectId: null, chainId: null });
     assert.ok(Array.isArray(list.plugins));
+    // Filament's own: its index as it is, each it leads to marked, for the lists to leave out (the owner's of 12-26).
+    const own = list.skills.filter((/** @type {any} */ s) => s.kind === "shipped");
+    assert.deepEqual(own.filter((/** @type {any} */ s) => !s.guide).map((/** @type {any} */ s) => s.name), ["filament-skill"]);
+    assert.ok(own.length > 15);
 
     const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain" } })).json();
     systems.length = 0;

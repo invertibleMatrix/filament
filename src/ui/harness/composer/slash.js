@@ -22,7 +22,7 @@ import { api } from "../lib/api.js";
 import { FLOW_WORD, flowWordsOf } from "../lib/flow.js";
 import { ICONS } from "../lib/icons.js";
 import { WORDS } from "../lib/words.js";
-import { chatTag, fileTag, noteSkillNames } from "../lib/labels.js";
+import { chatTag, fileTag, listedSkills, noteSkillNames } from "../lib/labels.js";
 
 /** The chats' section where the chat's model has no memory tools to load a tagged one: picked, it is pasted in at Send. */
 export const PASTED_IN = "Pasted in at Send — this chat has no memory tools";
@@ -158,7 +158,8 @@ export const SKILL_SECTIONS = Object.freeze({ on: "Always on in this chat", off:
  * (the Hunter's of 10-28). A word typed with no lower-case letter keeps only the names that start with it as written:
  * `$HOME` and `$5` name nothing, `$D` and `$3` a skill named Deploy or 3d-print (the Hunter's of 10-28: a name may
  * start with a capital or a digit).
- * @param {{ skills?: { name: string, description?: string, on?: { on?: boolean } }[], plugins?: { name: string, title?: string, on?: boolean, skills?: string[] }[] } | null} got
+ * Filament's own are its index alone (`listedSkills`); another's name, typed whole, loads it all the same.
+ * @param {{ skills?: { name: string, description?: string, guide?: boolean, on?: { on?: boolean } }[], plugins?: { name: string, title?: string, on?: boolean, skills?: string[] }[] } | null} got
  * @param {string} q  lower-cased
  * @param {string} [typed]  as typed
  * @returns {Row[]}
@@ -170,7 +171,7 @@ export function skillRows(got, q, typed = q) {
   const told = (/** @type {unknown} */ s) => !q || (!!word && word.test(String(s || "").toLowerCase()));
   const row = (/** @type {string} */ name, /** @type {string} */ detail, /** @type {string} */ section) =>
     /** @type {Row} */ ({ section, kind: "skill", label: `$${name}`, insert: `$${name} `, detail, mono: true });
-  const yours = (got?.skills || []).filter((s) => s && s.name && (has(s.name) || told(s.description)));
+  const yours = listedSkills(got?.skills).filter((s) => s && s.name && (has(s.name) || told(s.description)));
   return [
     ...yours.filter((s) => s.on?.on).map((s) => row(s.name, String(s.description || ""), SKILL_SECTIONS.on)),
     ...yours.filter((s) => !s.on?.on).map((s) => row(s.name, String(s.description || ""), SKILL_SECTIONS.off)),

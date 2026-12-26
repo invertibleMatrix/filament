@@ -47,6 +47,8 @@ gone, and what you used it for is in the app.
 - **New models stay out of a list you changed.** Choose each account's models on its row in **Settings › Coding
   agents**.
 - **What a chat made and looked at** is listed over its message box.
+- **The Skills page is about your skills.** Of Filament's own it lists only **filament-skill**, and so do the lists where
+  you pick skills. It leads an agent to all the others when it needs one.
 - **Undo on a turn's files is simpler.** It puts the files back and leaves the conversation. To go on from an earlier
   message, use **Fork at this turn**.
 

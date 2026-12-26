@@ -68,7 +68,7 @@ function page(skills, o = {}) {
 // it is always on on its Where button, and Filament's own stand apart; fails before: yes — Filament's own sat among
 // yours, and none of the list said which were Filament's default)
 test("Always on: its skills as tags, what their lines cost every message, Filament's default said; each row named by its tag with Copy, and its Where button's words", async () => {
-  const p = page([skill("ship-a-release", true, 68), skill("unity-cli", true, 52), skill("pdf", false, 40), shipped("filament-guide", true, 30), shipped("filament-memory", false, 20)], { seen: true });
+  const p = page([skill("ship-a-release", true, 68), skill("unity-cli", true, 52), skill("pdf", false, 40), shipped("filament-guide", true, 30), { ...shipped("filament-memory", false, 20), guide: true }], { seen: true });
   await flush();
   assert.equal(textOf(keyed(p.body, "ao")), "Always on in All chats|3 skills · about 150 tokens in every message|$ship-a-release|$unity-cli|$filament-guide|Filament's default|Each is one line in every chat's prompt, so the agent can load it by itself when a request needs it. Every other skill works when you tag it.");
   const words = (/** @type {string} */ name) => textOf(keyed(p.body, `where:skill:${name}`));
@@ -76,12 +76,12 @@ test("Always on: its skills as tags, what their lines cost every message, Filame
   // (changed with the owner's of 12-10: the page lists them by name, whatever order the server read them in)
   assert.match(textOf(keyed(p.body, "yours")), /^Yours\|3 · skills you added or made\|\$pdf\|/);
   assert.doesNotMatch(textOf(keyed(p.body, "yours")), /filament-/, "Filament's own are not yours");
-  assert.equal(textOf(keyed(p.body, "shipped")), "Comes with Filament|2 · how-tos about Filament itself, read-only|Show as a list|$filament-guide|$filament-memory|$filament-guide is always on by Filament's default; the rest work when you tag them. Open one to read it or change where it's on.");
-  assert.deepEqual(all(keyed(p.body, "shipped"), "skl-tag").map((t) => t.attrs.class), ["skl-tag on", "skl-tag"]);
-  // As a list, each with its Where button.
-  buttonsOf(p.body).find((b) => textOf(b) === "Show as a list")?.dispatch("click");
+  // Its index alone, and one it leads to only where it was turned on: that one shows, to turn off.
+  assert.deepEqual([...new Set(textOf(keyed(p.body, "shipped")).match(/\$[\w-]+/g))], ["$filament-guide"]);
   assert.equal(words("filament-guide"), "Always on · Filament's default");
-  assert.equal(words("filament-memory"), "When tagged");
+  const on = page([shipped("filament-guide", true, 30), { ...shipped("filament-memory", true, 20), guide: true }, { ...shipped("filament-tools", false, 20), guide: true }], { seen: true });
+  await flush();
+  assert.deepEqual([...new Set(textOf(keyed(on.body, "shipped")).match(/\$[\w-]+/g))], ["$filament-guide", "$filament-memory"]);
   // Copy $name: the tag to paste, always beside the name.
   labelled(p.body, "Copy $pdf").dispatch("click");
   await flush();
