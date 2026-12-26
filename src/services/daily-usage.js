@@ -224,6 +224,21 @@ function addCache(into, from) {
   return into;
 }
 
+/**
+ * A kept day of some of its rows alone (one account's, one model's), or null where it has none of them: their sums, with
+ * no hours and no askers — a day counts those for all its calls together.
+ * @param {any} day @param {(row: { upstream: string, model: string }) => boolean} keep @returns {any}
+ */
+export function daySplit(day, keep) {
+  const keys = Object.keys(day.rows).filter((k) => keep(day.rows[k]));
+  if (!keys.length) return null;
+  /** @param {any} map */
+  const of = (map) => Object.fromEntries(keys.filter((k) => map?.[k]).map((k) => [k, map[k]]));
+  const sums = /** @type {Record<string, any>} */ (blank());
+  for (const k of keys) for (const c of COUNTERS) sums[c] += day.rows[k][c] || 0;
+  return { ...sums, hours: new Array(24).fill(0), rows: of(day.rows), writeSplits: of(day.writeSplits), cache: of(day.cache) };
+}
+
 // A record is memory's OWN model call (learning, the engine's consolidation) — never a client request: the route stage
 // tags it (`memoryFor`) from its purpose header or memory's user agent.
 export const isMemoryRecord = (rec) => !!rec?.memoryFor;

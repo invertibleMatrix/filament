@@ -243,6 +243,9 @@ Traffic, Home and Usage show provider usage and timing. Cache hit rate divides r
 that reported cache numbers. Speed counts output tokens after the first byte. The provider's rates override built-in
 prices. A plan pays $0 per request and can show the list price.
 
+**Settings › Usage stats** counts any range to the minute, by account or model: **Custom** takes "since tuesday
+14:30". `filament usage since tuesday 14:30 [--account <a>] [--model <m>] [--csv|--json]` reads the same.
+
 `/status` and `/cost` flag unpriced calls. Partial totals cover known charges only. **Spend** shows list price on a
 plan, and what the cache saved, by the models that really ran. Its **Set price** opens that request's provider and
 model, **Prices** the selected model, even in a new chat.

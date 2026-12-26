@@ -285,6 +285,7 @@ GET /api/usage/days
 GET /api/usage/days.csv
 GET /api/usage/summary
 GET /api/usage/timeline
+GET /api/usage/tools
 GET /api/usage/upstreams
 GET /api/your-space
 PATCH /api/agent-accounts/*

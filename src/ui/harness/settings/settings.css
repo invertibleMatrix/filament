@@ -614,7 +614,23 @@
    (metered keys, plans), with their legend. While a range is read what is drawn stays, dimmed. */
 .uset { container: uset / inline-size; display: flex; flex-direction: column; gap: 28px; margin-top: 8px; color: var(--aq-label); font-variant-numeric: tabular-nums; }
 .uset-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.uset-top { display: flex; flex-direction: column; gap: 10px; }
 .uset-kept { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.uset-filters { display: inline-flex; gap: 8px; }
+.uset-filter .zc-btn-ic svg { width: 12px; height: 12px; }
+.uset-filter .zc-btn-label { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uset-filter.is-on, .uset-span .zc-btn.is-on { border-color: color-mix(in oklab, var(--aq-accent) 55%, transparent); color: var(--aq-label); background: color-mix(in oklab, var(--aq-accent) 12%, transparent); }
+/* The range of the person's own: its words and its two ends in one row, what they are read as under it. */
+.uset-span { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-card); }
+.uset-span.hidden { display: none; }
+.uset-span-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.uset-span-row > .zc-input { flex: 1 1 220px; min-width: 0; }
+.uset-ends { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.uset-ends .zc-input { width: 190px; font-variant-numeric: tabular-nums; }
+.uset-to { color: var(--aq-label-3); }
+.uset-reads { margin: 0; min-height: 1.45em; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
+.uset-reads.is-bad { color: var(--aq-red-text); }
+.uset-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .uset-said:empty { display: none; }
 .uset-said { margin: -16px 0; }
 .uset-main { display: flex; flex-direction: column; gap: 28px; transition: opacity 150ms ease-out; }

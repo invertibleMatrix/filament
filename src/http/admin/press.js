@@ -221,6 +221,7 @@ export const PRESS_TABLE = [
   ["GET /usage/days", READS],
   ["GET /usage/days.csv", READS],
   ["GET /usage/breakdown", READS],
+  ["GET /usage/tools", READS],
   ["GET /usage/timeline", READS],
   ["GET /usage/upstreams", READS],
   ["POST /health/:id*/reset", SETTING],

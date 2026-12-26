@@ -140,10 +140,10 @@ describe("the breakdown, over the store", () => {
   });
 
   // (fails before: yes — no such answer: the page read /usage/days and summed the days itself)
-  test("one answer: the span's days without their rows, its sums and rows, the accounts, the cache, who asked, what is kept", () => {
+  test("one answer: the span's days without their rows, its sums and rows, the accounts, the cache, who asked, what is kept", async () => {
     const { u, card } = filled();
     const memory = { projectNamed: (/** @type {string} */ id) => (id === "p1" ? { id, name: "shop-api", cwd: "H:\\shop-api" } : id === "none" ? null : { id, name: null, cwd: null }) };
-    const b = usageBreakdown({ usage: u, config: { get: () => cfgOf(card) }, memory }, { days: 7 });
+    const b = await usageBreakdown({ usage: u, config: { get: () => cfgOf(card) }, memory }, { days: 7 });
     assert.equal(b.today, localDay());
     assert.deepEqual([b.from, b.to], [dayBack(6), localDay()]);
     assert.deepEqual(b.kept, { days: 2, first: dayBack(5), last: localDay(), keepDays: 400, file: null });
@@ -163,14 +163,14 @@ describe("the breakdown, over the store", () => {
     assert.deepEqual(b.who.projects.map((/** @type {any} */ p) => [p.id, p.name, p.cwd, p.requests]), [["p1", "shop-api", "H:\\shop-api", 2], ["p2", null, null, 1]], "a project in words, by memory's archive");
     assert.equal(b.memoryPurposes.learn, "Learning", "memory's purposes in words, for its own calls' rows");
     // Today alone: the day five back is no part of it, and what is kept is still said.
-    const today = usageBreakdown({ usage: u, config: { get: () => cfgOf(card) }, memory }, { days: 1 });
+    const today = await usageBreakdown({ usage: u, config: { get: () => cfgOf(card) }, memory }, { days: 1 });
     assert.deepEqual([today.total.requests, today.days.length, today.kept.days, today.who.requests], [2, 1, 2, 2]);
     // All time, and no memory to name a project: its id alone.
-    const all = usageBreakdown({ usage: u, config: { get: () => cfgOf(card) }, memory: null }, {});
+    const all = await usageBreakdown({ usage: u, config: { get: () => cfgOf(card) }, memory: null }, {});
     assert.deepEqual([all.from, all.to, all.total.requests], [null, null, 3]);
     assert.deepEqual(all.who.projects.map((/** @type {any} */ p) => [p.id, p.name]), [["p1", null], ["p2", null]]);
     // Nothing kept yet.
-    const none = usageBreakdown({ usage: new UsageStore({ dataDir: ".", options: { logFile: "", broadcast: false } }), config: { get: () => ({}) }, memory: null }, { days: 30 });
+    const none = await usageBreakdown({ usage: new UsageStore({ dataDir: ".", options: { logFile: "", broadcast: false } }), config: { get: () => ({}) }, memory: null }, { days: 30 });
     assert.deepEqual(none.kept, { days: 0, first: null, last: null, keepDays: 400, file: null });
     assert.deepEqual([none.total.requests, none.days, none.accounts, none.cache, none.who], [0, [], {}, { usd: null, plan: 0, models: 0, unpriced: [], flat: [] }, { since: null, days: 0, requests: 0, clients: [], projects: [] }]);
   });
@@ -263,7 +263,7 @@ describe("GET /api/usage/breakdown", () => {
     assert.deepEqual([span.from, span.to, span.total.requests, span.kept.days], [dayBack(40), dayBack(10), 0, 1]);
     const bad = await shim.api("/api/usage/breakdown?from=yesterday");
     assert.equal(bad.status, 400);
-    assert.deepEqual(await bad.json(), { error: "from/to must look like 2026-09-13" });
+    assert.deepEqual(await bad.json(), { error: "from/to must look like 2026-12-26 or 2026-12-26T14:30" });
   });
 
   test("it is a read: no press, and a view-only device reads it as it reads the days", () => {

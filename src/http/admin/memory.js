@@ -13,6 +13,7 @@ import { mirrorLearnedRule } from "../../app/agent/rules.js";
 import { folderVerdict, networkShare, outsideRootsWords } from "../../app/agent/turn.js";
 import { guard } from "./guard.js";
 import { localDay } from "../../services/records.js";
+import { csvName, spanAsked } from "./usage-query.js";
 import { LISTED_KINDS, CLAIM_STATES, CLAIM_FILTER_KEYS, isKindRefusal, isLengthRefusal } from "../../services/memory/brain.js";
 import { isRetired } from "../../services/memory/archive.js";
 import { allowsAlways } from "../../services/memory/permissions.js";
@@ -327,22 +328,18 @@ export function memoryRoutes(a) {
   /** Memory's own per-day usage (JSON or CSV), shared by the two paths below. */
   const memUsage = async (r) => {
     const { url, path, res } = r;
-    const q = url.searchParams;
-    const span = { from: q.get("from") || null, to: q.get("to") || null };
-    for (const v of [span.from, span.to])
-      if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v))
-        return sendJson(res, 400, { error: "from/to must look like 2026-09-13" });
+    const q = spanAsked(url.searchParams);
+    if (q.error) return sendJson(res, 400, { error: q.error });
+    const { store, span, whole } = await usage.over("memory", q);
     if (path.endsWith(".csv")) {
-      res.writeHead(200, {
-        "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="filament-memory-usage${span.from ? "-" + span.from : ""}${span.to ? "-to-" + span.to : ""}.csv"`,
-      });
-      return res.end(usage.memDailyStore.csv(span));
+      res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": csvName("filament-memory-usage", q) });
+      return res.end(store.csv(span));
     }
     return sendJson(res, 200, {
       today: localDay(),
-      days: usage.memDailyStore.list({ ...span, limit: Number(q.get("limit")) || 0 }),
-      total: usage.memDailyStore.aggregate(span),
+      days: store.list({ ...span, limit: Number(url.searchParams.get("limit")) || 0 }),
+      total: store.aggregate(span),
+      whole,
       last24h: usage.summary(24 * 3600 * 1000, { scope: "memory" }),
       file: usage.memDailyStore.persist ? usage.memDailyStore.path : null,
     });

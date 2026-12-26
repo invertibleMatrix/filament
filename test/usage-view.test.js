@@ -17,7 +17,6 @@ import {
   csvPath,
   dayBars,
   daySlots,
-  dayStart,
   dayWords,
   emptyWords,
   hourBars,
@@ -26,17 +25,22 @@ import {
   measureFor,
   memoryPath,
   memoryView,
+  modelGroups,
   modelRows,
   money,
   share,
   spanWords,
   speedView,
+  timeBars,
+  timeSource,
   tokens,
   tookWords,
+  toolsPath,
   toolsView,
   totalsView,
   weekdayWords,
   whoView,
+  wholeWords,
 } from "../src/ui/harness/lib/usage-view.js";
 import { WHO_OTHER } from "../src/services/daily-usage.js";
 import { NO_PROJECT_ID } from "../src/core/project-id.js";
@@ -105,6 +109,11 @@ test("a range's reads: the last days by their number, all time by none, and the 
   assert.equal(csvPath({ from: null, to: null }), "/usage/days.csv");
   assert.equal(memoryPath(B), "/memory/usage?from=2026-11-06&to=2026-11-12");
   assert.equal(memoryPath({ from: null, to: null }), "/memory/usage");
+  // From any minute to any other, of one account and one model.
+  assert.equal(breakdownPath({ from: "2026-11-10T14:30", to: null }), "/usage/breakdown?from=2026-11-10T14:30");
+  assert.equal(breakdownPath("7d", { account: "a b", models: ["opus-high", "opus-xhigh"] }), "/usage/breakdown?days=7&account=a%20b&model=opus-high&model=opus-xhigh");
+  assert.equal(csvPath({ from: "2026-11-10T14:30", to: "2026-11-11" }, { account: "a" }), "/usage/days.csv?from=2026-11-10T14:30&to=2026-11-11&account=a");
+  assert.equal(toolsPath({ from: "2026-11-10", to: null }), "/usage/tools?from=2026-11-10");
 });
 
 test("a figure in the room it has: counts, tokens up to billions, dollars to the cent from a dime up, a share, a time", () => {
@@ -121,12 +130,15 @@ test("a day in words, with its year only where it is not this one", () => {
   assert.equal(dayWords("2026-01-31"), "Jan 31");
   assert.equal(weekdayWords("2026-11-12", "2026-11-12"), "Thu, Nov 12");
   assert.equal(weekdayWords("2025-12-31", "2026-11-12"), "Wed, Dec 31, 2025");
-  assert.equal(dayStart("2026-11-12"), new Date(2026, 10, 12).getTime(), "a day begins at this computer's midnight");
   // The days an answer covers, as a section's source line says them.
   assert.equal(spanWords(B), "Nov 6 to Nov 12");
   assert.equal(spanWords({ ...B, from: "2026-11-12" }), "today");
   assert.equal(spanWords({ ...B, from: "2026-11-03", to: "2026-11-03" }), "Nov 3");
   assert.equal(spanWords({ ...B, from: null, to: null }), "since Sep 29");
+  assert.equal(spanWords({ ...B, from: "2026-11-10T14:30", to: null }), "since Tue, Nov 10, 14:30");
+  assert.equal(spanWords({ ...B, from: "2026-11-10T14:30", to: "2026-11-11" }), "Tue, Nov 10, 14:30 to Nov 11");
+  assert.equal(wholeWords(B), "");
+  assert.equal(wholeWords({ ...B, whole: ["2026-11-10", "2026-11-12"] }), "Nov 10 and Nov 12 are counted whole: the times of their calls were not kept.");
   assert.equal(spanWords({ ...B, from: null, to: null, kept: { days: 0, first: null } }), "all time");
 });
 
@@ -140,6 +152,7 @@ test("what is on record is said beside All time; a range with nothing says which
   const quiet = { ...B, kept: { ...B.kept, last: "2026-11-10" }, total: totalOf([]) };
   assert.equal(emptyWords(quiet), "No calls in this range. The newest day on record is Nov 10.");
   assert.equal(emptyWords({ ...quiet, from: "2026-11-12" }), "No calls today. The newest day on record is Nov 10.");
+  assert.equal(emptyWords({ ...quiet, from: "2026-11-12" }, "on Codex of opus"), "No calls on Codex of opus today.", "the newest day on record may be today's own, of another account");
 });
 
 // (fails before: yes — the answer named the file and how many days it keeps, and nothing on the page said where it is)
@@ -167,7 +180,7 @@ test("the totals: two rows of tiles, and one sentence that says paid, covered by
   // A plan alone: nothing paid, and no third figure that would only repeat the second.
   const plan = totalsView(totalOf([ROWS[0]]), ACCOUNTS);
   assert.equal(plan.sentence, "Your plans covered calls worth $280.00 at list price.");
-  assert.deepEqual(plan.money.map((x) => [x.value, x.line]), [["$0.00", "300 calls on plans paid nothing here"], ["$280.00", "what those calls are worth at list price"], ["$280.00", "plans and keys together"]]);
+  assert.deepEqual(plan.money.map((x) => [x.value, x.line]), [["$0.00", "every call was on a plan"], ["$280.00", "what those calls are worth at list price"], ["$280.00", "plans and keys together"]]);
   // Keys alone.
   const keys = totalsView(totalOf([ROWS[1], ROWS[2]]), ACCOUNTS);
   assert.equal(keys.sentence, "You paid $12.40.");
@@ -290,17 +303,17 @@ test("the cache: read, written, not cached, the hit rate, and what it saved said
     { key: "new", label: "Not cached", value: "3.4M", line: "input sent as new" },
     { key: "rate", label: "Hit rate", value: "88%", line: "read from cache, of all input" },
   ]);
-  assert.equal(c.saved, "≈ $250.50 at today's list prices");
+  assert.equal(c.saved, "≈ $250.50 at list price");
   assert.deepEqual(c.lines, [
-    "Cache reads priced as new input, less what they cost as cache reads, less what cache writes cost over new input: by each model's price as it stands today, not as it was on the day.",
+    "Cache reads priced as new input, less what they cost as cache reads, less what cache writes cost over new input: at each model's list price as the call ran, and at today's for calls from before Filament kept it.",
     "≈ $240.25 of it is on plans: what those calls would have cost less at list price, not money you paid less.",
     "1 model has no list price and is left out: gpt-5.2-codex.",
   ]);
   assert.equal(c.none, false);
   // More written than was read back.
   const more = cacheView(TOTAL, { usd: -0.5, plan: 0, models: 1, unpriced: [], flat: [] });
-  assert.equal(more.saved, "≈ $0.50 more, at today's list prices");
-  assert.equal(more.lines[0], "Writing to the cache cost more here than reading from it saved: cache writes are priced over new input, cache reads under it, by each model's price as it stands today.");
+  assert.equal(more.saved, "≈ $0.50 more, at list price");
+  assert.equal(more.lines[0], "Writing to the cache cost more here than reading from it saved: cache writes are priced over new input, cache reads under it, at each model's list price.");
   // Nothing priced apart: the tokens alone, and why.
   const flat = cacheView(TOTAL, { usd: null, plan: 0, models: 0, unpriced: ["a", "b", "c", "d", "e", "f"], flat: ["plain-1"] });
   assert.equal(flat.saved, "–");
@@ -380,12 +393,68 @@ test("memory's own calls, by what each was for", () => {
 });
 
 test("the tools' window is said on their label", () => {
-  const counts = new Map([["bash", 80], ["read", 120], ["edit", 40]]);
-  const t = toolsView(counts, { runs: 180, read: 50 });
+  const tools = [{ name: "read", n: 120 }, { name: "bash", n: 80 }, { name: "edit", n: 40 }];
+  const t = toolsView({ tools, runs: 180, read: 50 });
   assert.equal(t.label, "from the newest 50 runs");
   assert.equal(t.total, "240 tool calls");
   assert.deepEqual(t.rows, [{ name: "read", n: "120", pct: 100 }, { name: "bash", n: "80", pct: 66.7 }, { name: "edit", n: "40", pct: 33.3 }]);
-  assert.equal(toolsView(counts, { runs: 12, read: 12 }).label, "from this range's 12 runs");
-  assert.equal(toolsView(new Map([["read", 1]]), { runs: 1, read: 1 }).label, "from this range's 1 run");
-  assert.deepEqual(toolsView(new Map(), { runs: 0, read: 0 }), { label: "from this range's 0 runs", total: "0 tool calls", rows: [], none: true });
+  assert.equal(toolsView({ tools, runs: 12, read: 12, lost: 2 }).label, "from this range's 12 runs, 2 of them with events that are gone");
+  assert.equal(toolsView({ tools: [{ name: "read", n: 1 }], runs: 1, read: 1 }).label, "from this range's 1 run");
+  assert.deepEqual(toolsView({ tools: [], runs: 0, read: 0 }), { label: "from this range's 0 runs", total: "0 tool calls", rows: [], none: true });
+});
+
+// (fails before: yes — a row more of whose list price a plan covered than not was said to be all on plans: 10 calls "on
+// plans paid nothing here" beside the $4 some of them cost)
+test("an account some of whose calls a plan paid for is said as both, never as the bigger part", () => {
+  const rows = [row({ upstream: "claude-code-work", model: "opus", requests: 10, cost: 4, costN: 10, listCost: 10, listCostN: 10, planListCost: 6 })];
+  const [paid, plans] = totalsView(totalOf(rows), { "claude-code-work": { ...ACCOUNTS["claude-code-work"], billing: "both" } }).money;
+  assert.deepEqual([paid.value, paid.line, plans.value], ["$4.00", "calls on plans paid nothing here", "$6.00"]);
+  assert.equal(accountWords("claude-code-work", { "claude-code-work": { ...ACCOUNTS["claude-code-work"], billing: "both" } }).what, "plan and pay as you go · Claude Code");
+  const all = totalsView(totalOf([ROWS[0]]), ACCOUNTS).money[0];
+  assert.equal(all.line, "every call was on a plan");
+});
+
+// (fails before: yes — a prompt whose provider said no cache numbers was read as one with nothing in the cache)
+test("the hit rate is of the input whose cache numbers were said", () => {
+  const rows = [row({ upstream: "a", model: "m", requests: 2, input: 1500, cacheRead: 500, cache: { unsaid: 1000 } })];
+  const total = totalOf(rows);
+  assert.equal(totalsView(total, {}).work[2].value, "50%");
+  assert.equal(accountRows(total, {})[0].cells.cacheHit, "50%");
+  assert.deepEqual(cacheView(total, null).figures[3], { key: "rate", label: "Hit rate", value: "50%", line: "read from cache, of input whose provider counts it" });
+});
+
+// (fails before: yes — the bars began at the first day and stopped after 401, so the newest days were the ones left out)
+test("more days than the file keeps draw the newest", () => {
+  const slots = daySlots({ from: "2025-01-01", to: "2026-11-12", today: "2026-11-12", days: [], kept: { keepDays: 400 } });
+  assert.deepEqual([slots.length, slots[400].day], [401, "2026-11-12"]);
+});
+
+test("a short span by the hour or finer: each bar named by the stretch it stands for, its day where there are two", () => {
+  const slot = (/** @type {string} */ at, /** @type {number} */ n) => ({ at, requests: n, cost: 0, listCost: n / 4, planListCost: n / 4, totalTokens: n * 1000 });
+  const day = timeBars({ step: 60, slots: [slot("2026-11-12T09:00", 2), slot("2026-11-12T10:00", 0), slot("2026-11-12T11:00", 8)] }, "tokens", B.today);
+  assert.deepEqual(day.bars.map((b) => b.tip), ["09:00 to 10:00: 2.0k tokens", "10:00 to 11:00: no calls", "11:00 to 12:00: 8.0k tokens"]);
+  assert.deepEqual([day.peak, day.first, day.last], ["Most in an hour: 8.0k tokens, 11:00 to 12:00", "09:00", "11:00"]);
+  assert.equal(day.label, "Tokens by hour, 09:00 to 11:00: 10k tokens in all, the most 8.0k tokens at 11:00.");
+  const over = timeBars({ step: 30, slots: [slot("2026-11-11T23:30", 4), slot("2026-11-12T00:00", 0)] }, "list", B.today);
+  assert.equal(over.bars[0].tip, "Wed, Nov 11, 23:30 to 00:00: $1.00 at list price, all of it covered by plans");
+  assert.equal(timeSource({ step: 60 }), "One bar an hour. A call counts where it began.");
+  assert.equal(timeSource({ step: 5 }), "One bar for each 5 minutes. A call counts where it began.");
+});
+
+// (fails before: yes — "opus-high" and "opus-xhigh" were two models)
+test("a coding agent's model at two efforts is one model, its efforts behind its row; a model sold as max is its own", () => {
+  assert.deepEqual(modelGroups(["opus-xhigh", "opus-high", "opus-max", "gpt-5.1-codex", "gpt-5.1-codex-max", "haiku"]), [
+    { name: "opus", models: ["opus-xhigh", "opus-high", "opus-max"] },
+    { name: "gpt-5.1-codex", models: ["gpt-5.1-codex"] },
+    { name: "gpt-5.1-codex-max", models: ["gpt-5.1-codex-max"] },
+    { name: "haiku", models: ["haiku"] },
+  ]);
+  // (fails before: yes — the review of the ranges: "mistral-medium" was a "mistral" run at medium)
+  assert.deepEqual(modelGroups(["mistral-medium", "qwen-max", "sonnet-medium", "sonnet-max"]).map((g) => g.name), ["mistral-medium", "qwen-max", "sonnet"]);
+  const rows = [row({ upstream: "a", model: "opus-xhigh", requests: 3, input: 30, asked: [{ name: "opus-xhigh", n: 1 }] }), row({ upstream: "a", model: "opus-high", requests: 2, input: 10 })];
+  const [only, ...rest] = modelRows(totalOf(rows), {});
+  assert.deepEqual([only.model, only.calls, rest.length], ["opus", 5, 0]);
+  const of = (/** @type {string} */ label) => only.details.find((d) => d.label === label)?.value;
+  assert.deepEqual([of("Effort"), of("Asked for as"), of("Thinking")], ["xhigh ×3, high ×2", "opus-xhigh ×1, 4 calls by other names", "none reported apart from the output"]);
+  assert.deepEqual(accountRows(totalOf(rows), {})[0].models.map((m) => [m.model, m.calls]), [["opus", 5]]);
 });

@@ -102,18 +102,14 @@ const held = () => {
 };
 
 /**
- * The admin API, scripted: the breakdown by its range, memory's own calls, the runs and their events. `hold`: a path
- * whose answer waits until the test lets it go; `fail`: a path's refusal, in the server's words.
- * @param {{ week?: any, today?: any, memory?: any, runs?: any[], hold?: Record<string, { wait: Promise<unknown> }>, fail?: Record<string, string> }} [o]
+ * The admin API, scripted: the breakdown by its range, memory's own calls, the tools the runs called. `hold`: a path
+ * whose answer waits until the test lets it go; `fail`: a path's refusal, in the server's words; `answers`: any other's.
+ * @param {{ week?: any, today?: any, memory?: any, tools?: any, answers?: Record<string, any>, hold?: Record<string, { wait: Promise<unknown> }>, fail?: Record<string, string> }} [o]
  */
 function server(o = {}) {
   /** @type {string[]} */
   const calls = [];
-  const runs = o.runs || [
-    { id: "r1", startedAt: Date.parse("2026-11-12T10:00:00") },
-    { id: "r2", startedAt: Date.parse("2026-11-10T09:00:00") },
-    { id: "old", startedAt: Date.parse("2026-10-01T09:00:00") },
-  ];
+  const tools = o.tools || { tools: [{ name: "read", n: 2 }, { name: "bash", n: 1 }, { name: "edit", n: 1 }], runs: 2, read: 2, lost: 0 };
   /** @param {string} path */
   const api = async (path) => {
     calls.push(path);
@@ -122,9 +118,8 @@ function server(o = {}) {
     if (path === "/usage/breakdown?days=7") return o.week || WEEK;
     if (path === "/usage/breakdown?days=1") return o.today || TODAY;
     if (path.startsWith("/memory/usage")) return o.memory || MEMORY;
-    if (path === "/runs?limit=200") return { runs };
-    if (path === "/runs/r1/events?since=0&limit=5000") return { events: [{ type: "tool-start", name: "Read" }, { type: "tool-start", name: "bash" }, { type: "tool-end" }, { type: "tool-start", name: "read" }] };
-    if (path === "/runs/r2/events?since=0&limit=5000") return { events: [{ type: "tool-start", name: "edit" }] };
+    if (path.startsWith("/usage/tools")) return tools;
+    if (o.answers?.[path]) return o.answers[path];
     throw new Error(`unscripted ${path}`);
   };
   return { api, calls };
@@ -156,7 +151,7 @@ test("the whole breakdown of the last 7 days, section by section, each saying wh
   const body = page();
   renderUsage(body, {}, { api: s.api });
   // The frames stand at once, before a read lands: the range, the export, every section's head.
-  assert.deepEqual(texts(body, ".zc-pills[aria-label='Range'] .zc-pill"), ["Today", "Last 7 days", "Last 30 days", "All time"]);
+  assert.deepEqual(texts(body, ".zc-pills[aria-label='Range'] .zc-pill"), ["Today", "Last 7 days", "Last 30 days", "All time", "Custom"]);
   assert.deepEqual(texts(body, ".uset-h"), ["Totals", "Over time", "By account", "By model", "Cache", "Speed and reliability", "When", "Who asked", "Memory's own calls", "Tools"]);
   assert.equal(body.querySelector(".uset-main").getAttribute("aria-busy"), "true");
   await settle();
@@ -167,7 +162,7 @@ test("the whole breakdown of the last 7 days, section by section, each saying wh
 
   // Totals.
   const totals = sec(body, "totals");
-  assert.equal(totals.querySelector(".uset-src").textContent, "From the daily record, Nov 6 to Nov 12: every model call that finished through this Filament, its memory's own aside.");
+  assert.equal(totals.querySelector(".uset-src").textContent, "From the daily record, Nov 6 to Nov 12: every model call that finished through this Filament, a coding agent's turn as one, its memory's own aside.");
   assert.deepEqual(totals.querySelectorAll(".set-tile").map((/** @type {any} */ t) => t.children.map((/** @type {any} */ c) => c.textContent)), [
     ["Calls", "412", "10 failed · 3 stopped"],
     ["Tokens through Filament", "58M", "in 56M · out 2.1M"],
@@ -269,9 +264,9 @@ test("the whole breakdown of the last 7 days, section by section, each saying wh
     ["Not cached", "3.4M", "input sent as new"],
     ["Hit rate", "88%", "read from cache, of all input"],
   ]);
-  assert.deepEqual(cache.querySelector(".uset-saved").children.map((/** @type {any} */ c) => c.textContent), ["What caching saved", "≈ $250.50 at today's list prices"]);
+  assert.deepEqual(cache.querySelector(".uset-saved").children.map((/** @type {any} */ c) => c.textContent), ["What caching saved", "≈ $250.50 at list price"]);
   assert.deepEqual(texts(cache, ".uset-note"), [
-    "Cache reads priced as new input, less what they cost as cache reads, less what cache writes cost over new input: by each model's price as it stands today, not as it was on the day.",
+    "Cache reads priced as new input, less what they cost as cache reads, less what cache writes cost over new input: at each model's list price as the call ran, and at today's for calls from before Filament kept it.",
     "≈ $240.25 of it is on plans: what those calls would have cost less at list price, not money you paid less.",
     "1 model has no list price and is left out: gpt-5.2-codex.",
   ]);
@@ -310,14 +305,14 @@ test("the whole breakdown of the last 7 days, section by section, each saying wh
   await settle();
   assert.ok(s.calls.includes("/memory/usage?from=2026-11-06&to=2026-11-12"));
   const memory = sec(body, "memory");
-  assert.equal(memory.querySelector(".uset-src").textContent, "Memory's model calls — learning from a chat, naming it, compacting — over the same days, kept apart in memory-usage.json. They are in none of the figures above.");
+  assert.equal(memory.querySelector(".uset-src").textContent, "Memory's model calls — learning from a chat, naming it, compacting — over the same time, kept apart in memory-usage.json. They are in none of the figures above.");
   assert.deepEqual(texts(memory, "thead th"), ["For", "Calls", "Tokens", "Paid", "At list price"]);
   assert.deepEqual(shown(memory.querySelector("table")), [["Learning", "30", "69k", "$0.12", "$0.12"], ["Chat name", "12", "6.6k", "$0.009", "$0.009"]]);
   assert.equal(memory.querySelector(".uset-line").textContent, "42 calls · 76k tokens · $0.13 paid · $0.13 at list price");
 
-  // Tools: the runs that began in the range, and the window said.
+  // Tools: counted by the server from the runs that worked in the range, and the window said.
   const tools = sec(body, "tools");
-  assert.deepEqual(s.calls.filter((p) => p.startsWith("/runs")), ["/runs?limit=200", "/runs/r1/events?since=0&limit=5000", "/runs/r2/events?since=0&limit=5000"]);
+  assert.deepEqual(s.calls.filter((p) => p.startsWith("/usage/tools") || p.startsWith("/runs")), ["/usage/tools?from=2026-11-06&to=2026-11-12"]);
   assert.equal(tools.querySelector(".uset-src").textContent, "4 tool calls, from this range's 2 runs: counted from the runs' own events, which are kept apart from the daily record and go back less far.");
   assert.deepEqual(tools.querySelectorAll(".set-break-row").map((/** @type {any} */ r) => [r.querySelector(".set-break-name").textContent, r.querySelector(".set-break-n").textContent]), [["read", "2"], ["bash", "1"], ["edit", "1"]]);
   assert.doesNotMatch(body.textContent, /null|undefined/);
@@ -362,7 +357,7 @@ test("a range change reads once more and never flashes empty; a read that comes 
   hold["/usage/breakdown?days=1"].open();
   await settle();
   assert.equal(sec(body, "totals").querySelector(".set-tile-value").textContent, "20");
-  assert.equal(sec(body, "totals").querySelector(".uset-src").textContent, "From the daily record, today: every model call that finished through this Filament, its memory's own aside.");
+  assert.equal(sec(body, "totals").querySelector(".uset-src").textContent, "From the daily record, today: every model call that finished through this Filament, a coding agent's turn as one, its memory's own aside.");
   assert.equal(sec(body, "time").querySelector(".uset-chart"), null);
   assert.deepEqual(texts(sec(body, "time"), ".uset-none"), ["One day: its hours are under When."]);
   assert.equal(sec(body, "time").querySelector(".uset-src").classList.contains("hidden"), true, "the line that says what a bar is goes with the bars");
@@ -396,7 +391,7 @@ test("a read that fails says so in place, in the server's words, and what was dr
   assert.equal(body.querySelector(".uset-head-fail"), null);
 
   // Memory's own read and the runs' fail in their own sections; the rest is whole.
-  const t = server({ fail: { "/memory/usage?from=2026-11-06&to=2026-11-12": "only a device that may drive reads memory's usage", "/runs?limit=200": "the runs could not be listed" } });
+  const t = server({ fail: { "/memory/usage?from=2026-11-06&to=2026-11-12": "only a device that may drive reads memory's usage", "/usage/tools?from=2026-11-06&to=2026-11-12": "the runs could not be listed" } });
   const other = page();
   renderUsage(other, {}, { api: t.api });
   await settle();
@@ -416,7 +411,7 @@ test("a read that fails says so in place, in the server's words, and what was dr
 // (fails before: yes — an empty file drew six tiles of zeros and an empty chart)
 test("nothing on record, a range with no call, a section with none: each says so in a line", async () => {
   const empty = { ...WEEK, kept: { days: 0, first: null, last: null, keepDays: 400, file: null }, days: [], total: totalOf([]), accounts: {}, cache: { usd: null, plan: 0, models: 0, unpriced: [], flat: [] }, who: { since: null, days: 0, requests: 0, clients: [], projects: [] } };
-  const s = server({ week: empty, memory: { total: totalOf([]) }, runs: [] });
+  const s = server({ week: empty, memory: { total: totalOf([]) }, tools: { tools: [], runs: 0, read: 0, lost: 0 } });
   const body = page();
   renderUsage(body, {}, { api: s.api });
   await settle();
@@ -425,12 +420,12 @@ test("nothing on record, a range with no call, a section with none: each says so
   assert.equal(body.querySelector(".uset-kept").hasAttribute("title"), false);
   assert.deepEqual(texts(body, ".uset-h"), ["Memory's own calls", "Tools"], "the range's own sections give way to the line");
   assert.deepEqual(texts(sec(body, "memory"), ".uset-none"), ["No call of memory's own in this range."]);
-  assert.deepEqual(texts(sec(body, "tools"), ".uset-none"), ["No run began in this range."]);
+  assert.deepEqual(texts(sec(body, "tools"), ".uset-none"), ["No run worked in this range."]);
   assert.equal(sec(body, "tools").querySelector(".uset-src").textContent, "Counted from the runs' own events, which are kept apart from the daily record and go back less far.");
 
   // Days on record, none in the range.
   const quiet = { ...empty, kept: { days: 12, first: "2026-10-20", last: "2026-11-01", keepDays: 400, file: null } };
-  const t = server({ week: quiet, memory: { total: totalOf([]) }, runs: [{ id: "r2", startedAt: Date.parse("2026-11-10T09:00:00") }] });
+  const t = server({ week: quiet, memory: { total: totalOf([]) }, tools: { tools: [{ name: "edit", n: 1 }], runs: 1, read: 1, lost: 0 } });
   const other = page();
   renderUsage(other, {}, { api: t.api });
   await settle();
@@ -463,6 +458,172 @@ test("Export CSV asks for the days of the range that is drawn", async () => {
   press(other, "Export CSV");
   await settle();
   assert.deepEqual(toasts, [["The CSV could not be saved: disk full", "err"]]);
+});
+
+/** The page's custom range: its words, its two fields, what they are read as, its beginnings. @param {any} body */
+const spanOf = (body) => {
+  const el = body.querySelector(".uset-span");
+  const [words, from, to] = el.querySelectorAll("input");
+  return { el, words, from, to, reads: () => el.querySelector(".uset-reads").textContent, bad: () => el.querySelector(".uset-reads").classList.contains("is-bad") };
+};
+const CLOCK = { now: "2026-11-12T15:42", zone: "Asia/Karachi", every: { accounts: ["claude-code-work", "codex", "anthropic"], models: ["claude-opus-5", "opus-high", "opus-xhigh"] }, whole: [], unsplit: null, time: null, filling: false };
+
+// (fails before: yes — the owner's of 12-26: the range was 1, 7 or 30 days or all of them, and no minute could be named)
+test("Custom: a range typed in words, read back as it is typed, its two ends as fields, and everything on the page over it", async () => {
+  const since = "/usage/breakdown?from=2026-11-10T14:30";
+  const slots = [{ at: "2026-11-10T14:00", requests: 0, cost: 0, listCost: 0, planListCost: 0, totalTokens: 0 }, { at: "2026-11-10T15:00", requests: 20, cost: 1.2, listCost: 1.2, planListCost: 0, totalTokens: 140_000 }];
+  const s = server({
+    week: { ...WEEK, ...CLOCK },
+    answers: {
+      "/agent-accounts": { agents: [{ upstream: "claude-code-work", name: "Claude Code · Work", account: { windows: [{ kind: "weekly", label: "weekly", windowMins: 10_080, resetsAt: Date.parse("2126-11-13T04:00:00Z") }] } }] },
+      [since]: { ...TODAY, ...CLOCK, from: "2026-11-10T14:30", to: null, whole: ["2026-11-10"], time: { step: 60, slots } },
+    },
+  });
+  /** @type {string[]} */
+  const saved = [];
+  const body = page();
+  renderUsage(body, {}, { api: s.api, download: async (path) => void saved.push(path) });
+  await settle();
+  const { el, words, from, to, reads, bad } = spanOf(body);
+  assert.equal(el.classList.contains("hidden"), true, "out of the way until it is asked for");
+  const before = s.calls.length;
+  press(body, "Custom");
+  await settle();
+  assert.equal(el.classList.contains("hidden"), false);
+  assert.deepEqual(s.calls.slice(before), ["/agent-accounts"], "nothing is counted anew until a range is chosen");
+  assert.match(reads(), /^Type a range — since tuesday 14:30, .*\. Times are Karachi time\.$/);
+  assert.deepEqual(texts(el, ".uset-quick button").slice(0, 3), ["Last hour", "Last 5 hours", "Since yesterday"]);
+  assert.equal(texts(el, ".uset-quick button")[3], "Claude Code · Work's week");
+  // What the words are read as is said while they are typed; half a word is no mistake.
+  words.value = "since tue";
+  words.dispatch("input");
+  assert.equal(reads(), "Nov 10 → now · Karachi time · press Enter");
+  words.value = "since tuesday 14:3";
+  words.dispatch("input");
+  assert.equal(bad(), false);
+  words.dispatch("keydown", { key: "Enter", preventDefault() {} });
+  assert.deepEqual([bad(), reads()], [true, "“14:3” is no day or time I can read."], "and is one on Enter");
+  words.value = "since tuesday 14:30";
+  words.dispatch("input");
+  assert.equal(reads(), "Tue, Nov 10, 14:30 → now · Karachi time · press Enter");
+  words.dispatch("keydown", { key: "Enter", preventDefault() {} });
+  await settle();
+  assert.ok(s.calls.includes(since));
+  assert.ok(s.calls.includes("/memory/usage?from=2026-11-10T14:30") && s.calls.includes("/usage/tools?from=2026-11-10T14:30"), "memory's own calls and the tools are over it too");
+  assert.deepEqual([from.value, to.value], ["2026-11-10T14:30", ""]);
+  assert.match(sec(body, "totals").querySelector(".uset-src").textContent, /^From the daily record, since Tue, Nov 10, 14:30: /);
+  assert.deepEqual(texts(body, ".uset-said .uset-note"), ["Nov 10 is counted whole: the times of its calls were not kept."]);
+  // A short range is drawn by the hour, by any measure; the calls by hour of day would say the same again.
+  const time = sec(body, "time");
+  assert.equal(time.querySelector(".uset-src").textContent, "One bar an hour. A call counts where it began.");
+  assert.deepEqual(time.querySelectorAll(".uset-bar").map((/** @type {any} */ b) => b.getAttribute("title")), ["14:00 to 15:00: no calls", "15:00 to 16:00: $1.20 paid"]);
+  assert.equal(sec(body, "hours").classList.contains("hidden"), true);
+  press(body, "Export CSV");
+  assert.deepEqual(saved, ["/usage/days.csv?from=2026-11-10T14:30"]);
+  // The fields say it as well, and refuse what cannot be.
+  to.value = "2026-11-10T14:00";
+  to.dispatch("change");
+  assert.equal(bad(), false, "a part of a time as it is typed is not what is meant yet");
+  to.dispatch("blur");
+  assert.deepEqual([bad(), reads()], [true, "It ends before it begins."]);
+  // A field half written holds nothing, as one emptied for "now" does: only the second counts.
+  const n = s.calls.length;
+  to.value = "";
+  to.validity = { badInput: true };
+  to.dispatch("blur");
+  assert.equal(s.calls.length, n);
+});
+
+// (fails before: yes — the review of the ranges, 12-26: the panel kept the clock it was opened with, so "last hour"
+// chosen at three on a page opened at ten was six hours; and before the first answer it threw)
+test("Custom reads the words by the server's clock as it runs on, and waits for its first answer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const s = server({ week: { ...WEEK, ...CLOCK } });
+  /** @type {(v?: any) => void} */
+  let answer = () => {};
+  const held = new Promise((r) => (answer = r));
+  const body = page();
+  renderUsage(body, {}, { api: async (path) => (await held, s.api(path)) });
+  press(body, "Custom");
+  const { el, words, reads } = spanOf(body);
+  words.value = "last hour";
+  words.dispatch("input");
+  words.dispatch("keydown", { key: "Enter", preventDefault() {} });
+  assert.match(reads(), /^Type a range/);
+  answer();
+  await settle();
+  assert.equal(texts(el, ".uset-quick button")[0], "Last hour", "its beginnings come with the answer");
+  words.dispatch("input");
+  assert.equal(reads(), "Thu, Nov 12, 14:42 → now · Karachi time · press Enter");
+  t.mock.timers.tick(5 * 3_600_000);
+  words.dispatch("input");
+  assert.equal(reads(), "Thu, Nov 12, 19:42 → now · Karachi time · press Enter");
+});
+
+test("one account, one model: every figure, the export and the bars are of it alone, and the pill says which", async () => {
+  const one = "/usage/breakdown?days=7&account=codex";
+  const both = `${one}&model=opus-high&model=opus-xhigh`;
+  const s = server({ week: { ...WEEK, ...CLOCK }, answers: { [one]: { ...WEEK, ...CLOCK, total: totalOf([ROWS[3]]), unsplit: { days: 2, requests: 40, last: "2026-11-08" } }, [both]: { ...WEEK, ...CLOCK } } });
+  /** @type {any[]} */
+  let items = [];
+  /** @type {string[]} */
+  const saved = [];
+  const body = page();
+  renderUsage(body, {}, { api: s.api, download: async (path) => void saved.push(path), menu: /** @type {any} */ ((/** @type {any[]} */ list) => ((items = list), { el: null, close() {}, set() {} })) });
+  await settle();
+  const pick = async (/** @type {string} */ button, /** @type {string} */ choice) => {
+    press(body, button);
+    items.find((i) => i.label === choice).onClick();
+    await settle();
+  };
+  press(body, "All models");
+  assert.deepEqual(items.map((i) => [i.label, i.checked]), [["All models", true], ["claude-opus-5", false], ["opus", false]], "a model once, whatever effort it ran at");
+  await pick("All accounts", "Codex");
+  assert.equal(s.calls.includes(one), true);
+  assert.equal(sec(body, "totals").querySelector(".set-tile-value").textContent, "40");
+  assert.match(sec(body, "hours").querySelector(".uset-src").textContent, / 40 calls up to Nov 8 are not here: the hours of one account or model are not counted that far back\.$/);
+  assert.deepEqual(texts(sec(body, "speed"), "tbody td").filter((x) => /Codex|All accounts/.test(x)), ["Codex"], "its one line, by its name");
+  assert.match(sec(body, "memory").querySelector(".uset-src").textContent, /Counted for every account and model\.$/);
+  assert.match(sec(body, "tools").querySelector(".uset-src").textContent, /Counted for every account and model\.$/);
+  assert.deepEqual(texts(sec(body, "who"), ".uset-note"), ["40 calls up to Nov 8 are in neither list: who asked is not kept by account and model that far back."]);
+  await pick("All models", "opus");
+  assert.equal(s.calls.includes(both), true, "a model's efforts are asked for together");
+  press(body, "Export CSV");
+  assert.deepEqual(saved, ["/usage/days.csv?from=2026-11-06&to=2026-11-12&account=codex&model=opus-high&model=opus-xhigh"]);
+});
+
+// (fails before: yes — the review of the ranges, 12-26: "opus" picked on a day that ran it at one effort asked a longer
+// range for that effort alone, under the same name)
+test("a model chosen where it ran at one effort is asked for at every effort another range ran it at", async () => {
+  const today = { ...TODAY, ...CLOCK, every: { accounts: ["codex"], models: ["opus-xhigh"] } };
+  const s = server({ week: { ...WEEK, ...CLOCK }, today, answers: { "/usage/breakdown?days=1&model=opus-xhigh": today, "/usage/breakdown?days=7&model=opus-xhigh": { ...WEEK, ...CLOCK }, "/usage/breakdown?days=7&model=opus-xhigh&model=opus-high": { ...WEEK, ...CLOCK } } });
+  /** @type {any[]} */
+  let items = [];
+  const body = page();
+  renderUsage(body, {}, { api: s.api, menu: /** @type {any} */ ((/** @type {any[]} */ list) => ((items = list), { el: null, close() {}, set() {} })) });
+  await settle();
+  press(body, "Today");
+  await settle();
+  press(body, "All models");
+  items.find((i) => i.label === "opus").onClick();
+  await settle();
+  press(body, "Last 7 days");
+  await settle();
+  assert.equal(s.calls.filter((p) => p.startsWith("/usage/breakdown")).at(-1), "/usage/breakdown?days=7&model=opus-xhigh&model=opus-high");
+});
+
+test("read again, a page keeps the rows a person opened", async () => {
+  const s = server({ week: { ...WEEK, ...CLOCK } });
+  const body = page();
+  renderUsage(body, {}, { api: s.api });
+  await settle();
+  sec(body, "accounts").querySelectorAll("button.uset-open")[1].dispatch("click");
+  const again = body.querySelectorAll("button").find((/** @type {any} */ b) => b.getAttribute("aria-label") === "Read it again");
+  again.dispatch("click");
+  await settle();
+  assert.equal(s.calls.filter((p) => p.startsWith("/usage/breakdown")).length, 2);
+  assert.deepEqual(sec(body, "accounts").querySelectorAll("button.uset-open").map((/** @type {any} */ b) => b.getAttribute("aria-expanded")), ["false", "true", "false"]);
+  assert.equal(shown(sec(body, "accounts").querySelector("table")).length, 5);
 });
 
 // (fails before: yes — "this page reads that file and sends nothing anywhere" was true of the page and read as true of

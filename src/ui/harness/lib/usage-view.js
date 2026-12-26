@@ -1,8 +1,8 @@
 // @ts-check
-// What Settings › Usage stats says of a span of days (the owner's of 11-12): pure functions from the server's answer
-// (`GET /usage/breakdown`, app/usage-breakdown.js) to the words, the figures and the bars the page draws. Every figure
-// is one the server gave or a sum of its rows; a day is read as its own string, and no clock is read here but the
-// `today` the answer carries.
+// What Settings › Usage stats says of a span of time (the owner's of 11-12, and of 12-26 for one cut at a minute): pure
+// functions from the server's answer (`GET /usage/breakdown`, app/usage-breakdown.js) to the words, the figures and the
+// bars the page draws. Every figure is one the server gave or a sum of its rows; a day and a minute are read as their own
+// strings, and no clock is read here but the `today` the answer carries.
 import { fmt, projectWords, upstreamWords } from "../../lib/format.js";
 
 /** The ranges the page offers, the newest days first; `days` 0 is every day on record. */
@@ -13,20 +13,32 @@ export const RANGES = Object.freeze([
   { id: "all", label: "All time", days: 0 },
 ]);
 
-/** The read a range asks for: the server counts the days back from its own today. @param {string} id */
-export function breakdownPath(id) {
-  const days = RANGES.find((r) => r.id === id)?.days ?? 7;
-  return `/usage/breakdown${days ? `?days=${days}` : ""}`;
-}
-/** @param {{ from?: string | null, to?: string | null }} b */
-const spanQuery = (b) => {
-  const q = [b.from ? `from=${b.from}` : "", b.to ? `to=${b.to}` : ""].filter(Boolean).join("&");
+/** One account and one model alone, where either is chosen: `models` its names, one for each effort it ran at. @typedef {{ account?: string, models?: string[] }} Only */
+/** @param {(string | false)[]} parts */
+const query = (...parts) => {
+  const q = parts.filter(Boolean).join("&");
   return q ? `?${q}` : "";
 };
-/** The CSV of the span an answer covers. @param {{ from?: string | null, to?: string | null }} b */
-export const csvPath = (b) => `/usage/days.csv${spanQuery(b)}`;
+/** @param {Only} only */
+const onlyQuery = (only) => [only.account ? `account=${encodeURIComponent(only.account)}` : "", ...(only.models || []).map((m) => `model=${encodeURIComponent(m)}`)];
+/** @param {{ from?: string | null, to?: string | null }} b */
+const spanQuery = (b) => [b.from ? `from=${b.from}` : "", b.to ? `to=${b.to}` : ""];
+
+/**
+ * The read a range asks for: one the page offers by its id — the server counts the days back from its own today —, or a
+ * span of the person's own. @param {string | { from: string, to: string | null }} range @param {Only} [only]
+ */
+export function breakdownPath(range, only = {}) {
+  if (typeof range !== "string") return `/usage/breakdown${query(...spanQuery(range), ...onlyQuery(only))}`;
+  const days = RANGES.find((r) => r.id === range)?.days ?? 7;
+  return `/usage/breakdown${query(!!days && `days=${days}`, ...onlyQuery(only))}`;
+}
+/** The CSV of the span an answer covers. @param {{ from?: string | null, to?: string | null }} b @param {Only} [only] */
+export const csvPath = (b, only = {}) => `/usage/days.csv${query(...spanQuery(b), ...onlyQuery(only))}`;
 /** Memory's own calls over the same span. @param {{ from?: string | null, to?: string | null }} b */
-export const memoryPath = (b) => `/memory/usage${spanQuery(b)}`;
+export const memoryPath = (b) => `/memory/usage${query(...spanQuery(b))}`;
+/** The tools called in it. @param {{ from?: string | null, to?: string | null }} b */
+export const toolsPath = (b) => `/usage/tools${query(...spanQuery(b))}`;
 
 // ---- figures ------------------------------------------------------------------------------------------------
 
@@ -103,21 +115,29 @@ export function weekdayWords(day, today = "") {
   const [y, m, d] = ymd(day);
   return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${dayWords(day, today)}`;
 }
-/** When a day begins on this computer, in epoch ms: what started since is the day's. @param {string} day */
-export function dayStart(day) {
-  const [y, m, d] = ymd(day);
-  return new Date(y, m - 1, d).getTime();
-}
+/** A moment: a day's words, and a minute's with its weekday, "Tue, Dec 22, 14:30". @param {string} at @param {string} [today] */
+export const momentWords = (at, today = "") => (at.length > 10 ? `${weekdayWords(at.slice(0, 10), today)}, ${at.slice(11)}` : dayWords(at, today));
 
 /**
- * The days an answer covers, as a section's source line says them: "today", "Nov 6 to Nov 12", and for every day on
- * record the first of them, "since Sep 29".
+ * The span an answer covers, as a section's source line says it: "today", "Nov 6 to Nov 12", "since Tue, Dec 22, 14:30",
+ * and for every day on record the first of them, "since Sep 29".
  * @param {any} b  the server's answer
  */
 export function spanWords(b) {
   if (b.from && b.from === b.to) return b.from === b.today ? "today" : dayWords(b.from, b.today);
-  if (b.from && b.to) return `${dayWords(b.from, b.today)} to ${dayWords(b.to, b.today)}`;
+  if (b.from && b.to) return `${momentWords(b.from, b.today)} to ${momentWords(b.to, b.today)}`;
+  if (b.from) return `since ${momentWords(b.from, b.today)}`;
   return b.kept?.first ? `since ${dayWords(b.kept.first, b.today)}` : "all time";
+}
+
+/**
+ * The days the span cuts whose calls' times were not kept: each is counted whole, and the page says so. Nothing where
+ * the span is exact. @param {any} b  the server's answer
+ */
+export function wholeWords(b) {
+  const days = (b?.whole || []).map((/** @type {string} */ d) => dayWords(d, b.today));
+  if (!days.length) return "";
+  return `${days.join(" and ")} ${days.length === 1 ? "is" : "are"} counted whole: the times of ${days.length === 1 ? "its" : "their"} calls were not kept.`;
 }
 
 /** What is on record, said beside All time. @param {{ days?: number, first?: string | null } | null | undefined} kept @param {string} today */
@@ -134,16 +154,17 @@ export function keptTip(kept) {
   return kept?.days && kept.file ? `Kept in ${kept.file}: the newest ${count(kept.keepDays)} days that had a call.` : "";
 }
 
-export const NOTHING_YET ="Nothing yet: usage is counted from the first model call through Filament.";
+export const NOTHING_YET = "Nothing yet: usage is counted from the first model call through Filament.";
 /**
  * What stands in the sections' place where the range has no call: nothing on record at all, or none in these days —
  * with the newest day that has some. Null where there is something to show.
- * @param {any} b  the server's answer
+ * @param {any} b  the server's answer @param {string} [of]  the account and model asked for alone: "on Codex, of opus"
  */
-export function emptyWords(b) {
+export function emptyWords(b, of = "") {
   if (!b?.kept?.days) return NOTHING_YET;
   if (b.total?.requests) return null;
   const when = b.from && b.from === b.to ? (b.from === b.today ? "today" : `on ${dayWords(b.from, b.today)}`) : "in this range";
+  if (of) return `No calls ${of} ${when}.`;
   return `No calls ${when}. The newest day on record is ${dayWords(b.kept.last, b.today)}.`;
 }
 
@@ -153,8 +174,10 @@ export function emptyWords(b) {
 const SUMS = ["requests", "ok", "errors", "aborted", "input", "cacheRead", "cacheWrite", "output", "thinking", "cost", "costN", "listCost", "listCostN", "planListCost", "tpsSum", "tpsN", "ttftSum", "ttftN", "msSum", "estimated"];
 /** @param {any[]} rows @param {string} k */
 const sumOf = (rows, k) => rows.reduce((n, r) => n + (Number(r?.[k]) || 0), 0);
+/** The prompt tokens of a row's calls, or of a total's rows', whose provider said no cache numbers. @param {any} b @returns {number} */
+const unsaidOf = (b) => b?.unsaid ?? (b?.rows ? b.rows.reduce((/** @type {number} */ n, /** @type {any} */ r) => n + unsaidOf(r), 0) : Number(b?.cache?.unsaid) || 0);
 /** Rows added up. @param {any[]} rows @returns {Record<string, number>} */
-const added = (rows) => Object.fromEntries(SUMS.map((k) => [k, sumOf(rows, k)]));
+const added = (rows) => ({ ...Object.fromEntries(SUMS.map((k) => [k, sumOf(rows, k)])), unsaid: rows.reduce((n, r) => n + unsaidOf(r), 0) });
 /** Rows by a name of theirs, in the order first met. @param {any[]} rows @param {(r: any) => string} nameOf @returns {Map<string, any[]>} */
 const groupedBy = (rows, nameOf) => {
   /** @type {Map<string, any[]>} */
@@ -164,6 +187,8 @@ const groupedBy = (rows, nameOf) => {
 };
 /** Everything sent in: new, read from cache and written to it. @param {any} b */
 const inputOf = (b) => (b.input || 0) + (b.cacheRead || 0) + (b.cacheWrite || 0);
+/** What was read from cache, of the input whose cache numbers were said. @param {any} b */
+const hitRate = (b) => share(b.cacheRead || 0, inputOf(b) - unsaidOf(b));
 /** @param {any} b */
 const tokensOf = (b) => inputOf(b) + (b.output || 0);
 /** The biggest first: by tokens, then by calls. @param {{ tokens: number, calls: number }} a @param {{ tokens: number, calls: number }} b */
@@ -178,18 +203,21 @@ const planMark = (b) => (!(b.planListCost > 0) ? "" : b.planListCost >= (b.listC
  */
 const priceCells = (b) => ({ paid: b.costN ? money(b.cost) : planMark(b) === "plan" ? money(0) : "–", list: b.listCostN ? money(b.listCost) : "–", plan: planMark(b) });
 /** A row's cells, as its table says them. @param {any} b */
-const cellsOf = (b) => ({ calls: count(b.requests), tokens: tokens(tokensOf(b)), input: tokens(inputOf(b)), output: tokens(b.output), cacheHit: share(b.cacheRead || 0, inputOf(b)), ...priceCells(b) });
+const cellsOf = (b) => ({ calls: count(b.requests), tokens: tokens(tokensOf(b)), input: tokens(inputOf(b)), output: tokens(b.output), cacheHit: hitRate(b), ...priceCells(b) });
 
 /** @param {Record<string, any> | null | undefined} accounts @param {string} id */
 const accountOf = (accounts, id) => (accounts && Object.hasOwn(accounts, id) ? accounts[id] : null);
 /**
- * Whether a plan paid for a row's calls: by what the calls themselves said where they named a list price — more of it a
- * plan's than not —, else by how the row's account bills.
- * @param {any} r @param {Record<string, any> | null | undefined} accounts
+ * Who paid for a row's calls, a plan or the person by the token, or some each: by what the calls themselves said where
+ * they named a list price, else by how the row's account bills.
+ * @param {any} r @param {Record<string, any> | null | undefined} accounts @returns {"plan" | "metered" | "both"}
  */
-const onPlan = (r, accounts) => (r.listCost > 0 ? r.planListCost * 2 >= r.listCost : accountOf(accounts, r.upstream)?.billing === "plan");
+const paidBy = (r, accounts) => {
+  if (!(r.listCost > 0)) return accountOf(accounts, r.upstream)?.billing === "plan" ? "plan" : accountOf(accounts, r.upstream)?.billing === "both" ? "both" : "metered";
+  return r.planListCost >= r.listCost - 5e-7 ? "plan" : r.planListCost > 0 ? "both" : "metered";
+};
 
-const BILLING_WORDS = Object.freeze({ plan: "plan", metered: "pay as you go" });
+const BILLING_WORDS = Object.freeze({ plan: "plan", metered: "pay as you go", both: "plan and pay as you go" });
 /**
  * An account in words: its name as a person knows it, and what it is — how it bills, and which coding agent or
  * provider it is an account of where its name does not say so.
@@ -219,9 +247,14 @@ export function accountWords(id, accounts) {
  */
 export function totalsView(total, accounts) {
   const rows = total.rows || [];
-  const planCalls = sumOf(rows.filter((/** @type {any} */ r) => onPlan(r, accounts)), "requests");
+  const planCalls = sumOf(rows.filter((/** @type {any} */ r) => paidBy(r, accounts) === "plan"), "requests");
+  // A row some of whose calls a plan paid for: the days keep what those were worth, not how many they were.
+  const mixed = rows.some((/** @type {any} */ r) => paidBy(r, accounts) === "both");
   // Calls on a key that named no price: they are in neither Paid nor At list price, and the page says how many.
-  const unpriced = rows.filter((/** @type {any} */ r) => !onPlan(r, accounts)).reduce((/** @type {number} */ n, /** @type {any} */ r) => n + Math.max(0, r.requests - r.costN), 0);
+  const unpriced = rows.reduce((/** @type {number} */ n, /** @type {any} */ r) => {
+    const by = paidBy(r, accounts);
+    return by === "plan" ? n : n + Math.max(0, r.requests - (by === "both" ? Math.max(r.costN, r.listCostN) : r.costN));
+  }, 0);
   const cents = (/** @type {number} */ v) => Math.round(v * 100);
   const said = [];
   if (total.cost > 0) said.push(`You paid ${money(total.cost)}.`);
@@ -234,15 +267,15 @@ export function totalsView(total, accounts) {
     work: [
       { key: "calls", label: "Calls", value: count(total.requests), line: `${count(total.errors)} failed · ${count(total.aborted)} stopped` },
       { key: "tokens", label: "Tokens through Filament", value: tokens(tokensOf(total)), line: `in ${tokens(inputOf(total))} · out ${tokens(total.output)}` },
-      { key: "cache", label: "Cache hit rate", value: share(total.cacheRead || 0, inputOf(total)), line: `${tokens(total.cacheRead)} read from cache` },
+      { key: "cache", label: "Cache hit rate", value: hitRate(total), line: `${tokens(total.cacheRead)} read from cache` },
     ],
     money: [
-      { key: "paid", label: "Paid", value: !total.costN && unpriced > 0 ? "–" : money(total.cost), line: planCalls ? `${some(planCalls, "call")} on plans paid nothing here` : "every call was pay as you go" },
+      { key: "paid", label: "Paid", value: !total.costN && unpriced > 0 ? "–" : money(total.cost), line: mixed ? "calls on plans paid nothing here" : !planCalls ? "every call was pay as you go" : planCalls >= total.requests ? "every call was on a plan" : `${some(planCalls, "call")} on plans paid nothing here` },
       {
         key: "plans",
         label: "Covered by plans",
-        value: planCalls && !(total.planListCost > 0) ? "–" : money(total.planListCost),
-        line: !planCalls ? "no call was on a plan" : total.planListCost > 0 ? "what those calls are worth at list price" : `its ${some(planCalls, "call")} named no list price`,
+        value: (planCalls || mixed) && !(total.planListCost > 0) ? "–" : money(total.planListCost),
+        line: !planCalls && !mixed ? "no call was on a plan" : total.planListCost > 0 ? "what those calls are worth at list price" : `its ${some(planCalls, "call")} named no list price`,
       },
       {
         key: "list",
@@ -281,30 +314,33 @@ export function daySlots(b) {
   const have = new Map((b.days || []).map((/** @type {any} */ d) => [d.day, d]));
   /** @type {DaySlot[]} */
   const out = [];
-  // No more slots than days the file keeps, and today's: a span that names an older first day draws no longer row.
-  for (let day = String(from), n = 0; day <= to && n <= (b.kept?.keepDays || 400); day = dayAfter(day), n++) {
+  for (let day = String(from).slice(0, 10); day <= String(to).slice(0, 10); day = dayAfter(day)) {
     const d = have.get(day);
     out.push({ day, requests: d?.requests || 0, cost: d?.cost || 0, listCost: d?.listCost || 0, planListCost: d?.planListCost || 0, totalTokens: d?.totalTokens || 0 });
   }
-  return out;
+  // No more slots than days the file keeps, and today's: the newest, where days without a call stretch them further.
+  return out.slice(-(b.kept?.keepDays || 400) - 1);
 }
 
 const STACK = Object.freeze([{ key: "keys", label: "Paid on metered keys" }, { key: "plans", label: "Covered by plans" }]);
+/** @typedef {{ requests: number, cost: number, listCost: number, planListCost: number, totalTokens: number }} Slot */
 /**
- * The bars by day for a measure: each day's parts as lengths against the biggest day (tenths of a percent), its tip in
- * words, the chart's own sentence for a reader that sees no bar (`label`), and the biggest day said (`peak`). The list
- * price stands in two parts — what was paid on metered keys, what plans covered — with their legend; the others in one.
- * @param {DaySlot[]} slots @param {string} measure  one of MEASURES' @param {string} today
+ * Bars for a measure: each slot's parts as lengths against the biggest (tenths of a percent), its tip in words, the
+ * chart's own sentence for a reader that sees no bar (`label`), and the biggest slot said (`peak`). The list price
+ * stands in two parts — what was paid on metered keys, what plans covered — with their legend; the others in one.
+ * @template {Slot} T
+ * @param {T[]} slots @param {string} measure  one of MEASURES'
+ * @param {{ by: string, each: string, long: (slot: T) => string, short: (slot: T) => string, on: string }} say  a slot in words, and what they are
  */
-export function dayBars(slots, measure, today) {
+function bars(slots, measure, say) {
   const m = MEASURES.find((x) => x.id === measure) || MEASURES[0];
-  /** @type {(d: DaySlot) => number} */
+  /** @type {(d: Slot) => number} */
   const valueOf = m.id === "cost" ? (d) => d.cost : m.id === "list" ? (d) => d.listCost : m.id === "tokens" ? (d) => d.totalTokens : (d) => d.requests;
   /** @type {(v: number) => string} */
-  const say = m.id === "tokens" ? (v) => `${tokens(v)} tokens` : m.id === "calls" ? (v) => some(v, "call") : (v) => money(v);
+  const figure = m.id === "tokens" ? (v) => `${tokens(v)} tokens` : m.id === "calls" ? (v) => some(v, "call") : (v) => money(v);
   const max = Math.max(0, ...slots.map(valueOf));
   const top = slots.find((d) => max > 0 && valueOf(d) === max) || null;
-  const bars = slots.map((d) => {
+  const drawn = slots.map((d) => {
     const value = valueOf(d);
     const keys = Math.max(0, d.listCost - d.planListCost);
     const parts =
@@ -313,7 +349,7 @@ export function dayBars(slots, measure, today) {
         : value > 0
           ? [{ key: m.id === "cost" ? "keys" : "all", value, pct: lengthOf(value, max) }]
           : [];
-    const when = weekdayWords(d.day, today);
+    const when = say.long(d);
     const tip = !d.requests
       ? `${when}: no calls`
       : m.id === "cost"
@@ -324,24 +360,79 @@ export function dayBars(slots, measure, today) {
             : parts.length === 2
               ? `${when}: ${money(value)} at list price (${money(keys)} on metered keys, ${money(d.planListCost)} covered by plans)`
               : `${when}: ${money(value)} at list price, all of it ${parts[0]?.key === "plans" ? "covered by plans" : "on metered keys"}`
-          : `${when}: ${say(value)}`;
-    return { day: d.day, value, parts, tip };
+          : `${when}: ${figure(value)}`;
+    return { value, parts, tip };
   });
-  const first = slots.length ? dayWords(slots[0].day, today) : "";
-  const last = slots.length ? dayWords(slots[slots.length - 1].day, today) : "";
+  const first = slots.length ? say.short(slots[0]) : "";
+  const last = slots.length ? say.short(slots[slots.length - 1]) : "";
   const span = first === last ? first : `${first} to ${last}`;
   return {
     max,
-    bars,
+    bars: drawn,
     legend: m.id === "list" ? [...STACK] : null,
-    label: `${m.label} by day, ${span}: ${top ? `${say(slots.reduce((n, d) => n + valueOf(d), 0))} in all, the most ${say(max)} on ${dayWords(top.day, today)}.` : "nothing."}`,
-    peak: top ? `Most in a day: ${say(max)}, ${weekdayWords(top.day, today)}` : "",
+    label: `${m.label} by ${say.by}, ${span}: ${top ? `${figure(slots.reduce((n, d) => n + valueOf(d), 0))} in all, the most ${figure(max)} ${say.on} ${say.short(top)}.` : "nothing."}`,
+    peak: top ? `Most in ${say.each}: ${figure(max)}, ${say.long(top)}` : "",
     first,
     last,
   };
 }
 
+/** The bars by day. @param {DaySlot[]} slots @param {string} measure @param {string} today */
+export const dayBars = (slots, measure, today) =>
+  bars(slots, measure, { by: "day", each: "a day", on: "on", long: (d) => weekdayWords(d.day, today), short: (d) => dayWords(d.day, today) });
+
+/** How a stretch of so many minutes is said. @param {number} step */
+const stepWords = (step) => (step === 60 ? { by: "hour", each: "an hour" } : { by: `${step} minutes`, each: `${step} minutes` });
+/**
+ * The bars of a short span, by the hour or finer: `time`, the server's slots, each named by the moment it begins. Where
+ * they are all of one day its name is left out.
+ * @param {{ step: number, slots: (Slot & { at: string })[] }} time @param {string} measure @param {string} today
+ */
+export function timeBars({ step, slots }, measure, today) {
+  const oneDay = !slots.length || slots[0].at.slice(0, 10) === slots[slots.length - 1].at.slice(0, 10);
+  /** @param {string} at */
+  const end = (at) => {
+    const min = Number(at.slice(11, 13)) * 60 + Number(at.slice(14)) + step;
+    return `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+  };
+  /** @param {{ at: string }} s */
+  const day = (s) => (oneDay ? "" : `${weekdayWords(s.at.slice(0, 10), today)}, `);
+  return bars(slots, measure, { ...stepWords(step), on: "at", long: (s) => `${day(s)}${s.at.slice(11)} to ${end(s.at)}`, short: (s) => `${day(s)}${s.at.slice(11)}` });
+}
+/** What one bar of them stands for, as the section's source line says it. @param {{ step: number }} time */
+export const timeSource = ({ step }) => `One bar ${step === 60 ? "an hour" : `for each ${step} minutes`}. A call counts where it began.`;
+
 // ---- by account, by model -----------------------------------------------------------------------------------
+
+const EFFORT = /-(none|minimal|low|medium|high|xhigh|max)$/i;
+/** Names a provider sells models under too ("mistral-medium"). */
+const SOLD = /-(medium|max)$/i;
+/**
+ * Models as one each, whatever effort they ran at: a coding agent's model is named with its effort ("opus-xhigh"), and a
+ * row for each effort is no model of its own. `medium` and `max` are efforts only beside another of the same name.
+ * @param {string[]} names @returns {{ name: string, models: string[] }[]}  in the order first met
+ */
+export function modelGroups(names) {
+  /** @param {string} n */
+  const bare = (n) => n.replace(EFFORT, "");
+  /** @type {Map<string, Set<string>>} */
+  const efforts = new Map();
+  for (const n of names) if (EFFORT.test(n)) efforts.set(bare(n), (efforts.get(bare(n)) || new Set()).add(n));
+  /** @type {Map<string, Set<string>>} */
+  const out = new Map();
+  for (const n of names) {
+    const name = SOLD.test(n) && efforts.get(bare(n))?.size === 1 ? n : bare(n);
+    out.set(name, (out.get(name) || new Set()).add(n));
+  }
+  return [...out].map(([name, models]) => ({ name, models: [...models] }));
+}
+/** Rows by their model, its efforts together. @param {any[]} rows @returns {Map<string, any[]>} */
+const byModel = (rows) => {
+  /** @type {Map<string, string>} */
+  const of = new Map();
+  for (const g of modelGroups([...new Set(rows.map((r) => String(r.model)))])) for (const m of g.models) of.set(m, g.name);
+  return groupedBy(rows, (r) => of.get(String(r.model)) || String(r.model));
+};
 
 /**
  * A row per account, the biggest by tokens first: its name and what it is, its share of the range's tokens, its cells,
@@ -361,7 +452,7 @@ export function accountRows(total, accounts) {
         share: all > 0 ? tokensOf(b) / all : 0,
         shareWords: `${share(tokensOf(b), all)} of this range's tokens`,
         cells: cellsOf(b),
-        models: rows.map((r) => ({ model: String(r.model), tokens: tokensOf(r), calls: r.requests, cells: cellsOf(r) })).sort(biggestFirst),
+        models: [...byModel(rows)].map(([model, own]) => ({ model, tokens: tokensOf(added(own)), calls: sumOf(own, "requests"), cells: cellsOf(added(own)) })).sort(biggestFirst),
       };
     })
     .sort(biggestFirst);
@@ -374,19 +465,22 @@ const timesWords = (list, most = 6) => {
 };
 
 /**
- * A row per model, by the upstream's own name for it, whatever accounts ran it — the biggest by tokens first —, and
+ * A row per model, by the upstream's own name for it, whatever accounts and efforts ran it — the biggest by tokens first —, and
  * what its disclosure opens to: the input's parts, thinking, the averages, failed and stopped, the calls whose tokens
  * are an estimate, the names it was asked for by, the accounts it ran on.
  * @param {any} total @param {Record<string, any>} accounts
  */
 export function modelRows(total, accounts) {
-  return [...groupedBy(total.rows || [], (r) => String(r.model))]
+  return [...byModel(total.rows || [])]
     .map(([model, rows]) => {
       const b = added(rows);
       /** @type {Map<string, number>} */
       const asked = new Map();
       for (const r of rows) for (const a of r.asked || []) asked.set(String(a.name), (asked.get(String(a.name)) || 0) + (Number(a.n) || 0));
       const ran = [...groupedBy(rows, (r) => String(r.upstream))].map(([id, own]) => ({ name: accountWords(id, accounts).name, n: sumOf(own, "requests") }));
+      const efforts = [...groupedBy(rows, (r) => String(r.model))].map(([name, own]) => ({ name: name === model ? "none named" : name.slice(model.length + 1), n: sumOf(own, "requests") }));
+      // A day keeps a model's first 20 names; the calls asked for by another are counted, not named.
+      const unnamed = Math.max(0, b.requests - [...asked.values()].reduce((n, v) => n + v, 0));
       return {
         model,
         tokens: tokensOf(b),
@@ -394,13 +488,14 @@ export function modelRows(total, accounts) {
         cells: cellsOf(b),
         details: [
           { label: "Input", value: `${tokens(b.input)} new · ${tokens(b.cacheRead)} read from cache · ${tokens(b.cacheWrite)} written to cache` },
-          { label: "Thinking", value: `${tokens(b.thinking)} tokens` },
+          { label: "Thinking", value: b.thinking ? `${tokens(b.thinking)} tokens` : "none reported apart from the output" },
           { label: "Average speed", value: speedWords(mean(b.tpsSum, b.tpsN)) },
           { label: "Average to first token", value: tookWords(mean(b.ttftSum, b.ttftN)) },
           { label: "Average call", value: tookWords(mean(b.msSum, b.requests)) },
           { label: "Failed, stopped", value: `${count(b.errors)} failed · ${count(b.aborted)} stopped` },
           { label: "Estimated tokens", value: b.estimated ? `${some(b.estimated, "call")} counted by estimate, not by the provider's own count` : "none: every call's tokens are its provider's own count" },
-          { label: "Asked for as", value: timesWords([...asked].map(([name, n]) => ({ name, n }))) },
+          ...(efforts.length > 1 || model !== String(rows[0].model) ? [{ label: "Effort", value: timesWords(efforts) }] : []),
+          { label: "Asked for as", value: [timesWords([...asked].map(([name, n]) => ({ name, n }))), unnamed ? `${some(unnamed, "call")} by other names` : ""].filter(Boolean).join(", ") },
           { label: "Ran on", value: timesWords(ran) },
         ],
       };
@@ -415,8 +510,7 @@ const namesWords = (names) => (names.length > 4 ? `${names.slice(0, 4).join(", "
 
 /**
  * The cache's figures — read, written, not cached, the hit rate — and what caching saved, as the server worked it out
- * (`cacheSaved`): an estimate at the prices as they stand today, said as one, with the part on plans said apart and
- * the models left out named.
+ * (`cacheSaved`): at list price, as each call closed, with the part on plans said apart and the models left out named.
  * @param {any} total @param {{ usd: number | null, plan?: number, models?: number, unpriced?: string[], flat?: string[] } | null | undefined} cache
  * @returns {{ figures: Tile[], saved: string, lines: string[], none: boolean }}
  */
@@ -425,19 +519,19 @@ export function cacheView(total, cache) {
     { key: "read", label: "Read from cache", value: tokens(total.cacheRead), line: "input the provider already had" },
     { key: "written", label: "Written to cache", value: tokens(total.cacheWrite), line: "input kept for the calls after" },
     { key: "new", label: "Not cached", value: tokens(total.input), line: "input sent as new" },
-    { key: "rate", label: "Hit rate", value: share(total.cacheRead || 0, inputOf(total)), line: "read from cache, of all input" },
+    { key: "rate", label: "Hit rate", value: hitRate(total), line: unsaidOf(total) > 0 ? "read from cache, of input whose provider counts it" : "read from cache, of all input" },
   ];
   if (!(total.cacheRead || total.cacheWrite)) return { figures, saved: "–", lines: ["No call in this range read from a cache or wrote to one."], none: true };
   const usd = cache?.usd ?? null;
   const lines = [];
-  if (usd != null && usd < 0) lines.push("Writing to the cache cost more here than reading from it saved: cache writes are priced over new input, cache reads under it, by each model's price as it stands today.");
-  else if (usd != null) lines.push("Cache reads priced as new input, less what they cost as cache reads, less what cache writes cost over new input: by each model's price as it stands today, not as it was on the day.");
+  if (usd != null && usd < 0) lines.push("Writing to the cache cost more here than reading from it saved: cache writes are priced over new input, cache reads under it, at each model's list price.");
+  else if (usd != null) lines.push("Cache reads priced as new input, less what they cost as cache reads, less what cache writes cost over new input: at each model's list price as the call ran, and at today's for calls from before Filament kept it.");
   if (usd != null && usd > 0 && Number(cache?.plan) > 0) lines.push(`≈ ${money(cache?.plan)} of it is on plans: what those calls would have cost less at list price, not money you paid less.`);
   const unpriced = cache?.unpriced || [];
   const flat = cache?.flat || [];
   if (unpriced.length) lines.push(`${unpriced.length === 1 ? "1 model has" : `${count(unpriced.length)} models have`} no list price and ${unpriced.length === 1 ? "is" : "are"} left out: ${namesWords(unpriced)}.`);
   if (flat.length) lines.push(`${flat.length === 1 ? "1 model costs" : `${count(flat.length)} models cost`} the same read from cache or not on ${flat.length === 1 ? "its card" : "their cards"}, so there is no saving to say: ${namesWords(flat)}.`);
-  return { figures, saved: usd == null ? "–" : usd < 0 ? `≈ ${money(-usd)} more, at today's list prices` : `≈ ${money(usd)} at today's list prices`, lines, none: false };
+  return { figures, saved: usd == null ? "–" : usd < 0 ? `≈ ${money(-usd)} more, at list price` : `≈ ${money(usd)} at list price`, lines, none: false };
 }
 
 // ---- speed, hours -------------------------------------------------------------------------------------------
@@ -445,9 +539,9 @@ export function cacheView(total, cache) {
 /**
  * Speed and reliability: the averages over the calls that reported them, failed and stopped as counts with their
  * share of the calls — for the range, and for each account, the busiest first.
- * @param {any} total @param {Record<string, any>} accounts
+ * @param {any} total @param {Record<string, any>} accounts @param {string} [all]  whose the first line is
  */
-export function speedView(total, accounts) {
+export function speedView(total, accounts, all = "All accounts") {
   /** @param {number} n @param {number} of */
   const part = (n, of) => (n ? `${count(n)} (${share(n, of)})` : "0");
   /** @param {string} name @param {any} b */
@@ -456,7 +550,7 @@ export function speedView(total, accounts) {
     cells: { speed: speedWords(mean(b.tpsSum, b.tpsN)), first: tookWords(mean(b.ttftSum, b.ttftN)), call: tookWords(mean(b.msSum, b.requests)), failed: part(b.errors, b.requests), stopped: part(b.aborted, b.requests) },
   });
   const by = [...groupedBy(total.rows || [], (r) => String(r.upstream))].map(([id, rows]) => ({ id, b: added(rows) })).sort((a, b) => b.b.requests - a.b.requests);
-  return { all: line("All accounts", total), accounts: by.map(({ id, b }) => line(accountWords(id, accounts).name, b)) };
+  return { all: line(all, total), accounts: by.map(({ id, b }) => line(accountWords(id, accounts).name, b)) };
 }
 
 /** An hour of the day and the one after: "14:00 to 15:00". @param {number} h */
@@ -516,11 +610,13 @@ export function whoView(b) {
   const counted = sumOf(who.clients || [], "requests");
   const note = !total
     ? ""
-    : !who.since
-      ? `Who asked is kept by the day from this version on: none of this range's ${some(total, "call")} has it.`
-      : total > counted
-        ? `${count(total - counted)} of this range's ${some(total, "call")} ${total - counted === 1 ? "is" : "are"} in neither list: who asked is not kept before ${dayWords(who.since, b.today)}.`
-        : "";
+    : b.unsplit
+      ? `${some(b.unsplit.requests, "call")} up to ${dayWords(b.unsplit.last, b.today)} ${b.unsplit.requests === 1 ? "is" : "are"} in neither list: who asked is not kept by account and model that far back.`
+      : !who.since
+        ? `Who asked is kept by the day from this version on: none of this range's ${some(total, "call")} has it.`
+        : total > counted
+          ? `${count(total - counted)} of this range's ${some(total, "call")} ${total - counted === 1 ? "is" : "are"} in neither list: who asked is not kept before ${dayWords(who.since, b.today)}.`
+          : "";
   return { clients, projects, note, none: !clients.length && !projects.length };
 }
 
@@ -543,17 +639,17 @@ export function memoryView(total, purposes) {
 }
 
 /**
- * The tool calls counted from the runs' events: the window they come from said on their label — the runs read, where
- * they are fewer than the range's —, the tools the most used first, each with its bar's length.
- * @param {Map<string, number>} counts @param {{ runs: number, read: number }} window  the range's runs, and those read
+ * The tool calls of a span, as `GET /usage/tools` counted them from the runs' events: the window they come from said on
+ * their label — the runs read, where they are fewer than the range's, and those whose events are gone —, the tools the
+ * most used first, each with its bar's length.
+ * @param {{ tools: { name: string, n: number }[], runs: number, read: number, lost?: number }} t
  */
-export function toolsView(counts, { runs, read }) {
-  const sorted = [...counts].sort((a, b) => b[1] - a[1]);
-  const max = sorted.length ? sorted[0][1] : 0;
+export function toolsView({ tools, runs, read, lost = 0 }) {
+  const max = Math.max(0, ...tools.map((t) => t.n));
   return {
-    label: read < runs ? `from the newest ${some(read, "run")}` : `from this range's ${some(runs, "run")}`,
-    total: some(sorted.reduce((n, [, v]) => n + v, 0), "tool call"),
-    rows: sorted.map(([name, n]) => ({ name, n: count(n), pct: lengthOf(n, max) })),
-    none: !sorted.length,
+    label: `${read < runs ? `from the newest ${some(read, "run")}` : `from this range's ${some(runs, "run")}`}${lost ? `, ${count(lost)} of them with events that are gone` : ""}`,
+    total: some(sumOf(tools, "n"), "tool call"),
+    rows: tools.map(({ name, n }) => ({ name, n: count(n), pct: lengthOf(n, max) })),
+    none: !tools.length,
   };
 }

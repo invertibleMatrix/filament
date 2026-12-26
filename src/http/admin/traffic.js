@@ -12,7 +12,8 @@ import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { selfAddress } from "../../services/config/store.js";
 import { compositionReport } from "../../app/sessions/composition.js";
-import { usageBreakdown } from "../../app/usage-breakdown.js";
+import { usageBreakdown, usageTools } from "../../app/usage-breakdown.js";
+import { csvName, spanAsked } from "./usage-query.js";
 import { ownTurnChat, stopRuns } from "../../app/sessions/turn-stop.js";
 
 // Whose calls a dashboard query wants: `client` (the default — your tools), `memory` (Filament's own model calls) or
@@ -24,10 +25,6 @@ function scopeParam(searchParams) {
   return s === "all" || s === "memory" ? s : "client";
 }
 
-/** Whether a span's days read as days (`2026-09-13`); one left out is no end. @param {{ from: string | null, to: string | null }} span */
-const daysRead = (span) => [span.from, span.to].every((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v));
-const DAYS_UNREAD = "from/to must look like 2026-09-13";
-
 /**
  * @param {any} a  the admin context
  * @returns {import("../router.js").RouteRow[]}
@@ -38,20 +35,18 @@ export function trafficRoutes(a) {
   const selfBase = a.selfBase || (() => selfAddress(config.get().server));
   const usageDays = async (r) => {
     const { url, path, res } = r;
-    const q = url.searchParams;
-    const span = { from: q.get("from") || null, to: q.get("to") || null };
-    if (!daysRead(span)) return sendJson(res, 400, { error: DAYS_UNREAD });
+    const q = spanAsked(url.searchParams);
+    if (q.error) return sendJson(res, 400, { error: q.error });
+    const { store, span, whole } = await usage.over("calls", q);
     if (path.endsWith(".csv")) {
-      res.writeHead(200, {
-        "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="filament-usage${span.from ? "-" + span.from : ""}${span.to ? "-to-" + span.to : ""}.csv"`,
-      });
-      return res.end(usage.dailyStore.csv(span));
+      res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": csvName("filament-usage", q) });
+      return res.end(store.csv(span));
     }
     return sendJson(res, 200, {
       today: localDay(),
-      days: usage.dailyStore.list({ ...span, limit: Number(q.get("limit")) || 0 }),
-      total: usage.dailyStore.aggregate(span),
+      days: store.list({ ...span, limit: Number(url.searchParams.get("limit")) || 0 }),
+      total: store.aggregate(span),
+      whole,
       file: usage.dailyStore.persist ? usage.dailyStore.path : null,
     });
   };
@@ -428,15 +423,25 @@ export function trafficRoutes(a) {
     ["GET", "/usage/days", usageDays],
     ["GET", "/usage/days.csv", usageDays],
     // The same days as Settings › Usage stats reads them (app/usage-breakdown.js): the last `days` up to today, or
-    // `from`/`to`; neither is every day on record. Worked out as it is read, nothing of it kept.
+    // `from`/`to`, each a day or a minute, or a `range` in words; none is every day on record. Worked out as it is read,
+    // nothing of it kept.
     [
       "GET",
       "/usage/breakdown",
-      (r) => {
-        const q = r.url.searchParams;
-        const span = { from: q.get("from") || null, to: q.get("to") || null };
-        if (!daysRead(span)) return sendJson(r.res, 400, { error: DAYS_UNREAD });
-        return sendJson(r.res, 200, usageBreakdown({ usage, config, memory }, { ...span, days: Number(q.get("days")) || 0 }));
+      async (r) => {
+        const q = spanAsked(r.url.searchParams);
+        if (q.error) return sendJson(r.res, 400, { error: q.error });
+        return sendJson(r.res, 200, await usageBreakdown({ usage, config, memory }, { ...q, days: Number(r.url.searchParams.get("days")) || 0 }));
+      },
+    ],
+    // The tools called in a span, from the runs' own events.
+    [
+      "GET",
+      "/usage/tools",
+      async (r) => {
+        const q = spanAsked(r.url.searchParams);
+        if (q.error) return sendJson(r.res, 400, { error: q.error });
+        return sendJson(r.res, 200, await usageTools({ runs: a.runs }, q));
       },
     ],
     [

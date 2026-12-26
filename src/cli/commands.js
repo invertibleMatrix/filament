@@ -31,6 +31,7 @@ import { DESK_USAGE, runDesk } from "./desk-tools.js";
 import { MACHINES_USAGE, connectYours, runMachines } from "./group-tools.js";
 import { machineLoads } from "./machine-loads.js";
 import { GIT_HELP, GIT_USAGE, runGit } from "./git-tools.js";
+import { USAGE_USAGE, usageRead } from "./usage.js";
 import { EMBED_USAGE, runEmbed } from "./embed.js";
 import { BRING_USAGE, CONTINUE_USAGE, runBring, runContinue } from "./continue-tools.js";
 import { PACK_USAGE, runPack } from "./pack.js";
@@ -899,6 +900,26 @@ export const COMMANDS = [
       const list = all.filter((/** @type {any} */ x) => (said ? x.answers === true : x.source !== "effort-variant"));
       if (json(r, list.map((x) => ({ id: x.id, upstream: x.upstream, label: x.label || null, codingAgent: !!x.codingAgent })))) return;
       r.out(list.length ? table([["MODEL", "FROM"], ...list.map((x) => [x.id, x.upstream])]) : "No model can answer yet: filament keys add, or filament agents.");
+    },
+  },
+  {
+    name: "usage",
+    usage: USAGE_USAGE,
+    summary: "What model calls came to over a range of time, down to the minute: calls, tokens, paid, list price and what the cache saved, by account and by model, as Settings, Usage stats shows",
+    more: [
+      "filament usage since tuesday 14:30       from that minute to now; tuesday 14:00 to 16:00, last 5 hours, yesterday,",
+      "                                         dec 20 to dec 22 and 2026-12-20T09:00 to now read as well. No range: every",
+      "                                         day on record. Times are of the computer Filament runs on",
+      "filament usage today --model opus        one model, whatever effort it ran at; --account one account by its name or id",
+      "filament usage last week --csv           a line for each day, account and model, for a spreadsheet",
+      "--json has the whole answer: each day, each account and model, who asked, and a short range by the hour",
+      "A coding agent's turn counts as one call, in the minute it began.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const said = await usageRead(client, r.words, r.flags, { table });
+      if (said.json && json(r, said.json)) return;
+      r.out(said.text);
     },
   },
   {

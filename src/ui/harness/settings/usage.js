@@ -1,25 +1,29 @@
 // @ts-check
 // The Usage stats section (§5.10; the owner's of 11-12): the whole breakdown of a chosen range — today, the last 7 or
-// 30 days, all time — from one read of `GET /usage/breakdown`: the totals with paid, covered by plans and at list
-// price said apart, the bars by day for a chosen measure, by account, by model, the cache and what it saved, speed and
-// reliability, the hours, who asked. Then memory's own calls (`GET /memory/usage`) and the tools the runs' events name
-// (the newest 50 runs at most, said on their line), each read apart and failing in its own section. Every number is
-// the server's or a sum of its rows; the words and the figures are lib/usage-view.js's, and this draws them. The
-// frames stand before the read lands, and a range change keeps what is drawn until its read does.
+// 30 days, all time, or from any minute to any other (settings/usage-span.js; the owner's of 12-26) —, of every account
+// and model or of one, from one read of `GET /usage/breakdown`: the totals with paid, covered by plans and at list price
+// said apart, the bars by day or by the hour for a chosen measure, by account, by model, the cache and what it saved,
+// speed and reliability, the hours, who asked. Then memory's own calls (`GET /memory/usage`) and the tools the runs'
+// events name (`GET /usage/tools`), each read apart and failing in its own section. Every number is the server's or a sum
+// of its rows; the words and the figures are lib/usage-view.js's, and this draws them. The frames stand before the read
+// lands, and a range change keeps what is drawn until its read does; a range that runs on to now is read again each
+// minute it is looked at.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
-import { button, pills } from "../lib/ui.js";
+import { button, menu, pills } from "../lib/ui.js";
+import { spanPanel } from "./usage-span.js";
 import {
   MEASURES,
   RANGES,
   accountRows,
+  accountWords,
   breakdownPath,
   cacheView,
+  count,
   csvPath,
   dayBars,
   daySlots,
-  dayStart,
   dayWords,
   emptyWords,
   hourBars,
@@ -28,27 +32,36 @@ import {
   measureFor,
   memoryPath,
   memoryView,
+  modelGroups,
   modelRows,
   spanWords,
   speedView,
+  timeBars,
+  timeSource,
+  toolsPath,
   toolsView,
   totalsView,
   whoView,
+  wholeWords,
 } from "../lib/usage-view.js";
 
-/** The runs whose events are read for the tools, the newest of the range: a page of events a run. */
-const TOOL_RUNS = 50;
+/** How often a range that runs on to now is read again while the page is looked at. */
+const AGAIN_MS = 60_000;
+/** How soon a day's hours are asked for again, where the calls' times were still being read. */
+const FILLED_MS = 2500;
+/** The range the page last showed, kept in this browser. */
+const RANGE_KEY = "filament.usage.range";
 
 /** Where a section's numbers come from, under its head; the sections whose line names their days write their own. */
 const SOURCES = Object.freeze({
   time: "One bar a day, by this computer's calendar. A day with no call stays empty.",
   accounts: "The same calls by the account they ran on, the biggest by tokens first. Tokens are input, cache and output together. A row opens to its models.",
-  models: "The same calls by the model that answered, as its provider names it, whatever account ran it. Input is new, read from cache and written to cache together. A row opens to the rest.",
-  cache: "Input tokens by how they were sent. The saving is worked out as this page is read: nothing of it is kept.",
-  speed: "Averages over the calls that reported the figure: a call that never streamed has no speed.",
+  models: "The same calls by the model that answered, as its provider names it, whatever account and effort it ran at. Input is new, read from cache and written to cache together. A row opens to the rest.",
+  cache: "Input tokens by how they were sent, and what reading them from the cache saved at list price.",
+  speed: "Averages over the calls that reported the figure; a very short reply has no speed. A coding agent's turn is one call here: its speed is over the whole turn, its tools included.",
   hours: "Calls by the hour they began, on the clock of the computer Filament runs on.",
   who: "A client is the tool that began a turn; a project is the folder its chat works in.",
-  memory: "Memory's model calls — learning from a chat, naming it, compacting — over the same days, kept apart in memory-usage.json. They are in none of the figures above.",
+  memory: "Memory's model calls — learning from a chat, naming it, compacting — over the same time, kept apart in memory-usage.json. They are in none of the figures above.",
   tools: "Counted from the runs' own events, which are kept apart from the daily record and go back less far.",
 });
 
@@ -109,44 +122,75 @@ function table(heads, rows, wide = "At list price") {
 let opened = 0;
 /**
  * A row's disclosure: a button, reached and pressed by the keyboard as any, that says whether the rows under it are
- * open and names them.
+ * open and names them. `open`: the rows a person opened, by their key, so one stays open where the page is read again.
  * @param {string} label @param {any[]} under  the rows it opens, put away until then
+ * @param {Set<string>} open @param {string} key
  */
-function opener(label, under) {
+function opener(label, under, open, key) {
   for (const tr of under) {
     tr.setAttribute("id", `uset-under-${++opened}`);
-    tr.setAttribute("hidden", "");
+    tr.toggleAttribute("hidden", !open.has(key));
   }
   const b = h("button", {
     class: "uset-open",
     type: "button",
-    "aria-expanded": "false",
+    "data-row": key,
+    "aria-expanded": open.has(key) ? "true" : "false",
     "aria-controls": under.map((tr) => tr.getAttribute("id")).join(" "),
     onclick: () => {
-      const open = b.getAttribute("aria-expanded") !== "true";
-      b.setAttribute("aria-expanded", open ? "true" : "false");
-      for (const tr of under) tr.toggleAttribute("hidden", !open);
+      if (!open.delete(key)) open.add(key);
+      b.setAttribute("aria-expanded", open.has(key) ? "true" : "false");
+      for (const tr of under) tr.toggleAttribute("hidden", !open.has(key));
     },
   }, h("span", { class: "uset-chev", html: ICONS.chevronRight, "aria-hidden": "true" }), h("span", { class: "uset-open-label" }, label));
   return b;
 }
 
+/** A range: one the page offers, by its id, or a span of the person's own. @typedef {string | import("../lib/span.js").Span} Range */
+/** The range this browser last showed; a week where it showed none. @returns {Range} */
+function keptRange() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(RANGE_KEY) || "null");
+    if (RANGES.some((r) => r.id === kept)) return kept;
+    if (/^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$/.test(kept?.from)) return { from: kept.from, to: kept.to ? String(kept.to) : null };
+  } catch { /* nothing kept, or nothing that can be: the week */ }
+  return "7d";
+}
+/** @param {Range} range */
+const keepRange = (range) => {
+  try {
+    localStorage.setItem(RANGE_KEY, JSON.stringify(range));
+  } catch { /* a browser that keeps nothing opens on the week again */ }
+};
+/** @param {Range} range */
+const labelOf = (range) => (typeof range === "string" ? RANGES.find((r) => r.id === range)?.label || range : "That range");
+
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void }} [cb]
- * @param {{ api?: (path: string) => Promise<any>, download?: (path: string) => Promise<void> }} [io]  the admin API and
- *   the CSV's save (a test's stand-ins)
+ * @param {{ api?: (path: string) => Promise<any>, download?: (path: string) => Promise<void>, menu?: typeof menu }} [io]
+ *   the admin API, the CSV's save and the menus (a test's stand-ins)
  */
 export function renderUsage(body, cb = {}, io = {}) {
   const call = io.api || api;
   const download = io.download || saveCsv;
+  const openMenu = io.menu || menu;
   /** The range the pills say. */
-  let range = "7d";
-  /** The answer that is drawn, and the range it was read for. @type {any} */
+  let range = keptRange();
+  /** One account, one model alone. @type {import("../lib/usage-view.js").Only} */
+  let only = {};
+  /** The answer that is drawn, and what it was read for. @type {any} */
   let drawn = null;
-  let drawnRange = "";
+  /** @type {{ range: Range, only: import("../lib/usage-view.js").Only } | null} */
+  let drawnFor = null;
+  /** The rows a person opened. @type {Set<string>} */
+  const openRows = new Set();
+  /** @type {any} */
+  let again;
   /** Each read's number: an answer that lands after a newer read began is not drawn. */
   let reads = 0;
+  /** The number of the last read the person asked for: the tools are read with those alone. */
+  let asks = 0;
   /** The measure the person chose for the bars by day; until then each range opens on its own. @type {string | null} */
   let chosen = null;
 
@@ -161,8 +205,19 @@ export function renderUsage(body, cb = {}, io = {}) {
     return { el, src, body: inner };
   };
 
-  const rangePills = pills(RANGES.map((r) => ({ id: r.id, label: r.label })), { active: range, onChange: (id) => load(id) });
+  const CUSTOM = "custom";
+  const pillOf = (/** @type {Range} */ r) => (typeof r === "string" ? r : CUSTOM);
+  const rangePills = pills([...RANGES.map((r) => ({ id: r.id, label: r.label })), { id: CUSTOM, label: "Custom", title: "From any day and minute to any other" }], {
+    active: pillOf(range),
+    onChange: (id) => {
+      span.el.classList.toggle("hidden", id !== CUSTOM);
+      if (id === CUSTOM) return span.open(range);
+      load(id);
+    },
+  });
   rangePills.el.setAttribute("aria-label", "Range");
+  const span = spanPanel({ call, onSpan: (s) => load(s) });
+  span.el.classList.toggle("hidden", typeof range === "string");
   const measurePills = pills(MEASURES.map((m) => ({ id: m.id, label: m.label })), {
     active: MEASURES[0].id,
     onChange: (id) => {
@@ -180,10 +235,56 @@ export function renderUsage(body, cb = {}, io = {}) {
     title: "The days of the range that is drawn as a spreadsheet: a line for each day, account and model",
     disabled: true,
     onClick: () => {
-      if (drawn) download(csvPath(drawn)).catch((e) => cb.onToast?.(`The CSV could not be saved: ${wordsOf(e)}`, "err"));
+      if (drawn) download(csvPath(drawn, drawnFor?.only)).catch((e) => cb.onToast?.(`The CSV could not be saved: ${wordsOf(e)}`, "err"));
     },
   });
+  const refresh = button({ variant: "ghost", size: "icon-sm", icon: "refreshCw", title: "Read it again", onClick: () => load(range, only) });
+  refresh.setAttribute("aria-label", "Read it again");
   const said = h("div", { class: "uset-said" });
+
+  // What is counted of the range: every account and model, or one.
+  /** @param {string} what @param {string} all @param {() => { label: string, on: boolean, pick: () => void }[]} choices */
+  const filterMenu = (what, all, choices) => {
+    const label = h("span", { class: "zc-btn-label" }, all);
+    const b = button({ variant: "outline", size: "sm", class: "uset-filter", disabled: true, onClick: () => {
+      openMenu(choices().map((c) => ({ type: "radio", label: c.label, checked: c.on, onClick: c.pick })), { anchor: b, align: "end" });
+    } });
+    b.append(label, h("span", { class: "zc-btn-ic", html: ICONS.chevronDown }));
+    b.setAttribute("aria-haspopup", "menu");
+    return {
+      el: b,
+      /** @param {string} name  the one chosen, or none */
+      say: (name) => {
+        label.textContent = name || all;
+        b.classList.toggle("is-on", !!name);
+        b.setAttribute("aria-label", `${what}: ${name || all}`);
+        b.toggleAttribute("disabled", !drawn);
+      },
+    };
+  };
+  const accountMenu = filterMenu("Account", "All accounts", () => [
+    { label: "All accounts", on: !only.account, pick: () => load(range, { ...only, account: undefined }) },
+    ...(drawn?.every?.accounts || []).map((/** @type {string} */ id) => ({ label: accountWords(id, drawn.accounts).name, on: only.account === id, pick: () => load(range, { ...only, account: id }) })),
+  ]);
+  const modelMenu = filterMenu("Model", "All models", () => [
+    { label: "All models", on: !only.models, pick: () => load(range, { ...only, models: undefined }) },
+    ...modelGroups(drawn?.every?.models || []).map((g) => ({ label: g.name, on: g.models.some((m) => only.models?.includes(m)), pick: () => load(range, { ...only, models: g.models }) })),
+  ]);
+  /** The chosen account and model, as they are named; empty where none is. @param {any} b */
+  const onlyNames = (b) => ({
+    account: only.account ? accountWords(only.account, b.accounts).name : "",
+    model: only.models ? modelGroups(only.models)[0].name : "",
+  });
+  /**
+   * What is asked of a range that ran the chosen model at more efforts than were known when it was chosen; null where it
+   * is all asked already. @param {import("../lib/usage-view.js").Only} of @param {any} b
+   */
+  const grown = (of, b) => {
+    if (!of.models) return null;
+    const known = new Set([...of.models, ...(b?.every?.models || [])]);
+    const all = modelGroups([...known]).find((g) => g.models.some((m) => of.models?.includes(m)))?.models || [];
+    return all.length > of.models.length ? { ...of, models: all } : null;
+  };
 
   const totals = section("totals", "Totals");
   const time = section("time", "Over time", SOURCES.time, measurePills.el);
@@ -208,7 +309,7 @@ export function renderUsage(body, cb = {}, io = {}) {
   /** @param {any} b */
   function paintTotals(b) {
     const t = totalsView(b.total, b.accounts);
-    totals.src.textContent = `From the daily record, ${spanWords(b)}: every model call that finished through this Filament, its memory's own aside.`;
+    totals.src.textContent = `From the daily record, ${spanWords(b)}: every model call that finished through this Filament, a coding agent's turn as one, its memory's own aside.`;
     totals.body.replaceChildren(
       h("div", { class: "set-tiles" }, ...t.work.map(tile)),
       h("div", { class: "set-tiles" }, ...t.money.map(tile)),
@@ -220,11 +321,13 @@ export function renderUsage(body, cb = {}, io = {}) {
     const slots = daySlots(b);
     const measure = chosen || measureFor(b.total);
     measurePills.setActive(measure);
-    // One day is no row of days: its hours say more.
-    measurePills.el.classList.toggle("hidden", slots.length < 2);
-    time.src.classList.toggle("hidden", slots.length < 2);
-    if (slots.length < 2) return time.body.replaceChildren(h("p", { class: "uset-none" }, "One day: its hours are under When."));
-    const c = dayBars(slots, measure, b.today);
+    // One day is no row of days: its hours say more, by any measure where its calls' times are kept.
+    const alone = !b.time && slots.length < 2;
+    measurePills.el.classList.toggle("hidden", alone);
+    time.src.classList.toggle("hidden", alone);
+    time.src.textContent = b.time ? timeSource(b.time) : SOURCES.time;
+    if (alone) return time.body.replaceChildren(h("p", { class: "uset-none" }, "One day: its hours are under When."));
+    const c = b.time ? timeBars(b.time, measure, b.today) : dayBars(slots, measure, b.today);
     time.body.replaceChildren(
       h("div", { class: "uset-over" },
         c.legend ? h("div", { class: "uset-legend" }, ...c.legend.map((k) => h("span", { class: "uset-key" }, h("span", { class: `uset-swatch is-${k.key}`, "aria-hidden": "true" }), k.label))) : null,
@@ -241,7 +344,7 @@ export function renderUsage(body, cb = {}, io = {}) {
         const under = a.models.map((m) => h("tr", { class: "uset-under" }, h("td", { class: "uset-sub", title: m.model }, m.model), num(m.cells.calls), num(m.cells.tokens), num(m.cells.cacheHit), num(m.cells.paid), listCell(m.cells)));
         return [
           h("tr", {},
-            h("td", {}, opener(a.name, under), h("div", { class: "uset-what" }, a.what), shareBar(a.share, a.shareWords)),
+            h("td", {}, opener(a.name, under, openRows, `account ${a.id}`), h("div", { class: "uset-what" }, a.what), shareBar(a.share, a.shareWords)),
             num(a.cells.calls), num(a.cells.tokens), num(a.cells.cacheHit), num(a.cells.paid), listCell(a.cells)),
           ...under,
         ];
@@ -256,7 +359,7 @@ export function renderUsage(body, cb = {}, io = {}) {
         const under = h("tr", { class: "uset-under" },
           h("td", { colspan: String(heads.length) }, h("dl", { class: "uset-details" }, ...m.details.flatMap((d) => [h("dt", {}, d.label), h("dd", {}, d.value)]))));
         return [
-          h("tr", {}, h("td", { title: m.model }, opener(m.model, [under])), num(m.cells.calls), num(m.cells.input), num(m.cells.output), num(m.cells.cacheHit), num(m.cells.paid), listCell(m.cells)),
+          h("tr", {}, h("td", { title: m.model }, opener(m.model, [under], openRows, `model ${m.model}`)), num(m.cells.calls), num(m.cells.input), num(m.cells.output), num(m.cells.cacheHit), num(m.cells.paid), listCell(m.cells)),
           under,
         ];
       })));
@@ -275,15 +378,20 @@ export function renderUsage(body, cb = {}, io = {}) {
 
   /** @param {any} b */
   function paintSpeed(b) {
-    const s = speedView(b.total, b.accounts);
+    const s = speedView(b.total, b.accounts, onlyNames(b).account || "All accounts");
     speed.body.replaceChildren(
-      table(["Account", "Speed", "First token", "A call", "Failed", "Stopped"], [s.all, ...s.accounts].map((r, i) =>
-        h("tr", i ? {} : { class: "uset-all" }, h("td", { title: r.name }, r.name), num(r.cells.speed), num(r.cells.first), num(r.cells.call), num(r.cells.failed), num(r.cells.stopped)))));
+      // One account alone is the range's own line: no second row says it again.
+      table(["Account", "Speed", "First token", "A call", "Failed", "Stopped"], [s.all, ...(only.account ? [] : s.accounts)].map((r, i) =>
+        h("tr", i ? {} : { class: "uset-all" }, h("td", { title: r.name }, r.name), num(r.cells.speed), num(r.cells.first), num(r.cells.call), num(r.cells.failed), num(r.cells.stopped))), "Speed"));
   }
 
   /** @param {any} b */
   function paintHours(b) {
+    // The same hours stand under Over time, where the range is short enough to draw them there.
+    hours.el.classList.toggle("hidden", !!b.time);
+    if (b.time) return;
     const c = hourBars(b.total.hours);
+    hours.src.textContent = b.unsplit ? `${SOURCES.hours} ${count(b.unsplit.requests)} calls up to ${dayWords(b.unsplit.last, b.today)} are not here: the hours of one account or model are not counted that far back.` : SOURCES.hours;
     hours.body.replaceChildren(
       h("div", { class: "uset-over" }, h("span", { class: "grow" }), h("span", { class: "uset-peak" }, c.busiest)),
       barChart(c.bars.map((x) => ({ tip: x.tip, parts: x.value ? [{ key: "all", pct: x.pct }] : [] })), c.label, " is-hours"),
@@ -312,11 +420,19 @@ export function renderUsage(body, cb = {}, io = {}) {
     if (where) kept.setAttribute("title", where);
     else kept.removeAttribute("title");
     csv.toggleAttribute("disabled", !b.kept?.days);
-    const none = emptyWords(b);
+    const names = onlyNames(b);
+    accountMenu.say(names.account);
+    modelMenu.say(names.model);
+    const whole = wholeWords(b);
+    said.replaceChildren(...(whole ? [h("p", { class: "uset-note" }, whole)] : []));
+    const none = emptyWords(b, [names.account && `on ${names.account}`, names.model && `of ${names.model}`].filter(Boolean).join(" "));
     if (none) return main.replaceChildren(h("p", { class: "uset-empty" }, none));
     if (!totals.el.parentNode) main.replaceChildren(...ofRange.map((s) => s.el));
     for (const draw of [paintTotals, paintTime, paintAccounts, paintModels, paintCache, paintSpeed, paintHours, paintWho]) draw(b);
   }
+
+  /** Said of a section the filters leave as it is. */
+  const unfiltered = () => (only.account || only.models ? "Counted for every account and model." : "");
 
   /** Memory's own calls over the same days: read apart, said in their own section. @param {any} b @param {number} mine */
   async function readMemory(b, mine) {
@@ -329,6 +445,8 @@ export function renderUsage(body, cb = {}, io = {}) {
     }
     if (mine !== reads) return;
     const v = memoryView(m?.total, b.memoryPurposes);
+    const whole = wholeWords({ whole: m?.whole, today: b.today });
+    memory.src.textContent = [SOURCES.memory, unfiltered(), whole].filter(Boolean).join(" ");
     memory.body.replaceChildren(
       ...(v.none
         ? [h("p", { class: "uset-none" }, "No call of memory's own in this range.")]
@@ -338,45 +456,22 @@ export function renderUsage(body, cb = {}, io = {}) {
           ]));
   }
 
-  /**
-   * The tools the range's runs called, from their `tool-start` events: the runs that began in the range, the newest 50
-   * at most — a page of events a run —, and the line says which.
-   * @param {any} b @param {number} mine
-   */
+  /** The tools called in the range, whenever their runs began. @param {any} b @param {number} mine */
   async function readTools(b, mine) {
-    /** @type {Map<string, number>} */
-    const counts = new Map();
-    let inRange = 0;
-    let read = 0;
+    let t;
     try {
-      const since = b.from ? dayStart(b.from) : 0;
-      const { runs } = await call("/runs?limit=200");
-      const mineRuns = (runs || []).filter((/** @type {any} */ r) => (Number(r.startedAt) || 0) >= since);
-      const newest = [...mineRuns].sort((/** @type {any} */ a, /** @type {any} */ c) => (Number(c.startedAt) || 0) - (Number(a.startedAt) || 0)).slice(0, TOOL_RUNS);
-      inRange = mineRuns.length;
-      read = newest.length;
-      for (const run of newest) {
-        if (mine !== reads) return;
-        try {
-          const page = await call(`/runs/${encodeURIComponent(run.id)}/events?since=0&limit=5000`);
-          for (const e of page.events || []) {
-            if (e.type !== "tool-start") continue;
-            const name = String(e.name || "tool").toLowerCase();
-            counts.set(name, (counts.get(name) || 0) + 1);
-          }
-        } catch { /* a run whose log is gone has no events to count: the line says the runs read */ }
-      }
+      t = await call(toolsPath(b));
     } catch (e) {
-      if (mine === reads) tools.body.replaceChildren(h("p", { class: "set-error" }, `The runs could not be read: ${wordsOf(e)}`));
+      if (mine === asks) tools.body.replaceChildren(h("p", { class: "set-error" }, `The runs could not be read: ${wordsOf(e)}`));
       return;
     }
-    if (mine !== reads) return;
-    const v = toolsView(counts, { runs: inRange, read });
+    if (mine !== asks) return;
+    const v = toolsView(t);
     const source = SOURCES.tools.charAt(0).toLowerCase() + SOURCES.tools.slice(1);
-    tools.src.textContent = inRange ? `${v.total}, ${v.label}: ${source}` : SOURCES.tools;
+    tools.src.textContent = [t.runs ? `${v.total}, ${v.label}: ${source}` : SOURCES.tools, unfiltered()].filter(Boolean).join(" ");
     tools.body.replaceChildren(
-      ...(!inRange
-        ? [h("p", { class: "uset-none" }, "No run began in this range.")]
+      ...(!t.runs
+        ? [h("p", { class: "uset-none" }, "No run worked in this range.")]
         : v.none
           ? [h("p", { class: "uset-none" }, "No tool was called in those runs.")]
           : v.rows.map((r) => h("div", { class: "set-break-row" },
@@ -385,40 +480,79 @@ export function renderUsage(body, cb = {}, io = {}) {
               h("span", { class: "set-break-n" }, r.n)))));
   }
 
-  /** Read a range and draw it; what is drawn stays until the read lands, and stays where it fails. @param {string} id */
-  async function load(id) {
+  /** A range that runs on to now, read again while it is looked at; not while words of it are selected. @param {any} b */
+  function readAgain(b) {
+    clearTimeout(again);
+    if (!b.filling && b.to && (b.to.length > 10 ? b.to <= String(b.now) : b.to < b.today)) return;
+    again = setTimeout(() => {
+      if (body.isConnected === false) return;
+      const picked = document.getSelection?.();
+      if (document.hidden || (picked && !picked.isCollapsed && main.contains(picked.anchorNode))) return readAgain(b);
+      void load(range, only, true);
+    }, b.filling ? FILLED_MS : AGAIN_MS);
+    again?.unref?.();
+  }
+
+  /**
+   * Read a range and draw it; what is drawn stays until the read lands, and stays where it fails.
+   * @param {Range} next @param {import("../lib/usage-view.js").Only} [of] @param {boolean} [quiet]  the same again, of itself
+   */
+  async function load(next, of = only, quiet = false) {
     const mine = ++reads;
-    range = id;
-    main.setAttribute("aria-busy", "true");
-    const label = RANGES.find((r) => r.id === id)?.label || id;
+    const asked = quiet ? asks : ++asks;
+    range = next;
+    only = of;
+    clearTimeout(again);
+    if (!quiet) main.setAttribute("aria-busy", "true");
     let b;
     try {
-      b = await call(breakdownPath(id));
+      b = await call(breakdownPath(next, of));
+      const more = mine === reads ? grown(of, b) : null;
+      if (more) {
+        only = of = more;
+        b = await call(breakdownPath(next, of));
+      }
     } catch (e) {
       if (mine !== reads) return;
       main.setAttribute("aria-busy", "false");
+      if (quiet) return readAgain(drawn);
       // The pills say what is drawn: the range that could not be read is not it.
-      if (drawnRange) rangePills.setActive((range = drawnRange));
-      const still = drawnRange ? ` The page still shows ${RANGES.find((r) => r.id === drawnRange)?.label || drawnRange}.` : "";
-      said.replaceChildren(h("p", { class: "set-error uset-head-fail", role: "alert" }, `${label} could not be read: ${wordsOf(e).replace(/\.$/, "")}.${still}`));
+      if (drawnFor) {
+        ({ range, only } = drawnFor);
+        rangePills.setActive(pillOf(range));
+        span.el.classList.toggle("hidden", typeof range === "string");
+        if (typeof range !== "string") span.open(range);
+      }
+      const still = !drawnFor ? "" : typeof drawnFor.range === "string" ? ` The page still shows ${labelOf(drawnFor.range)}.` : ` The page still shows ${spanWords(drawn)}.`;
+      said.replaceChildren(h("p", { class: "set-error uset-head-fail", role: "alert" }, `${labelOf(next)} could not be read: ${wordsOf(e).replace(/\.$/, "")}.${still}`));
       return;
     }
     if (mine !== reads) return;
     drawn = b;
-    drawnRange = id;
-    said.replaceChildren();
+    drawnFor = { range: next, only: of };
+    keepRange(next);
     main.setAttribute("aria-busy", "false");
+    // The row a hand is on is drawn anew with the rest: the new one gets the keyboard back.
+    const held = main.contains(document.activeElement) ? document.activeElement?.getAttribute("data-row") : null;
     paint(b);
+    if (held) /** @type {any} */ ([...main.querySelectorAll("[data-row]")].find((x) => x.getAttribute("data-row") === held))?.focus({ preventScroll: true });
+    span.heard(b);
+    readAgain(b);
     void readMemory(b, mine);
-    void readTools(b, mine);
+    // The runs' files are read whole for their tools: with the range, not with each minute of it.
+    if (!quiet) void readTools(b, asked);
   }
 
   body.replaceChildren(
     h("div", { class: "uset" },
-      h("div", { class: "uset-head" }, rangePills.el, kept, h("span", { class: "grow" }), csv),
+      h("div", { class: "uset-top" },
+        h("div", { class: "uset-head" }, rangePills.el, h("span", { class: "grow" }), h("span", { class: "uset-filters" }, accountMenu.el, modelMenu.el)),
+        span.el,
+        h("div", { class: "uset-head" }, kept, h("span", { class: "grow" }), refresh, csv)),
       said,
       main,
       memory.el,
       tools.el));
+  if (typeof range !== "string") span.open(range);
   load(range);
 }

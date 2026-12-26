@@ -9,10 +9,14 @@ import { billingOf, priceCard } from "../core/pricing.js";
 import { providerForBaseUrl } from "../core/providers.js";
 import { MEMORY_PURPOSES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { KEEP_DAYS, localDay } from "../services/daily-usage.js";
+import { endsOf, momentOf } from "../services/usage-span.js";
+
+/** A page of a run's tool calls. */
+const TOOL_PAGE = 5000;
 
 /**
- * The days a read asks for, both ends counted: the last `days` up to today on this computer's own calendar, or `from`
- * and `to` as they are given; neither is every day on record.
+ * The span a read asks for: the last `days` up to today on this computer's own calendar, both ends counted, or `from`
+ * and `to` as they are given, a day or a minute (services/usage-span.js); neither is every day on record.
  * @param {{ days?: number | null, from?: string | null, to?: string | null }} [q] @param {Date} [now]
  * @returns {{ from: string | null, to: string | null }}
  */
@@ -66,47 +70,73 @@ export function cacheSaved(rows, upstreamOf, onPlan = () => false) {
 /**
  * Each upstream a row names, as a person knows it: a coding agent's account by its agent and the account's name
  * ("Claude Code · Work"), a provider by its card's name; `of` the agent it is an account of, or the catalogue's
- * provider its address is; `billing` how its calls are paid for where nothing says otherwise of a model. One the
- * configuration no longer holds keeps its id and says `gone`.
- * @param {any} cfg @param {string[]} ids
- * @returns {Record<string, { name: string, kind: "agent" | "provider" | "machine" | "gone", of: string | null, billing: "plan" | "metered" | null }>}
+ * provider its address is; `billing` how its calls are paid for where nothing says otherwise of a model — a coding
+ * agent's as its own calls said (`rows`): it may be signed in with a key, or have been. One the configuration no longer
+ * holds keeps its id and says `gone`.
+ * @param {any} cfg @param {string[]} ids @param {{ upstream: string, listCost?: number, planListCost?: number }[]} [rows]
+ * @returns {Record<string, { name: string, kind: "agent" | "provider" | "machine" | "gone", of: string | null, billing: "plan" | "metered" | "both" | null }>}
  */
-export function accountsOf(cfg, ids) {
+export function accountsOf(cfg, ids, rows = []) {
+  /** @param {string} id @returns {"plan" | "metered" | "both"} */
+  const said = (id) => {
+    let list = 0;
+    let plan = 0;
+    for (const r of rows) if (r.upstream === id) (list += r.listCost || 0), (plan += r.planListCost || 0);
+    if (!(list > 0) || plan >= list - 5e-7) return "plan";
+    return plan > 0 ? "both" : "metered";
+  };
   return Object.fromEntries(
     ids.map((id) => {
       const u = (cfg?.upstreams || []).find((/** @type {any} */ x) => x?.id === id) || null;
       if (!u) return [id, { name: id, kind: "gone", of: null, billing: null }];
-      if (isAgentUpstream(u)) return [id, { name: agentTitle(u), kind: "agent", of: agentName(u), billing: "plan" }];
+      if (isAgentUpstream(u)) return [id, { name: agentTitle(u), kind: "agent", of: agentName(u), billing: said(id) }];
       return [id, { name: String(u.name || u.id), kind: isMachineUpstream(u) ? "machine" : "provider", of: providerForBaseUrl(u.baseUrl)?.provider.name ?? null, billing: billingOf("", u).billing }];
     }),
   );
 }
 
 /**
- * The breakdown of a span of days (`spanOf`'s): `days`, each day's sums newest first, without its rows; `total`, the
- * span added up with its rows and hours (`DailyUsage.aggregate`); `accounts`, the rows' upstreams in words; `cache`,
- * what caching saved; `who`, the sums by client and by project with each project named by memory's archive; `kept`,
- * what is on record whatever the span — how many days, the first and the last, how many are kept at most and the file.
+ * The breakdown of a span (`spanOf`'s), of every account and model or of the ones asked for: `days`, each day's sums
+ * newest first, without its rows; `total`, the span added up with its rows and hours (`DailyUsage.aggregate`);
+ * `accounts`, the rows' upstreams in words; `cache`, what caching saved; `who`, the sums by client and by project with
+ * each project named by memory's archive; `kept`, what is on record whatever the span — how many days, the first and the
+ * last, how many are kept at most and the file. `now` and `zone`: this computer's clock, which every day and minute here
+ * is read by. `whole`, `unsplit`, `time`, `filling`: services/usage-span.js. `every`: the accounts and models of the
+ * days the span touches, whatever is asked for of them — what a filter can choose.
  * @param {{ usage: any, config: { get: () => any }, memory?: any }} deps
- * @param {{ days?: number | null, from?: string | null, to?: string | null }} [query]
+ * @param {{ days?: number | null, from?: string | null, to?: string | null, account?: string[], model?: string[] }} [query]
  */
-export function usageBreakdown({ usage, config, memory = null }, query = {}) {
-  const store = usage.dailyStore;
+export async function usageBreakdown({ usage, config, memory = null }, query = {}) {
+  const kept = usage.dailyStore;
   const cfg = config.get();
-  const span = spanOf(query);
-  const total = store.aggregate(span);
+  const now = Date.now();
+  const span = spanOf(query, new Date(now));
+  const of = await usage.over("calls", { ...span, account: query.account, model: query.model }, { slots: true, now });
+  const total = of.store.aggregate(of.span);
   const upstreamOf = (/** @type {string} */ id) => (cfg?.upstreams || []).find((/** @type {any} */ u) => u?.id === id) || null;
-  const who = store.who(span);
+  const who = of.store.who(of.span);
+  // The last moment of a span is the one before its end: a day it only touches the start of is not in it.
+  const { end } = endsOf(span);
+  const touched = kept.aggregate({ from: span.from?.slice(0, 10), to: end < Infinity ? localDay(new Date(end - 1)) : null }).rows;
+  const every = { accounts: [...new Set(touched.map((/** @type {any} */ r) => String(r.upstream)))], models: [...new Set(touched.map((/** @type {any} */ r) => String(r.model)))] };
   return {
-    today: localDay(),
+    today: localDay(new Date(now)),
+    now: momentOf(now),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...span,
-    kept: { ...store.reach(), keepDays: KEEP_DAYS, file: store.persist ? store.path : null },
-    days: store.list(span).map((/** @type {any} */ { rows, hours, ...sums }) => sums),
+    kept: { ...kept.reach(), keepDays: KEEP_DAYS, file: kept.persist ? kept.path : null },
+    days: of.store.list(of.span).map((/** @type {any} */ { rows, hours, ...sums }) => sums),
     total,
-    accounts: accountsOf(cfg, [...new Set(total.rows.map((/** @type {any} */ r) => String(r.upstream)))]),
+    whole: of.whole,
+    unsplit: of.unsplit,
+    time: of.time,
+    filling: of.filling,
+    every,
+    accounts: accountsOf(cfg, [...new Set([...every.accounts, ...(query.account || [])])], total.rows),
     cache: cacheSaved(total.rows, upstreamOf, (r) => billingOf(r.model, upstreamOf(r.upstream)).billing === "plan"),
     who: {
       ...who,
+      since: kept.who({ from: "9999", to: "9999" }).since,
       projects: who.projects.map((/** @type {any} */ p) => {
         const named = memory?.projectNamed?.(p.id) ?? null;
         return { ...p, name: named?.name ?? null, cwd: named?.cwd ?? null };
@@ -115,4 +145,39 @@ export function usageBreakdown({ usage, config, memory = null }, query = {}) {
     // Memory's own calls are read apart (`GET /memory/usage`); what each of their purposes is called rides here.
     memoryPurposes: Object.fromEntries(Object.entries(MEMORY_PURPOSES).map(([k, v]) => [k, v.label])),
   };
+}
+
+/** The most runs whose events are read for a span's tools, the newest of it. */
+export const TOOL_RUNS = 100;
+/**
+ * The tools called in a span, from the runs' own events — each call by its own time, whenever its run began — of the
+ * newest `TOOL_RUNS` runs that worked in it. `runs`: how many did; `read`: how many of them were read; `lost`: those
+ * whose events are gone. The runs' events go back less far than the days do (their own retention).
+ * @param {{ runs: any }} deps @param {{ from: string | null, to: string | null }} span
+ * @returns {Promise<{ tools: { name: string, n: number }[], runs: number, read: number, lost: number }>}
+ */
+export async function usageTools({ runs }, span) {
+  const { start, end } = endsOf(span);
+  const worked = (runs?.listRuns({ limit: 5000 }) || []).filter((/** @type {any} */ r) => (Number(r.startedAt) || 0) < end && (r.endedAt == null || Number(r.endedAt) >= start));
+  const newest = worked.slice().sort((/** @type {any} */ a, /** @type {any} */ b) => (Number(b.startedAt) || 0) - (Number(a.startedAt) || 0)).slice(0, TOOL_RUNS);
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  let lost = 0;
+  for (const run of newest) {
+    for (let since = 0; ; ) {
+      const page = runs.events(run.id, { since, limit: TOOL_PAGE, types: ["tool-start"], bodies: false });
+      if (!page || page.gap) lost++;
+      if (!page) break;
+      for (const e of page.events) {
+        if (!(e.ts >= start && e.ts < end)) continue;
+        const name = String(e.name || "tool").toLowerCase();
+        counts.set(name, (counts.get(name) || 0) + 1);
+      }
+      if (page.events.length < TOOL_PAGE) break;
+      since = page.events[page.events.length - 1].n;
+    }
+    // A run's file may be long, and this one answer is no reason to hold a reply that streams.
+    await new Promise((r) => setImmediate(r));
+  }
+  return { tools: [...counts].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n), runs: worked.length, read: newest.length, lost };
 }

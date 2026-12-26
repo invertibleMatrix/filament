@@ -532,7 +532,7 @@ const SWEEP_BATCH = 64;
  * @property {(fd: number, buf: Buffer, at: number, length: number) => Promise<number>} write  at the file's end (it is
  *   opened to append) → bytes written
  * @property {(fd: number) => Promise<void>} close
- * @property {(path: string) => Promise<{ size: number, mtimeMs: number }>} stat
+ * @property {(path: string) => Promise<{ size: number, mtimeMs: number, birthtimeMs?: number }>} stat
  * @property {(path: string) => Promise<unknown>} mkdir  with the folders above it
  * @property {(path: string, text: string) => Promise<void>} writeFile
  * @property {(fd: number) => Promise<void>} [sync]  what was written on the disk itself: asked after the events a turn is
@@ -755,13 +755,15 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   // to read the directory or stat a file). Read from the directory once as the log starts, then kept by the log itself
   // — the one writer of these files — as it appends, sweeps and lets runs leave memory. A run's time here matters only
   // once it has left memory (the list shows a run in memory by its meta), so it is read from the file then.
-  /** @type {Map<string, { size: number, mtimeMs: number, unread?: true }>} */
+  /** @type {Map<string, { size: number, mtimeMs: number, bornMs?: number, unread?: true }>} */
   const files = new Map();
+  /** When a run's file began, as the run did; its last write where the disk keeps no such time, or a copy's is later. @param {{ mtimeMs: number, birthtimeMs?: number }} st */
+  const bornOf = (st) => (st.birthtimeMs && st.birthtimeMs < st.mtimeMs ? st.birthtimeMs : st.mtimeMs);
   /** The file's size and time as the disk has them now; one that is gone leaves the index. @param {string} id */
   const noteFile = (id) => {
     try {
       const st = statSync(fileOf(id));
-      files.set(id, { size: st.size, mtimeMs: st.mtimeMs });
+      files.set(id, { size: st.size, mtimeMs: st.mtimeMs, bornMs: bornOf(st) });
     } catch (/** @type {any} */ e) {
       // A file the disk listed but would not stat (a scan or another process holding it) is listed as the directory
       // read once did, with no time, and stat-ed again whenever it is asked about (`fileNow`): a refusal that passes
@@ -1144,7 +1146,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       w.size = at;
       entry.meta.persisted = true;
       entry.fileBroken = 0;
-      if (w.fd === fd) files.set(id, { size: at, mtimeMs: files.get(id)?.mtimeMs || 0 });
+      if (w.fd === fd) files.set(id, { size: at, mtimeMs: files.get(id)?.mtimeMs || 0, bornMs: files.get(id)?.bornMs });
       else {
         const once = fd;
         fd = -1;
@@ -1194,7 +1196,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   const noteFileNow = async (id) => {
     try {
       const st = await disk.stat(fileOf(id));
-      files.set(id, { size: st.size, mtimeMs: st.mtimeMs });
+      files.set(id, { size: st.size, mtimeMs: st.mtimeMs, bornMs: bornOf(st) });
       return st;
     } catch (/** @type {any} */ e) {
       if (e?.code === "ENOENT") files.delete(id);
@@ -2143,20 +2145,19 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       /** @type {Map<string, RunMeta>} */
       const all = new Map();
       for (const [id, r] of runs) all.set(id, r.meta);
-      // Disk-only runs are listed by id and mtime alone (reading every file to learn its kind would make the list
+      // Disk-only runs are listed by id and the file's times alone (reading every file to learn its kind would make the list
       // cost the whole directory); their full meta comes when one is opened. The index of the run files has their
       // times, so the list, polled while the page is open, reads nothing from the disk but a file it could not stat.
       for (const [id, known] of files) {
         const f = known.unread ? fileNow(id) : known;
         if (f && !all.has(id)) {
-          const t = f.mtimeMs;
           all.set(id, {
             id,
             kind: "unknown",
             title: null,
             parentId: null,
-            startedAt: t,
-            endedAt: t,
+            startedAt: f.bornMs ?? f.mtimeMs,
+            endedAt: f.mtimeMs,
             status: "ended",
             summary: null,
             meta: null,

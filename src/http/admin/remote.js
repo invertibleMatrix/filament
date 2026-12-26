@@ -63,7 +63,7 @@ export const VIEW_ROUTES = Object.freeze([
   "/agents", "/skills", "/coding-agents", "/coding-agents/icons/:id", "/model-routes", "/agent-accounts", "/spaces", "/spaces/own",
   "/artifacts", "/artifacts/:name", "/artifacts/:name/text",
   // Traffic and usage.
-  "/requests", "/requests/:id*", "/requests/:id/replays", "/requests/:id/composition", "/ops", "/usage/summary", "/usage/daily", "/usage/days", "/usage/days.csv", "/usage/breakdown", "/usage/timeline", "/usage/upstreams",
+  "/requests", "/requests/:id*", "/requests/:id/replays", "/requests/:id/composition", "/ops", "/usage/summary", "/usage/daily", "/usage/days", "/usage/days.csv", "/usage/breakdown", "/usage/tools", "/usage/timeline", "/usage/upstreams",
   // The project's files and git, as read.
   "/files/tree", "/files/read", "/git/status", "/git/log", "/git/branches",
 ]);

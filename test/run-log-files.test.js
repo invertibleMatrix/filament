@@ -296,8 +296,9 @@ test("the runs list and the run-exists check read nothing from the disk, and say
   const onDisk = readdirSync(join(dir, "runs")).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -6));
   assert.deepEqual(new Set(listed.map((m) => m.id)), new Set([...inMemory, ...onDisk]));
   for (const m of listed.filter((x) => !inMemory.has(x.id))) {
-    const t = statSync(join(dir, "runs", `${m.id}.jsonl`)).mtimeMs;
-    assert.deepEqual(m, { id: m.id, kind: "unknown", title: null, parentId: null, startedAt: t, endedAt: t, status: "ended", summary: null, meta: null, events: 0, firstAvailable: 0, persisted: true }, `${m.id}: as its file says`);
+    // It began with its file, where the disk says when that was.
+    const { mtimeMs: t, birthtimeMs: born } = statSync(join(dir, "runs", `${m.id}.jsonl`));
+    assert.deepEqual(m, { id: m.id, kind: "unknown", title: null, parentId: null, startedAt: born && born < t ? born : t, endedAt: t, status: "ended", summary: null, meta: null, events: 0, firstAvailable: 0, persisted: true }, `${m.id}: as its file says`);
   }
   assert.deepEqual(new Set(listed.filter((m) => !inMemory.has(m.id)).map((m) => m.id)), new Set(["past-a", "past-b", "past-open", "empty", "done-0", "done-1", "done-2"]), "the earlier process's files, and the three runs that left memory");
   assert.equal(listed[0].id, "running");

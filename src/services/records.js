@@ -9,6 +9,8 @@ import { dataFilePath, dataFileRefusal } from "../core/data-file.js";
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import { DailyUsage, localDay, computeTps, isMemoryRecord } from "./daily-usage.js";
+import { UsageCalls } from "./usage-calls.js";
+import { usageOver } from "./usage-span.js";
 import { TRAFFIC_SOURCES } from "../core/schema.js";
 import { isModelCall } from "../core/turn-facts.js";
 export { localDay };
@@ -409,6 +411,23 @@ export class UsageStore extends EventEmitter {
       rowExtra: (r) => ({ purpose: r.memoryFor.purpose }),
       log: dlog,
     });
+    // The calls both count, a line each: a span cut at a minute is counted from them.
+    this.calls = new UsageCalls({
+      dataDir,
+      persist: !!logFile,
+      logPath: () => (this.dataDir ? dataFilePath(this.dataDir, this.options?.logFile || "") : null),
+      log: dlog,
+    });
+  }
+
+  /**
+   * The usage of a span — days, or cut at any minute —, of every account and model or of one (services/usage-span.js).
+   * @param {"calls" | "memory"} which  the general store's calls, or memory's own
+   * @param {import("./usage-span.js").SpanQuery} query @param {{ slots?: boolean, now?: number }} [o]
+   */
+  over(which, query, o) {
+    const memory = which === "memory";
+    return usageOver({ store: memory ? this.memDailyStore : this.dailyStore, calls: this.calls, memory }, query, o);
   }
 
   // Reload the most recent records from the JSONL log so a restart does not blank the dashboard: the current file's
@@ -444,6 +463,7 @@ export class UsageStore extends EventEmitter {
     this.options = options;
     this.dailyStore.persist = !!(options?.logFile && this.dataDir);
     this.memDailyStore.persist = this.dailyStore.persist;
+    this.calls.persist = this.dailyStore.persist;
   }
 
   /**
@@ -715,6 +735,8 @@ export class UsageStore extends EventEmitter {
     // memory's own.
     this.dailyStore.add(rec);
     this.memDailyStore.add(rec);
+    if (isMemoryRecord(rec)) this.calls.add(rec);
+    else if (isModelCall(rec)) this.calls.add(rec, this.dailyStore.whoOf?.(rec));
     if (this.options?.broadcast !== false) {
       // A subscriber's throw is the subscriber's: escaping here it would reach the reply path's catch, which tells a
       // client whose reply already completed that its stream failed.
@@ -1230,6 +1252,7 @@ export class UsageStore extends EventEmitter {
       this.#writes || Promise.resolve(),
       this.dailyStore.flush(),
       this.memDailyStore.flush(),
+      this.calls.flush(),
     ]).then(() => undefined);
   }
 }
