@@ -172,11 +172,32 @@ describe("the memory log", () => {
 
   test("the harness page answers the app's ask with its heaps, elements and frames, and the app hears it from its own page alone", () => {
     const preload = readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8");
-    assert.match(preload, /ipcRenderer\.on\("filament:census", \(\) => \{\n\s+ipcRenderer\.send\("filament:census", \{\n\s+heap: process\.getHeapStatistics\(\),\n\s+blink: process\.getBlinkMemoryInfo\(\),/);
+    assert.match(preload, /ipcRenderer\.on\("filament:census", \(\) => \{\n\s+const elements = [^\n]+\n\s+ipcRenderer\.send\("filament:census", \{\n\s+heap: process\.getHeapStatistics\(\),\n\s+blink: process\.getBlinkMemoryInfo\(\),/);
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
     assert.match(main, /ipcMain\.on\("filament:census", \(e, c\) => \{\n\s+if \(!paneOf\(e\)\) return;\n\s+sampler\.pageHeard\(e\.sender\.getOSProcessId\(\), c, e\.sender\.id\);/);
     assert.match(main, /if \(!sampler\.willWrite\(\)\)/);
     assert.match(main, /for \(const w of targets\) \{\n\s+try \{\n\s+w\.webContents\.send\("filament:census"\);/);
+  });
+
+  // (fails before: yes — the owner's window held 70,000 elements, and the log's line had their number alone)
+  test("a page that holds many elements says what holds most of them, by class alone", () => {
+    const preload = readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8");
+    const source = /function heaviest\(\) \{\n[\s\S]*?\n\}\n/.exec(preload)?.[0] || "";
+    /** @param {string} cls @param {any[]} children @param {number} [alone] */
+    const el = (cls, children, alone = 0) => {
+      const n = children.reduce((/** @type {number} */ a, /** @type {any} */ c) => a + 1 + c.n, alone);
+      return { n, tagName: "DIV", classList: cls ? [cls, "second"] : [], children, getElementsByTagName: () => ({ length: n }) };
+    };
+    const body = el("harness", [el("side", [], 900), el("", [el("transcript", [el("turn", [], 20_000), el("turn", [], 21_000)]), el("dock", [], 200)])]);
+    assert.equal(new Function("document", `${source}return heaviest();`)({ body }), "harness 42106 > div 41204 > transcript 41002 > turn 21000");
+    /** @type {string[]} */
+    const lines = [];
+    const s = createMemorySampler({ metrics: () => [proc(5, "Tab", 400)], windows: () => [{ name: "the harness window", pid: 5 }], write: (l) => lines.push(l), now: () => 10_000 });
+    const heap = { usedHeapSize: 20 * 1024, totalHeapSize: 30 * 1024 };
+    s.pageHeard(5, { heap, elements: 42_108, frames: 0, most: "harness 42107 > transcript 41002" }, 101);
+    s.pageHeard(5, { heap, elements: 900, frames: 0 }, 102);
+    s.sample();
+    assert.equal(JSON.parse(lines[0]).procs[0].page.most, "harness 42107 > transcript 41002");
   });
 
   test("windows() is only called on write ticks, and shared-PID popout pages aggregate elements and frames", () => {

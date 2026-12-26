@@ -329,12 +329,31 @@ contextBridge.exposeInMainWorld("filamentPanes", {
 
 // The page's own memory for the app's memory log (lib/metrics.js `pageHeard`; the owner's window of 11-27, 2.4 GB to
 // 6 GB over a day): asked by the app each minute, it says V8's heap and Blink's, in KB as Electron gives them, and the
-// elements and frames in the page — so the window's line tells the page's objects from what lies beneath them.
+// elements and frames in the page — so the window's line tells the page's objects from what lies beneath them. A page
+// that holds many says where: from the body down, the part that holds at least half of the one before, by its class
+// alone (the owner's window of 12-25: 70,000 elements, and nothing said whose).
+const MANY_ELEMENTS = 25_000;
+function heaviest() {
+  const parts = [];
+  const held = (el) => el.getElementsByTagName("*").length;
+  for (let at = document.body, n = held(at); at; ) {
+    parts.push(`${at.classList[0] || at.tagName.toLowerCase()} ${n}`);
+    let top = null, most = 0;
+    for (const el of at.children) {
+      const k = held(el);
+      if (k > most) [top, most] = [el, k];
+    }
+    [at, n] = most * 2 >= n ? [top, most] : [null, 0];
+  }
+  return parts.slice(-6).join(" > ");
+}
 ipcRenderer.on("filament:census", () => {
+  const elements = document.getElementsByTagName("*").length;
   ipcRenderer.send("filament:census", {
     heap: process.getHeapStatistics(),
     blink: process.getBlinkMemoryInfo(),
-    elements: document.getElementsByTagName("*").length,
+    elements,
+    ...(elements > MANY_ELEMENTS ? { most: heaviest() } : {}),
     frames: document.getElementsByTagName("iframe").length,
   });
 });

@@ -39,7 +39,8 @@ const mbOrNull = (kb) => (given(kb) == null ? null : mbOfKB(/** @type {number} *
 
 /**
  * A harness page's census as its line says it, from what its bridge sent (harness-preload.cjs): V8's heap in use and
- * held, Blink's allocated and held, in MB, and the page's elements and frames. Null where it carries no V8 heap.
+ * held, Blink's allocated and held, in MB, the page's elements and frames, and what holds most of them where they are
+ * many. Null where it carries no V8 heap.
  * @param {unknown} raw
  */
 export function pageCensusOf(raw) {
@@ -52,6 +53,7 @@ export function pageCensusOf(raw) {
     blinkHeldMB: mbOrNull(r.blink?.total),
     elements: given(r.elements),
     frames: given(r.frames),
+    ...(typeof r.most === "string" && r.most ? { most: r.most.slice(0, 240) } : {}),
   };
 }
 
@@ -81,11 +83,15 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
     let hasElements = false;
     let frames = 0;
     let hasFrames = false;
+    /** What holds most of the fullest page's elements. @type {{ most?: string }} */
+    let full = {};
+    let fullest = 0;
     for (const entry of byPage.values()) {
       if (!newest || entry.at >= newest.at) newest = entry;
       if (entry.census.elements != null) {
         elements += entry.census.elements;
         hasElements = true;
+        if (entry.census.most && entry.census.elements > fullest) [full, fullest] = [{ most: entry.census.most }, entry.census.elements];
       }
       if (entry.census.frames != null) {
         frames += entry.census.frames;
@@ -98,6 +104,7 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
         ...newest.census,
         elements: hasElements ? elements : null,
         frames: hasFrames ? frames : null,
+        ...full,
       },
       at: newest.at,
     };

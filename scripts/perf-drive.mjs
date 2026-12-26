@@ -762,13 +762,15 @@ async function harnessOf(debug, port) {
   const page = await until(async () => (await targetsOf(debug)).find((p) => p.type === "page" && p.url.startsWith(`http://127.0.0.1:${port}/ui/harness.html`)), 90000, "the harness's window");
   const t = await devtools(page.webSocketDebuggerUrl);
   await until(() => t.evaluate(`!!document.querySelector(".app-shell")`), 60000, "the harness drawn");
+  // Before the wait for the tips, which may never come: when the left bar had its rows.
+  const rowsAt = await until(() => t.evaluate(`!!document.querySelector(".sess-row, .now-row") || null`), 20000, "the left bar's rows").then(Date.now, () => null);
   for (const words of ["Skip for now", "Skip tips"]) {
     const b = `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
     await until(() => t.evaluate(`!!${b} || null`), 6000, words).catch(() => null);
     await t.evaluate(`(${b}?.click(), true)`);
   }
   await t.evaluate(INSTRUMENT);
-  return t;
+  return Object.assign(t, { rowsAt });
 }
 
 // ---- the seed ----------------------------------------------------------------------------------------------------------------
@@ -831,7 +833,11 @@ async function measure(data, seeded) {
     const bar = await t.evaluate(`({ rows: [...document.querySelectorAll(".sess-row, .now-row")].map((r) => r.getAttribute("data-key") || r.getAttribute("data-chain")).slice(0, 16), heads: [...document.querySelectorAll(".lb-sec")].map((h) => h.textContent.trim().slice(0, 40)).slice(0, 12), hash: location.hash })`).catch(() => null);
     throw new Error(`${e.message}; the left bar: ${JSON.stringify(bar)}`);
   });
-  r.boot = { toLeftBarMs: Date.now() - started, window: await t.evaluate(`[innerWidth, innerHeight]`) };
+  const toLeftBarMs = (t.rowsAt ?? Date.now()) - started;
+  // When the page itself began, painted first and had its files, from the app's start: what is before it is the app's and the server's.
+  const page = await t.evaluate(`(() => { const n = performance.getEntriesByType("navigation")[0] || {}; const p = performance.getEntriesByName("first-contentful-paint")[0]; return { at: performance.timeOrigin, answer: n.responseStart, ready: n.domContentLoadedEventEnd, paint: p?.startTime ?? null } })()`);
+  const since = (/** @type {number | null} */ ms) => (ms == null ? null : Math.round(page.at - started + ms));
+  r.boot = { toLeftBarMs, pageBeganMs: since(0), pageAnsweredMs: since(page.answer), firstPaintMs: since(page.paint), pageReadyMs: since(page.ready), window: await t.evaluate(`[innerWidth, innerHeight]`) };
   await t.send("Performance.enable");
   await t.send("Network.enable");
   const bytes = bytesWatch(t);
