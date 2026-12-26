@@ -1425,7 +1425,11 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
         const { mayRun: _r, was, workers, ...set } = /** @type {any} */ (o);
         const { mayRun: _w, workers: before, ...since } = was ?? {};
         const sets = workersTold(workers);
-        if (sets && !alike(sets, workersTold(shippedCard(tag)?.workers))) [set.workers, since.workers] = [sets, workersTold(before)];
+        // What they were as they were set is a hash of all of them, told as it is.
+        if (sets && !alike(sets, workersTold(shippedCard(tag)?.workers))) {
+          set.workers = sets;
+          if (typeof before === "string") since.workers = before;
+        }
         if (Object.keys(set).length) out[`shipped:${tag}`] = structuredClone({ ...set, was: since });
       }
       return out;
@@ -1457,7 +1461,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
           const mayRun = mine?.mayRun, base = shippedCard(tag)?.workers;
           if (ship ? theirs.workers || (mine?.workers && !alike(workersOwn(mine.workers), workersOwn(base))) : theirs.meta) {
             theirs.workers = { ...(theirs.workers ? workersTold(theirs.workers) : workersTold(base) ?? {}), ...workersOwn(mine?.workers ?? base ?? defaultWorkers()) };
-            if (ship) theirs.was = { ...theirs.was, workers: { ...(workersTold(theirs.was?.workers ?? base) ?? {}), ...workersOwn(/** @type {any} */ (mine)?.was?.workers ?? base) } };
+            if (ship) theirs.was = { ...theirs.was, workers: [theirs.was?.workers, /** @type {any} */ (mine)?.was?.workers].find((h) => typeof h === "string") ?? hashOf(base) };
           }
           const reads = (theirs.may ?? (ship ? shippedCard(tag)?.may : "read")) === "read";
           const own = mayRun?.length && !reads ? { mayRun } : {};

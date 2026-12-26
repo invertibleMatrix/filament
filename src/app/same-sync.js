@@ -258,7 +258,8 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
           throw e;
         }), here);
       } finally {
-        taking.clear();
+        // Its own alone: what the person picked is taken beside what another machine says.
+        for (const x of due) taking.delete(x.key);
       }
       if (ledger.era() !== era) still(mark, era);
       const taken = due.filter((x) => !got.not.has(x.key) && !got.again?.has(x.key));

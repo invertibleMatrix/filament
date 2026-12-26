@@ -141,6 +141,8 @@ const NAMED = /\bi<([0-9a-f]{8,64})>/g;
 const UID = /^[0-9a-f]{8,64}$/;
 /** What one page holds at most: memories, and bytes of their text. */
 export const PAGE = Object.freeze({ claims: 200, bytes: 900_000, events: 400, gone: 10_000 });
+/** The most names one memory comes with: one for each chat that said it, over years. */
+const NAMES_MOST = 10_000;
 
 /** The greater of two stamps is what holds. @param {Stamp} a @param {Stamp} b */
 const over = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || (a[3] < b[3] ? -1 : Number(a[3] > b[3]));
@@ -160,7 +162,7 @@ const bareAll = (/** @type {any} */ o, /** @type {readonly string[]} */ names) =
 
 /** Whether a page is one a machine of the person's sends: what is not is taken nothing of. @param {any} p @returns {p is Page} */
 export function pageWhole(p) {
-  const names = (/** @type {any} */ v) => Array.isArray(v) && v.length > 0 && v.length <= 100 && v.every((u) => typeof u === "string" && UID.test(u));
+  const names = (/** @type {any} */ v) => Array.isArray(v) && v.length > 0 && v.length <= NAMES_MOST && v.every((u) => typeof u === "string" && UID.test(u));
   return !!p && typeof p.epoch === "string" && Number.isSafeInteger(p.to) && Array.isArray(p.claims) && Array.isArray(p.left) &&
     p.left.every((/** @type {any} */ l) => names(l?.uids) && isStamp(l.stamp)) &&
     p.claims.every((/** @type {any} */ c) =>
@@ -822,6 +824,8 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     /** The names another machine knows as gone, taken over. → the memories here that have no other. @param {[string, number][]} gone @returns {number[]} */
     hearGone: (gone) => {
       const ids = new Set();
+      // One told to no machine yet, as in a backup from before it was, is given its names first: it may be among these.
+      if (gone.length) for (const r of q("SELECT id FROM items WHERE NOT EXISTS (SELECT 1 FROM claim_uids WHERE item_id = items.id)").all()) taught(Number(r.id));
       for (const [uid, at] of gone) {
         if (typeof uid !== "string" || !UID.test(uid)) continue;
         const id = itemOf(uid);

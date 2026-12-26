@@ -331,6 +331,36 @@ test("a backup from before a memory was told is known for the same one", async (
   for (const m of [again, mac]) assert.equal(m.archive.db.prepare("SELECT COUNT(*) AS n FROM claim_uids").get()?.n, 1, m.name);
 });
 
+// (fails before: yes — it had no name here yet as its deletion came, which went by and was not asked for again)
+test("a backup from before a memory was told does not bring it back where its chat was deleted since, and what another chat said too stays", async () => {
+  const [pc, mac] = [machine("m3"), machine("m4")];
+  const chat = taught(pc, "x", "goes", "said twice"), other = taught(pc, "y");
+  pc.archive.items.note(pc.find("said twice").id, "evidence", { by: "learner", detail: { chain: other } });
+  const file = backup(pc);
+  await settled([pc, mac]);
+  pc.archive.deleteChain(chat);
+  await settled([pc, mac]);
+  assert.deepEqual(mac.texts(), ["said twice"]);
+  const again = restored(pc, file, mac);
+  assert.deepEqual(again.texts(), ["goes", "said twice"]);
+  // Heard before it told anything: the Mac's word of what is gone comes first.
+  await hears(again, mac);
+  assert.deepEqual(again.texts(), ["said twice"]);
+  await settled([again, mac]);
+  assert.deepEqual([again.texts(), mac.texts()], [["said twice"], ["said twice"]]);
+});
+
+test("a memory that more chats said than any page once took is passed on, and what comes after it too", async () => {
+  const [pc, mac] = [machine("m5"), machine("m6")];
+  taught(pc, "first", "said all over");
+  const { id } = pc.find("said all over");
+  for (let i = 0; i < 130; i++) pc.archive.items.note(id, "evidence", { by: "learner", detail: { chain: taught(pc, `chat ${i}`) } });
+  pc.add("after it");
+  await settled([pc, mac]);
+  assert.deepEqual(mac.texts(), ["after it", "said all over"]);
+  assert.equal(mac.archive.db.prepare("SELECT COUNT(*) AS n FROM claim_uids").get()?.n, 132);
+});
+
 test("when a memory was last used is passed on by a machine that did not use it", async () => {
   const [pc, mac, box] = [machine("n1"), machine("n2"), machine("n3")];
   pc.add("used");

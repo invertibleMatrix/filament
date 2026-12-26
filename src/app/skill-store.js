@@ -818,6 +818,8 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
       const r = record(name);
       const dir = r ? r.path : join(madeRoot, name);
       if (!plainPath(dir, ownDir) || !plainPath(stage, ownDir) || !inside(madeRoot, dir)) throw refused(409, "The skill folder is linked.");
+      // One the list knows nothing of, as after it was lost, is the person's all the same.
+      if (!r && existsSync(join(dir, "SKILL.md"))) throw refused(409, `there is a skill in ${dir} here that the list does not hold: add it, or move it away`);
       mkdirSync(madeRoot, { recursive: true });
       const old = join(ownDir, `was-${randomBytes(4).toString("hex")}-${basename(dir)}`);
       const had = existsSync(dir);

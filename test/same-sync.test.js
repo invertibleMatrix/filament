@@ -404,6 +404,14 @@ test("whom an orchestrator may launch, and whether they write side by side, stay
   pc.cards.update("orchestrator", { name: "Boss", workers: { models: ["anthropic/claude-x"] } });
   await settled(pc, mac);
   assert.deepEqual(ships(), [["Boss", false, true, ["anthropic/claude-x"]], ["Boss", true, false, ["anthropic/claude-x"]]]);
+  // What they were as they were set goes along as it is kept, so a machine that hears it of the second has it as well.
+  // (fails before: yes — the second read it in pieces, and told a third what the first had not said)
+  const box = machine("box", all);
+  await settled(pc, mac, box);
+  assert.deepEqual([mac, box].map((m) => m.cards.shared()["shipped:orchestrator"]), Array(2).fill(pc.cards.shared()["shipped:orchestrator"]));
+  assert.equal(typeof pc.cards.shared()["shipped:orchestrator"].was.workers, "string");
+  assert.deepEqual([box, mac].map((m) => /** @type {any} */ (m.cards.find("orchestrator")).workers.models), Array(2).fill(["anthropic/claude-x"]));
+  all.delete("box");
   pc.cards.update("orchestrator", { reset: true });
   await settled(pc, mac);
   assert.deepEqual(ships(), [["Orchestrator", false, true, []], ["Orchestrator", true, false, []]]);
@@ -553,6 +561,20 @@ test("a skill's own folders here stay as another's files are laid down, and what
   assert.equal(again.skill("sharp", ".git/HEAD"), "the Mac's");
   await until(() => !readdirSync(skills).some((name) => /^(coming|was)-/.test(name)), "put away");
   assert.ok(existsSync(join(skills, "made", "other", ".git", "x")), "what is this machine's of it went on");
+});
+
+// (fails before: yes — another machine's of the same name was laid in its place, and what stood there went)
+test("a skill the list lost is the person's still: another machine's of its name does not take its folder", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  mac.write("sharp", { "SKILL.md": "the Mac's own", "notes.md": "not told yet" });
+  const folder = mac.skills.madeFolder("sharp");
+  const list = readdirSync(join(mac.dir, "skills")).find((f) => f.endsWith(".json")) ?? "";
+  rmSync(join(mac.dir, "skills", list));
+  const again = machine("mac", all, { dir: mac.dir });
+  assert.equal(again.skills.has("sharp"), false);
+  pc.write("sharp", { "SKILL.md": "the PC's" });
+  await settled(pc, again);
+  assert.deepEqual(["SKILL.md", "notes.md"].map((f) => readFileSync(join(folder, f), "utf8")), ["the Mac's own", "not told yet"]);
 });
 
 test("a skill's folder with no SKILL.md is the person's still: nothing is laid in its place, and the page says so", async () => {

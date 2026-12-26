@@ -419,7 +419,7 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
       const known = r && (kept("skills") ?? {})[r.name]?.[f.path];
       if (!r || !known || known[2] !== f.sha || !pathOk(f.path)) return { data: "" };
       const path = join(store().madeFolder(r.name), ...f.path.split("/"));
-      if (!lstatSync(path).isFile()) return { data: "" };
+      if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return { data: "" };
       const from = Number.isSafeInteger(f.from) && f.from >= 0 ? f.from : 0;
       const fd = openSync(path, "r");
       try {
