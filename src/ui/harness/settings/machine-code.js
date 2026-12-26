@@ -250,11 +250,11 @@ export function createCode({ m, live, net, call, app, now, every, toast, said, d
             m("p", { class: "pt-d" }, first ? (onTailnet(first) ? QR_TAILNET_WORDS : QR_LAN_WORDS) : "Open this computer's address on the device — through an SSH tunnel, the tunnel's own — and type"),
             code, good))
         : m("div", { class: "mch-type" },
-          m("p", { class: "pt-d" }, `On ${target || "the other computer"}, open Settings › Machines › Add › A computer with Filament, press Enter a code and type this one.`),
+          m("p", { class: "pt-d" }, `On ${target || "the other computer"}, open Settings › Machines › Add › A computer with Filament, press Enter a code…, and ${first ? "paste the link below: it holds the code. Or type this computer's address and the code there." : "type this computer's address and this code there."}`),
           code, good),
       m("div", { class: "mch-card" },
         device ? row(m, { label: "It may", end: segments(m, { label: "What the device may do", value: scope, options: [{ id: "full", label: "Do everything I can" }, { id: "view", label: "Only look" }], onChange: (v) => { scope = v; void start(); } }) }) : null,
-        first ? row(m, { cls: "is-link", label: null, wide: [m("div", { class: "pt-d" }, device ? "Its link" : "Or paste this link there: it holds the address and the code"), copyable(m, first, "the link", copy),
+        first ? row(m, { cls: "is-link", label: null, wide: [m("div", { class: "pt-d" }, device ? "Its link" : "The link, with the address and the code"), copyable(m, first, "the link", copy),
           rest.length ? more("links", `${rest.length} more address${rest.length === 1 ? "" : "es"}`, ...rest.map((l) => (device && svg ? m("div", { class: "mch-kv" }, m("div", { class: "pt-grow" }, copyable(m, l, "the link", copy)), pill(m, "Its QR code", () => { linkAt = l; draw(); }, { class: "is-ghost" })) : copyable(m, l, "the link", copy)))) : null,
           cert ? more("cert", "This computer's certificate", copyable(m, cert, "the fingerprint", copy, true)) : null,
           device ? more("cli", "A command line", copyable(m, `filament connect ${first}`, "the command", copy)) : null] }) : null,

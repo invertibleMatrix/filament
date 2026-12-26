@@ -191,7 +191,7 @@ test("the app paired again takes its machine's copies and the person's chats in 
   assert.ok(back.files >= 1, JSON.stringify(back));
   assert.deepEqual(copies.usage(a2)?.chats, ["chat-p"], "Clear names the person's chat there");
   assert.equal(copies.usage(a1), null, "the old pairing's agents keep none");
-  assert.equal(createCopies({ dataDir: data, root, devices: { get: devices.get, list: devices.list }, now: () => at }).ownedAt(f2, mine.folder)?.id, mine.copy, "kept");
+  assert.equal(createCopies({ dataDir: data, root, devices: { ...devices, onRevoke: undefined }, now: () => at }).ownedAt(f2, mine.folder)?.id, mine.copy, "kept");
 
   // Paired again while the old pairing stands (a window that lost its sign-in): nothing goes until that one is revoked,
   // then its copies go to the app that runs the machine's agents.

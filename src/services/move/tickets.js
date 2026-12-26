@@ -29,7 +29,7 @@ const USED_MS = 3600_000;
  */
 
 /**
- * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke" | "onGrant">, now?: () => number, log?: (level: string, line: string) => void }} o
+ * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "oneMachines" | "onRevoke" | "onGrant">, now?: () => number, log?: (level: string, line: string) => void }} o
  */
 export function createTickets({ dataDir, devices, now = Date.now, log = () => {} }) {
   const file = join(dataDir, MOVES_DIR, "tickets.json");
@@ -54,22 +54,20 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
   };
   /** Whether the device a ticket was opened by is still paired, with full access. @param {string} id */
   const alive = (id) => id === "" || fullAccess(devices, id);
-  /** The person's device a device is: a machine's agents' is the full one's that made it. @param {string} id */
-  const ownerOf = (id) => devices.get(id)?.of ?? id;
   const unhear = [devices.onRevoke(() => sweep()), devices.onGrant(() => sweep())];
   sweep();
 
   return {
     /**
-     * A ticket for a transfer, its secret said once. Asked again by the same device, the ones before are taken still:
-     * what is under way with one is not cut off by a page that opens another. Another device's is refused. @param {{ transfer: string, role: Role, device: string, from: { id: string, name: string } }} o
+     * A ticket for a transfer, its secret said once. Asked again by a device of the same machine, the ones before are taken still:
+     * what is under way with one is not cut off by a page that opens another. Another machine's is refused. @param {{ transfer: string, role: Role, device: string, from: { id: string, name: string } }} o
      */
     mint({ transfer, role, device, from }) {
       if (!isTransfer(transfer)) throw copyFailure("a transfer's id is 32 hexadecimal digits", "BAD");
       if (!["landing", "source", "line"].includes(role)) throw copyFailure("role is landing, source or line", "BAD");
       sweep();
       const had = tickets.get(transfer);
-      if (had && (ownerOf(had.device) !== ownerOf(device) || had.role !== role)) throw copyFailure("this transfer is another's", "TAKEN");
+      if (had && (!devices.oneMachines(had.device, device) || had.role !== role)) throw copyFailure("this transfer is another's", "TAKEN");
       const secret = `${TICKET_PREFIX}${randomBytes(32).toString("base64url")}`;
       tickets.set(transfer, { transfer, role, device, from, hashes: [...(had?.hashes ?? []), hashOf(secret)].slice(-SECRETS), at: had?.at ?? now(), usedAt: now() });
       save();

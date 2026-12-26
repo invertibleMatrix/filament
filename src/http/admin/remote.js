@@ -940,7 +940,7 @@ export function remoteRoutes(a) {
         const was = lapsedDevice(r.req, devices);
         // A browser here paired again — `filament open` once more — takes its old pairing's place: that one goes for good.
         const hereBefore = hereDevice(r.req, devices);
-        const got = devices.claim(b?.code, { name: b?.name, kind: page ? "browser" : "cli", from: callerAddress(r.req), machine: b?.machine, local: isLocalCaller(r.req), at: hostNameOf(r.req), letIn: (mark) => a.group?.member(mark)?.blocked === false });
+        const got = devices.claim(b?.code, { name: b?.name, kind: page ? "browser" : "cli", from: callerAddress(r.req), machine: b?.machine, local: isLocalCaller(r.req), at: hostNameOf(r.req), letIn: (mark) => ((m) => m?.role === "own" && m.blocked === false)(a.group?.member(mark)) });
         if (!got.ok) return sendJson(r.res, got.unsaved ? 500 : got.retryAt ? 429 : 403, { error: got.why, ...(got.retryAt ? { retryAt: got.retryAt } : {}) }, got.retryAt ? { "retry-after": String(Math.max(1, Math.ceil((got.retryAt - Date.now()) / 1000))) } : {});
         a.log?.("info", `remote: ${got.device.name} paired (${got.device.scope}, ${got.device.kind}) from ${callerAddress(r.req) || "an unknown address"}${was ? `, replacing ${was.name}, which went unused` : ""}`);
         // Its machine's copies here, Run on's among them, go with it (services/copies.js `repaired`): before the device it

@@ -58,7 +58,7 @@ it**. One already in the window: **Add to your machines…** on its details.
   it next meets one that knows, and lets the lost one in until then. Then check what it could reach: sign out its
   coding agents, change the providers' keys it held, take back its access to repositories. Filament cannot do those.
 - From a shell where no app runs: `filament machines add <link> --mine` or `--rented`, `machines remove <machine>
-  [--lost]`, `machines shut-out|let-in <machine>`, `machines leave`. A lost one that brought others needs
+  [--lost]`, `machines shut-out|let-in <machine>`, `machines leave` (where no other was on to hear it, it names them: remove this one there). A lost one that brought others needs
   `--with-brought` (they go too) or `--keep-brought`: ask which. While the app runs they are refused: say where the
   button is. `filament connect <machine>` connects this command line to one of theirs with no code.
 - Never guess between `--mine` and `--rented`: ask. A machine others can run programs on is `--rented`.

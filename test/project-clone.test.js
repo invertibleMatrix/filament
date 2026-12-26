@@ -3,9 +3,9 @@
 // for, but not for ever.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createClones } from "../src/app/project-clone.js";
+import { createClones, putIn } from "../src/app/project-clone.js";
 import { scratchDir } from "./helpers/scratch.js";
 
 const HOUR = 60 * 60_000;
@@ -48,4 +48,18 @@ test("one that nothing was put into yet, or whose folder alone is gone, is not w
   assert.equal(await half(join(dir, "not there", "Game"), false).put(), "GONE");
   assert.equal(await half(join(dir, "Unread"), false).put(), "GONE");
   assert.equal(await half(join(dir, "Game"), true).put(), "GONE");
+});
+
+// (fails before: yes — nothing at where it came from was read as there already, and it stayed under another name)
+test("a file from another drive that a stop left whole beside its place has its name as it is gone on with, and none that stands is touched", async () => {
+  const dir = scratchDir("clone-put");
+  const [from, to] = [join(dir, "from"), join(dir, "to")];
+  for (const d of [from, join(to, "art")]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(to, "art", "big.bin.filament-tmp"), "whole");
+  writeFileSync(join(to, "theirs.txt"), "the person's");
+  writeFileSync(join(to, "theirs.txt.filament-tmp"), "older");
+  writeFileSync(join(from, "waits.txt"), "waits");
+  assert.deepEqual(await putIn(from, to, ["art/big.bin", "theirs.txt", "waits.txt", "gone.txt"]), []);
+  assert.deepEqual(["art/big.bin", "theirs.txt", "waits.txt"].map((p) => readFileSync(join(to, p), "utf8")), ["whole", "the person's", "waits"]);
+  assert.deepEqual([existsSync(join(to, "gone.txt")), existsSync(join(to, "art", "big.bin.filament-tmp"))], [false, false]);
 });

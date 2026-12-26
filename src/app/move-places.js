@@ -69,7 +69,8 @@ export function createMovePlaces({ machines, own }) {
       const r = await reached(devices);
       if ("words" in r) throw Object.assign(new Error(r.words), { status: 409, extra: { code: r.answers ? "ACCESS" : "AWAY" } });
       const { ticket, wire } = await r.client.post("/moves/tickets", { transfer, role, from: own() }, { timeoutMs: ANSWER_MS });
-      if (wire !== MOVE_WIRE || !ticket) throw Object.assign(new Error(`${r.m.name} opened no way in for the chat`), { status: 409 });
+      if (wire !== MOVE_WIRE) throw Object.assign(new Error(`${r.m.name} runs another version of Filament: update the older of the two`), { status: 409, extra: { code: "UPDATE" } });
+      if (!ticket) throw Object.assign(new Error(`${r.m.name} opened no way in for the chat`), { status: 409 });
       // The way that answered now is asked first.
       const ways = [{ url: r.m.url, fingerprint: r.m.fingerprint ?? null }, ...(r.m.routes || []).map((w) => ({ url: w.url, fingerprint: w.fingerprint ?? null }))];
       return { to: { id: r.m.machine.id, name: r.m.name }, ways: ways.sort((a, b) => Number(b.url === r.client.url) - Number(a.url === r.client.url)), ticket };

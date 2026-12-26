@@ -5,10 +5,11 @@
 // is on, and one removed is let in nowhere from then on. A machine that is off is asked again; nothing waits on it.
 // What moves here is acted on at once: a machine that is the person's no more, or shut out here, has its devices here
 // ended and what this one kept of it forgotten.
-import { deviceText, enterAt } from "./entry.js";
+import { deviceText, helloAt } from "./entry.js";
 import { markOf, once } from "./keys.js";
 import { samePrint } from "../../core/x509.js";
 import { sameKey } from "../machines/key-pins.js";
+import { firstWay } from "../machines/remotes.js";
 import { netsHere, sendWake, shared } from "./wake.js";
 
 /** How often each machine is entered anew where nothing moved. */
@@ -28,6 +29,8 @@ const ASKS_MS = 30_000;
 const AGAIN_MS = 10 * 60_000;
 /** How long one that is about to sleep has to say so to the others: a system waits a few seconds at most. */
 const ASLEEP_MS = 1500;
+/** How long the first of a machine's addresses is asked alone before its others are: at home it answers in less. */
+const NEAR_HEAD_MS = 250;
 /** How often a machine asked to wake is looked for, and for how long before it is said that it did not. */
 const WAKE_EVERY_MS = 3000;
 export const WAKE_MS = 90_000;
@@ -102,20 +105,36 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
   };
 
   /**
-   * A machine entered at the first of its addresses it answers at.
+   * A machine entered where it answers first. Its addresses are asked side by side, and the line to it once they had
+   * a moment: away from home none of them answers, and one after another they would take longer than any caller waits.
+   * Only who it is is asked of several; what is told goes to the one that proved it.
    * @param {GroupMember} m @param {import("./entry.js").As} as @param {Record<string, unknown>} body @param {string} [first]  the address tried before the others
    * @param {number} [timeoutMs]  how long its answer may take
    */
   const enter = async (m, as, body, first = "", timeoutMs = undefined) => {
     /** @type {import("./entry.js").EntryError | null} */
     let failed = null;
-    for (const way of waysTo(m).sort((a, b) => Number(b.url === first) - Number(a.url === first))) {
+    // A machine that answered, and said no, says it at every address.
+    const other = (/** @type {any} */ e) => e?.at !== "no";
+    const hello = (/** @type {CardWay} */ way, /** @type {AbortSignal} */ signal) => helloAt(way.url, m.key, { group, as, fetchImpl: fetchFor(way), signal: AbortSignal.any([ends.signal, signal]), ...(timeoutMs ? { timeoutMs } : {}) });
+    /** The first of some of its ways that proves it is there. @param {CardWay[]} some @param {AbortSignal} signal */
+    const reached = async (some, signal) => {
+      const got = await firstWay(some, (way, stop) => hello(way, AbortSignal.any([signal, stop])), { headMs: NEAR_HEAD_MS, other });
+      if ("failed" in got) throw got.failed.at(-1);
+      return got;
+    };
+    for (let ways = waysTo(m).sort((a, b) => Number(b.url === first) - Number(a.url === first)); ways.length; ) {
+      const line = (/** @type {CardWay} */ w) => !!link?.isWay(w.url);
+      const sides = [ways.filter((w) => line(w) === line(ways[0])), ways.filter((w) => line(w) !== line(ways[0]))].filter((some) => some.length);
+      const got = await firstWay(sides, reached, { other });
+      if ("failed" in got) throw got.failed.at(-1);
+      const { way, value: go } = got.value;
       try {
-        return { way, answer: await enterAt(way.url, m.key, { group, as, body, fetchImpl: fetchFor(way), signal: ends.signal, ...(timeoutMs ? { timeoutMs } : {}) }) };
+        return { way, answer: await go(body, ends.signal) };
       } catch (/** @type {any} */ e) {
         failed = e;
-        // A machine that answered, and said no, says it at every address.
-        if (e?.at === "no") break;
+        if (!other(e)) break;
+        ways = ways.filter((w) => w !== way);
       }
     }
     throw failed ?? Object.assign(new Error(m.card ? `${m.card.name} gives this machine no address to reach it at` : "it has not said yet where it answers"), { at: "way", noWay: true });
@@ -256,6 +275,11 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     for (const row of agentsRows()) if (row.member ? row.member === mark : ids.includes(row.machine.id)) forget(row);
     return devices.revokeMember(mark, ids, { spare, ...(out ? { codeSince: now() - AGAIN_MS } : {}) });
   };
+  /** What a machine that is none of the person's own was let in for by its key. @param {string} mark */
+  const unlet = (mark) => {
+    const n = devices.revokeMember(mark);
+    if (n) log("info", `group: ${n} ${n === 1 ? "device" : "devices"} of a machine that is not one of yours now ended here`);
+  };
   /** @param {Row} row */
   const forget = (row) => void machines.forget(row, { agents: true }).catch(() => {});
   /** The machines let in here, as they were last looked at. @type {Map<string, GroupMember>} */
@@ -271,6 +295,9 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     const was = letIn;
     letIn = new Map(group.members().flatMap((m) => (m.blocked ? [] : [/** @type {[string, GroupMember]} */ ([m.mark, m])])));
     for (const [mark, m] of was) if (!letIn.has(mark)) shut(m, c);
+    // What its key let in stands for one of the person's own alone: not for a server they rent again, as the one that
+    // said it was theirs is gone, nor past a stop between the two files. With the list lost, who is whose is not known.
+    if (!group.unread()) for (const mark of devices.membersIn()) if (letIn.get(mark)?.role !== "own") unlet(mark);
     for (const { mark, id } of c?.removed ?? []) {
       const n = end(mark, [id], c);
       if (n) log("info", `group: ${n} ${n === 1 ? "device" : "devices"} of a machine removed from yours ended here`);
@@ -351,7 +378,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     /** This machine goes to sleep: each of the others that is on hears it, as far as the system waits. */
     async sleeps() {
       const all = group.members().filter((m) => !m.blocked && waysTo(m).length && last.get(m.mark)?.answered);
-      const told = Promise.all(all.map((m) => enter(m, "machine", { ...mine(m), asleep: true }).catch(() => {})));
+      const told = Promise.all(all.map((m) => enter(m, "machine", { ...mine(m), asleep: true }, last.get(m.mark)?.url).catch(() => {})));
       await Promise.race([told, new Promise((r) => void setTimeout(r, ASLEEP_MS).unref?.())]);
     },
     /**
@@ -363,7 +390,7 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       if (!m) throw new Error("none of your machines is that one");
       const name = m.card?.name || "that machine";
       if (!wakes(m)) throw new Error(last.get(mark)?.answered ? `${name} answers: it is awake` : `none of your machines that is on now is on ${name}'s network`);
-      const sent = await Promise.all([send(group.netsOf(mark), { here: nets() }), ...near(m).map((x) => enter(x, "machine", { wake: mark }).then(({ answer }) => answer.woke === true, () => false))]);
+      const sent = await Promise.all([send(group.netsOf(mark), { here: nets() }), ...near(m).map((x) => enter(x, "machine", { wake: mark }, last.get(x.mark)?.url).then(({ answer }) => answer.woke === true, () => false))]);
       if (!sent.some(Boolean)) throw new Error(`nothing could be sent on ${name}'s network`);
       if (waking.get(mark) && !waking.get(mark)?.failed) return;
       const since = { at: now() };
@@ -414,16 +441,23 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
     async open(mark) {
       const m = group.member(mark);
       if (!m?.card) throw new Error("that machine has not said yet who it is");
-      const { way, answer } = await enter(m, "window", group.news(mark));
+      const { way, answer } = await enter(m, "window", group.news(mark), last.get(mark)?.url);
       if (typeof answer.code !== "string") throw new Error(`${m.card.name} gave no code`);
       return { url: way.url, fingerprint: way.fingerprint ?? "", ways: m.card.ways, code: answer.code, id: m.card.id, name: m.card.name };
     },
-    /** This machine leaves: each of the others that is on hears it, and it goes on with new keys. */
+    /**
+     * This machine leaves: each of the others that is on hears it, and it goes on with new keys. One that hears it tells
+     * the rest. → the names of the person's own where none did: they let this one in till it is removed on one of them.
+     * @returns {Promise<string[]>}
+     */
     async leave() {
       const bye = group.bye();
-      const all = group.members().filter((m) => waysTo(m).length);
-      await Promise.all(all.map((m) => enter(m, "machine", { statements: [...group.news(m.mark).statements, bye], cards: [] }).catch(() => {})));
+      const all = group.members();
+      // One that says no knows this machine no more already.
+      const heard = await Promise.all(all.map((m) => enter(m, "machine", { statements: [...group.news(m.mark).statements, bye], cards: [] }, last.get(m.mark)?.url).then(() => true, (e) => e?.at === "no")));
       group.leave();
+      const own = all.filter((m) => m.role === "own");
+      return own.some((m) => heard[all.indexOf(m)]) ? [] : own.map((m) => m.card?.name || "one of your machines");
     },
   };
 }

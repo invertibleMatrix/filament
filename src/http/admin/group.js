@@ -119,10 +119,14 @@ export function groupRoutes(a) {
         const may = m.role === "own" && m.works;
         const has = typeof b.device === "string" && b.device ? a.devices.get(b.device) : null;
         const stands = may && has?.scope === "agent" && has.revokedAt == null && (has.member ? has.member === who.mark : a.devices.machineOf(has.id) === m.card?.id);
-        if (stands && !has.member && typeof b.deviceProof === "string" && sameText(b.deviceProof, a.devices.proofOf(has.id, deviceText(String(b.deviceOnce ?? ""), markOf(g.key()), who.mark)))) a.devices.knowMember(has.id, who.mark);
+        if (stands && !has.member && typeof b.deviceProof === "string" && sameText(b.deviceProof, a.devices.proofOf(has.id, deviceText(String(b.deviceOnce ?? ""), markOf(g.key()), who.mark)))) {
+          a.devices.knowMember(has.id, who.mark);
+          a.remoteCopies?.repaired?.(has.id);
+        }
         if (!may || b.agents !== true) return sendJson(r.res, 200, { ...answer, agents: stands ? "known" : may ? "ask" : "", ...(stands ? { proof: a.devices.proofOf(b.device, deviceText(String(b.deviceOnce ?? ""), who.mark, markOf(g.key()))) } : {}) }, { "cache-control": "no-store" });
         const got = a.devices.mintMember(who.mark, { machine: m.card?.id, from: nameOf(m), grants: MEMBER_GRANTS });
         if (!got.ok) return sendJson(r.res, 500, { error: got.why });
+        a.remoteCopies?.repaired?.(got.device.id, { from: got.was });
         a.log?.("info", `group: ${got.device.name} let in`);
         return sendJson(r.res, 200, { ...answer, agents: { device: got.device, token: got.token } }, { "cache-control": "no-store" });
       }),
@@ -340,9 +344,13 @@ export function groupRoutes(a) {
         if (!g) return none(r);
         const no = managers(r);
         if (no) return no;
-        await (a.groupKeeper ? a.groupKeeper.leave() : g.leave());
-        a.log?.("info", "group: this machine left your machines");
-        return sendJson(r.res, 200, { machines: said() });
+        /** @type {string[]} */
+        let unheard = [];
+        const bad = await tried(r, async () => void (unheard = (await (a.groupKeeper ? a.groupKeeper.leave() : g.leave())) ?? []));
+        if (bad) return bad;
+        a.log?.("info", `group: this machine left your machines${unheard.length ? `, and none of them was reached to hear it: ${unheard.join(", ")}` : ""}`);
+        // `unheard`: they let this one in till it is removed on one of them.
+        return sendJson(r.res, 200, { machines: said(), ...(unheard.length ? { unheard } : {}) });
       }),
     ],
   ];

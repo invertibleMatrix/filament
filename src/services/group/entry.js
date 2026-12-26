@@ -87,18 +87,18 @@ export const ANSWER_MOST = 2 * 1024 * 1024;
 const wordsOf = (j, status) => (j?.error ? cleanName(j.error, 300) : "") || `HTTP ${status}`;
 
 /**
- * The caller's side: a machine of the person's entered at one address, by its key. Nothing but this machine's public key
- * is sent before the machine there proved to be the one meant.
+ * The caller's side: a machine of the person's asked at one address whether it is the one meant, by its key. Nothing but
+ * this machine's public key is sent before it proved to be. → what enters it there, by that proof, once.
  * @param {string} url  the address @param {string} key  the key of the machine meant
- * @param {{ group: import("./index.js").Group, as?: As, body?: Record<string, unknown>, fetchImpl: typeof fetch, timeoutMs?: number, signal?: AbortSignal }} o
- *   `body`: what is asked and told beside the proof; `fetchImpl`: pinned to the certificate its card names, where it does
- * @returns {Promise<any>} its answer
+ * @param {{ group: import("./index.js").Group, as?: As, fetchImpl: typeof fetch, timeoutMs?: number, signal?: AbortSignal }} o
+ *   `fetchImpl`: pinned to the certificate its card names, where it does; `signal`: ends the asking, never the entering
+ * @returns {Promise<(body: Record<string, unknown>, signal?: AbortSignal) => Promise<any>>}  `body`: what is asked and told beside the proof
  */
-export async function enterAt(url, key, { group, as = "machine", body = {}, fetchImpl, timeoutMs = 8000, signal }) {
+export async function helloAt(url, key, { group, as = "machine", fetchImpl, timeoutMs = 8000, signal: asking }) {
   const person = as === "window" ? group.personKey() : null;
   if (as === "window" && !person) throw new EntryError("your key here is kept by the Filament app: open it", "no");
-  /** @param {string} path @param {any} b */
-  const call = async (path, b) => {
+  /** @param {string} path @param {any} b @param {AbortSignal} [signal] */
+  const call = async (path, b, signal) => {
     /** @type {Response} */
     let r;
     let text = "";
@@ -120,12 +120,17 @@ export async function enterAt(url, key, { group, as = "machine", body = {}, fetc
     return j;
   };
   const asked = once();
-  const hello = await call("hello", { key: group.key(), once: asked });
+  const hello = await call("hello", { key: group.key(), once: asked }, asking);
   if (hello.key !== key || typeof hello.once !== "string" || !signedBy(key, helloText(key, group.key(), asked, hello.once), hello.sig)) throw new EntryError("another machine answers there now", "way");
   const proof = { to: key, key: group.key(), person: person?.public ?? "", once: hello.once, as };
   const text = enterText(proof);
-  return call("enter", { ...body, key: proof.key, person: proof.person, once: proof.once, as, sig: signText(group.machineKey().private, text), ...(person ? { personSig: signText(person.private, text) } : {}) });
+  return (body, signal) => call("enter", { ...body, key: proof.key, person: proof.person, once: proof.once, as, sig: signText(group.machineKey().private, text), ...(person ? { personSig: signText(person.private, text) } : {}) }, signal);
 }
+/**
+ * One entered at one address: asked, then entered by what it proved (`helloAt`). → its answer.
+ * @param {string} url @param {string} key @param {Parameters<typeof helloAt>[2] & { body?: Record<string, unknown> }} o @returns {Promise<any>}
+ */
+export const enterAt = async (url, key, { body = {}, ...o }) => (await helloAt(url, key, o))(body, o.signal);
 
 /**
  * Whether what answers somewhere is the machine of a mark, by its own hello, asked under a key made for the asking

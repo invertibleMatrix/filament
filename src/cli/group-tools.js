@@ -236,10 +236,13 @@ export async function runMachines(r, { ready, ...say }) {
   if (sub === "same") return same(client, g, words, r.flags, say);
   if (sub === "leave") {
     const opened = client.remote ? [] : await openedOf(r, g.machines);
-    await client.post("/group/leave");
+    const { unheard = [] } = await client.post("/group/leave");
     // Each of them ended this command line's own way there as it heard.
     for (const id of opened) await disconnect(r.dataDir, id).catch(() => null);
-    return { json: { left: g.machines.length }, lines: [g.machines.length ? `${here} left your machines: none of them opens it any more, and it opens none.` : `${here} is on its own already.`] };
+    return { json: { left: g.machines.length, ...(unheard.length ? { unheard } : {}) }, lines: [
+      g.machines.length ? `${here} left your machines: none of them opens it any more, and it opens none.` : `${here} is on its own already.`,
+      ...(unheard.length ? [`None of them was reached to hear it: on ${unheard.join(" or ")}, run  filament machines remove "${here}"${unheard.length > 1 ? "  — one is enough, it tells the others" : ""}.`] : []),
+    ] };
   }
   const m = memberNamed(g, need(words.join(" ").trim(), `machines ${sub} <machine>`));
   const at = `/group/machines/${encodeURIComponent(m.mark)}`;

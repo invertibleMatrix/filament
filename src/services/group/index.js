@@ -250,6 +250,7 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
     seq = 0;
     blocked = new Set();
     nets = new Map();
+    links = new Map();
     unread = false;
     worked = null;
   };
@@ -483,11 +484,12 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       const m = stand().members.get(mark);
       if (!m || shown(m).blocked === on) return;
       const by = on || heeding(known(), now(), new Set([...blocked].filter((x) => x !== mark))).members.has(mark) ? null : signer();
-      moved(() => {
+      const unsaved = moved(() => {
         if (on) blocked.add(mark);
         else blocked.delete(mark);
         if (by) said = [...said, ...rightsIn(m).map((r) => sayMember(r, by))];
       }, { cards: true });
+      if (unsaved) throw new Error(`that holds until Filament restarts: ${unsaved}`);
     },
     /** This machine's word that it goes, and whom it brought, those that stay first, for the others to hear before it does. @returns {Statement} */
     bye() {
@@ -496,8 +498,11 @@ export function createGroup({ dataDir = null, machine, kind = () => "server", lo
       const stays = (/** @type {string} */ mark) => stand().members.has(mark);
       return sayLeave(own, [...marks.filter(stays), ...marks.filter((m) => !stays(m))]);
     },
-    /** This machine leaves the person's machines: new keys, no one known. */
-    leave: () => void moved(anew),
+    /** This machine leaves the person's machines: new keys, no one known. Throws in words where that could not be kept. */
+    leave() {
+      const unsaved = moved(anew);
+      if (unsaved) throw new Error(`this machine left your machines until Filament restarts: ${unsaved}`);
+    },
     /**
      * New keys where the others know this machine's as removed ones: nothing of before is kept. `spare`: the device the
      * person asks it with, which stays. @param {{ spare?: string }} [o]

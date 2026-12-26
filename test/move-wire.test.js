@@ -366,7 +366,7 @@ test("a ticket is kept by its hash over a restart, and goes unused after a month
   let now = 1_700_000_000_000;
   /** @type {any} */
   const device = { id: "d1", scope: "full", revokedAt: null };
-  const devices = { get: (/** @type {string} */ x) => (x === "d1" ? device : null), onRevoke: () => () => {}, onGrant: () => () => {} };
+  const devices = { get: (/** @type {string} */ x) => (x === "d1" ? device : null), oneMachines: (/** @type {string} */ a, /** @type {string} */ b) => a === b, onRevoke: () => () => {}, onGrant: () => () => {} };
   const store = () => createTickets({ dataDir, devices: /** @type {any} */ (devices), now: () => now });
   const transfer = id();
   const secret = store().mint({ transfer, role: "landing", device: "d1", from: { id: "", name: "Laptop" } });

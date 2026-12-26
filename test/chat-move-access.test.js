@@ -141,6 +141,25 @@ describe("who may send a chat to another machine", () => {
     there.app.chatOwners.take({ transfer: nextId(), epoch: 1, chats: [own], from: { id: "third", name: "Third" } });
     const begins = async (/** @type {string} */ as) => (await there.app.moveSteps.line.begin({ transfer: nextId(), role: "line", device: there.agents, from: { id: as, name: "Laptop" }, hashes: [], at: 0, usedAt: 0 }, { chat: own }, new Uint8Array())).refused?.status;
     assert.deepEqual([await begins("third"), await begins(here.machine.id)], [403, 403]);
+    // Let in by its machine's key, as one of the person's machines is, its device was minted by none: it asks for its own
+    // chats alone as well, and renews what this machine's window began.
+    // (fails before: yes — which machine it was read off the device that minted it, so it was refused every chat)
+    const known = there.app.devices.mintMember("mark", { machine: here.machine.id, from: "Laptop", grants: { agents: true, codingAgents: true } });
+    assert.ok(known.ok);
+    there.app.devices.grant(known.device.id, { full: true });
+    const asksAs = async (/** @type {string} */ c, /** @type {string} */ as) => (await there.app.moveSteps.line.begin({ transfer: nextId(), role: "line", device: known.device.id, from: { id: as, name: "Laptop" }, hashes: [], at: 0, usedAt: 0 }, { chat: c }, new Uint8Array())).refused?.status;
+    assert.deepEqual([await asksAs(own, here.machine.id), await asksAs(id, "third"), await asksAs(id, here.machine.id)], [403, 403, undefined]);
+    const window = there.app.devices.claim(there.app.devices.startPairing({ member: "mark" }).code, { name: "Laptop's app", machine: here.machine.id, letIn: () => true });
+    assert.ok(window.ok);
+    const [renewed, others] = [nextId(), nextId()];
+    const mint = (/** @type {string} */ device, transfer = renewed) => there.app.moves.tickets.mint({ transfer, role: "line", device, from: { id: here.machine.id, name: "Laptop" } });
+    mint(window.device.id);
+    assert.ok(mint(known.device.id), "a window's own transfer goes on by its machine's agents' device");
+    assert.ok(mint(app.id), "and by the window paired by a code before");
+    const third = there.app.devices.claim(there.app.devices.startPairing().code, { name: "Third's app", machine: "33333333-3333-4333-8333-333333333333" });
+    assert.ok(third.ok);
+    mint(third.device.id, others);
+    assert.throws(() => mint(known.device.id, others), /another's/);
   });
 
   test("the ticket of a move goes to no address a cancel names: one goes with a ticket for it, and is a press", async () => {

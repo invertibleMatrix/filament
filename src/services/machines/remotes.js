@@ -105,13 +105,14 @@ export const WAY_HEAD_MS = 1500;
  * go (`check`'s signal) — a machine that is off is said so in one wait, not one for each of its ways. A failure that is
  * the machine's whichever way, a wire this Filament does not speak, ends it at once. None taken: each one's failure, in
  * their order.
- * @template T @param {Way[]} ways @param {(way: Way, signal: AbortSignal) => Promise<T>} check @param {number} [headMs]
- * @returns {Promise<{ way: Way, value: T } | { failed: CliError[] }>}
+ * @template T @template [W=Way] @param {W[]} ways @param {(way: W, signal: AbortSignal) => Promise<T>} check
+ * @param {{ headMs?: number, other?: (e: any) => boolean }} [o]  `other`: whether a failure leaves its others to try
+ * @returns {Promise<{ way: W, value: T } | { failed: any[] }>}
  */
-function firstWay(ways, check, headMs = WAY_HEAD_MS) {
+export function firstWay(ways, check, { headMs = WAY_HEAD_MS, other = tryAnother } = {}) {
   const stop = new AbortController();
   return new Promise((resolve, reject) => {
-    /** @type {CliError[]} */
+    /** @type {any[]} */
     const failed = [];
     let asked = 0;
     let out = 0;
@@ -137,7 +138,7 @@ function firstWay(ways, check, headMs = WAY_HEAD_MS) {
         (value) => end(() => resolve({ way: ways[i], value })),
         (e) => {
           if (done) return;
-          if (!tryAnother(e)) return end(() => reject(e));
+          if (!other(e)) return end(() => reject(e));
           failed[i] = e;
           if (++out === ways.length) return end(() => resolve({ failed }));
           if (i === 0) rest();

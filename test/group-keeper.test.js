@@ -294,3 +294,82 @@ test("the line from anywhere: tried where no address answers, kept as the last w
   await until(() => tried.includes(line.url), "it is looked for again");
   await keeper.stop();
 });
+
+// (fails before: yes — its addresses were tried one after another, four seconds each, and the line last)
+test("away from home, a machine whose addresses are all silent is reached by the line at once, and hears that this one goes to sleep", async () => {
+  const [laptop, home] = [machine("Laptop"), machine("Home")];
+  home.card(["10.0.0.2", "10.0.0.3", "10.0.0.4"].map((ip) => ({ url: `https://${ip}:1`, fingerprint: printOf("Home") })));
+  add(laptop, home);
+  const mark = markOf(home.key());
+  const line = { url: "https://127.0.0.1:50123", fingerprint: printOf("Home") };
+  const entry = createEntry({ group: home });
+  /** @type {any[]} */
+  const [heard, silent] = [[], new Set()];
+  const { keeper } = keeping(laptop, home, () => ({}), [], undefined, {
+    link: { said: () => null, wayTo: () => line, isWay: (/** @type {string} */ u) => u === line.url, might: () => true, rest: () => {}, line: () => null },
+    fetchFor: () => (/** @type {string} */ url, /** @type {any} */ init) => {
+      const at = new URL(url).origin;
+      const b = JSON.parse(String(init?.body));
+      if (at !== line.url) {
+        silent.add(at);
+        return new Promise((_, no) => init.signal.addEventListener("abort", () => (silent.delete(at), no(init.signal.reason))));
+      }
+      if (url.endsWith("/hello")) return Promise.resolve(Response.json(entry.hello(b)));
+      heard.push(b);
+      return Promise.resolve(Response.json({ news: home.news(markOf(laptop.key())), agents: b.agents ? { device: { id: "d1", name: "Laptop" }, token: "t" } : "ask" }));
+    },
+  });
+  let from = Date.now();
+  await keeper.run();
+  assert.equal(keeper.standing(mark).last?.answered, true);
+  assert.ok(Date.now() - from < 3900, `${Date.now() - from} ms`);
+  assert.deepEqual([...silent], [], "the others are let go");
+  from = Date.now();
+  await keeper.sleeps();
+  assert.equal(heard.at(-1).asleep, true);
+  assert.ok(Date.now() - from < 1000, "the way it answered at last is asked first");
+  await keeper.stop();
+});
+
+// (fails before: yes — only a machine gone from the list was let in no more)
+test("a server that is only rented again, and one a stop left let in, have their windows and agents ended here", async () => {
+  const [pc, server, stolen] = [machine("PC"), machine("Server"), machine("Stolen")];
+  add(pc, stolen);
+  add(pc, server, "rented");
+  stolen.add(server.introduction(), { role: "own" });
+  const mark = markOf(server.key());
+  const it = keeping(pc, server, () => ({}), []);
+  pc.hear(stolen.news(markOf(pc.key())), { by: markOf(stolen.key()) });
+  assert.equal(pc.member(mark)?.role, "own");
+  /** @param {ReturnType<typeof createDevices>} devices */
+  const letIn = (devices) => {
+    const window = devices.claim(devices.startPairing({ member: mark }).code, { name: "Server's app", machine: "id-server", letIn: () => true });
+    const agents = devices.mintMember(mark, { machine: "id-server", from: "Server" });
+    assert.ok(window.ok && agents.ok);
+    return [window.device.id, agents.device.id];
+  };
+  const its = letIn(it.devices);
+  const code = it.devices.startPairing({ member: mark }).code;
+  pc.remove(markOf(stolen.key()), { lost: true });
+  assert.equal(pc.member(mark)?.role, "rented");
+  assert.ok(its.every((id) => it.devices.get(id)?.revokedAt != null));
+  assert.equal(it.devices.claim(code, { name: "late", letIn: () => true }).ok, false);
+  await it.keeper.stop();
+  // The list was kept and the devices were not: it is made good as Filament starts.
+  const devices = createDevices({ now: () => clock.t });
+  const left = letIn(devices);
+  const next = keeping(pc, server, () => ({}), [], undefined, { devices });
+  assert.ok(left.every((id) => devices.get(id)?.revokedAt != null));
+  await next.keeper.stop();
+});
+
+test("a machine that leaves says whether any of the others heard it", async () => {
+  for (const on of [true, false]) {
+    const [pc, mac] = [machine("PC"), machine("Mac")];
+    add(pc, mac);
+    const it = keeping(pc, mac, () => ({}), [], undefined, on ? {} : { fetchFor: () => async () => { throw new Error("no one is there"); } });
+    assert.deepEqual(await it.keeper.leave(), on ? [] : ["Mac"]);
+    assert.deepEqual(pc.members(), []);
+    await it.keeper.stop();
+  }
+});

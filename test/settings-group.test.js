@@ -210,6 +210,10 @@ test("Leave asks, then this machine and the others forget each other", async () 
   assert.equal(p.asked[0].title, "Leave your machines?");
   assert.deepEqual(p.moves(), [["POST", "/group/leave", {}]]);
   assert.deepEqual(listed(p.body), ["Workstation"]);
+  assert.match(p.asked[0].description, /Mac is not reached now and would not hear it: leave once it is on, or remove this computer there too\./);
+  const on = await open({ machines: [member("Mac", { last: { at: Date.now(), answered: true, words: "" } }), member("Mini")] });
+  await press(on.body, "Leave your machines…");
+  assert.doesNotMatch(on.asked[0].description, /not reached/, "the Mac hears it, and tells the Mini");
 });
 
 test("a machine added or removed on another of them is drawn as Filament says it; other news reads nothing again", async () => {

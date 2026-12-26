@@ -1445,7 +1445,7 @@ test("in the desktop app, Add on this computer's page enters another machine's c
   const app = { addMachine: () => void asked++ };
   const p = await open({ app });
   await add(p.body, COMPUTER);
-  assert.match(textOf(sheetOf(p.body)), /On the other computer, open Settings › Machines › Add › A computer with Filament, press Enter a code and type this one\./);
+  assert.match(textOf(sheetOf(p.body)), /On the other computer, open Settings › Machines › Add › A computer with Filament, press Enter a code…, and paste the link below: it holds the code\. Or type this computer's address and the code there\./);
   await press(sheetOf(p.body), "Enter a code…");
   assert.equal(asked, 1);
   assert.deepEqual([sheetOf(p.body), p.openIds()], [null, []], "the app's sheet takes this one's place, and its code goes");

@@ -418,7 +418,8 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
      * be, whatever id that machine says is its own: an id is said, not proved.
      * @param {string} member  the machine's mark
      * @param {{ machine: string, from: unknown, grants?: Partial<Grants> }} o  `machine`: its Filament's id; `from`: its name
-     * @returns {{ ok: true, token: string, device: Device } | { ok: false, why: string, unsaved?: true }}
+     * @returns {{ ok: true, token: string, device: Device, was: string } | { ok: false, why: string, unsaved?: true }}  `was`:
+     *   the full device that minted the one it replaces, by which what is kept here for its machine went till now
      */
     mintMember(member, { machine, from, grants = {} }) {
       const id = machineIdOf(machine);
@@ -437,7 +438,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
         return { ok: false, why: `Filament could not keep the agents' device (${why}): none was made. Try again.`, unsaved: true };
       }
       for (const x of goes) heard(x);
-      return { ok: true, token, device: told(d) };
+      return { ok: true, token, device: told(d), was: before?.of ?? "" };
     },
     /**
      * An agents' device let in before its machine was one of the person's here, by a code or the desktop app, known as
@@ -454,19 +455,28 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
      * Every device of a machine that is the person's no more, or shut out here, revoked: those it was let in for by its
      * key, those its app or its command line paired by a code, and its agents'. → how many.
      * @param {string} member  its mark @param {readonly string[]} [ids]  the ids its Filament went by
-     * @param {{ spare?: string, codeSince?: number }} [o]  what stays: a device by its id; one let in by a code since then
+     * @param {{ spare?: string, codeSince?: number }} [o]  what stays: a device by its id, the person's own from then on
+     *   and no machine's key's; one let in by a code since then
      */
     revokeMember(member, ids = [], { spare = "", codeSince = Infinity } = {}) {
       codes = codes.filter((c) => c.member !== member);
+      const stays = devices.find((x) => x.id === spare && x.member === member);
+      if (stays) {
+        delete stays.member;
+        save();
+      }
       const theirs = devices.filter((x) => x.revokedAt == null && !x.here && x.id !== spare && !(x.pairing && !x.member && x.createdAt >= codeSince) && (x.member === member || (!!x.machine && !x.member && ids.includes(x.machine))));
       const gone = devices.filter((x) => x.revokedAt == null && (theirs.includes(x) || theirs.some((f) => x.of === f.id)));
       if (!gone.length) return 0;
       const at = now();
       for (const x of gone) x.revokedAt = at;
-      save();
+      const why = save();
+      if (why) log("warn", `[devices] ${gone.length === 1 ? `${gone[0].name} is` : `${gone.length} devices of a machine are`} let in here no more, and that could not be kept (${why}): it is done again as Filament starts`);
       for (const x of gone) heard(x);
       return gone.length;
     },
+    /** The machines of the group's that have a device let in here, by their marks. @returns {string[]} */
+    membersIn: () => [...new Set(devices.flatMap((x) => (x.member && x.revokedAt == null ? [x.member] : [])))],
     /**
      * Proof that this Filament handed out a device's token, for the machine that holds it: only the two can make it.
      * "" where no such device stands. @param {string} id @param {string} text  what the asker chose
@@ -479,6 +489,25 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     machineOf(id) {
       const d = devices.find((x) => x.id === id);
       return d?.machine || devices.find((x) => x.id === d?.of)?.machine || "";
+    },
+    /**
+     * Whose a device is, as what is kept here for its machine goes by: the machine's mark where it is one of the group's
+     * — the device's own, or the full one's that minted it —, else that full device's id, else its own. "" for no device.
+     * @param {string} id
+     */
+    ownerOf(id) {
+      const d = devices.find((x) => x.id === id);
+      return d ? String(d.member || devices.find((x) => x.id === d.of)?.member || d.of || d.id) : "";
+    },
+    /**
+     * Whether two devices are one machine's: by their owner, by the full device that minted one of them, or, where one was
+     * paired by a code before its machine was one of the group's, by the machine it said it is. That is said, not
+     * proved: it is asked of devices with full access alone, which drive as the person does.
+     * @param {string} a @param {string} b
+     */
+    oneMachines(a, b) {
+      const its = (/** @type {string} */ id) => [this.ownerOf(id), devices.find((x) => x.id === id)?.of, this.machineOf(id)].filter(Boolean);
+      return a === b || its(a).some((x) => x === b || its(b).includes(x)) || its(b).includes(a);
     },
     /**
      * An agents' device's grants, the ones named set and the rest as they were — or null where `id` is no agents'

@@ -38,6 +38,33 @@ const paired = (dataDir) => {
   return { devices, machineOf };
 };
 
+// (fails before: yes — an agents' device let in for its machine's key was minted by no other: each new one was a machine of its own)
+test("a machine known by its key keeps its copies: those its pairing by a code made, by every device it is given after, and for its own window's chats", async (t) => {
+  const data = folder(t, "data");
+  const { devices, machineOf } = paired(data);
+  const id = "11111111-1111-4111-8111-111111111111";
+  const pc = machineOf("PC", id), other = machineOf("Other", "22222222-2222-4222-8222-222222222222");
+  const copies = createCopies({ dataDir: data, root: join(folder(t, "root"), COPIES), devices });
+  const taken = copies.take(pc.agents, "game", { owned: true });
+  assert.ok(taken.ok);
+  const theirs = (/** @type {string} */ device) => copies.usage(device)?.count ?? 0;
+  // Its key known, the device it has goes by it from then on.
+  devices.knowMember(pc.agents, "mark-pc");
+  assert.equal(copies.repaired(pc.agents), 1);
+  assert.deepEqual([theirs(pc.agents), theirs(other.agents)], [1, 0]);
+  assert.equal(copies.ownedAt(pc.full, taken.copy.folder)?.id, taken.copy.id, "the window paired before starts its chats there still");
+  // Shut out and let in again, it is given another; its window is let in for its key too.
+  devices.revokeMember("mark-pc");
+  const next = devices.mintMember("mark-pc", { machine: id, from: "PC" });
+  assert.ok(next.ok);
+  copies.repaired(next.device.id, { from: next.was });
+  assert.equal(theirs(next.device.id), 1);
+  const window = devices.claim(devices.startPairing({ member: "mark-pc" }).code, { name: "PC's app", machine: id, letIn: () => true });
+  assert.ok(window.ok);
+  copies.repaired(window.device.id);
+  assert.deepEqual([theirs(next.device.id), copies.ownedAt(window.device.id, taken.copy.folder)?.id, copies.ownedAt(other.full, taken.copy.folder)], [1, taken.copy.id, null]);
+});
+
 // (fails before: yes — there was no copies folder: another machine's agents worked in the person's own clone)
 test("a copy is taken in its machine's folder, held, let go and taken again; a second launch while one holds it gets its own; a second mint keeps the machine's folder; two machines of one name each have their own", (t) => {
   const data = folder(t, "data");

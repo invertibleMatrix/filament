@@ -340,14 +340,23 @@ async function linesHere(from, to, paths, there) {
     moved(own_, at);
   }
 }
+/** Where one from another drive is laid whole before it has its name. @param {string} to */
+const besideOf = (to) => `${to}.filament-tmp`;
 /** …put there, never over what stands there by now: what could not be. @param {string} from @param {string} to @param {readonly string[]} paths @returns {Promise<string[]>} */
-async function putIn(from, to, paths) {
+export async function putIn(from, to, paths) {
   /** @type {string[]} */
   const left = [];
   for (let i = 0; i < paths.length; i += AT_ONCE)
     await Promise.all(paths.slice(i, i + AT_ONCE).map(async (p) => {
-      const [has, stands] = await Promise.all([from, to].map((f) => lstat(longPath(join(f, p)), { bigint: true }).catch(() => null)));
-      if (!has) return; // put there before a stop
+      // One that cannot be looked at is not one that is gone.
+      const at = (/** @type {string} */ path) => lstat(longPath(path), { bigint: true }).catch((e) => (["ENOENT", "ENOTDIR"].includes(e?.code) ? null : Promise.reject(e)));
+      const [has, stands] = await Promise.all([from, to].map((f) => at(join(f, p))));
+      if (!has) {
+        // Put there before a stop; or, from another drive, whole beside its place and not named yet.
+        const beside = besideOf(join(to, p));
+        if (!stands && (await at(beside))) await rename(longPath(beside), longPath(join(to, p)));
+        return;
+      }
       if (stands && has.isFile() && has.ino && stands.ino === has.ino && stands.dev === has.dev) return removeFile(longPath(join(from, p))); // …and this is its other name
       if (stands || !(await renamed(longPath(join(from, p)), longPath(join(to, p))))) left.push(p);
     }));
@@ -370,7 +379,7 @@ async function renamed(from, to) {
     if (file && e?.code !== "EXDEV") return rename(from, to).then(() => true);
     if (e?.code !== "EXDEV") throw e;
   }
-  const beside = `${to}.filament-tmp`;
+  const beside = besideOf(to);
   const over = async (/** @type {string} */ a, /** @type {string} */ b) => {
     if (!(await lstat(a)).isDirectory()) return moved(a, b);
     await mkdir(b, { recursive: true });

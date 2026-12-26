@@ -17,7 +17,7 @@ const COPY_CALLS = Object.freeze({
 
 /**
  * @typedef {(ticket: import("./tickets.js").Ticket, head: any, body: Uint8Array) => Promise<any>} Step  its answer's head; its bytes as `body`
- * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke" | "onGrant">, git?: (() => Promise<import("./scan.js").Git | null>) | null,
+ * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "oneMachines" | "onRevoke" | "onGrant">, git?: (() => Promise<import("./scan.js").Git | null>) | null,
  *   steps?: { landing?: Record<string, Step>, source?: Record<string, Step>, line?: Record<string, Step> }, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void }} o
  *   `steps`: the calls of the rest of Filament, by this machine's side of the copy; `busy`: whether a chat works on this machine now
  */

@@ -79,11 +79,13 @@ export function machineMap({ here, machines = [], devices, checks, now = Date.no
     if (id && id !== own && !nodes.has(id)) nodes.set(id, { id, name: deskMachineName(m.name, id), incoming: [], outgoing: outgoing(m.off === true, checks?.get(id), now) });
   }
   const list = Array.isArray(devices) ? devices : [];
-  const agents = new Map(list.filter((d) => d?.scope === "agent" && d.revokedAt == null && d.of).map((d) => [d.of, d]));
+  const agents = list.filter((d) => d?.scope === "agent" && d.revokedAt == null);
+  /** The agents' device of a full device's machine: the one it minted, or the one its machine's key was given. @param {any} d */
+  const agentOf = (d) => agents.find((a) => a.of === d.id) ?? (d.member ? agents.find((a) => a.member === d.member) : null) ?? null;
   for (const d of list) {
     const id = machineIdOf(d?.machine);
     if (!id || id === own || !d.id || d.revokedAt != null || (d.scope !== "view" && d.scope !== "full")) continue;
-    const agent = d.scope === "full" ? agents.get(d.id) : null;
+    const agent = d.scope === "full" ? agentOf(d) : null;
     // Expiry stops the app alone. Its agent can still use its own grants until revoked.
     const expired = d.expiresAt != null && (count(d.expiresAt) ?? 0) <= now;
     if (expired && !agent) continue;

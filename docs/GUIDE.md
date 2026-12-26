@@ -295,7 +295,8 @@ machines with the links between them, and how loaded each is.
 - **A browser or a command line** says what it may do, when it was last here and when it ends, with **Sign it out…**.
 
 **Add** has three ways. **A computer with Filament** makes a one-time code: on that computer open Settings › Machines ›
-**Add** › **A computer with Filament**, press **Enter a code…**, and check the computer's name before **Pair**. For a new
+**Add** › **A computer with Filament**, press **Enter a code…**, paste the link shown under the code (it holds the code)
+or type the address and the code, and check the computer's name before **Pair**. For a new
 full desktop pairing, leave the checkbox on to let agents on the connecting computer run chats and commands in projects
 there and use its coding agents' sign-ins. Clear it to pair just the app. Models, keys, your browser and acting without
 asking stay off for that agent link. **A phone or a browser** shows a QR code to scan and a link, for a device that does
@@ -500,7 +501,7 @@ Settings › Machines says of each machine what it is to you, and why it does no
   word then counts nowhere. The machines it alone brought are listed there. Tick those that should go too; with
   **Lost or stolen** they are ticked for you, since whoever has the machine can add one of theirs. Added again, a
   machine takes new keys.
-- **Leave your machines…**, on this computer's own details, takes it out before you sell it or give it away. The machines you added on it stay.
+- **Leave your machines…**, on this computer's own details, takes it out before you sell it or give it away. The machines you added on it stay. One of the others must be on to hear it: where none is, Filament says so, and you remove this computer on one of them too.
 
 A window that has a machine at an address the machine does not say is its own says so on its details, and opens it by the
 address it does say once you remove the one here: which machine answers is proved by its key, never by a name.

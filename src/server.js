@@ -511,10 +511,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     devices,
     machines,
     ways: () => overrides.groupWays?.() ?? cardWays(lan.state(), tailnet.state()),
-    fetchFor: ({ fingerprint }) => {
+    fetchFor: ({ url, fingerprint }) => {
       if (!fingerprint) return fetch;
-      const f = pinnedFor.get(fingerprint) ?? pinnedFetch(fingerprint, { connectMs: 4000 });
-      pinnedFor.set(fingerprint, f);
+      // Over the line from anywhere the port is this computer's own, and what it waits for is the line being laid.
+      const line = link.isWay(url), key = `${line} ${fingerprint}`;
+      const f = pinnedFor.get(key) ?? pinnedFetch(fingerprint, { connectMs: line ? 10_000 : 4000 });
+      pinnedFor.set(key, f);
       return f;
     },
     log,
@@ -5411,7 +5413,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const mayAsk = (/** @type {import("./services/move/tickets.js").Ticket} */ { device, from }, /** @type {string} */ chat) => {
     const d = devices.get(device);
     if (d?.scope !== "agent") return true;
-    const its = d.of ? devices.get(d.of)?.machine : "";
+    const its = devices.machineOf(device);
     if (!its || its !== from.id.toLowerCase()) return false;
     return chatOwners.awayOf(chat)?.to.id.toLowerCase() === its || chatOwners.all().some((o) => o.standing === "here" && o.other.id.toLowerCase() === its && o.chats.includes(chat));
   };
@@ -5713,6 +5715,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // The copies another machine's agents work in here (services/copies.js), for the same reason: a test takes one as a
     // launch from there does.
     remoteCopies,
+    // The devices let in here, for the same reason: a test lets one in for its machine's key, as the group's door does.
+    devices,
     // The copies of projects between machines, for the same reason: a test opens one as a chat's going on there does.
     moves,
     // The chats' packages, and which chats are another machine's, for the same reason: a test moves a chat as that does.

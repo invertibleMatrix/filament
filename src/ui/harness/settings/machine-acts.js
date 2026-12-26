@@ -351,12 +351,12 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
       });
     });
   const askRemove = io.askRemove || removeSheet;
-  /** A press on the person's machines, and what it came to. @param {() => Promise<any>} press @param {string} done @param {string} not */
+  /** A press on the person's machines, and what it came to. @param {() => Promise<any>} press @param {string | ((got: any) => string)} done @param {string} not */
   const pressGroup = async (press, done, not) => {
     try {
       const got = await press();
       if (live.group && Array.isArray(got?.machines)) live.group = { ...live.group, machines: got.machines };
-      toast(done);
+      toast(typeof done === "string" ? done : done(got));
     } catch (/** @type {any} */ e) {
       toast(`${not}: ${said(e)}`, "err");
     }
@@ -377,8 +377,15 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
     await pressGroup(() => call(`/group/machines/${encodeURIComponent(x.mark)}/block`, { method: "POST", body: { on } }), on ? `${x.name} is shut out here` : `${x.name} is let in here again`, "Not changed");
   };
   const leaveYours = async () => {
-    if (!(await ask({ title: "Leave your machines?", description: `${here()} and your others forget each other: none opens the other any more, and their agents stop working on it. Its own chats and settings stay. Add it again to undo.`, confirmLabel: "Leave", destructive: true }))) return;
-    await pressGroup(() => call("/group/leave", { method: "POST", body: {} }), `${here()} left your machines`, "Not left");
+    // One of them that hears it tells the rest; where none is on, they let this one in till it is removed on one.
+    const own = live.yours().filter((x) => x.role === "own");
+    const off = own.length && !own.some((x) => x.last?.answered) ? ` ${own.map((x) => x.name).join(" and ")} ${own.length === 1 ? "is" : "are"} not reached now and would not hear it: leave once ${own.length === 1 ? "it" : "one of them"} is on, or remove ${here()} there too.` : "";
+    if (!(await ask({ title: "Leave your machines?", description: `${here()} and your others forget each other: none opens the other any more, and their agents stop working on it. Its own chats and settings stay. Add it again to undo.${off}`, confirmLabel: "Leave", destructive: true }))) return;
+    await pressGroup(
+      () => call("/group/leave", { method: "POST", body: {} }),
+      (got) => (got?.unheard?.length ? `${here()} left, and none of the others heard it: remove ${here()} on ${got.unheard.join(" or ")} too` : `${here()} left your machines`),
+      "Not left",
+    );
   };
   /** Whose is to stand of what differs, not answered yet. */
   let picks = false;

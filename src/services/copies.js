@@ -158,7 +158,7 @@ export { keyOf as folderKeyOf, within as inFolder };
  */
 
 /**
- * @param {{ dataDir?: string | null, root?: string, devices: { get: (id: string) => any, list: () => any[], onRevoke?: (fn: (id: string) => void) => unknown }, now?: () => number,
+ * @param {{ dataDir?: string | null, root?: string, devices: { get: (id: string) => any, list: () => any[], onRevoke?: (fn: (id: string) => void) => unknown } & Pick<import("./devices.js").DeviceStore, "ownerOf" | "machineOf" | "oneMachines">, now?: () => number,
  *   log?: (level: string, line: string) => void, maxCopies?: number, maxBytes?: number, idleMs?: number, removeFolder?: (folder: string) => Promise<void> }} o
  *   `devices`: this machine's paired devices (services/devices.js), which say whose machine an agents' device is;
  *   `removeFolder`: how a folder let go is removed (server.js supplies bounded retries, one try by default)
@@ -182,13 +182,13 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
   /** Why the list could not be read, other than its words (a file held open, a folder in its place); "" once read. */
   let unread = "";
   /**
-   * The key of the machine whose agents' devices took a copy (`by`, each one this Filament issued): the app's device
-   * that minted them; "" where none of them is a device here any more. @param {Copy} c
+   * The key of the machine whose agents' devices took a copy (`by`, each one this Filament issued): `devices.ownerOf`
+   * them; "" where none of them is a device here any more. @param {Copy} c
    */
   const ownerOf = (c) => {
     for (const id of [...c.by, c.device]) {
       const d = devices.get(id);
-      if (d?.scope === "agent") return String(d.of || d.id);
+      if (d?.scope === "agent") return devices.ownerOf(String(d.id));
     }
     return "";
   };
@@ -295,8 +295,8 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
   if (rootRefusal) log("warn", `[copies] ${rootRefusal}`);
 
   /**
-   * The machine an agents' device is of: its key — the id of the app's device that minted it, which this Filament
-   * issued and a second mint keeps, else its own —, the id that device's claim stated (`stated`: for a folder's name
+   * The machine an agents' device is of: its key (`devices.ownerOf`: its mark among the person's machines, else the id of
+   * the app's device that minted it, which this Filament issued and a second mint keeps), the id that device's claim stated (`stated`: for a folder's name
    * alone; a machine states it as it likes, and nothing is kept or opened by it — the security re-read of 11-11: two
    * machines that stated one id shared their copies), and its name; null for any other device. @param {string} deviceId
    */
@@ -304,7 +304,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     const d = devices.get(String(deviceId || ""));
     if (!d || d.scope !== "agent") return null;
     const full = d.of ? devices.get(d.of) : null;
-    return { key: String(d.of || d.id), stated: String(full?.machine || ""), name: cleanName(d.from) || cleanName(full?.name) || "another machine" };
+    return { key: devices.ownerOf(String(d.id)), stated: devices.machineOf(String(d.id)), name: cleanName(d.from) || cleanName(full?.name) || "another machine" };
   };
   /** Every agents' device of a machine, revoked ones too. @param {string} key */
   const devicesOf = (key) => devices.list().filter((d) => d.scope === "agent" && machineOf(d.id)?.key === key).map((d) => String(d.id));
@@ -582,19 +582,24 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
    * copies stay its own. A claim states its machine as it likes (the security re-read of 11-11: two machines that stated
    * one id shared their copies): what it takes so is a pairing the person let go, by a device paired with their code,
    * which drives as they do. One that keeps a folder of its own takes none: its copies and the old one's are two
-   * machines' folders, each with its stores, and the old one's go when idle or with a Clear. → how many copies moved.
-   * @param {string} deviceId  the full device paired again @param {{ from?: string }} [o]
+   * machines' folders, each with its stores, and the old one's go when idle or with a Clear.
+   *
+   * One of the person's own machines, once its key is known here: its copies go by its mark from then on (`devices.ownerOf`),
+   * and those kept for the full device that minted its agents' device go to it, though that one stands.
+   * → how many copies moved.
+   * @param {string} deviceId  the full device paired again, or the agents' device a machine's key was given @param {{ from?: string }} [o]
    */
   const repaired = (deviceId, { from = "" } = {}) => {
     const d = devices.get(String(deviceId || ""));
-    if (!d || d.scope !== "full" || letGoDevice(d)) return 0;
-    const to = String(d.id);
+    const known = d?.scope === "agent" && !!d.member;
+    if (!d || (d.scope !== "full" && !known) || letGoDevice(d)) return 0;
+    const to = devices.ownerOf(String(d.id));
     if (keepsAny(to)) return 0;
     const was = from ? devices.get(String(from)) : null;
-    const said = String(d.machine || "");
+    const said = devices.machineOf(String(d.id));
     const revoked = said ? devices.list().filter((x) => x.scope === "full" && x.machine === said && x.revokedAt != null).sort((a, b) => b.revokedAt - a.revokedAt).map((x) => String(x.id)) : [];
     const forgotten = said ? Object.keys(machines).filter((k) => machines[k].stated === said && !devices.get(k)) : [];
-    const k = [...(was?.scope === "full" && letGoDevice(was) ? [String(was.id)] : []), ...revoked, ...forgotten].find((x) => x !== to && keepsAny(x));
+    const k = [...(known ? [String(from), String(d.of || "")] : was?.scope === "full" && letGoDevice(was) ? [String(was.id)] : []), ...revoked, ...forgotten].find((x) => x !== to && keepsAny(x));
     if (!k) return 0;
     if (machines[k]) {
       machines[to] = { ...machines[k], ...(said ? { stated: said } : {}) };
@@ -611,7 +616,8 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     const x = devices.get(String(id));
     if (x?.scope !== "full" || !x.machine || !keepsAny(String(x.id))) return;
     const all = devices.list();
-    const app = all.find((y) => y.scope === "full" && !letGoDevice(y) && y.machine === x.machine && all.some((a) => a.scope === "agent" && a.of === y.id && a.revokedAt == null));
+    const agents = all.filter((a) => a.scope === "agent" && a.revokedAt == null);
+    const app = agents.find((a) => a.member && a.machine === x.machine) ?? all.find((y) => y.scope === "full" && !letGoDevice(y) && y.machine === x.machine && agents.some((a) => a.of === y.id));
     if (app) repaired(app.id, { from: String(x.id) });
   });
 
@@ -987,7 +993,9 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       const d = devices.get(String(deviceId || ""));
       if (!d || d.scope !== "full" || d.revokedAt != null || !folder) return null;
       const k = keyOf(folder);
-      const c = copies.find((x) => x.owned && x.machine === String(d.id) && within(k, keyOf(x.folder)));
+      // Its own; and where its machine's key was given an agents' device, whichever way this one was paired, that one's.
+      const its = [devices.ownerOf(String(d.id)), ...devices.list().filter((a) => a.scope === "agent" && a.member && a.revokedAt == null && devices.oneMachines(String(a.id), String(d.id))).map((a) => String(a.member))];
+      const c = copies.find((x) => x.owned && its.includes(x.machine) && within(k, keyOf(x.folder)));
       return c && intact(c) ? { ...c } : null;
     },
     /**
