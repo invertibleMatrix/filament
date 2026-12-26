@@ -2,14 +2,15 @@
   "expo": {
     "name": "Filament Dev",
     "slug": "filament-mobile",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "scheme": "filament-dev",
-    "platforms": ["ios", "android"],
+    "platforms": ["ios", "android", "web"],
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.filamentdev.mobile.dev",
       "supportsTablet": true,
       "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
         "NSLocalNetworkUsageDescription": "Filament connects to computers you pair on your local network."
       }
     },
@@ -24,6 +25,7 @@
         "android.permission.RECORD_AUDIO"
       ]
     },
+    "web": { "bundler": "metro", "output": "single" },
     "plugins": [
       "./plugins/withFontScale",
       [
@@ -40,6 +42,20 @@
           "cameraPermission": "Filament uses the camera to scan a pairing code from your computer.",
           "microphonePermission": false,
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/Inter-Regular.ttf",
+            "./assets/fonts/Inter-Italic.ttf",
+            "./assets/fonts/Inter-Medium.ttf",
+            "./assets/fonts/Inter-SemiBold.ttf",
+            "./assets/fonts/Inter-Bold.ttf",
+            "./assets/fonts/JetBrainsMono-Regular.ttf",
+            "./assets/fonts/JetBrainsMono-SemiBold.ttf"
+          ]
         }
       ]
     ]

@@ -1,4 +1,7 @@
-import type { Device, Follow, Reply } from "../../modules/filament-transport";
+import type { Device, FilamentTransport, Follow, Reply } from "../../modules/filament-transport";
+
+/** Who a call goes to, and which of the phone's tabs makes it. */
+export type SessionSource = { native: FilamentTransport; device: Device; tab: string };
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value))

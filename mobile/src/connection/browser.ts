@@ -2,7 +2,7 @@ import type { BrowserInput, StreamEvent } from "../../modules/filament-transport
 import { record, sessionPath } from "../model/session";
 import type { Target } from "../model/views";
 import { inspector, rows, words, ViewConflict } from "./inspection";
-import type { SessionSource } from "./useSessionRead";
+import type { SessionSource } from "./protocol";
 
 export type Frame = { tab: string; seq: number; width: number; height: number; data: string };
 type Tab = { id: string; title: string; url: string };

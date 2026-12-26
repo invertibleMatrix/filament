@@ -5,7 +5,7 @@ import { RunCursor } from "./replay/RunCursor";
 import { agentPath } from "../model/agent";
 import { record, sessionPath, verifyOwner } from "../model/session";
 import type { Detail, Target } from "../model/views";
-import type { SessionSource } from "./useSessionRead";
+import type { SessionSource } from "./protocol";
 
 type Data = ReturnType<typeof record>;
 export type Row = { title: string; detail?: string; link?: Detail; kind?: "folder" | "added" | "deleted" | "command" };
