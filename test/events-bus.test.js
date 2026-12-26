@@ -83,7 +83,7 @@ test("/api/events serialises each event once, however many windows are open, and
   const sseClients = new Set();
   const windows = [window(), window(), window()];
   for (const w of windows) attachEventsStream(/** @type {any} */ (w.req), /** @type {any} */ (w.res), { events: bus, sseClients, VERSION: "t" });
-  const payload = { type: "finish", record: { id: "r1", model: "m", tokens: 42 } };
+  const payload = { type: "op", op: { id: "r1", title: "m", tokens: 42 } };
   let serialised = 0;
   const real = JSON.stringify;
   JSON.stringify = /** @type {any} */ (function (/** @type {any} */ v, /** @type {any[]} */ ...rest) {
@@ -91,10 +91,10 @@ test("/api/events serialises each event once, however many windows are open, and
     return real.call(JSON, v, ...rest);
   });
   try {
-    bus.publish("record", payload);
+    bus.publish("op", payload);
     // The same object published again (a producer that changed it) is serialised again: the line is the publish's.
-    payload.record.tokens = 43;
-    bus.publish("record", payload);
+    payload.op.tokens = 43;
+    bus.publish("op", payload);
   } finally {
     JSON.stringify = real;
   }
@@ -200,7 +200,7 @@ test("/api/events closes a window that stopped reading once its queue would pass
   });
   for (const w of [stuck, keeps]) attachEventsStream(/** @type {any} */ (w.req), w.res, { events: bus, sseClients, VERSION: "t" });
   const big = "x".repeat(1024 * 1024);
-  for (let n = 1; n <= 12; n++) bus.publish("record", { type: "finish", text: big, n });
+  for (let n = 1; n <= 12; n++) bus.publish("op", { type: "op", text: big, n });
   assert.equal(stuck.res.destroyed, true, "the stopped window's stream is closed, so its EventSource connects again");
   assert.ok(stuck.res.writableLength <= BACKLOG_BYTES, `its queue stayed within the cap (${stuck.res.writableLength} bytes)`);
   assert.ok(!sseClients.has(stuck.res), "and it is out of the open streams");
@@ -213,7 +213,7 @@ test("/api/events closes a window that stopped reading once its queue would pass
   );
 });
 
-test("the dashboard's /api/events carries records and ops, never a run's events", async () => {
+test("/api/events with no tab carries records and ops, never a run's events", async () => {
   const { startApp } = await import("./helpers/app.js");
   const t = await startApp();
   try {
@@ -231,14 +231,14 @@ test("the dashboard's /api/events carries records and ops, never a run's events"
     };
     await readUntil('"hello"');
     t.app.events.publish("run:abc", { type: "round-text", text: "the loop's words" });
-    t.app.events.publish("record", { record: { id: "r1" } });
+    t.app.events.publish("record", { type: "start", record: { id: "r1" } });
     t.app.events.publish("op", { op: { title: "an op" } });
     await readUntil('"an op"');
     const payloads = text
       .split("\n\n")
       .filter((b) => b.startsWith("data: "))
       .map((b) => JSON.parse(b.slice(6)));
-    assert.deepEqual(payloads.slice(1), [{ record: { id: "r1" } }, { op: { title: "an op" } }]);
+    assert.deepEqual(payloads.slice(1), [{ type: "start", record: { id: "r1" } }, { op: { title: "an op" } }]);
     assert.ok(!text.includes("the loop's words"), "a run's events stay with the client that owns the run");
     ac.abort();
   } finally {

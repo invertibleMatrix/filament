@@ -292,6 +292,26 @@ export function clientOf(r, kept) {
   return name === "node" ? OWN_CLIENT : name;
 }
 
+/** What a list of requests says of each one (`briefOf`). */
+const BRIEF = ["id", "ts", "status", "phase", "source", "api", "format", "model", "upstream", "upstreamModel", "ua", "agentOf", "subagentOf", "parentRequest", "local", "attempt", "failover",
+  "tokens", "cost", "listCost", "billing", "ttftMs", "totalMs", "httpStatus", "failure"];
+
+/**
+ * A request as a list of them says it: whose it is, where it went, how it stands and what it took, without the changes,
+ * the checks and the view of its chat, which are most of a record (a coding agent's finish runs to 140 KB) and stand in
+ * its details.
+ * @param {any} r  a public record
+ */
+export function briefOf(r) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const k of BRIEF) if (r[k] !== undefined) out[k] = r[k];
+  if (r.error) out.error = String(r.error).slice(0, 400);
+  if (r.memory?.chain || r.memory?.command) out.memory = { chain: r.memory.chain, ...(r.memory.command && { command: true }) };
+  if (r.memoryFor?.purpose) out.memoryFor = { purpose: r.memoryFor.purpose };
+  return out;
+}
+
 /** The sources that are a turn of their own: what a row in "now" stands for. */
 const TURN_SOURCES = new Set(["agent-loop", "subagent"]);
 /** What the live list says of a reply as it streams (`live()`): a turn of Filament's own takes these from its model

@@ -24,6 +24,7 @@ import { renderAgents, SEARCH_ROWS as AGENTS_ROWS } from "./agents.js";
 import { renderProviders } from "./providers.js";
 import { SEARCH_ROWS as FAILOVER_ROWS } from "./failover-card.js";
 import { renderUsage } from "./usage.js";
+import { renderRequests } from "./requests.js";
 import { renderImport } from "./import.js";
 import { renderFeatures } from "./features.js";
 import { renderExperimental, SEARCH_ROWS as EXPERIMENTAL_ROWS } from "./experimental.js";
@@ -66,6 +67,8 @@ export const SECTIONS = [
   { id: "space", group: "Filament", label: "Space", icon: "layoutGrid" },
   { id: "data", group: "Filament", label: "Data and privacy", icon: "lock" },
   { id: "usage", group: "Filament", label: "Usage stats", icon: "clock3" },
+  // Every model call as it happens (the owner's of 12-26: the old console's Traffic).
+  { id: "requests", group: "Filament", label: "Requests", icon: "activity" },
   { id: "import", group: "Filament", label: "Import", icon: "download" },
   { id: "features", group: "Filament", label: "Feature board", icon: "waypoints" },
   // Features still being tried, each off until it is turned on (the owner's of 11-05).
@@ -84,7 +87,7 @@ export const LIBRARY_HITS = Object.freeze([
 ]);
 
 /** The sections that fill the page: their own bar holds the title, and what the section does. */
-const FULL = new Set(["machines"]);
+const FULL = new Set(["machines", "requests"]);
 /** The sections with a press of their own beside the title (`cb.head`). */
 const HEADED = new Set(["git"]);
 
@@ -111,6 +114,7 @@ export const DESCRIPTIONS = {
   agents: "The coding agents Filament runs — Claude Code, Codex, Cursor and more from ACP's registry. Connect or install one here, sign in its accounts, see how much of each plan is left, and choose which models each account shows in the picker and how many agents run on one at once. A key for a provider's API goes under Providers.",
   "mcp-servers": "In the Library now, on Plugins & Connectors: your MCP servers and your plugins', for all chats or a project — tools from other programs every engine in a chat can use.",
   usage: "Every model call that went through this Filament — its own chats' and any tool's that uses it as its endpoint — counted as it finished and kept on this computer for 400 days (daily-usage.json in the data folder). This page sends nothing: a day's counts leave this computer only where Anonymous usage statistics is on, in Data and privacy.",
+  requests: "Every model call that goes through this Filament, as it happens: your chats' turns and their calls, other programs', and Filament's own. Open one for where it went, how long each part took, what it cost, why it failed, and what was sent; stop one that runs.",
   import: "Bring your chats from other coding agents into Filament. Each becomes a session in the sidebar, under its project, and you can go on with it on any model. The other agent's files are only read.",
   features: "Each feature's switch, its state in the open session, a number from your own sessions, and the replay-compare action.",
   experimental: "Features still being tried. Each is off until you turn it on, and may change or go in a later version; the switches few need are kept here too.",
@@ -235,10 +239,10 @@ export function renderSettings(host, section, cb) {
  * credits, once the person says so (AC3-8).
  * `onSessions`: the list of sessions is to be read again (an import brought chats in); `onWelcome`: the welcome tour,
  * opened again (General's Welcome tour). `getProject`: the open chat's project, by its name and folder; `head`: where a
- * section's own press stands beside its title (`HEADED`).
+ * section's own press stands beside its title (`HEADED`); `chatTitle`: a chat's name as the left bar says it.
  * @typedef {{ onToast?: (msg: string, kind?: string) => void, getChain?: () => string | undefined, onChanged?: () => void, onSessions?: () => void, onWelcome?: () => void, start?: string | null,
  *   accounts: import("../../lib/accounts.js").AccountKeeper, agents: import("../lib/coding-agents.js").AgentsKeeper,
- *   getProject?: () => { name: string, cwd: string } | null, head?: HTMLElement | null, signIn: (upstream: string) => void, install: (id: string) => void,
+ *   getProject?: () => { name: string, cwd: string } | null, chatTitle?: (chain: string) => string, head?: HTMLElement | null, signIn: (upstream: string) => void, install: (id: string) => void,
  *   useResetCredit: (upstream: string) => Promise<unknown> }} SectionCallbacks
  */
 
@@ -257,6 +261,7 @@ function drawSection(body, section, cb) {
   if (section === "agents") return renderAgents(body, cb);
   if (section === "providers") return void renderProviders(body, cb);
   if (section === "usage") return renderUsage(body, cb);
+  if (section === "requests") return renderRequests(body, cb);
   if (section === "import") return renderImport(body, cb);
   if (section === "features") return renderFeatures(body, cb);
   if (section === "experimental") return renderExperimental(body, cb);

@@ -7,7 +7,7 @@ import { findRoute, findUpstream } from "../../core/routing.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { createSseFold, droppedLines } from "../../core/wire/sse.js";
 import { OP_KIND_KEYS, WIRED_OP_KINDS } from "../../services/oplog.js";
-import { localDay } from "../../services/records.js";
+import { briefOf, localDay } from "../../services/records.js";
 import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { selfAddress } from "../../services/config/store.js";
@@ -54,7 +54,7 @@ export function trafficRoutes(a) {
     // The Traffic feed. `scope` decides whose calls are listed — `client` (default, your tools), `memory`
     // (Filament's own), or `all` (one feed, which is what the dashboard's All tab asks for). `source` and `purpose`
     // narrow within it. Filtering happens over the whole ring and only then is cut to `limit`, so a filtered page is
-    // a page long rather than the newest N narrowed to two rows.
+    // a page long rather than the newest N narrowed to two rows. `brief=1`: each as a list says it (`briefOf`).
     [
       "GET",
       "/requests",
@@ -74,8 +74,9 @@ export function trafficRoutes(a) {
         if (purpose) list = list.filter((x) => String(x.memoryFor?.purpose || "") === purpose);
         // `matched` counts rows after the source/purpose filters but BEFORE the `limit` cut, so a caller can tell
         // "nothing matched" from "more matched than you asked for". Unfiltered, it equals the number returned.
+        const sent = list.slice(0, want);
         return sendJson(res, 200, {
-          requests: list.slice(0, want),
+          requests: q.get("brief") === "1" ? sent.map(briefOf) : sent,
           scope,
           source: source || undefined,
           purpose: purpose || undefined,
