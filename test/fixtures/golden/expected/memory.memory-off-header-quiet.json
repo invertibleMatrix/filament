@@ -90,6 +90,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "memory: the client asked memory to stay out of this request; earlier injections are kept byte-identical, nothing of memory's own is added or recorded",
           "cache_control added on last user message (5m)"

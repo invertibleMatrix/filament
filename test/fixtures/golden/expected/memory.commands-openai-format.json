@@ -87,6 +87,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [],
         "clientIp": "127.0.0.1",
         "clientSession": "g-cmd-oa",
@@ -443,6 +444,7 @@
     "records": [
       {
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "memory command answered by Filament, upstream not called"
         ],

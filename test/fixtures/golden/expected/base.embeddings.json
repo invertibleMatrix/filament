@@ -74,6 +74,7 @@
     "records": [
       {
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "embeddings emb-1 -> oa/emb-1",
           "2 input(s)"

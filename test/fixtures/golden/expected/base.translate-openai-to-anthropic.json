@@ -215,6 +215,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "translated OpenAI -> Anthropic request",
           "cache_control added on last user message + the user message before the newest reply (5m)"

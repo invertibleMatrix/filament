@@ -252,6 +252,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "cache_control added on last user message + the user message before the newest reply (5m)"
         ],
@@ -778,6 +779,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "cache_control added on last user message + the user message before the newest reply (5m)"
         ],
@@ -1304,6 +1306,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "cache_control added on last user message + the user message before the newest reply (5m)"
         ],
@@ -1830,6 +1833,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "cache_control added on last user message + the user message before the newest reply (5m)"
         ],
@@ -2233,6 +2237,7 @@
     "records": [
       {
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "memory command answered by Filament, upstream not called"
         ],

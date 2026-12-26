@@ -487,7 +487,7 @@ describe("through the app: a start after a turn was left running", () => {
     const open = src.indexOf("const openMemory = async () => {");
     const at = src.indexOf("keepCutTurns({");
     assert.ok(open > 0 && at > open && at < src.indexOf("const afterListening = "), "in memory's open");
-    assert.match(src, /wentOver = await \(openingNow = openMemory\(\)\);\s*\} finally \{\s*opened = true;\s*openedNow\(wentOver\);/, "the requests waiting at the front door go on once it has ended");
+    assert.match(src, /wentOver = await \(openingNow = openMemory\(\)\);\s*memorySync\.turned\(\);\s*\} finally \{\s*opened = true;\s*openedNow\(wentOver\);/, "the requests waiting at the front door go on once it has ended");
     assert.match(src, /runs\.closeOnDisk\(o\.id, \{ status: "aborted", summary: \{ error: LEFT_OPEN \} \}\)/);
   });
 });

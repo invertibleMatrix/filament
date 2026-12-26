@@ -3476,6 +3476,7 @@
         },
         "api": "session",
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "context: filament_recall offered to the model — pointers and folded turns in the history resolve through it (Filament answers from the archive)",
           "agent: web hands offered by the session (plugins.web): web_fetch, web_search",
@@ -3755,6 +3756,7 @@
         "agentOf": "<rec:1>",
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "cacheTtlMs": 300000,
         "changes": [
           "memory: a loop's own tick — the developer's request already did memory's work; nothing of memory's own is added or recorded",
@@ -4043,6 +4045,7 @@
         },
         "api": "session",
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "context: filament_recall offered to the model — pointers and folded turns in the history resolve through it (Filament answers from the archive)",
           "agent: web hands offered by the session (plugins.web): web_fetch, web_search",
@@ -4328,6 +4331,7 @@
         "agentOf": "<rec:3>",
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "cacheTtlMs": 300000,
         "changes": [
           "memory: a loop's own tick — the developer's request already did memory's work; nothing of memory's own is added or recorded",

@@ -122,6 +122,7 @@
       {
         "attempt": 2,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "health: down cooling down 10 s after HTTP 500",
           "model fo-1 -> big-1",

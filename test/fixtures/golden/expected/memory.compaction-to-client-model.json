@@ -572,6 +572,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "cache_control added on last user message + the user message before the newest reply (5m)"
         ],
@@ -1418,6 +1419,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "memory: this is the client's compaction request; the summary it produces is archived as a compaction",
           "cache_control added on last user message + the user message before the newest reply (5m)"
@@ -2318,6 +2320,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "memory: this is the client's compaction request; the summary it produces is archived as a compaction",
           "cache_control added on last user message + the user message before the newest reply (5m)"

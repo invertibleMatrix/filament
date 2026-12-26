@@ -89,6 +89,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "model big-1-high -> big-1",
           "effort high (from suffix)",

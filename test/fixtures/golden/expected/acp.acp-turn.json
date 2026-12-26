@@ -87,6 +87,7 @@
         },
         "attempt": 1,
         "billing": "plan",
+        "cacheSaved": null,
         "changes": [
           "acp: cwd <dataDir> (default)",
           "acp: conversation <hash> (client session id)",
@@ -524,6 +525,7 @@
         },
         "attempt": 1,
         "billing": "plan",
+        "cacheSaved": null,
         "changes": [
           "acp: cwd <dataDir> (default)",
           "acp: conversation <hash> (client session id)",
@@ -856,6 +858,7 @@
         },
         "attempt": 1,
         "billing": "plan",
+        "cacheSaved": null,
         "changes": [
           "acp: /sessions is Filament's in its own chats; an outside client's goes to the agent as text (not among the 2 the agent published)",
           "acp: cwd <dataDir> (default)",

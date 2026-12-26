@@ -147,6 +147,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "stream_options.include_usage added"
         ],

@@ -125,6 +125,7 @@
         "api": "responses",
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "client: OpenAI Responses API (1 input item(s))"
         ],

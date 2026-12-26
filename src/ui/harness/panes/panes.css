@@ -572,9 +572,9 @@ button.aw-line:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-a
 .aw-when { flex: none; color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
 .aw-tok { flex: none; min-width: 42px; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
 .aw-in { display: flex; flex-direction: column; margin: 0 0 6px 13px; padding-left: 7px; border-left: 1px solid var(--color-border); }
-.aw-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 2px 8px; font-size: 11.5px; font-weight: 600; color: var(--color-foreground-subtle); }
+.aw-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 2px 8px; font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-foreground-subtle); }
 .aw-in > .aw-sub:first-child { margin-top: 2px; }
-.aw-words { margin: 2px 8px 6px; padding: 8px 10px; max-height: 420px; overflow: auto; border-radius: 8px; background: var(--inst-well); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-foreground-subtle); user-select: text; }
+.aw-words { margin: 2px 8px 6px; padding: 8px 10px; max-height: 420px; overflow: auto; border-radius: 8px; background: var(--inst-well); font-family: var(--font-mono); font-size: var(--text-ui-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-foreground-subtle); user-select: text; }
 .aw-in > .aw-quiet { padding: 4px 8px; }
 .aw .inst-link { display: inline-flex; align-items: center; gap: 1px; padding: 2px 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: var(--text-ui-sm); font-weight: 500; color: var(--color-sys-blue-text); }
 .aw .inst-link.aw-more { align-self: flex-start; margin: 4px 8px; }
@@ -589,7 +589,7 @@ button.aw-line:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-a
 .aw-bar { display: block; height: 5px; border-radius: 3px; background: var(--inst-track); overflow: hidden; }
 .aw-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--color-sys-gray); }
 .aw-bar.is-after > span { background: var(--color-sys-blue); }
-.aw-foot { margin: 6px 8px 12px; font-size: 11.5px; line-height: 1.45; color: var(--color-foreground-subtlest); }
+.aw-foot { margin: 6px 8px 12px; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-foreground-subtlest); }
 .aw-earlier { align-self: center; margin: 4px 0; }
 
 /* --- Browser (HarnessV4_Browser_Plan BR4): the chat's browser — its bar (back, forward, reload, the address, Take over,

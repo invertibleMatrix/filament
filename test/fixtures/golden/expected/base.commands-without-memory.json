@@ -86,6 +86,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "cache_control added on last user message (5m)"
         ],
@@ -435,6 +436,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "cache_control added on last user message (5m)"
         ],

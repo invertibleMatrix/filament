@@ -150,6 +150,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [
           "translated Anthropic -> OpenAI request"
         ],

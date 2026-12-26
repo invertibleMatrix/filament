@@ -84,6 +84,7 @@
       {
         "attempt": 1,
         "billing": "metered",
+        "cacheSaved": null,
         "changes": [],
         "clientIp": "127.0.0.1",
         "context": {

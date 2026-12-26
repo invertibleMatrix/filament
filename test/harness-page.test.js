@@ -1007,8 +1007,9 @@ test("every custom property settings.css reads is defined in a harness sheet, or
   const read = (/** @type {string} */ rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
   const css = read("../src/ui/harness/settings/settings.css").replace(/\/\*[\s\S]*?\*\//g, "");
   const sheets = [css, ...["harness.css", "harness/zc.css", "harness/instruments.css", "harness/aqua.css"].map((f) => read(`../src/ui/${f}`))].join("\n");
-  // Set in a style attribute: the Memory section's kind tile (HarnessV3-Memory M6-5); by theme.js: the code size.
-  const inline = new Set(["--tile", "--code-font-size"]);
+  // Set in a style attribute: the Memory section's kind tile (HarnessV3-Memory M6-5) and a git account's hue; by
+  // theme.js: the code size.
+  const inline = new Set(["--tile", "--ava", "--code-font-size"]);
   const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))];
   assert.deepEqual(used.filter((v) => !inline.has(v) && !sheets.includes(`${v}:`)), []);
 });
