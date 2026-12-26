@@ -8,6 +8,7 @@
 import { plainPath } from "../files/plain-path.js";
 import { tryRemoveTree, tryRemoveTreeSync } from "../files/remove-tree.js";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, readdir, rename } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -478,6 +479,30 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
     };
   }
 
+  /**
+   * A skill's folder that another took the place of: what `own` names of it goes on in the new one, the rest goes. One
+   * thing a program holds leaves it all where it is, for the next start. @param {string} old @param {string} dir @param {(e: import("node:fs").Dirent, path: string) => boolean} own
+   */
+  const putAway = async (old, dir, own) => {
+    /** @param {string} at */
+    const carry = async (at) => {
+      for (const e of await readdir(join(old, at), { withFileTypes: true })) {
+        const path = at ? `${at}/${e.name}` : e.name, to = join(dir, path);
+        if (own(e, path)) {
+          if (lstatSync(to, { throwIfNoEntry: false })) continue;
+          await mkdir(dirname(to), { recursive: true });
+          await rename(join(old, path), to);
+        } else if (e.isDirectory()) await carry(path);
+      }
+    };
+    try {
+      await carry("");
+      if (await tryRemoveTree(old, ownDir)) return;
+      log("warn", `skills: the files ${basename(dir)} had before were not removed yet (a program holds one): ${old}`);
+    } catch (/** @type {any} */ e) {
+      log("warn", `skills: a part of ${basename(dir)} was not carried over yet (${e?.message || e}): it is in ${old}`);
+    }
+  };
   const api = {
     /** Only unclaimed former names share a switch. Keep the map until the Library changes. */
     aliases() {
@@ -781,10 +806,11 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
     },
     /**
      * A skill made on another of the person's machines, its files whole in `stage`, a folder of Filament's skills folder:
-     * they take the place of the ones it had here, at once. `own`: the paths of its folder here that stay as they are.
-     * @param {string} name @param {string} stage @param {string[]} [own]
+     * they take the place of the ones it had here, at once. What `own` names of the folder here goes on in it.
+     * @param {string} name @param {string} stage @param {(e: import("node:fs").Dirent, path: string) => boolean} [own]
+     * @returns {Promise<void>} done once the files it had are away
      */
-    adopt(name, stage, own = []) {
+    async adopt(name, stage, own = () => false) {
       api.mayAdopt(name);
       const r = record(name);
       const dir = r ? r.path : join(madeRoot, name);
@@ -792,42 +818,37 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
       mkdirSync(madeRoot, { recursive: true });
       const old = join(ownDir, `was-${randomBytes(4).toString("hex")}-${basename(dir)}`);
       const had = existsSync(dir);
-      /** @type {string[]} */
-      const over = [];
+      if (had) renameSync(dir, old);
       try {
-        for (const path of had ? own : []) {
-          mkdirSync(dirname(join(stage, path)), { recursive: true });
-          renameSync(join(dir, path), join(stage, path));
-          over.push(path);
-        }
-        if (had) renameSync(dir, old);
         renameSync(stage, dir);
       } catch (e) {
-        if (existsSync(old)) renameSync(old, dir);
-        for (const path of over) renameSync(join(stage, path), join(dir, path));
+        if (had) renameSync(old, dir);
         throw e;
       }
-      if (had && !tryRemoveTreeSync(old, ownDir)) log("warn", `skills: the files ${name} had before were not removed yet (a program holds one): ${old}`);
       writeAll(r ? all() : [...all(), { name, path: resolve(dir), at: now(), kind: "made", from: "made" }]);
+      if (had) await putAway(old, dir, own);
     },
-
-    /** What a stop left of a skill on its way from another machine: a folder half brought goes, and one whose place was not taken yet is there again. */
-    sweep() {
-      let names;
+    /**
+     * What a stop left of a skill on its way from another machine: a folder half brought goes, one whose place was not
+     * taken yet is there again, and one that was replaced goes once what `own` names of it is in its place.
+     * @param {(e: import("node:fs").Dirent, path: string) => boolean} own
+     */
+    sweep(own) {
+      /** @type {string[]} */
+      let names = [];
       try {
         names = readdirSync(ownDir);
-      } catch {
-        return;
-      }
+      } catch {}
       for (const name of names) {
         const at = join(ownDir, name), was = /^was-[0-9a-f]{8}-(.+)$/.exec(name)?.[1];
-        if (!was && !/^coming-[0-9a-f]{8}$/.test(name)) continue;
-        try {
-          if (was && !existsSync(join(madeRoot, was))) renameSync(at, join(madeRoot, was));
-          else tryRemoveTreeSync(at, ownDir);
-        } catch (/** @type {any} */ e) {
-          log("warn", `skills: ${at} was left by a stop and could not be put away (${e?.message || e})`);
-        }
+        if (was && !existsSync(join(madeRoot, was)))
+          try {
+            renameSync(at, join(madeRoot, was));
+          } catch (/** @type {any} */ e) {
+            log("warn", `skills: ${was} is in ${at} and could not be put back (${e?.message || e})`);
+          }
+        else if (was) void putAway(at, join(madeRoot, was), own);
+        else if (/^coming-[0-9a-f]{8}$/.test(name)) void tryRemoveTree(at, ownDir);
       }
     },
 

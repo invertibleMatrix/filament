@@ -21,8 +21,9 @@ import { tryRemoveFileSync } from "../files/remove-tree.js";
 /**
  * `h`: the hash of the thing, "" for one deleted or put back; `r`: the lives its maker had heard of; `as`: its hash as
  * this machine reads it, where that is another ("" where it reads none): an older or newer Filament's checks, not a
- * change made here.
- * @typedef {{ h: string, c: number, m: string, r: string[], as?: string }} Word
+ * change made here; `was`: another version of Filament read it so, which this one may read whole; `part`: the machine
+ * that tells of it has it only as it reads it.
+ * @typedef {{ h: string, c: number, m: string, r: string[], as?: string, was?: true, part?: true }} Word
  */
 
 /** The most things one machine is heard about, and the most lives a word is told by: the newest. */
@@ -48,14 +49,14 @@ export const livesOf = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "
 /** A word as another machine sent it; null for anything else. @param {any} w @returns {Word | null} */
 export const wordOf = (w) =>
   typeof w?.h === "string" && /^[0-9a-f]{0,32}$/.test(w.h) && Number.isSafeInteger(w.c) && w.c >= 0 && typeof w.m === "string" && w.m.length <= 200
-    ? { h: w.h, c: w.c, m: w.m, r: livesOf(w.r) }
+    ? { h: w.h, c: w.c, m: w.m, r: livesOf(w.r), ...(w.part === true ? { part: true } : {}) }
     : null;
 
 /**
- * @param {{ file: string, me: () => string, now?: () => number, log?: (level: string, msg: string) => void }} o
- *   `me`: this machine's mark
+ * @param {{ file: string, me: () => string, version?: string, now?: () => number, log?: (level: string, msg: string) => void }} o
+ *   `me`: this machine's mark; `version`: this Filament's
  */
-export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
+export function createSameLedger({ file, me, version = "", now = Date.now, log = () => {} }) {
   /** @type {Record<string, Word>} */
   let words = {};
   /** The words of what is being taken from another machine: found here after a stop, they are that machine's, not a change made here. @type {Record<string, Word>} */
@@ -80,8 +81,8 @@ export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
     if (doc?.version === 1 && Array.isArray(doc.lives)) {
       const read = (/** @type {any} */ from) =>
         Object.fromEntries(Object.entries(from ?? {}).flatMap(([k, w]) => {
-          const x = wordOf(w), as = /** @type {any} */ (w)?.as;
-          return x ? [[k, typeof as === "string" ? { ...x, as } : x]] : [];
+          const x = wordOf(w), { as, was } = /** @type {any} */ (w ?? {});
+          return x ? [[k, /** @type {Word} */ (typeof as === "string" ? { ...x, as, ...(was === true || doc.by !== version ? { was: true } : {}) } : x)]] : [];
         }));
       [words, coming] = [read(doc.words), read(doc.coming)];
       met = Object.fromEntries(Object.entries(doc.met ?? {}).filter(([, at]) => Number.isSafeInteger(at)));
@@ -99,7 +100,7 @@ export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, JSON.stringify({ version: 1, met, lives, top, looked: [...looked], ...(hid.size ? { hid: [...hid] } : {}), words, ...(Object.keys(coming).length ? { coming } : {}), kept }), { flush: true });
+      writeFileSync(tmp, JSON.stringify({ version: 1, by: version, met, lives, top, looked: [...looked], ...(hid.size ? { hid: [...hid] } : {}), words, ...(Object.keys(coming).length ? { coming } : {}), kept }), { flush: true });
       replaceFileSync(tmp, file);
     } catch (e) {
       tryRemoveFileSync(tmp);
@@ -117,7 +118,7 @@ export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
     words: () => words,
     lives: () => lives,
     /** The words as another machine is told them. */
-    told: () => Object.fromEntries(Object.entries(words).map(([k, { as: _as, ...w }]) => [k, w])),
+    told: () => Object.fromEntries(Object.entries(words).map(([k, { as, was: _was, ...w }]) => [k, as === undefined ? w : { ...w, part: true }])),
     /** Kept beside the words, saved with them, or at once. @param {string} name @param {any} [to] @param {boolean} [atOnce] */
     kept(name, to, atOnce = false) {
       if (to !== undefined) kept[name] = to;
@@ -143,16 +144,23 @@ export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
     },
     /**
      * The things as they stand here now: what was changed since is this machine's word. One that is gone counts as
-     * deleted where `emptied` says its absence is a choice (a setting put back); else — its file lost, a folder brought
-     * back from a backup — it is forgotten, and heard again from the others. One that is here and cannot be told of
+     * deleted where `emptied` says its absence is a choice: a setting put back, which speaks for every machine ("all"),
+     * or a thing put back, which speaks for the one that was here ("here"). Else — its file lost, a folder brought back
+     * from a backup — it is forgotten (`lost`), and heard again from the others. One that is here and cannot be told of
      * (`held`) keeps its word. Something of a kind never looked at before stood here before: it begins a life.
      * @param {Map<string, string>} things  each one's hash
-     * @param {{ held?: Set<string>, of: (key: string) => boolean, part: (key: string) => string, parts?: readonly string[], emptied?: (key: string) => boolean }} o
-     *   `of`: those looked at; `part`: a thing's kind; `parts`: the kinds this look went through whole
-     * @returns {boolean} whether this machine says something new
+     * @param {{ held?: Set<string>, of: (key: string) => boolean, part: (key: string) => string, parts?: readonly string[], emptied?: (key: string) => "" | "here" | "all", at?: (key: string) => number | undefined }} o
+     *   `of`: those looked at; `part`: a thing's kind; `parts`: the kinds this look went through whole; `at`: when a
+     *   thing was changed, where its files say: a change found days after it was made is as old as it is
+     * @returns {{ moved: boolean, lost: boolean }} whether this machine says something new
      */
-    see(things, { held = new Set(), of, part, parts = [], emptied = () => false }) {
-      let moved = false, noted = false, life = "";
+    see(things, { held = new Set(), of, part, parts = [], emptied = () => "", at = () => undefined }) {
+      let moved = false, lost = false, noted = false, life = "";
+      /** @param {string} key @param {Word | undefined} w */
+      const changed = (key, w) => {
+        const f = fresh(), then = at(key);
+        return then && w && then < f.c ? { ...f, c: Math.max(w.c + 1, Math.floor(then)) } : f;
+      };
       const begins = () => {
         if (!life) lives = joined(lives, [(life = randomBytes(4).toString("hex"))]);
         return { c: 0, m: me(), r: [life] };
@@ -162,14 +170,15 @@ export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
       for (const [key, h] of things) {
         const w = words[key], from = coming[key];
         if (w && (w.as ?? w.h) === h) continue;
-        words[key] = from?.h === h ? { ...from, r: joined(w?.r ?? [], from.r) } : w || (looked.has(part(key)) && !hid.has(key)) ? { h, ...fresh() } : { h, ...begins() };
+        words[key] = from?.h === h && (!w || related(w, from)) ? { ...from, r: joined(w?.r ?? [], from.r) } : w || (looked.has(part(key)) && !hid.has(key)) ? { h, ...changed(key, w) } : { h, ...begins() };
         moved = true;
       }
       for (const [key, w] of Object.entries(words)) {
         // One this machine reads none of has not gone.
         if (!w.h || w.as === "" || things.has(key) || held.has(key) || !of(key)) continue;
-        if (emptied(key)) words[key] = { h: "", ...fresh() };
-        else delete words[key];
+        const how = emptied(key);
+        if (how) words[key] = { ...fresh(), h: "", ...(how === "here" ? { r: w.r } : {}) };
+        else lost = delete words[key];
         moved = true;
       }
       for (const key of Object.keys(coming)) if (of(key)) noted = delete coming[key];
@@ -177,7 +186,7 @@ export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
       for (const key of held) if (!words[key] && !hid.has(key)) noted = !!hid.add(key);
       for (const p of parts) if (!looked.has(p)) noted = !!looked.add(p);
       if (moved || noted) save();
-      return moved;
+      return { moved, lost };
     },
     /** Another machine is met. @param {string} mark */
     meet(mark) {
@@ -215,7 +224,8 @@ export function createSameLedger({ file, me, now = Date.now, log = () => {} }) {
     weigh(key, theirs) {
       const mine = words[key];
       if (!mine) return theirs.h ? "take" : "same";
-      if (mine.h === theirs.h) return "same";
+      // Read in part by the Filament that was here before: whole, now, from one that has it so.
+      if (mine.h === theirs.h) return mine.was && theirs.h && !theirs.part ? "take" : "same";
       if (related(mine, theirs)) return later(theirs, mine) ? "take" : "mine";
       // Deleted on one side, before they met: the one that has it is heard.
       return !theirs.h ? "mine" : !mine.h ? "take" : "differs";

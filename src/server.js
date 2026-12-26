@@ -42,6 +42,7 @@ import { createRunLog, DRIVE_DISK, runRetentionDays } from "./services/runs.js";
 import { copyStores, createSafeCopies } from "./services/safe-copies.js";
 import { createChangesKept } from "./services/changes-kept.js";
 import { censusOf, postCensus } from "./services/memory-log.js";
+import { textCopies } from "./adapters/tools/text-copies.js";
 import { staticMemory } from "./http/static.js";
 import { createLiveWords } from "./services/live-words.js";
 import { createAccountPayments } from "./services/account-payments.js";
@@ -572,13 +573,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * The same settings, saved agents and skills there. Each source reaches its store as it is asked: the chats' and the
    * skills' are made further down.
    */
-  const sameLedger = createSameLedger({ file: join(dataDir, "same.json"), me: () => markOf(group.key()), log });
+  const sameLedger = createSameLedger({ file: join(dataDir, "same.json"), me: () => markOf(group.key()), version: VERSION, log });
   const sameSync = createSameSync({
     ledger: sameLedger,
     sources: [
       settingsSource({ config, defaults: { patchDefaults: (change) => sessions.patchDefaults(change) }, refuse: (was, next) => (configAsksLess(was, next) ? "it would let agents do more here: set it on this machine" : null) }),
       agentsSource({ shared: () => agentCards.shared(), takeShared: (list) => agentCards.takeShared(list) }, () => events.publish("config", { type: "agents-changed" })),
-      skillsSource({ store: { records: () => skillStore.records(), madeFolder: (/** @type {string} */ n) => skillStore.madeFolder(n), mayAdopt: (/** @type {string} */ n) => skillStore.mayAdopt(n), adopt: (/** @type {string} */ n, /** @type {string} */ from) => skillStore.adopt(n, from), remove: (/** @type {string} */ n) => skillStore.remove(n), sweep: () => skillStore.sweep(), addGit: (/** @type {any} */ at) => skillStore.addGit(at) }, dir: join(dataDir, "skills"), kept: sameLedger.kept, log }),
+      skillsSource({ store: () => skillStore, dir: join(dataDir, "skills"), kept: sameLedger.kept, log }),
     ],
     kept: () => (config.get().server?.same?.settings === false ? "switched off" : group.rentedHere() ? "This is a server you rent." : pack ? `The pack ${pack.name} sets this machine up.` : ""),
     peer: ownMachine,
@@ -2093,7 +2094,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Its memory's census each minute to the desktop app, which keeps it in its memory log (services/memory-log.js); none
   // where Filament runs under no app.
   const stopCensus = postCensus(/** @type {any} */ (process).parentPort, () =>
-    censusOf({ runs, subagents, usage, sessions: sessionsForCensus, results, archive: memory.archive, staticFiles: staticMemory }),
+    censusOf({ runs, subagents, usage, sessions: sessionsForCensus, results, archive: memory.archive, staticFiles: staticMemory, copies: textCopies }),
   );
   // The copies its helpers and checks take name this data folder on their records: Filament's footprint in a repository
   // tells its own copies from another Filament's by it (the footprint plan).
@@ -3322,6 +3323,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       if (memory?.archive?.hasChain(chainId)) sessions.saveSubagentThread(chainId, thread, max);
     },
     loadThreads: (chainId, held) => (memory?.archive?.hasChain(chainId) ? sessions.loadSubagentThreads(chainId, held) : []),
+    convoAtRest: (chainId, convo) => (memory?.archive?.hasChain(chainId) ? sessions.convoAtRest(convo) : null),
     forgetThread: (chainId, agentId) => {
       if (memory?.archive?.hasChain(chainId)) sessions.forgetSubagentThread(chainId, agentId);
     },

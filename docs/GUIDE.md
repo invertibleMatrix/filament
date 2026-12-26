@@ -1510,7 +1510,8 @@ one of that line. Or change it anywhere: the newer word stands. `filament machin
 machines same use <what> --here`, or `--from <machine>`, picks.
 
 **A machine you add later** keeps what it has. Nothing you deleted or changed on the others before that takes a thing
-from it. A thing deleted where it stood differently is deleted there alone.
+from it. Where a thing stood differently, deleting yours leaves the other machine's, which all of
+them then have.
 
 **Changed as it came over.** What you change here while another machine's comes in is yours, and stands.
 

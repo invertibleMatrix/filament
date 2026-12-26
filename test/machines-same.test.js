@@ -15,7 +15,7 @@ const IDLE = { key: "set:sessions.idleWakeMinutes", kind: "setting", name: "sess
 const SCOUT = { key: "agent:scout", kind: "agent", name: "@scout", here: "", there: [{ mark: "mark-Mac", machine: "Mac", words: "differs in its name" }] };
 const SHARP = { key: "on:sharp", kind: "skill on", name: "sharp", here: "on", there: [{ mark: "mark-Mac", machine: "Mac", words: "off" }] };
 
-/** The page over a Filament whose machines stand so. @param {{ yours?: any[], differs?: any[], left?: any[], confirm?: boolean, not?: any[], refuse?: string }} [o] */
+/** The page over a Filament whose machines stand so. @param {{ yours?: any[], differs?: any[], left?: any[], held?: any[], confirm?: boolean, not?: any[], refuse?: string }} [o] */
 async function open(o = {}) {
   /** @type {[string, string, any][]} */
   const calls = [];
@@ -32,7 +32,7 @@ async function open(o = {}) {
     if (path === "/state") return structuredClone({ machine: { name: "Workstation" }, viewer: "local", device: null, config });
     if (path === "/config/fields") return (config.server.same.settings = init.body.set["server.same.settings"]), { changes: ["server.same.settings"], values: init.body.set };
     if (path === "/remote/devices") return { devices: [], pending: [] };
-    if (path === "/group") return structuredClone({ machines: o.yours ?? [machine("Mac"), machine("Studio")], settings: { kept: "", differs: now.differs.length, left: o.left ?? [] } });
+    if (path === "/group") return structuredClone({ machines: o.yours ?? [machine("Mac"), machine("Studio")], settings: { kept: "", differs: now.differs.length, left: o.left ?? [], ...(o.held ? { held: o.held } : {}) } });
     if (path === "/group/differs" && method === "GET") return structuredClone({ differs: now.differs });
     if (path === "/group/differs") {
       if (o.refuse) throw Object.assign(new Error("no"), { status: 409, body: { error: o.refuse } });
@@ -108,6 +108,10 @@ test("picked or changed on another machine, the list is read again; what is refu
   assert.ok(pressAt(at(left, "Agent @scout"), "Keep"), "and it still differs");
   await unfold(left.body, "1 could not be taken");
   assert.ok(textOf(detailOf(left.body)).includes("sharp from Mac: a folder of that name is here"));
+  const holds = await open({ held: [{ name: "calm", why: "the skill calm here has no SKILL.md" }] });
+  assert.equal(subOf(at(holds, "Settings, skills and agents")), `${WHAT} · the same on Mac and Studio, but for the one below`);
+  await unfold(holds.body, "1 stays on this computer");
+  assert.ok(textOf(detailOf(holds.body)).includes("calm: the skill calm here has no SKILL.md"));
   const no = await open({ differs: [SCOUT], refuse: "that machine is none of yours here" });
   await unfold(no.body, "1 was set differently");
   await press(at(no, "Agent @scout"), "Use");

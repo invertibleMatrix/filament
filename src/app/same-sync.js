@@ -40,12 +40,12 @@ export class Held {
  * `read`: each thing here by its key, or those named alone; `take`: those another machine has otherwise written here
  * (`value` undefined: deleted there), `here` what `read` last said; `slow`: each is taken by itself, as its files are
  * brought; `compare`: how two of one key differ, in words; `emptied`: whether one that is not there was put back on
- * purpose, rather than lost.
+ * purpose, rather than lost, and for which machines (same-ledger.js `see`); `at`: when one was changed, where its files say.
  * @typedef {{ name: string, of: (key: string) => boolean, parts: readonly string[], part: (key: string) => string, slow?: boolean,
  *   read: (keys?: Set<string>) => Map<string, any> | Promise<Map<string, any>>,
  *   take: (list: { key: string, value: any }[], ask: (q: Record<string, unknown>) => Promise<any>, here: Map<string, any>) => Promise<Taken>,
  *   compare: (key: string, here: any, there: any) => { kind: string, name: string, here: string, there: string },
- *   emptied: (key: string) => boolean, answer?: (q: any) => any }} Source
+ *   emptied: (key: string) => "" | "here" | "all", at?: (key: string) => number | undefined, answer?: (q: any) => any }} Source
  */
 
 /**
@@ -69,14 +69,19 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
   const last = new Map();
   /** What stands differently on each since before they met. @type {Map<string, Map<string, { word: Word, value: any }>>} */
   const differs = new Map();
-  /** What of another's could not be taken here, and why; `gone`: it was another there as it was asked for. @type {Map<string, { h: string, why: string, at: number, mark: string, gone?: boolean }>} */
+  /** What of another's could not be taken here, and why, by its mark and key; `gone`: it was another there as it was asked for. @type {Map<string, { key: string, h: string, why: string, at: number, mark: string, gone?: boolean }>} */
   const left = new Map();
+  const leftKey = (/** @type {string} */ mark, /** @type {string} */ key) => `${mark}\n${key}`;
+  /** What is here and cannot be told of, and why. @type {Map<string, string>} */
+  const holds = new Map();
   /** Those asked now. @type {Map<string, Promise<void>>} */
   const asking = new Map();
   /** Those of the sources looked at since Filament started, and those to be looked at again. @type {Set<Source>} */
   const seen = new Set(), pending = new Set();
-  /** What the person deleted since a source was last read, and what is deleted here now as another machine says. @type {Set<string>} */
-  const lately = new Set(), taking = new Set();
+  /** What was deleted or taken since each read now under way began: its answer on those is old. @type {Set<Set<string>>} */
+  const reads = new Set();
+  /** What is deleted here now as another machine says. @type {Set<string>} */
+  const taking = new Set();
   let stopped = false, shares = false, was = on(), lookedAt = 0;
   // Switched off while Filament was not running.
   if (!was && ledger.begun()) ledger.end();
@@ -86,34 +91,57 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
   let timer = null;
   let told = 0;
 
-  /** One thing after another: a look at the things here never falls between their being taken and that being kept. @template T @param {() => Promise<T>} act @returns {Promise<T>} */
+  /** One machine asked after another; the looks at what is here, and what the person picks, wait for none of it. @template T @param {() => Promise<T>} act @returns {Promise<T>} */
   const inTurn = (act) => {
     const p = turn.then(act);
     turn = p.catch(() => {});
     return p;
   };
   /** @param {string} key */
+  const moves = (key) => {
+    for (const since of reads) since.add(key);
+  };
+  /** @param {string} key */
   const sourceOf = (key) => sources.find((s) => s.of(key));
   /** @param {string} mark */
   const leftOf = (mark) => [...left.values()].filter((x) => x.mark === mark);
 
-  /** What a source has here now, whole or those named, read at once where it can be. @param {Source} s @param {Set<string>} [keys] */
-  const readOf = (s, keys) => {
-    lately.clear();
-    return s.read(keys);
+  /**
+   * What a source has here now, whole or those named, noted against what was agreed. Read at once where it can be:
+   * then nothing runs between the look and what its caller does next. @param {Source} s @param {Set<string>} [keys]
+   * @returns {{ here: Map<string, any>, moved: boolean } | Promise<{ here: Map<string, any>, moved: boolean }>}
+   */
+  const looks = (s, keys) => {
+    /** @type {Set<string>} */
+    const since = new Set();
+    const read = s.read(keys);
+    if (!(read instanceof Promise)) return { here: read, moved: note(s, read, since, keys) };
+    reads.add(since);
+    return read.finally(() => reads.delete(since)).then((here) => ({ here, moved: note(s, here, since, keys) }));
   };
-  /** What a source was read to have, against what was agreed. @param {Source} s @param {Map<string, any>} here @param {Set<string>} [keys] */
-  const note = (s, here, keys) => {
+  /** @param {Source} s @param {Map<string, any>} here @param {Set<string>} since  those moved as it was read @param {Set<string>} [keys] */
+  const note = (s, here, since, keys) => {
     /** @type {Map<string, string>} */
     const things = new Map();
-    // One deleted as it was read is as the deletion left it.
-    const held = new Set(lately);
-    for (const [key, v] of here) if (v instanceof Held) held.add(key);
-      else if (!lately.has(key) && (!keys || keys.has(key))) things.set(key, hashOf(v));
+    const held = new Set();
+    const of = (/** @type {string} */ key) => s.of(key) && !since.has(key) && (!keys || keys.has(key));
+    for (const key of [...holds.keys()]) if (of(key) && !(here.get(key) instanceof Held)) holds.delete(key);
+    for (const [key, v] of here)
+      if (!of(key)) continue;
+      else if (v instanceof Held) held.add(key), holds.set(key, v.why);
+      else things.set(key, hashOf(v));
+    if (!on()) return false;
     // The first look after a start tells a change made meanwhile, but no choice in what is not there: the file may be another.
-    const moved = ledger.see(things, { held, of: (key) => s.of(key) && (!keys || keys.has(key)), part: s.part, parts: keys ? [] : s.parts, emptied: (key) => seen.has(s) && s.emptied(key) });
+    const { moved, lost } = ledger.see(things, { held, of, part: s.part, parts: keys ? [] : s.parts, emptied: (key) => (seen.has(s) ? s.emptied(key) : ""), at: s.at });
     if (!keys) seen.add(s);
+    // What went missing here is heard again from whoever has it, though they say nothing new.
+    if (lost) done.clear();
+    if (moved) openTo();
     return moved;
+  };
+  /** One that stood differently and is gone here now, deleted or put back: the other's is taken, though it says nothing new. */
+  const openTo = () => {
+    for (const [mark, m] of differs) if ([...m].some(([key, it]) => ledger.weigh(key, it.word) === "take")) done.delete(mark);
   };
   /** The things here now against what was agreed. @param {Iterable<Source>} [which] @returns {Promise<boolean>} whether this machine says something new */
   const see = async (which) => {
@@ -121,8 +149,7 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
     let moved = false;
     for (const s of which ?? sources)
       try {
-        const read = readOf(s);
-        if (note(s, read instanceof Promise ? await read : read)) moved = true;
+        if ((await looks(s)).moved) moved = true;
       } catch (/** @type {any} */ e) {
         log("warn", `the same on your machines: some of what is here could not be read (${e?.message || e})`);
       }
@@ -201,16 +228,17 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
     const leave = (x, why) => {
       not(x.key, why);
       if (picked) return;
-      if (left.get(x.key)?.why !== why) log("warn", `${peer(mark)}'s ${s.compare(x.key, null, null).name} was not taken here: ${why}`);
-      left.set(x.key, { h: x.word.h, why, at: now(), mark });
+      const at = leftKey(mark, x.key);
+      if (left.get(at)?.why !== why) log("warn", `${peer(mark)}'s ${s.compare(x.key, null, null).name} was not taken here: ${why}`);
+      left.set(at, { key: x.key, h: x.word.h, why, at: now(), mark });
     };
     for (const some of s.slow ? list.map((x) => [x]) : [list]) {
       const keys = new Set(some.map((x) => x.key));
-      const read = readOf(s, keys);
+      const look = looks(s, keys);
       // Between a look that needs no wait and the writing nothing else runs.
-      const here = read instanceof Promise ? await read : read;
+      const { here, moved: is } = look instanceof Promise ? await look : look;
       still(mark, era);
-      if (note(s, here, keys)) moved();
+      if (is) moved();
       const due = some.filter((x) => {
         const v = here.get(x.key);
         if (v instanceof Held) return leave(x, v.why), false;
@@ -235,7 +263,8 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
       if (ledger.era() !== era) still(mark, era);
       const taken = due.filter((x) => !got.not.has(x.key) && !got.again?.has(x.key));
       ledger.agree(taken.map((x) => ({ key: x.key, word: x.word, as: got.as.get(x.key) })), { picked });
-      for (const x of taken) left.delete(x.key);
+      for (const x of taken) moves(x.key);
+      for (const [at, x] of left) if (taken.some((t) => t.key === x.key)) left.delete(at);
       if (taken.length) moved();
       if (taken.length && !picked) log("info", `taken from ${peer(mark)}: ${taken.length === 1 ? s.compare(taken[0].key, null, null).name : `${taken.length} ${s.name}`}`);
       if (got.again?.size) again = true;
@@ -261,13 +290,14 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
       const word = wordOf(w);
       if (!word || !sourceOf(key)) continue;
       all.push({ key, word });
-      const is = ledger.weigh(key, word), not = left.get(key);
-      if (is !== "take" && not?.mark === mark) left.delete(key);
-      if (is === "same") {
-        if (word.h) alike.push({ key, word });
-      } else if (is === "differs") other.push({ key, word });
-      else if (is === "take" && !(not?.h === word.h && not.mark === mark && now() - not.at < LEFT_MS)) due.push({ key, word });
+      const is = ledger.weigh(key, word), not = left.get(leftKey(mark, key));
+      if (is !== "take") left.delete(leftKey(mark, key));
+      if (is === "same") alike.push({ key, word });
+      else if (is === "differs") other.push({ key, word });
+      else if (is === "take" && !(not?.h === word.h && now() - not.at < LEFT_MS)) due.push({ key, word });
     }
+    const says = new Set(all.map((x) => x.key));
+    for (const [at, x] of left) if (x.mark === mark && !says.has(x.key)) left.delete(at);
     if (ledger.agree(alike)) moved();
     ledger.learn(all.map((x) => x.word), livesOf(list.lives));
     /** @type {Record<string, any>} */
@@ -284,7 +314,7 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
     const came = (x) => !x.word.h || (Object.hasOwn(things, x.key) && hashOf(things[x.key]) === x.word.h);
     differs.set(mark, new Map(other.filter(came).map((x) => [x.key, { word: x.word, value: things[x.key] }])));
     // One changed there since it was listed waits for the word that follows, or for the next hour.
-    for (const x of due) if (!came(x)) left.set(x.key, { h: x.word.h, why: "it was another there as it was asked for", at: now(), mark, gone: true });
+    for (const x of due) if (!came(x)) left.set(leftKey(mark, x.key), { key: x.key, h: x.word.h, why: "it was another there as it was asked for", at: now(), mark, gone: true });
     let again = false;
     for (const s of sources) {
       const its = due.filter((x) => s.of(x.key) && came(x)).map((x) => ({ ...x, value: x.word.h ? things[x.key] : undefined }));
@@ -338,8 +368,10 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
     if (stopped || !on() || !ledger.begun()) return;
     const waits = pending.size > 0;
     for (const s of sources) if (!name || s.name === name) pending.add(s);
-    if (!waits) void inTurn(lookNow).catch((/** @type {any} */ e) => log("warn", `the same on your machines: ${e?.message || e}`));
+    if (!waits) looking = looking.then(lookNow).catch((/** @type {any} */ e) => log("warn", `the same on your machines: ${e?.message || e}`));
   };
+  /** @type {Promise<void>} */
+  let looking = Promise.resolve();
   const lookNow = async () => {
     const which = [...pending];
     pending.clear();
@@ -395,8 +427,10 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
     look,
     /** A thing was deleted here by the person: that is its word, kept at once. @param {string} key */
     deleted(key) {
-      lately.add(key);
-      if (!taking.has(key) && on() && ledger.begun() && ledger.deleted(key)) moved();
+      moves(key);
+      if (taking.has(key) || !on() || !ledger.begun() || !ledger.deleted(key)) return;
+      openTo();
+      moved();
     },
     /** The person's machines are others: one gone is heard from the start should it come again. */
     machines() {
@@ -426,7 +460,8 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
     here: () => ({
       kept: kept(),
       differs: new Set([...differs].flatMap(([mark, m]) => (peer(mark) ? [...m].filter(([key, it]) => ledger.weigh(key, it.word) === "differs").map(([key]) => key) : []))).size,
-      left: [...left].filter(([, x]) => !x.gone && peer(x.mark)).map(([key, x]) => ({ name: sourceOf(key)?.compare(key, null, null).name ?? key, why: x.why, machine: peer(x.mark) ?? "" })),
+      left: [...left.values()].filter((x) => !x.gone && peer(x.mark)).map((x) => ({ name: sourceOf(x.key)?.compare(x.key, null, null).name ?? x.key, why: x.why, machine: peer(x.mark) ?? "" })),
+      held: ledger.begun() ? [...holds].map(([key, why]) => ({ name: sourceOf(key)?.compare(key, null, null).name ?? key, why })) : [],
     }),
     differing,
     /**
@@ -434,7 +469,7 @@ export function createSameSync({ ledger, sources, kept, peer, ask, tell, changed
      * of now, so every machine takes it. @param {string[]} keys @param {string | null} mark @returns {Promise<{ used: number, not: { key: string, why: string }[] }>}
      */
     use: (keys, mark) =>
-      inTurn(async () => {
+      looking.then(async () => {
         /** @type {{ key: string, why: string }[]} */
         const not = [];
         const its = mark === null ? new Set([...differs.values()].flatMap((m) => [...m.keys()])) : differs.get(mark);

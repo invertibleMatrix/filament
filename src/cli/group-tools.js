@@ -120,6 +120,7 @@ async function same(client, g, words, flags, { table }) {
       lines.push("", `filament machines same use ${quoted(differs[0].name)} --here | --from ${quoted(String(names[0]))} says whose stands on all of them; --all for everything.`);
     }
     for (const x of g.settings.left) lines.push(`Not taken from ${x.machine}: ${x.name}: ${x.why}`);
+    for (const x of g.settings.held ?? []) lines.push(`Stays on this machine: ${x.name}: ${x.why}`);
     return { json: { settings: { ...g.settings, machines: g.machines.filter((/** @type {Member} */ m) => m.settings).map((/** @type {Member} */ m) => ({ name: m.name, mark: m.mark, ...m.settings })) }, differs }, lines };
   }
   const usage = "machines same use <what> --here | --from <machine>";

@@ -2,8 +2,8 @@
 // What is the same on all of a person's own machines (same-sync.js), a source for each kind: the settings of
 // core/same-settings.js, the saved agents, and the skills made in Filament or cloned from a git address. A skill read
 // where another app keeps it is that machine's, as its folder is.
-import { closeSync, copyFileSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, statSync, writeSync } from "node:fs";
-import { chmod, open, readdir, stat } from "node:fs/promises";
+import { closeSync, fstatSync, lstatSync, openSync, readSync, readdirSync, statSync, writeSync } from "node:fs";
+import { chmod, copyFile, mkdir, open, readdir, stat } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { CONFIG_SCHEMA } from "../core/schema.js";
@@ -98,7 +98,7 @@ export function settingsSource({ config, defaults, refuse = () => null }) {
     part: (key) => (key.startsWith("on:") ? "on:" : key),
     of: (key) => (key.startsWith("set:") ? FIELD_DEFAULTS.has(key.slice(4)) : key.startsWith("chat:") ? SAME_KNOBS.includes(key.slice(5)) : key.startsWith("on:") && key.length <= 80),
     read,
-    emptied: () => true,
+    emptied: () => "all",
     async take(list) {
       /** @type {Map<string, string>} */
       const not = new Map();
@@ -142,7 +142,8 @@ export function agentsSource(cards, told = () => {}) {
     part: (key) => key.slice(0, key.indexOf(":")),
     of: (key) => /^(agent|shipped):[a-z][a-z0-9-]{1,23}$/.test(key),
     read,
-    emptied: (key) => key.startsWith("shipped:"),
+    // What is set on one of Filament's own is a text of theirs: put back where it stood differently, it is put back there alone.
+    emptied: (key) => (key.startsWith("shipped:") ? "here" : ""),
     async take(list) {
       const not = cards.takeShared(list);
       if (not.size < list.length) told();
@@ -200,13 +201,15 @@ async function hashFile(path) {
 /**
  * The skills: each made in Filament with its files (`skill:`), and each git address skills were cloned from (`repo:`),
  * which the other machine clones itself.
- * @param {{ store: any, dir: string, kept: (name: string, to?: any, atOnce?: boolean) => any, log?: (level: string, msg: string) => void }} o
- *   `dir`: where what is on its way waits, in Filament's skills folder; `kept`: the files' hashes, kept between looks
+ * @param {{ store: () => any, dir: string, kept: (name: string, to?: any, atOnce?: boolean) => any, log?: (level: string, msg: string) => void }} o
+ *   `store`: the skills (skill-store.js); `dir`: where what is on its way waits, in Filament's skills folder; `kept`: the files' hashes, kept between looks
  * @returns {Source}
  */
 export function skillsSource({ store, dir, kept, log = () => {} }) {
   /** Those that cannot go now, each said once as it is so. @type {Map<string, string>} */
   const said = new Map();
+  /** When each was last changed, by its files. @type {Map<string, number>} */
+  const changedAt = new Map();
   let swept = false;
   /** @typedef {Record<string, [number, number, string]>} Seen  each file as it was last looked at: its size, its time and its hash */
   /** A made skill's files by their paths, null for one too big: `[size, hash]`, a hash made anew where the file is another. @param {string} root @param {Seen} was */
@@ -215,7 +218,9 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
     const files = {};
     /** @type {Seen} */
     const seen = {};
-    let n = 0, bytes = 0, hashed = false;
+    /** @type {[string, import("node:fs").Stats][]} */
+    const its = [];
+    let bytes = 0, hashed = false;
     /** @param {string} at @returns {Promise<boolean>} */
     const walk = async (at) => {
       for (const e of await readdir(join(root, at), { withFileTypes: true })) {
@@ -226,43 +231,47 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
         } else if (e.isFile()) {
           const st = await stat(join(root, path));
           bytes += st.size;
-          if (++n > SKILL_FILES || bytes > SKILL_BYTES) return false;
-          const had = was[path], same = had && had[0] === st.size && had[1] === st.mtimeMs;
-          const sha = same ? had[2] : await hashFile(join(root, path));
-          hashed ||= !same;
-          files[path] = [st.size, sha];
-          seen[path] = [st.size, st.mtimeMs, sha];
+          its.push([path, st]);
+          if (its.length > SKILL_FILES || bytes > SKILL_BYTES) return false;
         }
       }
       return true;
     };
-    return (await walk("")) ? { files, seen, hashed } : null;
+    // One too big is told by its sizes: none of it is read.
+    if (!(await walk(""))) return null;
+    for (const [path, st] of its) {
+      const had = was[path], same = had && had[0] === st.size && had[1] === st.mtimeMs;
+      const sha = same ? had[2] : await hashFile(join(root, path));
+      hashed ||= !same;
+      files[path] = [st.size, sha];
+      seen[path] = [st.size, st.mtimeMs, sha];
+    }
+    return { files, seen, hashed };
   };
-  /** Whether a skill's folder is as it was last looked at, and what in it stays as another's files are laid down. @param {string} root @param {Seen} seen */
+  /** What of a skill's folder stays on this machine as another's files are laid down: a tool's leftovers, Filament's own beside its library, a link. @param {import("node:fs").Dirent} e @param {string} path */
+  const own = (e, path) => (stays(e.name, path) ? !/^\.library\/index\./i.test(path) : e.isSymbolicLink());
+  /** Whether a skill's folder is as it was last looked at. @param {string} root @param {Seen} seen */
   const asSeen = (root, seen) => {
     let n = 0;
-    /** @type {string[]} */
-    const own = [];
     /** @param {string} at @returns {boolean} */
     const walk = (at) =>
       readdirSync(join(root, at), { withFileTypes: true }).every((e) => {
         const path = at ? `${at}/${e.name}` : e.name;
-        if (stays(e.name, path)) return !/^\.library\/index\./i.test(path) && own.push(path), true;
-        if (/\.tmp$/i.test(e.name)) return true;
+        if (stays(e.name, path) || /\.tmp$/i.test(e.name)) return true;
         if (e.isDirectory()) return walk(path);
         if (!e.isFile()) return true;
         const st = statSync(join(root, path));
         n++;
         return seen[path]?.[0] === st.size && seen[path][1] === st.mtimeMs;
       });
-    return { same: walk("") && n === Object.keys(seen).length, own };
+    return walk("") && n === Object.keys(seen).length;
   };
   /** The skills made here: their names and folders. @returns {{ name: string, path: string }[]} */
-  const made = () => store.records().filter((/** @type {any} */ r) => r.kind === "made");
+  const made = () => store().records().filter((/** @type {any} */ r) => r.kind === "made");
 
   /** @param {Set<string>} [keys] */
   const read = async (keys) => {
-    if (!swept) store.sweep();
+    if (!swept) store().sweep(own);
     swept = true;
     /** @type {Map<string, any>} */
     const out = new Map();
@@ -275,7 +284,7 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
       let got;
       let why = "";
       try {
-        got = await filesOf(store.madeFolder(r.name), was ?? {});
+        got = await filesOf(store().madeFolder(r.name), was ?? {});
         if (!got) why = `the skill ${r.name} here is too big to go to your other machines`;
       } catch (/** @type {any} */ e) {
         // Its folder is gone, or changes as it is read: it is not there, or is looked at again.
@@ -291,9 +300,12 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
       }
       hashed ||= got.hashed;
       kept("skills", { ...kept("skills"), [r.name]: got.seen });
+      changedAt.set(key, Math.max(0, ...Object.values(got.seen).map((f) => f[1])));
       if (got.files["SKILL.md"]) out.set(key, { name: r.name, files: got.files });
+      // Its files are the person's, whatever it lacks: nothing is laid in their place.
+      else if (Object.keys(got.files).length) out.set(key, new Held(`the skill ${r.name} here has no SKILL.md`));
     }
-    for (const r of store.records()) {
+    for (const r of store().records()) {
       const at = addressOf(r), key = at && repoKey(at);
       if (key && (!keys || keys.has(key))) out.set(key, at);
     }
@@ -317,7 +329,7 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
     const odd = files.find(([p]) => !pathOk(p));
     if (odd) throw new Error(`it holds a file that cannot be kept here under its name: ${odd[0].slice(0, 80)}`);
     if (files.length > SKILL_FILES || files.reduce((n, [, f]) => n + (Number(f?.[0]) || 0), 0) > SKILL_BYTES) throw new Error("it is too big");
-    store.mayAdopt(value.name);
+    store().mayAdopt(value.name);
     const mineNow = () => made().find((r) => r.name.toLowerCase() === value.name.toLowerCase());
     const mine = mineNow();
     /** @type {Seen} */
@@ -327,9 +339,9 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
       for (const [path, f] of files) {
         const [size, sha] = f;
         const to = join(stage, ...path.split("/"));
-        mkdirSync(dirname(to), { recursive: true });
+        await mkdir(dirname(to), { recursive: true });
         if (mine && seen[path]?.[2] === sha) {
-          copyFileSync(join(mine.path, ...path.split("/")), to);
+          await copyFile(join(mine.path, ...path.split("/")), to);
           continue;
         }
         const h = createHash("sha256"), fd = openSync(to, "wx");
@@ -352,9 +364,9 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
         if (script && process.platform !== "win32") await chmod(to, 0o755);
       }
       const now = mineNow();
-      const own = mine && now && lstatSync(mine.path, { throwIfNoEntry: false }) ? asSeen(mine.path, seen) : null;
-      if (own ? !own.same : !!now !== !!mine) return "";
-      store.adopt(value.name, stage, own?.own);
+      const there = mine && now && lstatSync(mine.path, { throwIfNoEntry: false });
+      if (there ? !asSeen(mine.path, seen) : !!now !== !!mine) return "";
+      await store().adopt(value.name, stage, own);
       return hashOf({ name: mine?.name ?? value.name, files: Object.fromEntries(files.map(([path, [size, sha]]) => [path, [size, sha]])) });
     } finally {
       await tryRemoveTree(stage, dir);
@@ -368,7 +380,8 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
     slow: true,
     of: (key) => /^skill:[a-z0-9][a-z0-9._-]{0,63}$/.test(key) || (key.startsWith("repo:") && key.length <= 600),
     read,
-    emptied: () => false,
+    emptied: () => "",
+    at: (key) => (key.startsWith("skill:") ? changedAt.get(key) : undefined),
     async take(list, ask) {
       /** @type {Map<string, string>} */
       const not = new Map(), as = new Map();
@@ -377,18 +390,18 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
       for (const { key, value } of list)
         try {
           if (key.startsWith("skill:")) {
-            if (value === undefined) for (const r of made().filter((x) => `skill:${x.name.toLowerCase()}` === key)) store.remove(r.name);
+            if (value === undefined) for (const r of made().filter((x) => `skill:${x.name.toLowerCase()}` === key)) store().remove(r.name);
             else {
               const is = await bring(value, ask, key);
               is ? as.set(key, is) : again.add(key);
             }
             continue;
           }
-          const its = () => store.records().filter((/** @type {any} */ r) => skillKey(r) === key);
-          if (value === undefined) for (const r of its()) store.remove(r.name);
+          const its = () => store().records().filter((/** @type {any} */ r) => skillKey(r) === key);
+          if (value === undefined) for (const r of its()) store().remove(r.name);
           else if (repoKey(value) !== key) throw new Error("it is no address this Filament knows");
           else if (!its().length) {
-            const got = await store.addGit(value);
+            const got = await store().addGit(value);
             if (!got.added.length) throw new Error(got.skipped[0] ? `${got.skipped[0].name}: ${got.skipped[0].why}` : "it holds no skill");
           }
           const at = its()[0];
@@ -405,7 +418,7 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
       const r = made().find((x) => `skill:${x.name.toLowerCase()}` === f.key);
       const known = r && (kept("skills") ?? {})[r.name]?.[f.path];
       if (!r || !known || known[2] !== f.sha || !pathOk(f.path)) return { data: "" };
-      const path = join(store.madeFolder(r.name), ...f.path.split("/"));
+      const path = join(store().madeFolder(r.name), ...f.path.split("/"));
       if (!lstatSync(path).isFile()) return { data: "" };
       const from = Number.isSafeInteger(f.from) && f.from >= 0 ? f.from : 0;
       const fd = openSync(path, "r");

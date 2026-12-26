@@ -4,7 +4,7 @@
 // too; what stood differently before they met waits for the person; what is a machine's own never leaves it.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
@@ -16,20 +16,20 @@ import { createSameLedger, hashOf } from "../src/services/same-ledger.js";
 import { createSkillStore } from "../src/app/skill-store.js";
 import { createSameSync } from "../src/app/same-sync.js";
 import { FIELD_DEFAULTS, agentsSource, settingsSource, skillKey, skillsSource } from "../src/app/same-sources.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const root = mkdtempSync(join(tmpdir(), "fil-same-"));
 after(() => removeDirs(root));
 
 const time = { t: Date.parse("2026-12-01T00:00:00Z") };
 /** @typedef {ReturnType<typeof machine>} Machine */
-/** @param {string} name @param {Map<string, any>} all @param {{ off?: number, dir?: string, more?: any[] }} [o]  `more`: sources beside the real ones */
-function machine(name, all, { off = 0, dir = mkdtempSync(join(root, `${name}-`)), more = [] } = {}) {
+/** @param {string} name @param {Map<string, any>} all @param {{ off?: number, dir?: string, more?: any[], version?: string }} [o]  `more`: sources beside the real ones */
+function machine(name, all, { off = 0, dir = mkdtempSync(join(root, `${name}-`)), more = [], version = "1" } = {}) {
   const now = () => time.t + off;
   const config = createConfigStore({ dataDir: dir });
   const m = {
     name, dir, config, on: true, asked: /** @type {any[]} */ ([]), logs: /** @type {string[]} */ ([]),
-    ledger: createSameLedger({ file: join(dir, "same.json"), me: () => name, now }),
+    ledger: createSameLedger({ file: join(dir, "same.json"), me: () => name, version, now }),
     cards: createAgentCardStore({ dataDir: dir, now, onChanged: () => m.sync?.look(), onRemoved: (tag) => m.sync.deleted(`agent:${tag}`) }),
     skills: createSkillStore({
       dataDir: dir, now, home: join(dir, "home"), env: {}, onChanged: () => m.sync?.look(), onWritten: () => m.sync?.look(),
@@ -68,7 +68,7 @@ function machine(name, all, { off = 0, dir = mkdtempSync(join(root, `${name}-`))
   };
   m.sync = createSameSync({
     ledger: m.ledger, now, tell: () => {}, log: (_l, msg) => void m.logs.push(msg), kept: () => (m.on ? "" : "switched off"), peer: (x) => (all.has(x) ? x : null),
-    sources: [settingsSource({ config, defaults: m }), agentsSource(m.cards), skillsSource({ store: m.skills, dir: join(dir, "skills"), kept: m.ledger.kept }), ...more],
+    sources: [settingsSource({ config, defaults: m }), agentsSource(m.cards), skillsSource({ store: () => m.skills, dir: join(dir, "skills"), kept: m.ledger.kept }), ...more],
     ask: async (to, q) => {
       m.asked.push(q);
       await m.as?.(q);
@@ -261,7 +261,7 @@ test("a skill is brought with the names it may have here alone, only what change
   await settled(pc, mac);
   assert.deepEqual(mac.asked.filter((q) => q.file).map((q) => q.file.path), ["SKILL.md"]);
   assert.deepEqual([mac.skill("sharp", "SKILL.md"), mac.skill("sharp", ".library/crafter.json"), mac.skill("sharp", "big.txt").length], ["two", '{"chat":"mac-1"}', long.length]);
-  const source = skillsSource({ store: mac.skills, dir: join(mac.dir, "skills"), kept: mac.ledger.kept });
+  const source = skillsSource({ store: () => mac.skills, dir: join(mac.dir, "skills"), kept: mac.ledger.kept });
   for (const path of ["../out.md", "a/../../b", "/etc/x", "C:/x", "con.md", ".git/hooks/x", "a\\b", ".library/index.sqlite", ".Library/Crafter.json", "Node_Modules/x", "a.tmp"]) {
     const { not } = await source.take([{ key: "skill:sharp", value: { name: "sharp", files: { "SKILL.md": [1, "a"], [path]: [1, "b"] } } }], async () => ({ data: "eA==" }), new Map());
     assert.match(String(not.get("skill:sharp")), /cannot be kept here under its name/, path);
@@ -298,7 +298,7 @@ test("any order of changes and asks, on three machines, ends the same on each", 
 const mapped = (its, drops = new Set()) => ({
   name: "mapped", parts: ["map"], part: () => "map", of: (/** @type {string} */ key) => key.startsWith("map:"),
   read: () => new Map([...its].filter(([key]) => !drops.has(key))),
-  emptied: () => true,
+  emptied: () => "all",
   async take(/** @type {any[]} */ list) {
     for (const { key, value } of list) value === undefined ? its.delete(key) : its.set(key, value);
     return { not: new Map(), as: new Map(list.map(({ key, value }) => [key, value === undefined || drops.has(key) ? "" : hashOf(value)])) };
@@ -537,21 +537,118 @@ test("a skill's own folders here stay as another's files are laid down, and what
   pc.write("sharp", { "SKILL.md": "one", "sub/a.md": "a" });
   await settled(pc, mac);
   const at = (/** @type {string[]} */ ...p) => join(mac.skills.madeFolder("sharp"), ...p);
-  for (const [dir, file] of [[".git", "HEAD"], ["sub/node_modules", "x.js"]]) {
+  for (const [dir, file] of [[".git", "HEAD"], ["sub/node_modules", "x.js"], [".library", "crafter.json"]]) {
     mkdirSync(at(dir), { recursive: true });
     writeFileSync(at(dir, file), "the Mac's");
   }
   pc.write("sharp", { "SKILL.md": "two" });
   await settled(pc, mac);
-  assert.deepEqual([mac.skill("sharp", "SKILL.md"), mac.skill("sharp", ".git/HEAD"), mac.skill("sharp", "sub/node_modules/x.js"), existsSync(join(pc.skills.madeFolder("sharp"), ".git"))], ["two", "the Mac's", "the Mac's", false]);
+  assert.deepEqual([mac.skill("sharp", "SKILL.md"), mac.skill("sharp", ".git/HEAD"), mac.skill("sharp", "sub/node_modules/x.js") + mac.skill("sharp", ".library/crafter.json"), existsSync(join(pc.skills.madeFolder("sharp"), ".git"))], ["two", "the Mac's", "the Mac'sthe Mac's", false]);
   const skills = join(mac.dir, "skills");
   renameSync(mac.skills.madeFolder("sharp"), join(skills, "was-0123abcd-sharp"));
-  for (const left of ["coming-0123abcd", "was-0123abce-other"]) mkdirSync(join(skills, left, "x"), { recursive: true });
+  for (const left of ["coming-0123abcd", "was-0123abce-other", "was-0123abce-other/.git"]) mkdirSync(join(skills, left, "x"), { recursive: true });
   mkdirSync(join(skills, "made", "other"), { recursive: true });
   const again = machine("mac", all, { dir: mac.dir });
   await settled(pc, again);
   assert.equal(again.skill("sharp", ".git/HEAD"), "the Mac's");
-  assert.deepEqual(readdirSync(skills).filter((name) => /^(coming|was)-/.test(name)), []);
+  await until(() => !readdirSync(skills).some((name) => /^(coming|was)-/.test(name)), "put away");
+  assert.ok(existsSync(join(skills, "made", "other", ".git", "x")), "what is this machine's of it went on");
+});
+
+test("a skill's folder with no SKILL.md is the person's still: nothing is laid in its place, and the page says so", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  pc.write("sharp", { "SKILL.md": "one", "a.md": "a" });
+  await settled(pc, mac);
+  renameSync(join(mac.skills.madeFolder("sharp"), "SKILL.md"), join(mac.skills.madeFolder("sharp"), "draft.md"));
+  writeFileSync(join(mac.skills.madeFolder("sharp"), "a.md"), "the Mac's");
+  pc.write("sharp", { "SKILL.md": "two" });
+  await settled(pc, mac);
+  assert.deepEqual([mac.skill("sharp", "a.md"), mac.skill("sharp", "draft.md"), mac.sync.here().held], ["the Mac's", "one", [{ name: "sharp", why: "the skill sharp here has no SKILL.md" }]]);
+  assert.equal(pc.skill("sharp", "SKILL.md"), "two");
+});
+
+test("one of Filament's own put back where it stood differently leaves the other's, which both then have; one whose folder was lost comes back with nothing new said", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  pc.cards.update("reviewer", { thinks: "the PC's" });
+  mac.cards.update("reviewer", { thinks: "the Mac's" });
+  pc.write("sharp", { "SKILL.md": "one" });
+  await settled(pc, mac);
+  pc.cards.update("reviewer", { reset: true });
+  await settled(pc, mac);
+  assert.deepEqual([pc, mac].map((m) => m.cards.find("reviewer")?.thinks), ["the Mac's", "the Mac's"]);
+  rmSync(join(mac.skills.madeFolder("sharp"), "SKILL.md"));
+  mac.sync.look();
+  await mac.sync.use([], null);
+  assert.equal(/** @type {any} */ (mac.sync.standing("pc")).same, undefined, "not the same while one is missing");
+  mac.sync.heard("pc", pc.sync.said("mac"));
+  await mac.sync.catchUp();
+  assert.equal(mac.skill("sharp", "SKILL.md"), "one");
+});
+
+test("a deletion is known to one that joins after it: a machine long away brings nothing back", async () => {
+  const all = new Map(), pc = machine("pc", all), away = machine("away", all);
+  pc.cards.create(card());
+  await settled(pc, away);
+  pc.cards.remove("scout");
+  const box = machine("box", all);
+  await settled(pc, box);
+  await hears(box, away);
+  await hears(box, away);
+  assert.equal(box.cards.find("scout"), null);
+  await settled(pc, away, box);
+  assert.deepEqual([pc, away, box].map((m) => m.cards.find("scout")), [null, null, null]);
+});
+
+test("a skill edited while Filament was closed is as old as its files: a newer edit elsewhere stands", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  for (const name of ["sharp", "calm"]) pc.write(name, { "SKILL.md": "one" });
+  await settled(pc, mac);
+  const day = 86_400_000, at = (/** @type {Machine} */ m, /** @type {string} */ name) => join(m.skills.madeFolder(name), "SKILL.md");
+  const edit = (/** @type {Machine} */ m, /** @type {string} */ name, /** @type {string} */ text, /** @type {number} */ when) => {
+    writeFileSync(at(m, name), text);
+    utimesSync(at(m, name), when / 1000, when / 1000);
+  };
+  const from = time.t;
+  edit(mac, "sharp", "the Mac's, older", from + day);
+  edit(mac, "calm", "the Mac's, newer", from + 12 * day);
+  edit(pc, "sharp", "the PC's, newer", from + 10 * day);
+  edit(pc, "calm", "the PC's, older", from + 10 * day);
+  time.t = from + 10 * day;
+  pc.sync.look();
+  await pc.sync.use([], null);
+  time.t = from + 20 * day;
+  const again = machine("mac", all, { dir: mac.dir });
+  await settled(pc, again);
+  for (const m of [pc, again]) assert.deepEqual([m.skill("sharp", "SKILL.md"), m.skill("calm", "SKILL.md")], ["the PC's, newer", "the Mac's, newer"], m.name);
+});
+
+test("what one machine could not take from each of two is said to both, and forgotten once theirs is gone", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all), box = machine("box", all);
+  mac.skills.mayAdopt = () => {
+    throw new Error("no room");
+  };
+  pc.write("sharp", { "SKILL.md": "one" });
+  await settled(pc, box, mac);
+  assert.deepEqual([pc, box].map((m) => { const s = /** @type {any} */ (m.sync.standing("mac")); return [s.same, s.left]; }), [[undefined, 1], [undefined, 1]]);
+  assert.equal(mac.sync.here().left.length, 2);
+  pc.skills.remove("sharp");
+  await settled(pc, box, mac);
+  assert.deepEqual([mac.sync.here().left, [pc, box].map((m) => /** @type {any} */ (m.sync.standing("mac")).same)], [[], [true, true]]);
+});
+
+test("a thing an older Filament read in part is read whole once this one is newer", async () => {
+  const all = new Map(), its = new Map([["map:a", { x: 1, y: 2 }]]), here = new Map();
+  /** One that keeps `x` alone, as an older Filament does. */
+  const old = { ...mapped(here), async take(/** @type {any[]} */ list) {
+    for (const { key, value } of list) here.set(key, { x: value.x });
+    return { not: new Map(), as: new Map(list.map(({ key }) => [key, hashOf(here.get(key))])) };
+  } };
+  const a = machine("a", all, { more: [mapped(its)] }), b = machine("b", all, { more: [old] });
+  await settled(a, b);
+  assert.deepEqual([here.get("map:a"), /** @type {any} */ (a.sync.standing("b")).same], [{ x: 1 }, true]);
+  const again = machine("b", all, { dir: b.dir, version: "2", more: [mapped(here)] });
+  await settled(a, again);
+  assert.deepEqual([here.get("map:a"), its.get("map:a")], [{ x: 1, y: 2 }, { x: 1, y: 2 }]);
 });
 
 test("machines that join in any order, with a history and things of their own, lose none of what they had, and one pick ends every difference", async () => {

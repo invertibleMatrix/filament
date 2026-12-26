@@ -47,6 +47,7 @@ import { redactsNow } from "../../core/redact.js";
 import { headBytes, tailBytes, headChars } from "../../core/text.js";
 import { fewAtOnce } from "../../core/at-once.js";
 import { LINE_MAX, createLineReader } from "../../core/lines.js";
+import { textCopies } from "./text-copies.js";
 export { HandError, resolveInside };
 
 /**
@@ -453,10 +454,10 @@ export function tooBigToRead(path, bytes, shell = SHELL) {
  * What an agent has seen of the files `write` may overwrite (HarnessV3-Tools TL-D7): each file's size and modification
  * time when this agent last read, wrote or edited it, by path, and what it held (`sum`, none for a PDF, whose bytes are
  * never loaded). The caller keeps one per session and agent and hands it in as `seen`; a call without one (a test, a
- * one-off read) guards nothing. `abs`: the path as it was given (the key folds its case on Windows); `text`: a copy of
- * what it held, kept for the newest STALE_TEXTS files of at most STALE_TEXT_BYTES — what a change is told against
- * (`changedSightings`, agent/stale.js).
- * @typedef {Map<string, { size: number, mtimeMs: number, sum: string | null, abs?: string, text?: string }>} Sightings
+ * one-off read) guards nothing. `abs`: the path as it was given (the key folds its case on Windows); `copy`: the
+ * copy of what it held (text-copies.js), named for the newest STALE_TEXTS files of at most STALE_TEXT_BYTES — what a
+ * change is told against (`changedSightings`, agent/stale.js).
+ * @typedef {Map<string, { size: number, mtimeMs: number, sum: string | null, abs?: string, copy?: string }>} Sightings
  */
 // Past these the least recently seen is dropped: the guard then asks for one more read, never lets a write through.
 export const SIGHTINGS_LIMIT = 2_000;
@@ -540,22 +541,25 @@ const sawFile = (seen, abs, bytes = null, stamp) => {
   } catch {}
 };
 /**
- * What a sighting keeps of the bytes a file held: their sum, and a copy as text where they are text of at most
- * STALE_TEXT_BYTES — never the bytes themselves, which go once this is read off them. @param {Buffer | null} bytes
+ * What a sighting keeps of the bytes a file held: their sum, and the name of a copy where they are text of at most
+ * STALE_TEXT_BYTES (a NUL in them: an image, a binary). @param {Buffer | null} bytes
  */
-const heldOf = (bytes) => ({ sum: bytes ? sumOf(bytes) : null, text: bytes && bytes.length <= STALE_TEXT_BYTES ? textOfBytes(bytes) : null });
+const heldOf = (bytes) => {
+  const sum = bytes ? sumOf(bytes) : null;
+  return { sum, copy: bytes && sum && bytes.length <= STALE_TEXT_BYTES && !bytes.includes(0) ? textCopies.keep(sum, bytes) : null };
+};
 /**
  * `sawFile`, from what a sighting keeps of the file's bytes (`heldOf`).
- * @param {Sightings} seen @param {string} abs @param {{ sum: string | null, text: string | null }} held
+ * @param {Sightings} seen @param {string} abs @param {{ sum: string | null, copy: string | null }} held
  * @param {{ size: number, mtimeMs: number } | null} stamp
  */
 const sawAs = (seen, abs, held, stamp) => {
   const k = sightingKey(abs);
   seen.delete(k);
   if (stamp === null) return;
-  seen.set(k, { ...stamp, sum: held.sum, abs, ...(held.text != null ? { text: held.text } : {}) });
+  seen.set(k, { ...stamp, sum: held.sum, abs, ...(held.copy ? { copy: held.copy } : {}) });
   if (seen.size > SIGHTINGS_LIMIT) seen.delete(/** @type {string} */ (seen.keys().next().value));
-  if (held.text != null) keepTexts(seen);
+  if (held.copy) keepCopies(seen);
 };
 /** The sightings `sightFile` is still taking, by the agent's sightings: a look waits for them (`peekSightings`). @type {WeakMap<Sightings, Set<Promise<boolean>>>} */
 const sighting = new WeakMap();
@@ -608,21 +612,16 @@ export function sightFile(seen, abs) {
 export async function sightingsTaken(seen) {
   for (let taking = seen ? sighting.get(seen) : null; taking?.size; ) await Promise.all(taking);
 }
-/** Bytes as text, or null where they are not (a NUL in them: an image, a binary). @param {Buffer} bytes */
-const textOfBytes = (bytes) => {
-  const t = bytes.toString("utf8");
-  return t.includes("\0") ? null : t;
-};
 /** The agent no longer holds the file as it is: a write asks for a read first. @param {Sightings | null | undefined} seen @param {string} abs */
 export const forgetSighting = (seen, abs) => void seen?.delete(sightingKey(abs));
-/** The copies past STALE_TEXTS go, the least recently seen first. @param {Sightings} seen */
-const keepTexts = (seen) => {
+/** The copies past STALE_TEXTS are named no more, the least recently seen first. @param {Sightings} seen */
+const keepCopies = (seen) => {
   let n = 0;
-  for (const v of seen.values()) if (v.text != null) n++;
+  for (const v of seen.values()) if (v.copy) n++;
   for (const v of seen.values()) {
     if (n <= STALE_TEXTS) break;
-    if (v.text != null) {
-      delete v.text;
+    if (v.copy) {
+      delete v.copy;
       n--;
     }
   }
@@ -706,7 +705,7 @@ export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE
   /**
    * What each sighting becomes once the changes are told, but one the agent replaced by then: the file as it was read
    * (`read`: what a sighting keeps of it), or none.
-   * @type {{ k: string, had: unknown, abs: string, read: { held: { sum: string | null, text: string | null }, stamp: { size: number, mtimeMs: number } } | null }[]}
+   * @type {{ k: string, had: unknown, abs: string, read: { held: { sum: string | null, copy: string | null }, stamp: { size: number, mtimeMs: number } } | null }[]}
    */
   const moves = [];
   for (const x of looked) {
@@ -715,13 +714,13 @@ export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE
     const abs = /** @type {string} */ (had.abs); // `look` answers only a sighting with its path
     if (!st || !st.isFile()) {
       moves.push({ k, had, abs, read: null });
-      out.push({ abs, was: had.text ?? null, now: null, ...(st ? { notFile: true } : { gone: true }) });
+      out.push({ abs, was: textCopies.text(had.copy), now: null, ...(st ? { notFile: true } : { gone: true }) });
       continue;
     }
     if (x.readFailed) {
       if (isGone(x.readFailed)) {
         moves.push({ k, had, abs, read: null });
-        out.push({ abs, was: had.text ?? null, now: null, gone: true });
+        out.push({ abs, was: textCopies.text(had.copy), now: null, gone: true });
       }
       continue;
     }
@@ -730,9 +729,9 @@ export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE
       moves.push({ k, had, abs, read });
       continue;
     }
-    const now = read?.held.text ?? null;
-    moves.push({ k, had, abs, read: had.text != null && now != null ? read : null });
-    out.push({ abs, was: had.text ?? null, now });
+    const was = textCopies.text(had.copy), now = bytes && read?.held.copy ? bytes.toString("utf8") : null;
+    moves.push({ k, had, abs, read: was != null && now != null ? read : null });
+    out.push({ abs, was, now });
   }
   let moved = false;
   return {

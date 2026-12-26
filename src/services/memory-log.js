@@ -68,15 +68,17 @@ export function convoChars(messages) {
  * holds both, its loop working on a copy. A kept conversation is a new array each exchange, so its count is kept in
  * `cache` by that array and read once; a live one grows, and is read each time.
  * @param {Iterable<{ status?: string, convo?: unknown, run?: { convo?: unknown } | null }>} entries @param {WeakMap<object, number>} cache
+ * @param {(sa: object) => boolean} [atRest]  whether its conversation is held no more (app/agent/resting-convo.js)
  * @returns {{ kept: number, keptChars: number, running: number, runningChars: number }}
  */
-export function registryCensus(entries, cache) {
+export function registryCensus(entries, cache, atRest = () => false) {
   let kept = 0,
     keptChars = 0,
     running = 0,
     runningChars = 0;
   for (const sa of entries) {
-    const convo = sa.convo;
+    // One at rest is in the archive alone: to read it here would bring it back.
+    const convo = atRest(sa) ? null : sa.convo;
     if (sa.status === "running") {
       running++;
       const live = sa.run?.convo;
@@ -98,9 +100,10 @@ export function registryCensus(entries, cache) {
  * @param {{ runs?: { memory?: () => any } | null, subagents?: { census?: () => any } | null,
  *   usage?: { memory?: () => any } | null, sessions?: { keptTextLists?: () => number } | null,
  *   results?: { memory?: () => any } | null, archive?: { memory?: () => any } | null,
- *   staticFiles?: (() => { files: number, aliases: number, bytes: number }) | null }} [o]
+ *   staticFiles?: (() => { files: number, aliases: number, bytes: number }) | null,
+ *   copies?: { memory?: () => any } | null }} [o]
  */
-export function censusOf({ runs = null, subagents = null, usage = null, sessions = null, results = null, archive = null, staticFiles = null } = {}) {
+export function censusOf({ runs = null, subagents = null, usage = null, sessions = null, results = null, archive = null, staticFiles = null, copies = null } = {}) {
   const u = process.memoryUsage();
   const h = v8.getHeapStatistics();
   /** @type {Record<string, unknown>} */
@@ -147,6 +150,10 @@ export function censusOf({ runs = null, subagents = null, usage = null, sessions
     } catch (e) {
       out.archive = `unread: ${/** @type {any} */ (e)?.message || e}`;
     }
+  }
+  if (copies?.memory) {
+    const m = copies.memory();
+    out.fileCopies = { files: m.copies, mb: mb(m.bytes) };
   }
   if (staticFiles) {
     try {

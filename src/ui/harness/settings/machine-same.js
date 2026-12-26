@@ -19,6 +19,7 @@ export function sameRows(p, kit, it) {
     shares,
     shares && settings?.differs ? differing(p, Number(settings.differs), it) : null,
     shares && settings?.left?.length ? notTaken(p, settings.left) : null,
+    shares && settings?.held?.length ? staysHere(p, settings.held, it) : null,
   ].flat().filter(Boolean);
 }
 
@@ -30,7 +31,7 @@ function one(p, kit, it, what) {
   const on = kit.value(path) !== false;
   // The page may know that it was switched on before the machines' own answer does.
   const kept = String(live.group?.[what]?.kept ?? "");
-  const { words, warn } = sameWords(on ? (kept === "switched off" ? "" : kept) : null, live.yours(), it, what, (Number(live.group?.[what]?.differs) || 0) + (live.group?.[what]?.left?.length ?? 0));
+  const { words, warn } = sameWords(on ? (kept === "switched off" ? "" : kept) : null, live.yours(), it, what, ["differs", "left", "held"].reduce((n, k) => n + (live.group?.[what]?.[k]?.length ?? (Number(live.group?.[what]?.[k]) || 0)), 0));
   return row(m, { label, path, title, sub: words, warn, end: toggle(m, { label, on, onChange: (v) => void kit.setField(path, v) }) });
 }
 
@@ -71,4 +72,11 @@ const notTaken = (p, left) =>
   fold(p.m, {
     label: `${left.length} could not be taken`, sub: "They stay as they are here", warn: true, open: p.open("left"), toggle: () => p.toggle("left"),
     more: () => left.map((x) => note(p.m, `${x.name} from ${x.machine}: ${x.why}`)),
+  });
+
+/** What is here and cannot go to the others now, and why. @param {Page} p @param {{ name: string, why: string }[]} held @param {string} it */
+const staysHere = (p, held, it) =>
+  fold(p.m, {
+    label: `${held.length} ${held.length === 1 ? "stays" : "stay"} on ${it}`, sub: "Nothing is written over them", warn: true, open: p.open("held"), toggle: () => p.toggle("held"),
+    more: () => held.map((x) => note(p.m, `${x.name}: ${x.why}`)),
   });
