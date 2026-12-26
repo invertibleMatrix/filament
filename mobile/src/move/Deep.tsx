@@ -1,0 +1,103 @@
+// Pages that lie over all the others: a machine's settings, the whole of one agent's card. Each slides in from the
+// right over the one before it, and goes with Back or a swipe.
+import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { StyleSheet, useWindowDimensions } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { useColors } from "../look/Look";
+import { useBack } from "./back";
+import { Edge, hiddenUnless, usePages } from "./Pages";
+import { deepGoes, SLOP, SPRING } from "./settle";
+
+type Layer = { id: number; page: ReactNode };
+type Deep = { open: (page: ReactNode) => void; close: () => void };
+const Current = createContext<Deep | null>(null);
+
+export function useDeep() {
+  const deep = use(Current);
+  if (!deep) throw new Error("No place for a deeper page around this");
+  return deep;
+}
+
+export function DeepPages({ children }: { children: ReactNode }) {
+  const { under } = usePages();
+  // One number for the whole pile: at 1.5 the second page is half in.
+  const depth = useSharedValue(0);
+  const [layers, setLayers] = useState<Layer[]>([]);
+  // Those that stay: a page on its way out is still drawn, and no longer counts.
+  const [staying, setStaying] = useState(0);
+  const next = useRef(0);
+  useAnimatedReaction(() => Math.min(1, depth.value), (now) => {
+    under.value = now;
+  });
+
+  const cut = useCallback((left: number) => setLayers((was) => was.slice(0, left)), []);
+  const rest = useCallback((left: number, speed = 0) => {
+    setStaying(left);
+    depth.value = withSpring(left, { ...SPRING, velocity: speed }, (done) => {
+      if (done) scheduleOnRN(cut, left);
+    });
+  }, [cut, depth]);
+  const open = useCallback((page: ReactNode) => {
+    const id = ++next.current;
+    setLayers((was) => [...was.slice(0, staying), { id, page }]);
+    rest(staying + 1);
+  }, [rest, staying]);
+  const close = useCallback(() => {
+    if (staying) rest(staying - 1);
+  }, [rest, staying]);
+  useBack(staying > 0, () => {
+    close();
+    return true;
+  });
+
+  const deep = useMemo(() => ({ open, close }), [open, close]);
+  return (
+    <Current value={deep}>
+      {children}
+      {layers.map(({ id, page }, i) => (
+        <Over key={id} i={i} depth={depth} here={i === staying - 1} onRest={rest}>{page}</Over>
+      ))}
+    </Current>
+  );
+}
+
+function Over({ i, depth, here, onRest, children }: {
+  i: number; depth: SharedValue<number>; here: boolean; onRest: (left: number, speed: number) => void; children: ReactNode;
+}) {
+  const c = useColors();
+  const { width } = useWindowDimensions();
+  const base = useSharedValue(0);
+  const slide = useAnimatedStyle(() => {
+    const over = depth.value - i;
+    return { transform: [{ translateX: over >= 1 ? (1 - over) * 0.26 * width : (1 - Math.max(0, over)) * width }] };
+  });
+  const pan = usePanGesture({
+    testID: `deep-${i}`,
+    enabled: here,
+    activeOffsetX: [-1000, SLOP],
+    failOffsetY: [-SLOP * 1.5, SLOP * 1.5],
+    onActivate: (e) => {
+      cancelAnimation(depth);
+      base.value = e.translationX;
+    },
+    onUpdate: (e) => {
+      depth.value = i + 1 - Math.max(0, Math.min(1, (e.translationX - base.value) / width));
+    },
+    onDeactivate: (e) => {
+      const goes = !e.canceled && deepGoes(depth.value - i, e.velocityX);
+      scheduleOnRN(onRest, goes ? i : i + 1, -e.velocityX / width);
+    },
+  });
+  return (
+    <GestureDetector gesture={pan} touchAction="pan-y">
+      <Animated.View style={[styles.over, { backgroundColor: c.bg }, slide]} {...hiddenUnless(here)}>
+        <Edge />
+        {children}
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({ over: { ...StyleSheet.absoluteFill } });
