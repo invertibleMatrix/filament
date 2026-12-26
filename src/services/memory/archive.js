@@ -187,6 +187,8 @@ CREATE TEMP TABLE turn_writes (seq INTEGER PRIMARY KEY AUTOINCREMENT, turn_id IN
 CREATE TEMP TRIGGER turn_begun AFTER INSERT ON main.turns BEGIN DELETE FROM turn_writes WHERE turn_id = NEW.id; INSERT INTO turn_writes (turn_id) VALUES (NEW.id); END;
 CREATE TEMP TRIGGER turn_changed AFTER UPDATE ON main.turns BEGIN DELETE FROM turn_writes WHERE turn_id = NEW.id; INSERT INTO turn_writes (turn_id) VALUES (NEW.id); END;
 `;
+/** How far behind the thread of its checkpoints may be before the archive's own connection does one, in pages: 100 MB (`checkpointApart`). */
+const BEHIND_PAGES = 25_600;
 // The messages' running totals (`counts`), kept by SQLite itself in the file: each message written or deleted, by any
 // statement through any connection, moves them, and a transaction that rolls back takes its moves back. Summed at read
 // time they are a pass over every message — 2.3 GB on the owner's archive, seconds of the server's one thread. Messages
@@ -466,6 +468,8 @@ function replayed(held, leg) {
 const PUT_SLICE_MS = 20;
 /** How many turns a grep reads at a time, newest first: no long chat's every turn parsed before its first is searched. */
 const GREP_PAGE = 50;
+/** How many of a turn's messages one read of it opens. */
+const GREP_MESSAGES = 100;
 /** A word as a pattern that matches it as written. @param {string} w */
 const literal = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The line a grep shows of a match in `s`, its whitespace squashed. @param {string} s @param {RegExpMatchArray} m */
@@ -559,6 +563,8 @@ export class Archive {
   #counting = null;
   /** The packing of this file's messages under way on a thread of its own (`archive-pack.js`): what it is told, and its end. @type {{ state: Int32Array, done: Promise<void> } | null} */
   #packing = null;
+  /** The checkpoints of this file, on a thread of their own (`archive-checkpoint.js`): what it is told, and its end. @type {{ state: Int32Array, done: Promise<void> } | null} */
+  #checkpoints = null;
   /**
    * Whether each chain read so far is the harness's own (`meta.native === true`), by its id: the one thing of its meta
    * `chainHead` reads, kept so a head never parses a meta that grows with the chat. Every writer that can change it
@@ -6377,9 +6383,10 @@ export class Archive {
    * shown). `searched` is how many turns were read, `tokens` what the answer costs. Null without the chain. `apartToo`
    * false reads none of the turns kept apart, and no title such a turn named, as `render`'s.
    * A long chat holds tens of thousands of messages, and a search that finds little reads them all: its turns are read a
-   * page at a time, newest first, each turn's messages opened in one read (`messageTexts`), and the server answers what
-   * came meanwhile between them (core/breather.js) — read whole at once, one message a query, a search held every
-   * request and every chat's stream for seconds (5 of the 8 stalls in the owner's log of 12-11).
+   * page at a time, newest first, each turn's messages `GREP_MESSAGES` a read (`messageTexts`), and the server answers
+   * what came meanwhile between them (core/breather.js) — read whole at once, one message a query, a search held every
+   * request and every chat's stream for seconds (5 of the 8 stalls in the owner's log of 12-11), and so did one turn of
+   * an agent that works for hours: 15,000 messages.
    * @param {string} chainId
    * @param {{ text: string, limit?: number, fromTurn?: number | null, toTurn?: number | null, apartToo?: boolean }} o
    */
@@ -6402,23 +6409,24 @@ export class Archive {
       to = page[0].n - 1;
       for (const t of page.filter((x) => viewed(x) && (apartToo || !apartTurn(x))).reverse()) {
         searched++;
-        const texts = this.messageTexts([t.user_hash, ...t.work, t.final_hash]);
-        const open = (/** @type {any} */ h) => (h != null && texts.has(String(h)) ? JSON.parse(/** @type {string} */ (texts.get(String(h)))) : undefined);
-        const places = [
-          ...placesOf(withoutAskLine(open(t.user_hash)), t.meta?.own ? "filament" : "user"),
-          ...[...t.work, t.final_hash]
-            .filter(Boolean)
-            .map(open)
-            .flatMap((m) => placesOf(m, m?.role === "user" ? "user" : "assistant")),
-        ];
+        const said = [t.user_hash, ...t.work, t.final_hash];
         let hits = 0;
         const shown = [];
-        for (const { where, s } of places) {
-          const found = [...s.matchAll(re)];
-          hits += found.length;
-          if (found.length && shown.length < GREP_PLACES) shown.push({ where, line: around(s, found[0]) });
+        for (let i = 0; i < said.length; i += GREP_MESSAGES) {
+          const part = said.slice(i, i + GREP_MESSAGES);
+          const texts = this.messageTexts(part);
+          for (const [k, h] of part.entries()) {
+            const raw = h == null ? undefined : texts.get(String(h));
+            const m = raw === undefined ? undefined : JSON.parse(raw);
+            const places = i + k === 0 ? placesOf(withoutAskLine(m), t.meta?.own ? "filament" : "user") : placesOf(m, m?.role === "user" ? "user" : "assistant");
+            for (const { where, s } of places) {
+              const found = [...s.matchAll(re)];
+              hits += found.length;
+              if (found.length && shown.length < GREP_PLACES) shown.push({ where, line: around(s, found[0]) });
+            }
+          }
+          await breathe();
         }
-        await breathe();
         if (!hits) continue;
         if (matches.length === limit) {
           more = true;
@@ -7075,6 +7083,37 @@ export class Archive {
     });
     this.#packing = { state, done };
   }
+  /**
+   * Has the file's checkpoints done on a thread of their own from now on (`archive-checkpoint.js`), this connection's
+   * only where that one is far behind; one whose thread fails does its own again. On a drive that is handed on, where a
+   * commit waits for the disk by itself, it does its own too.
+   */
+  checkpointApart() {
+    if (this.#closed || this.#checkpoints || this.file === ":memory:" || this.drive) return;
+    const state = new Int32Array(new SharedArrayBuffer(4));
+    /** @type {Worker} */
+    let worker;
+    try {
+      worker = new Worker(new URL("./archive-checkpoint.js", import.meta.url), { workerData: { file: this.file, state }, execArgv: ["--no-warnings"] });
+    } catch {
+      return;
+    }
+    worker.unref();
+    worker.on("error", () => {});
+    this.db.exec(`PRAGMA wal_autocheckpoint=${BEHIND_PAGES}`);
+    const done = new Promise((resolve) => {
+      worker.on("exit", () => {
+        this.#checkpoints = null;
+        if (!this.#closed) this.db.exec("PRAGMA wal_autocheckpoint=1000");
+        resolve(undefined);
+      });
+    });
+    this.#checkpoints = { state, done };
+  }
+  /** Settles when the thread of this file's checkpoints ends, at once without one: a file to be moved or deleted is let go then. */
+  async checkpointsEnded() {
+    await this.#checkpoints?.done;
+  }
   /** @param {number} word  one of PACKING */
   #tellPacking(word) {
     if (!this.#packing) return;
@@ -7173,5 +7212,10 @@ export class Archive {
     this.#chainLayer.clear();
     this.#projectLayer.clear();
     this.db.close();
+    // After this connection: the last to close a file does its last checkpoint, and two that close at once leave it undone.
+    if (this.#checkpoints) {
+      Atomics.store(this.#checkpoints.state, 0, PACKING.STOP);
+      Atomics.notify(this.#checkpoints.state, 0);
+    }
   }
 }

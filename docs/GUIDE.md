@@ -2532,6 +2532,10 @@ masked), agents started and ended, a provider that failed and recovered, compact
 `filament log` reads it, the newest last; `filament log <words>` finds, and `--kind` picks a kind or `all`. The kinds
 that come by the dozen — engine calls, searches, tool calls — are left out unless you ask, and it says how many.
 
+Where Filament itself stood still for two seconds or more, so that every page and answer waited, a line says how long
+and which requests waited; from the second such time on it names the functions that held it, by file and line. Send that
+line with a report of a slow Filament.
+
 ---
 
 ## 12. Chat commands

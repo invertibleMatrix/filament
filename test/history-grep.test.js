@@ -154,6 +154,22 @@ test("a long chat's grep reads it a page of turns at a time, newest first, and l
   assert.deepEqual([first.matches.map((/** @type {any} */ m) => m.turn), first.more, first.searched], [[140], true, 86], "the limit reached: older pages not read");
 });
 
+// (fails before: yes — one turn's messages were opened in one read: an agent's turn of hours holds 15,000, and a search
+// that met it held the server for seconds)
+test("a turn of many messages is read a part at a time, and every place in it is found", async (t) => {
+  const a = open();
+  const c = a.chainForKey("h:long-turn", { cwd: "C:\\proj", client: "test", model: "m" });
+  const work = Array.from({ length: 350 }, (_, i) => (i % 2 ? out(`t${i}`, i === 149 || i === 349 ? "a pineapple" : `line ${i}`) : ran(`t${i + 1}`, i === 100 ? "echo pineapple" : `echo ${i}`)));
+  turn(a, c.id, "Work on it.", work, "Done.");
+  /** @type {number[]} */
+  const reads = [];
+  const opened = a.messageTexts.bind(a);
+  t.mock.method(a, "messageTexts", (/** @type {string[]} */ hashes) => (reads.push(hashes.length), opened(hashes)));
+  const { matches } = await a.grep(c.id, { text: "pineapple" });
+  assert.deepEqual(matches.map((/** @type {any} */ m) => [m.turn, m.hits, m.places.length]), [[1, 3, 3]]);
+  assert.ok(reads.length > 3 && Math.max(...reads) <= 100, reads.join(" "));
+});
+
 // (fails before: yes — there was no grep, and a load took only a session's id)
 test("the tool: 'current' is the session the call stands in, for a grep (its default) and a load; standing in none, it says so", async () => {
   /** @type {any[]} */

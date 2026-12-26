@@ -112,6 +112,28 @@ describe("a search that finds what the session was shown", () => {
   });
 });
 
+describe("a long turn's use", () => {
+  // (fails before: yes — the reply was split again for each memory: a turn of hours, shown 300, held the server for ten seconds)
+  test("a reply is read once, however many memories are judged by it", async () => {
+    await withBrain(({ archive, brain }) => {
+      const reply = Array.from({ length: 40_000 }, (_, i) => `word${(i * 7919) % 5000}`).join(" ");
+      /** @param {string} req @param {number} n */
+      const judged = (req, n) => {
+        /** @type {[string, string][]} */
+        const pairs = Array.from({ length: n }, (_, i) => [`e:${req}-${i}`, `Host alpha${i} answers beta${i} through gamma${i} at delta${i}.`]);
+        const since = performance.now();
+        shownThenReplied(brain, archive, req, pairs, { reply: `${reply} Host alpha3 answers beta3 through gamma3 at delta3.` });
+        return performance.now() - since;
+      };
+      judged("warm", 1);
+      const one = judged("one", 1);
+      const many = judged("many", 300);
+      assert.deepEqual([usedOf(archive, "c", "e:many-3"), usedOf(archive, "c", "e:many-4")], [[true], [false]]);
+      assert.ok(many < one * 20 + 200, `300 memories took ${Math.round(many)} ms, one ${Math.round(one)} ms`);
+    });
+  });
+});
+
 describe("per-memory counts and the rollup", () => {
   // (fails before: yes — nothing counted a memory's showings and uses over a window)
   test("each memory's showings, judged and used, over a window", async () => {

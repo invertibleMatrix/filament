@@ -862,6 +862,7 @@ export class MemoryService {
     archive.visitorsMemory = () => this.visitorsMemory();
     archive.awayWhy = (chainId, o) => this.awayWhy(chainId, o);
     this.#followFeed();
+    archive.checkpointApart();
     this.#prune();
     archive.packMessages({ delay: PACK_AFTER_MS });
     this.#dailyPrune = setInterval(() => {
@@ -1089,7 +1090,10 @@ export class MemoryService {
     try {
       await this.store?.stop?.();
     } catch {}
+    const archive = this.archive;
     this.stop();
+    // The archive's last checkpoint, by the thread that ends with it; one the disk holds up longer is made at the next start.
+    await Promise.race([archive?.checkpointsEnded(), new Promise((r) => setTimeout(r, 3000).unref())]);
   }
   reload() {
     this.start();
@@ -3202,11 +3206,12 @@ export class MemoryService {
     this.stop();
     const t0 = Date.now();
     try {
-      // The engine's process holds its database until it has ended, and a count or a packing of the archive's messages
+      // The engine's process holds its database until it has ended, and a count, a packing or a checkpoint of the archive
       // its own connection to the archive until it has stopped: the backup's copies go in after them, never under them.
       await (engine?.close ? engine.close() : engine?.stop?.());
       await archive?.messagesCounted();
       await archive?.messagesPacked();
+      await archive?.checkpointsEnded();
       const out = await this.backups.restoreFiles(dir, folder);
       // Restore replaces the live databases — a destructive act that should be durable and dated.
       const restored = Array.isArray(out) ? out.length : (out?.restored?.length ?? 0);

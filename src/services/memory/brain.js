@@ -1226,9 +1226,12 @@ export const idsInView = (placed, replacements) => {
 // Any script's words (the memory plan's c1, words.js): an ASCII text normalizes and splits as `[^a-z0-9]` did; a claim
 // in Urdu or Russian keys, compares and echoes by its own words, and one in Chinese or Japanese by its pairs of characters.
 const norm = normWords;
+/** A text's words, to weigh others by: read once where many are weighed against it. @param {unknown} s @returns {Set<string>} */
+const wordsOf = (s) => new Set(segmentsOf(s).filter(segmentCounts));
+/** The share of the shorter text's words the other holds. @param {unknown} a @param {unknown} b  a text, or its `wordsOf` */
 const overlap = (a, b) => {
-  const A = new Set(segmentsOf(a).filter(segmentCounts));
-  const B = new Set(segmentsOf(b).filter(segmentCounts));
+  const A = a instanceof Set ? a : wordsOf(a);
+  const B = b instanceof Set ? b : wordsOf(b);
   if (!A.size || !B.size) return 0;
   let n = 0;
   for (const w of A) if (B.has(w)) n++;
@@ -1727,13 +1730,35 @@ function erratumLine(e) {
   return `Memory correction: [${e.ref}] "${e.old}" no longer holds${e.nowRef ? ` — now [${e.nowRef}] "${e.now}"` : ""} (${e.by}, ${dateOf(e.at)}).`;
 }
 const engineWritten = (row) => /^(sleep_|memoria_)/.test(String(row?.source || "")) || row?.tier === "memoria";
-/** `replyGrams`: the reply's five-word runs, built once where many items are judged against one reply. @param {Set<any> | null} [replyGrams] */
-export function usedInReply(itemText, replyText, replyGrams = null) {
+/** A reply as items are judged against it: its words and its five-word runs. @param {string} text */
+const readReply = (text) => ({ words: wordsOf(text), runs: grams(text, 5) });
+/**
+ * Whether a reply repeats an item: a run of five of its words, or most of them.
+ * @param {string} itemText @param {string | ReturnType<typeof readReply>} reply  read once where many items are judged by it
+ */
+export function usedInReply(itemText, reply) {
+  const r = typeof reply === "string" ? readReply(reply) : reply;
   const g = grams(itemText, 5);
-  if (!g.size) return overlap(itemText, replyText) > 0.6;
-  const r = replyGrams || grams(replyText, 5);
-  for (const x of g) if (r.has(x)) return true;
-  return overlap(itemText, replyText) > 0.7;
+  if (!g.size) return overlap(itemText, r.words) > 0.6;
+  for (const x of g) if (r.runs.has(x)) return true;
+  return overlap(itemText, r.words) > 0.7;
+}
+/**
+ * What a turn said and did, read at the first item judged by it and kept for the rest: the hundreds of memories a long
+ * turn is shown are each judged by the whole of it.
+ * @param {string} replyText @param {any[]} workMessages
+ */
+function turnRead(replyText, workMessages) {
+  /** @type {ReturnType<typeof readReply> | null} */
+  let reply = null;
+  /** @type {Set<string> | null} */
+  let terms = null;
+  return {
+    /** @param {string} itemText */
+    said: (itemText) => !!replyText && usedInReply(itemText, (reply ??= readReply(replyText))),
+    /** The words its tool calls carried. */
+    terms: () => (terms ??= workMessages.length ? workTermsOf(workMessages) : new Set()),
+  };
 }
 /**
  * A text's words as the judge of a turn's work reads them, in any script: `normWords`' runs of letters, marks and
@@ -3456,9 +3481,9 @@ export class MemoryBrain {
         const reminders = calls.flatMap((c) => this.remindersFor({ projectId: sit.project.id, chainId: chain.id, turnId: out.turn, tool: c.name, input: c.input }));
         const byKind = { pitfall: reminders.filter((m) => m.kind === "pitfall"), thread: reminders.filter((m) => m.kind === "thread") };
         const actIds = (this.getConfig()?.rules?.act || []).map(String).filter(Boolean);
-        const callText = actIds.length ? toolCallsText(prev) : "";
+        const callText = wordsOf(actIds.length ? toolCallsText(prev) : "");
         const acting = [];
-        for (const id of callText ? actIds : []) {
+        for (const id of callText.size ? actIds : []) {
           // Listed as a line shows it (`i<n>`), or by its engine row's id.
           const ref = this.resolveRef(id);
           const it = ref.type === "item" ? ref.item : null;
@@ -4029,14 +4054,13 @@ export class MemoryBrain {
    * The briefings a turn's ticks renewed (`#renewedIn`), each judged by the turn's reply as a request's showing is
    * (`afterReply`): each id used where the reply repeats a phrase of it or its calls carry a word of it rare across
    * memory, and the tick's request used where any was.
-   * @param {{ requestId: string, pairs: [string, string][] }[]} renewed @param {string} replyText @param {any[]} workMessages
+   * @param {{ requestId: string, pairs: [string, string][] }[]} renewed @param {ReturnType<typeof turnRead>} read
    */
-  #judgeRenewed(renewed, replyText, workMessages) {
-    const terms = workMessages.length ? workTermsOf(workMessages) : new Set();
+  #judgeRenewed(renewed, read) {
+    const terms = read.terms();
     const rare = terms.size ? this.rareTerms() : () => false;
-    const replyGrams = replyText ? grams(replyText, 5) : null;
     for (const r of renewed) {
-      const used = [...new Set(r.pairs.filter(([, t]) => (replyText && usedInReply(t, replyText, replyGrams)) || usedInWork(t, terms, rare)).map(([id]) => id))];
+      const used = [...new Set(r.pairs.filter(([, t]) => read.said(t) || usedInWork(t, terms, rare)).map(([id]) => id))];
       this.archive.injections.markUsed(r.requestId, used.length ? 1 : 0, used);
     }
     currentTrace()?.step("renewed briefing's use judged", { briefings: renewed.length, note: "a briefing the loop's tick renewed after a compaction mid-turn, judged by the turn's reply" });
@@ -4050,9 +4074,9 @@ export class MemoryBrain {
    * (`#keepBriefing`) —, and every use sets its last use (`usedNow`): a fork, whose
    * briefing was its parent's, has no showing to credit, and a session's later use counts as late as it came. Its texts
    * are the ones the briefing was judged by, else, where Filament started since, the claims' own.
-   * @param {string} requestId @param {string} replyText @param {any[]} workMessages
+   * @param {string} requestId @param {string} replyText @param {any[]} workMessages @param {ReturnType<typeof turnRead>} read
    */
-  #judgeBriefing(requestId, replyText, workMessages) {
+  #judgeBriefing(requestId, replyText, workMessages, read) {
     const due = this.#briefingDue.get(requestId);
     if (!due) return;
     this.#briefingDue.delete(requestId);
@@ -4066,10 +4090,9 @@ export class MemoryBrain {
     }
     if (!pairs.length) return;
     const credited = this.#briefingCredited.get(due.chainId) || new Set();
-    const terms = workMessages.length ? workTermsOf(workMessages) : new Set();
+    const terms = read.terms();
     const rare = terms.size ? this.rareTerms() : () => false;
-    const replyGrams = replyText ? grams(replyText, 5) : null;
-    const used = [...new Set(pairs.filter(([, t]) => (replyText && usedInReply(t, replyText, replyGrams)) || usedInWork(t, terms, rare)).map(([id]) => id))];
+    const used = [...new Set(pairs.filter(([, t]) => read.said(t) || usedInWork(t, terms, rare)).map(([id]) => id))];
     if (!used.length) return;
     const fresh = used.filter((id) => !credited.has(id));
     const shown = new Set(fresh.length ? this.archive.injections.creditShownIn(due.chainId, fresh, "briefing") : []);
@@ -4462,7 +4485,11 @@ export class MemoryBrain {
       const t = this.now();
       let considered = 0,
         kept = 0;
-      const best = (text) => Math.max(0, ...all.map((q) => overlap(q, text)));
+      const asked = all.map(wordsOf);
+      const best = (text) => {
+        const words = wordsOf(text);
+        return Math.max(0, ...asked.map((q) => overlap(q, words)));
+      };
       const reached = home === undefined ? [undefined] : home === null ? [null] : [home, null];
       for (const it of reached.flatMap((pid) => this.archive.items.list({ projectId: pid, limit: 200 }))) {
         if (isRetired(it.status) || oldAbility(it.kind)) continue;
@@ -4633,9 +4660,10 @@ export class MemoryBrain {
    */
   withdrawnWords(chainId, turnId, words, check, env) {
     if (!chainId || turnId == null) return false;
-    return this.archive.items
-      .ofTurn(chainId, turnId)
-      .some((/** @type {any} */ it) => overlap(it.text, words) >= 0.5 && (isRetired(it.status) || it.kind === "procedure" || this.#standing(it, check, env).hold));
+    const claims = this.archive.items.ofTurn(chainId, turnId);
+    if (!claims.length) return false;
+    const quoted = wordsOf(words);
+    return claims.some((/** @type {any} */ it) => overlap(it.text, quoted) >= 0.5 && (isRetired(it.status) || it.kind === "procedure" || this.#standing(it, check, env).hold));
   }
   /**
    * Whether a ranked claim is held back, and the flags its line carries: its files (`#anchorState`, M3-3), the
@@ -6201,6 +6229,7 @@ export class MemoryBrain {
       // The briefings the turn's ticks renewed, judged by its reply (`#renewedIn`).
       const renewed = requestId ? this.#renewed.get(requestId) : undefined;
       if (renewed) this.#renewed.delete(/** @type {string} */ (requestId));
+      const read = turnRead(replyText, workMessages);
       if (unjudged) {
         this.lastTexts.delete(requestId);
         this.#tried.delete(/** @type {string} */ (requestId));
@@ -6209,9 +6238,9 @@ export class MemoryBrain {
       } else if (requestId && injectedIds.length) {
         const texts = this.lastTexts.get(requestId) || null;
         this.lastTexts.delete(requestId);
-        const said = texts && replyText ? new Set(texts.filter(([, t]) => usedInReply(t, replyText)).map(([id]) => id)) : new Set();
+        const said = new Set((texts || []).filter(([, t]) => read.said(t)).map(([id]) => id));
         // What its tool calls did counts too (b4): a rule obeyed in a command is used, though the reply never says it.
-        const terms = texts && workMessages.length ? workTermsOf(workMessages) : new Set();
+        const terms = texts ? read.terms() : new Set();
         const rare = terms.size ? this.rareTerms() : () => false;
         const done = texts ? texts.filter(([id, t]) => !said.has(id) && usedInWork(t, terms, rare)).map(([id]) => id) : [];
         const usedIds = [...said, ...done];
@@ -6237,8 +6266,8 @@ export class MemoryBrain {
           note: "an item counts as used when the reply repeats a phrase of it, or the turn's tool calls carry a word of it that is rare across memory — each item on its own; facts unused three times running fade, rules and preferences never do",
         });
       } else if (requestId) tr?.step("nothing to judge", { note: "no memory was added to this request" });
-      if (requestId && !unjudged) this.#judgeBriefing(requestId, replyText, workMessages);
-      if (renewed && !unjudged) this.#judgeRenewed(renewed, replyText, workMessages);
+      if (requestId && !unjudged) this.#judgeBriefing(requestId, replyText, workMessages, read);
+      if (renewed && !unjudged) this.#judgeRenewed(renewed, read);
     } catch (/** @type {any} */ e) {
       this.log("warn", `memory: afterReply bookkeeping failed (${e.message.slice(0, 120)})`);
       tr?.step("bookkeeping failed", { error: e.message.slice(0, 120) });

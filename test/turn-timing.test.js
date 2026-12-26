@@ -12,6 +12,7 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { turnClock } from "../src/app/sessions/service.js";
 import { watchLoopStalls } from "../src/services/loop-stall.js";
+import { DatabaseSync } from "node:sqlite";
 import { doing, routeOf, underWay, whileDoing } from "../src/core/doing.js";
 
 describe("turnClock", () => {
@@ -183,6 +184,35 @@ describe("a held event loop is an operation", () => {
     assert.ok(!underWay(500).some((x) => x.what === "POST /api/sessions/:/messages"), "a request let go as it ends");
     assert.equal(routeOf("GET", "/api/memory/sessions/0f3a9/grep"), "GET /api/memory/sessions/:/grep", "an id, a name or a number said as :");
     assert.equal(routeOf(undefined, "/"), "GET /");
+  });
+  // (fails before: yes — a stall named the requests that waited, never what held them)
+  test("from the second stall on, the function that holds the thread is named: a loop's, and a database call's", async () => {
+    /** @type {any[]} */
+    const ops = [];
+    const w = watchLoopStalls({ ops: { record: (kind, title, o) => ops.push({ kind, title, ...o }) }, thresholdMs: 600, everyMs: 50 });
+    const slowQueries = () => {
+      const db = new DatabaseSync(":memory:");
+      const one = () => db.prepare("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000000) SELECT count(*) AS n FROM c").get();
+      const end = Date.now() + 1500;
+      while (Date.now() < end) one();
+      db.close();
+    };
+    try {
+      hold(900);
+      await until(() => ops.length === 1, "the first stall's warning", { timeoutMs: 3000 });
+      assert.equal(ops[0].detail.where, undefined, "nothing read the thread yet");
+      await new Promise((r) => setTimeout(r, 600));
+      hold(1200);
+      await until(() => ops.length === 2, "the second's", { timeoutMs: 3000 });
+      assert.match(ops[1].detail.where.find((/** @type {string} */ f) => !f.includes("node:")) || "", /^hold .*turn-timing\.test\.js:\d+$/);
+      assert.match(ops[1].title, / in .*hold .*turn-timing\.test\.js:\d+/);
+      await new Promise((r) => setTimeout(r, 300));
+      slowQueries();
+      await until(() => ops.length === 3, "the third's", { timeoutMs: 3000 });
+      assert.match(ops[2].detail.where.join(" < "), /slowQueries .*turn-timing\.test\.js:\d+/);
+    } finally {
+      w.stop();
+    }
   });
   test("the server names what it has under way: each request as it comes, each tool's call, the loop's too", () => {
     assert.match(readFileSync("src/http/front-door.js", "utf8"), /res\.once\("close", doing\(routeOf\(req\.method, req\.url\)\)\);/);

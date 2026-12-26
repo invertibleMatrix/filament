@@ -245,8 +245,10 @@ test("restore: the count of the archive's messages has ended before the backup's
     const engine = w.svc.store;
     await (engine.close ? engine.close() : engine.stop());
     w.svc.store = null;
-    const file = w.svc.archive.file;
-    w.svc.archive.close();
+    const { archive } = w.svc;
+    const file = archive.file;
+    archive.close();
+    await archive.checkpointsEnded();
     const db = new DatabaseSync(file);
     db.exec("DROP TRIGGER IF EXISTS message_kept; DROP TRIGGER IF EXISTS message_dropped; DROP TABLE IF EXISTS message_totals;");
     db.close();
