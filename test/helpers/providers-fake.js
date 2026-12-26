@@ -61,7 +61,7 @@ export function fakeBus() {
 /**
  * The server.
  * @param {{ upstreams?: any[], version?: number, catalogue?: any[], families?: Record<string, any[]>, cards?: Record<string, any[]>,
- *   info?: Record<string, any>, models?: any[], usage?: any[], slots?: any[], probe?: any, test?: any }} [o]
+ *   info?: Record<string, any>, models?: any[], usage?: any[], slots?: any[], probe?: any, test?: any, health?: Record<string, any> }} [o]
  *   `families`, `cards`: the caps answer by provider; `info`: GET /api/models' `upstreams`; `models`: its `models`; `usage`: the day store's rows; `slots`: GET /api/subagents/slots' rows
  */
 export function fakeServer(o = {}) {
@@ -74,6 +74,8 @@ export function fakeServer(o = {}) {
     info: o.info || {},
     models: o.models || [],
     usage: o.usage || [],
+    /** How each provider's requests go now, as the health board says it. @type {Record<string, any>} */
+    health: structuredClone(o.health || {}),
     /** Each model's limit across your chats and what holds it, as `GET /api/subagents/slots` lists them. @type {any[]} */
     slots: structuredClone(o.slots || []),
     probe: o.probe ?? { ok: true, status: 200, ms: 90, models: [], families: [], other: [] },
@@ -151,6 +153,8 @@ export function fakeServer(o = {}) {
       const families = Object.entries(s.families).flatMap(([up, fs]) => fs.filter((f) => f.kind !== "other").map((f) => ({ ...f, upstream: up })));
       return { models: s.models, upstreams: s.info, families };
     }
+    if (p === "/usage/upstreams") return { upstreams: {}, health: structuredClone(s.health) };
+    if ((m = /^\/health\/([^/]+)\/reset$/.exec(p)) && method === "POST") return delete s.health[decodeURIComponent(m[1])], { ok: true };
     if (p === "/usage/days") return { total: { rows: s.usage } };
     if (p === "/subagents/slots" && method === "GET") return { default: null, most: 64, rows: structuredClone(s.slots) };
     if (p === "/subagents/slots" && method === "PUT") {

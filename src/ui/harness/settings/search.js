@@ -21,9 +21,10 @@ import { state } from "../state.js";
  * A row of a page as its list says it: a hand-drawn row by its label (`also`: the label it has in another state;
  * `words`: more words it is found by, `desc` where the page draws its description from the list; `start`: what its
  * page opens on to show it — a tab), one schema leaf by its `path` (`label` where the page names it otherwise), or a
- * schema group's leaves as the page draws them (`skip`: the paths it leaves out).
+ * schema group's leaves as the page draws them (`skip`: the paths it leaves out; `rest`: All settings', which holds
+ * every setting: only those no other page draws are found there, each opening its own group).
  * @typedef {{ label?: string, also?: readonly string[], desc?: string, words?: string, path?: string, group?: string,
- *   skip?: readonly string[], start?: string }} SearchRow
+ *   skip?: readonly string[], start?: string, rest?: boolean }} SearchRow
  */
 /**
  * Where a result leads: its section; what the section opens on (`start`); the row, by its label or a selector.
@@ -102,24 +103,30 @@ export function schemaHits(sections, rows, schema, state) {
   /** @type {Hit[]} */
   const out = [];
   const cfg = state?.config || {};
-  for (const [section, list] of Object.entries(rows)) {
+  /** @type {Set<string>} */
+  const drawn = new Set();
+  // All settings' last, whatever its place on the page: a setting with a row of its own elsewhere is found there.
+  const pages = Object.entries(rows).sort(([, a], [, b]) => Number(a.some((r) => r.rest)) - Number(b.some((r) => r.rest)));
+  for (const [section, list] of pages) {
     const where = sections.find((s) => s.id === section)?.label || section;
     /** @param {string} path @param {any} leaf @param {SearchRow} [r] */
     const add = (path, leaf, r) => {
       // A credential's row says whether it is set (lib/config-rows.js): found by its words, never by its value.
       const secret = leaf?.type === "secret";
       if (!isLeaf(leaf) || (!secret && leafControlKind(leaf) === "none")) return;
+      if (r?.rest && drawn.has(path)) return;
+      drawn.add(path);
       out.push({
         label: r?.label || keyWords(path.split(".").pop() || path),
         where,
         desc: r?.desc ?? plain(leaf.description),
         words: secret ? path : `${path} ${valueWords(getDotted(cfg, path))}`,
-        go: { section, selector: `[data-path=${quoted(path)}]`, ...(r?.start ? { start: r.start } : {}) },
+        go: { section, selector: `[data-path=${quoted(path)}]`, ...(r?.rest ? { start: `at:${path}` } : r?.start ? { start: r.start } : {}) },
       });
     };
     for (const r of list) {
       if (r.path) add(r.path, getDotted(schema?.config, r.path), r);
-      if (r.group) for (const [path, leaf] of groupLeaves(schema, r.group, new Set(r.skip || []))) add(path, leaf);
+      if (r.group) for (const [path, leaf] of groupLeaves(schema, r.group, new Set(r.skip || []))) add(path, leaf, r.rest ? r : undefined);
     }
   }
   return out;

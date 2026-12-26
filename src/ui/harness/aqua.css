@@ -1814,7 +1814,7 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 .settings-item[href$="/agents"] .settings-ic { --tile: var(--color-sys-cyan); }
 .settings-item[href$="/models"] .settings-ic { --tile: var(--color-sys-indigo); }
 .settings-item[href$="/usage"] .settings-ic { --tile: var(--color-sys-green); }
-.settings-item[href$="/records"] .settings-ic { --tile: var(--color-sys-orange); }
+.settings-item[href$="/requests"] .settings-ic { --tile: var(--color-sys-indigo); }
 .settings-item[href$="/features"] .settings-ic { --tile: var(--color-sys-teal); }
 .settings-item[href$="/providers"] .settings-ic { --tile: var(--color-sys-orange); }
 .settings-item[href$="/permissions"] .settings-ic { --tile: var(--color-sys-green); }

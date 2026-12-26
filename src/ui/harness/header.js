@@ -9,6 +9,7 @@
 // panes: a running flow's line (views/flow.js), the pane buttons and the Layout button (the app mounts them:
 // panes/pane-buttons.js), Open in — a menu of the editors (URL schemes, remembered) and the system's file manager — and
 // Help (local docs). The status capsule stands under the message box (composer.js).
+import { openDocs } from "./views/docs-reader.js";
 import { h, setHtml } from "../lib/dom.js";
 import { api, apiShared, remotePage } from "./lib/api.js";
 import { ICONS, icon } from "./lib/icons.js";
@@ -454,7 +455,7 @@ export function createHeader(cb) {
   // --- Help ---
   const helpBtn = h("button", { class: "ghost icon hdr-help", type: "button", "aria-label": "Help", html: ICONS.circleHelp });
   const helpItems = () => [
-    { label: "Product docs", icon: "fileText", onClick: () => window.open("/ui/index.html#docs", "_blank", "noopener") },
+    { label: "Product docs", icon: "fileText", onClick: () => void openDocs() },
     { label: "Keyboard shortcuts", icon: "circleHelp", onClick: () => { location.hash = routeFor("settings", { section: "shortcuts" }); } },
     ...(cb.onWelcome ? [{ label: "Welcome tour", icon: "sparkles", onClick: () => cb.onWelcome?.() }] : []),
   ];

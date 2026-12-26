@@ -516,6 +516,7 @@ button.tg-fold:hover { background: var(--inst-track); }
 .tg-rd.has-outline { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
 .tg-rd-outline { position: sticky; top: 0; display: flex; flex-direction: column; gap: 1px; max-height: calc(100dvh - 140px); overflow: auto; padding-right: 8px; border-right: 1px solid var(--inst-sep); }
 .tg-rd-go { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-xs); color: var(--inst-label-2); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tg-rd-outline > * { flex: none; }
 .tg-rd-go:hover { background: var(--inst-track); color: var(--inst-label); }
 .tg-rd-go:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: -2px; }
 .tg-rd-go.is-h1 { font-weight: 650; color: var(--inst-label); }
@@ -908,3 +909,13 @@ button.tg-fold:hover { background: var(--inst-track); }
 /* Less motion: the dock's lines do not ring. */
 [data-motion="reduced"] .dock-asks > * { transition: none; }
 @media (prefers-reduced-motion: reduce) { .dock-asks > * { transition: none; } }
+/* Filament's own documents, in the same reader: their names over it, a search over the outline. */
+.dcs-head { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.dcs-tabs { display: flex; gap: 2px; }
+.dcs-tab { flex: none; padding: 5px 11px; border: 0; border-radius: 7px; background: none; color: var(--inst-label-2); font: inherit; font-size: var(--text-ui-sm); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.dcs-tab:hover { background: var(--inst-track); color: var(--inst-label); }
+.dcs-tab[aria-selected="true"] { background: var(--inst-track); color: var(--inst-label); font-weight: 600; }
+.dcs-tab:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: -2px; }
+.dcs-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 0 0 6px; }
+.dcs-side .tg-rd-outline { position: static; max-height: calc(100dvh - 180px); }
+.dcs-search { width: 100%; }

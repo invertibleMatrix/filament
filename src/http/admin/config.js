@@ -9,9 +9,12 @@ import {
   redactConfig,
   mergeSecrets,
   secretsNow,
+  configText,
   configView,
+  editedConfig,
   forgottenIn,
   generateKey,
+  unknownIn,
 } from "../../services/config/store.js";
 import { getTemplate, applyTemplate, templateOffWhy, templatesFor } from "../../services/config/templates.js";
 import { read9routerConnections, applyImport } from "../../services/config/import-9router.js";
@@ -130,6 +133,51 @@ export function configRoutes(a) {
       version: config.version(),
     });
   };
+  /**
+   * A whole configuration sent in, weighed: why it is not saved (`no`), else what stands once it is and what moves.
+   * @param {any} r  the request @param {any} incoming @param {any} was  the configuration its sender read
+   * @returns {{ no: { status: number, body: any }, merged?: any } | { no: null, merged: any, diff: any[], forget: string[], restartNeeded: boolean }}
+   */
+  const weighed = (r, incoming, was) => {
+    const refused = (/** @type {number} */ status, /** @type {any} */ body) => ({ no: { status, body } });
+    let merged;
+    try {
+      merged = normalizeConfig(secretsNow(mergeSecrets(incoming, was, { unreadable: config.unreadable() }), was, config.get()));
+    } catch (/** @type {any} */ e) {
+      if (Number.isInteger(e?.status)) return refused(e.status, { error: e.message });
+      throw e;
+    }
+    // A secret this secret.key cannot open that the page sent back empty was removed on purpose: this save forgets it,
+    // where a field merely left empty sends its placeholder and keeps it (`forgottenIn`).
+    const forget = forgottenIn(incoming, config.unreadable());
+    keyFromLetGo(merged, config.get());
+    const v = validateConfig(merged);
+    if (!v.ok) return refused(400, { error: "validation failed", errors: v.errors });
+    if (plantsKeys(r, merged, config.get())) return refused(403, { error: KEYS_SET_HERE });
+    const unpressed = pressNeeded(r, merged, config.get());
+    if (unpressed) return refused(403, { error: unpressed, press: true });
+    // A save that moves the host or port waits for a restart, unless it moves them back to where Filament listens; so
+    // does one that names the pack Filament starts with.
+    const at = listening();
+    const now = config.get().server;
+    const restartNeeded =
+      merged.server.pack !== now.pack ||
+      ((merged.server.port !== now.port || merged.server.host !== now.host) && (!at || merged.server.port !== at.port || merged.server.host !== at.host));
+    // Read before the save replaces the live object; its credentials are masked.
+    return { no: null, merged, diff: describeDiff(config.get(), merged), forget, restartNeeded };
+  };
+  /** A weighed configuration saved, and said in the log. @param {any} w */
+  const keepConfig = ({ merged, diff, forget, restartNeeded }) => {
+    config.set(merged);
+    config.save({ forget });
+    log("info", `config saved${restartNeeded ? " (restart Filament to apply its host, port or pack)" : ""}`);
+    const count = diff.length + forget.length;
+    ops.record("config", `configuration saved (${count} change${count === 1 ? "" : "s"})`, {
+      sub: "save",
+      level: restartNeeded ? "warn" : "info",
+      detail: { count, restartNeeded, changes: [...configChangesForOp(diff), ...forget.map((/** @type {string} */ where) => `${where}: •••• (secret, unreadable) → removed`)] },
+    });
+  };
   return [
     ["GET", "/schema", (r) => sendJson(r.res, 200, schemaAsJson())],
     ["GET", "/templates", (r) => sendJson(r.res, 200, { templates: templatesFor(config.get()) })],
@@ -152,54 +200,49 @@ export function configRoutes(a) {
         const was = read == null || Number(read) === config.version() ? config.get() : config.at(Number(read));
         if (!was)
           return sendJson(res, 409, { error: "Not saved: this page's edits were read too long ago to tell which keys changed since. Discard them (or reload the page) and make them again.", version: config.version() });
-        let merged;
+        const w = weighed(r, incoming, was);
+        if (w.no) return sendJson(res, w.no.status, w.no.body);
+        keepConfig(w);
+        return sendJson(res, 200, { ok: true, ...configView(config), version: config.version(), restartNeeded: w.restartNeeded });
+      },
+    ],
+    // The settings file as text, for Settings › All settings: what differs from Filament's defaults, secrets as
+    // placeholders. A text sent back is weighed first (`check`): what it changes, the names Filament has no setting for,
+    // why it cannot be saved.
+    ["GET", "/config/text", (r) => sendJson(r.res, 200, { text: configText(config), version: config.version() })],
+    [
+      "PUT",
+      "/config/text",
+      async (r) => {
+        const { res } = r;
+        const b = (await r.json()) || {};
+        if (Number(b.base) !== config.version()) return sendJson(res, 409, staleAnswer(config, Number(b.base)));
+        let incoming;
         try {
-          merged = normalizeConfig(secretsNow(mergeSecrets(incoming, was, { unreadable: config.unreadable() }), was, config.get()));
+          incoming = editedConfig(b.text, config.get());
         } catch (/** @type {any} */ e) {
           if (Number.isInteger(e?.status)) return sendJson(res, e.status, { error: e.message });
           throw e;
         }
-        // A secret this secret.key cannot open that the page sent back empty was removed on purpose: this save forgets it,
-        // where a field merely left empty sends its placeholder and keeps it (`forgottenIn`).
-        const forget = forgottenIn(incoming, config.unreadable());
-        keyFromLetGo(merged, config.get());
-        const v = validateConfig(merged);
-        if (!v.ok) return sendJson(res, 400, { error: "validation failed", errors: v.errors });
-        if (plantsKeys(r, merged, config.get())) return sendJson(res, 403, { error: KEYS_SET_HERE });
-        const unpressed = pressNeeded(r, merged, config.get());
-        if (unpressed) return sendJson(res, 403, { error: unpressed, press: true });
-        // A save that moves the host or port waits for a restart, unless it moves them back to where Filament listens; so
-        // does one that names the pack Filament starts with.
-        const at = listening();
-        const restartNeeded =
-          merged.server.pack !== config.get().server.pack ||
-          ((merged.server.port !== config.get().server.port || merged.server.host !== config.get().server.host) &&
-            (!at || merged.server.port !== at.port || merged.server.host !== at.host));
-        // Capture the redacted diff before config.set replaces the live object.
-        const diff = describeDiff(config.get(), merged);
-        config.set(merged);
-        config.save({ forget });
-        log("info", `config saved${restartNeeded ? " (restart Filament to apply its host, port or pack)" : ""}`);
-        const count = diff.length + forget.length;
-        ops.record("config", `configuration saved (${count} change${count === 1 ? "" : "s"})`, {
-          sub: "save",
-          level: restartNeeded ? "warn" : "info",
-          detail: { count, restartNeeded, changes: [...configChangesForOp(diff), ...forget.map((where) => `${where}: •••• (secret, unreadable) → removed`)] },
-        });
-        return sendJson(res, 200, { ok: true, ...configView(config), version: config.version(), restartNeeded });
+        const w = weighed(r, incoming, config.get());
+        if (w.no) return sendJson(res, w.no.status, w.no.body);
+        const said = { changes: changeLines(w.diff), unknown: unknownIn(incoming, w.merged), restartNeeded: w.restartNeeded };
+        if (b.check === true) return sendJson(res, 200, { ok: true, ...said, version: config.version() });
+        if (w.diff.length || w.forget.length) keepConfig(w);
+        return sendJson(res, 200, { ok: true, ...said, text: configText(config), version: config.version() });
       },
     ],
     // What changed since a version a page read (HS-D3): the console's bar names it.
     ["GET", "/config/changes", (r) => sendJson(r.res, 200, changesAnswer(config, Number(r.url.searchParams.get("since"))))],
-    // The harness's Filament pages (HS-4): a write names the fields it changes, `{ set: { path: value }, unset: [path],
-    // base }`, against the configuration as it stands.
+    // Settings' own pages (HS-4): a write names the fields it changes, `{ set: { path: value }, unset: [path], secret:
+    // { path: credential }, base }`, against the configuration as it stands.
     [
       "PATCH",
       "/config/fields",
       async (r) => {
         const b = (await r.json()) || {};
         try {
-          const out = changeFields(config, { set: b.set, unset: b.unset, base: b.base == null ? null : Number(b.base) }, listening(), { refuse: (was, next) => (plantsKeys(r, next, was) ? KEYS_SET_HERE : pressNeeded(r, next, was)) });
+          const out = changeFields(config, { set: b.set, unset: b.unset, secret: b.secret, base: b.base == null ? null : Number(b.base) }, listening(), { refuse: (was, next) => (plantsKeys(r, next, was) ? KEYS_SET_HERE : pressNeeded(r, next, was)) });
           if (out.changes.length)
             ops.record("config", `settings changed in the harness (${out.changes.length} change${out.changes.length === 1 ? "" : "s"})`, {
               sub: "fields",

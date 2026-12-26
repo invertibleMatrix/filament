@@ -1842,3 +1842,59 @@ button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; te
 .rqd-copy { position: absolute; z-index: 1; top: 14px; right: 8px; }
 .rqd-note { color: var(--aq-label-2); }
 .rqd-foot { display: flex; gap: 8px; }
+
+/* Settings › All settings: every setting under what it is about, the groups folded until one is opened or searched. */
+.all-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.all-search { flex: 0 1 260px; min-width: 160px; }
+.all-count { color: var(--aq-label-2); font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; }
+.all-list { margin-top: 14px; }
+.all-group { border-bottom: 1px solid var(--aq-hairline); }
+.all-group:first-child { border-top: 1px solid var(--aq-hairline); }
+.all-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 4px; border: 0; background: none; color: var(--aq-label); font: inherit; text-align: left; cursor: pointer; }
+.all-head:disabled { cursor: default; }
+.all-head:not(:disabled):hover { background: var(--aq-control-hover); }
+.all-head:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: -2px; border-radius: 6px; }
+.all-chev { display: inline-flex; flex: none; color: var(--aq-label-3); transition: rotate 150ms ease-out; }
+.all-chev svg { width: 14px; height: 14px; }
+.all-head[aria-expanded="true"] .all-chev { rotate: 90deg; }
+.all-name { flex: 1; min-width: 0; }
+.all-name b { display: block; font-size: var(--text-ui-base); font-weight: 600; }
+.all-name span { color: var(--aq-label-2); font-size: var(--text-ui-sm); }
+.all-n { flex: none; color: var(--aq-label-2); font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; }
+.all-rows { padding: 0 4px 10px 28px; }
+.all-path { color: var(--aq-label-2); font-family: var(--mono); font-size: var(--text-ui-xs); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .all-chev { transition: none; } }
+[data-motion="reduced"] .all-chev { transition: none; }
+
+/* The same settings as text, and what a save would change, said under them. */
+.cft { display: flex; flex-direction: column; gap: 12px; }
+.cft-back { display: inline-flex; align-items: center; gap: 5px; margin-left: -8px; }
+.cft-area { flex: none; width: 100%; min-height: 220px; height: 56vh; padding: 12px 14px; resize: vertical; font-family: var(--mono); font-size: var(--text-ui-sm); line-height: 1.55; tab-size: 2; white-space: pre; overflow: auto; }
+.cft-said { font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label-2); }
+.cft-said :is(p, ul) { margin: 0; }
+.cft-said ul { margin-top: 5px; padding-left: 18px; overflow-wrap: anywhere; }
+.cft-head { color: var(--aq-label); font-weight: 550; }
+.cft-said.is-same .cft-head, .cft-said.is-wait .cft-head { color: var(--aq-label-2); font-weight: 400; }
+.cft-said.is-bad .cft-head { color: var(--color-sys-red-text); }
+.cft-warn { margin-top: 8px !important; color: var(--aq-needs-text); }
+.cft-said .pt-btn { margin-top: 10px; }
+
+/* What Filament has to tell, over a page until it is dismissed (alerts.js), and the marks that lead to it. */
+.al-strip:empty { display: none; }
+.al-strip { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.rq .al-strip { padding: 10px 16px 0; }
+.settings-main > .al-strip, .settings-body > .al-strip { margin-bottom: 14px; }
+.al-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 9px 9px 12px; border-radius: 10px; background: color-mix(in oklab, var(--color-sys-orange) 12%, transparent); font-size: var(--text-ui-sm); line-height: 1.45; }
+.al-ic { display: inline-flex; flex: none; padding-top: 2px; color: var(--aq-needs-text); }
+.al-ic svg { width: 14px; height: 14px; }
+.al-words { flex: 1; min-width: 0; color: var(--aq-label); overflow-wrap: anywhere; }
+.al-words b { font-weight: 600; }
+.al-words p { margin: 1px 0 0; }
+.al-at { margin-left: 8px; }
+.al-at, .al-more { color: var(--aq-label-2); }
+.settings-mark { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--color-sys-orange); }
+.sess-top-btn.has-mark { position: relative; }
+.sess-top-btn.has-mark::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-orange); box-shadow: 0 0 0 2px var(--color-background); }
+.mbk-more { margin: 6px 0 0; }
+.prov-rest { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in oklab, var(--color-sys-orange) 12%, transparent); color: var(--aq-label); font-size: var(--text-ui-sm); line-height: 1.5; }
+.prov-rest > span { min-width: 0; overflow-wrap: anywhere; }

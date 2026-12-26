@@ -108,7 +108,7 @@ describe("the words: each page's rows (HS-D68)", () => {
     const listens = findHits(hits, "listens on")[0];
     assert.deepEqual([listens?.label, listens?.where], ["Listens on", "Connect other apps"], "the page's own label");
     assert.ok(findHits(hits, `server.port ${srv.state.config.server.port}`).some((x) => x.label === "Port"), "by its value");
-    assert.ok(!hits.some((x) => String(x.go.selector).includes("agentLoop.systemPrompt")), "the system prompt has its own page");
+    assert.deepEqual(hits.filter((x) => String(x.go.selector).includes("agentLoop.systemPrompt")).map((x) => x.where), ["All settings"], "a setting its page draws in its own way is found where every one is");
     assert.ok(!hits.some((x) => /apiKey|inboundKeys"/.test(String(x.go.selector))), "a credential is no row");
   });
 
@@ -121,10 +121,10 @@ describe("the words: each page's rows (HS-D68)", () => {
     });
     for (const [section, render] of PAGES.slice(0, 2)) assert.deepEqual(foundLeaves(section, srv), await drawnLeaves(render, srv), section);
     const hits = schemaHits(SECTIONS, ROWS, srv.schema, srv.state);
-    // Agent loop is drawn by hand now (the owner's of 11-09): a setting the schema adds there waits for its row, found
-    // as it is drawn — not at all.
-    assert.deepEqual(findHits(hits, "brand new"), []);
-    assert.deepEqual(findHits(hits, "also new").map((x) => x.where), ["Data and privacy"]);
+    // Agent loop is drawn by hand (the owner's of 11-09): a setting the schema adds there is All settings' until it has
+    // a row of its own, and one with a row is found at its own page alone.
+    assert.deepEqual(findHits(hits, "brand new").map((x) => [x.where, x.go.start]), [["All settings", "at:agentLoop.brandNew"]]);
+    assert.deepEqual(findHits(hits, "also new").filter((x) => x.label === "Also new").map((x) => x.where), ["Data and privacy"]);
   });
 
   // (fails before: yes — HC-115: a hand-drawn page's rows had no words to be found by)
@@ -139,7 +139,7 @@ describe("the words: each page's rows (HS-D68)", () => {
       instructions: ["instructions.js"],
       "language-servers": ["language-servers.js"],
       context: ["context.js", "../panes/context-how.js"],
-      memory: ["memory.js", "memory-chats.js", "memory-about-you.js", "memory-engine.js"],
+      memory: ["memory.js", "memory-chats.js", "memory-about-you.js", "memory-engine.js", "memory-backups.js"],
       connect: ["connect.js"],
       "agent-loop": ["agent-loop.js"],
       space: ["space.js"],
@@ -147,6 +147,7 @@ describe("the words: each page's rows (HS-D68)", () => {
       experimental: ["experimental.js"],
       about: ["about.js"],
     });
+    // All settings' rows are the schema's (test/all-settings.test.js).
     const LABEL = /(?:\brow\(|\b(?:switchRow|linesRow|onOff)\(\s*"[^"]*",)\s*"([^"]+)"|"(?:settings-row-label|prov-crow-label)" \}, "([^"]+)"/g;
     const FIELD = /kit\.field\("([^"]+)"(?:, \{ label: "([^"]*)")?/g;
     const GROUP = /kit\.group\("([^"]+)"/g;

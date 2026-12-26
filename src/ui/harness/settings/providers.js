@@ -7,8 +7,8 @@
 // - *A provider's page* takes the list's place: its head (Test, the switch), Connection (the key, sealed, with Replace;
 //   how it bills; its plan), Models (lib/model-rows.js, with each model's
 //   backups here: lib/model-backups.js), Advanced (its id, name, prefix — Add fills it in, so it waits here since the
-//   cleanup of 11-09 —, kind, auth style, wire API, models path, address, extra headers, the rule overrides the console
-//   holds), and Remove, which first says what goes with it. Qoder cloud signs in with the browser instead of a key.
+//   cleanup of 11-09 —, kind, auth style, wire API, models path, address, extra headers, the request rules of its
+//   own), and Remove, which first says what goes with it. Qoder cloud signs in with the browser instead of a key.
 // - *Add a provider:* one sheet, top to bottom — which one, its plan, the key, the prefix (filled for you), the test
 //   (its models as the picker will show them, each with a tick), then Add. A failed test still lets you add.
 // Every change is kept at once (HS-D4) through the providers' state (lib/providers-state.js), which names the version
@@ -22,12 +22,15 @@ import { keptField as kept } from "../lib/fields.js";
 import { ICONS } from "../lib/icons.js";
 import { createModelRows } from "../lib/model-rows.js";
 import { dayBefore, usdWords } from "../lib/model-acts.js";
+import { tookWords } from "../lib/usage-view.js";
+import { fmt } from "../../lib/format.js";
 import { modelBackups } from "../lib/model-backups.js";
 import { providersState, refusedWords } from "../lib/providers-state.js";
 import { routeFor } from "../lib/router.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { agoWords } from "../lib/mcp-list.js";
 import { failoverCard } from "./failover-card.js";
+import { holdJump } from "./search.js";
 
 /** @param {unknown} e */
 const errText = (e) => String(/** @type {any} */ (e)?.message || e);
@@ -143,13 +146,43 @@ export function renderProviders(body, cb = {}, io = {}) {
   /** @param {any} u */
   const nameOf = (u) => String(u?.name || u?.id || "");
 
-  /** What the page shows beside the providers: the catalogue, the picker's counts, 30 days' spend. */
+  /** How each provider's requests go: one that failed over and over rests, its backups tried first. @type {Record<string, any>} */
+  let health = {};
+  const readHealth = async () => {
+    health = (await call("/usage/upstreams?hours=1").catch(() => null))?.health || health;
+  };
+  /** Why requests pass a provider over for now, or null. @param {any} u */
+  function restWords(u) {
+    const x = health[u.id];
+    if (x?.coolingDown) return `Resting for ${tookWords(x.cooldownLeftMs)} after ${x.failures === 1 ? "a failure" : `${x.failures} failures in a row`}${x.lastError?.message ? `: ${fmt.errorGist(x.lastError.message).replace(/\.$/, "")}` : ""}. Requests try its backups first until then.`;
+    if (x?.wall) return `It said it cannot serve this account now${x.wall.leftMs != null ? `, for ${tookWords(x.wall.leftMs)} more` : ""}. Requests try its backups first until it can.`;
+    return null;
+  }
+  /** @param {any} u */
+  function restRow(u) {
+    const words = restWords(u);
+    if (!words) return null;
+    return m("div", { class: "prov-rest", role: "status" }, m("span", {}, words),
+      btn(m, "Use it now", "outline", async () => {
+        try {
+          await call(`/health/${encodeURIComponent(u.id)}/reset`, { method: "POST" });
+          toast(`${nameOf(u)} is asked again from now on`);
+        } catch (e) {
+          toast(errText(e), "err");
+        }
+        await readHealth();
+        paint();
+      }, { title: "Ends its rest: the next request goes to it first" }));
+  }
+
+  /** What the page shows beside the providers: the catalogue, the picker's counts, 30 days' spend, who rests. */
   async function readSide() {
     const fresh = now() - spentAt < 60_000;
     const [cat, mm, use] = await Promise.all([
       catalogue ? Promise.resolve(null) : call("/providers").catch(() => null),
       call("/models").catch(() => null),
       fresh ? Promise.resolve(null) : call(`/usage/days?from=${dayBefore(now(), 29)}`).catch(() => null),
+      readHealth(),
     ]);
     if (cat) catalogue = cat.providers || [];
     if (mm) models = mm;
@@ -169,8 +202,9 @@ export function renderProviders(body, cb = {}, io = {}) {
     const info = models?.upstreams?.[u.id];
     const listed = Array.isArray(info?.all) ? info.all.length : null;
     const inPicker = (models?.families || []).filter((/** @type {any} */ f) => f.upstream === u.id && f.kind !== "other").length;
-    const bad = t?.bad || !!info?.error;
-    const sub = t?.bad ? t.text : info?.error ? `It did not list its models: ${info.error}` : [planWords(u), listed != null ? `${listed} listed` : null, models ? `${inPicker} in the picker` : null].filter(Boolean).join(" · ");
+    const rests = restWords(u);
+    const bad = t?.bad || !!info?.error || !!rests;
+    const sub = t?.bad ? t.text : rests ? rests.split(". ")[0] : info?.error ? `It did not list its models: ${info.error}` : [planWords(u), listed != null ? `${listed} listed` : null, models ? `${inPicker} in the picker` : null].filter(Boolean).join(" · ");
     const today = u.today?.costN && u.today.cost > 0 ? `${usdWords(u.today.cost)} today` : billingAt(u, u.provider ? { plan: u.provider.plan } : null).billing === "plan" ? "plan" : "—";
     return m("button", { type: "button", class: `prov-row${u.enabled ? "" : " is-off"}`, "data-provider": u.id, onclick: () => go(u.id) },
       m("span", { class: `prov-dot${bad ? " is-bad" : t ? " is-ok" : ""}`, "aria-hidden": "true" }),
@@ -208,6 +242,9 @@ export function renderProviders(body, cb = {}, io = {}) {
     fillRows();
     return [failover.el, views().length > 8 ? search : null, rowsBox, listActs, listFoot];
   }
+
+  /** The way to what only the settings as text hold: routes, a provider's own rules. @param {string} words */
+  const asText = (words) => m("a", { class: "prov-link", href: routeFor("settings", { section: "all" }), onclick: () => holdJump({ section: "all", start: "text" }) }, words);
 
   // ---- a provider's page -------------------------------------------------------------------------------------------
 
@@ -433,12 +470,12 @@ export function renderProviders(body, cb = {}, io = {}) {
     return m("div", { class: "prov-crow-wrap" },
       cardRow("Prefix", u.prefix == null ? "No prefix route: give it one and your chats reach its models as prefix/model" : "What your chats put before a model's name", field, m("span", { class: "prov-slash" }, "/")),
       part.prefixError ? m("p", { class: "prov-err" }, part.prefixError, part.free ? [" ", btn(m, `Use ${part.free}`, "outline", () => void (async () => { part.prefixError = null; const was = part.free; part.free = null; if (await keep(u, { prefix: was }, `Your chats ask for ${nameOf(u)}'s models as ${was}/… now`)) paint(); })())] : []) : null,
-      others.length ? m("p", { class: "prov-note" }, `Your routes name it too: ${others.map((/** @type {any} */ r) => `${r.match}${r.as === "backup" ? " (as a backup)" : ""}`).join(", ")}. They are set in the console.`) : null);
+      others.length ? m("p", { class: "prov-note" }, `Your routes name it too: ${others.map((/** @type {any} */ r) => `${r.match}${r.as === "backup" ? " (as a backup)" : ""}`).join(", ")}. `, asText("Edit your routes")) : null);
   }
 
   /**
    * Extra headers (HC-45): a value that carries a key shows as set, with Replace, and is never sent back. A kept one holds
-   * its name, as the console's card holds it: the server finds the value by that name, and Replace frees it.
+   * its name, as the settings as text hold it: the server finds the value by that name, and Replace frees it.
    * @param {any} u
    */
   function headersBox(u) {
@@ -482,7 +519,7 @@ export function renderProviders(body, cb = {}, io = {}) {
     const det = /** @type {any} */ (m("details", { class: "prov-adv", ...(part.advOpen ? { open: "" } : {}) },
       m("summary", {}, "Advanced: id, prefix, kind, auth style, wire API, models path, address, extra headers"),
       m("div", { class: "prov-card" },
-        cardRow("Id", "What the console and the records call it", m("code", { class: "prov-id" }, u.id)),
+        cardRow("Id", "What the request log and config.json call it", m("code", { class: "prov-id" }, u.id)),
         prefixRow(u),
         u.type === "qoder" ? null : cardRow("Kind", "The API it speaks", select("type", TYPES, u.type, "Kind")),
         u.type === "qoder" ? null : cardRow("Auth style", "How the key goes with each request", select("authStyle", AUTH, u.authStyle, "Auth style")),
@@ -490,8 +527,8 @@ export function renderProviders(body, cb = {}, io = {}) {
         u.type === "qoder" ? null : cardRow("Models path", "Blank: its address's /models", keptField(u.modelsPath, (v) => keep(u, { modelsPath: v }, `${nameOf(u)}'s models path saved`), { placeholder: "/v1/models", "aria-label": "Models path" })),
         u.type === "qoder" ? null : cardRow("Address", null, keptField(u.baseUrl, (v) => keep(u, { baseUrl: v }, `${nameOf(u)}'s address saved: Test checks it`), { class: "zc-input prov-in prov-url", "aria-label": "Its address" })),
         u.type === "qoder" ? null : m("div", { class: "prov-crow is-stack" }, m("div", { class: "prov-crow-text" }, m("div", { class: "prov-crow-label" }, "Extra headers"), m("div", { class: "prov-crow-sub" }, "A header that carries a key is never shown again")), headersBox(u)),
-        // HC-50: the console's rule overrides are kept on every save here, and said
-        u.ruleOverrides ? cardRow("Rule overrides", `${u.ruleOverrides} rule override${u.ruleOverrides === 1 ? "" : "s"}, set in the console`, m("a", { class: "prov-link", href: "/ui/#destinations:upstreams", target: "_blank", rel: "noopener" }, "Open the console")) : null)));
+        // HC-50: its own request rules are kept on every save here, and said
+        u.ruleOverrides ? cardRow("Its own request rules", `${u.ruleOverrides} set, in the settings as text`, asText("Edit them")) : null)));
     det.ontoggle = () => { part.advOpen = !!det.open; };
     return det;
   }
@@ -552,6 +589,7 @@ export function renderProviders(body, cb = {}, io = {}) {
             m("span", { class: `prov-dot${t ? (t.bad ? " is-bad" : " is-ok") : ""}`, "aria-hidden": "true" }),
             [t ? t.text : "Not tested since Filament started", s30 != null ? `30 days: ${usdWords(s30)}` : null].filter(Boolean).join(" · "))),
         m("div", { class: "prov-head-acts" }, btn(m, testing.has(u.id) ? "Testing…" : "Test", "outline", () => void test(u), { disabled: testing.has(u.id), title: "Asks it for its model list with its key" }), sw)),
+      restRow(u),
       m("h4", { class: "prov-h" }, "Connection"),
       m("div", { class: "prov-card" },
         nameRow(u),

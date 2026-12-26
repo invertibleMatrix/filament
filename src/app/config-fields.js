@@ -3,18 +3,20 @@
 // write names the fields it changes, a value set or one put back to Filament's default, and is made against the
 // configuration as it stands, so a page read before another window's change never undoes it. A page that read the
 // configuration at an older version (`base`) is refused only when one of the fields it names changed since, with what
-// changed. Only the sections those pages draw, and the request rules the console's Rules page sets, take writes here,
-// and never a credential: the inbound keys have their own routes, the admin token and the headers every request is
-// sent with are the console's.
+// changed. Only the sections those pages draw take writes here. A credential is set by a name of its own (`secret`), so
+// none is ever kept as a plain setting's value: the admin token, the web feed's token, the search service's key; the
+// inbound keys have their own routes, and the headers every request is sent with are set in the settings as text.
 import { CONFIG_SCHEMA } from "../core/schema.js";
 import { normalizeConfig } from "../services/config/store.js";
 import { describeDiff } from "../services/config/diff.js";
 import { changeConfig, changedSince, changeLines, failure } from "./config-change.js";
 
-/** The sections the harness draws, and the request rules the console's Rules page sets: the only ones written here. */
+/** The sections Settings draws, whole on its All settings page: the only ones written here. */
 export const FIELD_SECTIONS = Object.freeze(["server", "agentLoop", "observability", "alerts", "memory", "ui", "telemetry", "experimental", "rules"]);
-/** Fields of those that may hold keys under any name, set in the console alone: the headers every request is sent with. */
+/** Fields of those that may hold keys under any name, set in the settings as text alone: the headers every request is sent with. */
 const KEYED_FIELDS = new Set(["rules.headers.set"]);
+/** The credentials a page sets one by one, each sealed as it is saved (services/config/secrets.js). */
+const SECRET_FIELDS = Object.freeze(["server.adminToken", "server.embed.feed.token", "agentLoop.web.searchApiKey"]);
 /** Single fields of other sections a page draws (the owner's of 11-09): Agent loop's three rows of `sessions`, never
  *  its map of your defaults, which Settings › New chats writes; Settings › Coding agents' two switches of its updates. */
 const FIELD_LEAVES = Object.freeze(["sessions.resumeAfterRestart", "sessions.idleWakeMinutes", "sessions.commitTrailer", "codingAgents.autoUpdate", "codingAgents.newest"]);
@@ -36,8 +38,24 @@ export function fieldLeaf(path) {
   for (const k of keys) node = k !== "_doc" && node && typeof node === "object" && !isLeaf(node) ? node[k] : undefined;
   if (!isLeaf(node)) throw failure(400, `${path} is not a setting`);
   if (node.type === "secret" || node.itemType === "secret") throw failure(400, `${path} holds credentials, which are not set here`);
-  if (KEYED_FIELDS.has(String(path))) throw failure(400, `${path} holds credentials, which are not set here: the console's Rules sets it`);
+  if (KEYED_FIELDS.has(String(path))) throw failure(400, `${path} holds credentials, which are not set here: Settings › All settings › Edit as text sets it`);
   return node;
+}
+
+/** The most letters a credential typed runs to. */
+const SECRET_MAX = 4096;
+/**
+ * A credential typed for a setting that takes one, checked; "" takes the one kept away. No refusal repeats it.
+ * @param {string} path @param {unknown} v
+ */
+function secretValue(path, v) {
+  if (!SECRET_FIELDS.includes(path)) throw failure(400, `${path} takes no credential here`);
+  if (typeof v !== "string") throw failure(400, `${path} is text`);
+  const s = v.trim();
+  if (s.length > SECRET_MAX) throw failure(400, `${path} is longer than ${SECRET_MAX} letters`);
+  if (/[\s\u0000-\u001f]/.test(s)) throw failure(400, `${path} has a space or a line break in it: paste the credential alone`);
+  if (s === "__SECRET__") throw failure(400, `${path}: type the credential itself, not the word that stands for it`);
+  return s;
 }
 
 /**
@@ -138,12 +156,12 @@ const valueAt = (doc, path) => path.split(".").reduce((o, k) => (o == null ? und
 
 /**
  * Some of Filament's settings changed: `set` names each field with its value, `unset` each one put back to Filament's
- * default. → the change in lines (none when nothing moved, and nothing is saved), whether it waits for a restart (it
+ * default, `secret` each credential typed (`SECRET_FIELDS`), which no answer says again. → the change in lines (none when nothing moved, and nothing is saved), whether it waits for a restart (it
  * moved the host or port away from where Filament listens, `listening`; anywhere, when that is not known; or named the
  * pack Filament starts with), and each named
  * field's value now.
  * @param {{ get: () => any, set: (cfg: any) => void, save: () => void, version: () => number, at: (v: number) => any }} config
- * @param {{ set?: Record<string, any>, unset?: string[], base?: number | null }} change
+ * @param {{ set?: Record<string, any>, unset?: string[], secret?: Record<string, string>, base?: number | null }} change
  * @param {{ host: string, port: number } | null} [listening]
  * @param {{ refuse?: ((was: any, next: any) => string | null) | null }} [o]  `refuse`: why the change is not saved, or
  *   null where it is — the press key's (config.js `pressNeeded`), refused with `press: true` before anything moves
@@ -152,13 +170,17 @@ const valueAt = (doc, path) => path.split(".").reduce((o, k) => (o == null ? und
 export function changeFields(config, change, listening = null, { refuse = null } = {}) {
   const set = change?.set ?? {};
   const unset = change?.unset ?? [];
+  const secret = change?.secret ?? {};
   if (!set || typeof set !== "object" || Array.isArray(set)) throw failure(400, "set is an object of { path: value }");
+  if (!secret || typeof secret !== "object" || Array.isArray(secret)) throw failure(400, "secret is an object of { path: credential }");
   if (!Array.isArray(unset) || unset.some((p) => typeof p !== "string")) throw failure(400, "unset is a list of paths");
-  const paths = [...Object.keys(set), ...unset];
+  const secrets = Object.entries(secret).map(([p, v]) => /** @type {[string, string]} */ ([p, secretValue(p, v)]));
+  const plain = [...Object.keys(set), ...unset];
+  const paths = [...plain, ...secrets.map(([p]) => p)];
   if (!paths.length) throw failure(400, "name a setting to change: { set: { path: value } } or { unset: [path] }");
   const both = unset.find((p) => Object.hasOwn(set, p));
   if (both) throw failure(400, `${both} is both set and put back`);
-  const leaves = new Map(paths.map((p) => [p, fieldLeaf(p)]));
+  const leaves = new Map(plain.map((p) => [p, fieldLeaf(p)]));
   const base = change?.base;
   if (Number.isInteger(base) && base !== config.version()) {
     const since = changedSince(config, /** @type {number} */ (base));
@@ -170,6 +192,7 @@ export function changeFields(config, change, listening = null, { refuse = null }
   const next = structuredClone(cfg);
   for (const [p, v] of Object.entries(set)) putAt(next, p, fieldValue(p, leaves.get(p), v));
   for (const p of unset) putAt(next, p, structuredClone(leaves.get(p).default));
+  for (const [p, v] of secrets) putAt(next, p, v);
   const normal = normalizeConfig(next);
   const diff = describeDiff(cfg, normal);
   const no = diff.length ? refuse?.(cfg, normal) : null;
@@ -180,6 +203,6 @@ export function changeFields(config, change, listening = null, { refuse = null }
   return {
     changes: changeLines(diff),
     restartNeeded: diff.some((d) => d.path === "server.pack" || (away && RESTART_FIELDS.has(d.path))),
-    values: Object.fromEntries(paths.map((p) => [p, valueAt(now, p)])),
+    values: Object.fromEntries(plain.map((p) => [p, valueAt(now, p)])),
   };
 }

@@ -3,7 +3,7 @@
 // Engine group: each leaf of a section is a row, in the schema's order under its groups, so a setting a later version
 // adds appears by itself. A row is kept at once (HS-D4) through `PATCH /api/config/fields`, which names the one field
 // and the version the page read; Reset puts Filament's default back. What a row shows is the configuration as
-// `GET /api/state` says it, read again after each write. A credential is never drawn. Built with an injected `h` and
+// `GET /api/state` says it, read again after each write. A credential is typed and never drawn. Built with an injected `h` and
 // `api`, so a page runs on the fake DOM.
 import { h } from "../../lib/dom.js";
 import { keyWords } from "../../lib/format.js";
@@ -132,7 +132,7 @@ export function configKit(schema, state, redraw, cb, io) {
 
   /**
    * One change, said in a toast; the page is read again either way. `said`: the toast's words from the answer.
-   * @param {{ set?: Record<string, any>, unset?: string[] }} change @param {(r: any) => string} said @returns {Promise<boolean>}
+   * @param {{ set?: Record<string, any>, unset?: string[], secret?: Record<string, string> }} change @param {(r: any) => string} said @returns {Promise<boolean>}
    */
   const write = async (change, said) => {
     let ok = false;
@@ -154,12 +154,13 @@ export function configKit(schema, state, redraw, cb, io) {
    * Where a value comes from, and Reset where it is the person's own: a write alone, so a view-only device's page offers
    * it not (harness.css `.view-only [data-writes]`); a control says what stands there, and its write is refused in the
    * page's words (lib/api.js `VIEW_ONLY_REFUSED`), the row drawn back to it.
-   * @param {string} path
+   * @param {string} path @param {boolean} [named]  with its name in config.json before it (All settings)
    */
-  const from = (path) => {
+  const from = (path, named) => {
     const l = leaf(path);
     const own = !!l && JSON.stringify(value(path) ?? null) !== JSON.stringify(l.default ?? null);
     return m("div", { class: "nset-from" },
+      named ? m("code", { class: "all-path" }, path) : null,
       m("span", {}, own ? "Set by you" : "Filament's default"),
       own ? m("button", { class: "nset-reset", type: "button", "data-writes": "", title: `Back to Filament's default: ${valueWords(l.default)}`, onclick: () => void write({ unset: [path] }, () => `${labelOf(path)}: back to Filament's default (${valueWords(l.default)})`) }, "Reset") : null);
   };
@@ -167,14 +168,14 @@ export function configKit(schema, state, redraw, cb, io) {
   /**
    * A row: its label, its words and where its value comes from on the left; its control on the right, or under them.
    * A leaf's row carries its path, which Settings search finds it by.
-   * @param {string} label @param {string} desc @param {any} control @param {{ path?: string, wide?: boolean, title?: string }} [o]
+   * @param {string} label @param {string} desc @param {any} control @param {{ path?: string, wide?: boolean, title?: string, named?: boolean }} [o]
    */
   const row = (label, desc, control, o = {}) =>
     m("div", { class: `settings-row nset-row${o.wide ? " is-wide" : ""}`, ...(o.path ? { "data-path": o.path } : {}) },
       m("div", { class: "settings-row-text", ...(o.title ? { title: o.title } : {}) },
         m("div", { class: "settings-row-label" }, label),
         desc ? m("div", { class: "settings-row-desc" }, desc) : null,
-        o.path ? from(o.path) : null),
+        o.path ? from(o.path, o.named) : null),
       control == null ? null : m("div", { class: o.wide ? "nset-wide" : "shrink-0" }, control));
 
   /** @param {string} title */
@@ -236,25 +237,28 @@ export function configKit(schema, state, redraw, cb, io) {
    * the schema's words; `control`, the page's own control in place of the one the leaf's kind draws — an element (a few
    * choices in words over a field of text), or one made from the row's label (a list of folders, a model picker: the
    * owner's of 11-09, no list as JSON) —, under the words where `wide`.
-   * @param {string} path @param {{ label?: string, desc?: string, control?: any, wide?: boolean }} [o]
+   * @param {string} path @param {{ label?: string, desc?: string, control?: any, wide?: boolean, named?: boolean }} [o]
    */
   const field = (path, o = {}) => {
     const l = leaf(path);
     const label = o.label || labelOf(path);
-    // A credential (a search service's key): whether it is set, never its value — typed in the console's Settings,
-    // which seals it; the harness's fields take none (config-fields.js `fieldLeaf`).
+    // A credential (a search service's key): whether it is set, never its value. One typed here goes by a name of its
+    // own (config-fields.js `secretValue`) and is sealed as it is saved.
     if (l?.type === "secret") {
       const set = typeof value(path) === "string" && value(path) !== "";
       return m("div", { class: "settings-row nset-row", "data-path": path },
         m("div", { class: "settings-row-text", title: plain(l.effect) },
           m("div", { class: "settings-row-label" }, label),
-          m("div", { class: "settings-row-desc" }, `${o.desc ?? plain(l.description)} A credential is typed in the Filament console's Settings › Agent loop (Open Filament console), never here.`),
-          m("div", { class: "nset-from" }, m("span", {}, set ? "Set · sealed on this computer" : "Not set"))));
+          m("div", { class: "settings-row-desc" }, o.desc ?? plain(l.description)),
+          m("div", { class: "nset-from" }, o.named ? m("code", { class: "all-path" }, path) : null, m("span", {}, set ? "Set · sealed on this computer" : "Not set"),
+            set ? m("button", { class: "nset-reset", type: "button", "data-writes": "", onclick: () => void write({ secret: { [path]: "" } }, () => `${label}: taken away`) }, "Clear") : null)),
+        m("div", { class: "shrink-0", "data-writes": "" }, keptField(m, "", (s) => (s ? write({ secret: { [path]: s } }, () => `${label}: kept, sealed on this computer`) : Promise.resolve(false)),
+          { class: "zc-input nset-text", type: "password", autocomplete: "off", placeholder: set ? "Type a new one" : "Paste it here", "aria-label": label })));
     }
     if (!l || leafControlKind(l) === "none") return null;
     const wide = o.wide ?? ["area", "lines", "checks", "json"].includes(leafControlKind(l));
     const own = typeof o.control === "function" ? o.control(label) : o.control;
-    return row(label, o.desc ?? plain(l.description), own ?? control(path, l, label), { path, wide, title: plain(l.effect) });
+    return row(label, o.desc ?? plain(l.description), own ?? control(path, l, label), { path, wide, title: plain(l.effect), named: o.named });
   };
 
   /**

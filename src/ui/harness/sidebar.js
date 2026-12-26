@@ -154,7 +154,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onChanged: () => void, onReveal?: () => void,
  *   onProjectMove?: (r: any) => void, movePending?: (id: string) => boolean,
  *   onAddProject?: () => void, onRename?: (s: any, title: string) => void, onToast?: (msg: string, kind?: string) => void,
- *   onForkSession?: (s: any) => void, onLoadSession?: (s: any) => void, onSearch?: () => void, onSettings: () => void,
+ *   onForkSession?: (s: any) => void, onLoadSession?: (s: any) => void, onSearch?: () => void, onSettings: () => void, alerts?: import("./alerts.js").AlertKeeper,
  *   onLibrary?: (page: "agents" | "skills" | "memory" | "artifacts" | "plugins" | "accounts") => void, onSpace?: (project: string, tab?: string) => void,
  *   limits?: { rows: () => import("../lib/accounts.js").AgentRow[], listen: (fn: () => void) => () => void },
  *   onSpacePlaces?: (project: string) => void,
@@ -1118,6 +1118,14 @@ export function createSidebar(host, cb, rail = null) {
   tooltip(hideBtn, { title: "Hide sidebar", kbd: () => comboOf("sidebar") });
   const gearBtn = h("button", { class: "ghost icon sess-top-btn", type: "button", "aria-label": "Settings", html: ICONS.settings, onclick: () => cb.onSettings() });
   tooltip(gearBtn, { title: "Settings", kbd: () => comboOf("settings") });
+  // What Filament has to tell, until it is dismissed (alerts.js): Settings › Requests says it.
+  const markGear = () => {
+    const n = cb.alerts?.list().length || 0;
+    gearBtn.classList.toggle("has-mark", n > 0);
+    gearBtn.setAttribute("aria-label", n ? `Settings; ${n === 1 ? "an alert stands" : `${n} alerts stand`} under Requests` : "Settings");
+  };
+  cb.alerts?.watch(markGear);
+  markGear();
 
   // --- the Library (V4): the five kinds of kept things, each with its count ---
   /** @type {Record<string, HTMLElement>} */

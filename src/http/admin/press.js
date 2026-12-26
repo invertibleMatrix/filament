@@ -230,6 +230,8 @@ export const PRESS_TABLE = [
   ["GET /templates", READS],
   ["PUT /config", kept("config.js `pressNeeded`")],
   ["GET /config/changes", READS],
+  ["GET /config/text", READS],
+  ["PUT /config/text", kept("config.js `pressNeeded`")],
   ["PATCH /config/fields", kept("config.js `pressNeeded`")],
   ["POST /config/reload", ALWAYS],
   ["POST /keys/rotate", ALWAYS],

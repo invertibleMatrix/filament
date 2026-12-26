@@ -58,6 +58,7 @@ import { createModelSelect, firstModel, machinesOf } from "./composer/model.js";
 import { recordHeld, factsHeld, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart, windowFace, lineWindowOf } from "./widgets/context.js";
 import { group, row, tok, usd } from "./widgets/kit.js";
 import { NAMED_MS, createSidebar } from "./sidebar.js";
+import { createAlerts } from "./alerts.js";
 import { clockOf } from "./panes/changes-data.js";
 import { createPaneHost } from "./panes/pane-host.js";
 import { ARRANGE_WORDS, PANE_KEYS, PLACE_WORDS, createPaneButtons } from "./panes/pane-buttons.js";
@@ -5582,7 +5583,10 @@ function openWholeOn(machine, route, name = "That machine") {
 }
 // The app's Add sheet's Set it up over SSH: this page's setup sheet, the host typed there in its field (ssh-setup.js).
 /** @type {any} */ (globalThis).filamentApp?.onSshSetup?.((/** @type {{ alias: string }} */ p) => void openSshSetup({ alias: p.alias }));
+/** What Filament comes to find the person about: said as it comes, and standing in Settings until dismissed. */
+const alertKeeper = createAlerts({ api, bus: onBus, toast, open: (section) => { location.hash = routeFor("settings", { section }); } });
 const sidebar = createSidebar(shell.sidebarHost, {
+  alerts: alertKeeper,
   coming: {
     of: (machine, chain) => {
       const move = comingOf(movesNow.values(), machine, chain);
@@ -11461,6 +11465,7 @@ function applyRoute(route) {
         return cwd ? { cwd, name: (state.projects || []).find((/** @type {any} */ x) => x.id === id)?.name || cwd.split(/[\\/]+/).filter(Boolean).at(-1) || cwd } : null;
       },
       chatTitle: (chain) => sidebar.chatNow(chain).title,
+      alerts: alertKeeper,
       // An agent or an orchestrator changed: the open session's Agents tab and widgets show it now.
       onChanged: () => { const c = chatOf(state.currentId); if (c) refreshSessionDoc(c); },
       // An import brought chats in: they are sessions now, and the sidebar lists them.

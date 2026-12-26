@@ -59,6 +59,7 @@ GET /api/coding-agents/icons/*
 GET /api/commands
 GET /api/community
 GET /api/config/changes
+GET /api/config/text
 GET /api/defaults/settings
 GET /api/env-pass
 GET /api/events
@@ -598,6 +599,7 @@ POST /api/upstreams/test
 PUT /api/account-priorities/*
 PUT /api/agents/*
 PUT /api/config
+PUT /api/config/text
 PUT /api/env-pass/*
 PUT /api/fallback-order
 PUT /api/git-accounts/https

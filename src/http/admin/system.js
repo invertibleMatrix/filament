@@ -475,8 +475,12 @@ export function systemRoutes(a) {
     [
       "POST",
       "/alerts/ack",
-      (r) => {
-        alerts.list = [];
+      async (r) => {
+        // Those named, or all: every open page takes them off as the feed says it.
+        const { ids } = (await r.json()) || {};
+        const gone = Array.isArray(ids) ? new Set(ids.map(String)) : null;
+        alerts.list = gone ? alerts.list.filter((x) => !gone.has(x.id)) : [];
+        a.events?.publish("alerts", { type: "alerts-read", ids: gone ? [...gone] : null });
         return sendJson(r.res, 200, { ok: true });
       },
     ],

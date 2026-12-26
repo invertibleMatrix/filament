@@ -100,6 +100,20 @@ describe("the list", () => {
     assert.ok(buttonsOf(root()).some((b) => textOf(b) === "Add a provider"));
   });
 
+  test("a provider that rests after failures says so on its row and its page, and Use it now ends the rest", async () => {
+    const srv = fakeServer({ upstreams: [viewOf()], health: { zai: { coolingDown: true, cooldownLeftMs: 42_000, failures: 3, lastError: { message: "overloaded" } } } });
+    const { root } = await pageOver(srv);
+    assert.equal(textOf(every(rowFor(root(), "zai"), "prov-row-sub")[0]), "Resting for 42.0 s after 3 failures in a row: overloaded");
+    rowFor(root(), "zai").attrs.onclick();
+    await flush();
+    const rest = every(root(), "prov-rest")[0];
+    assert.match(textOf(rest), /Requests try its backups first until then/);
+    buttonsOf(rest)[0].attrs.onclick();
+    await flush();
+    assert.equal(every(root(), "prov-rest").length, 0);
+    assert.ok(srv.calls.some((/** @type {any} */ c) => c.path === "/health/zai/reset" && c.method === "POST"));
+  });
+
   test("a failed test is said on its row, in red; an off provider says off", async () => {
     const srv = fakeServer({ upstreams: [viewOf({ enabled: false, test: { ok: false, status: 401, error: "invalid key", at: NOW } })] });
     const { root } = await pageOver(srv);
@@ -286,10 +300,10 @@ describe("a provider's page", () => {
     assert.deepEqual(every(root(), "prov-row-name").map(textOf), ["kimi 2", "Z.ai", "Kimi"], "the list's names, as the picker shows them");
   });
 
-  test("Advanced: a header that carries a key shows as set and goes back sealed; the console's rule overrides are said", async () => {
+  test("Advanced: a header that carries a key shows as set and goes back sealed; its own request rules are said", async () => {
     const srv = fakeServer({ upstreams: [viewOf({ headers: { "X-Org": "acme", "X-Api-Key": "__SECRET__" }, ruleOverrides: 2 })] });
     const { root } = await open(srv);
-    assert.match(textOf(every(root(), "prov-adv")[0]), /2 rule overrides, set in the console/);
+    assert.match(textOf(every(root(), "prov-adv")[0]), /Its own request rules\|2 set, in the settings as text\|Edit them/);
     assert.equal(every(root(), "prov-pair").length, 2);
     assert.match(textOf(every(root(), "prov-pair")[1]), /••••••••/);
     button(root(), "Save headers").dispatch("click");

@@ -654,6 +654,58 @@ export function configView(config) {
 }
 
 /**
+ * What config.json holds, as Settings › All settings shows it to be edited: only what differs from Filament's defaults,
+ * its secrets as placeholders. The keys other apps call Filament with are not in it: they have a page of their own, and
+ * a list of placeholders does not say which key a line taken out was (`editedConfig` keeps them as they stand).
+ * @param {{ get: () => any, unreadable: () => string[] }} config  the ConfigStore
+ */
+export function configText(config) {
+  const doc = sparseConfig(redactConfig(config.get(), { masked: false, unreadable: config.unreadable() }));
+  if (doc.server) delete doc.server.inboundKeys;
+  if (doc.server && !Object.keys(doc.server).length) delete doc.server;
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/**
+ * An edited text read back (`configText`): the configuration to weigh, with the keys it leaves out as they stand; a
+ * text that is no configuration is refused in words.
+ * @param {unknown} text @param {any} now  the configuration as it stands
+ */
+export function editedConfig(text, now) {
+  let doc;
+  try {
+    doc = JSON.parse(String(text ?? ""));
+  } catch (/** @type {any} */ e) {
+    throw Object.assign(new Error(`This is not JSON: ${e?.message || e}`), { status: 400 });
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw Object.assign(new Error("The settings are one object, { … }"), { status: 400 });
+  if (doc.server?.inboundKeys === undefined) doc.server = { ...doc.server, inboundKeys: now.server?.inboundKeys || [] };
+  return doc;
+}
+
+/**
+ * The names in a configuration sent that Filament has no setting for: saved, they would be left out without a word.
+ * @param {any} sent @param {any} kept  the same configuration as `normalizeConfig` took it @returns {string[]}
+ */
+export function unknownIn(sent, kept) {
+  /** @type {string[]} */
+  const out = [];
+  /** @param {any} a @param {any} b @param {string} at */
+  const walk = (a, b, at) => {
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return;
+    if (Array.isArray(a)) return a.forEach((x, i) => walk(x, b[i], `${at}.${x?.id ?? x?.match ?? i}`));
+    for (const [k, v] of Object.entries(a)) {
+      if (k === "_doc" || k === "renamedFrom" || k.endsWith("Masked")) continue;
+      const path = at ? `${at}.${k}` : k;
+      if (!Object.hasOwn(b, k)) out.push(path);
+      else walk(v, b[k], path);
+    }
+  };
+  walk(sent, kept, "");
+  return out;
+}
+
+/**
  * Each place a configuration holds the placeholder, named as its changes are (describeDiff): an upstream by its id, a
  * route by its match. @param {any} c @returns {string[]}
  */

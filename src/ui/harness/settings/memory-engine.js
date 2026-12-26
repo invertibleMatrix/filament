@@ -2,7 +2,7 @@
 // Memory's engine in the harness (HarnessV4_Settings_Plan HS-4): where the engine stands, with Install, Restart and
 // Uninstall; then the few settings of memory a person sets here (the owner's of 11-09), kept at once
 // (lib/config-rows.js): recall by meaning, the backups, and under Advanced the memory folder. Every other key of the
-// `memory` group stays in the configuration, set from the console or the command line, and is not drawn: the
+// `memory` group is on All settings, and is not drawn here: the
 // autopilot's and capture's tuning, the bank (another database, switched silently), the curator's and the commands'.
 // An install's percent comes on the events feed's `engine`; the engine is read again once it ends. Built with an
 // injected `h`, `api`, bus and confirm, so it runs on the fake DOM.
@@ -11,6 +11,7 @@ import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
 import { confirmDialog } from "../lib/ui.js";
 import { mountConfigPage } from "../lib/config-rows.js";
+import { memoryBackups } from "./memory-backups.js";
 import { engineProgress, engineMissing, installWords, otherEngine, OTHER_ENGINE_WORDS, RESTART_WORDS, restartEngine, stallWords, uninstallWords } from "../../lib/engine.js";
 
 /** Settings search's words for these rows (search.js, HS-D68): the engine, and memory's settings as they are drawn. */
@@ -22,6 +23,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "memory.backups.folder", label: "Backup folder", words: "backups google drive onedrive" },
   { path: "memory.backups.hour", label: "Hour of day", words: "backups" },
   { path: "memory.backups.keep", label: "Backups kept", words: "backups" },
+  { label: "Copies kept", words: "backup now restore backups" },
   { path: "memory.folder", label: "Memory folder", words: "archive drive" },
 ]);
 
@@ -144,6 +146,8 @@ export function renderMemoryEngine(body, cb = {}, io = {}) {
         kit.field("memory.backups.folder", { label: "Backup folder" }),
         kit.field("memory.backups.hour", { label: "Hour of day" }),
         kit.field("memory.backups.keep", { label: "Backups kept" }),
+        // Read again with each draw: a folder just named shows what it holds.
+        memoryBackups(cb, io),
         kit.head("Advanced"),
         kit.field("memory.folder", { label: "Memory folder" }),
       ].filter(Boolean);

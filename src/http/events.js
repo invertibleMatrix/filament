@@ -156,7 +156,8 @@ export function attachEventsStream(req, res, a, place = null, heardAs = null) {
   // holds it — the line over the chat's box, the owner's of 11-02), and each git mark read again behind the answer a page
   // was given that moved (`git`: `git-moved`, which read and each spelling of its folder, http/admin/git.js; the slowness
   // of 11-02), and this machine overloaded and no longer (`load`: `overload` with what stands,
-  // services/machine-overload.js) — the dashboard's handler ignores `turns`, `subagents`, `settings`, `writers`, `graph`, `compactions`,
+  // services/machine-overload.js), and each alert as it comes and those dismissed (`alerts`: `alert`, `alerts-read`; the
+  // owner's of 12-26) — the dashboard's handler ignores `turns`, `subagents`, `settings`, `writers`, `graph`, `compactions`,
   // `artifacts`, `copies`, `space`, `spend`, `browser`, `git` and `load`, and
   // of `config` all but a discovery (a team's save rides `config` too, as `teams-changed`: HarnessV4_Tasks C9; a saved
   // agent's as `agents-changed`: E15); never a run's events.
@@ -175,7 +176,7 @@ export function attachEventsStream(req, res, a, place = null, heardAs = null) {
   const sendRecord = (payload, entry) => {
     if (payload?.type !== "progress") send(moveSent(payload), entry);
   };
-  const offs = [...(tab ? [hear("runs", send)] : [hear("record", sendRecord), hear("op", send)]), hear("turns", send), hear("subagents", send), hear("config", send), hear("settings", send), hear("writers", send), hear("claims", send), hear("engine", send), hear("graph", send), hear("accounts", send), hear("compactions", send), hear("artifacts", send), hear("copies", send), hear("space", send), hear("spend", send), hear("browser", send), hear("git", send), hear("load", send)];
+  const offs = [...(tab ? [hear("runs", send)] : [hear("record", sendRecord), hear("op", send)]), hear("turns", send), hear("subagents", send), hear("config", send), hear("settings", send), hear("writers", send), hear("claims", send), hear("engine", send), hear("graph", send), hear("accounts", send), hear("compactions", send), hear("artifacts", send), hear("copies", send), hear("space", send), hear("spend", send), hear("browser", send), hear("git", send), hear("load", send), hear("alerts", send)];
   const off = () => {
     for (const f of offs) f();
   };

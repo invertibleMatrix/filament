@@ -24,7 +24,9 @@ import { renderAgents, SEARCH_ROWS as AGENTS_ROWS } from "./agents.js";
 import { renderProviders } from "./providers.js";
 import { SEARCH_ROWS as FAILOVER_ROWS } from "./failover-card.js";
 import { renderUsage } from "./usage.js";
+import { alertStrip } from "../alerts.js";
 import { renderRequests } from "./requests.js";
+import { SEARCH_ROWS as ALL_ROWS, renderAllSettings } from "./all.js";
 import { renderImport } from "./import.js";
 import { renderFeatures } from "./features.js";
 import { renderExperimental, SEARCH_ROWS as EXPERIMENTAL_ROWS } from "./experimental.js";
@@ -73,6 +75,8 @@ export const SECTIONS = [
   { id: "features", group: "Filament", label: "Feature board", icon: "waypoints" },
   // Features still being tried, each off until it is turned on (the owner's of 11-05).
   { id: "experimental", group: "Filament", label: "Experimental", icon: "flaskConical" },
+  // Every setting there is, and the same as text (the owner's of 12-26: the old console's Settings and Rules).
+  { id: "all", group: "Filament", label: "All settings", icon: "slidersHorizontal" },
   { id: "about", group: "Filament", label: "About", icon: "info" },
 ];
 
@@ -124,6 +128,7 @@ export const DESCRIPTIONS = {
   space: "What every Space does where it chose nothing of its own: the model its agents run on by themselves, with that model's effort — chats started from a Space start on it too —, and what an app's button that asks an agent does. A Space chooses its own in its ⋯ › Space settings….",
   "agent-loop": "Filament's own agent: the folders it may open, its tools, where its sub-agents edit, the web, and what it does after a restart. Filament's own calls get these as they stand; in the harness, Settings › New chats and a chat's own settings lie over them. Hover a setting to read what it does.",
   data: "What Filament keeps of each request and for how long, where it keeps it, and what it comes to find you about.",
+  all: "Every setting Filament has, found by its words, its value or its name. Most have a page of their own; the rest are here alone. Edit as text opens the file they are kept in.",
   about: "Which Filament this is, restarting it, and the console for the proxy's own tools.",
 };
 
@@ -149,6 +154,7 @@ export const PAGE_ROWS = Object.freeze({
   data: DATA_ROWS,
   experimental: EXPERIMENTAL_ROWS,
   about: ABOUT_ROWS,
+  all: ALL_ROWS,
   // The Library's agents' page draws one of Filament's settings, under Every sub-agent: a result opens the Library there.
   "saved-agents": LIBRARY_AGENTS_ROWS,
 });
@@ -207,7 +213,8 @@ export function renderSettings(host, section, cb) {
     nav.append(h("a", {
       class: `settings-item${s.id === current ? " on" : ""}`,
       href: routeFor("settings", { section: s.id }),
-    }, h("span", { class: "settings-ic", html: icon(/** @type {keyof typeof ICONS} */ (s.icon)) }), s.label));
+    }, h("span", { class: "settings-ic", html: icon(/** @type {keyof typeof ICONS} */ (s.icon)) }), s.label,
+    s.id === "requests" && cb.alerts?.list().length ? h("span", { class: "settings-mark", title: "Something to tell you" }) : null));
   }
   nav.append(finder.results);
   const existing = host.querySelector(".settings");
@@ -217,11 +224,12 @@ export function renderSettings(host, section, cb) {
     nav,
     h("div", { class: `settings-main${FULL.has(current) ? " is-full" : ""}` },
       h("div", { class: "settings-top" },
-        h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "All settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
+        h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "The list of settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
         h("span", { class: "settings-crumb" }, `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
         h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")),
       FULL.has(current) ? null : head ? h("div", { class: "set-titled" }, title, head) : title,
       DESCRIPTIONS[current] && !FULL.has(current) ? h("p", { class: "set-desc" }, ...coded(DESCRIPTIONS[current])) : null,
+      current === "memory" ? alertStrip(cb.alerts, { kind: "memory" }) : null,
       body)));
   const start = taken?.start || cb.start || null;
   drawSection(body, current, { ...cb, start, head });
@@ -233,7 +241,7 @@ export function renderSettings(host, section, cb) {
  * What the sections are handed. `onChanged`: a change the open session's settings show (a saved agent or an
  * orchestrator made, edited or deleted); `start`: what the section opens on, where it takes one
  * (Providers: "provider:<id>", that provider's page; Coding agents: "models:<upstream>", that account's models;
- * Machines: "here:net", a row of this computer opened, "machine", "add"; Git accounts: "add"; the Agents' starts are the Library's now); `accounts` and
+ * Machines: "here:net", a row of this computer opened, "machine", "add"; Git accounts: "add"; All settings: "text"; the Agents' starts are the Library's now); `accounts` and
  * `agents`: the page's accounts and coding agents, as it keeps them; `signIn`: the sign-in sheet, for an account
  * (HarnessV3-ACP AC3-7); `install`: the install sheet, for an agent; `useResetCredit`: one of a Codex account's reset
  * credits, once the person says so (AC3-8).
@@ -242,7 +250,7 @@ export function renderSettings(host, section, cb) {
  * section's own press stands beside its title (`HEADED`); `chatTitle`: a chat's name as the left bar says it.
  * @typedef {{ onToast?: (msg: string, kind?: string) => void, getChain?: () => string | undefined, onChanged?: () => void, onSessions?: () => void, onWelcome?: () => void, start?: string | null,
  *   accounts: import("../../lib/accounts.js").AccountKeeper, agents: import("../lib/coding-agents.js").AgentsKeeper,
- *   getProject?: () => { name: string, cwd: string } | null, chatTitle?: (chain: string) => string, head?: HTMLElement | null, signIn: (upstream: string) => void, install: (id: string) => void,
+ *   getProject?: () => { name: string, cwd: string } | null, chatTitle?: (chain: string) => string, alerts?: import("../alerts.js").AlertKeeper, head?: HTMLElement | null, signIn: (upstream: string) => void, install: (id: string) => void,
  *   useResetCredit: (upstream: string) => Promise<unknown> }} SectionCallbacks
  */
 
@@ -270,6 +278,7 @@ function drawSection(body, section, cb) {
   if (section === "git") return renderGitAccounts(body, cb);
   if (section === "agent-loop") return renderAgentLoop(body, cb);
   if (section === "space") return renderSpaceSettings(body, cb);
+  if (section === "all") return renderAllSettings(body, cb);
   if (section === "data") return renderDataPrivacy(body, cb);
   if (section === "about") return renderAbout(body, cb);
   renderGeneral(body, cb);

@@ -10,6 +10,7 @@ import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { segments, toggle } from "../lib/parts.js";
 import { dayOf, isRunning, parentOf, requestRows, SHOWS, WHOSE } from "../lib/request-view.js";
+import { alertStrip } from "../alerts.js";
 import { openRequest } from "./request-details.js";
 
 /** How many requests the page reads at first, and how many more with each Show older. */
@@ -42,7 +43,7 @@ const moved = (was, now) => (isRunning(now) ? { ...was, ...now } : now);
 
 /**
  * @param {HTMLElement} body
- * @param {{ onToast?: (msg: string, kind?: string) => void, chatTitle?: (chain: string) => string }} [cb]  `chatTitle`: a chat's name in the left bar
+ * @param {{ onToast?: (msg: string, kind?: string) => void, chatTitle?: (chain: string) => string, alerts?: import("../alerts.js").AlertKeeper }} [cb]  `chatTitle`: a chat's name in the left bar
  * @param {{ h?: typeof h, api?: typeof api, listen?: typeof listenTo, every?: (fn: () => void, ms: number) => () => void, now?: () => number, open?: typeof openRequest }} [io]
  */
 export function renderRequests(body, cb = {}, io = {}) {
@@ -97,7 +98,7 @@ export function renderRequests(body, cb = {}, io = {}) {
   const list = m("div", { class: "rq-list", role: "table", "aria-label": "Requests, the newest first" });
   const foot = m("div", { class: "rq-foot" });
   const scroller = m("div", { class: "rq-scroll", onscroll: () => { if (fresh.size && scroller.scrollTop <= HELD_PX) take(); } }, list, foot);
-  body.replaceChildren(m("div", { class: "nset rq" }, bar, m("div", { class: "rq-box" }, newer, scroller)));
+  body.replaceChildren(m("div", { class: "nset rq" }, bar, alertStrip(cb.alerts, { h: m }), m("div", { class: "rq-box" }, newer, scroller)));
 
   /** The list narrowed: every request the server holds is what it is narrowed from, not the newest few (deep-online-research, 12-26: a search that misses what is older reads as "it never happened"). */
   function narrowed() {

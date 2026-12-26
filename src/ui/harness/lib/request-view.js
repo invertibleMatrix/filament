@@ -279,7 +279,7 @@ export function factsOf(d, o = {}) {
   const own = whoseOf(d, new Map());
   const t = d.tokens || {};
   const stats = d.acp?.toolStats;
-  /** @type {({ k: string, v: string, code?: boolean, title?: string } | null)[]} */
+  /** @type {{ k: string, v: string, code?: boolean, title?: string }[]} */
   const list = [
     { k: "Asked for", v: String(d.model || ""), code: true },
     { k: "Went to", v: [wentTo(d, nameOf), d.upstreamModel && d.upstreamModel !== d.model ? d.upstreamModel : ""].filter(Boolean).join(" · ") },
@@ -295,7 +295,7 @@ export function factsOf(d, o = {}) {
     { k: "Tools", v: stats?.calls ? [`${fmt.n(stats.calls)} ${stats.calls === 1 ? "call" : "calls"}`, stats.failures ? `${fmt.n(stats.failures)} failed` : "", stats.routed ? `${fmt.n(stats.routed)} of them Filament's` : ""].filter(Boolean).join(" · ") : "" },
     { k: "Request", v: String(d.id || ""), code: true },
   ];
-  return list.filter((f) => f !== null && !!f.v);
+  return list.filter((f) => !!f.v);
 }
 
 /** What had come of a reply that never finished, from its letters. @param {any} r */

@@ -1549,8 +1549,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
 
   const qoderLogins = new Map(); // nonce -> pending device login
   const liveAborts = new Map(); // request id -> the AbortController that can stop an in-flight request (the dashboard's stop button)
-  // Alerts: thresholds that come to find you (failover, a degraded memory engine, a daily budget), shown as a banner
-  // on every dashboard page and on the tray card. Deduplicated by key; dismissable.
+  // Alerts: thresholds that come to find you (failover, a degraded memory engine, a daily budget), said on every open
+  // page as each comes, standing over Settings › Requests and on the tray card until dismissed. Deduplicated by key.
   /** @type {{ list: { id: string, at: string, kind: string, text: string }[], seen: Set<string> }} */
   const alerts = { list: [], seen: new Set() };
   const pushAlert = (kind, text, key) => {
@@ -1563,7 +1563,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       detail: { alertKey: k },
     });
     if (alerts.seen.size > 600) alerts.seen = new Set([...alerts.seen].slice(-300));
-    alerts.list.push({ id: k, at: new Date().toISOString(), kind, text: String(text).slice(0, ALERT_CHARS) });
+    const alert = { id: k, at: new Date().toISOString(), kind, text: String(text).slice(0, ALERT_CHARS) };
+    alerts.list.push(alert);
+    events.publish("alerts", { type: "alert", alert });
     if (alerts.list.length > 100) alerts.list.shift();
     log("warn", `alert [${kind}]: ${text}`);
   };
@@ -5021,7 +5023,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       if (config.get().alerts?.degraded !== false && memory.engineLive().state === "degraded")
         pushAlert(
           "memory",
-          "the memory engine is degraded: recall runs on the archive alone until it restarts (Probe or Update on the Memory page)",
+          "the memory engine is degraded: recall runs on the archive alone until it restarts (Restart on Settings › Memory)",
           `memory-degraded:${Math.floor(Date.now() / 3600_000)}`,
         );
       const cap = Number(config.get().alerts?.dailyCostUsd) || 0;
