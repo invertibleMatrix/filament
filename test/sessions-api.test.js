@@ -4011,7 +4011,7 @@ test("a session keeps its sub-agents' threads: their texts as archived messages,
   s.saveSubagentThread(id, working, 30);
   s.saveSubagentThread(id, thread(1), 30);
   assert.doesNotMatch(JSON.stringify(archive.getChain(id).meta.subagentThreads), /PROMPT|REPORT|THINKS/, "its texts are archived as messages, never in the session's own row");
-  assert.deepEqual(s.loadSubagentThreads(id), [{ ...working, convo: null }, { ...thread(1), convo: null }], "and come back whole, an exchange that runs with no outcome");
+  assert.deepEqual(s.loadSubagentThreads(id), [working, thread(1)], "and come back whole, an exchange that runs with no outcome");
   s.saveSubagentThread(id, thread(1, { status: "error" }), 30);
   assert.deepEqual(s.loadSubagentThreads(id).map((t) => [t.id, t.status]), [["sa_00000002", "running"], ["sa_00000001", "error"]], "a thread saved again takes its own place");
   for (let i = 3; i <= 30; i++) s.saveSubagentThread(id, thread(i), 30);
@@ -4053,7 +4053,8 @@ test("a session keeps a sub-agent's conversation: each message archived once, th
   assert.match(row, /"convoHash":"[0-9a-f]{64}"/);
   assert.match(row, /"lastPromptHash":"[0-9a-f]{64}"/);
   assert.deepEqual(s.loadSubagentThreads(id)[0].lastPrompt, lastPrompt);
-  assert.deepEqual(s.loadSubagentThreads(id)[0].convo, convo, "back whole: its calls and what they returned too");
+  assert.deepEqual(s.loadSubagentThreads(id)[0].convoAtRest?.(), convo, "back whole: its calls and what they returned too");
+  assert.deepEqual([s.convoAtRest(convo)?.(), s.convoAtRest([...convo])], [convo, null], "and read again by who held it, once it is held no more");
   // Saved again as it stands, the same list: nothing archived anew.
   const hash = /** @type {any} */ (archive.getChain(id).meta.subagentThreads[0]).convoHash;
   s.saveSubagentThread(id, /** @type {any} */ ({ ...thread, convo, lastPrompt }), 30);
@@ -4061,12 +4062,13 @@ test("a session keeps a sub-agent's conversation: each message archived once, th
   const largePrompt = { id: "x".repeat(archive.caps.messageBytes + 10) };
   s.saveSubagentThread(id, /** @type {any} */ ({ ...thread, convo, lastPrompt: largePrompt }), 30);
   const loaded = s.loadSubagentThreads(id)[0];
-  assert.deepEqual(loaded.convo, convo, "a cut fingerprint leaves the conversation usable");
+  assert.deepEqual(loaded.convoAtRest?.(), convo, "a cut fingerprint leaves the conversation usable");
   assert.equal(loaded.lastPrompt, undefined);
   // A message past the archive's size cap is kept cut: the conversation is not there whole, so none of it comes back.
   const big = [...convo, { role: "user", content: [{ type: "text", text: "x".repeat(archive.caps.messageBytes + 10) }] }];
   s.saveSubagentThread(id, /** @type {any} */ ({ ...thread, convo: big, lastPrompt }), 30);
-  assert.equal(s.loadSubagentThreads(id)[0].convo, null);
+  assert.equal(s.loadSubagentThreads(id)[0].convoAtRest, undefined);
+  assert.equal(s.convoAtRest(big), null, "held on, as nothing else has it whole");
   assert.equal(s.loadSubagentThreads(id)[0].lastPrompt, undefined);
 });
 

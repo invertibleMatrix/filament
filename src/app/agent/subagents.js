@@ -112,6 +112,7 @@ import { cardWaitMs, unansweredText, unansweredWhy } from "../../core/card-wait.
 import { answeredAs } from "../../core/answering-model.js";
 import { countedAs } from "../../services/token-calib.js";
 import { convoChars, registryCensus } from "../../services/memory-log.js";
+import { atRestOf, restConvo } from "./resting-convo.js";
 import { createWorkerChoices } from "./worker-choice.js";
 import { ONE_AT_A_TIME_WORDS, createHolds, heldWords } from "./held-launch.js";
 import { WORD_ABOUTS } from "../sessions/wake.js";
@@ -233,6 +234,8 @@ const MAX_KEPT = 100;
  * its edit cards' diffs with them, and only one past it lets go (Fable 5.2's review of 11-17: at 24M, ten of twelve went).
  */
 export const KEPT_CHARS = 100_000_000;
+/** How long an ended sub-agent's conversation is held for a next message before its chat's archive alone keeps it. */
+export const CONVO_RESTS_MS = 2 * 60_000;
 /** Threads a session keeps of its sub-agents across a restart (BW-10): the newest; a running one always; besides them, every one whose work waits. */
 const MAX_THREADS = 30;
 /** The files an apply's line to the session's agent names; past them it says how many more. */
@@ -487,6 +490,8 @@ const sinceBlock = (v, r, w) =>
  *   session keeps it (BW-10), in place of what it kept of that sub-agent; past `max` threads the oldest ended one goes
  * @property {(chainId: string, held?: (agentId: string) => boolean) => SavedThread[]} [loadThreads]  what `saveThread`
  *   kept, the oldest first — less those `held` says the registry holds already, which are not read
+ * @property {(chainId: string, convo: any[]) => (() => any[] | null) | null} [convoAtRest]  what reads a conversation
+ *   `saveThread` kept once it is held no more; null where the chat keeps it not whole
  * @property {(chainId: string, agentId: string) => void} [forgetThread]  a thread the person deleted leaves what
  *   `saveThread` kept
  * @property {(agentIds: readonly string[]) => { chainId: string, thread: any }[]} [threadsNamed]  the threads the chats
@@ -988,6 +993,8 @@ const actedBy = (sa, e) => {
  *   (TG2-D55): given back, an apply of it again still needs a reason
  * @property {Subagent["folderUndone"]} [folderUndone]  the folder's check that undid its lead's last apply (TG2-D55):
  *   given back, a reason may still carry the change
+ * @property {() => any[] | null} [convoAtRest]  read back: what brings its conversation, where its session keeps it
+ *   whole — nothing of it is read before (resting-convo.js); `convo` is then not given
  * @property {any[] | null} [convo]  its conversation as its last exchange left it — its calls and what they returned
  * @property {boolean} [promptAccepted]  an accepted request can outlive its fingerprint
  * @property {any} [lastPrompt]  the last request fingerprint or changes awaiting acceptance
@@ -2930,9 +2937,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     }
     try {
       ctx.saveThread(sa.chainId, frozen(sa), MAX_THREADS);
+      if (sa.status !== "running" && sa.convo.length && !atRestOf(sa)) later(() => rested(sa), CONVO_RESTS_MS);
     } catch (/** @type {any} */ e) {
       log("warn", `sub-agent ${sa.id}: its thread could not be kept for a restart (${e?.message || e})`);
     }
+  };
+  /** An ended one its chat keeps holds its conversation no longer: its next message reads it back (resting-convo.js). @param {Subagent} sa */
+  const rested = (sa) => {
+    // One whose cache still lives is compacted from what is held (`idleCompact`), and rests after that.
+    if (subs.get(sa.id) !== sa || sa.status === "running" || atRestOf(sa) || !sa.convo.length || atRest.has(sa.id)) return;
+    const read = ctx?.convoAtRest?.(sa.chainId, sa.convo);
+    if (read) restConvo(sa, read);
   };
   /**
    * A thread its session kept, as the registry holds a sub-agent: ended, with its conversation where the session kept
@@ -2971,9 +2986,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const unfinished = (Array.isArray(t.exchanges) ? t.exchanges : []).some((x) => !x.outcome);
     // Its conversation, where its session kept it whole and its newest exchange ended as its own: its next message goes
     // on in it (10-26). One a restart cut, or a message of which is kept no more, starts fresh from what was said.
-    const convo = !unfinished && !t.cut && Array.isArray(t.convo) && t.convo.length ? t.convo : null;
+    const read = !unfinished && !t.cut && t.convoAtRest ? t.convoAtRest : null;
+    const convo = !unfinished && !t.cut && !read && Array.isArray(t.convo) && t.convo.length ? t.convo : null;
+    const whole = !!(read || convo);
     const checked = !!t.lastPrompt && !t.lastPrompt.pendingOnly;
-    return {
+    /** @type {Subagent} */
+    const sa = {
       id: t.id,
       chainId,
       origin: t.origin,
@@ -3025,7 +3043,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       deliver: !!t.deliver,
       aside: !!t.aside,
       cutByRestart: unfinished || !!t.cut,
-      restored: convo ? null : why,
+      restored: whole ? null : why,
       back: why,
       pausing: null,
       thinking: t.thinking || null,
@@ -3038,8 +3056,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       exchanges,
       opening: (Array.isArray(t.opening) ? t.opening : []).map((b) => ({ kind: b.kind, count: Number(b.count) || 0, text: b.kind === "brief" && typeof b.text === "string" ? b.text : "", chars: Number(b.chars) || 0, ...(b.kind === "brief" && typeof b.model === "string" ? { model: b.model } : {}), ...(Number(b.exchange) > 0 ? { exchange: Number(b.exchange) } : {}) })),
       convo: convo || [],
-      promptAccepted: convo ? checked || t.promptAccepted : false,
-      lastPrompt: convo ? t.lastPrompt : null,
+      promptAccepted: whole ? checked || t.promptAccepted : false,
+      lastPrompt: whole ? t.lastPrompt : null,
       // Its parked copy's folder, where it is its own still (the review of d65a984a9: after a restart the Changes page
       // offered none) — a patch's while its record stands, a copy's while its record names it.
       work: t.work ? { ...(t.work.set ? { set: t.work.set } : {}), repo: t.work.repo, base: t.work.base, head: t.work.head || null, wt: null, files: Array.isArray(t.work.files) ? t.work.files : [], applied: Array.isArray(t.work.applied) ? t.work.applied : [], error: t.work.error || null, ...(typeof t.work.undone === "string" ? { undone: t.work.undone } : {}), ...(t.work.kind === "patch" ? { kind: /** @type {const} */ ("patch") } : {}), ...(t.work.there === true && t.remote ? { there: /** @type {const} */ (true) } : {}), ...(t.work.there === true && t.remote && Array.isArray(t.work.left) && t.work.left.length ? keptLeft(t.work.left, t.work.leftMore) : {}), ...(t.work.copy?.kind === "clone" || t.work.copy?.kind === "sparse" ? { copy: { kind: /** @type {"clone" | "sparse"} */ (t.work.copy.kind), paths: Array.isArray(t.work.copy.paths) ? t.work.copy.paths.map(String) : [] } } : {}), ...(typeof t.work.dest === "string" && (t.work.kind === "patch" ? patchHeldBy : copyHeldBy)(t.work.dest, t.id) ? { dest: t.work.dest } : {}) } : null,
@@ -3058,6 +3076,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // that is kept (`held`), and from its next message alone where it is not.
       ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, ...(t.remote.from ? { from: String(t.remote.from) } : {}), worker: t.remote.worker === true, chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(t.remote.copy.set ? { set: t.remote.copy.set } : {}), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
     };
+    if (read) restConvo(sa, read);
+    return sa;
   };
   /** Sessions whose kept threads could not be read, by id: when — they are read again RECALL_AGAIN_MS after. @type {Map<string, number>} */
   const unread = new Map();
@@ -4338,7 +4358,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const prune = (ended = null, whole = true) => {
     /** An ended sub-agent's conversation, characters (the census's count, kept by the array). @param {Subagent} sa */
     const charsOf = (sa) => {
-      if (sa.status === "running" || !Array.isArray(sa.convo) || !sa.convo.length) return 0;
+      if (sa.status === "running" || atRestOf(sa) || !Array.isArray(sa.convo) || !sa.convo.length) return 0;
       let n = convoSizes.get(sa.convo);
       if (n == null) convoSizes.set(sa.convo, (n = convoChars(sa.convo)));
       return n;
@@ -10060,7 +10080,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     compactIdleNow: () => idleWorkers.now(),
     endIdleRoom: () => idleWorkers.dispose(),
     /** What the registry holds, for the server's memory census (services/memory-log.js `registryCensus`). */
-    census: () => registryCensus(/** @type {Iterable<any>} */ (subs.values()), convoSizes),
+    census: () => registryCensus(/** @type {Iterable<any>} */ (subs.values()), convoSizes, atRestOf),
     /**
      * The last turn's newest request, kept while the provider may cache it, as a task of the graph forks it from a turn
      * that has sent nothing yet (the bug hunt of 10-26: tasks waiting as a turn opens started from their briefs): only on

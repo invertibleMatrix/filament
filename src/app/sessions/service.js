@@ -8999,10 +8999,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return hash;
   }
   /**
-   * A conversation `keptConvo` archived, or null where it is not there whole: a message gone, or kept cut at the
-   * archive's size cap. @param {any} a  the archive @param {unknown} hash @returns {any[] | null}
+   * What reads a conversation `keptConvo` archived, or null where it is not there whole: a message gone, or kept cut at
+   * the archive's size cap. Nothing of it is read before it is asked for.
+   * @param {any} a  the archive @param {unknown} hash @returns {(() => any[] | null) | null}
    */
-  function convoKept(a, hash) {
+  function convoReader(a, hash) {
     const list = hash ? a.getMessage(String(hash)) : null;
     /** @type {unknown} */
     let hashes = null;
@@ -9011,14 +9012,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     } catch {
       return null;
     }
-    if (!Array.isArray(hashes) || !hashes.length) return null;
-    const out = [];
-    for (const h of hashes) {
-      const m = a.getMessage(String(h));
-      if (!m || m.truncated) return null;
-      out.push(m.message);
-    }
-    return out;
+    if (!Array.isArray(hashes) || !hashes.length || !a.holdsWhole(hashes)) return null;
+    const its = hashes.map(String);
+    return () => {
+      const out = [];
+      for (const h of its) {
+        const m = a.getMessage(h);
+        if (!m || m.truncated) return null;
+        out.push(m.message);
+      }
+      convoLists.set(out, { a, n: out.length, hash: String(hash) });
+      return out;
+    };
+  }
+  /** What reads a sub-agent's conversation again once it is held no more, null where the archive keeps it not whole. @param {any[]} convo */
+  function convoAtRest(convo) {
+    const a = archive(), was = convoLists.get(convo);
+    return was && was.a === a && was.n === convo.length ? convoReader(a, was.hash) : null;
   }
 
   /**
@@ -9102,7 +9112,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * What `saveSubagentThread` kept, texts restored, the oldest first. A text whose message is gone reads empty; a
-   * conversation not there whole is null. `held`: the threads the registry holds already, left out before a text or a
+   * conversation there whole is read by `convoAtRest`, when it is asked for. `held`: the threads the registry holds already, left out before a text or a
    * conversation of theirs is read.
    * @param {string} id @param {((agentId: string) => boolean) | null} [held]
    * @returns {import("../agent/subagents.js").SavedThread[]}
@@ -9119,9 +9129,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       .map((/** @type {any} */ t) => {
         const { thinksHash, ...card } = t.card;
         const { convoHash, lastPromptHash, ...rest } = t;
-        const convo = convoHash ? convoKept(a, convoHash) : null;
+        const read = convoHash ? convoReader(a, convoHash) : null;
         let lastPrompt;
-        if (convo && lastPromptHash) {
+        if (read && lastPromptHash) {
           try {
             lastPrompt = JSON.parse(text(lastPromptHash));
           } catch {
@@ -9130,7 +9140,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         }
         return {
           ...rest,
-          convo,
+          ...(read ? { convoAtRest: read } : {}),
           ...(lastPrompt && { lastPrompt }),
           card: { ...card, thinks: text(thinksHash) },
           team: t.team ? { key: t.team.key, name: t.team.name, role: t.team.role, words: text(t.team.wordsHash), ...seatOf(t.team) } : null,
@@ -12224,6 +12234,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     forgetSubagentThread,
     forgetKeptTexts,
     keptTextLists,
+    convoAtRest,
     loadSubagentThreads,
     settingsOf,
     previewAccount,

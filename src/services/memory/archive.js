@@ -2836,6 +2836,11 @@ export class Archive {
       .map((/** @type {any} */ r) => ({ id: String(r.id), n: Number(r.n), key: String(r.key) }));
   }
   // → { hash, role, kind, bytes, truncated, createdAt, message } with the body decrypted and parsed, or null.
+  /** Whether each of these messages is kept, and whole: none was cut at the size cap. None is opened. @param {readonly string[]} hashes */
+  holdsWhole(hashes) {
+    const all = [...new Set(hashes.map(String))];
+    return Number(this.#q(`SELECT COUNT(*) AS n FROM messages WHERE hash ${IN_LIST} AND NOT COALESCE(truncated, 0)`).get(listParam(all))?.n) === all.length;
+  }
   getMessage(hash) {
     const r = this.#q("SELECT * FROM messages WHERE hash = ?").get(hash);
     if (!r) return null;

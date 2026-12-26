@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentTurn } from "../src/app/agent/loop.js";
-import { createSubagentRegistry, forkMessages, forkTaskAt, forkWeight, KEPT_CHARS, RETRY_HEAD, SUBAGENT_NOTES } from "../src/app/agent/subagents.js";
+import { CONVO_RESTS_MS, createSubagentRegistry, forkMessages, forkTaskAt, forkWeight, KEPT_CHARS, RETRY_HEAD, SUBAGENT_NOTES } from "../src/app/agent/subagents.js";
 import { CATCH_UP_TASK } from "../src/services/subagent-starts.js";
 import { FORK_REFUSALS, toolSetFor } from "../src/app/agent/tools.js";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
@@ -56,9 +56,9 @@ const deferred = () => {
  * conversations' budget, where a test holds the registry to its own.
  * @param {(o: { id: string, body: any, headers: Record<string, string>, relay: (e: any) => void, n: number, signal: AbortSignal | null }) => Promise<{ report: string, status?: string, spentUsd?: number, error?: string | null, convo?: any[] }>} serve
  * @param {Partial<import("../src/app/agent/subagents.js").SubagentContext>} [context]
- * @param {{ now?: () => number, house?: (body: any) => any, config?: () => any, keptChars?: number }} [o]
+ * @param {{ now?: () => number, house?: (body: any) => any, config?: () => any, keptChars?: number, later?: (fn: () => void, ms: number) => void }} [o]
  */
-function scripted(serve, context = {}, { now = Date.now, house = () => reply([{ type: "text", text: "A BRIEF" }], "fork-1"), config = () => ({ agentLoop: {} }), keptChars = undefined } = {}) {
+function scripted(serve, context = {}, { now = Date.now, house = () => reply([{ type: "text", text: "A BRIEF" }], "fork-1"), config = () => ({ agentLoop: {} }), keptChars = undefined, later = undefined } = {}) {
   /** @type {any[]} */
   const posts = [];
   /** @type {any[]} */
@@ -76,6 +76,7 @@ function scripted(serve, context = {}, { now = Date.now, house = () => reply([{ 
     runs: null,
     now,
     ...(keptChars ? { keptChars } : {}),
+    ...(later ? { later } : {}),
     context: {
       settings: () => ({ subagents: { pool: [{ model: "", seats: 2 }] }, loop: { permissions: "edit" } }),
       session: () => ({ cwd: root, model: "m", projectId: "p1" }),
@@ -3194,6 +3195,33 @@ test("a session keeps each sub-agent's conversation as its exchange ends: after 
   assert.match(textOf(sent.at(-1)), /and the README\?$/);
   assert.doesNotMatch(JSON.stringify(sent), /<thread/, "no fresh agent's reading of the thread");
   assert.deepEqual(/** @type {any} */ (after.registry.get(id)).exchanges.map((/** @type {any} */ e) => [e.report, e.fresh]), [["FOUND THE LEAK", undefined], ["THE README IS FINE", undefined]]);
+});
+
+test("an ended one's conversation is held no longer once its chat's archive has it: its next message reads it back, and a restart reads none before it is asked for", async () => {
+  const store = threadStore();
+  let reads = 0;
+  const kept = (/** @type {any[]} */ convo) => () => (reads++, structuredClone(convo));
+  /** @type {(() => void)[]} */
+  const waits = [];
+  const { registry, posts } = scripted(async () => ({ report: "FOUND IT" }), { ...store, convoAtRest: (_c, convo) => kept(convo) }, { later: (fn, ms) => void (ms === CONVO_RESTS_MS && waits.push(fn)) });
+  const r = await registry.launch({ origin: "owner", chainId: "c1", prompt: "find the leak", deliver: false });
+  await (r.ok ? r.done : null);
+  const id = r.ok ? r.id : "", held = registry.census().keptChars;
+  assert.ok(held > 0 && waits.length > 0);
+  for (const fn of waits.splice(0)) fn();
+  assert.deepEqual([registry.census().kept, registry.census().keptChars, reads], [1, 0, 0], "held no more, and the count reads none of it");
+  const f = registry.followUp(id, { prompt: "and the README?", chainId: "c1" });
+  await (f.ok ? f.done : null);
+  assert.deepEqual([posts[1].body.messages.length, textOf(posts[1].body.messages[1])], [3, "FOUND IT"]);
+  assert.ok(registry.census().keptChars > held, "its newest exchange's is held until it rests too");
+  reads = 0;
+  const rows = store.threads.get("c1") || [];
+  const back = scripted(async () => ({ report: "ok" }), { ...store, loadThreads: () => rows.map(({ convo, ...t }) => ({ ...t, convoAtRest: kept(convo) })) });
+  assert.deepEqual(/** @type {any[]} */ (back.registry.list("c1")).map((x) => [x.id, x.restored]), [[id, null]]);
+  assert.deepEqual([reads, back.registry.census().keptChars], [0, 0]);
+  const g = back.registry.followUp(id, { prompt: "once more", chainId: "c1" });
+  await (g.ok ? g.done : null);
+  assert.deepEqual([posts.length, back.posts[0].body.messages.length], [2, 5]);
 });
 
 // (fails before: yes — saved workers lost the speed override of the row they started on)

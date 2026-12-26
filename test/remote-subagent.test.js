@@ -1914,7 +1914,7 @@ describe("a sub-agent on another machine", () => {
   });
 
   /** A fresh registry on this side, reading only the saved thread. @param {any} thread */
-  const restartWith = (thread) => createSubagentRegistry({ config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null, context: /** @type {any} */ ({ loadThreads: () => [structuredClone(thread)], settings: () => ({ subagents: {}, loop: { permissions: "edit" } }), session: () => ({ cwd: hereRepo, model: "m-1" }), mark: (/** @type {string} */ _c, /** @type {any} */ m) => m }), machines: createMachines({ dataDir: two.here.dataDir }) });
+  const restartWith = (thread) => createSubagentRegistry({ config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null, context: /** @type {any} */ ({ loadThreads: () => [{ ...thread }], settings: () => ({ subagents: {}, loop: { permissions: "edit" } }), session: () => ({ cwd: hereRepo, model: "m-1" }), mark: (/** @type {string} */ _c, /** @type {any} */ m) => m }), machines: createMachines({ dataDir: two.here.dataDir }) });
 
   // (fails before: yes — a paired launch dropped the explicitly named worker model's row)
   test("Codex speed on a named remote worker row stays on the same chat there through a follow-up", async () => {
