@@ -35,8 +35,8 @@ gone, and what you used it for is in the app.
 
 ### Better
 
-- **Filament is quicker.** Its window opens faster, long chats and long turns take much less memory, and the short
-  freezes with several agents at work are gone.
+- **Filament no longer stands still as a long reply ends.** That could hold every window for seconds. Long turns, and
+  chats with many sub-agents, take much less memory.
 - **Working** says what each agent does right now and for how long, with what waits for you on top.
 - **The git card** says where your branch stands and against what, with the last commits and the ones not pushed yet.
 - **Overview** shows this turn across the page and the chat turn by turn. Press a turn to go to it.

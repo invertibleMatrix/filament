@@ -2,7 +2,7 @@
   "agents": {
     "antigravity-acp": {
       "version": "1.6.4",
-      "at": "2026-12-24",
+      "at": "2026-12-26",
       "feed": {
         "darwin_amd64": {
           "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/darwin-x64/cli_mac_x64.tar.gz",
@@ -32,7 +32,7 @@
     },
     "claude-code": {
       "version": "0.119.2",
-      "at": "2026-12-24",
+      "at": "2026-12-26",
       "npm": {
         "package": "@agentclientprotocol/claude-agent-acp",
         "lock": {
@@ -1280,7 +1280,7 @@
     },
     "codex": {
       "version": "0.180.0",
-      "at": "2026-12-24",
+      "at": "2026-12-26",
       "npm": {
         "package": "@openai/codex",
         "lock": {
