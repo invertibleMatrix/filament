@@ -527,8 +527,9 @@ function renamedKept(dataDir, r, name) {
  * process wrote meanwhile is left as it is. @param {string} dataDir @param {Remote} r @param {Way} way @returns {Remote}
  */
 function movedKept(dataDir, r, way) {
-  // A port here stands for a machine only where none of its own addresses answers: it stays the last tried.
-  if (way.url.startsWith("https:") && heldHere(way)) return { ...r, url: way.url, ...(way.fingerprint ? { fingerprint: way.fingerprint } : {}) };
+  // A port here stands for a machine only where none of its own addresses answers: it stays the last tried, unless the
+  // address kept for it is such a port itself.
+  if (way.url.startsWith("https:") && heldHere(way) && !heldHere(r)) return { ...r, url: way.url, ...(way.fingerprint ? { fingerprint: way.fingerprint } : {}) };
   /** @param {Remote} x @returns {Remote} */
   const moved = (x) => {
     const { fingerprint: _pin, routes: _ways, ...rest } = x;
