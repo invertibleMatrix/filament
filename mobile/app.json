@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Filament Dev",
+    "slug": "filament-mobile",
+    "version": "0.1.0",
+    "scheme": "filament-dev",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.filamentdev.mobile.dev",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Filament connects to computers you pair on your local network."
+      }
+    },
+    "android": {
+      "package": "com.filamentdev.mobile.dev",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "./plugins/withFontScale",
+      [
+        "expo-dev-client",
+        {
+          "skipOnboarding": true,
+          "showMenuAtLaunch": false,
+          "toolsButton": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Filament uses the camera to scan a pairing code from your computer.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Filament on a phone</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;450;500;550;600;650;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="phone.css">
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.5 var(--font); overflow: hidden; display: flex; flex-direction: column; }
+  body > header { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; font-weight: 650; margin: 0 8px 0 0; }
+  .sgm { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); }
+  .sgm button { border: 0; background: none; color: var(--text-muted); font: 550 13px var(--font); padding: 4px 11px; border-radius: 7px; cursor: pointer; }
+  .sgm button.on { background: var(--surface-raised); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+  .sp { flex: 1; }
+  .lnk { border: 0; background: none; color: var(--accent); font: 550 13px var(--font); cursor: pointer; padding: 4px 6px; }
+  #try { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr) 260px; }
+  #jump { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; padding: 10px 10px 24px; border-right: 1px solid var(--line); }
+  #jump h3 { font-size: 12px; font-weight: 600; color: var(--text-faint); margin: 14px 8px 4px; }
+  #jump button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: 13.5px var(--font); padding: 5px 8px; border-radius: 7px; cursor: pointer; }
+  #jump button:hover { background: var(--surface); }
+  #jump button.on { background: var(--accent); color: var(--on-accent); }
+  #stage { display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; }
+  #hold { position: relative; }
+  #frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; padding: 12px; border-radius: 52px; background: linear-gradient(145deg, #4a4a50, #1b1b1e 30%, #0c0c0e 70%, #3a3a40); box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 40px 80px -30px rgba(0,0,0,.55); }
+  #frame .ph { border-radius: 41px; }
+  #frame[data-dev="ios"] { border-radius: 66px; } #frame[data-dev="ios"] .ph { border-radius: 55px; }
+  #side { padding: 28px 22px; overflow-y: auto; }
+  #cap h2 { font-size: 19px; margin: 0 0 6px; letter-spacing: -.01em; } #cap p { margin: 0 0 12px; color: var(--text-muted); } #cap .try { color: var(--text); padding-left: 11px; border-left: 2px solid var(--accent); }
+  #pick { display: none; font: 14px var(--font); padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); }
+  #board { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 6px 22px 60px; }
+  #board h3 { font-size: 16px; margin: 26px 0 12px; }
+  .wall { display: grid; grid-template-columns: repeat(auto-fill, 236px); gap: 26px 22px; }
+  .cell { border: 0; background: none; padding: 0; text-align: left; color: var(--text); font: 14px/1.45 var(--font); cursor: pointer; display: block; align-self: start; }
+  .cell > b { display: block; margin-top: 11px; font-weight: 620; } .cell > .d { display: block; color: var(--text-muted); font-size: 12.5px; }
+  .mini { display: block; position: relative; width: 236px; height: 511px; border-radius: 26px; overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); background: var(--surface); }
+  .mini .ph { transform: scale(.5728); transform-origin: 0 0; pointer-events: none; }
+  body[data-view="all"] #try { display: none; } body[data-view="all"] #board { display: block; }
+  @media (max-width: 1020px) { #try { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; } #jump { display: none; } #pick { display: inline-block; } #side { padding: 0 20px 12px; text-align: center; } #cap h2 { display: none; } #cap p { margin: 0 0 4px; font-size: 13px; } #cap .try { border: 0; padding: 0; } }
+  body.bare > header, body.bare #side, body.bare #jump { display: none; } body.bare #try { display: block; } body.bare #stage, body.bare #hold, body.bare #frame { display: block; position: absolute; inset: 0; width: 100% !important; height: 100% !important; padding: 0; border-radius: 0; transform: none !important; box-shadow: none; background: none; } body.bare #frame .ph { border-radius: 0; }
+</style>
+</head>
+<body data-view="try">
+<header>
+  <h1>Filament on a phone</h1>
+  <span class="sgm"><button data-view="try" class="on">Try it</button><button data-view="all">All screens</button></span>
+  <select id="pick" aria-label="Screen"></select>
+  <span class="sp"></span>
+  <button class="lnk" id="note">Comment on this screen</button>
+  <button class="lnk" id="again">Start over</button>
+  <span class="sgm"><button data-look="dark">Dark</button><button data-look="light">Light</button></span>
+  <span class="sgm"><button data-look="android">Android</button><button data-look="ios">iPhone</button></span>
+</header>
+<main id="try"><nav id="jump"></nav><div id="stage"><div id="hold"><div id="frame"></div></div></div><aside id="side"><div id="cap"></div></aside></main>
+<div id="board"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

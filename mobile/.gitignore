@@ -1,0 +1,26 @@
+# Expo generates these at the app root. Local modules own their native source.
+/android/
+/ios/
+/dist/
+/.expo/
+/expo-env.d.ts
+
+# Dependencies and build caches
+node_modules/
+.gradle/
+.cxx/
+*.tsbuildinfo
+/modules/*/android/build/
+/modules/*/ios/build/
+
+# Local signing material
+/credentials.json
+keystore.properties
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.key
+*.pem

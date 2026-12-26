@@ -1,0 +1,20 @@
+{
+  "sidebar": [
+    "Pin", "Rename…", "Archive", "Mark as unread", "Fork…", "New child thread…",
+    "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…", "Delete chat…"
+  ],
+  "thread": [
+    "Unpin", "Rename…", "Unarchive", "Mark as unread", "Detach from its lead", "Fork…",
+    "New child thread…", "Move to project…", "Move to a worktree…", "Continue on another machine…",
+    "Watch this chat…", "Delete chat…"
+  ],
+  "header": [
+    "Pin", "Rename…", "Archive", "Mark as unread", "Copy path", "Copy chat path", "Copy session ID",
+    "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…",
+    "Continue here…", "Bring back changes…", "Continue on another machine…", "Open the copy here",
+    "Watch this chat…", "Reload session", "Show 2 hidden agent cards", "Delete chat…"
+  ],
+  "viewHeader": ["Copy path", "Copy chat path", "Copy session ID", "Reload session"],
+  "bar": ["mode", "usage", "context", "model", "effort"],
+  "strip": ["status", "diff", "place", "speed", "more", "cache", "spend"]
+}

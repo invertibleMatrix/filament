@@ -1,0 +1,8 @@
+{
+  "platforms": ["android", "apple"],
+  "android": { "modules": [
+    "com.filamentdev.transport.FilamentTransportModule",
+    "com.filamentdev.transport.TextScaleModule"
+  ] },
+  "apple": { "modules": ["FilamentTransportModule"] }
+}

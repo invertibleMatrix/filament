@@ -1,0 +1,30 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+expoModule {
+  canBePublished false
+}
+
+group = 'com.filamentdev.transport'
+version = '0.1.0'
+
+android {
+  namespace "com.filamentdev.transport"
+  defaultConfig {
+    testInstrumentationRunner "com.filamentdev.transport.TransportChecks"
+  }
+
+  sourceSets {
+    if (rootProject.ext.targetSdkVersion.toString().toInteger() >= 37) {
+      main.manifest.srcFile 'src/lan/AndroidManifest.xml'
+    }
+    androidTest.java.srcDir '../../../test/android/transport'
+  }
+}
+
+dependencies {
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+}
