@@ -83,6 +83,7 @@ import { afterSummaryCandidates, backAfterSummary, fitAttachments, handoverFor, 
 import { contextRatio, createBlockWeights, estimateBodyTokens, estimateTokens, keepNamed, replyHeadroom, tailWithinTokens, THINKING_MIN } from "../../core/tokens.js";
 import { cacheSaid } from "../../core/cache-facts.js";
 import { teamsSpendOf, usageOf } from "../../services/spend.js";
+import { withSavings } from "../spend-savings.js";
 import { compactedShapeOf, conversationProblem, cutOffBefore, modelTurnsOf, personBlocksOf, rawMessages, refusedTurn, sharedLoopTurn, statusResults } from "./shapes.js";
 import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
 import { LEAD_WORDS_CHARS, compactionWords, leadNow, newestCompaction, runningWork } from "../../core/run-work.js";
@@ -3277,7 +3278,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       ...resolved,
       knobs: knobCatalog(),
       builtPhase: BUILT_PHASE,
-      usage: usageOf(chain, teamsSpendOf(archive(), chain.id)),
+      usage: usageOf(withSavings(archive(), config.get(), chain), teamsSpendOf(archive(), chain.id)),
       window: windowOf(chain, resolved.effective),
       price: priceOf(chain, resolved.effective),
       cache: cacheSettingOf(chain, resolved.effective),

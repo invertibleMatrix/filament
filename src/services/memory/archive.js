@@ -2796,6 +2796,16 @@ export class Archive {
     }
     return out;
   }
+  /**
+   * What a chat's turns came to (core/turn-facts.js `foldTurnFacts`), oldest first: their tokens and figures by model,
+   * of the turns past `after`, those rewound away with them — they were paid for too.
+   * @param {string} chainId @param {number} [after]
+   * @returns {{ n: number, model: string | null, agentModel: string | null, models: any[] | null, tokens: any, listUsd: number | null, calls: number }[]}
+   */
+  turnFactsOf(chainId, after = 0) {
+    const read = this.#q("SELECT n, json_extract(meta_json, '$.facts.model') AS model, json_extract(meta_json, '$.facts.agentModel') AS agentModel, meta_json -> '$.facts.models' AS models, meta_json -> '$.facts.tokens' AS tokens, json_extract(meta_json, '$.facts.listUsd') AS listUsd, json_extract(meta_json, '$.facts.calls') AS calls FROM turns WHERE chain_id = ? AND n > ? AND json_valid(meta_json) ORDER BY n");
+    return read.all(String(chainId), after).map((/** @type {any} */ r) => ({ ...r, models: parseJson(r.models, null), tokens: parseJson(r.tokens, null) }));
+  }
   // The turns a rewind took out of the conversation, each with when (`meta.rewound.at`, this archive's clock), oldest
   // first: a summary written before a rewind that took a turn it stands for stands no more (sessions/service.js
   // `compactionsOf`).

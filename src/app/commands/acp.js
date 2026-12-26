@@ -8,7 +8,7 @@
 // publishes its own. Any other `/word` is passed to the agent as text, with a note on the record saying whether the
 // agent published such a command.
 import { KNOWN_AGENTS } from "../../core/catalogues.js";
-import { cacheWords, listedOf } from "./status.js";
+import { cacheWords, listedOf, signed } from "./status.js";
 import { spentIn } from "../../core/turn-facts.js";
 import { selfAddress } from "../../services/config/store.js";
 import { takesCodexSpeed } from "../../core/model-caps.js";
@@ -415,6 +415,7 @@ export async function answerAgentCommand(deps, ctx) {
       "```",
       `${pad("Total cost:")}$${totalCost.toFixed(4)}${exact ? "" : " (estimated)"}`,
       ...(listed.differs ? [`${pad("At list price:")}$${listed.usd.toFixed(4)}`, ...(listed.plan > 0 ? [`${pad("Saved by plans:")}$${listed.plan.toFixed(4)}`] : [])] : []),
+      ...(listed.saved ? [`${pad("Saved by the cache:")}${signed(listed.saved)}`] : []),
       `${pad("Total duration (API):")}${dur(apiMs)}`,
       `${pad("Total duration (wall):")}${dur(wallMs)}`,
       `${pad("Total code changes:")}${added} lines added, ${removed} lines removed${added || removed ? " (from the agent's edit diffs)" : ""}`,

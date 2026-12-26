@@ -8,13 +8,15 @@ import { renameSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { replaceFile } from "../files/replace-file.js";
 import { join } from "node:path";
+import { cacheTouched, promptOf, seenPrompt } from "../core/cache-facts.js";
 import { NO_PROJECT_ID } from "../core/project-id.js";
 import { STORE_FILES, readStoreFile } from "./store-files.js";
 
 /**
  * The usage file this build writes and reads: another version is set aside and a new file starts. A build that changes
  * what a day holds (a counter, the rows' fields) changes the number, in the stores' table (services/store-files.js).
- * The one exception is a part a day may carry or not, beside its `rows` and `hours` (`clients`, `projects`, `writeSplits`):
+ * The one exception is a part a day may carry or not, beside its `rows` and `hours` (`clients`, `projects`, `writeSplits`,
+ * `cache`):
  * a day without it reads as having none, and a build that does not know it passes it over and saves it back as it
  * read it. The number stays, because another version's file is set aside whole and the store starts empty: a part
  * added under a new number would hide every day kept so far.
@@ -144,15 +146,16 @@ const whoView = (b) => ({
   totalTokens: b.input + b.cacheRead + b.cacheWrite + b.output,
 });
 
-// Derived numbers every consumer wants; computed at read time so the file only holds sums and counts.
-export function derive(b) {
-  const cacheable = b.input + b.cacheRead + b.cacheWrite;
+// Derived numbers every consumer wants; computed at read time so the file only holds sums and counts. `unsaid`: the
+// prompt tokens of calls whose usage said no cache numbers (core/cache-facts.js): the share read from it is of the rest.
+export function derive(b, unsaid = 0) {
+  const cacheable = b.input + b.cacheRead + b.cacheWrite - (unsaid || 0);
   return {
     ...b,
     cost: Math.round(b.cost * 1e6) / 1e6,
     listCost: Math.round(b.listCost * 1e6) / 1e6,
     planListCost: Math.round(b.planListCost * 1e6) / 1e6,
-    cacheHitRate: cacheable ? b.cacheRead / cacheable : 0,
+    cacheHitRate: cacheable > 0 ? b.cacheRead / cacheable : 0,
     avgTps: b.tpsN ? Math.round((b.tpsSum / b.tpsN) * 10) / 10 : null,
     avgTtftMs: b.ttftN ? Math.round(b.ttftSum / b.ttftN) : null,
     avgMs: b.requests ? Math.round(b.msSum / b.requests) : null,
@@ -198,6 +201,27 @@ function addWritesByLifetime(target, source) {
     const n = source?.[key];
     if (Number.isSafeInteger(n) && n > 0) target[key] = (Number(target[key]) || 0) + n;
   }
+}
+
+// What a day's row knows of the provider's cache beyond its tokens (a day's `cache` part, by the row's key): `saved`,
+// what the cache saved at list price as each call's close worked it out (core/call-price.js), `savedPlan` of it on calls
+// a plan paid for, with the tokens those calls read and wrote (`read`, `wrote`, `hour`, `twelve`), so a reader prices the
+// rest alone; and `unsaid`, the prompt tokens of calls whose usage said no cache numbers, which no share is taken of.
+const CACHE_SUMS = ["saved", "savedPlan", "read", "wrote", "hour", "twelve", "unsaid"];
+/** @param {any} d  the day @param {string} key  its row's @param {any} rec */
+function bumpCache(d, key, rec) {
+  const t = rec.tokens || {};
+  const unsaid = promptOf(t) - seenPrompt(t);
+  const saved = typeof rec.cacheSaved === "number" && cacheTouched(t) ? rec.cacheSaved : null;
+  if (saved == null && !(unsaid > 0)) return;
+  const b = ((d.cache ||= {})[key] ||= {});
+  const more = saved == null ? { unsaid } : { saved, savedPlan: rec.billing === "plan" ? saved : 0, read: t.cacheRead, wrote: t.cacheWrite, hour: t.cacheWrite1h, twelve: t.cacheWrite12h, unsaid };
+  addCache(b, more);
+}
+/** @param {any} into @param {any} from */
+function addCache(into, from) {
+  for (const k of CACHE_SUMS) if (Number(from?.[k])) into[k] = (Number(into[k]) || 0) + Number(from[k]);
+  return into;
 }
 
 // A record is memory's OWN model call (learning, the engine's consolidation) — never a client request: the route stage
@@ -301,6 +325,7 @@ export class DailyUsage {
       const splits = (d.writeSplits ||= {});
       addWritesByLifetime(splits[key] ||= {}, rec.tokens);
     }
+    bumpCache(d, key, rec);
     const asked = rec.model || "?";
     if (asked in row.asked || Object.keys(row.asked).length < 20)
       row.asked[asked] = (row.asked[asked] || 0) + 1;
@@ -417,15 +442,17 @@ export class DailyUsage {
   #view(day) {
     const d = this.days[day];
     // Who asked is read by `who()`: a day's view is its sums, hours and rows, as it was before a day carried more.
-    const { rows, hours, clients, projects, writeSplits, ...totals } = d;
+    const { rows, hours, clients, projects, writeSplits, cache, ...totals } = d;
+    const unsaid = Object.values(cache || {}).reduce((n, c) => n + (Number(c.unsaid) || 0), 0);
     return {
       day,
-      ...derive(totals),
+      ...derive(totals, unsaid),
       hours,
       rows: Object.entries(rows)
         .map(([key, r]) => {
-          const view = derive(r);
+          const view = derive(r, cache?.[key]?.unsaid);
           if (writeSplits?.[key]) addWritesByLifetime(view, writeSplits[key]);
+          if (cache?.[key]) view.cache = { ...cache[key] };
           return {
             ...view,
             asked: Object.entries(r.asked)
@@ -472,6 +499,7 @@ export class DailyUsage {
         };
         for (const k of COUNTERS) acc[k] += r[k];
         addWritesByLifetime(acc, r);
+        if (r.cache) addCache((acc.cache ||= {}), r.cache);
         for (const a of r.asked) acc.asked[a.name] = (acc.asked[a.name] || 0) + a.n;
         rows.set(key, acc);
       }
@@ -480,11 +508,11 @@ export class DailyUsage {
       from: days.at(-1)?.day || from,
       to: days[0]?.day || to,
       days: days.length,
-      ...derive(total),
+      ...derive(total, [...rows.values()].reduce((n, r) => n + (r.cache?.unsaid || 0), 0)),
       hours,
       rows: [...rows.values()]
         .map((r) => ({
-          ...derive(r),
+          ...derive(r, r.cache?.unsaid),
           asked: Object.entries(r.asked)
             .sort((a, b) => b[1] - a[1])
             .map(([name, n]) => ({ name, n })),
@@ -558,6 +586,7 @@ export class DailyUsage {
       "tokens_estimated_requests",
       "list_cost_usd",
       "plan_list_cost_usd",
+      "cache_saved_usd",
     ];
     const esc = (v) => {
       const s = v == null ? "" : String(v);
@@ -588,6 +617,7 @@ export class DailyUsage {
             r.estimated,
             r.listCostN ? r.listCost.toFixed(6) : "",
             r.listCostN ? r.planListCost.toFixed(6) : "",
+            r.cache?.read != null || r.cache?.wrote != null ? (r.cache.saved || 0).toFixed(6) : "",
           ]
             .map(esc)
             .join(","),

@@ -20,7 +20,7 @@ test("daily usage: buckets by local day and (upstream, model), derives averages,
   const days = d.list(); assert.equal(days.length, 2); assert.equal(days[0].day, today, "newest first");
   const t = days[0]; assert.equal(t.requests, 3); assert.equal(t.errors, 1); assert.equal(t.input, 5110); assert.equal(t.cacheRead, 20900); assert.equal(t.output, 1000); assert.equal(t.thinking, 50);
   assert.equal(t.avgTps, 50); assert.equal(t.avgTtftMs, 1150); assert.equal(t.costN, 2); assert.equal(t.cost, 0.01);
-  assert.ok(Math.abs(t.cacheHitRate - 20900 / (5110 + 20900 + 1000)) < 1e-9);
+  assert.ok(Math.abs(t.cacheHitRate - 20900 / (5100 + 20900 + 1000)) < 1e-9, "of the prompts whose cache numbers were said: the failed call's 10 were not");
   assert.equal(t.rows.length, 2); assert.equal(t.rows[0].model, "claude-opus-5"); assert.equal(t.rows[0].upstream, "direct");
   assert.deepEqual(t.rows[0].asked.map((a) => a.name).sort(), ["claude-opus-5", "claude-opus-5-xhigh"], "the names the client used are kept");
   assert.equal(t.hours.reduce((a, b) => a + b, 0), 3);

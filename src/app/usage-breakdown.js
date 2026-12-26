@@ -4,8 +4,8 @@
 // saved at the list prices as they stand, a project's name. All of it is worked out as it is read, from the days' own
 // rows: nothing here is kept.
 import { agentName, agentTitle } from "../core/catalogues.js";
-import { cacheWriteCost } from "../core/cache-facts.js";
-import { billingOf, priceCard, statedPricesOf } from "../core/pricing.js";
+import { cacheSaving } from "../core/call-price.js";
+import { billingOf, priceCard } from "../core/pricing.js";
 import { providerForBaseUrl } from "../core/providers.js";
 import { MEMORY_PURPOSES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { KEEP_DAYS, localDay } from "../services/daily-usage.js";
@@ -22,35 +22,40 @@ export function spanOf({ days = 0, from = null, to = null } = {}, now = new Date
 }
 
 /**
- * What caching saved over a span's rows, at the list prices as they stand now: the tokens read from cache billed as new
- * input less as cache reads, less what the tokens written to it cost over new input — per row by `priceCard`, the
- * upstream's own card first. A row no table prices is left out and its model named (`unpriced`); so is one whose card
- * names no price for a cache read (`flat`): its reads are billed as input there, and there is no saving to say. `usd`
- * is null where nothing was priced — never $0 —, and negative where more was written than was ever read back. `plan`:
- * the part of it on calls a plan paid for. The day keeps reported write lifetimes where available.
- * Older rows use the base write rate. Fast and long-context rates are still per-request estimates here.
- * @param {{ upstream: string, model: string, cacheRead?: number, cacheWrite?: number, cacheWrite1h?: number, cacheWrite12h?: number }[]} rows
- * @param {(upstream: string) => any} tableOf  an upstream's own pricing rows, or null
+ * What caching saved over a span's rows at list price (core/call-price.js): as each call's close worked it out, by the
+ * models that really ran (a row's `cache`), and the rest of a row — calls from before that was kept — at the prices as
+ * they stand now, by the row's own model. A row whose rest no table prices is left out and its model named
+ * (`unpriced`); so is one whose card names no price for a cache read (`flat`): its reads are billed as input there, and
+ * there is no saving to say. `usd` is null where nothing was priced — never $0 —, and negative where more was written
+ * than was ever read back. `plan`: the part of it on calls a plan paid for. The rest is priced at the base rates: its
+ * calls' fast mode and long prompts are not known here, nor an hour-long write no day kept apart.
+ * @param {{ upstream: string, model: string, cacheRead?: number, cacheWrite?: number, cacheWrite1h?: number, cacheWrite12h?: number, cache?: any }[]} rows
+ * @param {(upstream: string) => any} upstreamOf  the connection a row's calls went over, or null
  * @param {(row: { upstream: string, model: string }) => boolean} [onPlan]  whether a plan pays for a row's calls
  * @returns {{ usd: number | null, plan: number, models: number, unpriced: string[], flat: string[] }}
  */
-export function cacheSaved(rows, tableOf, onPlan = () => false) {
+export function cacheSaved(rows, upstreamOf, onPlan = () => false) {
   const usd6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6;
   let usd = 0;
   let plan = 0;
   /** @type {Record<"priced" | "unpriced" | "flat", Set<string>>} */
   const models = { priced: new Set(), unpriced: new Set(), flat: new Set() };
   for (const r of rows) {
-    const read = r.cacheRead || 0;
-    const wrote = r.cacheWrite || 0;
-    if (!read && !wrote) continue;
-    const table = tableOf(r.upstream);
-    const p = priceCard(r.model, table);
-    if (!p || !statedPricesOf(r.model, table).includes("cacheRead")) {
-      models[p ? "flat" : "unpriced"].add(r.model);
+    const kept = r.cache;
+    if (kept?.read || kept?.wrote) {
+      usd += kept.saved || 0;
+      plan += kept.savedPlan || 0;
+      models.priced.add(r.model);
+    }
+    const less = (/** @type {number | undefined} */ all, /** @type {number | undefined} */ part) => Math.max(0, (all || 0) - (part || 0));
+    const rest = { cacheRead: less(r.cacheRead, kept?.read), cacheWrite: less(r.cacheWrite, kept?.wrote), cacheWrite1h: less(r.cacheWrite1h, kept?.hour), cacheWrite12h: less(r.cacheWrite12h, kept?.twelve) };
+    if (!rest.cacheRead && !rest.cacheWrite) continue;
+    const upstream = upstreamOf(r.upstream);
+    const saved = cacheSaving(r.model, rest, upstream?.pricing || null, { upstream });
+    if (saved == null) {
+      models[priceCard(r.model, upstream?.pricing || null, { upstream }) ? "flat" : "unpriced"].add(r.model);
       continue;
     }
-    const saved = (read * (p.input - p.cacheRead) + wrote * p.input) / 1e6 - cacheWriteCost(r, p);
     usd += saved;
     if (onPlan(r)) plan += saved;
     models.priced.add(r.model);
@@ -99,7 +104,7 @@ export function usageBreakdown({ usage, config, memory = null }, query = {}) {
     days: store.list(span).map((/** @type {any} */ { rows, hours, ...sums }) => sums),
     total,
     accounts: accountsOf(cfg, [...new Set(total.rows.map((/** @type {any} */ r) => String(r.upstream)))]),
-    cache: cacheSaved(total.rows, (id) => upstreamOf(id)?.pricing || null, (r) => billingOf(r.model, upstreamOf(r.upstream)).billing === "plan"),
+    cache: cacheSaved(total.rows, upstreamOf, (r) => billingOf(r.model, upstreamOf(r.upstream)).billing === "plan"),
     who: {
       ...who,
       projects: who.projects.map((/** @type {any} */ p) => {

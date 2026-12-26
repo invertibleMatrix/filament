@@ -2984,6 +2984,10 @@ export class MemoryService {
   // (core/cache-facts.js): the ledger keeps the prompt tokens of the calls that did (`cacheSeenTokens`, written from
   // the first that does; a ledger kept before it is counted by its figures), which its share read from the cache is
   // taken of, and the last request says whether it did, where it went (`upstream`) and the lifetime its call said.
+  // `savedUsd`: what the cache saved on the call, at list price, null where that is not known: the ledger sums the
+  // known ones and counts them (`savedRequests`), from its first call; one begun before the count has none until it is
+  // worked out from its turns (app/spend-savings.js). `models`: a coding agent's turn by the models it ran on, which
+  // the per-model rows take in place of the name it was asked for.
   // A goal books nothing (the owner's of 11-05: "drop the whole spend tracking" from the goal): the chat's spend is this
   // one. One read and one write of its one key of the meta, which grows with the chat. → the spend as written; null
   // when nothing was (no archive, no such session, a failure). Never throws — accounting must not break a record's close.
@@ -3011,11 +3015,11 @@ export class MemoryService {
    * @param {any} cur
    * @param {{ usd?: number, listUsd?: number, inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, cacheWriteTokens?: number,
    *   cacheWrite1hTokens?: number, cacheWrite30mTokens?: number, cacheWrite12hTokens?: number,
-   *   billing?: string, unpricedReason?: string, parts?: Record<string, number>, ttlMs?: number, savedUsd?: number, unpriced?: number, listUnpriced?: number, model?: string, at?: number,
+   *   billing?: string, unpricedReason?: string, parts?: Record<string, number>, ttlMs?: number, savedUsd?: number | null, unpriced?: number, listUnpriced?: number, model?: string, at?: number,
    *   call?: { input?: number, cacheRead?: number, cacheWrite?: number, ttlMs?: number } | null, own?: boolean, agent?: string | null,
-   *   cacheSeen?: boolean, upstream?: string }} [entry]
+   *   cacheSeen?: boolean, upstream?: string, models?: { model: string, input: number, output: number, cacheRead: number, cacheWrite: number, usd: number | null, listUsd: number | null }[] }} [entry]
    */
-  #spendAfter(cur, { billing, unpricedReason, parts, usd = 0, listUsd = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, cacheWrite30mTokens, cacheWrite12hTokens, ttlMs = 0, savedUsd = 0, unpriced = 0, listUnpriced = 0, model = "", at = 0, call = null, own = true, agent = null, cacheSeen = undefined, upstream = "" } = {}) {
+  #spendAfter(cur, { billing, unpricedReason, parts, usd = 0, listUsd = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, cacheWrite30mTokens, cacheWrite12hTokens, ttlMs = 0, savedUsd = null, unpriced = 0, listUnpriced = 0, model = "", at = 0, call = null, own = true, agent = null, cacheSeen = undefined, upstream = "", models = undefined } = {}) {
     const round6 = (n) => Math.round(n * 1e6) / 1e6;
     const p = call || { input: inputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens };
     const prompt = (Number(p.input) || 0) + (Number(p.cacheRead) || 0) + (Number(p.cacheWrite) || 0);
@@ -3024,8 +3028,10 @@ export class MemoryService {
     const said = cacheSeen ?? cacheSaid(sent);
     const seenTokens = seenPrompt({ input: cur.inputTokens, cacheRead: cur.cacheReadTokens, cacheWrite: cur.cacheWriteTokens, cacheSeen: cur.cacheSeenTokens }) + (said ? promptOf(sent) : 0);
     const where = { ...(upstream ? { upstream: String(upstream) } : {}), ...(billing ? { billing } : {}), ...(unpricedReason ? { unpricedReason } : {}) };
+    // The model a price is missing for, until a call of it has one.
     const missing = billing === "metered" && unpriced && model && upstream
-      ? { model, upstream, reason: unpricedReason || "price" } : cur.missing;
+      ? { model, upstream, reason: unpricedReason || "price" }
+      : !unpriced && cur.missing?.model === model && cur.missing?.upstream === upstream ? undefined : cur.missing;
     // A read without a write has no new retention split. Keep the confirmed lifetime only on the
     // same model and provider while the previous cache was warm. Do not carry it across a switch.
     const prior = cur.last;
@@ -3033,25 +3039,32 @@ export class MemoryService {
         (prior.ttlMs === 1_800_000 || prior.ttlMs === 43_200_000) && (at || this.now()) < prior.at + prior.ttlMs)
       ttlMs = prior.ttlMs;
     const name = String(model || "") || "(unnamed)";
-    const withCall = (/** @type {any} */ m = {}) => ({
-      usd: round6((Number(m.usd) || 0) + (Number(usd) || 0)),
-      listUsd: round6((Number(m.listUsd) || 0) + (Number(listUsd) || 0)),
+    // The call's part of each model's row: one model's whole call, or a coding agent's turn by each it ran on.
+    const parted = models?.length
+      ? models.map((m) => ({ name: m.model, usd: m.usd, listUsd: m.listUsd, input: m.input, output: m.output, cacheRead: m.cacheRead, cacheWrite: m.cacheWrite }))
+      : [{ name, usd, listUsd, input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens }];
+    /** @param {typeof parted[number]} c @param {any} [m]  the row so far */
+    const withCall = (c, m = {}) => ({
+      usd: round6((Number(m.usd) || 0) + (Number(c.usd) || 0)),
+      listUsd: round6((Number(m.listUsd) || 0) + (Number(c.listUsd) || 0)),
       requests: (Number(m.requests) || 0) + 1,
-      inputTokens: (Number(m.inputTokens) || 0) + (Number(inputTokens) || 0),
-      outputTokens: (Number(m.outputTokens) || 0) + (Number(outputTokens) || 0),
-      cacheReadTokens: (Number(m.cacheReadTokens) || 0) + (Number(cacheReadTokens) || 0),
-      cacheWriteTokens: (Number(m.cacheWriteTokens) || 0) + (Number(cacheWriteTokens) || 0),
+      inputTokens: (Number(m.inputTokens) || 0) + (Number(c.input) || 0),
+      outputTokens: (Number(m.outputTokens) || 0) + (Number(c.output) || 0),
+      cacheReadTokens: (Number(m.cacheReadTokens) || 0) + (Number(c.cacheRead) || 0),
+      cacheWriteTokens: (Number(m.cacheWriteTokens) || 0) + (Number(c.cacheWrite) || 0),
       unpricedRequests: (Number(m.unpricedRequests) || 0) + (Number(unpriced) || 0),
       listUnpricedRequests: (Number(m.listUnpricedRequests) || 0) + (Number(listUnpriced) || 0),
     });
     const byModel = { ...(cur.byModel || {}) };
-    byModel[name] = withCall(byModel[name]);
     // The same told apart by who spent it, on which provider: a sub-agent by its card's tag, the chat's own agent by none.
-    const who = { agent: agent || null, provider: String(upstream || ""), model: name };
     /** @type {any[]} */
     const by = [...(cur.by || [])];
-    const row = by.findIndex((r) => r.agent === who.agent && r.provider === who.provider && r.model === who.model);
-    by.splice(row < 0 ? by.length : row, 1, { ...who, ...withCall(by[row]) });
+    for (const c of parted) {
+      byModel[c.name] = withCall(c, byModel[c.name]);
+      const who = { agent: agent || null, provider: String(upstream || ""), model: c.name };
+      const row = by.findIndex((r) => r.agent === who.agent && r.provider === who.provider && r.model === who.model);
+      by.splice(row < 0 ? by.length : row, 1, { ...who, ...withCall(c, by[row]) });
+    }
     const agents = cur.agents || { usd: 0, listUsd: 0, requests: 0, before: round6(Number(cur.usd) || 0) };
     const spend = {
       ...(missing ? { missing } : {}),
@@ -3075,6 +3088,7 @@ export class MemoryService {
       ...(cur.cacheWrite12hTokens != null || cacheWrite12hTokens != null ? { cacheWrite12hTokens: (Number(cur.cacheWrite12hTokens) || 0) + (Number(cacheWrite12hTokens) || 0) } : {}),
       ...(seenTokens > 0 ? { cacheSeenTokens: seenTokens } : {}),
       savedUsd: round6((Number(cur.savedUsd) || 0) + (Number(savedUsd) || 0)),
+      ...(cur.savedRequests != null || !(Number(cur.requests) > 0) ? { savedRequests: (Number(cur.savedRequests) || 0) + (savedUsd == null ? 0 : 1) } : {}),
       unpricedRequests: (Number(cur.unpricedRequests) || 0) + (Number(unpriced) || 0),
       requests: (Number(cur.requests) || 0) + 1,
       firstAt: Number(cur.firstAt) || this.now(),
@@ -3109,7 +3123,7 @@ export class MemoryService {
             cacheWrite: Number(cacheWriteTokens) || 0,
             cacheSeen: said,
             ...(ttlMs > 0 ? { ttlMs } : {}),
-            savedUsd: round6(Number(savedUsd) || 0),
+            savedUsd: savedUsd == null ? null : round6(savedUsd),
             unpriced: Number(unpriced) || 0,
             ...where,
           },

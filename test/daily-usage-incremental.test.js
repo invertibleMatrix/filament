@@ -115,7 +115,7 @@ test("daily savings use write lifetimes when present and preserve earlier rows t
   assert.equal(rows.length, 1);
   const [r] = rows;
   assert.deepEqual([r.cacheWrite, r.cacheWrite1h, r.cacheWrite30m, r.cacheWrite12h, r.totalTokens], [6000, 1000, 1000, 3000, 6000]);
-  const price = () => ({ [model]: { input: 2, output: 8, cacheRead: 0.2, cacheWrite: 3, cacheWrite12h: 7 } });
+  const price = () => ({ pricing: { [model]: { input: 2, output: 8, cacheRead: 0.2, cacheWrite: 3, cacheWrite12h: 7 } } });
   // Six thousand at the input rate would cost $0.012. Actual writes at 3, 4 and 7 cost $0.031.
   assert.equal(cacheSaved(rows, price).usd, -0.019);
   assert.equal(after.list().some(day => "writeSplits" in day), false);

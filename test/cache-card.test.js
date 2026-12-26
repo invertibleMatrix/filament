@@ -130,11 +130,12 @@ describe("a chat whose agent gives no cache numbers", () => {
     assert.ok(tile.includes("—") && tile.includes("6 requests, none priced") && !tile.includes("$0.00"), tile);
     const card = textOf(cardOf(spec));
     assert.ok(!card.includes("Saved by the cache") && !card.includes("read from cache"), `no cache figures on its card: ${card}`);
-    assert.ok(card.includes("6 unpriced") && card.includes("Tokens processed"), card);
-    // A chat a plan paid for, at a price its card knows: $0.00 is what it paid, and is said.
+    assert.ok(card.includes("None of its models has a list price.") && card.includes("6 requests") && card.includes("tokens"), card);
+    // A chat a plan paid for, at a price its card knows: its worth is the figure, and the $0.00 it paid is said.
     const plan = spendWidget(ctxOf(settingsOf(claudeUsage(NOW - 90_000), null), { turns: () => CLAUDE_TURNS }), io);
     assert.equal(chipOf(plan).shown(), true);
-    assert.equal(plan.state(), "$0.00");
+    assert.notEqual(plan.state(), "$0.00");
+    assert.ok(textOf(cardOf(plan)).includes("covers it: you paid $0.00."));
     assert.ok(textOf(cardOf(plan)).includes("Saved by the cache"), "and its cache's savings, which its requests' numbers say");
     // A new chat has spent nothing: that is known.
     assert.equal(chipOf(spendWidget(ctxOf(settingsOf({ usd: 0, requests: 0, unpriced: 0 }, null)), io)).shown(), true);

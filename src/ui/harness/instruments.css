@@ -281,6 +281,12 @@
 .inst-stack { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--inst-track); }
 .inst-stack.is-tall { height: 12px; border-radius: 6px; }
 .inst-stack-part { flex: 0 0 auto; min-width: 3px; }
+/* Figures against each other: the name, its bar, its words. */
+.inst-versus { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px 10px; font-size: 12.5px; }
+.inst-versus-label { color: var(--inst-label-2); }
+.inst-versus-track { display: block; height: 8px; }
+.inst-versus-bar { display: block; height: 100%; border-radius: 4px; }
+.inst-versus-val { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--inst-label); }
 /* A ceiling, not a figure (memory's "up to"): striped in its color. The notch is a line the parts do not move. */
 .inst-stack-part.is-hatch { background: repeating-linear-gradient(135deg, var(--c) 0 3px, color-mix(in oklab, var(--c) 28%, transparent) 3px 6px); }
 .inst-stack:has(> .inst-stack-notch) { position: relative; }

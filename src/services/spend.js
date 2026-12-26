@@ -5,8 +5,9 @@
 
 /**
  * The session's usage (Step 6 §2.2/§2.3): the durable ledger's figures for the Spend and Cache widgets — the
- * dollars, the four token columns, what the cache saved against no-cache, the unpriced count ("estimate off"),
- * and the newest request's own numbers. Totals only, from the chain's meta: the widgets never read the ring.
+ * dollars, the four token columns, what the cache saved against no-cache (`savedUsd`, over the `savedRequests` whose
+ * saving is known; left out by a ledger kept before that count), the unpriced count ("estimate off"), and the newest
+ * request's own numbers. Totals only, from the chain's meta: the widgets never read the ring.
  * `cacheSeen`: the prompt tokens of the requests whose usage said its cache numbers (core/cache-facts.js), which a
  * share read from the cache is taken of — left out by a ledger kept before the count, which its figures speak for.
  * @param {any} chain @param {{ usd: number, listUsd: number, runs: number } | null} [teams]  the teams beside it (`teamsSpendOf`)
@@ -40,6 +41,7 @@ export function usageOf(chain, teams = null) {
     ...(s.cacheWrite12hTokens != null ? { cacheWrite12h: num(s.cacheWrite12hTokens) } : {}),
     ...(s.cacheSeenTokens != null ? { cacheSeen: num(s.cacheSeenTokens) } : {}),
     savedUsd: num(s.savedUsd),
+    ...(s.savedRequests != null ? { savedRequests: num(s.savedRequests) } : {}),
     unpriced: num(s.unpricedRequests),
     ...(s.missing ? { missing: s.missing } : {}),
     turns: Number(chain?.turns) || 0,

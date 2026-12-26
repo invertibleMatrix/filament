@@ -10105,8 +10105,13 @@ The composer holds small **instruments**, each a live figure that opens a popove
   moves as each model call ends, gliding to the new figure rather than jumping. A tool running or a wait is not
   writing time. An agent that gives no counts is measured on the words it streams, about four characters to a token.
   The pill is muted while the model isn't writing and keeps the figure the last reply left until the next one's.
-- **Cache** (is the prompt cache warm, what it saved, what the next turn will read) and **Spend** (the session's
-  dollars, turn by turn). Spend's **Prices** button opens the selected model's Pricing section over the chat. Where
+- **Cache** (is the prompt cache warm, what it saved, what the next turn will read) and **Spend** (what the chat
+  cost). On a plan you pay $0, so Spend shows what the same work costs at list price and says your plan covers it.
+  **Saved by the cache** sets that beside what it would have cost with no cache, by the models that really ran: a
+  coding agent's turn on Opus counts as Opus whatever name you picked, its helpers' models too. Below come a column
+  for each turn, what the dollars went on, and the figures by model and by who spent them. A chat from before
+  Filament kept this is worked out from its turns the first time you open it. A request whose model has no list price
+  is named and left out, never counted as $0. **Prices** opens the selected model's Pricing section over the chat. Where
   what the chat sends ahead of its history changed since its last turn — Filament updated, an MCP server connected, a
   tool switched — Cache's **Next turn** says so: in Filament's own chats the next request writes the whole prompt
   again, warm or not, and your next message asks first. **Memory** is a tile on Overview, not a pill: the strip's left

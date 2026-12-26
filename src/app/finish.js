@@ -2,9 +2,10 @@
 // Closing the record: the store takes the final tokens and cost, a served-by-a-fallback raises its alert, and the
 // health board hears the outcome (an abort is never the upstream's fault). The pipeline and the commands reach this
 // as deps.finish.
-import { estimateCost, billingFor, directModel, priceCard } from "../core/pricing.js";
+import { billingFor, directModel } from "../core/pricing.js";
+import { figuresByModel, recordParts, savingOf, worthOf } from "../core/call-price.js";
 import { billedByChildren, booksOnSession, isModelCall, ownAgentCall, spentIn, subagentCall } from "../core/turn-facts.js";
-import { cacheSaid, cacheWriteCost, reportedCacheTtlMs } from "../core/cache-facts.js";
+import { cacheSaid, reportedCacheTtlMs } from "../core/cache-facts.js";
 import { isAgentUpstream } from "../core/schema.js";
 
 /**
@@ -153,34 +154,27 @@ export function createFinish({ config, usage, health, liveAborts, pushAlert, log
  * `own`: the session's own agent's call, which the ledger's last request is (core/turn-facts.js `ownAgentCall`);
  * `agent`: the sub-agent's whose call it is, which the ledger counts apart too (`subagentCall`). `cacheSeen`: its usage said its cache
  * numbers (core/cache-facts.js), which the ledger's average and its last request go by; `upstream`: where it went,
- * which says whether the chat's next request goes there too.
+ * which says whether the chat's next request goes there too. `savedUsd`: what the cache saved on it at list price, as
+ * its close worked it out (core/call-price.js `savingOf`), null where that is not known: a plan's $0 says nothing about
+ * the cache, and neither does a model no card prices. `models`: its figures by the models a coding agent ran it on.
  * @param {any} rec @param {any} upstream @param {boolean} own @param {string | null} [agent]
  */
 export function ledgerEntry(rec, upstream, own, agent = null) {
   const t = rec.tokens || {};
   const ttlMs = reportedCacheTtlMs(t) || rec.cacheTtlMs;
   const model = String(rec.upstreamModel || rec.model || "");
-  // Price each call at its own prompt length. An aggregate token count cannot recover its rate later.
+  // Price each call at its own prompt length. An aggregate token count cannot recover its rate later: a coding agent's
+  // turn, one record for all its calls, is priced at the standard rates of the models that ran it.
   const rates = { upstream, servedTier: rec.servedTier, fast: rec.speed === "fast", flex: rec.speed === "flex", oneRequest: oneRequest(rec, upstream) };
-  const input = (Number(t.input) || 0) + (Number(t.cacheRead) || 0) + (Number(t.cacheWrite) || 0);
-  const card = rec.listCost != null && rates.oneRequest ? priceCard(model, upstream?.pricing, { ...rates, prompt: input }) : null;
-  // The cache's savings, booked with the call (Step 6 §2.2 Cache): what the same request would have cost with every
-  // token billed as plain input — reads at the read price instead of the input price, writes at the write price
-  // instead of once-only — against what it did cost, both at list price (Providers P4: on a plan the paid figure is $0
-  // and says nothing about the cache). Unpriced is unpriced: no fake zero.
-  const noCache = rec.listCost == null
-    ? null
-    : estimateCost(model, { input, output: Number(t.output) || 0 }, upstream?.pricing || null, rates);
+  const parts = rec.listCost != null && (rates.oneRequest || rec.acp) ? recordParts(rec, upstream?.pricing || null, rates) : null;
+  const models = rec.acp?.modelUsage?.length ? figuresByModel(rec, upstream?.pricing || null, rates) : null;
   return {
     at: Date.now(),
     requestId: rec.id,
     usd: Number(rec.cost) || 0,
     // the same tokens at list price (Providers D8): what a plan's requests are worth, as analytics
     listUsd: Number(rec.listCost) || 0,
-    ...(card ? { parts: {
-      input: (Number(t.input) || 0) * card.input / 1e6, output: (Number(t.output) || 0) * card.output / 1e6,
-      read: (Number(t.cacheRead) || 0) * card.cacheRead / 1e6, write: cacheWriteCost(t, card),
-    } } : {}),
+    ...(parts ? { parts } : {}),
     model,
     inputTokens: Number(t.input) || 0,
     outputTokens: Number(t.output) || 0,
@@ -191,7 +185,8 @@ export function ledgerEntry(rec, upstream, own, agent = null) {
     ...(t.cacheWrite12h != null ? { cacheWrite12hTokens: Number(t.cacheWrite12h) || 0 } : {}),
     cacheSeen: cacheSaid(t),
     upstream: String(rec.upstream || ""),
-    savedUsd: noCache != null ? Math.max(0, Math.round((noCache - rec.listCost) * 1e6) / 1e6) : 0,
+    savedUsd: rec.cacheSaved ?? null,
+    ...(models ? { models } : {}),
     unpriced: rec.cost == null ? 1 : 0,
     billing: rec.billing || billingFor(model, upstream),
     ...(rec.cost == null ? { unpricedReason: rec.estimatedTokens ? "estimate"
@@ -228,15 +223,21 @@ export function createLeftSpend({ config, usage, memory, log, spent = null }) {
     const upstream = (config.get().upstreams || []).find((/** @type {any} */ u) => u.id === last.upstream) || null;
     const model = String(last.upstreamModel || last.model || "");
     const t = facts.usage;
-    const listCost = typeof facts.context?.cost === "number" ? facts.context.cost : estimateCost(model, t, upstream?.pricing || null);
+    const table = upstream?.pricing || null;
+    const rates = { upstream, fast: last.speed === "fast" };
+    /** @type {any} */
     const rec = {
       id: last.id,
+      upstream: last.upstream,
       upstreamModel: model,
       speed: last.speed,
+      billing: last.billing,
       tokens: { input: Number(t.input) || 0, output: Number(t.output) || 0, cacheRead: Number(t.cacheRead) || 0, cacheWrite: Number(t.cacheWrite) || 0, ...(t.cacheSeen ? { cacheSeen: true } : {}) },
-      listCost,
-      cost: listCost == null ? null : last.billing === "plan" ? 0 : listCost,
+      acp: { modelUsage: facts.modelUsage, agentModel: last.acp?.agentModel },
     };
+    rec.listCost = typeof facts.context?.cost === "number" ? facts.context.cost : worthOf(rec, table, rates);
+    rec.cost = last.billing === "plan" ? 0 : rec.listCost;
+    rec.cacheSaved = rec.listCost == null ? null : savingOf(rec, table, rates);
     const booked = memory.spendAdd(chain, ledgerEntry(rec, upstream, false));
     if (!booked) return false;
     // Saying it is the page's news, never the booking: a failure is logged, as a close's is.

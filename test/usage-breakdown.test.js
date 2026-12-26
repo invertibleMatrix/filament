@@ -12,7 +12,7 @@ import { removeDirs } from "./helpers/wait.js";
 import { accountsOf, cacheSaved, spanOf, usageBreakdown } from "../src/app/usage-breakdown.js";
 import { priceCard } from "../src/core/pricing.js";
 import { projectIdOf } from "../src/core/project-id.js";
-import { localDay } from "../src/services/daily-usage.js";
+import { DailyUsage, localDay } from "../src/services/daily-usage.js";
 import { UsageStore } from "../src/services/records.js";
 import { pressClass, NO_PRESS } from "../src/http/admin/press.js";
 import { viewReads } from "../src/http/admin/remote.js";
@@ -25,23 +25,23 @@ describe("what caching saved, at the list prices as they stand", () => {
   const card = { "zeta-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 } };
   /** @param {any} o */
   const row = (o) => ({ upstream: "z", model: "zeta-5", input: 0, cacheRead: 0, cacheWrite: 0, output: 0, ...o });
-  const tableOf = (/** @type {string} */ id) => (id === "z" ? card : null);
+  const upstreamOf = (/** @type {string} */ id) => (id === "z" ? { id, pricing: card } : null);
 
   // (fails before: yes — nothing said what caching saved over a span of days)
   test("cache reads billed as new input less as cache reads, less what cache writes cost over new input", () => {
-    const got = cacheSaved([row({ cacheRead: 1_000_000, cacheWrite: 100_000, input: 50_000, output: 9_000 })], tableOf);
+    const got = cacheSaved([row({ cacheRead: 1_000_000, cacheWrite: 100_000, input: 50_000, output: 9_000 })], upstreamOf);
     // 1M × ($2 − $0.20) − 100K × ($2.50 − $2)
     assert.deepEqual(got, { usd: 1.75, plan: 0, models: 1, unpriced: [], flat: [] });
     // Rows add up; one with no cache token is none of it, priced or not.
-    const more = cacheSaved([row({ cacheRead: 1_000_000 }), row({ cacheRead: 500_000, cacheWrite: 1_000_000 }), row({ model: "nobody-1", input: 9 })], tableOf);
+    const more = cacheSaved([row({ cacheRead: 1_000_000 }), row({ cacheRead: 500_000, cacheWrite: 1_000_000 }), row({ model: "nobody-1", input: 9 })], upstreamOf);
     assert.deepEqual(more, { usd: 2.2, plan: 0, models: 1, unpriced: [], flat: [] }, "1.8 + (0.9 − 0.5)");
     // Writing more than was ever read back cost more than it saved: the figure says so.
-    assert.equal(cacheSaved([row({ cacheWrite: 1_000_000 })], tableOf).usd, -0.5);
+    assert.equal(cacheSaved([row({ cacheWrite: 1_000_000 })], upstreamOf).usd, -0.5);
     // A card that names no price for a cache write bills it as new input: nothing to take off.
-    assert.equal(cacheSaved([row({ upstream: "w", cacheRead: 1_000_000, cacheWrite: 1_000_000 })], () => ({ "zeta-5": { input: 2, output: 10, cacheRead: 0.2 } })).usd, 1.8);
+    assert.equal(cacheSaved([row({ upstream: "w", cacheRead: 1_000_000, cacheWrite: 1_000_000 })], () => ({ pricing: { "zeta-5": { input: 2, output: 10, cacheRead: 0.2 } } })).usd, 1.8);
     // The part of it on calls a plan paid for is said apart: what they would have cost less, no money paid less.
     const two = [row({ cacheRead: 1_000_000 }), row({ upstream: "sub", cacheRead: 500_000 })];
-    assert.deepEqual(cacheSaved(two, () => card, (r) => r.upstream === "sub"), { usd: 2.7, plan: 0.9, models: 1, unpriced: [], flat: [] });
+    assert.deepEqual(cacheSaved(two, () => ({ pricing: card }), (r) => r.upstream === "sub"), { usd: 2.7, plan: 0.9, models: 1, unpriced: [], flat: [] });
   });
 
   // (fails before: yes)
@@ -54,11 +54,21 @@ describe("what caching saved, at the list prices as they stand", () => {
         row({ model: "nobody-1", upstream: "other", cacheRead: 5 }),
         row({ upstream: "flat", model: "plain-1", cacheRead: 900 }),
       ],
-      (id) => (id === "flat" ? { "plain-1": { input: 1, output: 2 } } : tableOf(id)),
+      (id) => (id === "flat" ? { pricing: { "plain-1": { input: 1, output: 2 } } } : upstreamOf(id)),
     );
     assert.deepEqual(got, { usd: 1.8, plan: 0, models: 1, unpriced: ["nobody-1", "nobody-2"], flat: ["plain-1"] });
-    assert.deepEqual(cacheSaved([row({ model: "nobody-1", cacheRead: 700 })], tableOf), { usd: null, plan: 0, models: 0, unpriced: ["nobody-1"], flat: [] }, "nothing priced: no figure, never $0");
-    assert.deepEqual(cacheSaved([], tableOf), { usd: null, plan: 0, models: 0, unpriced: [], flat: [] });
+    assert.deepEqual(cacheSaved([row({ model: "nobody-1", cacheRead: 700 })], upstreamOf), { usd: null, plan: 0, models: 0, unpriced: ["nobody-1"], flat: [] }, "nothing priced: no figure, never $0");
+    assert.deepEqual(cacheSaved([], upstreamOf), { usd: null, plan: 0, models: 0, unpriced: [], flat: [] });
+  });
+
+  // (fails before: yes — `opus-xhigh` "has no list price" beside its own list price)
+  test("each call's saving as its close worked it out, by the models that ran, and only the rest at the row's own name", () => {
+    const kept = row({ model: "opus-xhigh", upstream: "claude-code", cacheRead: 9_000_000, cacheWrite: 300_000, cache: { saved: 33, savedPlan: 30, read: 9_000_000, wrote: 300_000 } });
+    assert.deepEqual(cacheSaved([kept], upstreamOf), { usd: 33, plan: 30, models: 1, unpriced: [], flat: [] });
+    // Days from before it was kept: counted where the name has a card, else named beside the figure.
+    const older = { ...kept, cacheRead: 9_500_000 };
+    assert.deepEqual(cacheSaved([older], upstreamOf), { usd: 33, plan: 30, models: 1, unpriced: ["opus-xhigh"], flat: [] });
+    assert.equal(cacheSaved([row({ cacheRead: 1_500_000, cache: { saved: 0.9, savedPlan: 0, read: 500_000 } })], upstreamOf).usd, 2.7, "500K kept, and 1M at the card");
   });
 
   test("with no card of the upstream's, Filament's built-in rates price it, as they price a call", () => {
@@ -163,6 +173,32 @@ describe("the breakdown, over the store", () => {
     const none = usageBreakdown({ usage: new UsageStore({ dataDir: ".", options: { logFile: "", broadcast: false } }), config: { get: () => ({}) }, memory: null }, { days: 30 });
     assert.deepEqual(none.kept, { days: 0, first: null, last: null, keepDays: 400, file: null });
     assert.deepEqual([none.total.requests, none.days, none.accounts, none.cache, none.who], [0, [], {}, { usd: null, plan: 0, models: 0, unpriced: [], flat: [] }, { since: null, days: 0, requests: 0, clients: [], projects: [] }]);
+  });
+});
+
+describe("a day's cache, kept with it", () => {
+  // (fails before: yes)
+  test("what each call saved and the prompts no cache was counted of are kept by the row, over a restart, and no share is taken of those", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-day-cache-"));
+    try {
+      const day = new DailyUsage({ dataDir: dir });
+      const call = (/** @type {any} */ o) => day.add({ ts: new Date().toISOString(), status: "ok", upstream: "a", upstreamModel: "opus-xhigh", totalMs: 5, ...o });
+      call({ tokens: { input: 100, cacheRead: 800, cacheWrite: 100, cacheWrite1h: 100, output: 5, cacheSeen: true }, cacheSaved: 2, billing: "plan" });
+      call({ tokens: { input: 0, cacheRead: 0, cacheWrite: 1000, output: 5, cacheSeen: true }, cacheSaved: -0.5 });
+      call({ tokens: { input: 5000, output: 5 } });
+      call({ tokens: { input: 1000, cacheRead: 1000, output: 5, cacheSeen: true }, cacheSaved: null });
+      await day.flush();
+      for (const read of [day, new DailyUsage({ dataDir: dir })]) {
+        const total = read.aggregate();
+        assert.deepEqual(total.rows[0].cache, { saved: 1.5, savedPlan: 2, read: 800, wrote: 1100, hour: 100, unsaid: 5000 });
+        assert.equal(total.cacheHitRate, 1800 / 4000, "of the prompts whose cache was counted");
+        assert.equal(read.list()[0].cacheHitRate, 0.45);
+        assert.equal("cache" in read.list()[0], false, "a day's view is its sums and rows");
+        assert.match(read.csv(), /,cache_saved_usd\n.*,1\.500000\n/);
+      }
+    } finally {
+      await removeDirs(dir);
+    }
   });
 });
 

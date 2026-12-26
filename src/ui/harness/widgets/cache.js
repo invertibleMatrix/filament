@@ -162,10 +162,10 @@ export function cacheWidget(ctx, io = {}) {
     const u = usage();
     return !!u && seenPrompt(u) >= promptOf(u);
   };
-  /** What the cache saved, where the ledger can say: a request said its numbers, and one had a list price to save against. */
+  /** What the cache saved, where the ledger can say: the calls whose saving is known (one begun before that count says a figure alone). */
   const saved = () => {
     const u = usage();
-    return u && cacheSaid(u) && (Number(u.listUnpriced) || 0) < (Number(u.requests) || 0) ? usd(u.savedUsd) : null;
+    return u && (u.savedRequests ?? Number(u.savedUsd)) ? usd(u.savedUsd) : null;
   };
   const state = () => ctx.subagents?.cache?.() || { state: "none", leftMs: 0, ttlMs: 0, tokens: 0 };
   /** The session's model is a coding agent's: it keeps its own conversation, and Filament never shapes it. */

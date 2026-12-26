@@ -51,13 +51,16 @@ export function rollupCosts(r) {
 }
 
 /**
- * The per-model figures of a session's spend ledger (`usage.byModel`, Providers P4), the biggest list figure first.
+ * The per-model figures of a session's spend ledger (`usage.byModel`, Providers P4), the biggest list figure first:
+ * each with its tokens, and how many of its requests had no list price when they ran (`unlisted`), which its figures
+ * leave out.
  * @param {any} usage  the session's usage ledger (`usageOf`)
- * @returns {{ rows: { model: string, usd: number, listUsd: number, requests: number }[] }}
+ * @returns {{ rows: { model: string, usd: number, listUsd: number, requests: number, tokens: number, unlisted: number }[] }}
  */
 export function byModelRows(usage) {
+  const num = (/** @type {unknown} */ v) => Number(v) || 0;
   const rows = Object.entries(usage?.byModel || {})
-    .map(([model, m]) => ({ model, usd: Number(/** @type {any} */ (m).usd) || 0, listUsd: Number(/** @type {any} */ (m).listUsd) || 0, requests: Number(/** @type {any} */ (m).requests) || 0 }))
+    .map(([model, /** @type {any} */ m]) => ({ model, usd: num(m.usd), listUsd: num(m.listUsd), requests: num(m.requests), tokens: num(m.inputTokens) + num(m.outputTokens) + num(m.cacheReadTokens) + num(m.cacheWriteTokens), unlisted: num(m.listUnpricedRequests) }))
     .sort((a, b) => b.listUsd - a.listUsd || b.usd - a.usd || b.requests - a.requests);
   return { rows };
 }

@@ -54,7 +54,7 @@ test("a day keeps what each client and each project asked for, beside its rows a
   d.add(call({ ua: "claude-cli/2.1", project: "p2", status: "error", tokens: { input: 7, output: 0 }, cost: null, listCost: null }));
   d.add(call({ ua: "", project: null }));
   const day = d.days[localDay()];
-  assert.deepEqual(Object.keys(day).filter((k) => typeof day[k] === "object").sort(), ["clients", "hours", "projects", "rows"], "the parts ride the day beside rows and hours");
+  assert.deepEqual(Object.keys(day).filter((k) => typeof day[k] === "object").sort(), ["cache", "clients", "hours", "projects", "rows"], "the parts ride the day beside rows and hours");
   assert.deepEqual(day.clients.OpenCode, { requests: 2, input: 200, output: 40, cacheRead: 1800, cacheWrite: 100, cost: 0.01, costN: 2, listCost: 0.51, listCostN: 2, planListCost: 0.5 });
   assert.deepEqual(day.clients["claude-cli"], { requests: 1, input: 7, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, costN: 0, listCost: 0, listCostN: 0, planListCost: 0 }, "a call with no price counts none");
   assert.equal(day.clients.unknown.requests, 1, "a call that names no client is unknown's");
@@ -208,7 +208,7 @@ test("the last release (v0.9.75) reads a file this build wrote, parts and all", 
   assert.deepEqual(said, [], "it sets nothing aside");
   // Its aggregate and its file for a spreadsheet are this build's; its days carry the parts beside their sums, unread.
   assert.deepEqual(old.aggregate(), d.aggregate());
-  assert.equal(old.csv(), d.csv());
+  assert.equal(old.csv(), d.csv().replace(/,(cache_saved_usd|)$/gm, ""), "but for the column this build adds at its end");
   const strip = (/** @type {any[]} */ days) => days.map(({ clients, projects, ...day }) => day);
   assert.deepEqual(strip(old.list()), d.list());
   assert.deepEqual(Object.keys(old.list()[0].clients).sort(), ["OpenCode", "claude-cli"], "a day's view there spreads them in: harmless, read by nothing");

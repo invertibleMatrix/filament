@@ -37,6 +37,14 @@ export function directModel(up, model) {
   return providerForBaseUrl(String(up.baseUrl || "").replace(/\/v1\/?$/i, ""))?.provider.id === "openai" ? ASTRA : null;
 }
 
+const ASTRA_EFFORT = new RegExp(`-(?:${ASTRA.efforts.join("|")})$`);
+/**
+ * The row a coding agent's model is priced by where no table names it: its maker's own list, which is what its tokens
+ * are worth whoever's plan pays for them. An agent names the effort with the model (`gpt-6.3-astra-xhigh`).
+ * @param {any} up @param {string} model
+ */
+const agentsModel = (up, model) => (AGENT_TYPES.has(up?.type) && normalizeModelForPricing(model).replace(ASTRA_EFFORT, "") === ASTRA.match ? ASTRA : null);
+
 // The upstream's own price table wins when it has any match for the model; the built-ins are the fallback.
 // The context window for a model, from the same tables and the same longest-prefix rule as its price — with one
 // tier between them: a window the provider's own model listing stated (OpenRouter-style `context_length`),
@@ -393,7 +401,7 @@ export function priceCard(model, upstreamTable = null, opts = {}) {
   const pick = (/** @type {any} */ t) => (t ? pricedRowOf(m, t) : null);
   const own = pick(upstreamTable);
   const direct = !own && directModel(opts.upstream, model);
-  const row = own?.[1] || direct || pick(PRICING_DEFAULTS)?.[1];
+  const row = own?.[1] || direct || agentsModel(opts.upstream, model) || pick(PRICING_DEFAULTS)?.[1];
   if (!row) return null;
   const long = longPromptOf(row);
   const p = long && Number(opts.prompt) > Number(long.over) ? long : row;
@@ -420,7 +428,7 @@ export function priceCard(model, upstreamTable = null, opts = {}) {
  */
 export function statedPricesOf(model, upstreamTable = null, upstream = null) {
   const m = normalizeModelForPricing(model);
-  const row = pricedRowOf(m, upstreamTable)?.[1] || directModel(upstream, model) || pricedRowOf(m, PRICING_DEFAULTS)?.[1];
+  const row = pricedRowOf(m, upstreamTable)?.[1] || directModel(upstream, model) || agentsModel(upstream, model) || pricedRowOf(m, PRICING_DEFAULTS)?.[1];
   if (!row) return [];
   return /** @type {const} */ (["input", "output", "cacheRead", "cacheWrite", "cacheWrite12h"]).filter((f) => row[f] != null && Number.isFinite(Number(row[f])));
 }
@@ -434,7 +442,7 @@ export function statedPricesOf(model, upstreamTable = null, upstream = null) {
 export function priceSourceOf(model, upstreamTable = null, upstream = null) {
   const m = normalizeModelForPricing(model);
   if (upstreamTable && pricedRowOf(m, upstreamTable)) return "upstream";
-  return directModel(upstream, model) || pricedRowOf(m, PRICING_DEFAULTS) ? "builtin" : null;
+  return directModel(upstream, model) || agentsModel(upstream, model) || pricedRowOf(m, PRICING_DEFAULTS) ? "builtin" : null;
 }
 
 /** How a request is paid for (Providers D7): per token at the card, or by a subscription whose card is its list price. */

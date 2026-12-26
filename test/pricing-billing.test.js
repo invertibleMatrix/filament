@@ -244,8 +244,8 @@ describe("the ledgers (Providers P4 4b)", () => {
       assert.deepEqual([row("grok-4.6").listCost, row("grok-4.6").planListCost], [0.25, 0]);
       assert.deepEqual([row("unpriced").listCostN, row("unpriced").listCost, row("unpriced").costN], [0, 0, 1], "a plan paid $0 with no list figure: no count, so the page says –, never $0");
       const csv = d.csv().split("\n");
-      assert.match(csv[0], /,list_cost_usd,plan_list_cost_usd$/);
-      assert.ok(csv.some((l) => l.includes("glm-5") && l.endsWith(",2.000000,2.000000")), csv.join(" | "));
+      assert.match(csv[0], /,list_cost_usd,plan_list_cost_usd,cache_saved_usd$/);
+      assert.ok(csv.some((l) => l.includes("glm-5") && l.endsWith(",2.000000,2.000000,")), csv.join(" | "));
     } finally {
       await d.flush(); // the adds scheduled a write, which would otherwise make the folder again once it is gone
       removeTreeSync(dir);

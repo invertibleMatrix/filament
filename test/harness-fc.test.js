@@ -264,7 +264,7 @@ test("the memory instrument: the count, Muted or Off; the switches write the ses
 
 // --- FC 8: the spend instrument ---
 
-test("the spend instrument is a view: the ledger's dollars, a column per turn, the dollars split by the price card, the tokens processed; no ceilings, and an unpriced model says so (FC 8, Step 6)", () => {
+test("the spend instrument is a view: the ledger's dollars, a column per turn, the dollars split by the price card, what the cache saved beside what the work would have cost; no ceilings, and an unpriced model says so (FC 8, Step 6)", () => {
   const usage = { usd: 0.5, requests: 7, input: 90000, output: 4000, cacheRead: 600000, cacheWrite: 30000, savedUsd: 1.25, unpriced: 0, turns: 3, last: null };
   const price = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
   const turns = [{ n: 1, facts: { costUsd: 0.1 } }, { n: 2, facts: { costUsd: 0.18 } }, { n: 3, facts: { costUsd: 0.22 } }];
@@ -275,15 +275,18 @@ test("the spend instrument is a view: the ledger's dollars, a column per turn, t
   assert.equal(plain.covers, undefined, "a view covers no knobs");
   const { pops } = openWidget(plain);
   const text = textOf(pops[0].body);
-  for (const bit of ["$0.50", "3 turns · 7 requests", "By turn", "$0.22 last turn", "Where it went", "Output", "Cache writes", "Cache reads", "New input", "$0.08", "Tokens processed", "724K", "Saved by the cache", "$1.25", "Tracked, never capped"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
+  for (const bit of ["$0.50", "3 turns · 7 requests · 724K tokens", "By turn", "Turn 3 · $0.22", "Where it went", "Output", "Cache writes", "Cache reads", "New input", "$0.08", "Estimated at the price of the chat's model now.", "Saved by the cache", "$1.25", "83% of the prompt was read from the cache.", "Tracked, never capped"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
   assert.doesNotMatch(text, /ceiling|warn at|stop at/i, "no ceilings anywhere");
   assert.deepEqual(spendSplit(usage, price)?.map((p) => [p.key, Math.round(p.usd * 1000) / 1000]), [["output", 0.08], ["write", 0.15], ["read", 0.12], ["input", 0.36]], "each class's tokens at the card's price");
   assert.equal(spendSplit(usage, null), null, "no card, no split");
+  // What the requests' own rates split them into, over those it was kept for: one without it hides nothing.
+  assert.deepEqual(spendSplit({ ...usage, parts: { output: 1, write: 2, read: 3, input: 4 }, splitCalls: 6 }, null)?.map((p) => p.usd), [1, 2, 3, 4]);
+  assert.match(textOf(openWidget(spec({ settings: { usage: { ...usage, parts: { output: 1, write: 2, read: 3, input: 4 }, splitCalls: 6 } } })).pops[0].body), /Where it went\|\$10\.00.*Known for 6 of 7 requests\./);
   // (fails before: yes — the owner's 1-hour cache of 10-29: every write was priced at the card's five-minute rate)
   assert.equal(Math.round(/** @type {any} */ (spendSplit({ ...usage, cacheWrite1h: 10000 }, price)).find((/** @type {any} */ p) => p.key === "write").usd * 1000) / 1000, 0.18, "an hour's writes at twice the input price, the rest at the card's");
   const off = spec({ settings: { usage: { ...usage, unpriced: 4 } } });
   const { pops: p2 } = openWidget(off);
-  assert.match(textOf(p2[0].body), /4 requests have no price\. Any price you set applies to future requests/);
+  assert.match(textOf(p2[0].body), /4 requests had no list price when they ran, so the figures leave them out\. A price you set counts from the next one on\./);
   // (fails before: yes — Prices opened the Upstreams dashboard)
   buttonsOf(p2[0].body).find((b) => textOf(b).startsWith("Prices")).dispatch("click");
   assert.deepEqual(opened, ["model pricing"]);
@@ -303,13 +306,34 @@ test("the spend instrument on a plan: paid is the hero with the list price besid
   assert.equal(spec.title?.(), "Spend: $0.50 this session · $2.30 at list price");
   const body = openWidget(spec).pops[0].body;
   const text = textOf(body);
-  for (const bit of ["$2.30 at list price · 2 turns · 3 requests", "$0.50 last turn", "at list", "By model", "2 models", "glm-5", "paid $0.00", "$1.80 at list", "grok-4.6"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
+  for (const bit of ["$2.30 at list price", "2 turns · 3 requests · 724K tokens", "Turn 2 · $0.50", "By model", "GLM-5", "$1.80", "Grok 4.6"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
   /** @type {any[]} */
   const bars = [];
   const walk = (/** @type {any} */ n) => { if (!n || typeof n !== "object") return; if (n.attrs?.["aria-label"] === "each turn at list price") bars.push(...n.kids.filter((/** @type {any} */ k) => !k.classList.contains("is-ghost"))); for (const k of n.kids || []) walk(k); };
   walk(body);
-  assert.deepEqual(bars.map((b) => b.attrs.title), ["Turn 1: paid $0.00 · $1.80 at list", "Turn 2: $0.50"], "a plan's column is its worth, said as such");
+  assert.deepEqual(bars.map((b) => b.attrs.title), ["Turn 1: $1.80", "Turn 2: $0.50"], "a plan's column is its worth");
   assert.deepEqual(bars.map((b) => Math.round(Number(/height:([\d.]+)%/.exec(b.attrs.style)?.[1]))), [100, 28], "and drawn at its worth: $1.80 the full column, $0.50 against it");
+  // (fails before: yes — the owner's of 12-26: "$0.00" over $815 of work, "saved by cache is zero", "$0.00" beside an
+  // unpriced model) A plan paid for all of it: its worth is the figure, and what is not known is said, never $0.
+  const astra = { usd: 0, listUsd: 0, requests: 25, listUnpricedRequests: 25, inputTokens: 1_000_000 };
+  const all = { ...usage, usd: 0, listUsd: 815.3, requests: 140, savedUsd: 4920, savedRequests: 115, listUnpriced: 25, cacheRead: 1_300_000_000, turns: 28, byModel: { "claude-opus-5-6": { usd: 0, listUsd: 815.3, requests: 115, cacheReadTokens: 1_290_000_000 }, "gpt-6.3-astra-xhigh": astra } };
+  const many = Array.from({ length: 28 }, (_, i) => ({ n: i + 1, facts: { costUsd: 0, listUsd: i === 27 ? null : i === 2 ? 310.2 : 1 } }));
+  const planned = spendWidget(ctxOf({ settings: { usage: all } }, { turns: () => many }), { h: widgetH, drawIn: fakeDrawIn });
+  assert.deepEqual([planned.state(), planned.more?.()], ["$815.30", "at list"]);
+  assert.equal(planned.title?.(), "Spend: $815.30 at list price · covered by your plan, you paid $0.00");
+  const pt = textOf(openWidget(planned).pops[0].body);
+  for (const bit of ["$815.30|at list price", "Your plan covers it: you paid $0.00.", "28 turns · 140 requests · 1.3B tokens", "$4,920.00", "With the cache|$815.30|Without it|$5,735.30", "Turn 28 · no list price", "Newest 24 of 28 · Most: turn 3, $310.20", "Claude Opus 5.6", "GPT-6.3 Astra Xhigh|25 requests · 1M tokens|No list price", "25 requests (GPT-6.3 Astra Xhigh) had no list price when they ran, so the figures leave them out."]) assert.ok(pt.includes(bit), `${bit} in ${pt}`);
+  // An older machine's ledger names no count: a saving of zero there is not known.
+  assert.doesNotMatch(textOf(openWidget(spendWidget(ctxOf({ settings: { usage: { ...all, savedUsd: 0, savedRequests: undefined } } }, { turns: () => [] }), { h: widgetH, drawIn: fakeDrawIn })).pops[0].body), /by the cache/);
+  // More written than read back is said as what it cost.
+  assert.match(textOf(openWidget(spendWidget(ctxOf({ settings: { usage: { ...usage, savedUsd: -0.4, savedRequests: 3 } } }, { turns: () => [] }), { h: widgetH, drawIn: fakeDrawIn })).pops[0].body), /Cost of the cache\|\$0\.40.*More was written to it than was read back so far\./);
+  // The open popover follows the ledger, in place.
+  const live = { settings: { usage: { ...all } } };
+  const moving = spendWidget(ctxOf(live, { turns: () => many }), { h: widgetH, drawIn: fakeDrawIn });
+  const w = openWidget(moving);
+  live.settings.usage.listUsd = 900;
+  moving.repaint?.();
+  assert.ok(textOf(w.pops[0].body).includes("$900.00"));
   // billed per token at the card: none of it shows
   const metered = spendWidget(ctxOf({ settings: { usage: { ...usage, listUsd: 0.5, byModel: { m: { usd: 0.5, listUsd: 0.5, requests: 4 } } } } }, { turns: () => [] }), { h: widgetH, drawIn: fakeDrawIn });
   const mt = textOf(openWidget(metered).pops[0].body);
@@ -353,8 +377,8 @@ test("the per-turn charts agree: a command Filament answered keeps its column as
   const spendBars = bars(spend, "the cost of each turn");
   assert.deepEqual(spendBars.map((b) => b.attrs.title), ["Turn 1: $0.10", "Turn 2: a command — no request", "Turn 3: $0.20", "Turn 4: a command — no request"], "four finished turns, the running one waits");
   assert.equal(spendBars[1].classList.contains("is-empty"), true, "a command is a stub");
-  assert.ok(textOf(spend).includes("$0.20 last turn"), "the newest turn with dollars, not the command after it");
-  assert.ok(textOf(spend).includes("4 turns · 4 requests"), "the columns and the caption count the same turns");
+  assert.ok(textOf(spend).includes("Turn 3 · $0.20"), "the newest turn by its number, not the command after it");
+  assert.ok(textOf(spend).includes("4 turns · 4 requests · 30.5K tokens"), "the columns and the caption count the same turns");
   const cache = openWidget(cacheWidget(ctxOf(view, { turns: () => turns, preview: async () => null }), { h: widgetH, drawIn: fakeDrawIn })).pops[0].body;
   const cacheBars = bars(cache, "the share read from cache, turn by turn");
   assert.deepEqual(cacheBars.map((b) => b.attrs.title), ["Turn 1: 0% from cache", "Turn 2: a command — no request", "Turn 3: 95% from cache", "Turn 4: a command — no request"], "turn N is the same column in both charts");

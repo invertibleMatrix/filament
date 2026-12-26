@@ -353,7 +353,8 @@ export {
   contextWindowFor,
   estimateCost,
 } from "../core/pricing.js";
-import { estimateCost, priceSourceOf } from "../core/pricing.js";
+import { priceSourceOf } from "../core/pricing.js";
+import { savingOf, worthOf } from "../core/call-price.js";
 
 /**
  * A request's record once it has closed, its tokens, its cost and the model its agent says answered settled; as it
@@ -697,12 +698,14 @@ export class UsageStore extends EventEmitter {
     // as `cost` (patch.cost), and so does an agent that reported one. An agent turn's tokens are estimates: it is
     // paid by the agent's subscription (`cost` null unless the agent said), and its list figure comes only from a
     // card the operator wrote, never from a built-in guess — or from the agent itself, which prices its own tokens at
-    // the API's rates (patch.listCost).
+    // the API's rates (patch.listCost). Tokens it counted are priced by the models it ran on (core/call-price.js).
+    // `cacheSaved`: what the provider's cache saved on them at list price, whoever paid; null where it is not known.
     if (rec.tokens) {
       const model = rec.upstreamModel || rec.model;
       const operatorPriced = priceSourceOf(model, upstreamTable) === "upstream";
-      rec.listCost =
-        patch.listCost != null ? patch.listCost : rec.estimatedTokens && !operatorPriced ? null : estimateCost(model, rec.tokens, upstreamTable, { upstream: opts.upstream, servedTier: rec.servedTier, fast: rec.speed === "fast", flex: rec.speed === "flex", oneRequest: opts.oneRequest === true });
+      const rates = { upstream: opts.upstream, servedTier: rec.servedTier, fast: rec.speed === "fast", flex: rec.speed === "flex", oneRequest: opts.oneRequest === true };
+      rec.listCost = patch.listCost != null ? patch.listCost : rec.estimatedTokens && !operatorPriced ? null : worthOf(rec, upstreamTable, rates);
+      rec.cacheSaved = rec.listCost == null ? null : savingOf(rec, upstreamTable, rates);
       rec.billing = opts.billing === "plan" ? "plan" : "metered";
       if (!("cost" in patch)) rec.cost = rec.estimatedTokens ? null : rec.billing === "plan" ? 0 : rec.listCost;
     }

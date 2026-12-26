@@ -56,19 +56,25 @@ export function cacheWords(recs) {
   return `${Math.round((100 * read) / prompt)}% of input tokens from cache${of} · ${misses} miss${misses === 1 ? "" : "es"}`;
 }
 
+/** Dollars, less than nothing with its sign ahead. @param {number} v */
+export const signed = (v) => `${v < 0 ? "-" : ""}$${Math.abs(v).toFixed(4)}`;
+
 /**
  * The chat's list-price figure beside what it paid (Providers P4): the same tokens at the price card, the part of it
  * a plan paid instead, how many requests have none, and whether it says anything the paid figure does not — a chat
- * billed per token at the card says one figure.
+ * billed per token at the card says one figure. `saved`: what the provider's cache saved on them, null where not known.
  * @param {any[]} recs
  */
 export function listedOf(recs) {
   let usd = 0, plan = 0, missing = 0, paid = 0;
+  /** @type {number | null} */
+  let saved = null;
   for (const r of recs) {
     // A turn's parent (the agent loop's) is billed by its rounds: its own $0 and absent list price are neither a
     // figure nor a gap.
     if (billedByChildren(r)) continue;
     paid += Number(r.cost) || 0;
+    if (typeof r.cacheSaved === "number") saved = (saved || 0) + r.cacheSaved;
     if (typeof r.listCost !== "number") {
       missing++;
       continue;
@@ -76,7 +82,7 @@ export function listedOf(recs) {
     usd += r.listCost;
     if (r.billing === "plan") plan += r.listCost;
   }
-  return { usd, plan, missing, differs: missing < recs.length && Math.abs(usd - paid) > 1e-9 };
+  return { usd, plan, missing, saved, differs: missing < recs.length && Math.abs(usd - paid) > 1e-9 };
 }
 
 /**
@@ -155,6 +161,7 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
             ...(listed.plan > 0 ? [`${pad("Saved by plans:")}$${listed.plan.toFixed(4)}`] : []),
           ]
         : []),
+      ...(listed.saved ? [`${pad("Saved by the cache:")}${signed(listed.saved)}`] : []),
       `${pad("Total duration (API):")}${dur(apiMs)}`,
       `${pad("Total duration (wall):")}${dur(wallMs)}`,
       `Usage by model:`,

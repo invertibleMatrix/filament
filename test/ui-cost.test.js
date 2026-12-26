@@ -53,17 +53,18 @@ describe("rollups and ledgers", () => {
 
   test("the spend ledger by model: the biggest list figure first", () => {
     const u = { requests: 3, byModel: { "grok-4.6": { usd: 0.5, listUsd: 0.5, requests: 1 }, "glm-5": { usd: 0, listUsd: 1.8, requests: 2 } } };
-    assert.deepEqual(byModelRows(u), { rows: [{ model: "glm-5", usd: 0, listUsd: 1.8, requests: 2 }, { model: "grok-4.6", usd: 0.5, listUsd: 0.5, requests: 1 }] });
+    assert.deepEqual(byModelRows(u), { rows: [{ model: "glm-5", usd: 0, listUsd: 1.8, requests: 2, tokens: 0, unlisted: 0 }, { model: "grok-4.6", usd: 0.5, listUsd: 0.5, requests: 1, tokens: 0, unlisted: 0 }] });
     assert.deepEqual(byModelRows(null), { rows: [] });
   });
 
   test("/cost and /status: the list figure only when it says something the paid one does not", () => {
     assert.deepEqual(listedOf([{ cost: 0.1, listCost: 0.1 }, { cost: 0.2, listCost: 0.2, billing: "metered" }]).differs, false, "per token at the card reads as it always did");
     const plan = listedOf([{ cost: 0, listCost: 1.5, billing: "plan" }, { cost: 0.25, listCost: 0.25 }, { cost: 0 }]);
-    assert.deepEqual(plan, { usd: 1.75, plan: 1.5, missing: 1, differs: true });
+    assert.deepEqual(plan, { usd: 1.75, plan: 1.5, missing: 1, saved: null, differs: true });
+    assert.equal(listedOf([{ cost: 0, listCost: 1, cacheSaved: 2.5 }, { cost: 0, listCost: 1, cacheSaved: -0.5 }, { cost: 0, cacheSaved: null }]).saved, 2, "what the cache saved, where it is known");
     // (fails before: yes — the hand test's /cost said "1 request without a list price" for an agent turn's parent)
     const turn = listedOf([{ cost: 0, listCost: 0.09, billing: "plan" }, { cost: 0, listCost: null, billing: "metered", agent: { spentUsd: 0, listUsd: 0.09 } }]);
-    assert.deepEqual(turn, { usd: 0.09, plan: 0.09, missing: 0, differs: true }, "a turn's parent is billed by its rounds: neither a figure nor a gap");
+    assert.deepEqual(turn, { usd: 0.09, plan: 0.09, missing: 0, saved: null, differs: true }, "a turn's parent is billed by its rounds: neither a figure nor a gap");
     assert.equal(listedOf([{ cost: 0.3 }]).differs, false, "no list price at all: nothing to set beside the paid figure");
     assert.equal(listedOf([]).differs, false);
   });

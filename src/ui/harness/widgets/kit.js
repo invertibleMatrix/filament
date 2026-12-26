@@ -12,22 +12,23 @@ import { ICONS } from "../lib/icons.js";
 
 // ---- figures ------------------------------------------------------------------------------------------------
 
-/** Tokens, chip-sized: 830, 12.4K, 1.2M. @param {number} n */
+/** Tokens, chip-sized: 830, 12.4K, 1.2M, 1.4B. @param {number} n */
 export function tok(n) {
   const v = Math.max(0, Number(n) || 0);
-  if (v >= 1_000_000) return `${(v / 1e6).toFixed(v >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")}M`;
+  if (v >= 999_500_000) return `${(v / 1e9).toFixed(v >= 10e9 ? 0 : 1).replace(/\.0$/, "")}B`;
+  if (v >= 999_500) return `${(v / 1e6).toFixed(v >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")}M`;
   if (v >= 1000) return `${(v / 1000).toFixed(v >= 100_000 ? 0 : 1).replace(/\.0$/, "")}K`;
   return String(Math.round(v));
 }
 
-/** Dollars: cents from a dime up, more places below it (a single request is often a fraction of a cent), a trailing
- *  zero past the cents dropped ($0.080 reads $0.08). @param {number} v */
+/** Dollars: cents from a dime up, its thousands apart, more places below it (a single request is often a fraction of a
+ *  cent), a trailing zero past the cents dropped ($0.080 reads $0.08). @param {number} v */
 export function usd(v) {
   const n = Number(v) || 0;
   if (n === 0) return "$0.00";
   const sign = n < 0 ? "-" : "";
   const a = Math.abs(n);
-  if (a >= 0.1) return `${sign}$${a.toFixed(2)}`;
+  if (a >= 0.1) return `${sign}$${a.toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ",")}`;
   if (a < 0.0001) return `${sign}<$0.0001`;
   const s = a >= 0.01 ? a.toFixed(3) : a.toFixed(4);
   return `${sign}$${s.replace(/(\.\d\d\d*?)0+$/, "$1")}`;
@@ -236,6 +237,19 @@ export function stackBar(mk, parts, o = {}) {
       ...parts.filter((p) => p.value > 0).map((p) => mk("span", { class: `inst-stack-part${p.hatch ? " is-hatch" : ""}`, style: `flex-basis:${round((p.value / whole) * 100)}%;${p.hatch ? `--c:${p.color}` : `background:${p.color}`}`, title: p.label })),
       notch,
     ]));
+}
+
+/**
+ * Two or three figures against each other: each its name, a bar as long as it is against the largest, and its words.
+ * @param {Mk} mk @param {readonly { label: string, value: number, color: string, words: string }[]} rows
+ */
+export function versus(mk, rows) {
+  const max = Math.max(...rows.map((r) => r.value), 0) || 1;
+  return mk("div", { class: "inst-versus" }, ...rows.flatMap((r) => [
+    mk("span", { class: "inst-versus-label" }, r.label),
+    mk("span", { class: "inst-versus-track", "aria-hidden": "true" }, mk("span", { class: "inst-versus-bar", style: `width:${Math.max(1, round((r.value / max) * 100))}%;background:${r.color}` })),
+    mk("span", { class: "inst-versus-val" }, r.words),
+  ]));
 }
 
 /**

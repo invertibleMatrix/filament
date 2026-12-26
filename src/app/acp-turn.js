@@ -9,7 +9,7 @@ import { findRoute, outputCeiling, renderUpstreamModel } from "../core/routing.j
 import { readModelName, takesCodexSpeed } from "../core/model-caps.js";
 import { switchWords } from "../core/switch-kind.js";
 import { estimateTokens } from "../core/tokens.js";
-import { estimateCost } from "../core/pricing.js";
+import { worthOf } from "../core/call-price.js";
 import { renderHints, renderRecord } from "../core/notes.js";
 import { answeredAs } from "../core/answering-model.js";
 import { moveNote, toldPatch } from "../core/move-note.js";
@@ -5712,25 +5712,29 @@ export function createAcpTurn(deps) {
     /**
      * What a turn cost (HarnessV3-ACP, AC3's drive D3), from its result, or from its facts as they stood when it failed:
      * an agent's own figure is its tokens at the API's prices — what a login billed by use paid, and what a turn was
-     * worth while a plan paid it ($0) — where the agent reported its usage. How the login pays is the agent's word on
-     * who it ran as; where it said nothing, an agent's turn is billed as its upstream is (a plan's).
+     * worth while a plan paid it — where the agent reported its usage. How the login pays is the agent's word on
+     * who it ran as; where it said nothing, an agent's turn is billed as its upstream is (a plan's). A plan's turn paid
+     * $0 whether or not anything prices its tokens.
      * @param {Record<string, any> | null} r
      */
     const spendOf = (r) => {
       const figure = r?.usage ? (r.context?.cost ?? null) : null;
       const pays = r?.account?.billing || null;
-      // An agent that said what its session cost, but not this turn's share of it (`costUnseen`): the turn's tokens at
-      // the price card, where one prices the model.
-      const priced = figure ?? (r?.usage && r.costUnseen ? estimateCost(cardModel(), r.usage, upstream.pricing || null) : null);
+      // An agent that names no figure of its own for the turn, or could not tell its share of the session's
+      // (`costUnseen`): the turn's tokens at the price cards of the models that counted them, where they have one.
+      const priced = figure ?? (r?.usage ? cardWorth(r) : null);
       return {
         billing: pays || undefined,
-        cost: priced == null ? null : pays === "metered" ? priced : 0,
+        cost: pays === "metered" ? priced : pays === "plan" || r?.usage ? 0 : null,
         listCost: priced ?? undefined,
         costSource: figure != null && pays === "metered" ? /** @type {const} */ ("agent") : undefined,
       };
     };
-    /** The model a turn's tokens are priced as at the card, as the record's close prices them. */
+    /** The model the turn was asked for, as the record's close names it. */
     const cardModel = () => String(rec.upstreamModel || rec.model || modelId || "");
+    /** What a turn's tokens cost at the price cards, as the record's close prices them. @param {Record<string, any>} r */
+    const cardWorth = (r) =>
+      worthOf({ upstreamModel: cardModel(), tokens: r.usage, acp: { modelUsage: r.modelUsage, agentModel: r.agentModel }, _lastModelCall: run.agent?.lastModelCall() }, upstream.pricing || null, { upstream, fast: rec.speed === "fast" });
     /**
      * Why a turn's cost is not the agent's own figure, where it said what its session cost but not this turn's share
      * (`costUnseen`, the bridge's words for why): its tokens at the card, or no figure at all where no card prices the
@@ -5740,7 +5744,7 @@ export function createAcpTurn(deps) {
     const costWhy = (r) => {
       if (!r?.usage || !r.costUnseen) return null;
       const model = cardModel();
-      const how = estimateCost(model, r.usage, upstream.pricing || null) == null ? `no price card prices ${model}: the turn books its tokens with no figure` : "priced from its tokens at the card";
+      const how = cardWorth(r) == null ? `no price card prices ${model}: the turn books its tokens with no figure` : "priced from its tokens at the card";
       return `acp: ${agentName}'s figure for what this turn cost is not known: ${r.costUnseen}; ${how}`;
     };
     /** Resolves "stopped" once the signal aborts. @param {AbortSignal} s @returns {Promise<string>} */
