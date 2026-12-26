@@ -2050,7 +2050,7 @@ export const COMMANDS = [
   {
     name: "machines",
     usage: MACHINES_USAGE,
-    summary: "The Filaments on other machines: yours, those you rent and those this command line is connected to; --load, how loaded each is now; add one to yours, or remove one from all of them",
+    summary: "The Filaments on other machines: yours, those you rent and those this command line is connected to; --load, how loaded each is now; add one to yours, or remove one from all of them; same, what is the same on all of them",
     more: [
       "A machine added on one of yours is every other's: no code is typed again, on any of them.",
       "add <link> --mine     a machine of yours, by the link its `filament pair` or Settings › Machines shows: each",
@@ -2062,6 +2062,9 @@ export const COMMANDS = [
       "                      stay by --keep-brought",
       "shut-out <machine>    out of this machine alone; let-in takes that back",
       "wake <machine>        one that is asleep, by those of yours that are on its network; says whether it woke",
+      "same                  what is the same on your machines (your settings, skills and agents, your memories), and",
+      "                      what was set differently before they met; same use <what> --here, or --from <machine>,",
+      "                      says whose stands on all of them, and --all in place of <what> does it for everything",
       "leave                 this machine out of yours, before you sell it or give it away",
       "While the Filament app runs, who is yours is changed in its window: Settings › Machines, and Add a machine in",
       "the machines menu.",

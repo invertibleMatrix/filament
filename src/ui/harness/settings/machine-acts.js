@@ -380,6 +380,34 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
     if (!(await ask({ title: "Leave your machines?", description: `${here()} and your others forget each other: none opens the other any more, and their agents stop working on it. Its own chats and settings stay. Add it again to undo.`, confirmLabel: "Leave", destructive: true }))) return;
     await pressGroup(() => call("/group/leave", { method: "POST", body: {} }), `${here()} left your machines`, "Not left");
   };
+  /** Whose is to stand of what differs, not answered yet. */
+  let picks = false;
+  /**
+   * The person picked whose stands: this machine's (`from` null) or another's; every machine takes it.
+   * @param {string[]} keys @param {{ mark: string, machine: string } | null} from @param {string} name  what they are, as the toast says it
+   */
+  const stands = async (keys, from, name) => {
+    if (picks) return;
+    picks = true;
+    draw();
+    const whose = from ? `${from.machine}'s` : `${here()}'s`;
+    try {
+      const got = await call("/group/differs", { method: "POST", body: { keys, from: from?.mark ?? null } });
+      live.differs = got.differs;
+      if (got.used) toast(`${name}: ${whose} on every machine`);
+      if (got.not?.length) toast(`Not taken: ${got.not.map((/** @type {any} */ x) => x.why).join("; ")}`, "err");
+    } catch (/** @type {any} */ e) {
+      toast(`Not picked: ${said(e)}`, "err");
+    }
+    picks = false;
+    await readGroup();
+    draw();
+  };
+  /** The same of all that differs, asked first. @param {string[]} keys @param {{ mark: string, machine: string } | null} from */
+  const standsAll = async (keys, from) => {
+    const whose = from ? `${from.machine}'s` : `${here()}'s`;
+    if (await ask({ title: `Use ${whose} for all ${keys.length}?`, description: from ? `What ${here()} and your other machines have for them is written over.` : "What your other machines have for them is written over.", confirmLabel: `Use ${whose}`, destructive: true })) await stands(keys, from, `All ${keys.length}`);
+  };
   /** One of this window's made one of the person's, on the app's own sheet. @param {string} id */
   const chooseYours = async (id) => {
     const got = await Promise.resolve(app.chooseMachine(id)).catch((/** @type {any} */ e) => ({ words: said(e) }));
@@ -418,7 +446,9 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
   return {
     revoke, clearCopies, forget, setGrant, signOut,
     letThere, useModels, fullThere, useBrowser, leftBar, copyKeysThere, forgetThere,
-    removeYours, blockYours, leaveYours, wakeYours, chooseYours,
+    removeYours, blockYours, leaveYours, wakeYours, chooseYours, stands, standsAll,
+    /** Whether a pick of whose stands has no answer yet. */
+    picking: () => picks,
     /** Whether a grant of a device's is being saved. @param {any} d @param {string} grant */
     saving: (d, grant) => granting.has(`${d.id}:${grant}`),
     /** Whether a machine's switch was moved and has no answer yet. @param {any} x */

@@ -966,6 +966,9 @@ button.mch-r { border: 0; }
 .mch-kv { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 36px; font-size: var(--text-ui-caption); }
 .mch-more > * + * { border-top: 1px solid var(--inst-sep); }
 .mch-more > p.pt-d { padding: 8px 0; }
+/* One thing set differently: a line for each machine, its name, what it has, and the press that makes it stand. */
+.mch-whose { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) max-content; align-items: center; gap: 4px 12px; margin-top: 4px; }
+.mch-whose > :nth-child(3n + 2) { overflow-wrap: anywhere; }
 .mch-k { flex: none; width: 112px; color: var(--aq-label-2); font-weight: 400; }
 .mch-num { width: 84px; }
 .mch-host { width: 100%; max-width: 220px; }

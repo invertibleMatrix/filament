@@ -831,7 +831,8 @@ function whole(c) {
 /**
  * @param {{ dataDir: string | null, log?: (level: string, msg: string) => void, now?: () => number,
  *   runsProblem?: (list: readonly string[]) => string | null, plugins?: () => AgentCard[], skillNamed?: ((name: string) => string | null) | null,
- *   pack?: { name: string, cards: { list: () => AgentCard[] }, shipped: readonly string[] } | null, given?: any }} o
+ *   pack?: { name: string, cards: { list: () => AgentCard[] }, shipped: readonly string[] } | null, given?: any,
+ *   onChanged?: () => void, onRemoved?: (tag: string) => void }} o
  *   `runsProblem`: why a card's commands cannot be saved, in words, or null (grants.js `cardRunsProblem`)
  *   `plugins`: the agents the plugins installed bring (HarnessV4_SpacesPlugins_Plan B3), each `<plugin>:<name>`, after
  *   yours — read, never saved here
@@ -840,8 +841,9 @@ function whole(c) {
  *   `pack`: the pack Filament started with (app/provision.js), its agents read by a store of its own: each stands
  *   under its tag, read and never saved here, and so does each shipped one it uses (`shipped`), as the pack has it
  *   `given`: the agents' document itself, already read, in place of the folder's file
+ *   `onChanged`: told after each save; `onRemoved`: the tag of one deleted, before it is
  */
-export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date.now(), runsProblem = () => null, plugins = () => [], skillNamed = null, pack = null, given = null }) {
+export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date.now(), runsProblem = () => null, plugins = () => [], skillNamed = null, pack = null, given = null, onChanged = () => {}, onRemoved = () => {} }) {
   const file = dataDir ? join(dataDir, AGENT_CARDS_FILE) : null;
   /** @type {AgentCard[]} */
   const shipped = Object.keys(SHIPPED_CARDS).map((tag) => /** @type {AgentCard} */ (shippedCard(tag)));
@@ -950,10 +952,14 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     if (c) throw refused(403, `\`@${tag}\` comes with the pack ${c.pack}: it cannot be ${verb} here — make a copy of it to change it, or change the pack's folder and start Filament again.`);
   };
 
-  if (file || given)
+  /**
+   * The cards of an agents file made the store's, each read the way a save checks it. @param {() => any} read
+   * @param {(level: string, msg: string) => void} log
+   */
+  const load = (read, log) => {
+    [saved, over, kept, leadSets] = [new Map(), new Map(), new Map(), {}];
     try {
-      // One of another build's version is set aside first, never saved over (r-itself, 11-12; services/store-files.js).
-      const raw = given ?? readStoreFile(/** @type {string} */ (file), STORE_FILES.agents, (level, msg) => log(level, `agents: ${msg}`), { now });
+      const raw = read();
       if (raw?.version !== 1) throw new Error("it is not a version 1 agents file");
       const agents = raw.agents && typeof raw.agents === "object" && !Array.isArray(raw.agents) ? raw.agents : {};
       /** @type {string[]} */
@@ -1096,6 +1102,9 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       leadSets = {};
       if (e?.code !== "ENOENT") log("warn", `agents: ${AGENT_CARDS_FILE} could not be read (${e.message}); starting with no saved agents`);
     }
+  };
+  // One of another build's version is set aside first, never saved over (r-itself, 11-12; services/store-files.js).
+  if (file || given) load(() => given ?? readStoreFile(/** @type {string} */ (file), STORE_FILES.agents, (level, msg) => log(level, `agents: ${msg}`), { now }), log);
 
   /**
    * Write `next` as the file, with what is set on the shipped cards (`sets`) and your cards kept as saved (`nextKept`),
@@ -1123,7 +1132,10 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     saved = next;
     over = sets;
     kept = nextKept;
+    onChanged();
   };
+  /** Why a card another machine sent is not one this store keeps, by its key's words. @param {any} v */
+  const notCard = (v) => v !== undefined && (!v || typeof v !== "object" || Array.isArray(v));
   /** A saved card by tag, or the refusal: a shipped one cannot be `verb`, and an unknown one is not there. @param {string} tag @param {string} verb */
   const yours = (tag, verb) => {
     const t = String(tag ?? "");
@@ -1387,8 +1399,79 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       }
       const cur = yours(tag, "deleted");
       const { next, nextOver } = prunedMaps(cur.tag, saved, over, now());
+      onRemoved(cur.tag);
       commit(next, nextOver, keptBut(cur.tag));
       return copyOf(cur);
+    },
+    /**
+     * Your agents (`agent:<tag>`) and what is set on the shipped ones (`shipped:<tag>`), as your other machines are told
+     * them: without the commands one runs unasked, each machine's own, and without when it was saved.
+     * @returns {Record<string, any>}
+     */
+    shared() {
+      /** @type {Record<string, any>} */
+      const out = {};
+      for (const [tag, c] of saved) {
+        const { mayRun: _r, model: _m, createdAt: _c, updatedAt: _u, ...card } = filed(copyOf(c));
+        out[`agent:${tag}`] = structuredClone(card);
+      }
+      for (const [tag, o] of over) {
+        const { mayRun: _r, was, ...set } = /** @type {any} */ (o);
+        const { mayRun: _w, ...since } = was ?? {};
+        if (Object.keys(set).length) out[`shipped:${tag}`] = structuredClone({ ...set, was: since });
+      }
+      return out;
+    },
+    /**
+     * Those as another of your machines has them (`shared`), `value` undefined for one deleted or put back there: each
+     * read the way a save checks it, the commands it may run unasked here left as they are here. What cannot be kept is
+     * left as it was, with why, by its key.
+     * @param {{ key: string, value: any }[]} list @returns {Map<string, string>}
+     */
+    takeShared(list) {
+      /** @type {Map<string, string>} */
+      const not = new Map();
+      const [wasSaved, wasOver, wasKept, wasLeads] = [saved, over, kept, leadSets];
+      /** @type {Record<string, any>} */
+      const agents = Object.fromEntries([...[...kept].map(([tag, k]) => [tag, k.raw]), ...[...saved].map(([tag, c]) => [tag, filed(copyOf(c))])]);
+      /** @type {Record<string, any>} */
+      const sets = { ...leadSets, ...Object.fromEntries(over) };
+      for (const { key, value } of list) {
+        const tag = key.slice(key.indexOf(":") + 1), ship = key.startsWith("shipped:");
+        const mine = ship ? over.get(tag) : saved.get(tag);
+        const other = ship ? null : packed.get(tag) ?? shipped.find((c) => c.tag === tag);
+        if (notCard(value) || ship !== Object.hasOwn(SHIPPED_CARDS, tag)) not.set(key, "it is no agent this Filament knows");
+        else if (other) not.set(key, `\`@${tag}\` is ${other.name}'s tag here`);
+        else {
+          const { mayRun: _r, ...theirs } = value ?? {};
+          const mayRun = mine?.mayRun;
+          const reads = (theirs.may ?? (ship ? shippedCard(tag)?.may : "read")) === "read";
+          const own = mayRun?.length && !reads ? { mayRun } : {};
+          if (ship) {
+            const was = { ...(theirs.was ?? {}), ...(own.mayRun && over.get(tag)?.was?.mayRun ? { mayRun: over.get(tag)?.was?.mayRun } : {}) };
+            if (value || own.mayRun) sets[tag] = { ...theirs, ...own, was };
+            else delete sets[tag];
+          } else if (value) agents[tag] = { ...theirs, ...own, createdAt: saved.get(tag)?.createdAt ?? now(), updatedAt: now() };
+          else delete agents[tag];
+        }
+      }
+      load(() => structuredClone({ version: 1, agents, shipped: sets }), () => {});
+      const [next, nextOver, nextKept] = [saved, over, kept];
+      [saved, over, kept] = [wasSaved, wasOver, wasKept];
+      leadSets = wasLeads;
+      // One that reads as no card here is left as it was.
+      for (const { key, value } of list) {
+        const tag = key.slice(key.indexOf(":") + 1);
+        const held = nextKept.get(tag);
+        if (not.has(key) || !value || !key.startsWith("agent:") || !held || next.has(tag)) continue;
+        not.set(key, held.why);
+        const mine = wasSaved.get(tag), before = wasKept.get(tag);
+        if (mine) next.set(tag, mine);
+        if (before) nextKept.set(tag, before);
+        else nextKept.delete(tag);
+      }
+      if (not.size < list.length) commit(next, nextOver, nextKept);
+      return not;
     },
     /**
      * Your cards the file holds that cannot be used now, each with why and its fields as an editor opens them to make it

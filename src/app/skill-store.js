@@ -7,7 +7,7 @@
 // on: `skills.on` at a place does (app/skill-places.js), and `into` hands a chat's settings the files of those on.
 import { plainPath } from "../files/plain-path.js";
 import { tryRemoveTree, tryRemoveTreeSync } from "../files/remove-tree.js";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -248,11 +248,13 @@ export function agentFoldersOf({ home, env, cwd = "" }) {
 /**
  * `onChanged`: told after each write of your skills' list (one added, made, updated or removed), whoever asked for it:
  * the page, the command line or a crafter's tool. `pack`: the pack Filament started with (app/provision.js) and its
- * folder of skills, read like the shipped ones: each stands over one of yours under its name.
+ * folder of skills, read like the shipped ones: each stands over one of yours under its name. `onWritten`: a made
+ * skill's file was written; `onRemoved`: a skill is taken out, before its files go, with those left.
  * @param {{ dataDir: string, shippedDir?: string | null, pack?: { name: string, dir: string } | null, git?: typeof runGit, now?: () => number,
- *   log?: (level: string, msg: string) => void, home?: string, env?: Record<string, string | undefined>, onChanged?: () => void }} deps
+ *   log?: (level: string, msg: string) => void, home?: string, env?: Record<string, string | undefined>, onChanged?: () => void, onWritten?: () => void,
+ *   onRemoved?: (skill: SkillRecord, rest: SkillRecord[]) => void }} deps
  */
-export function createSkillStore({ dataDir, shippedDir = null, pack = null, git = runGit, now = Date.now, log = () => {}, home = homedir(), env = process.env, onChanged = () => {} }) {
+export function createSkillStore({ dataDir, shippedDir = null, pack = null, git = runGit, now = Date.now, log = () => {}, home = homedir(), env = process.env, onChanged = () => {}, onWritten = () => {}, onRemoved = () => {} }) {
   const ownDir = join(dataDir, "skills");
   const listFile = join(ownDir, "skills.json");
   const gitRoot = join(ownDir, "git");
@@ -651,6 +653,7 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
         throw refused(409, `${name} comes with ${s.kind === "pack" ? s.fromWords : "Filament"}: turn it off where it is on instead.`);
       }
       const rest = all().filter((x) => x.name.toLowerCase() !== r.name.toLowerCase());
+      onRemoved(r, rest);
       writeAll(rest);
       let files = false;
       // A made skill's folder is one inside `skills/made`, never that folder itself: it holds every made skill. And the
@@ -763,7 +766,41 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
       const tmp = `${abs}.${randomBytes(4).toString("hex")}.tmp`;
       writeFileSync(tmp, String(text ?? ""), { flush: true });
       replaceFileSync(tmp, abs);
+      onWritten();
       return { path: rel };
+    },
+
+    /** Your skills as they are kept, a cloned one with its whole address. @returns {readonly SkillRecord[]} */
+    records: () => all(),
+    /** Refused, in words, where a skill made on another of the person's machines may not stand here under its name. @param {string} name */
+    mayAdopt(name) {
+      if (!SKILL_NAME_RE.test(name)) throw refused(400, "it has a name no skill can have here");
+      const s = byName(everyView()).get(name.toLowerCase());
+      if (s && s.kind !== "made" && s.kind !== "shipped") throw refused(409, `there is a skill named ${s.name} here already, from ${s.fromWords}`);
+      if (!s && all().length >= STORE_MAX) throw refused(409, `Filament keeps at most ${STORE_MAX} skills: remove one first`);
+    },
+    /**
+     * A skill made on another of the person's machines, its files whole in `stage`, a folder of Filament's skills folder:
+     * they take the place of the ones it had here, at once.
+     * @param {string} name @param {string} stage
+     */
+    adopt(name, stage) {
+      api.mayAdopt(name);
+      const r = record(name);
+      const dir = r ? r.path : join(madeRoot, name);
+      if (!plainPath(dir, ownDir) || !plainPath(stage, ownDir) || !inside(madeRoot, dir)) throw refused(409, "The skill folder is linked.");
+      mkdirSync(madeRoot, { recursive: true });
+      const old = join(ownDir, `was-${randomBytes(4).toString("hex")}`);
+      const had = existsSync(dir);
+      if (had) renameSync(dir, old);
+      try {
+        renameSync(stage, dir);
+      } catch (e) {
+        if (had) renameSync(old, dir);
+        throw e;
+      }
+      if (had && !tryRemoveTreeSync(old, ownDir)) log("warn", `skills: the files ${name} had before were not removed yet (a program holds one): ${old}`);
+      writeAll(r ? all() : [...all(), { name, path: resolve(dir), at: now(), kind: "made", from: "made" }]);
     },
 
     /** A made skill's folder, for its library. @param {string} name */

@@ -179,7 +179,7 @@ describe("the words: each page's rows (HS-D68)", () => {
   // Machines' rows are made of parts of its own (machine-parts.js), its list beside their words.
   test("the Machines page's list names each setting and each way to add its code draws, and nothing it does not", () => {
     const words = read("src/ui/harness/settings/machine-words.js");
-    const code = ["here", "code", "detail", "cards", "acts"].map((f) => read(`src/ui/harness/settings/machine-${f}.js`)).join("\n") + words.slice(words.indexOf("export const agoWords"));
+    const code = ["here", "same", "code", "detail", "cards", "acts"].map((f) => read(`src/ui/harness/settings/machine-${f}.js`)).join("\n") + words.slice(words.indexOf("export const agoWords"));
     const list = /** @type {any[]} */ (ROWS.machines);
     const drawn = [...code.matchAll(/\bpath: "([a-z][^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual([...new Set(drawn)].sort(), list.flatMap((r) => r.path || []).sort());

@@ -214,7 +214,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament update [--check \| --version <v> \| --back] [--force \| --wait]` | On a Linux server or a Mac installed by `install.sh`, or a Windows host installed by `install.ps1`: the newest release of the kind installed, its SHA-512 checked, `current` pointed at it, and the Filament its service runs (systemd, a Windows host's scheduled task, or a Mac's launchd) restarted on it once no turn runs (`--force`: now; `--wait`: wait for the turn). `--check` only says whether one is out, `--version` takes that release and `--back` goes to the version kept before. A version that does not come up is left for the one before ([Filament on a server](server.md#7-update-and-roll-back)). |
 | `filament connect <link>` · `connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` · `connect <one of your machines>` | On another machine: connect its command line to the Filament the link names; one of your machines (`filament machines`) is connected by its name, with no code. That Filament is asked who it is first, the code claimed, and the device's token kept in this machine's data folder (`remotes.json`, yours alone to read), never printed. Over https it trusts the certificate the link names, or `--fingerprint`, and no other; an address with no scheme is https, and plain http goes to an address on the machine itself alone. Connected to that machine already, the device it had signs out there; one that says a kept machine's id from another address takes its place only where the two are shown to be one machine: the kept address, asked with the token kept for it, lists the device just claimed, or, where it no longer answers as itself, the new address lists the device kept for it. The token just claimed goes to the address it was claimed at alone. Else two machines may say one id, the device just claimed signs out, and `filament disconnect` comes first. |
 | `--machine <name>` · `--url <address>` | Send any command to a machine `connect` connected (`FILAMENT_MACHINE` does the same): `filament status --machine Workstation`. Its token goes only to the machine it was paired with — another answering at that address is refused (exit 3) — and a device revoked there is said so, with how to connect again. `setup` and `pair` run on their own machine, `stop` quits no other machine's app, and `chat` needs no inbound key there — a plain new chat without `--folder` starts in **No Project** on that machine. Give the full path there to choose a folder. `open` says the browser pairs on its own. |
-| `filament machines [--load]` · `machines add <link or machine> --mine \| --rented` · `machines remove <machine> [--lost] [--with-brought \| --keep-brought]` · `machines shut-out <machine>` · `machines let-in <machine>` · `machines wake <machine>` · `machines leave` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices kept here (`agent` in the `as` column), with which are yours (`yes`), rented (`rented`) or neither (`no`), and yours it is not connected to yet. `add` makes one yours, or a server you rent, on every one of your machines at once; `remove` takes one from all of them, for good (`--lost`: it was lost or stolen; the machines only it brought go with it by `--with-brought` or stay by `--keep-brought`, and one of the two must be said); `shut-out` keeps it from this one alone; `leave` takes this one out (see [Your machines, added once](#remote-access-this-filament-from-another-machine)). While the desktop app runs, these five are done in its window. `--load` says how loaded this machine and each of them is now (CPUs in use, the memory a program can still take, the room on its disks); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by **Unlink…** for this machine in that machine's Settings › Machines, or, while it does not answer, by **Forget…** under *On <machine>, <this one> may* in the app's. |
+| `filament machines [--load]` · `machines add <link or machine> --mine \| --rented` · `machines remove <machine> [--lost] [--with-brought \| --keep-brought]` · `machines shut-out <machine>` · `machines let-in <machine>` · `machines wake <machine>` · `machines same [use <what> --here \| --from <machine>]` · `machines leave` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices kept here (`agent` in the `as` column), with which are yours (`yes`), rented (`rented`) or neither (`no`), and yours it is not connected to yet. `add` makes one yours, or a server you rent, on every one of your machines at once; `remove` takes one from all of them, for good (`--lost`: it was lost or stolen; the machines only it brought go with it by `--with-brought` or stay by `--keep-brought`, and one of the two must be said); `shut-out` keeps it from this one alone; `same` says what is [the same on your machines](#the-same-settings-skills-and-agents) and what was set differently before they met, and `same use` picks whose stands on all of them (`--all`: everything); `leave` takes this one out (see [Your machines, added once](#remote-access-this-filament-from-another-machine)). While the desktop app runs, these five are done in its window. `--load` says how loaded this machine and each of them is now (CPUs in use, the memory a program can still take, the room on its disks); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by **Unlink…** for this machine in that machine's Settings › Machines, or, while it does not answer, by **Forget…** under *On <machine>, <this one> may* in the app's. |
 | `filament git [--folder <path>]` · `git found` · `git add [<host>] [--here \| --sign-in \| --key-stdin] [--kind github\|gitlab]` · `git use <account>` · `git use --by-owner` · `git https on\|off` · `git default\|check\|remove <account>` · `git label <account> [<label>]` · `git lend [<machine>] on\|off` | Your [git accounts](#git-accounts-github-and-gitlab-signed-in-to-once), which git, `gh` and pull requests use in everything Filament starts: the list, with the account this folder's repository uses and why. `add` takes a token typed as stars or piped in, never one on the command line; `--here` takes the login `gh` or git has on this computer. |
 | `filament devices` · `devices revoke <device>` · `devices rename <device> <name>` | The devices paired with this Filament — this computer's browsers paired by `filament open`, other machines' browsers, apps and command lines, and their agents' devices — with what each may do and when it was last seen; revoke one (its token stops, and what it holds open closes) or rename it. |
 | `filament help <command>` | One command's words in full. `--json` gives a command's answer as JSON. Its exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser), 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (`filament start`), 7 another machine has the data folder (`filament start --machine-number`), 130 stopped. |
@@ -287,8 +287,9 @@ beside the list; on a narrow window they take its place, with **All machines** t
 machines with the links between them, and how loaded each is.
 
 - **This computer** holds how your other devices reach it (**On my network**, **Over Tailscale**; press a row for its
-  address, port and certificate), what is [the same on your machines](#the-same-memories-on-your-machines), what programs
-  here need, and which chats others may watch.
+  address, port and certificate), what is the same on your machines ([your memories](#the-same-memories-on-your-machines),
+  [your settings, skills and agents](#the-same-settings-skills-and-agents)), what programs here need, and which chats
+  others may watch.
 - **Another machine** has two parts. *On Laptop, Studio may* is what that machine may do here, a switch each. *On
   Studio, Laptop may* is what this one may do there: press the line for its switches. What only that machine sets is
   said, with **Change there** to open its own Settings. A line at the top says what is wrong, with what mends it.
@@ -1482,6 +1483,36 @@ stays, and memory's own settings and backups. A server you rent is told nothing:
 chat that you continue there. A machine whose memory is off shares none, nor does one whose website's visitors use its
 memory (`server.embed.memory`). Switched off (`server.same.memories`, or `filament settings set server.same.memories false`), a
 machine keeps its own and hears none of the others'; what went over before stays where it is.
+
+### The same settings, skills and agents
+
+What you set on one of your machines is set on the others, and a skill or an agent you make on one is on all of them.
+Settings › Machines › **Settings, skills and agents**, beside **Memories**, is on, and says where they are the same. A
+change goes over within half a minute while both are on, else when they next meet; so does a deletion.
+
+> You write an agent `@reviewer` on your PC and turn on *Name chats* there. Your Mac has both when you next open it.
+> Delete `@reviewer` on the Mac, and it is gone from the PC too.
+
+| The same on each | Each machine's own |
+| --- | --- |
+| How Filament and its agents behave: effort, compaction, what a chat keeps, resuming, chat names, the proxy's rules | Folders, ports, programs, keys and sign-ins |
+| The skills you made, with their files, and those cloned from a Git address (the other machine clones them itself) | Skills read from a folder of yours or of another app |
+| Your saved agents and orchestrators, and what you set on Filament's own | The commands an agent may run without asking |
+| Which skills are on in every chat | Models, limits, spend alerts, connectors, plugins, language servers, instruction files |
+
+What agents may do without asking never goes over, so no machine loosens another.
+
+**Set differently before they met.** Nothing is written over. Where two machines had one thing set in two ways, each
+keeps its own, and the row under the switch says how many there are. Open it: each thing
+has a line for every machine, with what it has there. **Keep** makes this machine's stand on all of them, **Use** the
+one of that line. Or change it anywhere: the newer word stands. `filament machines same` lists them, and `filament
+machines same use <what> --here`, or `--from <machine>`, picks.
+
+**One that could not be taken** is said there too, with why: a skill of that name read from a folder of yours, for one.
+It stays as it was here.
+
+A server you rent is told nothing, and a machine a pack sets up keeps the pack's. Switched off (`server.same.settings`),
+a machine keeps what it has and hears none of the others'.
 
 ---
 

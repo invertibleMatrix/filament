@@ -53,6 +53,8 @@ export function createReads({ call, app, now, every, said, draw, body }) {
     ups: null,
     /** The person's machines as this Filament knows them (GET /group); null before the first read, and where it keeps none. @type {any} */
     group: null,
+    /** What stands differently on them as last read (`differsNow`). @type {any} */
+    differs: null,
     /** Why each of them that is not in this window is not, by its mark (the app's `missingMachines`). @type {Record<string, string>} */
     missing: {},
     /** The map's snapshot (services/machines/map.js), and why it could not be read. @type {any} */
@@ -65,7 +67,7 @@ export function createReads({ call, app, now, every, said, draw, body }) {
 
     /** The person's machines. @returns {any[]} */
     yours: () => live.group?.machines || [],
-    readDevices, keptGrants, readGroup, readLan, readTail, readLink, tailOf, lanOf, linkOf, retakeTail, readUps, tookThere, upOf, readApp, check, watchLoads,
+    readDevices, keptGrants, readGroup, readLan, readTail, readLink, tailOf, lanOf, linkOf, differsNow, retakeTail, readUps, tookThere, upOf, readApp, check, watchLoads,
   };
 
   /** Reads of the list asked for, and the newest whose answer landed: an older one landing after it stands for nothing. */
@@ -177,6 +179,23 @@ export function createReads({ call, app, now, every, said, draw, body }) {
       void readLink().then(draw);
     }
     return live.link;
+  }
+
+  let differsReads = 0;
+  let differsFor = "";
+  /** What stands differently on the person's machines (GET /group/differs), read again as what this machine knows of them moves; null before the first read, `{ unread }` where it failed. */
+  function differsNow() {
+    const asked = JSON.stringify([live.group?.settings, live.yours().map((x) => x.settings?.at)]);
+    if (asked !== differsFor) {
+      differsFor = asked;
+      const mine = ++differsReads;
+      void call("/group/differs").then((/** @type {any} */ r) => r.differs, (/** @type {any} */ e) => ({ unread: said(e) })).then((got) => {
+        if (mine !== differsReads) return;
+        live.differs = got;
+        draw();
+      });
+    }
+    return live.differs;
   }
 
   let tailReads = 0;

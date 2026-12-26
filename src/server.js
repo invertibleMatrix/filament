@@ -170,7 +170,7 @@ import { takesHttpMcp } from "./adapters/agents/acp/profile.js";
 import { acpSessionSwitches, relayHere, toolsetMode } from "./adapters/agents/acp/toolset.js";
 import { switchesAtStart } from "./adapters/agents/acp/own-agents.js";
 import { cardRunsProblem, checkCommandsProblem } from "./app/agent/grants.js";
-import { resolveChainSettings, sessionMetaOf, withMetaBacking } from "./services/session-settings.js";
+import { configAsksLess, resolveChainSettings, sessionMetaOf, withMetaBacking } from "./services/session-settings.js";
 import { sidecar } from "./adapters/sidecar/index.js";
 import { createAgentTools } from "./app/agent-tools.js";
 import { createAgentWindows } from "./app/agent-window/index.js";
@@ -233,6 +233,9 @@ import { createSpaceLanes, placeFiles } from "./app/space-lanes.js";
 import { GITHUB_CLIENT_ID, dropLaid } from "./core/git-logins.js";
 import { createGitLending } from "./app/git-lending.js";
 import { createMemorySync } from "./app/memory-sync.js";
+import { createSameSync } from "./app/same-sync.js";
+import { agentsSource, settingsSource, skillKey, skillsSource } from "./app/same-sources.js";
+import { createSameLedger } from "./services/same-ledger.js";
 import { createProjectNames } from "./app/project-names.js";
 import { createGitLogins } from "./app/git-logins.js";
 import { createGitAccountStore } from "./services/git-accounts.js";
@@ -516,11 +519,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     shares: {
       git: { said: (mark) => gitLogins.saidTo(mark), heard: (mark, list) => gitLending.heard(mark, list) },
       memory: { said: (mark) => memorySync.said(mark), heard: (mark, said) => memorySync.heard(mark, said) },
+      same: { said: (mark) => sameSync.said(mark), heard: (mark, said) => sameSync.heard(mark, said) },
     },
     ...(overrides.groupMs ? { everyMs: overrides.groupMs } : {}),
     onMoved: () => {
       gitLending.look();
       memorySync.look();
+      sameSync.machines();
       events.publish("config", { type: "group" });
       sayGroupMoved();
     },
@@ -563,9 +568,29 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     ...(overrides.memorySyncMs ? { quietMs: overrides.memorySyncMs, tellMs: overrides.memorySyncMs } : {}),
     log,
   });
+  /**
+   * The same settings, saved agents and skills there. Each source reaches its store as it is asked: the chats' and the
+   * skills' are made further down.
+   */
+  const sameLedger = createSameLedger({ file: join(dataDir, "same.json"), me: () => markOf(group.key()), log });
+  const sameSync = createSameSync({
+    ledger: sameLedger,
+    sources: [
+      settingsSource({ config, defaults: { patchDefaults: (change) => sessions.patchDefaults(change) }, refuse: (was, next) => (configAsksLess(was, next) ? "it would let agents do more here: set it on this machine" : null) }),
+      agentsSource({ shared: () => agentCards.shared(), takeShared: (list) => agentCards.takeShared(list) }, () => events.publish("config", { type: "agents-changed" })),
+      skillsSource({ store: { records: () => skillStore.records(), madeFolder: (/** @type {string} */ n) => skillStore.madeFolder(n), mayAdopt: (/** @type {string} */ n) => skillStore.mayAdopt(n), adopt: (/** @type {string} */ n, /** @type {string} */ from) => skillStore.adopt(n, from), remove: (/** @type {string} */ n) => skillStore.remove(n), addGit: (/** @type {any} */ at) => skillStore.addGit(at) }, dir: join(dataDir, "skills"), kept: sameLedger.kept, log }),
+    ],
+    kept: () => (config.get().server?.same?.settings === false ? "switched off" : group.rentedHere() ? "This is a server you rent." : pack ? `The pack ${pack.name} sets this machine up.` : ""),
+    peer: ownMachine,
+    ask: (mark, q) => groupKeeper.asks(mark, "same", q),
+    tell: () => groupKeeper.soon({ own: true }),
+    changed: () => events.publish("config", { type: "group" }),
+    ...(overrides.memorySyncMs ? { quietMs: overrides.memorySyncMs, tellMs: overrides.memorySyncMs } : {}),
+    log,
+  });
   /** What another of the person's own machines asks of this one, by the name of what is shared (services/group/keeper.js `asks`). @param {string} mark @param {string} what @param {any} q */
   const shared = async (mark, what, q) => {
-    const says = what === "memory" ? await memorySync.answer(q, mark) : { why: "its Filament is older and does not share that yet: update it" };
+    const says = what === "memory" ? await memorySync.answer(q, mark) : what === "same" ? await sameSync.answer(q, mark) : { why: "its Filament is older and does not share that yet: update it" };
     // One removed or shut out while it was read is told nothing.
     return ownMachine(mark) ? says : { off: true, why: "it is none of your machines now" };
   };
@@ -709,6 +734,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const agentCards = createAgentCardStore({
     dataDir,
     log,
+    onChanged: () => sameSync.look(),
+    onRemoved: (tag) => sameSync.deleted(`agent:${tag}`),
     runsProblem: cardRunsProblem,
     pack,
     plugins: () => pluginsOfCards?.agents() ?? [],
@@ -2582,7 +2609,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Your skills (HarnessV4_Skills_Plan S1-6): found on this computer, added from a folder or a git address, made here,
   // and Filament's own; those on at a chat's place join its settings after the plugins'. A change of the list rides the
   // feed, so the left bar's Skills counts again at once.
-  const skillStore = createSkillStore({ dataDir, shippedDir: shippedSkills, pack: pack?.skills ?? null, log, onChanged: () => events.publish("config", { type: "skills-changed" }) });
+  const skillStore = createSkillStore({ dataDir, shippedDir: shippedSkills, pack: pack?.skills ?? null, log,
+    onChanged: () => {
+      events.publish("config", { type: "skills-changed" });
+      sameSync.look();
+    },
+    onWritten: () => sameSync.look(),
+    onRemoved: (r, rest) => {
+      const key = skillKey(r);
+      if (key && !rest.some((x) => skillKey(x) === key)) sameSync.deleted(key);
+    },
+  });
   skillsOfCards = skillStore;
   memory.skillAliases = () => skillStore.aliases();
   // A made skill's books (HarnessV4_Skills_Plan step 2): split into parts, a table of contents, a full-text index.
@@ -4853,6 +4890,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     gitLogins,
     shared,
     memorySync,
+    sameSync,
     group,
     groupEntry,
     groupKeeper,
@@ -5462,6 +5500,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   config.onChange((c) => {
     embedNow = doorNow(c.server);
     memorySync.turned();
+    sameSync.turned();
+    sameSync.look();
     void awake.look();
     visits.sweep();
     if (!listening) return;
@@ -5674,6 +5714,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     link,
     gitLogins,
     memorySync,
+    sameSync,
     // A watcher's guidance, for the same reason: a test sends one as a watcher's chat's agent will.
     get guidance() {
       return guidance;
@@ -5979,7 +6020,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           unhearPerson();
           await groupKeeper.stop();
           await link.stop();
-          await Promise.race([memorySync.stop(), new Promise((r) => setTimeout(r, 3000).unref())]);
+          await Promise.race([Promise.all([memorySync.stop(), sameSync.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           await gitLogins.close();
           clearInterval(spaceFilesSweep);
           if (copiesSweep) clearInterval(copiesSweep);

@@ -30,13 +30,15 @@ before(async () => {
   all = await Promise.all(
     ["Main PC", "MacBook Pro", "build-1", "Mini"].map(async (name) => {
       const at = { ways: /** @type {any[]} */ ([]) };
-      const m = await startMachine({ name, overrides: { groupWays: () => at.ways, groupMs: 60_000 } });
+      const m = await startMachine({ name, overrides: { groupWays: () => at.ways, groupMs: 60_000, memorySyncMs: 50 } });
       at.ways = [{ url: m.far, fingerprint: m.lan.fingerprint }];
       m.app.groupKeeper.look();
       return m;
     }),
   );
   [pc, mac, vps, mini] = all;
+  // Set otherwise on each before they meet, so each keeps its own until the person picks.
+  for (const [m, n] of /** @type {[Machine, number][]} */ ([[pc, 9], [mac, 30]])) await m.api("/api/config/fields", { method: "PATCH", body: { set: { "sessions.idleWakeMinutes": n } } });
 });
 after(async () => void (await Promise.all(all.map((m) => m.stop()))));
 
@@ -103,6 +105,30 @@ test("a rented server is opened and opens none; the list says each; one added el
   assert.doesNotMatch((await run(vps, "machines")).text, /filament connect/);
   const from = await run(vps, "connect", "Main PC");
   assert.notEqual(from.code, EXIT.ok, from.text);
+});
+
+test("same says what is the same on the person's machines and what was set differently; use picks whose stands, on all of them", async () => {
+  await until(async () => (await run(pc, "machines", "same", "--json")).json.settings.machines.every((/** @type {any} */ m) => m.same), "the settings are the same but for what differs");
+  const said = await run(pc, "machines", "same");
+  assert.match(said.text, /^Settings, skills and agents: MacBook Pro \(the same\), Mini \(the same\)\nMemories: /);
+  assert.match(said.text, /\nsessions\.idleWakeMinutes +9 +30/);
+  assert.match(said.text, /filament machines same use sessions\.idleWakeMinutes --here \| --from "MacBook Pro"/);
+  assert.match((await run(pc, "machines")).text, /\n1 of your settings, skills and agents was set differently on your machines: filament machines same/);
+  for (const [argv, why] of /** @type {[string[], RegExp][]} */ ([
+    [["sessions.idleWakeMinutes"], /say whose stands: --here/],
+    [["--here"], /missing|needs|use <what>/],
+    [["ui.view", "--here"], /nothing named "ui\.view" differs: what does is sessions\.idleWakeMinutes/],
+    [["sessions.idleWakeMinutes", "--from", "build-1"], /nothing named .* differs on build-1/],
+  ])) {
+    const no = await run(pc, "machines", "same", "use", ...argv);
+    assert.deepEqual([no.code, why.test(no.text)], [EXIT.usage, true], no.text);
+  }
+  const did = await run(pc, "machines", "same", "use", "sessions.idleWakeMinutes", "--from", "MacBook Pro");
+  assert.equal(did.text, "sessions.idleWakeMinutes: MacBook Pro's on all of your machines.");
+  await until(() => [pc, mac, mini].every((m) => m.app.config.sessions.idleWakeMinutes === 30), "each has it");
+  assert.doesNotMatch((await run(pc, "machines", "same")).text, /Set differently/);
+  // A rented server shares none, and says so.
+  assert.match((await run(vps, "machines", "same")).text, /shares no settings: it is a server you rent/);
 });
 
 test("shut-out keeps one from this machine alone, let-in takes it back; a name none of them has is refused with theirs", async () => {

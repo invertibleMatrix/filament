@@ -1242,6 +1242,12 @@ export const SERVER = group("Listener and access control.", {
       "Keep the same memories on your machines.",
       "Your own rules and decisions, and what was learned in each project, go between this machine and your other ones (Settings › Machines) as each is on: a project is the same by its repository's address, and what a deleted chat taught goes from every one. Never to a server you rent, nor while visitors of your website use this machine's memory. Off: this machine tells the others nothing and takes nothing; what it has stays.",
     ),
+    settings: p(
+      "boolean",
+      true,
+      "Keep the same settings, skills and agents on your machines.",
+      "How Filament and its agents behave, the skills you made or cloned, and your saved agents go between this machine and your other ones (Settings › Machines) as each is on: a change on any is the change on all, a deletion too. What stood differently on each before they met is left as it is until you pick one. Each machine keeps its own folders, ports, programs, keys, sign-ins, models and limits, and what agents may do there without asking. Never to a server you rent. Off: this machine tells the others nothing and takes nothing; what it has stays.",
+    ),
   },
   pack: p(
     "string",

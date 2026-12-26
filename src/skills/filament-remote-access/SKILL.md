@@ -149,6 +149,12 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 - **Memories** (`server.same.memories`, on): their rules and decisions, and what was learned in each project, go between
   the person's own machines, straight and by their keys, never to a server they rent. The row says where they are the
   same and which machine is behind: **filament-memory**.
+- **Settings, skills and agents** (`server.same.settings`, on): how Filament and its agents behave, the skills they made
+  or cloned, their saved agents. A change on any machine is the change on all; so is a deletion. Folders, ports, keys,
+  models, limits, connectors and what agents may do without asking stay each machine's own.
+- What was set differently before two machines met is written over on neither: `filament machines same` lists it, and the
+  person picks whose stands there (**Keep**, or **Use** on a machine's line) or by `machines same use <what> --here | --from <machine>`.
+  Ask them which: never pick for them.
 
 ## Staying awake
 
@@ -181,6 +187,8 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 | `filament connect <link>` · `filament connect <address> <code> [--code <code>] [--fingerprint <SHA-256>] [--name <this device>]` | no |
 | `filament machines add <link or machine> --mine\|--rented`, `machines remove <machine> [--lost] [--with-brought\|--keep-brought]`, `machines shut-out\|let-in <machine>`, `machines leave` (refused while the app runs) | no |
 | `filament machines wake <machine>` | no |
+| `filament machines same [--json]` | yes |
+| `filament machines same use <what>\|--all --here\|--from <machine>` | no |
 | `filament connect <one of your machines>` (no code; refused while the app runs) | no |
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
 | `filament open [--no-open]` (pairs this computer's browser) | no |

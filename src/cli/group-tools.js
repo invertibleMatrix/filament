@@ -2,7 +2,8 @@
 // `filament machines …`: the machines this command line reaches, and which of them are the person's (one group of
 // machines, 12-25: one added on any is every other's, services/group). add makes one theirs, or a server they rent, by
 // a pairing's link as `connect` takes it, or by its name where it is connected already; remove takes one from all of
-// them, for good; shut-out keeps it from this one alone; wake asks one that sleeps to wake; leave takes this one out. Who is whose is moved by a press:
+// them, for good; shut-out keeps it from this one alone; wake asks one that sleeps to wake; same says what is the same on
+// all of them and picks whose stands where it differs; leave takes this one out. Who is whose is moved by a press:
 // while the desktop app runs its window makes it, and the refusal says where.
 import { setTimeout as sleep } from "node:timers/promises";
 import { isMachine } from "../services/group/entry.js";
@@ -12,13 +13,14 @@ import { flagValue } from "./flows.js";
 import { need } from "./library.js";
 import { connectRemote, connectTo, disconnect, machineOf, nameKey, pairingOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 
-export const MACHINES_USAGE = "machines [--load] | machines add <link | machine> --mine | --rented | machines remove <machine> [--lost] [--with-brought | --keep-brought] | machines shut-out | let-in <machine> | machines wake <machine> | machines leave";
+export const MACHINES_USAGE = "machines [--load] | machines add <link | machine> --mine | --rented | machines remove <machine> [--lost] [--with-brought | --keep-brought] | machines shut-out | let-in <machine> | machines wake <machine> | machines same [use <what> --here | --from <machine>] | machines leave";
 /** How often a machine asked to wake is looked for. */
 const WAKE_LOOK_MS = 1000;
 
 /** @typedef {{ dataDir: string, words: string[], flags: Record<string, string | true>, signal?: AbortSignal }} Run */
 /** How a list is said, as the other commands say theirs. @typedef {{ table: (rows: string[][]) => string, when: (at: number) => string, ago: (ms: number) => string }} Say */
-/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string }, asleep?: number, waking?: { at: number, failed?: true }, memories?: { at?: number, words?: string, off?: boolean, asking?: boolean, same?: boolean } }} Member */
+/** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string }, asleep?: number, waking?: { at: number, failed?: true }, memories?: Standing, settings?: Standing }} Member */
+/** How what is the same stands with one of them (app/memory-sync.js, same-sync.js `standing`). @typedef {{ at?: number, words?: string, off?: boolean, asking?: boolean, same?: boolean }} Standing */
 
 /** A Filament's API asked, a refusal answered as it came (services/group/introduce.js). @param {any} client @returns {import("../services/group/introduce.js").Ask} */
 const askOf = (client) => async (path, { method = "GET", body, ms } = {}) => {
@@ -67,7 +69,7 @@ async function list(r, { table, when, ago }) {
   const g = await groupHere(r);
   const kept = readRemotes(r.dataDir);
   /** @param {Member | undefined} m */
-  const said = (m) => (g ? { yours: m?.role ?? null, ...(m ? { mark: m.mark, shutOut: m.blocked, ...(m.last ? { last: m.last } : {}), ...(m.memories ? { memories: m.memories } : {}) } : {}) } : {});
+  const said = (m) => (g ? { yours: m?.role ?? null, ...(m ? { mark: m.mark, shutOut: m.blocked, ...(m.last ? { last: m.last } : {}), ...(m.memories ? { memories: m.memories } : {}), ...(m.settings ? { settings: m.settings } : {}) } : {}) } : {});
   const json = [
     ...kept.map((x) => ({ ...shownRemote(x), ...said(g?.machines.find((/** @type {Member} */ m) => m.id === x.machine.id)) })),
     ...(g?.machines ?? []).filter((/** @type {Member} */ m) => !kept.some((x) => x.machine.id === m.id)).map((/** @type {Member} */ m) => ({ name: m.name, url: "", machine: m.id, device: null, scope: null, connectedAt: null, ...said(m) })),
@@ -79,12 +81,65 @@ async function list(r, { table, when, ago }) {
   for (const m of g?.machines ?? []) if (m.asleep && !m.blocked) lines.push(`${m.name} went to sleep ${ago(Date.now() - m.asleep)} ago: filament machines wake ${/\s/.test(m.name) ? `"${m.name}"` : m.name}`);
     else if (m.last && !m.last.answered && !m.blocked) lines.push(`${m.name} did not answer ${ago(Date.now() - m.last.at)} ago: ${m.last.words}`);
   for (const m of g?.machines ?? []) if (m.memories?.words && !m.memories.off && !m.blocked && m.last?.answered !== false) lines.push(`${m.name}'s memories could not be read ${ago(Date.now() - (m.memories.at ?? 0))} ago: ${m.memories.words}`);
+  if (g?.settings?.differs) lines.push(`${g.settings.differs} of your settings, skills and agents ${g.settings.differs === 1 ? "was" : "were"} set differently on your machines: filament machines same`);
   if (g?.strange) lines.push("Your other machines do not know the key this one signs with now: add one of them again (filament machines add), and the others hear of it.");
   // A server the person rents is told no address of theirs, and opens none; and while the app runs, its window opens them.
   const open = g?.person === "app" ? null : (g?.machines ?? []).find((/** @type {Member} */ m) => m.ways.length && !m.blocked && !kept.some((x) => x.machine.id === m.id && x.device.scope !== "agent"));
   if (open) lines.push(`filament connect ${quoted(open.name)} connects this command line to one of yours, with no code.`);
   return { json, lines };
 }
+/** What may be the same on the person's machines, by what GET /group calls it. */
+const SAME = Object.freeze({ memories: "Memories", settings: "Settings, skills and agents" });
+/** Where one of them is the same, and where not yet, in a line. @param {any} g @param {keyof typeof SAME} what @returns {string[]} */
+function sameLine(g, what) {
+  if (!g[what]) return [];
+  if (g[what].kept) return [`${SAME[what]}: this machine keeps its own. ${g[what].kept === "switched off" ? `Switched off: filament settings set server.same.${what} true` : g[what].kept}`];
+  const said = g.machines.filter((/** @type {Member} */ m) => m.role === "own" && !m.blocked).map((/** @type {Member} */ m) => {
+    const s = m[what] ?? {};
+    return `${m.name} ${s.asking ? "(taking them in now)" : s.off ? "(keeps its own)" : s.same ? "(the same)" : m.last?.answered === false ? "(not reached)" : s.words ? `(could not be read: ${s.words})` : s.at ? "(has yet to take in what is new)" : "(an older Filament that shares none)"}`;
+  });
+  return said.length ? [`${SAME[what]}: ${said.join(", ")}`] : [];
+}
+/** One of what differs, as a table names it: a setting by its path, a skill, an agent by its tag. @param {any} d */
+const thingOf = (d) => (d.kind === "skill on" ? `skill ${d.name}, on in every chat` : d.kind === "skill" ? `skill ${d.name}` : d.name);
+
+/**
+ * What is the same on the person's machines and what was set differently before they met; `use` picks whose stands.
+ * @param {any} client @param {any} g @param {string[]} words @param {Record<string, string | true>} flags @param {Say} say
+ */
+async function same(client, g, words, flags, { table }) {
+  if (!g.settings) throw new CliError("that Filament shares no settings: it is a server you rent, or an older one (filament update)", EXIT.failed);
+  if (!words.length) {
+    const { differs } = g.settings.differs ? await client.get("/group/differs") : { differs: [] };
+    const lines = [...sameLine(g, "settings"), ...sameLine(g, "memories")];
+    if (!lines.length || !g.machines.some((/** @type {Member} */ m) => m.role === "own")) lines.splice(0, lines.length, "None of your machines is beside this one yet: filament machines add <link> --mine");
+    if (differs.length) {
+      const names = [...new Set(differs.flatMap((/** @type {any} */ d) => d.there.map((/** @type {any} */ t) => t.machine)))];
+      lines.push("", "Set differently before your machines met, and each keeps its own until you pick:");
+      lines.push(table([["what", "here", ...names], ...differs.map((/** @type {any} */ d) => [thingOf(d), d.here || "its own", ...names.map((n) => d.there.find((/** @type {any} */ t) => t.machine === n)?.words ?? "")])]));
+      lines.push("", `filament machines same use ${quoted(differs[0].name)} --here | --from ${quoted(String(names[0]))} says whose stands on all of them; --all for everything.`);
+    }
+    for (const x of g.settings.left) lines.push(`Not taken from ${x.machine}: ${x.name}: ${x.why}`);
+    return { json: { settings: { ...g.settings, machines: g.machines.filter((/** @type {Member} */ m) => m.settings).map((/** @type {Member} */ m) => ({ name: m.name, mark: m.mark, ...m.settings })) }, differs }, lines };
+  }
+  const usage = "machines same use <what> --here | --from <machine>";
+  const [verb, ...named] = words;
+  if (verb !== "use") throw new CliError(`usage: filament ${usage}`, EXIT.usage);
+  const from = flagValue(flags, "from");
+  if ((flags.here === true) === !!from) throw new CliError("say whose stands: --here, this machine's, or --from <machine>", EXIT.usage);
+  const { differs } = await client.get("/group/differs");
+  const what = flags.all === true ? "" : need(named.join(" ").trim(), usage);
+  const m = from ? memberNamed(g, from) : null;
+  const mine = differs.filter((/** @type {any} */ d) => (!what || d.key === what || d.name === what || `@${what}` === d.name) && (!m || d.there.some((/** @type {any} */ t) => t.mark === m.mark)));
+  if (!mine.length) throw new CliError(what ? `nothing named "${what}" differs${m ? ` on ${m.name}` : ""}: ${differs.length ? `what does is ${differs.map((/** @type {any} */ d) => d.name).join(", ")}` : "your machines have the same"}` : `nothing differs${m ? ` on ${m.name}` : ""}`, EXIT.usage);
+  const did = await client.post("/group/differs", { keys: mine.map((/** @type {any} */ d) => d.key), from: m?.mark ?? null });
+  const whose = m ? `${m.name}'s` : "this machine's";
+  const lines = did.used ? [`${mine.filter((/** @type {any} */ d) => !did.not.some((/** @type {any} */ x) => x.key === d.key)).map(thingOf).join(", ")}: ${whose} on all of your machines.`] : [];
+  for (const x of did.not) lines.push(`Not taken: ${x.key.slice(x.key.indexOf(":") + 1)}: ${x.why}`);
+  if (did.differs.length) lines.push(`${did.differs.length} still differ${did.differs.length === 1 ? "s" : ""}: filament machines same`);
+  return { json: did, lines };
+}
+
 /** A name as it is typed. @param {string} name */
 const quoted = (name) => (/\s/.test(name) ? `"${name}"` : name);
 
@@ -173,10 +228,11 @@ export async function runMachines(r, { ready, ...say }) {
   const [sub = "list", ...words] = r.words;
   if (sub === "list") return list(r, say);
   if (sub === "add") return add(r, words);
-  if (!["remove", "shut-out", "let-in", "wake", "leave"].includes(sub)) throw new CliError(`no machines command "${sub}" — usage: filament ${MACHINES_USAGE}`, EXIT.usage);
+  if (!["remove", "shut-out", "let-in", "wake", "same", "leave"].includes(sub)) throw new CliError(`no machines command "${sub}" — usage: filament ${MACHINES_USAGE}`, EXIT.usage);
   const { client } = await ready();
   const g = await client.get("/group");
   const here = g.machine?.name || "this machine";
+  if (sub === "same") return same(client, g, words, r.flags, say);
   if (sub === "leave") {
     const opened = client.remote ? [] : await openedOf(r, g.machines);
     await client.post("/group/leave");

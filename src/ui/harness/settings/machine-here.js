@@ -5,7 +5,8 @@
 import { keptField } from "../lib/fields.js";
 import { pill, segments, toggle } from "../lib/parts.js";
 import { banner, card, copyable, fold, foot, go, head, kv, note, press, row, sec } from "./machine-parts.js";
-import { AWAKE_CHOICES, TAILSCALE_DOWNLOAD, TAILSCALE_HTTPS, TRUST_CHOICES, awakeWords, ownerlessWords, sameWords } from "./machine-words.js";
+import { sameRows } from "./machine-same.js";
+import { AWAKE_CHOICES, TAILSCALE_DOWNLOAD, TAILSCALE_HTTPS, TRUST_CHOICES, awakeWords, ownerlessWords } from "./machine-words.js";
 
 /** @typedef {import("./machines.js").Page} Page */
 /** @typedef {import("../lib/config-rows.js").ConfigKit} ConfigKit */
@@ -27,14 +28,14 @@ export function hereDetail(p, kit) {
   const chosen = TRUST_CHOICES.find((c) => c.id === trust) || TRUST_CHOICES[0];
   const calls = Number(s.ownerless?.count) || 0;
   const warns = kit.leaf("ui.desk.overload") && !view;
-  const shares = kit.leaf("server.same.memories") && !view && live.yours().some((x) => x.memories);
+  const same = view ? [] : sameRows(p, kit, it);
   return [
     head(m, { icon: "monitor", name, me: true, dot: elsewhere || open ? "up" : ways.some((x) => x?.warn) ? "warn" : "off", words: view ? what : `${what} · ${reached}` }),
     live.group?.strange && !view ? banner(m, `Your other machines do not know the key ${it} signs with now: the one it had could not be opened. Add one of them here again, and the others hear of it. Until then none is removed from here.`) : null,
     live.group?.unread && !view ? banner(m, `The list of your machines on ${it} could not be read, so it knows none of them now. Add one of them here again: the rest come with it.`) : null,
     s.device ? [sec(m, "This device"), card(m, row(m, { label: "This device", sub: `You reach ${name} as ${s.device.name}. ${s.device.scope === "view" ? "It only looks." : "It does everything you can."}`, end: press(m, "Sign out…", () => void acts.signOut(), { red: true }) }))] : null,
     lan || tail || far ? [sec(m, "How your other devices reach it"), card(m, lan?.rows ?? null, tail?.rows ?? null, far?.rows ?? null)] : null,
-    shares ? [sec(m, "The same on your machines"), card(m, sameMemories(p, kit, it))] : null,
+    same.length ? [sec(m, "The same on your machines"), card(m, same)] : null,
     s.ownerless || (!s.device && !elsewhere) ? [sec(m, "Safety"), card(m,
       s.ownerless ? row(m, { label: "Programs on this computer", title: `${chosen.title} ${ownerlessWords(s.ownerless)}`,
         sub: `${chosen.says}${calls ? ` · ${calls} call${calls === 1 ? "" : "s"} without it ${s.ownerless.refused ? "refused" : "answered"}` : ""}`, warn: trust === "legacy",
@@ -46,17 +47,6 @@ export function hereDetail(p, kit) {
       end: toggle(m, { label: "Say when a machine is overloaded", on: kit.value("ui.desk.overload") === true, onChange: (on) => void kit.setField("ui.desk.overload", on) }) }))] : null,
     live.yours().length && !view ? foot(m, press(m, "Leave your machines…", () => void acts.leaveYours(), { red: true }), m("span", { class: "pt-d" }, "Before you sell it or give it away.")) : null,
   ];
-}
-
-/** What the person's machines learn, the same on each (app/memory-sync.js). @param {Page} p @param {ConfigKit} kit @param {string} it */
-function sameMemories(p, kit, it) {
-  const { m, live } = p;
-  const on = kit.value("server.same.memories") !== false;
-  // The page may know that it was switched on before the machines' own answer does.
-  const kept = String(live.group?.memories?.kept ?? "");
-  const { words, warn } = sameWords(on ? (kept === "switched off" ? "" : kept) : null, live.yours(), it);
-  return row(m, { label: "Memories", path: "server.same.memories", title: "A project is the same by its repository's address, wherever its folder is. One you delete is deleted on each.", sub: words, warn,
-    end: toggle(m, { label: "Memories", on, onChange: (v) => void kit.setField("server.same.memories", v) }) });
 }
 
 /**

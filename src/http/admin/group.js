@@ -56,6 +56,7 @@ export function groupRoutes(a) {
         brought: g.broughtBy(m.mark).map((x) => ({ mark: x, name: names.get(x) ?? "" })),
         ...(a.groupKeeper?.standing?.(m.mark) ?? {}),
         ...(m.role === "own" && !g.rentedHere() && a.memorySync ? { memories: a.memorySync.standing(m.mark) } : {}),
+        ...(m.role === "own" && !g.rentedHere() && a.sameSync ? { settings: a.sameSync.standing(m.mark) } : {}),
       }))
       .sort((x, y) => x.name.localeCompare(y.name));
   };
@@ -138,7 +139,7 @@ export function groupRoutes(a) {
         const no = managers(r);
         if (no) return no;
         const { card } = g.introduction();
-        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), strange: g.personStrange(), unread: g.unread(), ways: card.ways, link: a.link?.state?.() ?? null, ...(a.memorySync && !g.rentedHere() ? { memories: a.memorySync.here() } : {}), machines: said(), gone: g.gone() });
+        return sendJson(r.res, 200, { machine: machine(), mark: markOf(g.key()), kind: card.kind, person: g.personAt(), strange: g.personStrange(), unread: g.unread(), ways: card.ways, link: a.link?.state?.() ?? null, ...(a.memorySync && !g.rentedHere() ? { memories: a.memorySync.here() } : {}), ...(a.sameSync && !g.rentedHere() ? { settings: a.sameSync.here() } : {}), machines: said(), gone: g.gone() });
       }),
     ],
     [
@@ -300,6 +301,34 @@ export function groupRoutes(a) {
         if (no) return no;
         await Promise.race([a.groupKeeper?.run?.(), new Promise((resolve) => void setTimeout(resolve, SYNC_MS).unref())]);
         return sendJson(r.res, 200, { machines: said() });
+      }),
+    ],
+    [
+      // The settings, agents and skills that stood differently on each before the machines met: here, and on each.
+      "GET",
+      "/group/differs",
+      guard(async (r) => {
+        if (!group() || !a.sameSync) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        return sendJson(r.res, 200, { differs: await a.sameSync.differing() });
+      }),
+    ],
+    [
+      // The person picked whose stands for these (`keys`): this machine's, or `from`'s; every machine takes it.
+      "POST",
+      "/group/differs",
+      guard(async (r) => {
+        const g = group();
+        if (!g || !a.sameSync) return none(r);
+        const no = managers(r);
+        if (no) return no;
+        const b = await r.json();
+        if (!Array.isArray(b?.keys) || !b.keys.length || b.keys.some((/** @type {unknown} */ k) => typeof k !== "string")) return sendJson(r.res, 400, { error: "say which: { keys: [...] }, as GET /group/differs lists them" });
+        const from = b.from == null ? null : g.member(String(b.from));
+        if (b.from != null && from?.role !== "own") return sendJson(r.res, 404, { error: "that machine is none of yours here" });
+        const did = await a.sameSync.use(b.keys, from?.mark ?? null);
+        return sendJson(r.res, 200, { ...did, differs: await a.sameSync.differing() });
       }),
     ],
     [

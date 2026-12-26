@@ -134,7 +134,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **From anywhere**, **Port outside**, **Name outside**, **Port here** | `server.link.enabled`, `server.link.outsidePort`, `server.link.name`, `server.link.port` |
 | **Programs on this computer** | `server.loopbackTrust`: what a program here needs |
 | **Chats others may watch** | **filament-remote-access** |
-| **Memories** (the same on your machines) | `server.same.memories` (on): **filament-memory** |
+| **Memories**; **Settings, skills and agents** | `server.same.memories`, `server.same.settings`: **filament-remote-access** |
 | **Stay awake while chats work** | `server.awake`: `power` (plugged in), `always`, `off` |
 | **Say when a machine is overloaded** | `ui.desk.overload` (on): **filament-machines** |
 | **Leave your machines**, **This device** | Leave, sign out: **filament-remote-access** |

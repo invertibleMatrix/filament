@@ -167,6 +167,8 @@ export const PRESS_TABLE = [
   ["POST /group/machines/:mark/open", DOOR],
   ["POST /group/machines/:mark/wake", SETTING],
   ["POST /group/sync", SETTING],
+  ["GET /group/differs", READS],
+  ["POST /group/differs", SETTING],
   ["POST /group/leave", DOOR],
   // git-accounts.js: every account here is any agent's to use already, by its name in an address, so which one a
   // repository uses asks no less; that the person's other machines may ask for the logins is theirs to grant.
