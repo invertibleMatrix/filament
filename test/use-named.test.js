@@ -82,12 +82,15 @@ describe("whom a message names for the main agent to use", () => {
 
 describe("Filament's line to the main agent", () => {
   // (fails before: yes — L27: a tag past the start asked the agent at Send, or started the team on the side)
-  test("it says whom, that nothing has started, and which tool starts each — or that the tool is off", () => {
-    assert.equal(useLine([SKEPTIC]), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: launch the agent with Filament's agent tool (saved_agent \"skeptic\") when the work is ready for it, and say in your answer if you do not.]");
-    assert.equal(useLine([SKEPTIC], { note: true }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in the message they just sent you. Nothing has started: launch the agent with Filament's agent tool (saved_agent \"skeptic\") when the work is ready for it, and say in your answer if you do not.]");
-    assert.equal(useLine([SKEPTIC, { tag: "pm", name: "PM" }]), "[Filament: the developer wants you to use Skeptic (@skeptic) and PM (@pm) here, named with @ in this message. Nothing has started: launch each agent with Filament's agent tool (saved_agent \"skeptic\" and \"pm\") when the work is ready for them, and say in your answer if you do not.]");
-    assert.equal(useLine([SKEPTIC], { off: { agent: true } }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: Filament's agent tool is off in this chat, so you cannot launch that agent, and say so in your answer.]");
-    assert.match(useLine([SKEPTIC, { tag: "pm", name: "PM" }], { off: { agent: true } }), /Filament's agent tool is off in this chat, so you cannot launch those agents, and say so in your answer\.\]$/);
+  test("it says whom, that nothing has started, and which tool starts each, a sub-agent or a thread — or that the tool is off", () => {
+    assert.equal(useLine([SKEPTIC]), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: launch the agent with Filament's agent tool (saved_agent \"skeptic\") when the work is ready for it, or, where they ask for a thread, start one that runs as it with Filament's thread tool (as \"skeptic\"), and say in your answer if you do neither.]");
+    assert.equal(useLine([SKEPTIC], { note: true }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in the message they just sent you. Nothing has started: launch the agent with Filament's agent tool (saved_agent \"skeptic\") when the work is ready for it, or, where they ask for a thread, start one that runs as it with Filament's thread tool (as \"skeptic\"), and say in your answer if you do neither.]");
+    assert.equal(useLine([SKEPTIC, { tag: "pm", name: "PM" }]), "[Filament: the developer wants you to use Skeptic (@skeptic) and PM (@pm) here, named with @ in this message. Nothing has started: launch each agent with Filament's agent tool (saved_agent \"skeptic\" and \"pm\") when the work is ready for them, or, where they ask for a thread, start one that runs as each with Filament's thread tool (as \"skeptic\" and \"pm\"), and say in your answer if you do neither.]");
+    assert.equal(useLine([SKEPTIC], { off: { agent: true, thread: true } }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: Filament's agent tool is off in this chat, so you cannot launch that agent, and say so in your answer.]");
+    // (fails before: yes — the owner's of 12-26: "i can ask you to spawn a new thread with astra instead of a sub agent")
+    assert.equal(useLine([SKEPTIC], { off: { agent: true } }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: Filament's agent tool is off in this chat, so you cannot launch that agent as a sub-agent. Where they ask for a thread, start one that runs as it with Filament's thread tool (as \"skeptic\"); else say so in your answer.]");
+    assert.equal(useLine([SKEPTIC], { off: { thread: true } }), "[Filament: the developer wants you to use Skeptic (@skeptic) here, named with @ in this message. Nothing has started: launch the agent with Filament's agent tool (saved_agent \"skeptic\") when the work is ready for it, and say in your answer if you do not. This chat starts no threads: where they ask for one, say so.]");
+    assert.match(useLine([SKEPTIC, { tag: "pm", name: "PM" }], { off: { agent: true, thread: true } }), /Filament's agent tool is off in this chat, so you cannot launch those agents, and say so in your answer\.\]$/);
   });
 
   test("the registry: each card once, in order; a tag no card holds is the message's words", () => {
@@ -163,7 +166,7 @@ describe("the page", () => {
   test("the message's row says whom, for your agent; the turn says whom it did not use; the line that named them is no agent's message", () => {
     assert.equal(deliveredWords({ deliveries: 2, asking: 1, use: [SKEPTIC] }), "");
     assert.equal(deliveredWords({ deliveries: 3, use: [SKEPTIC] }), "with 2 messages from agents");
-    assert.equal(useEl({ use: [SKEPTIC, HUNTER] })?.textContent, "for your agent: Skeptic and the BugHunters team");
+    assert.equal(useEl({ use: [SKEPTIC, HUNTER] })?.textContent, "Your agent will use Skeptic and the BugHunters team");
     assert.equal(useEl({}), null);
     assert.equal(unusedEl({ unused: [SKEPTIC] })?.textContent, "FilamentYou named @skeptic; it was not used");
     assert.equal(unusedEl({ unused: [SKEPTIC, { tag: "pm", name: "PM" }, HUNTER] })?.textContent, "FilamentYou named @skeptic, @pm and @bughunters; they were not used");
@@ -292,6 +295,8 @@ describe("through the app", () => {
       }
       if (said.includes("tool_result")) return blocks([{ type: "text", text: "MAIN DONE" }]);
       const words = wordsIn(call).join("\n");
+      if (/thread with skeptic/.test(words)) return blocks([{ type: "tool_use", id: "toolu_th", name: "thread", input: { as: "skeptic", title: "Check the fix", brief: "Check the parser fix." } }], "tool_use");
+      if (/write to t:/.test(words)) return blocks([{ type: "tool_use", id: "toolu_lt", name: "envelope", input: { to: String(/write to t:(\S+)/.exec(words)?.[1]), subject: "Look again", text: "Please look again." } }], "tool_use");
       if (/launch skeptic/.test(words)) return blocks([{ type: "tool_use", id: "toolu_sk", name: "agent", input: { run_in_background: false, saved_agent: "skeptic", description: "check the fix", prompt: "Check the parser fix." } }], "tool_use");
       if (/work then hold/.test(words)) return blocks([{ type: "tool_use", id: "toolu_hold", name: "read", input: { path: "notes.txt" } }], "tool_use");
       return blocks([{ type: "text", text: "MAIN HEARD" }]);
@@ -344,6 +349,22 @@ describe("through the app", () => {
     assert.deepEqual([t.use, t.unused], [[SKEPTIC], []]);
     const { subagents } = await (await shim.api(at(id, "/subagents"))).json();
     assert.deepEqual(subagents.map((/** @type {any} */ s) => [s.card.tag, s.origin, s.exchanges[0].by]), [["skeptic", "agent", "agent"]]);
+  });
+
+  // (fails before: yes — the owner's of 12-26: the line named the agent tool alone, and the turn's end said "You named
+  // @skeptic; it was not used" of a thread that ran as Skeptic)
+  test("asked for a thread, the main agent starts one that runs as Skeptic: the turn names nobody unused, nor one that writes to it later", async () => {
+    const id = await newSession();
+    await send(id, { content: "Fix the parser, and start a thread with skeptic, @skeptic (thread with skeptic).", use: ["skeptic"] });
+    const t = await lastTurn(id);
+    assert.deepEqual([t.use, t.unused], [[SKEPTIC], []]);
+    const [thread] = shim.app.memory.archive.threadsOf(id).started.map(String);
+    const settings = await (await shim.api(at(thread, "/settings"))).json();
+    assert.equal(settings.effective.model.meta, "skeptic", "it runs as Skeptic");
+    await send(id, { content: `Have @skeptic look again: write to t:${thread}`, use: ["skeptic"] });
+    assert.deepEqual((await lastTurn(id)).unused, [], "a letter to its thread is a use of it");
+    await send(id, { content: "And what does @skeptic say?", use: ["skeptic"] });
+    assert.deepEqual((await lastTurn(id)).unused, [SKEPTIC], "each turn counts its own");
   });
 
   test("a command, or a message that names no card, names nobody", async () => {

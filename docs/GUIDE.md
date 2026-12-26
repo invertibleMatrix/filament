@@ -7920,9 +7920,11 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   the **@** list offers your agents there too, its head *For your agent to use*. Nothing starts at Send:
   the message goes to the main agent with a line of Filament's ahead of your words — you want it to use the Reviewer
   here, with its agent tool, when the work is ready for it, and to say in its answer if it does not — and the line
-  over the box says so before you send (*For your agent to use: Reviewer · nothing starts at Send*). Your message
-  says *for your agent: Reviewer*, and its `@reviewer` is the Reviewer's chip, not a file's. If the turn ends without
-  your agent launching it, the turn says so: *You named @reviewer; it was not used*. A note sent while a turn runs
+  over the box says so before you send (*For your agent to use: Reviewer · nothing starts at Send*). Ask for a thread
+  (`start a thread with @reviewer to go over the parser`) and it starts one that runs as the Reviewer instead of a
+  sub-agent: the line names both ways, so your agent has nothing to look up. Your message
+  says *Your agent will use Reviewer*, and its `@reviewer` is the Reviewer's chip, not a file's. If the turn ends without
+  your agent launching it, or starting or writing to a thread that runs as it, the turn says so: *You named @reviewer; it was not used*. A note sent while a turn runs
   works the same, and whom it names is counted at that turn's end. A tag no agent holds (`@qa`) is held
   once: *No agent is called @qa*, the nearest names offered — pick one, or press Enter again to send it as written.
   An orchestrator has no tag to name: it leads a chat or a thread (see *Orchestrators*). An @ in code, in an address or in a path

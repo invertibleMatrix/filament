@@ -162,7 +162,8 @@ plugin's). Picked, from the start or mid-chat, the chat's own agent runs as it (
 after a compaction. With `experimental.cardPrompt` on they are the system prompt itself, in place of Filament's own role
 and manners (a coding agent keeps its maker's prompt, with them added). It runs on the card's models, else the chat's. The chat's mode alone decides what it may change
 and it has every tool (**May do** and **Its tools** are for where another agent uses it), any sub-agent of its own too. `/set model.meta reviewer`, or `filament set model.meta
-reviewer --chat <id>`. A thread runs as one too: `as`, in its starter's mode.
+reviewer --chat <id>`. A thread runs as one too: `as`, in its starter's mode. Where the person tags an agent and asks
+for a thread, start it so, not a sub-agent.
 
 ## The Agents tab
 

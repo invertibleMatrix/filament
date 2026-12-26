@@ -350,8 +350,8 @@ describe("the cards drawn", () => {
     assert.match(app, /transcript\.threadsWaiting\(chat\?\.chainId \? threadsWaiting\(\{\n\s+phase: model\.turn\?\.phase \|\| "none",[^]{0,200}?waits: state\.threadWaits\.get\(String\(chat\.chainId\)\),/);
     assert.match(app, /api\(`\/sessions\/\$\{encodeURIComponent\(String\(chat\.chainId\)\)\}\/thread-cards`\)/);
     const server = readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
-    assert.match(server, /kept: \(l\) => events\.publish\("turns", \{ type: "thread-cards", chainIds: \[l\.from, l\.to\] \}\),/);
-    assert.match(server, /started: \(starterId\) => events\.publish\("turns", \{ type: "thread-cards", chainIds: \[starterId\] \}\),/);
+    assert.match(server, /kept: \(l\) => \{\s*events\.publish\("turns", \{ type: "thread-cards", chainIds: \[l\.from, l\.to\] \}\);\s*sessions\.threadInTurn\(l\.from, l\.to\);/);
+    assert.match(server, /started: \(starterId, threadId\) => \{\s*events\.publish\("turns", \{ type: "thread-cards", chainIds: \[starterId\] \}\);\s*sessions\.threadInTurn\(starterId, threadId\);/);
     const threads = readFileSync(new URL("../src/app/threads.js", import.meta.url), "utf8");
     assert.match(threads, /kept = \{ \.\.\.kept, answered: true \};\n\s+keepStart\(chat\.id, kept\);\n\s+deps\.started\?\.\(starter\.id, chat\.id\);/, "said once its brief's post is taken");
   });

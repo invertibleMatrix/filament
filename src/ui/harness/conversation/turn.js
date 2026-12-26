@@ -181,7 +181,8 @@ const andList = (names) => (names.length < 3 ? names.join(" and ") : `${names.sl
 
 /**
  * The user row's mark for a message that named agents or teams with an `@` for the main agent to use
- * (HarnessV4_OneAgent_Plan OA2): "for your agent: Reviewer" — nothing started at Send. Null for any other message.
+ * (HarnessV4_OneAgent_Plan OA2): "Your agent will use Reviewer" (the owner's of 12-26: "for your agent: Reviewer" told
+ * them nothing) — nothing started at Send. Null for any other message.
  * @param {{ use?: readonly { name?: string, key?: string }[] }} turn
  */
 export function useEl(turn) {
@@ -190,7 +191,7 @@ export function useEl(turn) {
     return name && a?.key ? `the ${name} team` : name;
   }).filter(Boolean);
   if (!names.length) return null;
-  return h("span", { class: "u-from u-use", title: "Named with @ for your agent to use: Filament told it so ahead of your message, and nothing started at Send" }, `for your agent: ${andList(names)}`);
+  return h("span", { class: "u-from u-use", title: "You named them with @: Filament told your agent to use them, as sub-agents or in threads of their own where you ask for one. Nothing started at Send" }, `Your agent will use ${andList(names)}`);
 }
 
 /**

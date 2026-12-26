@@ -2786,7 +2786,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     archive: () => memory?.archive ?? null,
     registry: () => subagents,
     guides: (from, to) => !!guidance?.mayWrite(from, to),
-    kept: (l) => events.publish("turns", { type: "thread-cards", chainIds: [l.from, l.to] }),
+    kept: (l) => {
+      events.publish("turns", { type: "thread-cards", chainIds: [l.from, l.to] });
+      sessions.threadInTurn(l.from, l.to);
+    },
     // A thread on another machine's follower (app/remote-threads.js), made further down: it sends what its lead writes it.
     there: { queued: (standIn) => remoteThreads?.queued(standIn), held: (standIn) => (remoteThreads ? remoteThreads.held(standIn) : "unfollowed") },
     log,
@@ -4074,7 +4077,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     letters,
     // A thread started: a page showing its starter reads its cards of its threads again, the card of the threads its
     // turn started among them (the owner's design of 11-30, screen 6).
-    started: (starterId) => events.publish("turns", { type: "thread-cards", chainIds: [starterId] }),
+    started: (starterId, threadId) => {
+      events.publish("turns", { type: "thread-cards", chainIds: [starterId] });
+      sessions.threadInTurn(starterId, threadId);
+    },
     remove: (chainId) => memory.deleteSession(chainId, { rollback: true }),
     // A project a start made, taken back with a thread that did not start once no chat is in it: as Delete project
     // takes one, its Space let go.

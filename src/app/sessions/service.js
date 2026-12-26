@@ -618,11 +618,12 @@ export function settingsChangeOfLine(line) {
  * `skip` is there while Filament writes the summary the turn waits on: Send without it (skipWait) lets it go.
  * `ended` settles once the turn has given the session back: a message sent the moment its reply lands waits for it.
  * @typedef {{ startedAt: number, requestId: string | null, res: import("node:http").ServerResponse, cancel: AbortController, skip?: AbortController | null,
- *   ended?: Promise<void>, use?: { tag: string, name: string }[], plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer, moveOffer?: import("../move-offer.js").MoveOffer,
+ *   ended?: Promise<void>, use?: { tag: string, name: string }[], usedAs?: Set<string>, plain?: boolean, worded?: boolean, flowing?: boolean, flowOffer?: boolean, planning?: boolean, planOffer?: import("../../core/task-graph.js").PlanOffer, moveOffer?: import("../move-offer.js").MoveOffer,
  *   accountRoute?: import("./account-route.js").AccountRoute,
  *   offerRow?: string, since?: number, receivesFrom?: number, switching?: TurnSwitch | null }} LiveTurn  `use`: the
  *   agents and teams its message and its notes named with an `@` (HarnessV4_OneAgent_Plan OA2) — at its end, those the
- *   main agent did not use are said on it; `plain`: its message is the person's own, `worded` with words of theirs, not
+ *   main agent did not use are said on it; `usedAs`: the agents the threads its main agent started or wrote to in it run
+ *   as; `plain`: its message is the person's own, `worded` with words of theirs, not
  *   pictures alone; `flowing` a /flow; `flowOffer`: its main agent offered Run as a flow under its reply (OA6);
  *   `planning` a /plan's or its
  *   answer's, read-only, its graph's changes held for the person's Approve; `planOffer`: its main agent offered to plan
@@ -5784,7 +5785,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (flowing && chain.meta?.flowBox) throw refusal(400, "a workflow box's own chat draws no workflow: ask for one in its main chat");
       const use = plain && !flowing ? subagents?.usesOf?.(input?.use) || [] : [];
       const loopOff = disabledTools(loopConfig(cfg.agentLoop || {}, eff?.loop || null).tools);
-      const uses = use.length ? [useLine(use, { off: { agent: !toolOn } })] : [];
+      const uses = use.length ? [useLine(use, { off: { agent: !toolOn, thread: loopOff.includes("thread") || !(agentUp ? agentReach : harnessRunsLoop(cfg, inner)) } })] : [];
       const flowRuns = flowing ? flows?.() || null : null;
       // A model that takes no tools runs Filament's loop in words alone (agent/turn.js `wordsOnly`): no flow tool, no
       // task graph.
@@ -7555,7 +7556,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * Whom a turn named with an `@` — its message and its notes — and its main agent did not use in it, for its stamp
-   * (HarnessV4_OneAgent_Plan OA-D12): a saved agent it launched or followed up on since the turn began counts as used. `{ unused: [] }` where it named some and used them all, so a page that reads the turn knows it
+   * (HarnessV4_OneAgent_Plan OA-D12): a saved agent it launched or followed up on since the turn began counts as used,
+   * and one a thread it started or wrote to runs as (`usedAs`). `{ unused: [] }` where it named some and used them all, so a page that reads the turn knows it
    * was counted; nothing where it named none, or the turn was stopped, or ended without its reply.
    * @param {any} chain @param {LiveTurn} live @param {any[]} mine  the turn's archived rows
    * @returns {{ unused?: { tag: string, name: string }[] }}
@@ -7565,7 +7567,21 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const last = mine.at(-1);
     if (!named.length || live.cancel.signal.aborted || !last?.final_hash || last.meta?.stopped) return {};
     const agents = subagents?.usedSince?.(chain.id, live.startedAt) || new Set();
-    return { unused: named.filter((n) => !agents.has(n.tag)) };
+    return { unused: named.filter((n) => !agents.has(n.tag) && !live.usedAs?.has(n.tag)) };
+  }
+
+  /**
+   * A chat's agent started a thread in its running turn, or wrote one a letter: the agent that thread runs as is used in
+   * this turn, as a sub-agent it launched is (`unusedOf`). Nothing with no harness turn running, or a thread that runs
+   * as none.
+   * @param {string} id  the thread's lead @param {string} threadId
+   */
+  function threadInTurn(id, threadId) {
+    const live = liveTurns.get(id);
+    if (!live || archive().threadsOf?.(threadId)?.from !== id) return;
+    // One on another machine keeps its agent on its stand-in's record here, not in its settings (remote-threads.js).
+    const tag = archive().metaOf(threadId, ["remoteThread"])?.remoteThread?.meta?.tag || sessionMetaOf(settingsOf(threadId)?.effective);
+    if (tag) (live.usedAs ||= new Set()).add(String(tag));
   }
 
   /**
@@ -12177,6 +12193,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     nextMove,
     answerSwitch,
     useInTurn,
+    threadInTurn,
     offerFlowInTurn,
     offerPlanInTurn,
     offerMoveInTurn,

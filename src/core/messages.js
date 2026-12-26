@@ -29,19 +29,26 @@ const ASK_LINE_AT_HEAD = /^\s*\[Filament: the developer named saved agents for y
  * The line Filament puts ahead of a developer's message that names saved agents with an `@` past its start
  * (HarnessV4_OneAgent_Plan OA2, L27, L48: "there should be a process mid way instead of it immediately going to tagged
  * agent"): nothing started at Send — the main agent is to use each, when the work is ready for it, through Filament's
- * `agent` tool (by its tag as `saved_agent`). The same words for either engine: a coding agent's tools of Filament's
- * go by those names too. `off`: the agent tool switched off in this chat, said so, so the agent says it cannot rather
- * than tries. One of Filament's own blocks, archived with
+ * `agent` tool (by its tag as `saved_agent`), or, where the words ask for a thread, through its `thread` tool (by its tag
+ * as `as`; the owner's of 12-26), so the agent has neither to look up. The same words for either engine: a coding agent's
+ * tools of Filament's go by those names too. `off`: the tools this chat has not, said so, so the agent says it cannot
+ * rather than tries. One of Filament's own blocks, archived with
  * the message; news once, so every reader keeps it. `note`: the message went into a running turn as a note, and the
  * line beside it.
  * @param {readonly { tag: string, name: string }[]} named
- * @param {{ note?: boolean, off?: { agent?: boolean } }} [o]
+ * @param {{ note?: boolean, off?: { agent?: boolean, thread?: boolean } }} [o]
  */
 export const useLine = (named, { note = false, off = {} } = {}) => {
   const one = named.length === 1;
   const who = listed(named.map((a) => `${a.name} (@${a.tag})`));
-  const how = off.agent ? `Filament's agent tool is off in this chat, so you cannot launch ${one ? "that agent" : "those agents"}` : `launch ${one ? "the agent" : "each agent"} with Filament's agent tool (saved_agent ${listed(named.map((a) => `"${a.tag}"`))})`;
-  return `[Filament: the developer wants you to use ${who} here, named with @ in ${note ? "the message they just sent you" : "this message"}. Nothing has started: ${how}${off.agent ? ", and say so in your answer" : ` when the work is ready for ${one ? "it" : "them"}, and say in your answer if you do not`}.]`;
+  const tags = listed(named.map((a) => `"${a.tag}"`));
+  const thread = `here they ask for a thread, start one that runs as ${one ? "it" : "each"} with Filament's thread tool (as ${tags})`;
+  const cannot = `Filament's agent tool is off in this chat, so you cannot launch ${one ? "that agent" : "those agents"}`;
+  const launch = `launch ${one ? "the agent" : "each agent"} with Filament's agent tool (saved_agent ${tags}) when the work is ready for ${one ? "it" : "them"}`;
+  const how = off.agent
+    ? off.thread ? `${cannot}, and say so in your answer` : `${cannot} as ${one ? "a sub-agent" : "sub-agents"}. W${thread}; else say so in your answer`
+    : off.thread ? `${launch}, and say in your answer if you do not. This chat starts no threads: where they ask for one, say so` : `${launch}, or, w${thread}, and say in your answer if you do neither`;
+  return `[Filament: the developer wants you to use ${who} here, named with @ in ${note ? "the message they just sent you" : "this message"}. Nothing has started: ${how}.]`;
 };
 /**
  * A text without that line at its head. A block of its own as the message is sent and kept; the first line of the one
