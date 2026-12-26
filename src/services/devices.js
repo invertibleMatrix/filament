@@ -471,7 +471,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       const at = now();
       for (const x of gone) x.revokedAt = at;
       const why = save();
-      if (why) log("warn", `[devices] ${gone.length === 1 ? `${gone[0].name} is` : `${gone.length} devices of a machine are`} let in here no more, and that could not be kept (${why}): it is done again as Filament starts`);
+      if (why) log("warn", `[devices] ${gone.length === 1 ? `${gone[0].name} is` : `${gone.length} devices of a machine are`} let in here no more, and that could not be kept (${why}): look again in Settings › Machines once Filament started anew`);
       for (const x of gone) heard(x);
       return gone.length;
     },

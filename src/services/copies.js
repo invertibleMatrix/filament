@@ -25,6 +25,7 @@ import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import { keptLeft, transferSet } from "../core/transfer-set.js";
 import { gib, keptWords } from "../core/text.js";
 import { cleanName } from "./machine.js";
+import { machineIdOf } from "./devices.js";
 import { replaceFileSync } from "../files/replace-file.js";
 
 /** The copies folder's name in the home folder. */
@@ -248,7 +249,8 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     // write. What no device here took, or two machines' devices did, stays under the stated id, which opens it to no
     // device: it goes when idle, as any copy.
     for (const k of Object.keys(machines)) {
-      if (devices.get(k)) continue;
+      // A mark is the key of a machine known by its own, never a stated id.
+      if (devices.get(k) || !machineIdOf(k)) continue;
       const under = copies.filter((c) => c.machine === k);
       const owners = new Set(under.map(ownerOf));
       const [to] = owners;
@@ -598,7 +600,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     const was = from ? devices.get(String(from)) : null;
     const said = devices.machineOf(String(d.id));
     const revoked = said ? devices.list().filter((x) => x.scope === "full" && x.machine === said && x.revokedAt != null).sort((a, b) => b.revokedAt - a.revokedAt).map((x) => String(x.id)) : [];
-    const forgotten = said ? Object.keys(machines).filter((k) => machines[k].stated === said && !devices.get(k)) : [];
+    const forgotten = said ? Object.keys(machines).filter((k) => machines[k].stated === said && !devices.get(k) && !devices.list().some((x) => x.member === k && x.revokedAt == null)) : [];
     const k = [...(known ? [String(from), String(d.of || "")] : was?.scope === "full" && letGoDevice(was) ? [String(was.id)] : []), ...revoked, ...forgotten].find((x) => x !== to && keepsAny(x));
     if (!k) return 0;
     if (machines[k]) {
@@ -617,7 +619,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     if (x?.scope !== "full" || !x.machine || !keepsAny(String(x.id))) return;
     const all = devices.list();
     const agents = all.filter((a) => a.scope === "agent" && a.revokedAt == null);
-    const app = agents.find((a) => a.member && a.machine === x.machine) ?? all.find((y) => y.scope === "full" && !letGoDevice(y) && y.machine === x.machine && agents.some((a) => a.of === y.id));
+    const app = agents.find((a) => a.member && devices.machineOf(String(a.id)) === x.machine) ?? all.find((y) => y.scope === "full" && !letGoDevice(y) && y.machine === x.machine && agents.some((a) => a.of === y.id));
     if (app) repaired(app.id, { from: String(x.id) });
   });
 

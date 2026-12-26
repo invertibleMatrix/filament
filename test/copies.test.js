@@ -63,6 +63,31 @@ test("a machine known by its key keeps its copies: those its pairing by a code m
   assert.ok(window.ok);
   copies.repaired(window.device.id);
   assert.deepEqual([theirs(next.device.id), copies.ownedAt(window.device.id, taken.copy.folder)?.id, copies.ownedAt(other.full, taken.copy.folder)], [1, taken.copy.id, null]);
+  // It left, and is added again with new keys: they are its still, after a restart too.
+  devices.revokeMember("mark-pc", [id]);
+  const back = devices.mintMember("mark-2", { machine: id, from: "PC" });
+  assert.ok(back.ok);
+  copies.repaired(back.device.id, { from: back.was });
+  const read = createCopies({ dataDir: data, root: copies.root, devices });
+  assert.deepEqual([theirs(back.device.id), read.usage(back.device.id)?.count], [1, 1]);
+  // A window that says it is that machine, let in by a code, takes nothing of it while it stands.
+  const says = devices.claim(devices.startPairing().code, { name: "Another", machine: id });
+  assert.ok(says.ok);
+  assert.deepEqual([read.repaired(says.device.id), read.usage(back.device.id)?.count], [0, 1]);
+});
+
+// (fails before: yes — they went to the window's own id, by which its agents go no more)
+test("an older pairing of a machine revoked after its key is known leaves its copies to that key", async (t) => {
+  const data = folder(t, "data");
+  const { devices, machineOf } = paired(data);
+  const id = "11111111-1111-4111-8111-111111111111";
+  const [first, second] = [machineOf("PC", id), machineOf("PC", id)];
+  const copies = createCopies({ dataDir: data, root: join(folder(t, "root"), COPIES), devices });
+  assert.ok(copies.take(first.agents, "game").ok);
+  devices.knowMember(second.agents, "mark-pc");
+  assert.equal(copies.usage(second.agents), null);
+  devices.revoke(first.full);
+  assert.equal(copies.usage(second.agents)?.count, 1);
 });
 
 // (fails before: yes — there was no copies folder: another machine's agents worked in the person's own clone)
