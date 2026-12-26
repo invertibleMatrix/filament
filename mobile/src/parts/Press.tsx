@@ -1,0 +1,63 @@
+// What a finger can press. The answer to a touch is native: it is there in the frame of the touch, whatever JavaScript
+// is busy with, and goes when the finger starts to scroll.
+import type { ReactNode, Ref } from "react";
+import type { AccessibilityState, StyleProp, View, ViewStyle } from "react-native";
+import { Touchable } from "react-native-gesture-handler";
+import { useColors } from "../look/Look";
+import { HOLD } from "../move/settle";
+import { heldTap } from "./feel";
+
+export type PressProps = {
+  onPress?: () => void;
+  /** Held: opens what the desktop opens with a right click. */
+  onHold?: () => void;
+  /** What it does, for one who does not see it. Left out where its own words say it. */
+  label?: string;
+  state?: AccessibilityState;
+  disabled?: boolean;
+  /** A button gives way a little; a row only lights up. */
+  sinks?: boolean;
+  /** The light under the finger, where it is not the usual one. */
+  lit?: string;
+  slop?: number;
+  style?: StyleProp<ViewStyle>;
+  ref?: Ref<View>;
+  testID?: string;
+  children?: ReactNode;
+};
+
+const QUICK = { in: 40, out: 280 };
+const HOLD_ACTION = [{ name: "longpress", label: "Show menu" }];
+
+export function Press({ onPress, onHold, label, state, disabled, sinks, lit, slop, style, ref, testID, children }: PressProps) {
+  const c = useColors();
+  const hold = onHold && (() => {
+    heldTap();
+    onHold();
+  });
+  return (
+    <Touchable
+      ref={ref as never}
+      testID={testID}
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={disabled ? { ...state, disabled } : state}
+      accessibilityActions={onHold ? HOLD_ACTION : undefined}
+      onAccessibilityAction={onHold ? (e) => { if (e.nativeEvent.actionName === "longpress") onHold(); } : undefined}
+      disabled={disabled}
+      onPress={onPress}
+      onLongPress={hold}
+      delayLongPress={HOLD}
+      underlayColor={lit ?? c.press}
+      activeUnderlayOpacity={1}
+      activeScale={sinks ? 0.945 : 1}
+      animationDuration={QUICK}
+      touchSoundDisabled
+      hitSlop={slop}
+      style={style}
+    >
+      {children}
+    </Touchable>
+  );
+}

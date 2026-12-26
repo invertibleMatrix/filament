@@ -92,7 +92,7 @@ function Over({ i, depth, here, onRest, children }: {
   });
   return (
     <GestureDetector gesture={pan} touchAction="pan-y">
-      <Animated.View style={[styles.over, { backgroundColor: c.bg }, slide]} {...hiddenUnless(here)}>
+      <Animated.View style={[styles.over, { backgroundColor: c.bar }, slide]} {...hiddenUnless(here)}>
         <Edge />
         {children}
       </Animated.View>

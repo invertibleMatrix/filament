@@ -142,7 +142,7 @@ function Page({ i, width, here, children }: { i: number; width: number; here: bo
   });
   const shade = useAnimatedStyle(() => ({ opacity: Math.min(SHADE, Math.max(0, at.value - i, i === HOME ? under.value : 0) * SHADE) }));
   return (
-    <Animated.View style={[styles.page, { backgroundColor: c.bg }, slide]} {...hiddenUnless(here)}>
+    <Animated.View style={[styles.page, { backgroundColor: i <= HOME ? c.bar : c.bg }, slide]} {...hiddenUnless(here)}>
       {i > 0 ? <Edge /> : null}
       {children}
       <Animated.View style={[styles.shade, shade]} />
