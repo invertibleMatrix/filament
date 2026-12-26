@@ -123,7 +123,7 @@ description: Load it when the person asks what Filament remembers, why it did or
 - A project is the same by its repository's address, wherever its folder is; with no remote by its first commit, with no
   git by a chat that moved between the machines. One the other machine has not is asked for once its folder is opened there.
 - The later word on a memory stands, the person's before what was learned. **A chat deleted takes what it taught from
-  each of them**, for good, but for what a chat of another machine taught as well. A project deleted here goes from this machine alone: the others keep what they learned in it, and
+  each of them**, for good, but for what another chat said as well. A project deleted here goes from this machine alone: the others keep what they learned in it, and
   share it again once its folder is opened here.
 - Chats do not go, only what was learned from them; what one in no folder learned stays with it. An always-allow stays
   where it was given. A machine whose memory is off, or whose website's visitors use it, keeps its own. A server the person rents

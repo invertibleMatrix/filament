@@ -23,19 +23,17 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
 - **New chat** tops the bar. **Now** groups **Needs you** (asks, cards, chat errors, failures of agents the person
   started, retried or took over), **Working** (chats, rounds, agents) and **Done** (latest three, **Earlier**,
   **Clear**). Alt+N opens the first request. Handle your helpers’ failures yourself. Their cards scroll with the chat.
-  Rows only open items. Active
-  agents’ marks spin. Chats keep project marks and count once with their threads at the highest priority.
-  Collapse **Now** to a count across reloads. Idle reads “Nothing running · 2 finished today”.
+  Rows only open items. Active agents’ marks spin. Chats keep project marks and count once with their threads at the
+  highest priority. Collapsed, **Now** is a count.
 - **Pinned**, then **Projects** (the **+** adds one; the filter groups by project or time: *Now on top*, *Show
   archived*, *Rounds and agents*). Rows show the model maker’s mark (Claude’s spark, a framed initial if no mark,
   chat glyph if unknown). A ring spins during turns. The dot is orange when waiting for you, red on failure,
   blue with a bold name when newly finished. Hover to **Pin**. A lead shows its thread count and marks.
   Use its chevron or → to open, ← to fold
-  (two levels, saved across reloads). Finished, seen threads fold into one row like *12 finished*. Press it or
-  use its chevron or arrow keys. Running, waiting, failed or unread threads each keep a row.
-- Hover half a second in Projects, Pinned or Now for the chat's model, runner, account and fullest window,
-  folder, starter, activity and final memory summary. Folded projects show up to three marks (waiting chats
-  first, then working), then "+N".
+  (two levels, saved across reloads). Finished, seen threads fold into one row like *12 finished*. The rest
+  each keep a row.
+- Hover a row half a second for the chat's model, runner, account and fullest window, folder, starter, activity and
+  final memory summary. A folded project shows up to three marks, then "+N".
 - Right-click a chat to pin, rename, archive, mark unread, detach a thread, fork, start a child thread, move to a
   project or worktree, watch or delete. The top-left chat title menu also offers Copy path, Copy chat path,
   Copy session ID, Load into a new chat and Reload session. Drag a chat onto another to make it that chat's thread.
@@ -127,14 +125,12 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
 - A turn runs until the model ends it, the person stops it, or a call fails: no round cap, no clock. **Retry** on a
   failed turn of Filament's loop resumes from its last finished round, nothing sent or run twice; a coding agent's,
   or one the model declined (a refusal), is sent again.
-- The left rail (two turns or more): a dot per message of yours, a preview on hover, a press scrolls there; past
-  twenty dots it scrolls.
+- The left rail: a dot per message of yours, a preview on hover, a press scrolls there.
 
 ## Copyable drafts
 
 For a paste-ready email, reply or prompt, use a `draft` fence with only the text to copy inside, its
-subject and blanks too. **Copy draft** copies one block. **Wrap lines** starts on and changes only the
-display. Use more backticks on both outer fences than any run inside the draft.
+subject and blanks too. **Copy draft** copies one block, **Wrap lines** is display only. Use more backticks on both outer fences than any run inside the draft.
 
 ## Archiving
 
@@ -173,7 +169,6 @@ display. Use more backticks on both outer fences than any run inside the draft.
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
 - `/set model.meta <tag>`, `/unset model.meta` (skills **filament-orchestrators**, **filament-agents**); `/graph`,
   `/plan [words]`, `/workflow <words>`.
-- `/steer-fork <message>`: **Weigh aside first**, above.
 - `/craft <words>` opens the skill crafter; `/rewind`; `/welcome` (the tour).
 - Room: `/compact [what to keep]` (and `/clear` in a coding agent's chat), `/autofit [30-95|status]`, `/compaction`.
 - A coding agent's chat: `/sessions`, `/resume <id or words>`, `/new`, `/commands` (the agent's own, which pass

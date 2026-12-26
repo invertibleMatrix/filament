@@ -14,7 +14,7 @@ const clipWords = (s, n = 120) => {
 };
 
 /** What a deleted chat takes from the person's other machines, for the question before it: "" where none shares its memories. @param {any} group  as GET /group answers, null for none */
-export const taughtElsewhere = (group) => (group?.memories?.shared === true ? "What it taught goes from your other machines too, but for what a chat there taught as well." : "");
+export const taughtElsewhere = (group) => (group?.memories?.shared === true ? "What it taught goes from your other machines too, but for what another chat said as well." : "");
 
 /** Each kind of claim by the name a reader looks for. */
 export const KIND_WORDS = Object.freeze({

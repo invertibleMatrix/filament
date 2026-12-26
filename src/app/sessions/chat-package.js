@@ -15,12 +15,12 @@ const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, results: import("../result-store.js").ResultStore | null,
  *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null,
  *   flows?: import("../../services/flow-store.js").FlowStore | null, 
- *   machine?: () => string, apart?: (id: string) => boolean, modelAway?: (name: string) => string,
- *   reread?: (id: string) => void, arrived?: (id: string) => void }} o  `machine`: this one's name, where the chats' other correspondents stay; `apart`:
+ *   machine?: () => string, me?: () => string, apart?: (id: string) => boolean, modelAway?: (name: string) => string,
+ *   reread?: (id: string) => void, arrived?: (id: string) => void }} o  `machine`: this one's name, where the chats' other correspondents stay; `me`: its mark in the group (claim-sync.js); `apart`:
  *   whether one's words, its name among them, are its own alone; `modelAway`: a chat's model by its name there
  *   (engine.js `modelAway`); `reread`: a chat's rows may be others now, for what else knew the ones before; `arrived`: told of each chat that is here, asked again too (chat-arrival.js)
  */
-export function createChatPackages({ archive, results, notes, artifacts, flows = null, machine = () => "", apart = () => false, modelAway = (name) => name, reread = () => {}, arrived = () => {} }) {
+export function createChatPackages({ archive, results, notes, artifacts, flows = null, machine = () => "", me = () => "", apart = () => false, modelAway = (name) => name, reread = () => {}, arrived = () => {} }) {
   /** The folders the chats' files are in, on this machine. @param {readonly string[]} ids @param {string[]} [made]  their artifacts, by name; the whole store without @returns {Store[]} */
   const storesOf = (ids, made) => [
     ...ids.flatMap((id) => {
@@ -76,7 +76,7 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
      * @param {readonly string[]} ids @param {{ out: string, seal: Buffer, signal?: AbortSignal }} o @returns {Promise<Packed>}
      */
     pack: (ids, { out, seal, signal }) => {
-      archive().sync.nameProjectsOf(ids);
+      archive().sync.nameWith(ids);
       return hand("pack", { ids, out, seal, machine: machine(), named: archive().tiedTo(ids).filter((id) => !apart(id)), models: modelsAway(ids), stores: storesOf(ids, [...new Set(ids.flatMap((id) => artifacts?.ofChat(id) ?? []))]) }, signal);
     },
 
@@ -104,7 +104,7 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
       let done;
       let put = true;
       try {
-        done = (await hand("settle", { at, ids, transfer, projects, works, homes, went, back, stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
+        done = (await hand("settle", { at, ids, transfer, projects, works, homes, went, back, me: me(), stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
         put = done.put;
       } finally {
         // Cut short, it may have written some of it: what each knew before is read again. Put there already, a chat may be at work by now.

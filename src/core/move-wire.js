@@ -4,8 +4,8 @@
 // small files or a block of a large one goes as it is, with no base64 and no request per file. Here are its sizes, the
 // paths a frame may name, and the names a system cannot hold.
 
-/** The wire both sides speak; another number is refused before anything is sent. */
-export const MOVE_WIRE = 1;
+/** The wire both sides speak; another number is refused before anything is sent. 2: a chat's memories go by lasting names (services/memory/claim-sync.js). */
+export const MOVE_WIRE = 2;
 /** What a ticket starts with: the secret that opens one transfer's door, and nothing else (services/move/tickets.js). */
 export const TICKET_PREFIX = "fmt_";
 /** A transfer's id, made by the side that asks for it. @param {unknown} v @returns {v is string} */

@@ -8,7 +8,7 @@ import http from "node:http";
 import { request } from "node:https";
 import { join } from "node:path";
 import { connect } from "node:tls";
-import { FRAME_MOST, UNIT_BYTES, asHeard, frameOf, frameReader, isWirePath, linkStays, nameTrouble, readFrame } from "../src/core/move-wire.js";
+import { FRAME_MOST, MOVE_WIRE, UNIT_BYTES, asHeard, frameOf, frameReader, isWirePath, linkStays, nameTrouble, readFrame } from "../src/core/move-wire.js";
 import { keyPrintOf } from "../src/core/x509.js";
 import { KEY_PINS_FILE } from "../src/services/machines/key-pins.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
@@ -107,7 +107,7 @@ test("a project goes from one machine to the other over its ticket, byte for byt
   const transfer = id();
   const t = await opens({ transfer, role: "landing", from: { id: two.here.machine.id, name: "Laptop" } });
   assert.equal(t.status, 200);
-  assert.equal(t.wire, 1);
+  assert.equal(t.wire, MOVE_WIRE);
   assert.equal(t.machine.id, two.there.machine.id);
   assert.equal(t.platform, process.platform);
   await landsIn(transfer, to);

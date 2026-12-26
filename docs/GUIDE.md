@@ -1465,9 +1465,9 @@ not sent there; what was learned in it comes once you open its folder there.
 A memory both have is one from then on.
 
 **Deleting.** A memory you retire or correct is so on each of your machines, on one that is off as soon as it is back.
-Deleting a *chat* deletes what it taught on each of them, for good, but for what a chat of another machine taught as
-well. Deleting a whole *project* takes what was learned in it from this machine alone: the others keep theirs, and share
-it again if you open the folder here once more.
+Deleting a *chat* deletes what it taught on each of them, for good, but for what another chat of yours said as well.
+Deleting a whole *project* takes what was learned in it from this machine alone: the others keep theirs, and share it
+again if you open the folder here once more.
 
 **Putting a backup back.** The others tell this machine again what was learned, changed and deleted since. To have your
 memory as it was then, switch **Memories** off here first, and leave it off.

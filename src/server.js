@@ -4526,6 +4526,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       sessions.forgetKeptTexts(chainId);
     },
     machine: () => machine.get().name,
+    me: () => markOf(group.key()),
     apart: (chainId) => memory.keptToItself(chainId) || !!chainKeys(chainId, ["namedApart"])?.meta.namedApart,
     modelAway: (name) => modelAway(config.get(), name),
     arrived: createChatArrival({

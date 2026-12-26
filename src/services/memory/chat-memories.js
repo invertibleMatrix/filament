@@ -130,6 +130,8 @@ export const key = (e) => `${e.at} ${e.action} ${e.by ?? ""}`;
  * another machine, names it the same. @param {any} it
  */
 export const claimName = (it) => createHash("sha256").update(JSON.stringify([it.id, it.created_at, it.kind, it.chain_id, it.text_norm])).digest("hex").slice(0, 24);
+/** The name a memory has of a chat that said it again (claim-sync.js `taught`), the same wherever it is given. @param {{ at: unknown, chat: unknown }} said @param {any} it */
+export const saidName = ({ at, chat }, it) => createHash("sha256").update(JSON.stringify(["said", at, chat, it.text_norm])).digest("hex").slice(0, 24);
 /** Those of a history that say what the memory is. @param {any[]} events */
 const changes = (events) => events.filter((e) => CHANGES.has(String(e.action)));
 /** Whether how a memory stands is the person's own doing. @param {any} it @param {any[]} events */
@@ -167,12 +169,12 @@ function twins(came, known, alike, historyOf) {
  * with, null for one that has not come; `moved`: those that were there and stand otherwise now, by their number there;
  * `stale`: those that came standing and do not stand there.
  * @param {Db} db @param {any[]} packed  a package's memories @param {Map<string, { n: number, item: number | null }[]>} read  what each chat's numbers name, by the chat
- * @param {{ projects: string[], turn: (chain: any, place: any) => number | null, paths: (path: string, other: null) => string | null, now: number, whole?: boolean }} o
- *   `projects`: the package's, by what each is there; `whole`: the archive is the package's own (a staged one), which keeps
+ * @param {{ projects: string[], turn: (chain: any, place: any) => number | null, paths: (path: string, other: null) => string | null, now: number, whole?: boolean, wrote?: (id: number, write: () => any[]) => void }} o
+ *   `projects`: the package's, by what each is there; `wrote`: a memory there whose history is written into (claim-sync.js); `whole`: the archive is the package's own (a staged one), which keeps
  *   every number as it came and what each names
  * @returns {{ at: (n: number) => number | null, moved: number[], stale: number[] }}
  */
-export function writeMemories(db, packed, read, { projects, turn, paths, now, whole = false }) {
+export function writeMemories(db, packed, read, { projects, turn, paths, now, whole = false, wrote = (_, write) => void write() }) {
   const goneHere = db.prepare("SELECT 1 FROM claim_gone WHERE uid = ?");
   const byName = db.prepare("SELECT i.* FROM claim_uids u JOIN items i ON i.id = u.item_id WHERE u.uid = ?");
   // One the person deleted for good on a machine this one has heard from comes back with no chat.
@@ -183,7 +185,7 @@ export function writeMemories(db, packed, read, { projects, turn, paths, now, wh
   const history = db.prepare("SELECT * FROM item_events WHERE item_id = ? ORDER BY id");
   const taken = db.prepare("SELECT 1 FROM items WHERE id = ?");
   /** Those there already, each as it stands there. @type {Map<any, any>} */
-  const joined = whole ? new Map() : twins(came, (m) => (m.uids ?? []).map((/** @type {string} */ u) => byName.get(u)).find((/** @type {any} */ r) => r?.project_id === homeOf(m)), alike, (n) => history.all(n));
+  const joined = whole ? new Map() : twins(came, (m) => (m.uids ?? []).map((/** @type {string} */ u) => byName.get(u)).filter(Boolean).sort((/** @type {any} */ a, /** @type {any} */ b) => Number(b.project_id === homeOf(m)) - Number(a.project_id === homeOf(m)))[0], alike, (n) => history.all(n));
   const top = Number(db.prepare("SELECT top FROM claim_head").get()?.top) || 0;
   let next = came.reduce((most, m) => Math.max(most, m.n), top);
   /** @type {Map<number, number>} */
@@ -277,7 +279,7 @@ export function writeMemories(db, packed, read, { projects, turn, paths, now, wh
     if (!isRetired(m.status)) engine(n, "mirror");
   }
 
-  const change = db.prepare(`UPDATE items SET superseded_by = ?, ${ITEM.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`);
+  const change = db.prepare(`UPDATE items SET superseded_by = ?, project_id = ?, ${ITEM.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`);
   const undone = db.prepare("UPDATE item_events SET undone_at = ? WHERE id = ?");
   /** @type {number[]} */
   const moved = [], stale = [];
@@ -285,11 +287,16 @@ export function writeMemories(db, packed, read, { projects, turn, paths, now, wh
     const n = Number(was.id), had = history.all(n);
     const [mine, theirs] = [new Map(m.events.map((/** @type {any} */ e) => [key(e), e])), new Set(had.map(key))];
     const fresh = m.events.filter((/** @type {any} */ e) => !theirs.has(key(e)));
-    if (onward.has(m)) for (const e of had) if (e.undone_at == null && mine.get(key(e))?.undone_at) undone.run(mine.get(key(e)).undone_at, e.id);
-    known(n, m, takes.has(m) ? fresh : fresh.filter((/** @type {any} */ e) => !CHANGES.has(e.action)));
-    inTime(db, history.all(n));
-    if (takes.has(m)) change.run(to(m.by), ...values(m), n);
-    else if (!isRetired(m.status) && isRetired(was.status)) stale.push(n);
+    wrote(n, () => {
+      if (onward.has(m)) for (const e of had) if (e.undone_at == null && mine.get(key(e))?.undone_at) undone.run(mine.get(key(e)).undone_at, e.id);
+      const came = takes.has(m) ? fresh : fresh.filter((/** @type {any} */ e) => !CHANGES.has(e.action));
+      known(n, m, came);
+      inTime(db, history.all(n));
+      // Its chat moved to another project where it was: it did too.
+      if (takes.has(m)) change.run(to(m.by), came.some((/** @type {any} */ e) => e.action === "moved") ? homeOf(m) : was.project_id, ...values(m), n);
+      return came;
+    });
+    if (!takes.has(m) && !isRetired(m.status) && isRetired(was.status)) stale.push(n);
     if (!takes.has(m) || m.status === was.status) {
       if (fresh.length) fed.run(now, "evidence", null, n);
       continue;

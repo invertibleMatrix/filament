@@ -27,7 +27,7 @@ import { chatTagWords } from "../agent-cards.js";
 import { cryptLayer } from "../mcp-servers.js";
 import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten, visitorKeeps } from "../session-settings.js";
 import { createChatRefs } from "./chat-refs.js";
-import { CLAIM_SYNC, NEXT_ID, createClaimSync } from "./claim-sync.js";
+import { NEXT_ID, createClaimSync, openClaimSync } from "./claim-sync.js";
 import { GIVEN_LOG, createGivenLog } from "./given-log.js";
 import { PACKING, openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
@@ -176,6 +176,7 @@ CREATE INDEX IF NOT EXISTS compactions_chain ON compactions (chain_id, id);
 CREATE INDEX IF NOT EXISTS links_dst ON links (dst, type);
 CREATE INDEX IF NOT EXISTS injections_created ON injections (created_at);
 CREATE INDEX IF NOT EXISTS engine_outbox_item ON engine_outbox (item_id, id);
+CREATE INDEX IF NOT EXISTS engine_outbox_forget ON engine_outbox (id) WHERE op = 'forget' AND done_at IS NULL;
 `;
 // The turn rows written through this connection since it opened (`turnsVersion`), kept by SQLite itself: each row begun
 // or changed — by any statement, through any of the archive's writers — takes the next write's number, and a write a
@@ -541,6 +542,8 @@ function fitBudget(count, entryAt, budgetTokens, reserved = 0) {
   }
   return { kept, tokens: used };
 }
+/** An item `i` of a project and a kind that says these words, but one that turned out to be another (claim-sync.js). */
+const SAYS = "i.project_id IS ? AND i.kind = ? AND i.text_norm = ? AND NOT EXISTS (SELECT 1 FROM claim_sync s WHERE s.item_id = i.id AND s.twin_of IS NOT NULL)";
 export const normItem = (s) =>
   String(s ?? "")
     .toLowerCase()
@@ -735,7 +738,7 @@ export class Archive {
     }
     this.db.exec(MESSAGE_TOTALS);
     this.db.exec(CHAIN_BULK);
-    this.db.exec(CLAIM_SYNC);
+    openClaimSync(this.db);
     this.db.exec(GIVEN_LOG);
     this.#moveBulkMeta();
     // Rounds' windows are compared by time, strictly: their clock goes on from the newest write held, a deleted chat's
@@ -797,9 +800,11 @@ export class Archive {
       /** @param {Parameters<typeof sync.take>[0]} o */
       take: (o) => {
         const r = this.#tx(() => sync.take(o));
-        if (r.changed) this.#claimChanged();
+        if (r?.changed) this.#claimChanged();
         return r;
       },
+      /** @param {Parameters<typeof sync.nameWith>[0]} chats */
+      nameWith: (chats) => this.#tx(() => sync.nameWith(chats)),
       /** What went for good on another machine goes here. → how many. @param {[string, number][]} gone */
       hearGone: (gone) => this.#tx(() => this.#dropIds(sync.hearGone(gone))),
       /** What another machine moved out of a project, to one this machine has not, is let go here. → how many. @param {Parameters<typeof sync.leaves>} o */
@@ -813,7 +818,7 @@ export class Archive {
       byMemoryId: (m) => this.#itemsByMemoryId(m),
       /** The item with this text in the project and kind (the dedupe key), or null. @param {string | null} projectId @param {string} kind @param {string} text */
       withText: (projectId, kind, text) =>
-        plain(this.#q("SELECT * FROM items WHERE project_id IS ? AND kind = ? AND text_norm = ?").get(projectId, kind, normItem(text))) || null,
+        plain(this.#q(`SELECT i.* FROM items i WHERE ${SAYS}`).get(projectId, kind, normItem(text))) || null,
       /** The standing claims in a slot of a project, oldest first. @param {string | null} projectId @param {string} slot */
       inSlot: (projectId, slot) =>
         this.#q("SELECT * FROM items WHERE project_id IS ? AND slot = ? AND status NOT IN ('dismissed', 'superseded') ORDER BY id").all(projectId, slot).map(plain),
@@ -1131,6 +1136,7 @@ export class Archive {
       done: (id) => this.#outboxDone(id),
       retry: (id, error, nextAt) => this.#outboxRetry(id, error, nextAt),
       dead: (id, error) => this.#outboxDead(id, error),
+      sending: (id) => this.#outboxSending(id),
       nextAt: () => this.#q("SELECT MIN(next_at) AS t FROM engine_outbox WHERE done_at IS NULL").get()?.t ?? null,
       status: () => this.#outboxStatus(),
       forItem: (itemId) => this.#q("SELECT * FROM engine_outbox WHERE item_id = ? ORDER BY id").all(itemId).map(plain),
@@ -1885,8 +1891,7 @@ export class Archive {
     const sel = `SELECT id FROM items WHERE ${where}`;
     const gone = new Set(this.#q(sel).all(arg).map((r) => Number(r.id)));
     const twins = this.#sync.twinsOf([...gone]).filter((id) => !gone.has(id));
-    if (here) this.#sync.forget([...gone]);
-    const words = here ? null : this.#sync.leaving([...gone, ...twins]);
+    const words = this.#sync.leaving([...gone, ...twins]);
     this.#q(
       `INSERT INTO engine_outbox (item_id, op, args_json, next_at, created_at)
        SELECT id, 'forget', CASE WHEN memory_id IS NULL THEN json_object('text', text) ELSE json_object('id', memory_id) END, ?1, ?1 FROM items i WHERE ${where}
@@ -1905,7 +1910,7 @@ export class Archive {
     if (gone.size) this.#claimChanged();
     this.#asking = null;
     const n = Number(this.#q(`DELETE FROM items WHERE ${where}`).run(arg).changes) + this.#dropIds(twins, { here });
-    words?.();
+    words();
     return n;
   }
   /** These items, as `#dropItems` takes them. → how many went. @param {number[]} ids @param {{ here?: boolean }} [o] @returns {number} */
@@ -6463,7 +6468,7 @@ export class Archive {
     if (origin != null && !ITEM_ORIGINS.includes(origin)) throw new Error(`Archive: bad item origin ${origin}`);
     return this.#tx(() => {
       const norm = normItem(text);
-      const dup = this.#q("SELECT id FROM items WHERE project_id IS ? AND kind = ? AND text_norm = ?").get(
+      const dup = this.#q(`SELECT i.id FROM items i WHERE ${SAYS}`).get(
         projectId,
         kind,
         norm,
@@ -6653,15 +6658,19 @@ export class Archive {
   #outboxDone(id) {
     this.#q("UPDATE engine_outbox SET done_at = ?, args_json = CASE WHEN op = 'forget' THEN NULL ELSE args_json END WHERE id = ?").run(this.now(), id);
   }
+  /** A try begins: one that ends with Filament itself may have reached the engine (`#dropItems`). */
+  #outboxSending(id) {
+    this.#q("UPDATE engine_outbox SET attempts = attempts + 1 WHERE id = ?").run(id);
+  }
   #outboxRetry(id, error, nextAt) {
-    this.#q("UPDATE engine_outbox SET attempts = attempts + 1, last_error = ?, next_at = ? WHERE id = ?").run(String(error ?? "").slice(0, 300), nextAt, id);
+    this.#q("UPDATE engine_outbox SET last_error = ?, next_at = ? WHERE id = ?").run(String(error ?? "").slice(0, 300), nextAt, id);
   }
   #outboxDead(id, error) {
-    this.#q("UPDATE engine_outbox SET attempts = attempts + 1, last_error = ?, done_at = ?, dead = 1 WHERE id = ?").run(String(error ?? "").slice(0, 300), this.now(), id);
+    this.#q("UPDATE engine_outbox SET last_error = ?, done_at = ?, dead = 1 WHERE id = ?").run(String(error ?? "").slice(0, 300), this.now(), id);
   }
   #outboxStatus() {
     const r = this.#q(
-      "SELECT COUNT(*) AS waiting, SUM(attempts > 0) AS retrying, MIN(created_at) AS oldest FROM engine_outbox WHERE done_at IS NULL",
+      "SELECT COUNT(*) AS waiting, SUM(last_error IS NOT NULL) AS retrying, MIN(created_at) AS oldest FROM engine_outbox WHERE done_at IS NULL",
     ).get();
     const dead = this.#q("SELECT COUNT(*) AS n FROM engine_outbox WHERE dead = 1").get().n;
     const last = this.#q("SELECT last_error FROM engine_outbox WHERE last_error IS NOT NULL ORDER BY id DESC LIMIT 1").get();

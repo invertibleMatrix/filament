@@ -83,7 +83,7 @@ export function createMemorySync({ archive, kept, me, peer, ask, named, came, te
     const a = archive();
     if (!a || !on()) return { off: true, why: KEPT };
     if (q?.took) {
-      hearTook(mark, q.took);
+      await hearTook(mark, q.took);
       show(mark);
       return {};
     }
@@ -94,6 +94,7 @@ export function createMemorySync({ archive, kept, me, peer, ask, named, came, te
       return { ...at, tidied: a.sync.tidied(null), projects: its.map((p) => ({ id: p.id, ...p.is, rev: projects.get(p.id), tidied: a.sync.tidied(p.id) })) };
     }
     if (q?.gone) return a.sync.gone({ epoch, from });
+    if (typeof q?.heard === "string") return { at: headOf(a.sync.heard(mark, q.heard)) };
     if (typeof q?.scope !== "string") return { why: "it was asked what this Filament does not know: update it" };
     const project = q.scope === "*" ? null : a.sync.projects().find((p) => p.id === q.scope);
     if (project === undefined) return { why: "that project is not there now" };
@@ -118,16 +119,23 @@ export function createMemorySync({ archive, kept, me, peer, ask, named, came, te
     return page.more;
   };
 
-  /** How far one took this machine's memories in: what waited for that is let go. @param {string} mark @param {any} v */
-  const hearTook = (mark, v) => {
+  /** How far one took this machine's memories in: what waited for that is let go. @param {string} mark @param {any} v @returns {Promise<void>} */
+  const hearTook = async (mark, v) => {
     const had = took.get(mark), at = headOf(v);
     took.set(mark, at);
-    if (at && (at.epoch !== had?.epoch || at.rev !== had.rev)) letGo(mark);
+    if (at && (at.epoch !== had?.epoch || at.rev !== had.rev)) await letGo(mark).catch(() => {}); // asleep again: at its next word
   };
-  /** What one moved to a project this machine has not, once it heard all this one has to say of it. @param {string} mark */
-  const letGo = (mark) => {
-    const a = archive();
-    if (a && on() && peer(mark) && a.sync.leave(mark, took.get(mark) ?? null, me())) came([]);
+  /**
+   * What one moved to a project this machine has not, once it heard all this one has to say of it: it says how far of
+   * each project itself, for one it has no more it passed by. @param {string} mark
+   */
+  const letGo = async (mark) => {
+    const its = on() && peer(mark) ? (archive()?.sync.leavesIn(mark) ?? []) : [];
+    if (!its.length) return;
+    /** @type {Map<string, Head | null>} */
+    const far = new Map();
+    for (const p of its) far.set(p, headOf((await asks(mark, { heard: p })).r.at));
+    if (archive()?.sync.leave(mark, far, me())) came([]);
   };
 
   /** What one machine knows and this one does not yet, asked for and taken in. @param {string} mark @param {Awaited<ReturnType<typeof mine>>} its  the projects here */
@@ -140,6 +148,8 @@ export function createMemorySync({ archive, kept, me, peer, ask, named, came, te
       const h = a.sync.heard(mark, scope);
       return !!h && h.epoch === head.epoch && h.rev >= countOf(rev);
     };
+    const isOf = new Map(its.map((p) => [p.id, p.is]));
+    const kin = (/** @type {string} */ x, /** @type {string} */ y) => ((p, q) => !!p && !!q && sameProject(p, q))(isOf.get(x), isOf.get(y));
     /** @param {string} scope @param {{ id: string, cwd: string } | null} into  the project here, null for what holds everywhere @param {string[]} [clones]  every folder of it here */
     const take = async (scope, into, clones) => {
       for (let i = 1; ; i++) {
@@ -148,9 +158,10 @@ export function createMemorySync({ archive, kept, me, peer, ask, named, came, te
         const at = h && h.project === (into?.id ?? null) ? h : { epoch: "", rev: 0 };
         const { r: page } = await asks(mark, { scope, epoch: at.epoch, from: at.rev });
         if (!pageWhole(page)) throw new Error("it answered with words this Filament does not know: update the older of the two");
-        const did = a.sync.take({ page, project: into?.id ?? null, clones, peer: mark, me: me(), root: into?.cwd ?? null });
+        const did = a.sync.take({ page, project: into?.id ?? null, clones, kin, peer: mark, scope, me: me(), root: into?.cwd ?? null });
+        // Deleted here meanwhile: asked for from the start, should it be opened again.
+        if (!did) return;
         if (did.moved.length || did.arrived.length) came(did.moved);
-        a.sync.hearTo(mark, scope, { epoch: page.epoch, rev: page.to, project: into?.id ?? null });
         n += did.changed;
         if (!goesOn(page, at, i)) return;
       }
@@ -179,7 +190,7 @@ export function createMemorySync({ archive, kept, me, peer, ask, named, came, te
       more = goesOn({ more: r.more === true, epoch: String(r.epoch), to: countOf(r.to) }, h, i);
     }
     a.sync.hearTo(mark, "#", head);
-    letGo(mark);
+    await letGo(mark);
     await asks(mark, { took: head });
     if (n) log("info", `memory: ${n} of ${peer(mark)}'s memories taken in here`);
   };
@@ -281,7 +292,7 @@ export function createMemorySync({ archive, kept, me, peer, ask, named, came, te
     heard(mark, said) {
       if (stopped) return;
       const at = headOf(said);
-      hearTook(mark, said?.took);
+      void hearTook(mark, said?.took);
       if (!at) {
         heads.delete(mark);
         return show(mark, { words: KEPT, off: true });

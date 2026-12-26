@@ -159,6 +159,7 @@ export class EngineOutbox {
         for (const row of rows) {
           if (this.#stopped) return;
           if (held.has(row.item_id)) continue;
+          this.archive.outbox.sending(row.id);
           try {
             await this.#send(store, row);
             this.archive.outbox.done(row.id);

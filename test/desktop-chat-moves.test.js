@@ -14,6 +14,7 @@ import { scratchDir } from "./helpers/scratch.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { moveCalls } from "../src/ui/harness/lib/move-on.js";
 import { gate, until } from "./helpers/wait.js";
+import { MOVE_WIRE } from "../src/core/move-wire.js";
 
 const PRINT = "AB".repeat(32);
 const T = "0123456789abcdef0123456789abcdef";
@@ -52,7 +53,7 @@ const over = ({ machines = [kept()], me = FULL, there = () => null, here = () =>
 
 test("the sheet: a ticket opened there as this window's device, handed to this computer's Filament with every way there; the page is told of neither", async () => {
   const o = over({
-    there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: 1 }] : null),
+    there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: MOVE_WIRE }] : null),
     here: (method, path) => (method === "POST" && path.startsWith("/moves") ? [200, { transfer: T, state: "look" }] : null),
   });
   const r = await o.call({ op: "look", machine: "m-mac", chat: "c1", transfer: T, folder: "/w", take: ["dist"], leave: [], branch: "work/claw", way: "beside" });
@@ -71,7 +72,7 @@ test("all the person chose on the sheet reaches this computer's Filament, throug
   /** @type {any} */
   let page;
   const electron = { contextBridge: { exposeInMainWorld: (/** @type {string} */ _, /** @type {any} */ api) => void (page ??= api.move ? api : undefined) }, ipcRenderer: { on() {}, send() {}, sendSync() {}, invoke: async (/** @type {string} */ _, /** @type {any} */ q) => o.call(q) } };
-  const o = over({ there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: 1 }] : null), here: () => [200, { transfer: T, state: "look" }] });
+  const o = over({ there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: MOVE_WIRE }] : null), here: () => [200, { transfer: T, state: "look" }] });
   runInNewContext(readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8"), { require: () => electron, process, window: { addEventListener() {} }, document: { addEventListener() {} }, console });
   const calls = moveCalls({ api: async () => assert.fail("not by the app"), bridge: page.move });
   const chose = { chat: "c1", transfer: T, folder: "/w", take: ["dist"], leave: ["x"], branch: "claw", way: /** @type {const} */ ("beside") };
@@ -83,7 +84,7 @@ test("all the person chose on the sheet reaches this computer's Filament, throug
 
 test("a chat that comes back here: the ticket is one for a line, for its sheet, its next try and its end alike", async () => {
   const o = over({
-    there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: 1 }] : null),
+    there: (_m, path) => (path === "/moves/tickets" ? [200, { ticket: "secret", wire: MOVE_WIRE }] : null),
     here: (method, path) => (method === "POST" && path.startsWith("/moves") ? [200, { transfer: T, state: "look" }] : null),
   });
   const way = { ways: [{ url: HOME, fingerprint: PRINT }, { url: TAIL }], ticket: "secret" };

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Archive } from "../src/services/memory/archive.js";
 import { createMemorySync, sameProject } from "../src/app/memory-sync.js";
+import { createChatPackages } from "../src/app/sessions/chat-package.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const root = mkdtempSync(join(tmpdir(), "fil-memsync-"));
@@ -278,6 +279,48 @@ test("what two chats taught stays till both are deleted, whichever machine each 
   for (const m of [pc, mac, box]) assert.deepEqual(m.texts(), [], m.name);
 });
 
+test("a chat that said a memory again keeps it when the one it was learned in is deleted, and takes it along as the last of them", async () => {
+  const [pc, mac] = [machine("la"), machine("lb")];
+  const again = (/** @type {Machine} */ m, /** @type {string} */ chat, /** @type {any} */ o = {}) => m.archive.items.note(m.find("the build needs Node 24").id, "evidence", { by: "learner", detail: { chain: chat, ...o } });
+  const x = taught(pc, "x", "the build needs Node 24", "only of the first");
+  const z = taught(pc, "z"), y = taught(mac, "y"), w = taught(mac, "w");
+  await settled([pc, mac]);
+  // One that was only shown it, and found it right, taught nothing.
+  again(mac, w, { shown: true });
+  time.t += 1000;
+  again(mac, y);
+  // Not told yet as the first is deleted, on another machine than the one that said it again.
+  pc.archive.deleteChain(x);
+  assert.deepEqual(pc.texts(), []);
+  await settled([pc, mac]);
+  for (const m of [pc, mac]) assert.deepEqual([m.texts(), m.find("the build needs Node 24").chain_id], [["the build needs Node 24"], y], m.name);
+  // The same between two chats of one machine.
+  time.t += 1000;
+  again(pc, z);
+  await settled([pc, mac]);
+  mac.archive.deleteChain(y);
+  await settled([pc, mac]);
+  for (const m of [pc, mac]) assert.deepEqual([m.texts(), m.find("the build needs Node 24").chain_id], [["the build needs Node 24"], z], m.name);
+  mac.archive.deleteChain(w);
+  await settled([pc, mac]);
+  assert.deepEqual(mac.texts(), ["the build needs Node 24"]);
+  pc.archive.deleteChain(z);
+  await settled([pc, mac]);
+  for (const m of [pc, mac]) assert.deepEqual(m.texts(), [], m.name);
+});
+
+test("a chat's word that was taken back keeps nothing", async () => {
+  const pc = machine("lc");
+  const x = taught(pc, "x", "the build needs Node 24"), y = taught(pc, "y");
+  const { id } = pc.find("the build needs Node 24");
+  time.t += 1000;
+  pc.archive.items.note(id, "evidence", { by: "curator", detail: { chain: y } });
+  pc.archive.sync.page({ project: pc.projects.get("game") ?? null, epoch: "", from: 0, me: pc.name, root: null });
+  pc.archive.db.prepare("UPDATE item_events SET undone_at = ? WHERE item_id = ? AND action = 'evidence'").run(time.t, id);
+  pc.archive.deleteChain(x);
+  assert.deepEqual(pc.texts(), []);
+});
+
 test("a backup from before a memory was told is known for the same one", async () => {
   const [pc, mac] = [machine("m1"), machine("m2")];
   pc.add("told later");
@@ -318,6 +361,182 @@ test("a backup put back is heard from the start, and a deletion made since holds
   assert.ok(mac.find("after the restore"));
   assert.deepEqual(again.texts(), mac.texts());
   assert.equal(again.find("goes"), undefined);
+});
+
+test("a memory moved out of a project comes back to a machine that has not the new one by a third that slept, and leaves again", async () => {
+  const [pc, box, old] = [machine("da", { repos: ["game", "site"] }), machine("db"), machine("dc")];
+  const x = taught(pc, "x", "the boss is a crab");
+  // The two others have never met.
+  await settled([pc, box]);
+  await settled([pc, old]);
+  time.t += 1000;
+  pc.archive.moveChain(x, String(pc.projects.get("site")));
+  await settled([pc, box]);
+  assert.deepEqual([pc.texts(), pc.texts("site"), box.texts()], [[], ["the boss is a crab"], []]);
+  // The third has not heard of it yet, and tells it on.
+  await hears(box, old);
+  assert.deepEqual(box.texts(), ["the boss is a crab"]);
+  await settled([pc, box, old]);
+  assert.deepEqual([pc.texts("site"), box.texts(), old.texts()], [["the boss is a crab"], [], []]);
+});
+
+test("a project deleted as another machine's memories come is asked for whole when it is opened again", async () => {
+  const [pc, mac] = [machine("ea"), machine("eb")];
+  pc.add("the port is 4000");
+  const folder = join(mac.dir, "game-on-eb"), id = String(mac.projects.get("game"));
+  const answer = pc.sync.answer;
+  pc.sync.answer = async (q, from) => {
+    const r = await answer(q, from);
+    if (q.scope && q.scope !== "*") mac.archive.deleteProject(id);
+    return r;
+  };
+  await hears(mac, pc);
+  assert.equal(mac.archive.db.prepare("SELECT COUNT(*) AS n FROM items").get()?.n, 0, "none stays of a project that is not there");
+  pc.sync.answer = answer;
+  mac.archive.ensureProject(folder, { name: /** @type {any} */ ("game") });
+  await hears(mac, pc);
+  assert.deepEqual(mac.texts(), ["the port is 4000"]);
+});
+
+test("a project with no repository is known for the same one when it was deleted here and opened again", async () => {
+  const [pc, mac] = [machine("fa"), machine("fb")];
+  for (const m of [pc, mac]) {
+    const id = String(m.projects.get("game"));
+    m.archive.db.prepare("INSERT INTO project_names (project_id, name) VALUES (?, 'n-one')").run(id);
+    m.names.delete(id);
+  }
+  const named = (/** @type {Machine} */ m) => m.names.set(String(m.projects.get("game")), { git: null, root: null, names: m.archive.sync.projectNames(String(m.projects.get("game"))) });
+  pc.add("the port is 4000");
+  for (const m of [pc, mac]) named(m);
+  await hears(mac, pc);
+  assert.deepEqual(mac.texts(), ["the port is 4000"]);
+  mac.archive.deleteProject(String(mac.projects.get("game")));
+  mac.archive.ensureProject(join(mac.dir, "game-on-fb"), { name: /** @type {any} */ ("game") });
+  named(mac);
+  await hears(mac, pc);
+  assert.deepEqual(mac.texts(), ["the port is 4000"]);
+});
+
+test("what a machine has not heard yet, for want of the project, keeps the memory where it is", async () => {
+  const [pc, mac] = [machine("ga"), machine("gb", { repos: ["game", "site"] })];
+  const x = taught(mac, "x", "the boss is a crab");
+  await settled([pc, mac]);
+  time.t += 1000;
+  mac.archive.moveChain(x, String(mac.projects.get("site")));
+  // Said again here meanwhile; and the other let the project go before it heard so.
+  pc.archive.items.note(pc.find("the boss is a crab").id, "evidence", { by: "learner", detail: { chain: "c" } });
+  await hears(pc, mac);
+  mac.archive.deleteProject(String(mac.projects.get("game")));
+  await settled([pc, mac]);
+  assert.deepEqual(pc.texts(), ["the boss is a crab"]);
+});
+
+test("two clones here that hold the same: one's chat moved to another project leaves the other clone its own", async () => {
+  const [pc, mac] = [machine("ia", { repos: ["game", "site"] }), machine("ib", { repos: ["game", "site"] })];
+  const clone = pc.open("game", "game-again");
+  const x = taught(pc, "x", "the boss is a crab");
+  pc.archive.items.add({ projectId: clone, kind: "fact", text: "the boss is a crab", origin: "learner" });
+  await settled([pc, mac]);
+  time.t += 1000;
+  pc.archive.moveChain(x, String(pc.projects.get("site")));
+  await settled([pc, mac]);
+  assert.deepEqual([pc.texts(), pc.texts("site"), pc.texts("game-again")], [[], ["the boss is a crab"], ["the boss is a crab"]]);
+});
+
+test("words said again are the memory's that stands, not the retired one's that turned out to be it", async () => {
+  const [pc, mac] = [machine("ja", { repos: ["game", "site"] }), machine("jb", { repos: ["game", "site"] })];
+  pc.archive.items.setStatus(pc.add("the boss is a crab"), "dismissed", by("learner"));
+  time.t += 1000;
+  const x = String(mac.archive.chainForKey("h:x", { cwd: join(mac.dir, "site-on-jb"), client: "test", model: "m" }).id);
+  mac.archive.items.add({ projectId: mac.projects.get("site"), chainId: x, kind: "fact", text: "the boss is a crab", origin: "learner" });
+  await hears(pc, mac);
+  time.t += 1000;
+  mac.archive.moveChain(x, String(mac.projects.get("game")));
+  await settled([pc, mac]);
+  for (const m of [pc, mac]) {
+    assert.deepEqual(m.texts(), ["the boss is a crab"], m.name);
+    const is = m.archive.items.add({ projectId: m.projects.get("game"), kind: "fact", text: "the boss is a crab", origin: "learner" });
+    assert.deepEqual([is.deduped, m.archive.items.get(is.id).status, m.archive.items.withText(m.projects.get("game") ?? null, "fact", "the boss is a crab")?.id], [true, "inferred", is.id], m.name);
+  }
+});
+
+test("an archive another build made keeps what is told by this one's rules from its first opening on", () => {
+  const dir = mkdtempSync(join(root, "older-")), file = join(dir, "archive.db");
+  const old = new Archive({ file });
+  const id = old.items.add({ projectId: null, kind: "fact", text: "the port is 4000", origin: "learner" }).id;
+  old.db.exec("DROP TRIGGER claim_changed; CREATE TRIGGER claim_changed AFTER UPDATE OF status ON items BEGIN SELECT 1; END");
+  old.close();
+  const a = new Archive({ file });
+  open.push(a);
+  const { rev } = a.sync.head();
+  a.items.setOrigin(id, "person");
+  assert.ok(a.sync.head().rev > rev);
+  const sql = a.db.prepare("SELECT GROUP_CONCAT(sql) AS s FROM sqlite_master WHERE type = 'trigger'").get()?.s;
+  const { schema_version: was } = /** @type {any} */ (a.db.prepare("PRAGMA schema_version").get());
+  a.close();
+  const again = new Archive({ file });
+  open.splice(open.indexOf(a), 1, again);
+  assert.equal(again.db.prepare("SELECT GROUP_CONCAT(sql) AS s FROM sqlite_master WHERE type = 'trigger'").get()?.s, sql);
+  assert.equal(/** @type {any} */ (again.db.prepare("PRAGMA schema_version").get()).schema_version, was, "nothing is made anew where it is as it should be");
+});
+
+/** A chat goes on at another machine, in a project there, with what it taught (chat-pack.js). @param {string} chat @param {Machine} from @param {Machine} to @param {{ back?: boolean, repo?: string }} [o] */
+const carry = async (chat, from, to, { back = false, repo = "game" } = {}) => {
+  const seal = Buffer.alloc(32, 7), at = mkdtempSync(join(root, "carried-"));
+  const packs = (/** @type {Machine} */ m) => createChatPackages({ archive: () => m.archive, results: null, notes: null, artifacts: null, me: () => m.name });
+  await packs(from).pack([chat], { out: join(at, "pack"), seal });
+  await packs(to).stage({ from: join(at, "pack"), seal, at: join(at, "staged") });
+  const was = join(from.dir, `${repo}-on-${from.name}`), now = join(to.dir, `${repo}-on-${to.name}`);
+  assert.equal((await packs(to).settle({ at: join(at, "staged"), ids: [chat], transfer: at, projects: [String(to.projects.get(repo))], homes: [{ was, now }], back })).put, true);
+};
+/** What a machine tells the others now. @param {Machine} m */
+const tells = (m) => m.archive.sync.page({ project: m.projects.get("game") ?? null, epoch: "", from: 0, me: m.name, root: null });
+
+test("a chat that comes back brings what was changed of its memories: it weighs as it did there, whatever was noted here since", async () => {
+  const [pc, mac, box] = [machine("ka"), machine("kb"), machine("kc")];
+  const x = taught(pc, "x", "the port is 4000");
+  await settled([pc, mac, box]);
+  await carry(x, pc, mac);
+  time.t += 1000;
+  box.archive.items.setStatus(box.find("the port is 4000").id, "confirmed", by("curator"));
+  time.t += 1000;
+  mac.archive.items.setStatus(mac.find("the port is 4000").id, "dismissed", by("person", { reason: "it is 3000" }));
+  time.t += 1000;
+  // Noted after what comes, and told already.
+  pc.archive.items.note(pc.find("the port is 4000").id, "evidence", { by: "learner", detail: { chain: "c" } });
+  tells(pc);
+  const { rev } = pc.archive.sync.head();
+  await carry(x, mac, pc, { back: true });
+  assert.equal(pc.find("the port is 4000").status, "dismissed");
+  assert.ok(pc.archive.sync.head().rev > rev, "it is told on");
+  await hears(pc, box);
+  assert.equal(pc.find("the port is 4000").status, "dismissed");
+  await settled([pc, mac, box]);
+  for (const m of [pc, mac, box]) assert.deepEqual([m.find("the port is 4000").status, m.find("the port is 4000").invalid_reason], ["dismissed", "it is 3000"], m.name);
+});
+
+test("what went with a chat and was deleted for good there goes here too, though none of it was told before it left", async () => {
+  const [pc, mac] = [machine("ma"), machine("mb")];
+  mac.add("filler");
+  const x = taught(pc, "x", "the port is 4000");
+  await carry(x, pc, mac);
+  assert.deepEqual(mac.texts(), ["filler", "the port is 4000"]);
+  mac.archive.deleteChain(x);
+  await settled([pc, mac]);
+  for (const m of [pc, mac]) assert.deepEqual(m.texts(), ["filler"], m.name);
+});
+
+test("a chat moved to another project where it was comes back with its memories in that one, once", async () => {
+  const [pc, mac] = [machine("na", { repos: ["game", "site"] }), machine("nb", { repos: ["game", "site"] })];
+  const x = taught(pc, "x", "the port is 4000");
+  await carry(x, pc, mac);
+  time.t += 1000;
+  mac.archive.moveChain(x, String(mac.projects.get("site")));
+  await carry(x, mac, pc, { back: true, repo: "site" });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual([pc.texts(), pc.texts("site")], [[], ["the port is 4000"]]);
+    await settled([pc, mac]);
+  }
 });
 
 test("which project is which: by its repository and place in it, never a clone's folder; with none, by what a move named it", () => {
@@ -401,16 +620,19 @@ test("any order of changes and asks on three machines with clocks apart ends wit
   for (let seed = 1; seed <= 25; seed++) {
     const r = random(seed);
     const pick = (/** @type {any[]} */ a) => a[Math.floor(r() * a.length)];
-    const machines = ["p", "q", "r"].map((n) => machine(`${n}${seed}`, { off: Math.floor((r() - 0.5) * 4 * 86400_000), repos: ["game", "site"] }));
+    // One of them may not have one of the projects.
+    const lacks = r() < 0.4;
+    const machines = ["p", "q", "r"].map((n) => machine(`${n}${seed}`, { off: Math.floor((r() - 0.5) * 4 * 86400_000), repos: lacks && n === "r" ? ["game"] : ["game", "site"] }));
     const chats = new Map(machines.map((m) => [m, ["x", "y"].map((k) => m.archive.chainForKey(`h:${k}`, { cwd: join(m.dir, `game-on-${m.name}`), client: "test", model: "m" }).id)]));
     for (let i = 0; i < 90; i++) {
       time.t += Math.floor(r() * 60_000);
       const m = pick(machines), items = m.archive.items;
-      const its = items.list({ limit: 999 }).filter((/** @type {any} */ x) => !m.archive.db.prepare("SELECT 1 FROM claim_sync WHERE item_id = ? AND twin_of IS NOT NULL").get(x.id));
+      // One in a chat's words may be a retired twin of the memory that stands for it.
+      const its = items.list({ limit: 999 });
       const it = pick(its);
       const who = pick(["person", "curator", "model", "learner"]);
       const what = r();
-      if (what < 0.25 || !it) items.add({ projectId: pick([null, m.projects.get("game"), m.projects.get("site")]), chainId: pick([null, ...(chats.get(m) ?? [])]), kind: "fact", text: `${pick(["Thing", "thing"])} ${Math.floor(r() * 12)}`, origin: pick(["learner", "person", "model"]) });
+      if (what < 0.25 || !it) items.add({ projectId: pick([null, ...m.projects.values()]), chainId: pick([null, ...(chats.get(m) ?? [])]), kind: "fact", text: `${pick(["Thing", "thing"])} ${Math.floor(r() * 12)}`, origin: pick(["learner", "person", "model"]) });
       else if (what < 0.45) {
         const status = pick(["confirmed", "dismissed", "superseded", "inferred"]);
         const other = pick(its);
@@ -422,27 +644,34 @@ test("any order of changes and asks on three machines with clocks apart ends wit
       } else if (what < 0.62) {
         items.setOrigin(it.id, "capture");
         items.note(it.id, "heard", { by: "model", detail: { from: it.origin, quote: "q" } });
-      } else if (what < 0.68) items.note(it.id, "evidence", { by: who, detail: { chain: "c" } });
+      } else if (what < 0.68) items.note(it.id, "evidence", { by: who, detail: { chain: pick(["c", ...(chats.get(m) ?? [])]) } });
       else if (what < 0.71) {
         const chat = pick(chats.get(m) ?? []);
         if (m.archive.hasChain(chat)) m.archive.deleteChain(chat);
       } else if (what < 0.75) {
         const chat = pick(chats.get(m) ?? []);
         try {
-          if (m.archive.hasChain(chat)) m.archive.moveChain(chat, m.projects.get(pick(["game", "site"])));
+          if (m.archive.hasChain(chat)) m.archive.moveChain(chat, pick([...m.projects.values()]));
         } catch (/** @type {any} */ e) {
           assert.match(e.message, /already has a matching memory/);
         }
+      } else if (what < 0.76) {
+        const [repo, id] = pick([...m.projects]);
+        // What was moved into it and told to nobody goes with it: the others hear first.
+        for (const x of machines) if (x !== m) await hears(x, m);
+        m.archive.deleteProject(id);
+        m.archive.ensureProject(join(m.dir, `${repo}-on-${m.name}`), { name: repo });
       } else await hears(m, pick(machines.filter((x) => x !== m)));
     }
     await settled(machines);
-    /** What a machine holds, in no machine's own numbers. @param {Machine} m */
+    /** What a machine holds, in no machine's own numbers, of the projects all of them have. @param {Machine} m */
     const holds = (m) => {
       const name = new Map([...m.projects].map(([repo, id]) => [id, repo]));
-      const text = (/** @type {any} */ id) => (id == null ? null : (m.archive.items.get(id)?.text ?? "gone"));
+      const shared = (/** @type {any} */ i) => !!i && (i.project_id == null || !lacks || name.get(i.project_id) === "game");
+      const text = (/** @type {any} */ id) => (id == null ? null : ((i) => (shared(i) ? i.text : null))(m.archive.items.get(m.archive.sync.canon(id))));
       const uids = m.archive.db.prepare("SELECT GROUP_CONCAT(uid) AS u FROM (SELECT uid FROM claim_uids WHERE item_id = ? ORDER BY uid)");
-      return m.archive.db.prepare("SELECT i.* FROM items i JOIN claim_sync s ON s.item_id = i.id WHERE s.twin_of IS NULL").all()
-        .map((/** @type {any} */ i) => [uids.get(i.id)?.u, i.project_id == null ? null : name.get(i.project_id), i.text, i.status, text(i.superseded_by), i.origin, i.slot, i.slot_value, String(i.invalid_reason).replace(/i(\d+)/g, (_, n) => `<${text(Number(n))?.toLowerCase()}>`)].join(" | "))
+      return m.archive.db.prepare("SELECT i.* FROM items i JOIN claim_sync s ON s.item_id = i.id WHERE s.twin_of IS NULL").all().filter(shared)
+        .map((/** @type {any} */ i) => [uids.get(i.id)?.u, i.project_id == null ? null : name.get(i.project_id), i.text, i.status, text(i.superseded_by), i.origin, i.slot, i.slot_value, String(i.invalid_reason).replace(/i(\d+)/g, (_, n) => `<${text(Number(n))?.toLowerCase() ?? "gone"}>`)].join(" | "))
         .sort();
     };
     const [a, b, c] = machines.map(holds);

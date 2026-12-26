@@ -440,6 +440,25 @@ test("a deleted chat's copies leave the engine whenever it is up again, one it s
     add("deleted meanwhile", chat2.id);
     await ob.drain();
     assert.equal(rows.has("deleted meanwhile"), false, "its copy goes too");
+    // Stored as Filament ended, which never heard so.
+    store.remember = remember;
+    const chat3 = a.chainForKey("k3", { cwd: "C:\\proj", client: "claude-code", model: "m" });
+    const last = new EngineOutbox({ archive: a, getStore: () => ({ ...store, remember: async (o) => (await remember(o), new Promise(() => {})) }), now: () => t });
+    a.items.add({ projectId: chat3.project_id, chainId: chat3.id, kind: "fact", text: "stored at the last moment", origin: "learner" });
+    a.outbox.add(a.items.withText(chat3.project_id, "fact", "stored at the last moment").id, "mirror");
+    void last.drain();
+    await new Promise((r) => setImmediate(r));
+    last.stop();
+    assert.ok(rows.has("stored at the last moment"));
+    a.deleteChain(chat3.id);
+    await ob.drain();
+    assert.equal(rows.has("stored at the last moment"), false, "one it was being told as Filament ended goes too");
+    // One the engine was never told of leaves nothing to forget, and none of its words behind.
+    const chat4 = a.chainForKey("k4", { cwd: "C:\\proj", client: "claude-code", model: "m" });
+    a.items.add({ projectId: chat4.project_id, chainId: chat4.id, kind: "fact", text: "never told", origin: "learner" });
+    a.outbox.add(a.items.withText(chat4.project_id, "fact", "never told").id, "mirror");
+    a.deleteChain(chat4.id);
+    assert.equal(a.outbox.forgets().length, 0);
   }));
 
 // (fails before: a write the engine answered after memory stopped was recorded into the closed archive, and the pass

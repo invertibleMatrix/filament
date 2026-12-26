@@ -25,6 +25,7 @@ import { removeFileSync } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { bareLayer, cryptLayer, signedLayer } from "../mcp-servers.js";
 import { memoriesWhole, memoryRows, writeMemories } from "./chat-memories.js";
+import { createClaimSync } from "./claim-sync.js";
 import { numbersIn, shownIn } from "./chat-refs.js";
 import { layerAway, layerBack } from "../session-settings.js";
 import { openBytes, openText, sealBytes, sealText } from "./archive-body.js";
@@ -563,11 +564,11 @@ function dropCopy(db, id, indexed) {
 /**
  * A package's rows written, each number this archive's own, within the caller's transaction.
  * @param {Db} db @param {any[]} rows @param {Keys} keys
- * @param {{ projects: string[], paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean, back?: boolean, works?: (string | null)[] }} o  `projects`:
+ * @param {{ projects: string[], paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean, back?: boolean, works?: (string | null)[], me?: string }} o  `projects`:
  *   what each of the package's is here; `paths`: where a folder of the chats' stands here; `meta`: what is added to each
- *   one's own; `whole`: the archive is the package's own; `back`: a chat whose copy is here takes that copy's place
+ *   one's own; `whole`: the archive is the package's own; `back`: a chat whose copy is here takes that copy's place; `me`: this machine's mark in the group (claim-sync.js)
  */
-function writeRows(db, rows, { key, secretKey }, { projects, works = [], paths = (p) => p, meta: added = {}, whole = false, back = false }) {
+function writeRows(db, rows, { key, secretKey }, { projects, works = [], paths = (p) => p, meta: added = {}, whole = false, back = false, me = "" }) {
   /** @type {Map<string, import("node:sqlite").StatementSync>} */
   const made = new Map();
   /** @param {string} table @param {Record<string, any>} r */
@@ -614,7 +615,8 @@ function writeRows(db, rows, { key, secretKey }, { projects, works = [], paths =
     return (Number.isSafeInteger(place) && chats.get(chain)?.turns[place - 1]) || null;
   };
   const refs = new Map([...chats].map(([id, c]) => [id, c.rows.flatMap(([kind, r]) => (kind === "ref" ? [r] : []))]));
-  const { at: memory, moved, stale } = writeMemories(db, memories, refs, { projects, turn: turnIn, paths, now: Date.now(), whole });
+  const sync = createClaimSync(db);
+  const { at: memory, moved, stale } = writeMemories(db, memories, refs, { projects, turn: turnIn, paths, now: Date.now(), whole, wrote: (id, write) => sync.wrote(id, me, write) });
   for (const [id, c] of chats) if (c.left) dropCopy(db, id, c.indexed);
   // Between themselves they are tied as they came: a thread made a chat of its own there is no thread of theirs here.
   if (back) db.prepare("DELETE FROM links WHERE src IN (SELECT value FROM json_each(?1)) AND dst IN (SELECT value FROM json_each(?1))").run(JSON.stringify([...chats.keys()]));
@@ -695,11 +697,11 @@ function writeRows(db, rows, { key, secretKey }, { projects, works = [], paths =
  * @param {Db} db  the machine's archive, on a connection of the caller's own @param {string} staged  the staged archive's file
  * @param {Db} chat  the same, opened to read @param {Keys} keys
  * @param {{ ids: string[], projects: string[], works?: (string | null)[], paths?: (path: string) => string, meta?: Record<string, any>, there?: (meta: any) => boolean,
- *   back?: boolean, rest?: (ms: number) => void }} o  `projects`: what each of the package's is here, `works`: the folder a chat of it works in where that is another; `there`: whether a chat of one's id
+ *   back?: boolean, me?: string, rest?: (ms: number) => void }} o  `projects`: what each of the package's is here, `works`: the folder a chat of it works in where that is another; `there`: whether a chat of one's id
  *   was put here by this move; `rest` is told how long each write held the archive, and throws where the work is to stop
  * @returns {boolean}  whether they were put there now
  */
-export function settleChats(db, staged, chat, keys, { ids, projects, works = [], paths, meta, there = () => false, back = false, rest = () => {} }) {
+export function settleChats(db, staged, chat, keys, { ids, projects, works = [], paths, meta, there = () => false, back = false, me, rest = () => {} }) {
   const one = db.prepare("SELECT meta_json FROM chains WHERE id = ?");
   // Its first is there where this move put them there: a thread of it the person deleted since is not put back.
   const had = () => {
@@ -746,7 +748,7 @@ export function settleChats(db, staged, chat, keys, { ids, projects, works = [],
       db.exec("ROLLBACK");
       return false;
     }
-    writeRows(db, rows, keys, { projects, works, paths, meta, back });
+    writeRows(db, rows, keys, { projects, works, paths, meta, back, me });
     db.exec("COMMIT");
   } catch (e) {
     try {

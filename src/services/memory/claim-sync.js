@@ -17,7 +17,7 @@ import { existsSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { NO_PROJECT_ID } from "../../core/project-id.js";
 import { ITEM_ORIGINS, ITEM_STATUSES, isRetired, normItem } from "./archive.js";
-import { ANCHOR, OTHER, NTH, TRIGGER, claimName, inTime, key, only, readJson } from "./chat-memories.js";
+import { ANCHOR, OTHER, NTH, TRIGGER, claimName, inTime, key, only, readJson, saidName } from "./chat-memories.js";
 import { ID_SAID } from "./chat-refs.js";
 import { speaksForUser } from "./port.js";
 
@@ -65,7 +65,7 @@ export const NEXT_ID = "(SELECT top + 1 FROM claim_head)";
  * `project_names`: what a project is called on every machine a chat of it moved between. A scope is a project's
  * id, on the machine that is heard, or "*" for what holds everywhere, "-" for what is gone.
  */
-export const CLAIM_SYNC = `
+const CLAIM_SYNC = `
 CREATE TABLE IF NOT EXISTS claim_head (id INTEGER PRIMARY KEY CHECK (id = 1), rev INT NOT NULL, top INT NOT NULL);
 CREATE TABLE IF NOT EXISTS claim_opens (n INTEGER PRIMARY KEY, name TEXT NOT NULL, rev INT NOT NULL);
 CREATE TABLE IF NOT EXISTS claim_sync (item_id INTEGER PRIMARY KEY, rev INT NOT NULL, through INT NOT NULL DEFAULT 0, stamps TEXT, by_uid TEXT, twin_of INT, arrived INT, met INT, used INT NOT NULL DEFAULT 0);
@@ -91,16 +91,19 @@ INSERT OR IGNORE INTO claim_sync (item_id, rev, used) SELECT id, id, IFNULL((SEL
 INSERT INTO claim_head (id, rev, top) SELECT 1, (SELECT IFNULL(MAX(rev), 0) FROM claim_sync), MAX((SELECT IFNULL(MAX(id), 0) FROM items), (SELECT IFNULL(MAX(item_id), 0) FROM claim_feed)) WHERE NOT EXISTS (SELECT 1 FROM claim_head);
 INSERT INTO claim_opens (name, rev) SELECT lower(hex(randomblob(6))), rev FROM claim_head;
 DELETE FROM claim_opens WHERE n <= (SELECT MAX(n) FROM claim_opens) - 1000;
-CREATE TRIGGER IF NOT EXISTS claim_filed AFTER INSERT ON items BEGIN ${changed("NEW.id")}
+`;
+/** What keeps them, by name: a change gives the memory its next number whoever makes it. */
+const TRIGGERS = {
+  claim_filed: `AFTER INSERT ON items BEGIN ${changed("NEW.id")}
   UPDATE claim_head SET top = MAX(top, NEW.id);
-END;
-CREATE TRIGGER IF NOT EXISTS claim_changed AFTER UPDATE OF status, superseded_by, invalid_at, invalid_reason, slot, slot_value, slot_multi, origin, project_id, text, importance ON items BEGIN ${changed("NEW.id")} END;
-CREATE TRIGGER IF NOT EXISTS claim_moved AFTER UPDATE OF project_id ON items WHEN OLD.project_id IS NOT NEW.project_id BEGIN
+END`,
+  claim_changed: `AFTER UPDATE OF status, superseded_by, invalid_at, invalid_reason, slot, slot_value, slot_multi, origin, project_id, text, importance ON items BEGIN ${changed("NEW.id")} END`,
+  claim_moved: `AFTER UPDATE OF project_id ON items WHEN OLD.project_id IS NOT NEW.project_id BEGIN
   UPDATE claim_head SET rev = rev + 1;
   DELETE FROM claim_left WHERE item_id = NEW.id AND (project_id = NEW.project_id OR project_id = OLD.project_id);
   INSERT INTO claim_left (item_id, project_id, rev) SELECT NEW.id, OLD.project_id, (SELECT rev FROM claim_head) WHERE OLD.project_id IS NOT NULL;
-END;
-CREATE TRIGGER IF NOT EXISTS claim_dropped AFTER DELETE ON items BEGIN
+END`,
+  claim_dropped: `AFTER DELETE ON items BEGIN
   UPDATE claim_sync SET by_uid = (SELECT MIN(uid) FROM claim_uids WHERE item_id = OLD.id) WHERE item_id IN (SELECT id FROM items WHERE superseded_by = OLD.id);
   DELETE FROM claim_sync WHERE item_id = OLD.id;
   DELETE FROM claim_uids WHERE item_id = OLD.id;
@@ -108,14 +111,22 @@ CREATE TRIGGER IF NOT EXISTS claim_dropped AFTER DELETE ON items BEGIN
   DELETE FROM claim_leaves WHERE item_id = OLD.id;
   DELETE FROM claim_waits WHERE item_id = OLD.id;
   UPDATE items SET superseded_by = NULL WHERE superseded_by = OLD.id;
-END;
-CREATE TRIGGER IF NOT EXISTS claim_event AFTER INSERT ON item_events WHEN NEW.action NOT IN (${HERE_ONLY.map((a) => `'${a}'`).join(", ")}) BEGIN ${changed("NEW.item_id")} END;
-CREATE TRIGGER IF NOT EXISTS claim_event_undone AFTER UPDATE OF undone_at ON item_events BEGIN ${changed("NEW.item_id")} END;
-CREATE TRIGGER IF NOT EXISTS claim_anchored AFTER INSERT ON item_anchors BEGIN ${changed("NEW.item_id")} END;
-CREATE TRIGGER IF NOT EXISTS claim_triggered AFTER INSERT ON item_triggers BEGIN ${changed("NEW.item_id")} END;
-CREATE TRIGGER IF NOT EXISTS claim_used AFTER INSERT ON memory_last_used BEGIN ${USED} END;
-CREATE TRIGGER IF NOT EXISTS claim_used_again AFTER UPDATE OF at ON memory_last_used BEGIN ${USED} END;
-`;
+END`,
+  claim_event: `AFTER INSERT ON item_events WHEN NEW.action NOT IN (${HERE_ONLY.map((a) => `'${a}'`).join(", ")}) BEGIN ${changed("NEW.item_id")} END`,
+  claim_event_undone: `AFTER UPDATE OF undone_at ON item_events BEGIN ${changed("NEW.item_id")} END`,
+  claim_anchored: `AFTER INSERT ON item_anchors BEGIN ${changed("NEW.item_id")} END`,
+  claim_triggered: `AFTER INSERT ON item_triggers BEGIN ${changed("NEW.item_id")} END`,
+  claim_used: `AFTER INSERT ON memory_last_used BEGIN ${USED} END`,
+  claim_used_again: `AFTER UPDATE OF at ON memory_last_used BEGIN ${USED} END`,
+};
+/** The tables made where they are not there yet, and the triggers as this build has them, whatever build made those there. @param {Db} db */
+export function openClaimSync(db) {
+  db.exec(CLAIM_SYNC);
+  for (const [name, body] of Object.entries(TRIGGERS)) {
+    const sql = `CREATE TRIGGER ${name} ${body}`;
+    if (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(name)?.sql !== sql) db.exec(`DROP TRIGGER IF EXISTS ${name}; ${sql}`);
+  }
+}
 
 /** The registers a history's event speaks of. @type {Record<string, Register>} */
 const SPEAKS_OF = { status: "stand", slot: "slot", undo: "slot", heard: "origin", moved: "home" };
@@ -123,6 +134,8 @@ const SPEAKS_OF = { status: "stand", slot: "slot", undo: "slot", heard: "origin"
 const REGISTERS = ["stand", "slot", "origin", "home"];
 /** Whose word is the person's own as a memory is filed (port.js `userBacked`). */
 const USERS = new Set(["person", "owner", "correction", "capture"]);
+/** An event of a chat that said a memory again, one that was only shown it and found it right apart. */
+const AGAIN = "action IN ('evidence', 'heard') AND json_extract(detail_json, '$.chain') IS NOT NULL AND json_extract(detail_json, '$.shown') IS NULL";
 /** A memory in Filament's own words of one, by its name: its number is another on every machine. */
 const NAMED = /\bi<([0-9a-f]{8,64})>/g;
 const UID = /^[0-9a-f]{8,64}$/;
@@ -136,6 +149,11 @@ const isStamp = (s) => Array.isArray(s) && s.length === 5 && [0, 1, 2].every((i)
 const textOr = (/** @type {unknown} */ v) => v === null || typeof v === "string";
 const timeOr = (/** @type {unknown} */ v) => v === null || Number.isSafeInteger(v);
 
+/** Of a memory's names, each with the chat it was learned in under it, some. @param {Claim} c @param {(uid: string, i: number) => boolean} which @returns {Claim} */
+const namedOf = (c, which) => {
+  const its = c.uids.flatMap((u, i) => (which(u, i) ? [i] : []));
+  return { ...c, uids: its.map((i) => c.uids[i]), chats: its.map((i) => c.chats[i]) };
+};
 /** What a column takes as it came: words, a number, nothing. */
 const bare = (/** @type {unknown} */ v) => v == null || typeof v === "string" || (typeof v === "number" && Number.isFinite(v));
 const bareAll = (/** @type {any} */ o, /** @type {readonly string[]} */ names) => !!o && typeof o === "object" && names.every((k) => bare(o[k]));
@@ -194,6 +212,32 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     named(uid, at, it.chain_id ?? null);
     return [uid];
   };
+  /** What chats said it again, and when. @param {number} id */
+  const saidBy = (id) => /** @type {any[]} */ (q(`SELECT at, action, undone_at, json_extract(detail_json, '$.chain') AS chat FROM item_events WHERE item_id = ? AND ${AGAIN}`).all(id));
+  /**
+   * A chat that said a memory again taught it too: the memory has a name of that chat's as well, given on the machine the
+   * chat is on, and stays when the one it was learned in is deleted. One whose word was taken back has none, but where
+   * that is the last it stands by, till it goes for another reason (`going`). → whether a name was given.
+   * @param {number} id @param {boolean} [going]
+   */
+  const taught = (id, going = false) => {
+    const at = canon(id), it = item(at);
+    if (!namesOf(at)) return false;
+    const names = q("SELECT uid, chat FROM claim_uids WHERE item_id = ?").all(at).filter((n) => !isGone(String(n.uid)));
+    let did = false;
+    for (const e of saidBy(at)) {
+      const uid = saidName(e, it);
+      if (isGone(uid)) continue;
+      if (e.undone_at != null) {
+        if ((going || names.length > 1) && names.some((n) => n.uid === uid)) mark([uid], now());
+      } else if (!names.some((n) => n.chat === e.chat) && itemOf(uid) == null && q("SELECT 1 FROM chains WHERE id = ?").get(e.chat)) {
+        named(uid, at, e.chat);
+        names.push({ uid, chat: e.chat });
+        did = true;
+      }
+    }
+    return did;
+  };
   /** The name another machine is told a memory by: one that is not deleted, where it is here still. @param {number} id @returns {string | null} */
   const nameOf = (id) => namesOf(id)?.find((uid) => !isGone(uid)) ?? /** @type {any} */ (q("SELECT MIN(uid) AS uid FROM claim_was WHERE item_id = ?").get(id))?.uid ?? null;
   /** One that stays where its chat was deleted is the chat's it was learned in too. @param {number} id */
@@ -204,6 +248,7 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
   };
   /** Those of these memories that go: what another chat taught too has a name that is not deleted, and stays. @param {Iterable<number>} ids */
   const dead = (ids) => [...ids].filter((id) => {
+    if (taught(id, true)) changedNow(id);
     const goes = uidsOf(id).every(isGone);
     if (!goes) rechat(id);
     return goes;
@@ -213,6 +258,20 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
   const turnAt = (/** @type {unknown} */ id) => (id == null ? null : (/** @type {any} */ (q("SELECT n FROM turns WHERE id = ?").get(Number(id)))?.n ?? null));
   const turnOf = (/** @type {unknown} */ chat, /** @type {unknown} */ n) => (chat == null || n == null ? null : (/** @type {any} */ (q("SELECT id FROM turns WHERE chain_id = ? AND n = ?").get(String(chat), Number(n)))?.id ?? null));
 
+  /** Stamps read on over what a history says next. @param {Stamps} st @param {any[]} events @param {string} me */
+  const step = (st, events, me) => {
+    for (const e of events) {
+      if (e.action === "created" || HERE_ONLY.includes(e.action)) continue;
+      const r = SPEAKS_OF[e.action];
+      const users = e.action === "heard" || speaksForUser(String(e.by));
+      const at = Math.max(Number(e.at) || 0, (r ? st[r][2] : st.k) + 1);
+      if (users && e.action !== "moved") {
+        st.k = Math.max(st.k, at);
+        for (const x of REGISTERS) st[x][1] = st.k;
+      }
+      if (r) st[r] = [users ? at : st[r][0], st.k, at, me, e.by ?? null];
+    }
+  };
   /**
    * The stamps of how a memory stands here, read on from what of its history they did not count yet. `me`: this machine.
    * @param {any} it @param {string} me @returns {Stamps}
@@ -227,17 +286,7 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     const born = Number(it.created_at) || 0, word = USERS.has(by) ? born : 0;
     /** @type {Stamps} */
     const st = had ?? { k: word, stand: [word, word, born, me, by], slot: [word, word, born, me, by], origin: [word, word, born, me, by], home: [word, word, born, me, by] };
-    for (const e of events) {
-      if (e.action === "created" || HERE_ONLY.includes(e.action)) continue;
-      const r = SPEAKS_OF[e.action];
-      const users = e.action === "heard" || speaksForUser(String(e.by));
-      const at = Math.max(Number(e.at) || 0, (r ? st[r][2] : st.k) + 1);
-      if (users && e.action !== "moved") {
-        st.k = Math.max(st.k, at);
-        for (const x of REGISTERS) st[x][1] = st.k;
-      }
-      if (r) st[r] = [users ? at : st[r][0], st.k, at, me, e.by ?? null];
-    }
+    step(st, events, me);
     const stood = had && !events.some((e) => e.action === "status");
     q("UPDATE claim_sync SET stamps = ?, through = ?, by_uid = ? WHERE item_id = ?").run(JSON.stringify(st), Number(events.at(-1)?.id ?? s?.through ?? 0), stood ? (s?.by_uid ?? null) : null, it.id);
     return st;
@@ -298,7 +347,8 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     const s = synced(it.id);
     const by = it.status !== "superseded" ? null : it.superseded_by != null && item(it.superseded_by) ? nameOf(it.superseded_by) : (s.by_uid ?? null);
     const events = eventsOf(it.id).filter((e) => !HERE_ONLY.includes(e.action) && !(e.action === "verified" && e.by === "curator") && !readJson(e.detail_json)?.synced);
-    const uids = /** @type {string[]} */ (namesOf(it.id));
+    taught(it.id);
+    const uids = uidsOf(it.id);
     const said = saidOf(it);
     return {
       uids, chats: uids.map((uid) => /** @type {any} */ (q("SELECT chat FROM claim_uids WHERE uid = ?").get(uid))?.chat ?? null), kind: it.kind, text: it.text, importance: it.importance ?? null, created: Number(it.created_at) || 0, updated: Number(it.updated_at) || 0,
@@ -386,8 +436,13 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     // Retired for one that turned out to be itself, it is not retired: here, or as it comes.
     const names = new Set([...uidsOf(id), ...c.uids]);
     const itself = (/** @type {string} */ status, /** @type {string | null | undefined} */ by) => status === "superseded" && by != null && names.has(by);
+    const never = !itself(c.stand.status, c.stand.by) && itself(it.status, it.superseded_by != null ? uidsOf(canon(it.superseded_by))[0] : synced(id).by_uid);
     if (itself(c.stand.status, c.stand.by)) takes.delete("stand");
-    else if (itself(it.status, it.superseded_by != null ? uidsOf(canon(it.superseded_by))[0] : synced(id).by_uid)) takes.add("stand");
+    else if (never) {
+      // What takes its place weighs what it does where it comes from: by the weight of what never was, two that each took another's would both stay.
+      takes.add("stand");
+      mine.stand = c.stamps.stand;
+    }
     const had = eventsOf(id);
     const theirs = new Map(c.events.map((e) => [key(e), e])), ours = new Set(had.map(key));
     /** When each thing last changed here: a change that lost is told only as one something later stands over. */
@@ -437,8 +492,11 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
       if (!stands || it.status === c.stand.status) fed(id, "evidence");
       q("UPDATE items SET updated_at = MAX(updated_at, ?) WHERE id = ?").run(c.updated, id);
     }
+    const raised = never || c.stamps.k > mine.k || [...takes].some((r) => over(c.stamps[r], mine[r]) > 0);
     for (const r of takes) mine[r] = over(c.stamps[r], mine[r]) > 0 ? c.stamps[r] : mine[r];
-    if (did || takes.size || c.stamps.k > mine.k) {
+    // A third machine may know this one alone: how much the change knew is told on, though it changed nothing here.
+    if (raised && !did) changedNow(id);
+    if (did || takes.size || raised) {
       mine.k = Math.max(mine.k, c.stamps.k);
       q("UPDATE claim_sync SET stamps = ?, through = ?, by_uid = CASE WHEN ? THEN ? ELSE by_uid END WHERE item_id = ?").run(JSON.stringify(mine), newest(id), Number(takes.has("stand")), by == null ? c.stand.by : null, id);
     }
@@ -448,6 +506,25 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     // Passed on: a machine that never meets the one that used it would let it lapse.
     if (c.used > used + DAY) changedNow(id);
     return did;
+  };
+
+  /** What stamps speak of, as a row holds it. @type {Record<Exclude<Register, "home">, readonly string[]>} */
+  const HOLDS = { stand: ["status", "superseded_by", "invalid_at", "invalid_reason"], slot: ["slot", "slot_value", "slot_multi"], origin: ["origin"] };
+  /**
+   * A memory's history written into by a chat's package (chat-memories.js), which puts what came in its place in time
+   * among what was here: its stamps are read before, and count it after, in whatever place it stands now.
+   * @param {number} id @param {string} me @param {() => any[]} write  → the events that came
+   */
+  const wrote = (id, me, write) => {
+    const was = item(id), st = settle(was, me);
+    const came = write().sort((a, b) => a.at - b.at);
+    const is = item(id);
+    if (!came.length && ["project_id", ...Object.values(HOLDS).flat()].every((n) => was[n] === is[n])) return;
+    step(st, came, me);
+    for (const [r, names] of /** @type {["stand" | "slot" | "origin", readonly string[]][]} */ (Object.entries(HOLDS)))
+      if (names.some((n) => was[n] !== is[n]) && !came.some((e) => SPEAKS_OF[e.action] === r)) st[r] = [st[r][0], st.k, st[r][2] + 1, me, st[r][4]];
+    q("UPDATE claim_sync SET stamps = ?, through = ?, by_uid = CASE WHEN ? THEN by_uid END WHERE item_id = ?").run(JSON.stringify(st), newest(id), Number(was.status === is.status && was.superseded_by === is.superseded_by), id);
+    changedNow(id);
   };
 
   /** One that came and is none here: filed as it stands there. @param {Claim} c @param {string | null} root @param {string | null} home @returns {number} */
@@ -529,8 +606,15 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     return rev <= Number(next ? next.rev : head().rev);
   };
 
+  /** How far a machine was heard in a scope. @param {string} peer @param {string} scope @param {{ epoch: string, rev: number, project?: string | null }} o */
+  const hearTo = (peer, scope, { epoch, rev, project = null }) =>
+    void q("INSERT INTO claim_peers (peer, scope, project_id, epoch, rev, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (peer, scope) DO UPDATE SET project_id = excluded.project_id, epoch = excluded.epoch, rev = excluded.rev, at = excluded.at")
+      .run(peer, scope, project, epoch, rev, now());
+
   return {
     head,
+    canon,
+    wrote,
     /** Where the changes of each scope stand: what holds everywhere, each project, and what is gone. */
     scopes: () => {
       /** @type {Map<string | null, number>} */
@@ -583,10 +667,14 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
      * Another machine's page taken in: its memories, each into the one it is here or as a new one, in `project`. Where
      * this machine has the repository more than once (`clones`), a memory each of them has is taken into each, and stays
      * there. → `arrived`: those new here; `moved`: those that stood and stand no more, or do again; `changed`: how many it
-     * changed anything of.
-     * @param {{ page: Page, project: string | null, clones?: (string | null)[], peer?: string, me: string, root: string | null }} o  `peer`: the machine whose page it is
+     * changed anything of; null, and nothing taken, where the project was deleted here meanwhile.
+     * @param {{ page: Page, project: string | null, clones?: (string | null)[], kin?: (a: string, b: string) => boolean, peer?: string, scope?: string, me: string, root: string | null }} o  `peer`: the machine whose page it is, and
+     *   `scope`, what it calls the project; `kin`: whether two projects here are one repository
      */
-    take: ({ page, project, clones = [project], peer = "", me, root }) => {
+    take: ({ page, project, clones: all = [project], kin = () => false, peer = "", scope, me, root }) => {
+      const isHere = (/** @type {string | null} */ p) => p == null || !!q("SELECT 1 FROM projects WHERE id = ?").get(p);
+      if (!isHere(project)) return null;
+      const clones = all.filter(isHere);
       /** @type {number[]} */
       const arrived = [];
       /** @type {Map<number, boolean>} those here before that something was changed of, and whether each stood */
@@ -594,7 +682,18 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
       /** @type {Set<number>} */
       const touched = new Set();
       const seen = (/** @type {number} */ id) => void (stood.has(id) || stood.set(id, !isRetired(item(id).status)));
-      const homeOf = (/** @type {number} */ id) => item(id).project_id ?? null;
+      const homeOf = (/** @type {number} */ id) => /** @type {string | null} */ (item(id).project_id ?? null);
+      /** Whether one is a clone's own copy of another that was moved out of its clone here, as late as `home` says: it was not moved. @param {number} n @param {number[]} others @param {Stamp} home */
+      const copyOf = (n, others, home) => others.some((m) => {
+        const at = homeOf(n);
+        return m !== n && at != null && at !== homeOf(m) && over(settle(item(m), me).home, home) >= 0 && q("SELECT project_id FROM claim_left WHERE item_id = ?").all(m).some((r) => r.project_id !== at && kin(String(r.project_id), at));
+      });
+      /** One told as in a project it was moved out of here since: whoever still has it there hears so again, who may have it of a machine that slept. @param {number} id @param {Claim} c */
+      const leftSince = (id, c) => {
+        if (project == null || clones.includes(homeOf(id)) || over(settle(item(id), me).home, c.stamps.home) <= 0) return;
+        q("UPDATE claim_head SET rev = rev + 1").run();
+        q("INSERT INTO claim_left (item_id, project_id, rev) SELECT ?, ?, rev FROM claim_head WHERE true ON CONFLICT (item_id, project_id) DO UPDATE SET rev = excluded.rev").run(id, project);
+      };
       const rootOf = (/** @type {string | null} */ p) => (p === project ? root : p == null ? null : (String(q("SELECT cwd FROM projects WHERE id = ?").get(p)?.cwd ?? "") || null));
       /** One that came taken into those it is here, which are one from now on. @param {number[]} known @param {Claim} c */
       const into = (known, c) => {
@@ -609,8 +708,17 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
           seen(Number(r.id));
           touched.add((id = unite(id, Number(r.id), me, at)));
         }
+        leftSince(id, c);
       };
-      for (const came of page.claims) {
+      for (const whole of page.claims) {
+        const its = [...new Set(whole.uids.map(itemOf).flatMap((n) => (n == null ? [] : [canon(n)])))];
+        const copies = its.filter((n) => copyOf(n, its, whole.stamps.home));
+        for (const n of copies) {
+          seen(n);
+          const c = namedOf(whole, (u) => itemOf(u) !== null && canon(/** @type {number} */ (itemOf(u))) === n);
+          if (join1(n, { ...c, stamps: { ...c.stamps, home: settle(item(n), me).home } }, me, rootOf(homeOf(n)), homeOf(n))) touched.add(n);
+        }
+        const came = copies.length ? namedOf(whole, (u) => !copies.includes(canon(itemOf(u) ?? 0))) : whole;
         // It is known by the names it went by here before it was let go, too.
         const more = q("SELECT DISTINCT b.uid FROM claim_was a JOIN claim_was b ON b.item_id = a.item_id WHERE a.uid IN (SELECT value FROM json_each(?))").all(JSON.stringify(came.uids)).map((r) => String(r.uid)).filter((u) => !came.uids.includes(u));
         const c = more.length ? { ...came, uids: [...came.uids, ...more], chats: [...came.chats, ...more.map(() => null)] } : came;
@@ -631,37 +739,39 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
           const owner = uids.map((u) => ((n) => (n == null ? null : homeOf(canon(n))))(itemOf(u)));
           for (const [i, p] of apart.entries()) {
             const its = known.filter((n) => homeOf(n) === p || (i === 0 && !clones.includes(homeOf(n))));
-            const names = uids.flatMap((_, k) => (owner[k] === p || (i === 0 && !apart.includes(owner[k])) ? [k] : []));
-            into(its, { ...c, uids: names.map((k) => uids[k]), chats: names.map((k) => c.chats[k]) });
+            into(its, namedOf(c, (_, k) => owner[k] === p || (i === 0 && !apart.includes(owner[k]))));
           }
         }
         for (const id of new Set(uids.map((u) => canon(/** @type {number} */ (itemOf(u))))))
           for (const u of uidsOf(id)) for (const other of resolved(u, id)) touched.add(other);
       }
       for (const { uids, stamp } of page.left)
-        for (const id of new Set(uids.map(itemOf).flatMap((n) => (n == null ? [] : [canon(n)]))))
-          if (clones.includes(homeOf(id))) q("INSERT INTO claim_leaves (peer, item_id, project_id, stamp) VALUES (?, ?, ?, ?) ON CONFLICT (peer, item_id, project_id) DO UPDATE SET stamp = excluded.stamp").run(peer, id, homeOf(id), JSON.stringify(stamp));
+        for (const [id, its] of [...new Set(uids.map(itemOf).flatMap((n) => (n == null ? [] : [canon(n)])))].map((n, _, all) => /** @type {const} */ ([n, all])))
+          if (clones.includes(homeOf(id)) && !copyOf(id, its, stamp)) q("INSERT INTO claim_leaves (peer, item_id, project_id, stamp) VALUES (?, ?, ?, ?) ON CONFLICT (peer, item_id, project_id) DO UPDATE SET stamp = excluded.stamp").run(peer, id, homeOf(id), JSON.stringify(stamp));
       for (const id of touched) {
         rechat(id);
         unlock(id, me);
       }
       const moved = [...stood].filter(([id, was]) => !arrived.includes(id) && was === isRetired(item(id).status) && synced(id).twin_of == null).map(([id]) => id);
+      if (scope != null) hearTo(peer, scope, { epoch: page.epoch, rev: page.to, project });
       return { arrived, moved, changed: touched.size };
     },
     /**
      * What another machine moved out of a project, to one this machine has not: which of them to let go here. One that
      * was moved here since, or that this machine moved itself, stays; one this machine has a word to say of waits till
-     * that machine has heard it (`took`). @param {string} peer @param {{ epoch: string, rev: number } | null} took @param {string} me @returns {number[]}
+     * that machine has heard it. @param {string} peer @param {Map<string, { epoch: string, rev: number } | null>} took  how far it took each project of here in @param {string} me @returns {number[]}
      */
     leaves: (peer, took, me) => {
       const { epoch } = head();
       return q("SELECT item_id, project_id, stamp FROM claim_leaves WHERE peer = ?").all(peer).flatMap((r) => {
         const it = item(Number(r.item_id));
-        if (it?.project_id === r.project_id && over(readJson(r.stamp), settle(it, me).home) > 0) return took?.epoch === epoch && took.rev >= Number(synced(it.id).rev) ? [Number(it.id)] : [];
+        if (it?.project_id === r.project_id && over(readJson(r.stamp), settle(it, me).home) > 0) return ((at) => at?.epoch === epoch && at.rev >= Number(synced(it.id).rev) ? [Number(it.id)] : [])(took.get(String(r.project_id)));
         q("DELETE FROM claim_leaves WHERE peer = ? AND item_id = ? AND project_id = ?").run(peer, r.item_id, r.project_id);
         return [];
       });
     },
+    /** The projects here a machine moved memories out of, that wait for it (`leaves`). @param {string} peer @returns {string[]} */
+    leavesIn: (peer) => q("SELECT DISTINCT project_id FROM claim_leaves WHERE peer = ?").all(peer).map((r) => String(r.project_id)),
     /** The memories here that turned out to be these, and go with them. @param {number[]} ids @returns {number[]} */
     twinsOf: (ids) => ids.flatMap((id) => q("SELECT item_id FROM claim_sync WHERE twin_of = ?").all(id).map((r) => Number(r.item_id))),
     /**
@@ -670,30 +780,44 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
      */
     chatGone: (chat) => {
       for (const r of q("SELECT id FROM items i WHERE chain_id = ? AND NOT EXISTS (SELECT 1 FROM claim_uids u WHERE u.item_id = i.id)").all(chat)) if (synced(Number(r.id))?.twin_of == null) namesOf(Number(r.id));
+      for (const r of q(`SELECT DISTINCT item_id FROM item_events WHERE ${AGAIN} AND json_extract(detail_json, '$.chain') = ?`).all(chat)) taught(Number(r.item_id));
       const its = q("SELECT uid, item_id FROM claim_uids WHERE chat = ?").all(chat);
       mark(its.map((r) => String(r.uid)), now());
       const ids = new Set([...its.map((r) => r.item_id), ...q("SELECT id FROM items WHERE chain_id = ?").all(chat).map((r) => r.id)].map(Number));
       return dead(ids);
     },
     /**
-     * These memories are about to be deleted, by names that are gone. → what is to be called once they are: the words of
-     * others that name one wait for it from then on, as for one that has not come. @param {number[]} ids
+     * These memories are about to go, for good or from here alone, where another machine's may come again. → what is to be
+     * called once they are: the words of others that name one wait for it from then on, as for one that has not come. @param {number[]} ids
      */
     leaving: (ids) => {
-      for (const id of ids) for (const uid of uidsOf(canon(id))) q("INSERT OR IGNORE INTO claim_was (item_id, uid) VALUES (?, ?)").run(id, uid);
+      const its = new Set(ids);
+      for (const id of its) for (const uid of uidsOf(canon(id))) q("INSERT OR IGNORE INTO claim_was (item_id, uid) VALUES (?, ?)").run(id, uid);
+      // One that turned out to be another, which stays: what named it names that one.
+      const stay = new Map([...its].map((id) => /** @type {const} */ ([id, canon(id)])).filter(([, at]) => !its.has(at)));
+      for (const [id, at] of stay) q("UPDATE items SET superseded_by = ? WHERE superseded_by = ? AND id <> ?").run(at, id, at);
+      const said = (/** @type {unknown} */ text) => (typeof text === "string" ? text.replace(ID_SAID, (w, d) => (stay.has(Number(d)) ? `i${stay.get(Number(d))}` : w)) : null);
+      const detailed = (/** @type {unknown} */ json) => {
+        const d = readJson(json);
+        if (!d) return null;
+        for (const k of OTHER) if (stay.has(Number(d[k]))) d[k] = stay.get(Number(d[k]));
+        if (Array.isArray(d.corrections)) d.corrections = d.corrections.map(said);
+        return JSON.stringify(d);
+      };
       return () => {
-        const its = new Set(ids);
         const names = (/** @type {any} */ e) => Array.from(String(e.reason ?? "").matchAll(ID_SAID), (m) => Number(m[1])).some((n) => its.has(n)) || ((d) => OTHER.some((k) => its.has(Number(d?.[k]))) || String(d?.corrections ?? "").split(",").some((c) => its.has(Number(c.slice(1)))))(readJson(e.detail_json));
         for (const e of q(`SELECT * FROM item_events WHERE reason GLOB '*i[0-9]*' OR detail_json GLOB '*"${OTHER.join("\"*' OR detail_json GLOB '*\"")}"*' OR detail_json GLOB '*"corrections"*'`).all()) {
           const it = names(e) ? item(Number(e.item_id)) : null;
-          if (it) waits(it.id, key(e), { ...saidOf(it).words(e), action: e.action, chat: it.chain_id ?? null });
+          if (!it) continue;
+          waits(it.id, key(e), { ...saidOf(it).words(e), action: e.action, chat: it.chain_id ?? null });
+          if (stay.size) q("UPDATE item_events SET reason = ?, detail_json = ? WHERE id = ?").run(said(e.reason), detailed(e.detail_json), e.id);
         }
-        for (const r of q("SELECT id, invalid_reason AS reason FROM items WHERE invalid_reason GLOB '*i[0-9]*'").all()) if (names(r)) waits(Number(r.id), "", { reason: saidOf(item(Number(r.id))).why(), is: r.reason });
+        for (const r of q("SELECT id, invalid_reason AS reason FROM items WHERE invalid_reason GLOB '*i[0-9]*'").all()) if (names(r)) {
+          const reason = said(r.reason);
+          waits(Number(r.id), "", { reason: saidOf(item(Number(r.id))).why(), is: reason });
+          if (reason !== r.reason) q("UPDATE items SET invalid_reason = ? WHERE id = ?").run(reason, r.id);
+        }
       };
-    },
-    /** These memories are let go here alone: another machine's stay, and may come again. @param {number[]} ids */
-    forget: (ids) => {
-      for (const id of ids) q("DELETE FROM claim_uids WHERE item_id = ?").run(id);
     },
     /** The names another machine knows as gone, taken over. → the memories here that have no other. @param {[string, number][]} gone @returns {number[]} */
     hearGone: (gone) => {
@@ -712,19 +836,18 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
       const r = /** @type {any} */ (q("SELECT epoch, rev, project_id, at FROM claim_peers WHERE peer = ? AND scope = ?").get(peer, scope));
       return r ? { epoch: String(r.epoch), rev: Number(r.rev), project: r.project_id == null ? null : String(r.project_id), at: Number(r.at) } : null;
     },
-    /** @param {string} peer @param {string} scope @param {{ epoch: string, rev: number, project?: string | null }} o */
-    hearTo: (peer, scope, { epoch, rev, project = null }) =>
-      void q("INSERT INTO claim_peers (peer, scope, project_id, epoch, rev, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (peer, scope) DO UPDATE SET project_id = excluded.project_id, epoch = excluded.epoch, rev = excluded.rev, at = excluded.at")
-        .run(peer, scope, project, epoch, rev, now()),
+    hearTo,
     /** The projects here some machine's are taken into: of two clones of a repository, always the same one. @returns {Set<string>} */
     bound: () => new Set(q("SELECT DISTINCT project_id FROM claim_peers WHERE project_id IS NOT NULL").all().map((r) => String(r.project_id))),
     /** The machines heard so far. @returns {string[]} */
     peers: () => q("SELECT DISTINCT peer FROM claim_peers").all().map((r) => String(r.peer)),
     /** Those whose memories of a project here were taken into it. @param {string} project @returns {string[]} */
     peersOf: (project) => q("SELECT DISTINCT peer FROM claim_peers WHERE project_id = ?").all(project).map((r) => String(r.peer)),
-    /** A project is let go here, or a machine is the person's no more: heard from the start, should it come again. @param {{ project?: string, peer?: string }} o */
+    /** A project is let go here, or a machine is the person's no more: heard from the start, should it come again, by the names it had. @param {{ project?: string, peer?: string }} o */
     unhear: ({ project, peer }) => {
-      if (project != null) for (const table of ["claim_peers", "claim_left", "claim_leaves", "project_names"]) q(`DELETE FROM ${table} WHERE project_id = ?`).run(project);
+      // Asked for again as soon as it is here again, though nothing changed there since.
+      if (project != null) q("DELETE FROM claim_peers WHERE scope = '#' AND peer IN (SELECT peer FROM claim_peers WHERE project_id = ?)").run(project);
+      if (project != null) for (const table of ["claim_peers", "claim_left", "claim_leaves"]) q(`DELETE FROM ${table} WHERE project_id = ?`).run(project);
       if (project != null) q("DELETE FROM claim_passes WHERE scope = ?").run(project);
       if (peer != null) for (const table of ["claim_peers", "claim_leaves"]) q(`DELETE FROM ${table} WHERE peer = ?`).run(peer);
     },
@@ -732,10 +855,12 @@ export function createClaimSync(db, { now = () => Date.now() } = {}) {
     projects: () => q("SELECT id, cwd, last_seen FROM projects ORDER BY id").all().filter((r) => r.id !== NO_PROJECT_ID).map((r) => ({ id: String(r.id), cwd: String(r.cwd ?? ""), last: Number(r.last_seen) || 0 })),
     /** What a project is called on every machine a chat of it moved between. @param {string} project @returns {string[]} */
     projectNames: (project) => q("SELECT name FROM project_names WHERE project_id = ? ORDER BY name").all(project).map((r) => String(r.name)),
-    /** The projects of these chats, about to move, each given a name where it has none (chat-pack.js). @param {readonly string[]} chats */
-    nameProjectsOf: (chats) => {
-      for (const id of chats)
+    /** What goes with these chats, about to move, by the names it is known by on every machine (chat-pack.js): their projects and the memories, each given one where it has none. @param {readonly string[]} chats */
+    nameWith: (chats) => {
+      for (const id of chats) {
         q("INSERT INTO project_names (project_id, name) SELECT c.project_id, lower(hex(randomblob(12))) FROM chains c WHERE c.id = ? AND c.project_id <> ? AND NOT EXISTS (SELECT 1 FROM project_names n WHERE n.project_id = c.project_id)").run(id, NO_PROJECT_ID);
+        for (const r of q("SELECT i.id FROM items i JOIN claim_sync s ON s.item_id = i.id WHERE (i.project_id IS NULL OR i.project_id = (SELECT project_id FROM chains WHERE id = ?)) AND s.twin_of IS NULL").all(id)) taught(Number(r.id));
+      }
     },
     /** Those whose slot came from another machine and was not settled here since (curator.js `#key`). @param {string | null} project @returns {Set<number>} */
     met: (project) => new Set(q("SELECT s.item_id AS id FROM claim_sync s JOIN items i ON i.id = s.item_id WHERE s.met = 1 AND i.project_id IS ?").all(project).map((r) => Number(r.id))),

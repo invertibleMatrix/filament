@@ -2216,7 +2216,7 @@ export class MemoryBrain {
     }
     for (const ref of Array.isArray(still) ? still : []) {
       const it = pick(ref);
-      if (it && !done.has(it.id) && this.#evidence(it, { chainId, turnId, text: it.text }).filed === "evidence") out.still++;
+      if (it && !done.has(it.id) && this.#evidence(it, { chainId, turnId, text: it.text, shown: true }).filed === "evidence") out.still++;
     }
     return out;
   }
@@ -6730,16 +6730,17 @@ export class MemoryBrain {
   /**
    * A session said a standing claim again — learned, captured or asked to be remembered: an `evidence` event, once per
    * session, and none from its own session. What confidence counts (M3-6) and the dossier ranks by (M4-7). An undone
-   * one (M4-D6) is as if never said. `run`: the curator's pass that moved it here (a merge, M4-2).
-   * @param {any} claim @param {{ chainId: string, turnId?: number | null, text: string }} said @param {string} [by] @param {number | null} [run]
+   * one (M4-D6) is as if never said. `run`: the curator's pass that moved it here (a merge, M4-2). `shown`: the session
+   * was only shown it and found it right, so it goes with the chats that taught it (claim-sync.js `taught`).
+   * @param {any} claim @param {{ chainId: string, turnId?: number | null, text: string, shown?: boolean }} said @param {string} [by] @param {number | null} [run]
    */
-  #evidence(claim, { chainId, turnId, text }, by = "learner", run = null) {
+  #evidence(claim, { chainId, turnId, text, shown = false }, by = "learner", run = null) {
     const seen = claim.chain_id === chainId || this.archive.items.events(claim.id).some((e) => e.action === "evidence" && !e.undone_at && e.detail?.chain === chainId);
     if (seen) return { id: claim.id, filed: /** @type {const} */ ("known") };
     this.archive.items.note(claim.id, "evidence", {
       by,
       run,
-      detail: { chain: chainId, ...(turnId != null ? { turn: turnId } : {}), ...(norm(text) !== norm(claim.text) ? { text: clip(text, 200) } : {}) },
+      detail: { chain: chainId, ...(turnId != null ? { turn: turnId } : {}), ...(norm(text) !== norm(claim.text) ? { text: clip(text, 200) } : {}), ...(shown && { shown }) },
     });
     return { id: claim.id, filed: /** @type {const} */ ("evidence") };
   }
@@ -6798,7 +6799,7 @@ export class MemoryBrain {
       if (!it || isRetired(it.status) || wrong.has(it.id)) continue;
       // Never said again by a session that found it wrong, in an earlier pass too.
       if (this.archive.items.events(it.id).some((e) => e.action === "suspected" && !e.undone_at && e.detail?.chain === chainId)) continue;
-      if (this.#evidence(it, { chainId, text: it.text }).filed === "evidence") out.held++;
+      if (this.#evidence(it, { chainId, text: it.text, shown: true }).filed === "evidence") out.held++;
     }
     return out;
   }
@@ -7578,7 +7579,7 @@ export class MemoryBrain {
         ...this.archive.items
           .events(o.id)
           .filter((e) => e.action === "evidence" && !e.undone_at && e.detail?.chain)
-          .map((e) => ({ chainId: e.detail.chain, turnId: e.detail.turn ?? null })),
+          .map((e) => ({ chainId: e.detail.chain, turnId: e.detail.turn ?? null, shown: !!e.detail.shown })),
       ].filter((x) => x.chainId);
       const r = await this.setItemStatus(o.id, "superseded", { by, replacement: s.id, reason: `${MERGED} ${itemRef(s.id)}`, run, errata: false });
       if (!r.ok) continue;
