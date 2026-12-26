@@ -247,6 +247,20 @@ export function splitBlocks(src) {
       continue;
     }
     const t = line.trim();
+    // A fence that opens on a list item's own line ("1. ```sh"): the item keeps its number, and the fence opens under
+    // it at the item's indent, so the item's indented closing run closes it. A backtick run with a backtick after it is
+    // inline code ("1. ```a``` is…"), not a fence.
+    const inItem = /^(\s*(?:[-*+]|\d+[.)]) +)(`{3,}(?!.*`)|~{3,})/.exec(line);
+    if (inItem) {
+      if (kind !== "list") flush(true);
+      kind = "list";
+      cur.push(inItem[1]);
+      flush(true);
+      fence = true;
+      fenceMark = inItem[2];
+      cur = [" ".repeat(inItem[1].length) + line.slice(inItem[1].length)];
+      continue;
+    }
     const opened = FENCE_OPEN.exec(t);
     if (opened) {
       flush(true);
@@ -292,13 +306,15 @@ function listItems(text) {
   /** @type {string[]} */
   const items = [];
   let ordered = /^\s*\d/.test(text);
+  // The first number, kept so a list a code block split off goes on counting where it stands.
+  const start = ordered ? parseInt(text, 10) : 1;
   for (const line of text.split("\n")) {
     const m = /^\s*(?:[-*+] |\d+[.)] )(.*)$/.exec(line);
     if (m) items.push(m[1]);
     else if (items.length && /^\s+\S/.test(line)) items[items.length - 1] += "\n" + line.trim();
     else items.push(line.trim());
   }
-  return { items, ordered };
+  return { items, ordered, start };
 }
 
 /** A table's rows (the separator line dropped), each a list of cells. @param {string} text */
@@ -320,7 +336,12 @@ export function renderBlock(b) {
       // The words after the opening run, however long it is.
       const info = (lines[0] || "").trim().replace(FENCE_OPEN, "").trim();
       const end = b.closed && lines.length > 1 ? lines.length - 1 : lines.length;
-      const code = lines.slice(1, end).join("\n");
+      // A fence indented under a list item: its lines lose up to that indent, as CommonMark has it.
+      const indent = /^ */.exec(lines[0] || "")?.[0].length || 0;
+      const code = lines
+        .slice(1, end)
+        .map((l) => (indent ? l.replace(new RegExp(`^ {0,${indent}}`), "") : l))
+        .join("\n");
       const lang = /^[A-Za-z0-9_+-]{1,20}$/.test(info) ? info.toLowerCase() : "";
       if (lang === "mermaid" && b.closed) {
         // The diagram replaces the source once lib/diagrams.js runs; until then the source is what shows, which is
@@ -339,9 +360,9 @@ export function renderBlock(b) {
       return `<h${lvl} class="md-h md-h${depth}">${inline(m[2])}</h${lvl}>`;
     }
     case "list": {
-      const { items, ordered } = listItems(b.text);
+      const { items, ordered, start } = listItems(b.text);
       const tag = ordered ? "ol" : "ul";
-      return `<${tag} class="md-list">${items
+      return `<${tag} class="md-list"${ordered && start !== 1 ? ` start="${start}"` : ""}>${items
         .map((i) => {
           // A task item's "[ ]"/"[x]" lead becomes a checkbox glyph before the body is formatted.
           const task = /^\[([ xX])\]\s+/.exec(i);
