@@ -2,7 +2,7 @@
   "name": "filament-mobile",
   "version": "0.2.0",
   "private": true,
-  "main": "index.ts",
+  "main": "index",
   "scripts": {
     "start": "expo start --dev-client",
     "web": "expo start --web --port 8091",
@@ -67,6 +67,11 @@
     },
     "modulePaths": [
       "<rootDir>/node_modules"
+    ],
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(.pnpm|@shopify/flash-list|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation))",
+      "/node_modules/react-native-reanimated/plugin/",
+      "/node_modules/@react-native/babel-preset/"
     ]
   }
 }

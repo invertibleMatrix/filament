@@ -5,6 +5,7 @@ import type { AccessibilityState, StyleProp, View, ViewStyle } from "react-nativ
 import { Touchable } from "react-native-gesture-handler";
 import { useColors } from "../look/Look";
 import { HOLD } from "../move/settle";
+import { taken } from "../move/taken";
 import { heldTap } from "./feel";
 
 export type PressProps = {
@@ -32,6 +33,7 @@ const HOLD_ACTION = [{ name: "longpress", label: "Show menu" }];
 export function Press({ onPress, onHold, label, state, disabled, sinks, lit, slop, style, ref, testID, children }: PressProps) {
   const c = useColors();
   const hold = onHold && (() => {
+    taken.value = true;
     heldTap();
     onHold();
   });

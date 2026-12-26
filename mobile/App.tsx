@@ -1,14 +1,23 @@
+import { useCallback, useMemo } from "react";
 import { StatusBar } from "expo-status-bar";
 import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { Bar } from "./src/chats/Bar";
+import { useDesk, useLists } from "./src/chats/desk";
 import { LookProvider, useLook } from "./src/look/Look";
+import { DeepPages } from "./src/move/Deep";
+import { PageRow, PagesProvider, usePages } from "./src/move/Pages";
+import { Dock } from "./src/parts/Dock";
+import { MenuProvider } from "./src/parts/Menu";
+import { ToastProvider } from "./src/parts/Toast";
+import { Sample } from "./src/sample/Sample";
 
-export default function App() {
+export default function App({ theme }: { theme?: "dark" | "light" }) {
   return (
     <GestureHandlerRootView style={styles.whole}>
       <SafeAreaProvider>
-        <LookProvider>
+        <LookProvider theme={theme}>
           <Phone />
         </LookProvider>
       </SafeAreaProvider>
@@ -21,8 +30,31 @@ function Phone() {
   return (
     <View style={[styles.whole, { backgroundColor: c.bg }]}>
       <StatusBar style={dark ? "light" : "dark"} />
+      <ToastProvider>
+        <Sample>
+          <PagesProvider>
+            <MenuProvider>
+              <DeepPages>
+                <Pages />
+              </DeepPages>
+            </MenuProvider>
+          </PagesProvider>
+        </Sample>
+      </ToastProvider>
     </View>
   );
+}
+
+function Pages() {
+  const { go } = usePages();
+  const { view, acts } = useLists();
+  const needs = useDesk((desk) => desk.now.filter((row) => row.group === "needs").length);
+  const open = useCallback((chat: string) => {
+    view.set({ chat });
+    go(2);
+  }, [go, view]);
+  const pages = useMemo(() => [<View key="inbox" />, <Bar key="chats" onOpen={open} />, <View key="chat" />, <View key="panes" />], [open]);
+  return <PageRow pages={pages} dock={<Dock needs={needs} onSearch={() => acts.ask("search", "")} onNew={() => acts.ask("new-chat", "")} />} />;
 }
 
 const styles = StyleSheet.create({ whole: { flex: 1 } });

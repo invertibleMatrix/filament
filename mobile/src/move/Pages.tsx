@@ -8,6 +8,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useColors, useLook } from "../look/Look";
 import { useBack } from "./back";
 import { backFrom, dragged, HOME, isFlat, restsOn, SLOP, SPRING } from "./settle";
+import { taken } from "./taken";
 
 /** Room left in a sideways scroller under the finger: it moves before the page does. */
 export type Room = { back: boolean; on: boolean };
@@ -79,6 +80,7 @@ export function PageRow({ pages, dock }: { pages: ReactNode[]; dock: ReactNode }
     maxPointers: 1,
     onTouchesDown: (e) => {
       const touch = e.allTouches[0];
+      taken.value = false;
       start.value = { x: touch.absoluteX, y: touch.absoluteY };
     },
     onTouchesMove: (e) => {
@@ -86,8 +88,8 @@ export function PageRow({ pages, dock }: { pages: ReactNode[]; dock: ReactNode }
       const dx = touch.absoluteX - start.value.x;
       const dy = touch.absoluteY - start.value.y;
       if (Math.hypot(dx, dy) < SLOP) return;
-      const taken = dx > 0 ? room.value.back : room.value.on;
-      if (isFlat(dx, dy) && !taken) GestureStateManager.activate(e.handlerTag);
+      const held = taken.value || (dx > 0 ? room.value.back : room.value.on);
+      if (isFlat(dx, dy) && !held) GestureStateManager.activate(e.handlerTag);
       else GestureStateManager.fail(e.handlerTag);
     },
     onActivate: (e) => {
