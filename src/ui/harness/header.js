@@ -15,6 +15,7 @@ import { ICONS, icon } from "./lib/icons.js";
 import { aheadWords, baseWords, branchWords, placeName, uncommittedWords, worktreeWords } from "./lib/labels.js";
 import { inTheWay, pushWords } from "./lib/place-words.js";
 import { createPlaceCard } from "./place-card.js";
+import { fitCrumb, fitHeader } from "./header-fit.js";
 import { menu, popover, tooltip, diffCount, closeOverlaysFor } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { routeFor } from "./lib/router.js";
@@ -404,12 +405,10 @@ export function createHeader(cb) {
   // there is none: the IDE holds the folder already ---
   const editorBtn = h("button", { class: `ghost icon hdr-editor${HOST.has("files") ? " hidden" : ""}`, type: "button", "aria-label": "Open in", "aria-haspopup": "menu", html: ICONS.code });
   tooltip(editorBtn, { title: "Open in…" });
-  /** @param {Event} e */
-  const openMenu = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
+  /** The Open in menu's rows: the button's own, or ⋯'s where the bar has no room for it. */
+  const openItems = () => {
     const editors = editorsHere();
-    menu([
+    return [
       ...(editors.length
         ? [
           { type: "label", label: "Open in" },
@@ -424,7 +423,13 @@ export function createHeader(cb) {
         : []),
       ...(remotePage() ? [] : [{ label: `Open in ${fileManagerName(cb.platform?.())}`, icon: "folderOpen", onClick: () => openFolder() }]),
       { label: "Copy path", icon: "copy", onClick: () => copyFolder() },
-    ], { anchor: editorBtn, side: "bottom", align: "end", width: 196 });
+    ];
+  };
+  /** @param {Event} e */
+  const openMenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    menu(openItems(), { anchor: editorBtn, side: "bottom", align: "end", width: 196 });
   };
   editorBtn.addEventListener("click", openMenu);
   editorBtn.addEventListener("contextmenu", openMenu);
@@ -448,13 +453,14 @@ export function createHeader(cb) {
 
   // --- Help ---
   const helpBtn = h("button", { class: "ghost icon hdr-help", type: "button", "aria-label": "Help", html: ICONS.circleHelp });
+  const helpItems = () => [
+    { label: "Product docs", icon: "fileText", onClick: () => window.open("/ui/index.html#docs", "_blank", "noopener") },
+    { label: "Keyboard shortcuts", icon: "circleHelp", onClick: () => { location.hash = routeFor("settings", { section: "shortcuts" }); } },
+    ...(cb.onWelcome ? [{ label: "Welcome tour", icon: "sparkles", onClick: () => cb.onWelcome?.() }] : []),
+  ];
   helpBtn.onclick = (e) => {
     e.stopPropagation();
-    menu([
-      { label: "Product docs", icon: "fileText", onClick: () => window.open("/ui/index.html#docs", "_blank", "noopener") },
-      { label: "Keyboard shortcuts", icon: "circleHelp", onClick: () => { location.hash = routeFor("settings", { section: "shortcuts" }); } },
-      ...(cb.onWelcome ? [{ label: "Welcome tour", icon: "sparkles", onClick: () => cb.onWelcome?.() }] : []),
-    ], { anchor: helpBtn, side: "bottom", align: "end" });
+    menu(helpItems(), { anchor: helpBtn, side: "bottom", align: "end" });
   };
   tooltip(helpBtn, { title: "Help" });
 
@@ -493,8 +499,12 @@ export function createHeader(cb) {
   // (app.js `paintThreads`); and, while the pane lists one, Show in the Threads pane last. A chat whose threads are all
   // archived says nothing of them. In the crumb it cut the chat's name to its first letter, and beside the views, whose
   // box never gives up its width, it did the same: on its own it gives up its words before the title a letter.
+  // While the Threads button stands at the bar's right with their count, the chip leaves them to it (the owner's top bar
+  // of 12-26 said the same threads twice): it says the way up alone, and a chat no other started has none.
   /** @type {import("./lib/threads-pane.js").ChipThreads} */
   let linked = { from: null, started: [], archived: [] };
+  /** Whether the Threads button stands, counting the chat's threads itself (`threadsCounted`). */
+  let counted = false;
   const threadWords = h("span", { class: "c-thread-words" });
   const threadEl = h("button", {
     class: "c-thread hidden", type: "button", "aria-haspopup": "menu",
@@ -519,7 +529,17 @@ export function createHeader(cb) {
   /** The chats linked to this one, as the sessions list names them and the Threads pane counts them. @param {typeof linked} o */
   const setThreads = (o) => {
     linked = o;
-    const n = o.started.length;
+    paintLinked();
+  };
+  /** The Threads button stands with their count, or not. @param {boolean} on */
+  const threadsCounted = (on) => {
+    if (counted === on) return;
+    counted = on;
+    paintLinked();
+  };
+  function paintLinked() {
+    const o = linked;
+    const n = counted ? 0 : o.started.length;
     const many = n === 1 ? "1 thread" : `${n} threads`;
     const on = o.from?.machine ? ` on ${o.from.machine.name}` : "";
     const said = [o.from ? `Thread of ${o.from.title}${on}` : "", n ? many : ""].filter(Boolean).join(" · ");
@@ -529,7 +549,7 @@ export function createHeader(cb) {
     // Its name is its words, said while a narrow header hides them too; the tooltip says the rest.
     threadEl.setAttribute("aria-label", said);
     threadEl.title = tip ? `${tip}: open one` : "";
-  };
+  }
   // A thread's own words (lib/thread-head.js; the owner's design of 12-01, screen 7): its tag after its name; its brief's
   // card's foot — how it asks, its branch, its letters —, which the timeline puts under the brief (`briefFoot`). The model
   // it runs on and the account it spends are the message box's to say, as in any chat (the owner's of 12-16: "this
@@ -557,9 +577,20 @@ export function createHeader(cb) {
   const place = h("span", { class: "strip-place" }, placeChip, statsBtn);
   // One row (the owner's look at the design pass, 10-24: a row of the title's own left empty room over the tabs).
   const left = h("div", { class: "c-left" }, backBtn, crumb, h("div", { class: "c-mid" }, viewsSlot), threadEl);
-  const el = h("header", { class: "c-bar" },
-    left,
-    h("div", { class: "c-right" }, statusSlot, h("span", { class: "c-sp" }), machine?.el ?? null, paneSlot, h("span", { class: "c-div", "aria-hidden": "true" }), layoutSlot, editorBtn, helpBtn, moreBtn));
+  const right = h("div", { class: "c-right" }, statusSlot, h("span", { class: "c-sp" }), machine?.el ?? null, paneSlot, h("span", { class: "c-div", "aria-hidden": "true" }), layoutSlot, editorBtn, helpBtn, moreBtn);
+  const el = h("header", { class: "c-bar" }, left, right);
+  // What stands in it gives way by the room there is (header-fit.js), the page's shape read from the frame it stands in.
+  const shellHas = (/** @type {string[]} */ ...names) => names.some((n) => !!el.closest(`.${n}`));
+  const fitted = fitHeader(
+    { bar: el, left, right, title: titleEl, project: folderLeaf, linked: threadWords, parts: [left, right, ...left.children, ...right.children] },
+    { docked: () => shellHas("panes-docked"), narrow: () => shellHas("w-compact", "w-medium") },
+  );
+  const crumbFit = fitCrumb(crumb, titleEl, () => el.classList.contains("crumb-away"));
+  /** The buttons that gave way, as rows of ⋯ (panes/pane-buttons.js): each a menu of its own there. */
+  const foldedItems = () => [
+    ...(fitted.folded("editor") && !HOST.has("files") ? [{ label: "Open in", icon: "code", submenu: openItems() }] : []),
+    ...(fitted.folded("help") ? [{ label: "Help", icon: "circleHelp", submenu: helpItems() }] : []),
+  ];
 
   /** A place in a line, as the folder chip's card says it. @param {any} p  a `/git/place` answer @param {string} like  the chat's folder, for the slashes */
   const placeSaid = (p, like) =>
@@ -659,7 +690,7 @@ export function createHeader(cb) {
   }
 
   return {
-    el, folderIn, folderLeaf, titleEl, fromEl, cameEl, setThreads, setThreadHead, setChat, togglePinned, setNow, refreshGit, gitMoved, placeOf, hideCard,
+    el, folderIn, folderLeaf, titleEl, fromEl, cameEl, setThreads, threadsCounted, foldedItems, setThreadHead, setChat, togglePinned, setNow, refreshGit, gitMoved, placeOf, hideCard,
     viewsSlot, statusSlot, paneSlot, layoutSlot, place, briefFoot,
     /**
      * Where the crumb stands (the owner's of 11-01: "when the side bar is open we move the git worktree related thing
@@ -678,6 +709,8 @@ export function createHeader(cb) {
       if (away) away.append(crumb);
       else backBtn.after(crumb);
       el.classList.toggle("crumb-away", !!away);
+      fitted.fit();
+      crumbFit.fit();
     },
   };
 }

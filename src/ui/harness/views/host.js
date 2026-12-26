@@ -38,7 +38,7 @@ import { newestOnRecord } from "../conversation/history.js";
 const TABS = {
   chat: { label: "Chat", icon: "messageSquare", tip: "The conversation", shortcut: "view-chat" },
   overview: { label: "Overview", icon: "layoutDashboard", tip: "Everything about this chat: what it is doing, what it has used, and how it is set up", shortcut: "view-overview" },
-  plan: { label: "Plan", icon: "listTodo", tip: "The plan: the task graph and the checklist", shortcut: "view-plan" },
+  plan: { label: "Plan", icon: "listTodo", tip: "The plan over the whole page: the task graph and the checklist", shortcut: "view-plan" },
   // Sub Agents, the owner's name of 10-18 (HarnessV4_Tasks U12-D1); its id and address stay `side`.
   side: { label: "Agents", icon: "users", tip: "Everyone working for this chat: whom you asked, the jobs given, its workflows, those on their own", shortcut: "view-side" },
 };

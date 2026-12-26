@@ -20,6 +20,7 @@ import { resizeHandle, tooltip } from "./lib/ui.js";
 import { rememberSidebar, lastSidebarOpen, lastSidebarWidth, rememberSidebarWidth } from "./state.js";
 import { createHeader } from "./header.js";
 import { SIDE_MIN_CONV, widthClassOf } from "./lib/layout.js";
+import { comboOf } from "./shortcuts.js";
 import { appFrame, startAppFrame, startLentFrame } from "./lib/app-frame.js";
 
 const COLLAPSED_W = 48;
@@ -54,7 +55,7 @@ export function createShell(root, cb = {}) {
     html: icon("panelLeftOpen"),
     onclick: () => cb.onSidebarReveal?.(),
   });
-  tooltip(sidebarOpenBtn, { title: "Show sidebar", kbd: "Ctrl+B" });
+  tooltip(sidebarOpenBtn, { title: "Show sidebar", kbd: () => comboOf("sidebar") });
   const collapsedRail = h("aside", { class: "collapsed-rail" },
     h("div", { class: "collapsed-strip" }, sidebarOpenBtn));
 

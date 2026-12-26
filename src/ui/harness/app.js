@@ -786,7 +786,7 @@ const rail = createPaneHost(shell.paneHost, {
     // The Plan beside the chat (HarnessV4_TaskGraphPlus_Design D12): the Plan view's page, drawn narrow, staying while
     // you chat; its Pop out button takes it back to its tab, as the Plan tab itself does.
     {
-      id: "plan", label: "Plan", icon: "network", tone: "var(--color-sys-blue)",
+      id: "plan", label: "Plan", icon: "listTodo", tone: "var(--color-sys-blue)",
       render: (body, ctx) => { planPanes.set(body, views.planPane(body, ctx.chat)); },
       refresh: (body) => planPanes.get(body)?.paint(),
       back: { title: "Back to its tab: the plan full size again", run: () => views.planBack() },
@@ -914,6 +914,7 @@ function threadsCtx(ctx) {
     openOn: chipActions.openOnMachine,
     watch: viewerHost ? (id, there) => watchThread(api, viewerHost, id, there, thereWay) : null,
     archived: (chains) => threadArchived(chains),
+    away: () => linkedOf(ctx.chat).archived,
     onToast: toast,
   };
 }
@@ -964,7 +965,8 @@ function paintThreadsButton() {
   const now = (/** @type {string} */ c) => sidebar.chatNow(c);
   const under = lead ? threadsUnder(lead, chat?.threads, now) : [];
   const words = threadsMark(under.map((t) => now(t.id)));
-  paneButtons?.shows("threads", under.length > 0);
+  paneButtons?.shows("threads", under.length > 0, under.length);
+  headerModule.threadsCounted(!!paneButtons?.offers("threads"));
   paneButtons?.mark("threads", words);
   rail.mark("threads", words);
   rail.refreshTab("threads");
@@ -1027,7 +1029,7 @@ function openPaneAt(id) {
 }
 // A window's resize fits the panes first; the sidebar's rule then goes by the chat they leave (shell.js).
 shell.onRoom(() => rail.relayout());
-paneButtons = createPaneButtons({ host: rail, slot: headerModule.paneSlot, layoutSlot: headerModule.layoutSlot, header: headerModule.el });
+paneButtons = createPaneButtons({ host: rail, slot: headerModule.paneSlot, layoutSlot: headerModule.layoutSlot, header: headerModule.el, folded: headerModule.foldedItems });
 // A file chip in a tool card opens that file as its own side-pane tab: in the current chat's folder, or, a whole path
 // outside it, in its own (HarnessV4_Four_Plan FO-D26). A file's tag with its lines (`#L10-40`) opens it at them. Inside
 // an IDE that opens files (lib/host-profile.js), it opens in that IDE's editor at its first line, here where it did not.
@@ -8747,6 +8749,11 @@ function paintFromAgents(chat) {
   headerModule.fromEl.classList.toggle("hidden", !words);
   paintThreads(chat);
 }
+/** The chats linked to a chat, as the header's chip and the Threads pane's archived ones name them. @param {any} chat */
+function linkedOf(chat) {
+  const linked = threadsLinked(chat?.chainId, chat?.threads, state.sessions || []);
+  return threadsChip(String(chat?.chainId || ""), chat?.threads, (c) => sidebar.chatNow(c), linked);
+}
 /**
  * The chats linked to this one by a thread (core/threads.js): the one whose agent started it, the threads the Threads
  * pane lists — counted as it counts them, archived ones apart (lib/threads-pane.js `threadsChip`) — and its own
@@ -8756,8 +8763,7 @@ function paintFromAgents(chat) {
  * @param {any} chat
  */
 function paintThreads(chat) {
-  const linked = threadsLinked(chat?.chainId, chat?.threads, state.sessions || []);
-  headerModule.setThreads(threadsChip(String(chat?.chainId || ""), chat?.threads, (c) => sidebar.chatNow(c), linked));
+  headerModule.setThreads(linkedOf(chat));
   paintThreadHead(chat);
   threadsSoon();
 }

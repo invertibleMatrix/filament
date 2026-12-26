@@ -141,6 +141,17 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     m.last.dispatch("click");
     assert.deepEqual(pressed, ["threads"], "it opens the pane");
 
+    // (fails before: yes — the owner's top bar of 12-26 said the same threads twice: this chip and the Threads button)
+    const words = () => String(hd.el.querySelector(".c-thread-words").textContent);
+    assert.equal(words(), "Thread of Ship remote access v2 · 2 threads");
+    hd.threadsCounted(true);
+    assert.equal(words(), "Thread of Ship remote access v2", "the button counts them");
+    hd.setThreads({ from: null, started: [{ id: "t1", title: "Owner gate", of: "" }], archived: [] });
+    assert.ok(chip.classList.contains("hidden"), "a lead that is no thread itself: no chip beside the button");
+    hd.threadsCounted(false);
+    assert.equal(words(), "1 thread", "no button, as on the chat alone: the chip says them");
+    hd.setThreads({ from: { id: "lead", title: "Ship remote access v2" }, started: [{ id: "t1", title: "Owner gate", of: "" }, { id: "t2", title: "Pairing sheet", of: "" }], archived: [] });
+
     listed = false;
     assert.deepEqual(opened().rows, ["[Thread of]", "Ship remote access v2", "—", "[Its threads]", "Owner gate", "Pairing sheet"], "the pane lists none of them (all archived): not offered");
     close();
@@ -248,7 +259,8 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
   // started counted, archived ones too)
   test("the app paints them with the linked chats, and again as the chat's settings and its place move — not the accounts or the model, the box's", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /headerModule\.setThreads\(threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\)\);\n\s+paintThreadHead\(chat\);/);
+    assert.match(app, /return threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\);/);
+    assert.match(app, /headerModule\.setThreads\(linkedOf\(chat\)\);\n\s+paintThreadHead\(chat\);/);
     assert.match(app, /lead: chat\?\.threads\?\.from\?\.permissions \?\? null,/, "its lead's mode, as the transcript names it");
     assert.match(app, /mode: chat\?\.view\?\.settings\?\.effective\?\.loop\?\.permissions \?\? null,/);
     // A thread on another machine's stand-in: its box says where it runs (paintStandIn), not the thread's words.

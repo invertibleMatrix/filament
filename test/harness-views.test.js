@@ -710,32 +710,31 @@ describe("Views V2: the side pane", () => {
     // (fails before: yes — the design pass's title row, which the owner's look of 10-24 took back: it left empty room
     // over the tabs) One row, the sidebar's height: the crumb and the tabs over the chat — the place and the count stand
     // under the box since the owner's of 10-30 (place-under-box.test.js); the buttons over the panes. Narrow, it sheds
-    // least needed first — the names of the tabs not shown, room for the title, then every tab's name — each word left
-    // a tooltip.
+    // least needed first, by what fits (header-fit.js; test/header-layout.test.js lays it out at each width) — each word
+    // left a tooltip.
     // A chat's linked chats' pill after the tabs (thread-ui.test.js), the first to give up its room; no pill of a thread's
     // after it: its model and account are the box's (thread-head.test.js; the owner's of 12-16).
     assert.match(readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8"), /h\("div", \{ class: "c-left" \}, backBtn, crumb, h\("div", \{ class: "c-mid" \}, viewsSlot\), threadEl\)/, "a narrow page's ← first, shown there alone");
     assert.match(hc, /\n\.c-thread \{ flex: 0 1000 auto;[^}]*min-width: 0;/);
     assert.doesNotMatch(hc, /\.c-run\b/, "no rule left for the thread's pills");
-    assert.match(hc, /\n@container hdr-left \(max-width: 600px\) \{ \.c-thread-words \{ display: none; \}/);
+    assert.match(hc, /\n\.c-bar\.fold-linked \.c-thread-words \{ display: none; \}/);
+    // (fails before: yes — each gave way at a width written down for the parts the bar had when it was)
+    assert.doesNotMatch(css + hc, /hdr-left|hdr-right|conv-bar/, "no width written down");
     assert.doesNotMatch(readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8"), /c-top/, "no row of the title's own");
     assert.match(hc, /\n\.c-bar \{[^}]*height: var\(--bar-h\);/);
     assert.doesNotMatch(hc, /grid-template-rows: var\(--bar-h\) 40px|\.c-top\b|hdr-top/, "nothing of the second row is left");
-    assert.match(hc, /\n\.c-left \{[^}]*min-width: 0;[^}]*overflow: hidden; container: hdr-left \/ inline-size; \}/);
+    assert.match(hc, /\n\.c-left \{[^}]*min-width: 0;[^}]*overflow: hidden; \}/);
     assert.match(hc, /\n\.c-title \{[^}]*max-width: 720px;/);
-    assert.doesNotMatch(hc, /@container hdr-left [^{]*\{[^}]*\.(c-diff|place-name|place-ahead)/, "the header sheds nothing of the place: it is not there");
-    // Beside the crumb; alone at the header's left, the crumb in the sidebar, at widths of their own (crumb-beside-sidebar).
-    assert.match(css, /\n@container hdr-left \(max-width: 600px\) \{\n {2}:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab:not\(\.is-on\) \.view-tab-label \{ display: none; \}/);
-    assert.match(hc, /\n@container hdr-left \(max-width: 520px\) \{ \.c-title \{ max-width: 140px; \} \}/);
-    assert.match(css, /\n@container hdr-left \(max-width: 440px\) \{\n {2}:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab-label \{ display: none; \}/);
+    assert.doesNotMatch(hc, /\.c-bar\.fold-[^{]*\.(c-diff|place-name|place-ahead)/, "the header sheds nothing of the place: it is not there");
+    assert.match(css, /\n:where\(\.c-bar\.fold-tabs\) \.view-tab:not\(\.is-on\) \.view-tab-label \{ display: none; \}/);
+    assert.match(css, /\n:where\(\.c-bar\.fold-alltabs\) \.view-tab-label \{ display: none; \}/);
     assert.match(hc, /\n\.c-title \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/, "a long name ellipsizes");
     assert.match(hc, /\n\.c-title-edit \{ min-width: 0;/);
     const place = readFileSync(new URL("../src/ui/harness/place-card.css", import.meta.url), "utf8");
     assert.match(place, /\n\.place-chip \{[^}]*max-width: 260px;/);
     assert.match(place, /\n\.place-name \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/, "a long branch is cut short");
-    // The pane buttons give their names up where their part is narrow: docked, by its own width; floating, the header's.
-    assert.match(hc, /\n@container hdr-right \(max-width: 380px\) \{ \.pbtn-label \{ display: none; \}/);
-    assert.match(hc, /\n@container conv-bar \(max-width: 860px\) \{ \.app-shell:not\(\.panes-docked\) \.pbtn-label \{ display: none; \}/);
+    // The pane buttons give their names up, those out of ⋯ for their work first.
+    assert.match(hc, /\n\.c-bar\.fold-out \.pbtn\.is-out \.pbtn-label, \.c-bar\.fold-names \.hdr-panes \.pbtn-label \{ display: none; \}/);
   });
 
   // (fails before: yes — the pane held Plan and Session, opened on Plan, and Run wore Prompt's glyph; HarnessV4_Tasks

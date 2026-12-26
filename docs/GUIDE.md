@@ -4210,11 +4210,11 @@ model that takes no tools can load none: there a tagged skill is sent whole on y
 text whole up to 40,000 characters, a page's worth; a longer one comes that far, to its last whole line, and names
 the line of its SKILL.md the agent's next read with the skill tool goes on at. A
 Space's **⋯** › **Skills…** opens the page with that place picked, and Settings › Instructions links
-here. Filament ships nineteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
+here. Filament ships twenty skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
 turns it on beneath your defaults, so its switch for all chats says *from Filament*, and turned off at all chats, a
 project or a chat it stays off there. It is the index of the rest: whenever something about Filament is unclear to
 an agent, you ask how a part of Filament works, or something in it needs setting up, the agent reads it and loads the
-skill it names for that part, written from Filament's own code, so it never guesses. The other eighteen are on nowhere
+skill it names for that part, written from Filament's own code, so it never guesses. The other nineteen are on nowhere
 until you turn them on, and the index loads them on demand: **filament-setup** (install, the command line and its
 exit codes, keys, settings by path, the desktop app; a key and a sign-in always yours to type),
 **filament-coding-agents** (Claude Code, Codex, Cursor, Grok Build, Qoder and Antigravity: installing, signing in,
@@ -4231,7 +4231,8 @@ come_back, how an agent reaches connectors, skills, pictures, artifacts, the bro
 (Library › Plugins & Connectors: adding a connector, signing in, a second account, Get plugins, a plugin's sheet and
 its hooks), **filament-spaces** (the board, apps,
 drafts, routines, watchers), **filament-remote-access** (pairing a machine, phone or browser, the ways in, the
-certificate, devices, the owner key), **filament-machines** (working across machines: moving a
+certificate, devices, the owner key), **filament-git** (signing in to GitHub and GitLab, which account a repository
+uses, `gh`, lending the logins to your other machines), **filament-machines** (working across machines: moving a
 chat there and back, how loaded each machine is, the desk, Run on and Bring back), **filament-remote-agents** (agents,
 commands and models on another machine, what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a
 Windows host or a Mac), **filament-proxy** (adding a provider step by step, connecting other tools, model names,
@@ -7260,8 +7261,11 @@ but its screenshots are files in the temp folder, outside the project, which the
   on in a pane you cannot see — a task of the plan running, or a checklist item the agent is on as it works; the agent
   using the Browser — its button comes out of **⋯** beside the others with a blue dot breathing on it, its tooltip
   saying what goes on there, and goes back once the pane shows or the work ends (a button of its own carries the dot
-  the same way). A press opens a pane in front, or closes the one in front; it never runs anything. They open as tiles
-  by one rule: the first a column
+  the same way). A press opens a pane in front, or closes the one in front; it never runs anything. Where the top bar
+  runs short of room it gives way by what fits, so nothing in it is ever cut off: Help, Open in and Layout move into
+  **⋯** first; then the words go whose icon stays, their tooltip saying them; then the buttons of panes with nothing
+  going on, into **⋯** too. The chat's name is shortened last — over the left bar too, where the project keeps its
+  icon alone first —, and all of it comes back with the room. The panes open as tiles by one rule: the first a column
   beside the chat, the second splits it into two rows, the third starts a second column, the fourth makes 2 × 2 — a
   fifth and sixth a third column on a window 3000 pixels or wider — and where the window has no room for a tile, a
   pane joins the one you are using as a tab. The chat keeps at least 640 pixels beside them; a narrower window floats
@@ -9135,10 +9139,11 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   chat above it that is not archived. However many it started, those that finished and that you have seen fold into
   one line after the rest, *12 finished*, which opens them in place — under Projects and in Now alike; one at work,
   waiting for you, failed or not yet seen stands on its own. The header's chip after the tabs names the linked chats —
-  *Thread of Build the login flow*, *2 threads*, counting what the Threads pane lists — and its menu opens each: the
-  chat that started this one, the threads the pane lists, then those archived, under *Archived*; it ends with **Show
-  in the Threads pane** while that pane lists one of them. A chat whose threads are all archived says nothing of them.
-  In a narrow window the chip keeps its glyph alone. In your chat, the call's row says *Started a thread* with the
+  *Thread of Build the login flow* — and its menu opens each: the chat that started this one, the threads the pane
+  lists, then those archived, under *Archived*; it ends with **Show in the Threads pane** while that pane lists one of
+  them. How many threads a chat started stands on its **Threads** button (below); where a page has no such button —
+  the chat alone —, the chip says it, *2 threads*. A chat whose
+  threads are all archived says nothing of them. In your chat, the call's row says *Started a thread* with the
   thread's name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
 - **Inside a thread** its header tags it *Thread* after its name (left out where the name stands in the left bar's
   narrow top row, which it would cut; the chip says *Thread of …* there all the same). The model it runs on and the
@@ -9198,11 +9203,13 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   another machine's and one Filament keeps but does not run take part in neither; and a chat with threads of its own
   stays in its project. In a terminal, `filament threads new <chat>` and `filament chats attach <id> --to <lead>`.
 - **The Threads pane.** While a chat has threads, the header has a **Threads** button among the pane buttons, before
-  the ones you keep — never in ⋯ —, with an orange dot while one of them needs you. It opens the chat's Threads pane:
-  every thread its agent started, and a thread's own threads a step in under it, those that need you first, then those
-  at work, then those done, newest first in each; an archived one is not listed — its own threads stand where it
+  the ones you keep, with how many there are and an orange dot while one of them needs you. It opens the chat's
+  Threads pane: every thread its agent started, and a thread's own threads a step in under it, those that need you
+  first, then those at work, then those done, newest first in each; an archived one is not listed — its own threads
+  stand where it
   stood, each saying *Thread of …* —, and one archived or brought back anywhere — another window too — leaves the pane
-  or comes back to it at once. Each card shows the thread's model
+  or comes back to it at once; the chat's own archived ones stand under the cards in one folded line, *2 archived*,
+  whose names open their chats. Each card shows the thread's model
   mark and name, what it runs on and who runs it (*GPT-5.5 · high · Codex*), its branch (*· merged* once every commit
   of its own is in its base, with nothing uncommitted) and its state: *Needs you*, *Working*, *Done*, or *Failed* where
   its last run failed. A thread that waits on a permission shows the command with **Allow once** and **Deny**,

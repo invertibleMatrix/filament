@@ -25,12 +25,14 @@ import { AGAIN_MS, RETRY_MS, readAsks } from "../lib/read-asks.js";
  * `chatNow`); what names who runs a thread (lib/thread-letters.js `runnerWords`); Open, which shows a thread's chat;
  * Open on <machine>, which shows a thread on another machine's chat there, named by its title where it does not open —
  * the desktop app's alone, null in a browser (app.js `chipActions.openOnMachine`) —; what the page does once chats are archived here (its list read
- * again); and its toasts. `later`: the page's timer, a test's own.
+ * again); its toasts; and the chat's own threads that are archived (`away`), which stand folded under the cards.
+ * `later`: the page's timer, a test's own.
  * @typedef {{ chat: any, setBadge?: (n: number) => void, api: (path: string, init?: any) => Promise<any>,
  *   now: (chain: string) => import("../lib/threads-pane.js").ChatNow, known: () => Parameters<typeof runnerWords>[1],
  *   open: (chain: string) => void, openOn?: ((machine: { id: string, name: string }, chat: string, title?: string) => void) | null,
  *   watch?: ((id: string, there: {machine: {id: string, name: string}, chat: string}) => void) | null,
  *   archived: (chains: readonly string[]) => void, onToast?: (msg: string, kind?: string) => void,
+ *   away?: () => { id: string, title: string }[],
  *   later?: (fn: () => void, ms: number) => unknown }} ThreadsCtx
  */
 
@@ -101,6 +103,18 @@ function createPane(body, first) {
   const sent = new Map();
   /** A refusal's words, by `chain/ask` for an answer, by chain for Archive. @type {Map<string, string>} */
   const said = new Map();
+  /** Whether the archived threads' names show, under their own line. */
+  let awayOpen = false;
+  /** The chat's archived threads: one line that says how many, their names under it once pressed, each opening its chat. */
+  function awayEl() {
+    const list = ctx.away?.() || [];
+    if (!list.length) return [];
+    return [h("div", { class: "thp-away", "data-key": "away" },
+      h("button", { class: "thp-away-head", type: "button", "aria-expanded": awayOpen ? "true" : "false", onclick: () => { awayOpen = !awayOpen; paint(); } },
+        h("span", { class: "thp-away-chev", html: ICONS[awayOpen ? "chevronDown" : "chevronRight"] }), `${list.length} archived`),
+      ...(awayOpen ? list.map((t) => h("button", { class: "thp-away-row", type: "button", "data-key": `away-${t.id}`, title: `Open ${t.title}`, onclick: () => ctx.open(t.id) },
+        h("span", { class: "thp-away-ic", html: ICONS.archive }), h("span", { class: "thp-away-name" }, t.title))) : []))];
+  }
   /**
    * Archive on its way, and the threads archived here, which leave the pane before the page's reads say so (`heldOut`).
    */
@@ -361,7 +375,7 @@ function createPane(body, first) {
       });
     });
     ctx.setBadge?.(facts.length);
-    morphChildren(list, facts.length ? facts.map(cardEl) : [h("div", { class: "pane-empty thp-empty", "data-key": "empty" }, NO_THREADS)]);
+    morphChildren(list, [...(facts.length ? facts.map(cardEl) : [h("div", { class: "pane-empty thp-empty", "data-key": "empty" }, NO_THREADS)]), ...awayEl()]);
   }
 
   paint();

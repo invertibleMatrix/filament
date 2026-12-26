@@ -531,9 +531,9 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
   border-bottom: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
 }
 .app-shell.panes-docked .c-bar { --hdr-r: var(--pane-w, auto); }
-.c-left { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px 0 10px; overflow: hidden; container: hdr-left / inline-size; }
+.c-left { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px 0 10px; overflow: hidden; }
 .c-right { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 10px; overflow: hidden; }
-.app-shell.panes-docked .c-right { border-left: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); container: hdr-right / inline-size; }
+.app-shell.panes-docked .c-right { border-left: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); }
 .c-sp { flex: 1 1 auto; }
 .c-div { flex: none; width: 1px; height: 18px; background: color-mix(in srgb, var(--color-border) 70%, transparent); }
 /* project › chat ⌄: the folder chip, then the chat's name — a press opens its menu, a double-click renames it. */
@@ -561,7 +561,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .c-from svg { width: 13px; height: 13px; }
 /* A chat's linked chats (core/threads.js), after its views: a pill in a thread's indigo — "Thread of …", "2 threads" —
    its menu the way to each; a long name cut with an ellipsis. Short of room it gives up its width long before the title
-   does, and under 600px its words, its glyph and chevron left (its name says them). */
+   does, then its words, its glyph and chevron left (its name says them). */
 .c-thread { flex: 0 1000 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 28px; padding: 0 9px 0 10px; border: 0; border-radius: 999px; background: color-mix(in oklab, var(--color-sys-indigo) 12%, transparent); color: var(--color-sys-indigo-text); font-size: var(--text-ui-sm); font-weight: 500; cursor: pointer; }
 .c-thread:hover { background: color-mix(in oklab, var(--color-sys-indigo) 20%, transparent); }
 .c-thread:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-indigo) 70%, transparent); outline-offset: 1px; }
@@ -574,7 +574,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .c-thread-tag { flex: none; margin-left: 4px; padding: 0 6px; border-radius: 5px; line-height: 18px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--color-sys-indigo-text); background: color-mix(in oklab, var(--color-sys-indigo) 16%, transparent); }
 .c-mid { flex: 1 1 auto; display: flex; justify-content: center; min-width: max-content; }
 @media (max-width: 480px) {
-  .c-bar:not(.crumb-away) { container-name: conv-bar hdr-left; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; height: auto; min-height: var(--bar-h); padding: 4px 8px; }
+  .c-bar:not(.crumb-away) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; height: auto; min-height: var(--bar-h); padding: 4px 8px; }
   .c-bar:not(.crumb-away) .c-left { display: contents; }
   .c-bar:not(.crumb-away) .c-crumb { flex: 1 1 0; }
   .c-bar:not(.crumb-away) .c-right { order: 1; flex: none; padding: 0; }
@@ -595,6 +595,9 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .pbtn:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: 1px; }
 .pbtn.hidden { display: none; }
 .pbtn-ic { display: inline-flex; }
+/* How many a pane holds, after its name (Threads). */
+.pbtn-n { font-size: var(--text-ui-xs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
+.pbtn-n:empty { display: none; }
 /* Something in its pane waits for you (the agents band's work to apply, a question): a dot after its name. */
 .pbtn .pbtn-dot { margin-left: -2px; }
 /* Work goes on in its pane out of sight — the plan's tasks, the agent in the browser (the owner's of 11-10): a blue dot
@@ -606,9 +609,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .pbtn-ic svg { width: 15px; height: 15px; }
 .pbtn-chev { display: inline-flex; color: var(--color-foreground-subtlest); }
 .pbtn-chev svg { width: 12px; height: 12px; }
-/* Narrow, the header gives way in its order (§3.3): the pane buttons' names, the tabs not shown's names, and the
-   title last — each word left a tooltip, and a place in ⋯. The narrow box keeps the branch and the count, and lets
-   how far the branch is from its base go. */
+
 /* The machine chip (lib/machine-chip.js, the owner's of 11-08): the machine this page is, left of Changes, once another
    is kept beside it — its state's dot, its name, and how many chats wait on you on the others; a press opens the app's
    popover of machines under it. */
@@ -635,15 +636,21 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
   font-size: var(--text-ui-xs); font-weight: 700; color: var(--color-on-accent); background: var(--color-sys-orange-text); }
 .mc-count[hidden] { display: none; }
 @container composer (max-width: 640px) { .place-ahead { display: none; } }
-@container hdr-right (max-width: 380px) { .pbtn-label { display: none; } .pbtn { padding: 0 7px; } }
-@container conv-bar (max-width: 860px) { .app-shell:not(.panes-docked) .pbtn-label { display: none; } .app-shell:not(.panes-docked) .pbtn { padding: 0 7px; } }
-/* A button out of ⋯ for its pane's work gives its name before the others do: beside a pane at 1400 px the header's
-   right half held Changes and Terminal named with no room left, and the Plan named after them went past its edge. */
-@container hdr-right (max-width: 440px) { .pbtn.is-out .pbtn-label { display: none; } .pbtn.is-out { padding: 0 7px; } }
-@container hdr-right (max-width: 520px) { .pbtn.is-out.is-pair .pbtn-label { display: none; } .pbtn.is-out.is-pair { padding: 0 7px; } }
-@container conv-bar (max-width: 1000px) { .app-shell:not(.panes-docked) .pbtn.is-out .pbtn-label { display: none; } .app-shell:not(.panes-docked) .pbtn.is-out { padding: 0 7px; } }
-@container hdr-left (max-width: 520px) { .c-title { max-width: 140px; } }
-@container hdr-left (max-width: 600px) { .c-thread-words { display: none; } .c-thread { padding: 0 7px 0 8px; } }
+/* The bar short of room gives way in its order (header-fit.js), by what fits: Help, Open in and Layout go into ⋯; then the words
+   whose glyph stays, their tooltip saying them — the tabs' in views/views.css —, and the title is cut last. */
+.c-bar.fold-help .ghost.hdr-help, .c-bar.fold-editor .ghost.hdr-editor { display: none; }
+.c-bar.fold-layout :is(.c-div, .hdr-layout), .c-bar.fold-editor .c-div:has(+ .hdr-layout > .hidden) { display: none; }
+.c-bar.fold-linked .c-thread-words { display: none; }
+.c-bar.fold-linked .c-thread { flex: none; padding: 0 7px 0 8px; }
+/* A button out of ⋯ for its pane's work gives its name before the others do. */
+.c-bar.fold-out .pbtn.is-out .pbtn-label, .c-bar.fold-names .hdr-panes .pbtn-label { display: none; }
+.c-bar.fold-out .pbtn.is-out, .c-bar.fold-names .hdr-panes .pbtn { padding: 0 7px; }
+/* The last to go: a pane's button while nothing goes on in it, nothing waits there and it is not in front; ⋯ has it. */
+.c-bar.fold-rest .hdr-panes .pbtn:not(.on, .is-out, :has(.pbtn-dot)) { display: none; }
+:is(.c-bar, .c-crumb).fold-project .ws-leaf { display: none; }
+:is(.c-bar, .c-crumb).fold-project .ws-chip { flex: none; }
+.c-bar.fold-machine .hdr-machine .mc-name { display: none; }
+.c-bar.fold-machine .hdr-machine { padding: 0 7px; }
 /* The folder breadcrumb: the leaf name in the row, with the path and place in its hover card. */
 .ws-chip {
   position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; height: 28px;
@@ -3381,6 +3388,15 @@ textarea.zc-input { height: auto; padding: 8px; }
    under a hairline. A card that needs you wears an orange edge, and Working's pill a turning ring. */
 .thp { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .thp-list { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+/* The chat's archived threads, folded under the cards: how many, then each one's name. */
+.thp-away { flex: none; display: flex; flex-direction: column; }
+.thp-away-head, .thp-away-row { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--color-foreground-subtle); font: inherit; font-size: var(--text-ui-sm); text-align: left; cursor: pointer; }
+.thp-away-head { align-self: flex-start; color: var(--color-foreground-subtlest); }
+.thp-away-row { padding-left: 26px; }
+.thp-away-head:hover, .thp-away-row:hover { background: var(--color-hover); color: var(--color-foreground); }
+.thp-away-chev, .thp-away-ic { flex: none; display: inline-flex; }
+.thp-away-chev svg, .thp-away-ic svg { width: 12px; height: 12px; }
+.thp-away-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thp-foot { flex: none; padding: 10px 14px; border-top: 1px solid var(--color-border); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .thp-card { flex: none; padding: 12px; background: var(--color-card); border: 1px solid var(--color-card-border); border-radius: 12px; }
 .thp-card.is-needs { border-color: color-mix(in oklab, var(--color-sys-orange) 50%, var(--color-card-border)); }
@@ -4399,7 +4415,7 @@ details.check-result { display: block; }
 
 /* An agent's thread beside the chat (panes/thread.js): its head, its conversation scrolling, its box. */
 .thp { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.thp-head { flex: none; display: flex; padding: 10px 12px; border-bottom: 1px solid var(--color-glass-sep); }
+.thp > .thp-head { flex: none; display: flex; padding: 10px 12px; border-bottom: 1px solid var(--color-glass-sep); }
 .thp-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .thp-scroll > .sav-body { padding: 16px 14px 24px; gap: 22px; }
 /* Its foot gives way where the pane is short: a call that waits for you scrolls in the room left, its box whole under it,

@@ -808,6 +808,36 @@ test("the pane's foot says threads run with this chat's permissions, write here 
   }
 });
 
+// (fails before: yes — an archived thread was reached from the linked chats' chip alone, which a lead's header no longer
+// shows beside the Threads button)
+test("the chat's archived threads stand folded under the cards: how many, their names once pressed, each opening its chat; none, no line", async () => {
+  const w = leadWorld();
+  /** @type {string[]} */
+  const opened = [];
+  try {
+    w.ctx.chat = { id: "p2", chainId: "lone", threads: { from: null, started: [] } };
+    w.ctx.open = (/** @type {string} */ id) => void opened.push(id);
+    renderThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.equal(w.body.querySelector(".thp-away"), null);
+    w.ctx.away = () => [{ id: "a1", title: "Old spike" }, { id: "a2", title: "First draft" }];
+    refreshThreadsPane(w.body, w.ctx);
+    const head = () => /** @type {any} */ (w.body.querySelector(".thp-away-head"));
+    assert.equal(head().textContent, "2 archived");
+    assert.equal(w.body.querySelectorAll(".thp-away-row").length, 0, "folded");
+    head().dispatch("click");
+    const rows = /** @type {any[]} */ (Array.from(w.body.querySelectorAll(".thp-away-row")));
+    assert.deepEqual(rows.map((r) => r.textContent), ["Old spike", "First draft"]);
+    assert.equal(head().getAttribute("aria-expanded"), "true");
+    rows[1].dispatch("click");
+    assert.deepEqual(opened, ["a2"]);
+    head().dispatch("click");
+    assert.equal(w.body.querySelectorAll(".thp-away-row").length, 0, "folded again");
+  } finally {
+    w.doc.restore();
+  }
+});
+
 /** The header's buttons over a real pane host on the stub document, Threads among its panes as the page has it (`byChat`). */
 function header() {
   const { document, restore } = stubDocument();
@@ -873,8 +903,13 @@ test("the Threads button shows first while the chat has threads, marked while on
   try {
     assert.deepEqual(at.shown(), ["changes", "terminal"], "no threads: no button");
     assert.ok(!at.more().includes("Threads"), "nor in ⋯");
-    at.buttons.shows("threads", true);
+    at.buttons.shows("threads", true, 2);
     assert.deepEqual(at.shown(), ["threads", "changes", "terminal"], "first: the kept buttons stay where they stand");
+    // (fails before: yes — only the linked chats' chip said how many, beside this button for the same threads)
+    assert.equal(at.button("threads").querySelector(".pbtn-n").textContent, "2");
+    assert.equal(at.button("changes").querySelector(".pbtn-n").textContent, "", "no other pane counts");
+    at.buttons.shows("threads", true, 3);
+    assert.equal(at.button("threads").querySelector(".pbtn-n").textContent, "3", "one more started");
     assert.ok(!at.more().includes("Threads"));
     assert.ok(at.more().includes("Plan"), "⋯ keeps the other panes");
     assert.ok(!at.picks().includes("Threads"), "the person picks no button for it: the chat shows it");
@@ -898,7 +933,8 @@ test("the Threads button shows first while the chat has threads, marked while on
 test("the page wires the pane and its button: a chat-shown pane, painted with the chat, the left bar's moves and the feed's word on thread cards", () => {
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   assert.match(app, /\{ id: "threads", label: "Threads", icon: "messagesSquare", [^\n]*byChat: true,/);
-  assert.match(app, /\n  paneButtons\?\.shows\("threads", under\.length > 0\);\n  paneButtons\?\.mark\("threads", words\);\n/);
+  assert.match(app, /\n  paneButtons\?\.shows\("threads", under\.length > 0, under\.length\);\n  headerModule\.threadsCounted\(!!paneButtons\?\.offers\("threads"\)\);\n  paneButtons\?\.mark\("threads", words\);\n/, "it says how many, and the linked chats' chip leaves them to it");
+  assert.match(app, /\n    away: \(\) => linkedOf\(ctx\.chat\)\.archived,\n/, "the pane's archived ones are the chip's");
   assert.match(app, /\n  const under = lead \? threadsUnder\(lead, chat\?\.threads, now\) : \[\];\n  const words = threadsMark\(under\.map\(\(t\) => now\(t\.id\)\)\);\n/, "the button counts what the pane lists: an archived thread not");
   assert.match(app, /\n  onNow: \(\) => threadsSoon\(\),\n/, "the left bar's word that a chat moved");
   assert.match(app, /threadCardsHeard\(msg\.chainIds\.map\(String\)\)/);

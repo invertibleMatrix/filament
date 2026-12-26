@@ -122,13 +122,11 @@ test("the breadcrumb stays in the sidebar's row, and the header's tabs use the s
   const css = readFileSync("src/ui/harness.css", "utf8");
   assert.match(css, /\.sess-top-crumb \{ position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; \}/);
   assert.doesNotMatch(css, /\.ws-chip:focus-within/, "the folder has no editing overlay");
+  // Beside the crumb or alone, the tabs give way by the room there is (header-fit.js), the crumb's its own to take once it
+  // stands in the sidebar; the rules as weighty as they were, so a tab popped out on top keeps its own padding.
   const views = readFileSync("src/ui/harness/views/views.css", "utf8");
-  // Beside the crumb, as before — the rules as weighty as they were, so a tab popped out on top keeps its own padding.
-  assert.match(views, /@container hdr-left \(max-width: 600px\) \{\n\s*:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab:not\(\.is-on\) \.view-tab-label \{ display: none; \}\n\s*:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab:not\(\.is-on\) \{ padding: 0 10px; \}\n\}/);
-  assert.match(views, /@container hdr-left \(max-width: 440px\) \{\n\s*:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab-label \{ display: none; \}\n\s*:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab \{ padding: 0 10px; \}\n\}/);
-  // Alone, the crumb's 220 px are theirs.
-  assert.match(views, /@container hdr-left \(max-width: 380px\) \{\n\s*:where\(\.c-bar\.crumb-away\) \.view-tab:not\(\.is-on\) \.view-tab-label \{ display: none; \}\n\s*:where\(\.c-bar\.crumb-away\) \.view-tab:not\(\.is-on\) \{ padding: 0 10px; \}\n\}/);
-  assert.match(views, /@container hdr-left \(max-width: 220px\) \{\n\s*:where\(\.c-bar\.crumb-away\) \.view-tab-label \{ display: none; \}\n\s*:where\(\.c-bar\.crumb-away\) \.view-tab \{ padding: 0 10px; \}\n\}/);
+  assert.match(views, /\n:where\(\.c-bar\.fold-tabs\) \.view-tab:not\(\.is-on\) \{ padding: 0 10px; \}\n:where\(\.c-bar\.fold-alltabs\) \.view-tab-label \{ display: none; \}/);
+  assert.match(readFileSync("src/ui/harness/header.js", "utf8"), /el\.classList\.toggle\("crumb-away", !!away\);\n\s*fitted\.fit\(\);/, "fitted again as the crumb moves");
 });
 
 // (fails before: yes — the screens' pass of 12-02: at the left bar's usual width a thread's "Thread" tag after its name cut

@@ -1115,9 +1115,9 @@ export function createSidebar(host, cb, rail = null) {
   // of 11-01): the shell moves it here from the header, and back as the bar hides.
   const crumbSlot = h("div", { class: "sess-top-crumb" });
   const hideBtn = h("button", { class: "ghost icon sess-top-btn", type: "button", "aria-label": "Hide sidebar", html: ICONS.panelLeftClose, onclick: () => cb.onHide() });
-  tooltip(hideBtn, { title: "Hide sidebar", kbd: "Ctrl+B" });
+  tooltip(hideBtn, { title: "Hide sidebar", kbd: () => comboOf("sidebar") });
   const gearBtn = h("button", { class: "ghost icon sess-top-btn", type: "button", "aria-label": "Settings", html: ICONS.settings, onclick: () => cb.onSettings() });
-  tooltip(gearBtn, { title: "Settings", kbd: "Ctrl+," });
+  tooltip(gearBtn, { title: "Settings", kbd: () => comboOf("settings") });
 
   // --- the Library (V4): the five kinds of kept things, each with its count ---
   /** @type {Record<string, HTMLElement>} */
@@ -1252,7 +1252,7 @@ export function createSidebar(host, cb, rail = null) {
       h("button", { class: "sess-search-row", type: "button", "aria-label": WORDS.search, onclick: () => cb.onSearch?.() },
         h("span", { class: "sess-search-ic", html: ICONS.search }),
         h("span", { class: "sess-search" }, WORDS.search),
-        h("span", { class: "sess-new-hint" }, "Ctrl+K")),
+        h("span", { class: "sess-new-hint" }, comboOf("command-center"))),
       yourRow),
     scrollRegion,
     // An IDE here asking to press as the app's window does, in the app's window alone (lib/ide-notice.js): first, as
@@ -1404,12 +1404,12 @@ export function createSidebar(host, cb, rail = null) {
     rail.append(h("div", { class: "rail-btns" },
       // New chat's key as the registry has it: Ctrl+N in the desktop app, another in a browser tab (the owner's of 11-09).
       btn(WORDS.newChat, "messageCirclePlus", () => cb.onNew(), comboOf("new-task"), "rail-new"),
-      btn(WORDS.search, "search", () => cb.onSearch?.(), "Ctrl+K"),
+      btn(WORDS.search, "search", () => cb.onSearch?.(), comboOf("command-center")),
       railNow,
-      btn("Projects", "folder", () => cb.onReveal?.(), "Ctrl+B"),
+      btn("Projects", "folder", () => cb.onReveal?.(), comboOf("sidebar")),
       h("span", { class: "grow" }),
       ...LIBRARY.map((it) => railLib[it.id]),
-      btn("Settings", "settings", () => cb.onSettings(), "Ctrl+,")));
+      btn("Settings", "settings", () => cb.onSettings(), comboOf("settings"))));
   }
 
   /** What Accounts & limits' row shows now: a read that changes nothing draws nothing. */

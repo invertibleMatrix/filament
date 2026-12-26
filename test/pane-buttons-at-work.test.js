@@ -59,11 +59,13 @@ function header(pinned = null) {
   host.setChat({ id: "p1", chainId: "c1" });
   const slot = document.createElement("span");
   document.body.append(slot);
-  buttons = createPaneButtons({ host, slot: /** @type {any} */ (slot), layoutSlot: /** @type {any} */ (document.createElement("span")), header: /** @type {any} */ (document.createElement("header")) });
+  /** The header's own buttons with no room left in it. @type {any[]} */
+  const folded = [];
+  buttons = createPaneButtons({ host, slot: /** @type {any} */ (slot), layoutSlot: /** @type {any} */ (document.createElement("span")), header: /** @type {any} */ (document.createElement("header")), folded: () => folded });
   /** @returns {any[]} */
   const all = () => slot.querySelectorAll(".pbtn");
   return {
-    host, buttons, slot, document,
+    host, buttons, slot, document, folded,
     /** The buttons on the bar, by their panes. */
     shown: () => all().map((b) => b.getAttribute("data-pane")),
     /** @param {string} id @returns {any} */
@@ -237,6 +239,20 @@ test("the views' host tells the plan's work at each paint of its badges: none wh
   assert.equal(told.at(-1), "work under way: 1 running");
   views.setChat({ id: "fresh", chainId: null, turns: [], live: null });
   assert.equal(told.at(-1), null, "another chat, with no session: the last one's work is not its");
+});
+
+// (fails before: yes — ⋯ held the panes and the layout alone, and what the bar had no room for was cut off at its edge)
+test("⋯ holds the header's own buttons while the bar has no room for them, after the panes; with room, nothing of them", () => {
+  const at = header();
+  try {
+    assert.deepEqual(at.more().filter((w) => ["Open in", "Help"].includes(w)), []);
+    at.folded.push({ label: "Open in", icon: "code", submenu: [] }, { label: "Help", icon: "circleHelp", submenu: [] });
+    assert.deepEqual(at.more().slice(-3), ["Show panes", "Open in", "Help"]);
+  } finally {
+    at.restore();
+  }
+  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  assert.match(app, /\npaneButtons = createPaneButtons\(\{ [^\n]*, folded: headerModule\.foldedItems \}\);\n/);
 });
 
 // (fails before: yes — the page fed neither signal to the header)

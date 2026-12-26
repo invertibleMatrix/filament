@@ -44,76 +44,63 @@ export function holds(bar) {
 }
 
 /**
- * Keep a row folded as its room needs: now, and each time it or one of its parts changes size (a window narrowed, a
- * pill's words grown, a widget shown in its slot) — its parts too, for a pill can grow while the spring that takes the
- * room left over has none left to give, and the row itself stays as wide. A fit lays the row out once a fold, from
- * none; a row not laid out (hidden) fits as it is, and fits again once shown. A part that moved alone is fitted at the
- * next frame: a fold moves its neighbours, which the observer would otherwise hand on as a loop it gives up on. And
- * while a pill is folded, the words it hides move no size — Context's figure back down, a shorter model's name — so
- * the row's words changing fit it again, no more than once in `AGAIN_MS`: an unfold can wait, a reply's stream won't.
- * @param {any} bar  the row: its parts are the ones it holds now
- * @param {{ Observer?: any, Mutations?: any, frame?: (fn: () => void) => any, wait?: (fn: () => void, ms: number) => any, folds?: readonly string[] }} [io]
- *   the ResizeObserver and MutationObserver to watch with, the frame and the timer to wait for: the page's by
- *   default; with no frame to wait for, a fit at once. `folds`: the row's own, in their order (the typing row's,
- *   `FOLDS`, by default)
- * @returns {{ fit: () => number, stop: () => void }}  `fit` folds it now and says how many folds it took
+ * The fewest folds that fit, found from the level the row stands at — a steady row checks one or two layouts, not one
+ * a fold — and left set. Each fold more only ever makes a fit easier.
+ * @param {number} folds  the level set now @param {number} most
+ * @param {(n: number) => void} set  sets a level @param {() => boolean} fits  whether the level set holds
+ * @returns {{ n: number, held: boolean }}  `held`: false where not even every fold is enough
  */
-export function foldToFit(bar, io = {}) {
-  const order = io.folds || FOLDS;
-  const set = (/** @type {number} */ n) => order.forEach((f, i) => bar.classList.toggle(`fold-${f}`, i < n));
-  const fits = () => holds(bar);
-  let folds = 0;
-  const fit = () => {
-    bar.classList.remove("is-squeezed");
-    const most = order.length;
-    // Start from the current fold level so steady-state resizes/mutations check 1-2 layouts instead of all 7.
-    let n;
-    if (fits()) {
-      if (folds === 0) n = 0;
-      else {
-        // Check if one fewer fold fits; if not, current `folds` is already minimal (2 checks total).
-        set(folds - 1);
-        if (!fits()) {
-          set(folds);
-          n = folds;
-        } else {
-          // Binary search minimal fitting fold in [0, folds - 1].
-          let lo = 0;
-          let hi = folds - 1;
-          while (lo < hi) {
-            const mid = (lo + hi) >> 1;
-            set(mid);
-            if (fits()) hi = mid;
-            else lo = mid + 1;
-          }
-          set(lo);
-          n = lo;
-        }
-      }
-    } else if (folds === most) {
-      n = most;
-      bar.classList.add("is-squeezed");
-    } else {
-      // Binary search minimal fitting fold in [folds + 1, most].
-      let lo = folds + 1;
-      let hi = most;
-      let found = false;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        set(mid);
-        if (fits()) {
-          found = true;
-          hi = mid - 1;
-        } else {
-          lo = mid + 1;
-        }
-      }
-      n = found ? lo : most;
-      set(n);
-      if (!found) bar.classList.add("is-squeezed");
+export function settleFolds(folds, most, set, fits) {
+  if (fits()) {
+    if (folds === 0) return { n: 0, held: true };
+    // One fold fewer does not fit: the level it stands at is the least already.
+    set(folds - 1);
+    if (!fits()) {
+      set(folds);
+      return { n: folds, held: true };
     }
-    return (folds = n);
-  };
+    let lo = 0;
+    let hi = folds - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      set(mid);
+      if (fits()) hi = mid;
+      else lo = mid + 1;
+    }
+    set(lo);
+    return { n: lo, held: true };
+  }
+  let lo = folds + 1;
+  let hi = most;
+  let held = false;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    set(mid);
+    if (fits()) {
+      held = true;
+      hi = mid - 1;
+    } else lo = mid + 1;
+  }
+  const n = held ? lo : most;
+  set(n);
+  return { n, held };
+}
+
+/**
+ * @typedef {{ Observer?: any, Mutations?: any, frame?: (fn: () => void) => any, wait?: (fn: () => void, ms: number) => any }} FitIO
+ *   the ResizeObserver and MutationObserver to watch with, the frame and the timer to wait for: the page's by default;
+ *   with no frame to wait for, a fit at once
+ */
+
+/**
+ * Fit a bar again each time it or one of its parts changes size: the bar at once, a part that moved alone at the next
+ * frame — a fold moves its neighbours, which the observer would otherwise hand on as a loop it gives up on. And while
+ * something is folded, the words it hides move no size, so the bar's words changing fit it again, no more than once in
+ * `AGAIN_MS`: an unfold can wait, a reply's stream won't.
+ * @param {any} bar @param {any[]} parts @param {() => void} fit @param {() => boolean} folded @param {FitIO} [io]
+ * @returns {() => void}  stops it
+ */
+export function refit(bar, parts, fit, folded, io = {}) {
   const frame = "frame" in io ? io.frame : globalThis.requestAnimationFrame?.bind(globalThis);
   let waiting = false;
   const later = () => {
@@ -129,13 +116,13 @@ export function foldToFit(bar, io = {}) {
   const seen = typeof Observer === "function"
     ? new Observer((/** @type {{ target: any }[]} */ moved) => (moved.some((m) => m.target === bar) ? fit() : later()))
     : null;
-  for (const part of [bar, ...Array.from(bar.children || [])]) seen?.observe(part);
+  for (const part of [bar, ...parts]) seen?.observe(part);
   const wait = "wait" in io ? io.wait : globalThis.setTimeout?.bind(globalThis);
   let soon = /** @type {any} */ (null);
   const Mutations = "Mutations" in io ? io.Mutations : globalThis.MutationObserver;
   const said = typeof Mutations === "function" && typeof wait === "function"
     ? new Mutations(() => {
-      if (!folds || soon) return;
+      if (!folded() || soon) return;
       soon = wait(() => {
         soon = null;
         fit();
@@ -144,13 +131,35 @@ export function foldToFit(bar, io = {}) {
     : null;
   // Its words and its parts, not its classes: a fit's own folds are no change to answer.
   said?.observe(bar, { subtree: true, childList: true, characterData: true });
-  fit();
-  return {
-    fit,
-    stop: () => {
-      seen?.disconnect();
-      said?.disconnect();
-      if (soon) globalThis.clearTimeout?.(soon);
-    },
+  return () => {
+    seen?.disconnect();
+    said?.disconnect();
+    if (soon) globalThis.clearTimeout?.(soon);
   };
+}
+
+/**
+ * Keep a row folded as its room needs: now, and each time it or one of its parts changes size (a window narrowed, a
+ * pill's words grown, a widget shown in its slot) — its parts too, for a pill can grow while the spring that takes the
+ * room left over has none left to give, and the row itself stays as wide — or its words change while one is folded:
+ * Context's figure back down, a shorter model's name (`refit`). A row not laid out (hidden) fits as it is, and fits
+ * again once shown.
+ * @param {any} bar  the row: its parts are the ones it holds now
+ * @param {FitIO & { folds?: readonly string[] }} [io]  `folds`: the row's own, in their order (the typing row's,
+ *   `FOLDS`, by default)
+ * @returns {{ fit: () => number, stop: () => void }}  `fit` folds it now and says how many folds it took
+ */
+export function foldToFit(bar, io = {}) {
+  const order = io.folds || FOLDS;
+  const set = (/** @type {number} */ n) => order.forEach((f, i) => bar.classList.toggle(`fold-${f}`, i < n));
+  let folds = 0;
+  const fit = () => {
+    bar.classList.remove("is-squeezed");
+    const { n, held } = settleFolds(folds, order.length, set, () => holds(bar));
+    if (!held) bar.classList.add("is-squeezed");
+    return (folds = n);
+  };
+  const stop = refit(bar, Array.from(bar.children || []), fit, () => folds > 0, io);
+  fit();
+  return { fit, stop };
 }

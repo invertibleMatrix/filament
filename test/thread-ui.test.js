@@ -115,7 +115,7 @@ describe("the header's chip of linked chats", () => {
     assert.deepEqual(threadsLinked(null, read, sessions), { from: null, started: [] });
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /chat\.threads = tr\.threads \|\| null;/);
-    assert.match(app, /const linked = threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\);\n\s+headerModule\.setThreads\(threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\)\);/);
+    assert.match(app, /const linked = threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\);\n\s+return threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\);/);
   });
 
   // (fails before: yes — the review of th4: beside the views, whose box never gives up its width, the chip cut the title)

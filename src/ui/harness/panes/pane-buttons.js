@@ -1,7 +1,8 @@
 // @ts-check
 // The header's pane buttons (proposal_ux §3.3, N4, D2), over the panes: a button for each pane given one — Changes and
 // Terminal until the person picks others (right-click the header) — lit while its pane shows in front; ⋯ with the
-// other panes, Layout and Show or hide panes; and, where the window has room for two columns, the Layout button named by
+// other panes, Layout and Show or hide panes — Help and Open in too, while the bar has no room for them
+// (header-fit.js) —; and, where the window has room for two columns, the Layout button named by
 // how the panes arrange ("Grid ⌄"). A press opens a pane in front, or closes the one in front; it never runs anything
 // (§3.5: a pane shows what is there). A pane at work out of sight — the plan's tasks running, the agent in the browser —
 // has its button out of ⋯, after the pinned ones, a dot breathing on it, until its pane shows or the work ends (the
@@ -78,10 +79,11 @@ export function layoutItems(host) {
 
 /**
  * @param {{ host: ReturnType<typeof import("./pane-host.js").createPaneHost>, slot: HTMLElement, layoutSlot: HTMLElement,
- *   header: HTMLElement }} o  `slot`: where the buttons and ⋯ go; `layoutSlot`: the Layout button's place; `header`: its
- *   right-click picks the buttons
+ *   header: HTMLElement, folded?: () => any[] }} o  `slot`: where the buttons and ⋯ go; `layoutSlot`: the Layout button's
+ *   place; `header`: its right-click picks the buttons; `folded`: the header's own buttons with no room left in it, as
+ *   rows of ⋯ (header.js `foldedItems`)
  * @returns {{ paint: () => void, mark: (id: string, words: string | null) => void, works: (id: string, words: string | null) => void,
- *   shows: (id: string, on: boolean) => void, offers: (id: string) => boolean }}
+ *   shows: (id: string, on: boolean, n?: number) => void, offers: (id: string) => boolean }}
  */
 export function createPaneButtons(o) {
   const { host } = o;
@@ -91,6 +93,8 @@ export function createPaneButtons(o) {
   let pinned = buttonsOf(store.get(BUTTONS_KEY), ids());
   /** The panes whose button the chat shows now (`shows`), each `byChat`. @type {Set<string>} */
   const offered = new Set();
+  /** How many a pane holds, after its button's name (`shows`). @type {Map<string, number>} */
+  const counts = new Map();
   /** Those of them shown now, in the panes' order. */
   const offeredNow = () => host.panes().filter((p) => p.byChat && offered.has(p.id)).map((p) => p.id);
 
@@ -102,7 +106,7 @@ export function createPaneButtons(o) {
   const working = new Map();
   /** The panes out of ⋯ now. */
   const outNow = () => pulledOut(ids(), pinned, working.keys(), host.front());
-  const group = h("span", { class: "pbtns" });
+  const group = h("span", { class: "pbtns", role: "group", "aria-label": "Panes beside the chat" });
   const more = h("button", { class: "ghost icon pbtn-more", type: "button", "aria-label": "More panes", "aria-haspopup": "menu", html: icon("ellipsis") });
   tooltip(more, { title: "More panes and the layout" });
   more.addEventListener("click", (e) => {
@@ -147,7 +151,7 @@ export function createPaneButtons(o) {
   }
 
   /** A pane's tooltip: what its press does now, and its key. @param {{ id: string, label: string }} p */
-  const tipOf = (p) => (host.whereIs(p.id) === "front" ? `Close ${p.label}` : `Open ${p.label}`);
+  const tipOf = (p) => (host.whereIs(p.id) === "front" ? `Close ${p.label}` : `Open ${p.label} beside the chat`);
   /** What goes on in a pane while it is out of sight: its dot's words; "" in sight or at rest. @param {string} id */
   const busyOf = (id) => (host.front().includes(id) ? "" : working.get(id) || "");
 
@@ -156,7 +160,7 @@ export function createPaneButtons(o) {
     const had = buttons.get(p.id);
     if (had) return had;
     const b = /** @type {HTMLButtonElement} */ (h("button", { class: "pbtn", type: "button", "data-pane": p.id, onclick: () => host.toggle(p.id) },
-      h("span", { class: "pbtn-ic", html: glyphOf(p.icon) }), h("span", { class: "pbtn-label" }, p.label)));
+      h("span", { class: "pbtn-ic", html: glyphOf(p.icon) }), h("span", { class: "pbtn-label" }, p.label), h("span", { class: "pbtn-n" })));
     tooltip(b, { title: () => [tipOf(p), marked.get(p.id), busyOf(p.id)].filter(Boolean).join(" — "), kbd: () => (PANE_KEYS[p.id] ? comboOf(PANE_KEYS[p.id]) : "") });
     buttons.set(p.id, b);
     if (marked.get(p.id)) queueMicrotask(() => mark(p.id, marked.get(p.id) || null));
@@ -165,8 +169,14 @@ export function createPaneButtons(o) {
 
   /** ⋯: the panes without a button — one out of it for its work has one —, Layout, Show or hide panes. */
   function moreMenu() {
-    const own = new Set([...pinned, ...outNow()]);
-    const rest = picked().filter((p) => !own.has(p.id));
+    // A button the bar has no room for (header-fit.js) is a row here meanwhile.
+    const gone = (/** @type {string} */ id) => {
+      const b = buttons.get(id);
+      return !!b && globalThis.getComputedStyle?.(b).display === "none";
+    };
+    const own = new Set([...pinned, ...outNow()].filter((id) => !gone(id)));
+    const rest = host.panes().filter((p) => (p.byChat ? offered.has(p.id) && gone(p.id) : !own.has(p.id)));
+    const folded = o.folded?.() || [];
     menu([
       ...rest.map((p) => ({
         type: "check", icon: p.icon, tone: p.tone, label: p.label, checked: host.whereIs(p.id) === "front",
@@ -175,6 +185,7 @@ export function createPaneButtons(o) {
       ...(rest.length ? [{ type: "separator" }] : []),
       { label: "Layout", icon: ARRANGE_WORDS[host.arrange].icon, submenu: layoutItems(host) },
       { label: host.shown ? "Hide panes" : "Show panes", icon: "panelRight", kbd: comboOf("pane"), onClick: () => host.setOpen(!host.shown) },
+      ...(folded.length ? [{ type: "separator" }, ...folded] : []),
     ], { anchor: more, side: "bottom", align: "end", width: 240 });
   }
 
@@ -196,6 +207,9 @@ export function createPaneButtons(o) {
       b.classList.toggle("is-out", out.includes(id));
       b.classList.toggle("is-pair", out.length > 1 && out.includes(id));
       b.setAttribute("aria-pressed", front ? "true" : "false");
+      const n = /** @type {HTMLElement | null} */ (b.querySelector(".pbtn-n"));
+      const said = counts.get(id) ? String(counts.get(id)) : "";
+      if (n && n.textContent !== said) n.textContent = said;
       busyDot(b, busyOf(id));
     }
     const a = ARRANGE_WORDS[host.arrange];
@@ -242,13 +256,15 @@ export function createPaneButtons(o) {
   }
   /**
    * A pane whose button the chat shows (`byChat`): shown while the chat holds what it shows — Threads while the chat has
-   * threads —, else none. Told at each paint of the chat: the same word moves nothing.
-   * @param {string} id @param {boolean} on
+   * threads —, else none, with how many it holds after its name. Told at each paint of the chat: the same word moves
+   * nothing.
+   * @param {string} id @param {boolean} on @param {number} [n]
    */
-  function shows(id, on) {
-    if (offered.has(id) === on) return;
+  function shows(id, on, n = 0) {
+    if (offered.has(id) === on && (counts.get(id) || 0) === n) return;
     if (on) offered.add(id);
     else offered.delete(id);
+    counts.set(id, n);
     paint();
   }
   paint();

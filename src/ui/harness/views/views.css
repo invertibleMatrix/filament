@@ -4,7 +4,6 @@
    and size comes from the theme's sheets. */
 
 /* ---- the tabs: a toolbar's segmented control, a glyph and a word each, a badge for what changes out of sight ---- */
-.c-bar { container: conv-bar / inline-size; }
 .view-tabs-slot { flex: none; display: flex; }
 .view-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--inst-seg-bg); }
 .view-tab {
@@ -32,26 +31,13 @@
 .view-tab-x { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--inst-label-3); }
 .view-tab-x svg { width: 11px; height: 11px; }
 .view-tab-x:hover { background: var(--inst-btn-hover); color: var(--inst-label); }
-/* Narrow, the words go — the tabs not shown first, then all (proposal_ux §3.3): the glyph, the badge and the tooltip
-   name each view. The room is the chat's side of the header (harness.css, `hdr-left`): the crumb's and the tabs', or
-   the tabs' alone while the crumb stands in the sidebar (`.crumb-away`), the crumb's 220 px theirs then. `:where` keeps
-   each rule as weighty as the tab's own, so a tab popped out on top keeps its padding. */
-@container hdr-left (max-width: 600px) {
-  :where(.c-bar:not(.crumb-away)) .view-tab:not(.is-on) .view-tab-label { display: none; }
-  :where(.c-bar:not(.crumb-away)) .view-tab:not(.is-on) { padding: 0 10px; }
-}
-@container hdr-left (max-width: 440px) {
-  :where(.c-bar:not(.crumb-away)) .view-tab-label { display: none; }
-  :where(.c-bar:not(.crumb-away)) .view-tab { padding: 0 10px; }
-}
-@container hdr-left (max-width: 380px) {
-  :where(.c-bar.crumb-away) .view-tab:not(.is-on) .view-tab-label { display: none; }
-  :where(.c-bar.crumb-away) .view-tab:not(.is-on) { padding: 0 10px; }
-}
-@container hdr-left (max-width: 220px) {
-  :where(.c-bar.crumb-away) .view-tab-label { display: none; }
-  :where(.c-bar.crumb-away) .view-tab { padding: 0 10px; }
-}
+/* Short of room, the words go — the tabs not shown first, then all (header-fit.js) —: the glyph, the badge and the
+   tooltip name each view. `:where` keeps each rule as weighty as the tab's own, so a tab popped out on top keeps its
+   padding. */
+:where(.c-bar.fold-tabs) .view-tab:not(.is-on) .view-tab-label { display: none; }
+:where(.c-bar.fold-tabs) .view-tab:not(.is-on) { padding: 0 10px; }
+:where(.c-bar.fold-alltabs) .view-tab-label { display: none; }
+:where(.c-bar.fold-alltabs) .view-tab { padding: 0 10px; }
 
 /* ---- the views: one shows at a time in the frame, over the dock ---- */
 .vw { display: none; }
