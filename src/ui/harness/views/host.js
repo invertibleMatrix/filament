@@ -96,7 +96,7 @@ export function chatBadge(chat) {
 /**
  * @param {{ frame: any, slot: any, overview: { el: any, setShown: (on: boolean) => void, paint: () => void }, openAgent: (id: string) => void,
  *   reviewAgent?: ((id: string) => void) | null, opening?: ((chat: any) => boolean) | null,
- *   openRunLog: () => void, onShow: (chat: any) => void, loadRun: (turn: any) => Promise<void>,
+ *   onShow: (chat: any) => void, loadRun: (turn: any) => Promise<void>,
  *   parts: PartsIO, side: import("./side.js").SideIO, mk?: typeof h,
  *   place?: (parent: any, wanted: any[]) => void, drawIn?: (parent: any, nodes: any[]) => void, modelSelect?: any,
  *   api?: (path: string) => Promise<any>,
@@ -346,7 +346,6 @@ export function createViews(o) {
     chat: c,
     openAgent: o.openAgent,
     reviewAgent: o.reviewAgent || null,
-    openRunLog: o.openRunLog,
     sendBack: o.parts.sendBack,
     hunt: o.hunt || null,
     send: o.send || null,

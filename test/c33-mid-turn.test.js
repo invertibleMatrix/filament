@@ -13,7 +13,6 @@ import { SummaryRefusal } from "../src/core/failure.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { trajectoryProblem } from "../src/app/sessions/shapes.js";
 import { roundCompactionWords, roundCompactingWords } from "../src/ui/harness/lib/labels.js";
-import { compactionWords } from "../src/ui/harness/panes/run.js";
 import { metaContextText } from "../src/core/meta-words.js";
 import { READ_ONLY_TEXT } from "../src/core/mode-words.js";
 
@@ -208,12 +207,10 @@ test("a local fold names its reason and keeps the figures on the row", () => {
   const e = { method: "fold", fromRound: 2, toRound: 16, reason: "the writer failed twice", tokensBefore: 127000, tokensAfter: 50000 };
   assert.match(roundCompactingWords(e), /Folding older rounds without a model/);
   assert.match(roundCompactionWords({ why: "overflow-refusal", folded: true, local: true }), /folded without a model before the retry/);
-  for (const show of [roundCompactionWords, compactionWords]) assert.match(show(e), /rounds 2–16 folded without a model: the writer failed twice · 127k → 50k/);
-  for (const show of [roundCompactionWords, compactionWords]) {
-    assert.match(show({ ...e, saved: true, costUsd: 0 }), /originals saved · fold cost \$0/);
-    assert.match(show({ ...e, saved: false, costUsd: 0 }), /originals not saved · fold cost \$0/);
-    assert.doesNotMatch(show(e), /originals|fold cost/);
-  }
+  assert.match(roundCompactionWords(e), /rounds 2–16 folded without a model: the writer failed twice · 127k → 50k/);
+  assert.match(roundCompactionWords({ ...e, saved: true, costUsd: 0 }), /originals saved · fold cost \$0/);
+  assert.match(roundCompactionWords({ ...e, saved: false, costUsd: 0 }), /originals not saved · fold cost \$0/);
+  assert.doesNotMatch(roundCompactionWords(e), /originals|fold cost/);
 });
 
 for (const decline of ["earlier", "rounds"]) test(`one combined step keeps the ${decline} refusal beside the successful summary`, async () => {

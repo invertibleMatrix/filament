@@ -140,8 +140,8 @@ describe("its tab, its words, its route", () => {
     // (proposal_ux R1: the Session inspector's old address is no screen: it leads to the chat's Overview)
     assert.match(app, /shell\.setScreen\(isScreen\(route\.kind\)\);/, "it covers the frame, the header and the panes with it");
     assert.deepEqual(
-      ["settings", "control-room", "artifacts", "artifact", "library", "space", "context", "task", "home"].filter(isScreen),
-      ["settings", "control-room", "artifacts", "artifact", "library", "space"],
+      ["settings", "artifacts", "artifact", "library", "space", "context", "task", "home"].filter(isScreen),
+      ["settings", "artifacts", "artifact", "library", "space"],
     );
   });
 

@@ -493,7 +493,7 @@ test("a reply's Fork and Retry and a message's Rewind are hidden on a view-only 
   if (typeof g.window.setInterval !== "function") g.window.setInterval = () => 0;
   const { footerEl } = await import("../src/ui/harness/conversation/turn.js");
   const turn = { status: "done", requestId: "r1", reply: { text: "The parser is built." }, facts: {}, startedAt: Date.now() - 1000, endedAt: Date.now() };
-  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {}, onExplain() {} }));
+  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {}, onExplain() {} }));
   const acts = foot.querySelectorAll(".a-act").map((/** @type {any} */ b) => [b.getAttribute("aria-label").split(" ")[0], b.className, b.hasAttribute("data-writes")]);
   assert.deepEqual(acts, [["Copy", "a-act", false], ["Fork", "a-act a-fork", true], ["Retry", "a-act a-retry", true], ["Details", "a-act", false]]);
   // Every press that acts on the chat carries `data-writes`, which the page's one rule hides (view-only-presses.test.js).

@@ -39,7 +39,7 @@ const el = (tag, attrs = {}, ...kids) => {
 /** The view as one draw makes it: a bar with two tabs, a card with its buttons. @param {{ second?: string, extra?: boolean }} [o] */
 const drawn = ({ second = "Send back", extra = false } = {}) => [
   el("div", { class: "pv-bar" }, el("button", { role: "radio" }, "Graph"), el("button", { role: "radio" }, "Checklist")),
-  el("div", { class: "pv-inner" }, ...(extra ? [el("p", {}, "A note above")] : []), el("div", { class: "tg-card" }, el("button", { title: "Open the run's log" }, "Log"), el("button", {}, second))),
+  el("div", { class: "pv-inner" }, ...(extra ? [el("p", {}, "A note above")] : []), el("div", { class: "tg-card" }, el("button", { title: "Open the task's log" }, "Log"), el("button", {}, second))),
 ];
 
 describe("a view that draws itself again whole keeps the keyboard's place", () => {
@@ -61,7 +61,7 @@ describe("a view that draws itself again whole keeps the keyboard's place", () =
     log.focus();
     keepingFocus(root, () => root.replaceChildren(...drawn()), doc);
     assert.equal(doc.activeElement, root.children[1].children[0].children[0]);
-    assert.equal(controlSign(doc.activeElement), "button|||Open the run's log");
+    assert.equal(controlSign(doc.activeElement), "button|||Open the task's log");
   });
 
   // (fails before: the module did not exist)

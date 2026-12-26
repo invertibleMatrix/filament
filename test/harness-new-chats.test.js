@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 import { flattenLayer, nestLayer } from "../src/ui/lib/settings/editor.js";
 import { renderPermissions } from "../src/ui/harness/settings/permissions.js";
 import { renderInstructions } from "../src/ui/harness/settings/instructions.js";
@@ -543,7 +544,7 @@ describe("a new chat's start", () => {
   // read could put a new chat back on the model new chats start on over the person's pick; the second read of x81b; the
   // page needs a browser, so its wiring is held by its source)
   test("the page's own pick on the chat it opened on is let go once anything else moves the box's model", () => {
-    const app = readFileSync(join(import.meta.dirname, "..", "src", "ui", "harness", "app.js"), "utf8");
+    const app = appSource();
     assert.match(app, /const pageSets = \(name\) => \{\s*pickingStart = true;\s*try \{\s*composer\.setModel\(name\);\s*\} finally \{\s*pickingStart = false;\s*\}\s*startPicked = composer\.modelName\(\);/, "the page's own pick is marked as it is made");
     assert.match(app, /const startMoved = \(name\) => \{\s*if \(!pickingStart && startPicked !== null && name !== startPicked\) startPicked = null;/, "any other move lets it go");
     assert.match(app, /onModel: \(name\) => \{\s*startMoved\(name\);/, "every move of the box's model is weighed");

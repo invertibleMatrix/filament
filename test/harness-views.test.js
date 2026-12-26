@@ -115,9 +115,9 @@ describe("Views V2: the address", () => {
   // (fails before: yes — with Settings open, a session clicked in the sidebar opened underneath and Settings stayed:
   // the chat an import had just brought looked as if it would not open)
   test("a task opened from the sidebar leaves a full-frame screen for it", () => {
-    assert.deepEqual(["#/settings/import", "#/settings", "#/control-room/r1"].map(onScreen), [true, true, true]);
+    assert.deepEqual(["#/settings/import", "#/settings"].map(onScreen), [true, true]);
     // The Session inspector's old address is no screen now: the page leads it to the chat's Overview (proposal_ux R1).
-    assert.deepEqual(["", "#/", "#/task/abc", "#/task/abc/plan", "#/control-room", "#/context/map"].map(onScreen), [false, false, false, false, false, false]);
+    assert.deepEqual(["", "#/", "#/task/abc", "#/task/abc/plan", "#/context/map"].map(onScreen), [false, false, false, false, false]);
     const app = appSource();
     // Compact, the chat is the page shown next, not the chats (lib/narrow-nav.js `toChat`, test/narrow-layout.test.js).
     assert.match(app, /function leaveScreen\(\) \{\s*if \(onScreen\(location\.hash\)\) location\.hash = backTo\(\);\s*narrowNav\?\.toChat\(\);\s*\}/);
@@ -250,7 +250,6 @@ describe("Views V2: the views, per chat", () => {
       mk: fakeH,
       api: async () => null,
       openAgent: () => {},
-      openRunLog: () => {},
       onShow: (chat) => { shown.push([chat.id, chat.viewTab]); },
       loadRun: (turn) => new Promise((land) => { reads.push({ turn, land: () => land() }); }),
       later: (fn, ms) => {
@@ -387,7 +386,7 @@ describe("Views V2: the views, per chat", () => {
     const c = sessionChat("pulse", { turns: [checklist(["done", "doing"])] });
     c.viewTab = "plan";
     views.setChat(c);
-    assert.match(textOf(plan), /^Checklist\|1 of 2 done\|Run log\|Step 1\|Step 2\|between turns\|/);
+    assert.match(textOf(plan), /^Checklist\|1 of 2 done\|Step 1\|Step 2\|between turns\|/);
     c.turns[0] = checklist(["done", "done", "doing"]);
     views.pulse();
     views.pulse();
@@ -396,7 +395,7 @@ describe("Views V2: the views, per chat", () => {
     assert.equal(textOf(badgeOf(slot, "plan")), "1/2", "nothing repainted before it is due");
     /** @type {() => void} */ (due.shift())();
     assert.equal(textOf(badgeOf(slot, "plan")), "2/3");
-    assert.match(textOf(plan), /^Checklist\|2 of 3 done\|Run log\|Step 1\|Step 2\|Step 3\|between turns\|/);
+    assert.match(textOf(plan), /^Checklist\|2 of 3 done\|Step 1\|Step 2\|Step 3\|between turns\|/);
     views.pulse();
     assert.equal(due.length, 1, "the next burst gets its own");
   });
@@ -487,7 +486,7 @@ describe("Views V2: the views, per chat", () => {
     reads[0].land();
     await settle();
     assert.equal(textOf(badgeOf(slot, "plan")), "1/3");
-    assert.match(textOf(plan), /^Checklist\|1 of 3 done\|Run log\|Step 1\|Step 2\|between turns\|Step 3\|/);
+    assert.match(textOf(plan), /^Checklist\|1 of 3 done\|Step 1\|Step 2\|between turns\|Step 3\|/);
 
     // A run gone from the log lands with nothing: asked once, and the view draws what the turns hold.
     // (fails before: yes — HarnessV4_Tasks U4: a turn that ended is read like this one, and the view emptied itself
@@ -506,7 +505,7 @@ describe("Views V2: the views, per chat", () => {
     assert.equal(plan.kids[0], standing, "landed with nothing new: painted in place, the same nodes (plan.js)");
     views.draw();
     assert.equal(reads.length, 2, "asked once, whatever it answered");
-    assert.match(textOf(plan), /^Checklist\|1 of 3 done\|Run log\|Step 1\|Step 2\|between turns\|Step 3\|/);
+    assert.match(textOf(plan), /^Checklist\|1 of 3 done\|Step 1\|Step 2\|between turns\|Step 3\|/);
     // Another view shown meanwhile, the Plan view is emptied as ever; shown again mid-read, it is blank, as a first draw is.
     const late = { n: 5.5, history: true, status: "done", runId: "run-5b" };
     c.turns.push(late);
@@ -516,7 +515,7 @@ describe("Views V2: the views, per chat", () => {
     assert.deepEqual([reads.length, plan.kids], [3, []], "nothing of this chat's stands: blank until the read lands");
     reads[2].land();
     await settle();
-    assert.match(textOf(plan), /^Checklist\|1 of 3 done\|Run log\|Step 1\|Step 2\|between turns\|Step 3\|/);
+    assert.match(textOf(plan), /^Checklist\|1 of 3 done\|Step 1\|Step 2\|between turns\|Step 3\|/);
 
     // A run followed live after the reload comes with its stream; a turn of this page with no run is passed over; a
     // read turn is not read again.
@@ -604,7 +603,6 @@ describe("Views V3: an agent's thread brought, on the Agents tab", () => {
       mk: fakeH,
       api: async () => null,
       openAgent: () => {},
-      openRunLog: () => {},
       onShow: (chat) => { shown.push([chat.id, chat.viewTab]); },
       loadRun: () => Promise.resolve(),
       later: () => {},
@@ -646,9 +644,9 @@ describe("Views V2: the side pane", () => {
     assert.deepEqual([fresh.cols, fresh.shown], [[], false]);
     const host = readFileSync(new URL("../src/ui/harness/panes/pane-host.js", import.meta.url), "utf8");
     assert.match(host, /const first = cb\.panes\.find\(\(p\) => !T\.onTop\(L, p\.id\)\);\s*if \(!T\.shownOf\(L, key, room\)\.length\) return first \? openTab\(first\.id, o\) : undefined;/, "shown with none open: the first pane not on top");
-    const known = ["changes", "outputs", "files", "terminal", "run"];
+    const known = ["changes", "outputs", "files", "terminal", "plan"];
     assert.deepEqual(paneButtonsOf(null, known), ["changes", "terminal"]);
-    assert.deepEqual(paneButtonsOf('["run","gone","changes","run"]', known), ["changes", "run"], "the person's picks: known ones, once each, in the panes' order");
+    assert.deepEqual(paneButtonsOf('["plan","gone","changes","plan"]', known), ["changes", "plan"], "the person's picks: known ones, once each, in the panes' order");
     assert.deepEqual(paneButtonsOf("{junk", known), ["changes", "terminal"]);
   });
 
@@ -678,7 +676,7 @@ describe("Views V2: the side pane", () => {
     assert.ok(side.length && views.includes(".app-shell.pane-float-open .vw-team"), "the Team view alone still makes the room");
   });
 
-  // (fails before: yes — the G3f drive: the Plan view's links — Open a worker, a reviewer, the Run log — wore the
+  // (fails before: yes — the G3f drive: the Plan view's links — Open a worker, a reviewer — wore the
   // browser's own button, boxed and grey, in both themes: the kit's link has its style inside a widget's .inst alone)
   test("the Plan view's links are the kit's text links, in the view's blue", () => {
     const css = readFileSync(new URL("../src/ui/harness/views/views.css", import.meta.url), "utf8");
@@ -748,7 +746,7 @@ describe("Views V2: the side pane", () => {
     assert.ok(list, "the pane list");
     const rows = [...list[1].matchAll(/\{\s*id: "([^"]+)", (?:label: "[^"]+"|get label\(\) \{[^\n]*?\}), icon: "([^"]+)"/g)];
     // A lead's Threads last (the owner's design of 11-30, screen 6): its button the chat's, shown while it has threads.
-    assert.deepEqual(rows.map((r) => r[1]), ["changes", "outputs", "files", "terminal", "browser", "run", "next-request", "plan", "threads"]);
+    assert.deepEqual(rows.map((r) => r[1]), ["changes", "outputs", "files", "terminal", "browser", "next-request", "plan", "threads"]);
     // Files alone goes inside an IDE that shows the project's files itself (lib/host-profile.js): its project view.
     assert.equal(list[2], `!GUEST && (p.id !== "files" || !HOST.has("files"))`);
     assert.equal(new Set(rows.map((r) => r[2])).size, rows.length, "no two tabs wear the same glyph");

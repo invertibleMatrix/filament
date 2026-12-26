@@ -446,7 +446,7 @@ describe("the page's turn-end read", () => {
     assert.equal(p.chat.served?.version, "m.7");
   });
 
-  // (fails before: yes — the held turns kept the run id the read before had given them, and Watch the run found none)
+  // (fails before: yes — the held turns kept the run id the read before had given them, and what read its run found none)
   test("a run the sweep removed leaves its held turn with no run id after the next turn-end read", async () => {
     const c = chatWithRuns();
     try {

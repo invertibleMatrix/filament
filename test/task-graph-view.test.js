@@ -117,9 +117,8 @@ describe("TaskGraph G1: the view", () => {
     /** @type {string[]} */
     const chose = [];
     /** @type {number} */
-    let logs = 0;
-    const { el, flow, shown, mode } = drawGraph(graph, { h: fakeH, now: NOW, onChoose: (id) => chose.push(id), onRunLog: () => logs++ });
-    assert.equal(textOf(one(el, "tg-head")), "Task graph|1 of 4 done · 1 running · 5 min|Ship the parser|Run log");
+    const { el, flow, shown, mode } = drawGraph(graph, { h: fakeH, now: NOW, onChoose: (id) => chose.push(id) });
+    assert.equal(textOf(one(el, "tg-head")), "Task graph|1 of 4 done · 1 running · 5 min|Ship the parser");
     // (E41 P4, HarnessV4_TaskGraphPlus_Design) No ledger, bar, dashed outlines, islands or key: the boxes on the
     // canvas, and the lines between them, say it. The rail is the chat's side's.
     for (const gone of ["tg-ledger", "tg-bar", "tg-keys", "tg-key", "tg-isle", "tg-lane", "tg-foot", "inst-head", "tg-step", "tg-rail", "tg-node-rel", "tg-key-pick", "tg-detail"]) assert.equal(byClass(el, gone).length, 0, gone);
@@ -155,8 +154,6 @@ describe("TaskGraph G1: the view", () => {
     assert.deepEqual(byClass(one(el, "tg-card"), "tg-chip").map((x) => [x.attrs.class, x.attrs.title]), [["tg-chip is-done", "t1: done"], ["tg-chip is-waiting", "t4: waiting"]]);
     nodeOf(el, "t1").dispatch("click");
     assert.deepEqual(chose, ["t1"]);
-    buttonsOf(one(el, "tg-head")).forEach((b) => b.dispatch("click"));
-    assert.equal(logs, 1, "Run log, in the head");
     // A done task's card: what was done first, then what it was to be done when — the evidence given at its done.
     const t1 = drawGraph(graph, { h: fakeH, now: NOW, chosen: "t1" }).el;
     assert.equal(textOf(one(t1, "tg-card")), "t1|Lexer|done|the agent · done 2 min ago · took 2 min|Needed by|t2|t3|What was done|Lexer with 40 tests|Done when|the lexer's tests pass|Evidence, given at its done|npm test: 40 passed|Writes|src/lex.js");
@@ -1310,7 +1307,7 @@ describe("TaskGraph G3: a review's rounds, drawn", () => {
       return body;
     };
     let body = draw();
-    assert.equal(one(body, "tg-foot"), undefined, "no foot: the head has Run log");
+    assert.equal(one(body, "tg-foot"), undefined, "no foot: the head has its tools");
     // What else reads the session's tasks reads the same graph.
     assert.deepEqual(planView.graphOf(chat, { api: async () => null, onLand: () => {} }).tasks.map((/** @type {any} */ t) => [t.id, t.state]), [["t1", "done"], ["t2", "review"], ["t3", "running"]]);
     // A task chosen elsewhere opens: its card, the view following it into sight though it was chosen — once: the

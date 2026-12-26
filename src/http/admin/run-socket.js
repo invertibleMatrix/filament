@@ -1,7 +1,7 @@
 // @ts-check
 // A page's run follows, on one WebSocket (`/api/runs/socket`). A browser gives a page six HTTP/1.1 connections to this
 // host, shared by every window of the app, and each run the harness followed held one as an event stream for as long
-// as the run ran — the chats running in the background, their threads, the Run pane's views — so with a handful of
+// as the run ran — the chats running in the background, their threads — so with a handful of
 // chats at work every other request, the transcript of the chat just clicked among them, waited in line. A WebSocket
 // counts against none of the six. One socket carries every follow of the page, each the run's stream as
 // `GET /runs/:id/events?stream=1` sends it (http/admin/runs.js), keyed by the follow it belongs to:

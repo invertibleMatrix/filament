@@ -70,7 +70,6 @@ export function tokensWidget(ctx) {
       if (!t?.total) return note(h, "No request has booked on this chat yet.");
       return group(h, ...parts().map((p) => row(h, { label: p.label, value: `${p.value.toLocaleString("en-US")} tokens` })), row(h, { label: "Requests", value: String(t.requests) }));
     },
-    link: () => ({ label: "Open the run", onClick: () => ctx.openPane?.("run") }),
   };
 }
 
@@ -85,7 +84,6 @@ export function activityWidget(ctx) {
     icon: "listTodo",
     state: () => `${figures().turns} turn${figures().turns === 1 ? "" : "s"}`,
     empty: () => !figures().turns,
-    tileTrail: (mk) => link(mk, "Open the run", () => ctx.openPane?.("run")),
     tile: (mk, size) => {
       const a = figures();
       // Older turns were kept before Filament counted their calls: the counts are the counted turns', said so.
@@ -115,7 +113,6 @@ export function activityWidget(ctx) {
         a.counted < a.turns ? note(h, `${a.turns - a.counted} older turn${a.turns - a.counted === 1 ? " was" : "s were"} kept before Filament counted their calls; they count none.`) : null,
       ].filter(Boolean);
     },
-    link: () => ({ label: "Open the run", onClick: () => ctx.openPane?.("run") }),
   };
 }
 

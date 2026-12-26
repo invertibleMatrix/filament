@@ -1681,7 +1681,6 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
   -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8); box-shadow: var(--aq-lift);
 }
 .pane-empty { color: var(--aq-label-3); }
-.prompt-card { border-color: var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
 
 /* The new-chat page: the greeting, the folder and the start as capsules and cards. */
 .empty-chat .greet { font-weight: 700; letter-spacing: -0.025em; color: var(--aq-label); }

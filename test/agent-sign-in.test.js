@@ -10,10 +10,9 @@
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import * as limits from "../src/core/agent-limits.js";
 import * as detect from "../src/adapters/agents/acp/detect.js";
 import * as failures from "../src/adapters/agents/acp/failures.js";
@@ -27,6 +26,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { mockTimers } from "./helpers/clock.js";
 import { NODE } from "./helpers/runtime.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @typedef {import("../src/core/agent-limits.js").SignInReading} SignInReading */
 /** @typedef {import("../src/core/agent-limits.js").Identity} Identity */
@@ -600,7 +600,7 @@ describe("the picker offers no agent nobody is signed in to (ui/lib/accounts.js 
   // (fails before: yes — the catalogue's paint chose at once, before the accounts were read; the page needs a browser,
   // so its wiring is held by its source)
   test("the harness chooses a fresh start's model once both the catalogue and the accounts are read", () => {
-    const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "harness", "app.js"), "utf8");
+    const app = appSource();
     assert.match(app, /function pickFirstModel\(\) \{\s*pickStart\(\);\s*if \(composer\.modelName\(\) \|\| !accountsRead \|\| !state\.models\.length\) return;\s*const name = firstModel\(state\.models, state\.accounts\);/);
     assert.match(app, /onSaid: \(rows\) => \{ state\.accounts = rows; accountsRead = true; accountsMoved\(\); pickFirstModel\(\); \}/, "the accounts read");
     assert.match(app, /state\.families = models\.families \|\| \[\];\s*\/\/ [^\n]*\n\s*pickFirstModel\(\);/, "the catalogue painted");

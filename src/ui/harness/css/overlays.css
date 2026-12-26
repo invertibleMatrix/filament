@@ -96,47 +96,8 @@
 .find-count { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
 .find-hit { background: var(--color-find-highlight, color-mix(in srgb, var(--color-warning) 40%, transparent)); color: inherit; border-radius: 2px; }
 .find-hit.active { background: var(--color-find-highlight-active, var(--color-warning)); }
-
-/* the control room */
-.run-spine { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; overflow-y: auto; height: 100%; }
-.run-metrics { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.run-metric { display: flex; flex-direction: column; gap: 1px; }
-.run-metric-label { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-.run-metric-value { font-family: var(--mono); font-size: var(--text-ui-lg); }
-.run-stations { display: flex; flex-direction: column; gap: 8px; }
-.run-station { position: relative; padding-left: 16px; }
-.run-rail { position: absolute; left: 4px; top: 0; bottom: -8px; width: 1px; background: var(--color-workflow-trace, var(--color-border)); }
-.run-rail.passed { background: var(--color-workflow-trace-strong, var(--color-foreground-subtle)); }
-.run-rail.live { background: repeating-linear-gradient(to bottom, var(--color-warning) 0 4px, transparent 4px 8px); animation: wf-march 1s steps(8) infinite; }
-.run-station:last-child .run-rail { bottom: 0; }
-.run-station-head { display: flex; align-items: center; gap: 8px; height: 32px; }
-.run-lamp { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1.5px solid var(--color-foreground-subtlest); }
-.run-lamp.running { background: var(--color-warning); border-color: var(--color-warning); animation: wf-beat 1.6s steps(6) infinite; }
-[data-motion="reduced"] :is(.run-rail.live, .run-lamp.running) { animation: none; }
-.run-lamp.done { background: var(--color-success); border-color: var(--color-success); }
-.run-lamp.failed { background: var(--color-destructive); border-color: var(--color-destructive); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-destructive) 30%, transparent); }
 @keyframes wf-beat { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.7; } 37.5%, 62.5% { opacity: 0.48; } 50% { opacity: 0.4; } }
-.run-station-title { font-size: var(--text-ui-base); font-weight: 500; }
-.run-thought { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); padding: 0 0 4px 18px; }
-.run-body { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); padding: 0 0 4px 18px; white-space: pre-wrap; }
-.run-body.ask { color: var(--color-warning); }
-.run-body.budget { color: var(--color-warning); }
-.run-body.compaction { color: var(--color-primary); }
-.run-body.folding { color: var(--color-primary); font-style: italic; }
-.run-scrub-row { display: flex; align-items: center; gap: 8px; height: 32px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-.run-scrub { flex: 1; appearance: none; height: 2px; border-radius: 1px; background: var(--color-workflow-trace, var(--color-border)); outline: none; }
-.run-scrub::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; border-radius: 50%; background: var(--color-warning); cursor: pointer; }
-.app-shell.control-room-open .side-frame,
-.app-shell.control-room-open .collapsed-rail,
-.app-shell.control-room-open .side-gutter { display: none; }
-.control-room { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; background: var(--color-background); }
-.cr-bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-bottom: 1px solid var(--color-border); flex: none; }
-.cr-title { font-weight: 500; }
-.cr-status { height: 40px; line-height: 40px; padding: 0 16px; border-bottom: 1px solid var(--color-border); color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
-.cr-spine { flex: 1; min-height: 0; overflow-y: auto; }
-.cr-composer.hidden, .pane-note.hidden { display: none; }
-.cr-composer { display: flex; gap: 8px; align-items: flex-end; padding: 8px 12px; border-top: 1px solid var(--color-border); flex: none; }
-.cr-mail { flex: 1; resize: none; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-background); color: inherit; padding: 6px 8px; font: inherit; font-size: var(--text-ui-base); }
+.pane-note.hidden { display: none; }
 @keyframes wf-march { to { background-position: 0 8px; } }
 /* One gate for every animation in this sheet: a user who asked for less motion gets the end state immediately. A
    transition stops outright: a short one on every element hands a script that sets a style and measures at once the

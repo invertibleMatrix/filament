@@ -320,11 +320,5 @@ test("a run the server does not hold is said to whoever follows it: missing, the
     follower?.stop();
     await runs.close();
   }
-  // The two views that draw a run from its log say so, instead of a lamp that runs for ever.
-  const pane = readFileSync("src/ui/harness/panes/run.js", "utf8");
-  assert.match(pane, /onMissing: \(\) => \{ missing = true; if \(el\.isConnected\) paint\(\); \},/);
-  assert.match(pane, /missing \? h\("p", \{ class: "pane-note", "data-key": "missing" \}, RUN_GONE\) : null,/);
-  const room = readFileSync("src/ui/harness/control-room.js", "utf8");
-  assert.match(room, /onMissing: \(\) => \{\s+note\.textContent = RUN_GONE;\s+note\.classList\.remove\("hidden"\);\s+\},/);
   assert.match(readFileSync("src/ui/harness/lib/api.js", "utf8"), /export const RUN_GONE = "This run's log is no longer kept: what is drawn is all it had\.";/);
 });

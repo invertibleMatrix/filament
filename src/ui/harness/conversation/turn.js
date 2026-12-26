@@ -1139,7 +1139,7 @@ export function foldActLook(b, look) {
  * beside the actions and never among them, so it shows with no pointer on the turn (`reviewedChip`); so has a turn that
  * made artifacts or pictures its Made chip, before it (made-chip.js).
  * @param {any} turn
- * @param {{ onCopy: (e: MouseEvent) => void, onFork: () => void, onRetry: () => void, onWatchRun: () => void, onExplain?: () => void, onReviewed?: () => void, onReviewAccounts?: () => void, onFold?: () => void, folded?: () => FoldLook, made?: () => import("./made-chip.js").MadeItem[], onMade?: (item: import("./made-chip.js").MadeItem) => void }} cb
+ * @param {{ onCopy: (e: MouseEvent) => void, onFork: () => void, onRetry: () => void, onExplain?: () => void, onReviewed?: () => void, onReviewAccounts?: () => void, onFold?: () => void, folded?: () => FoldLook, made?: () => import("./made-chip.js").MadeItem[], onMade?: (item: import("./made-chip.js").MadeItem) => void }} cb
  *   `onReviewed`: a guided Reviewed chip's press; `onFold`: Collapse's press, which closes the turn's work or opens it,
  *   said as `folded` says the folds stand now (`foldActLook`, which the timeline says again as they move); `made`: what
  *   the turn made now, and `onMade` one of them picked from the Made chip's list
@@ -1172,7 +1172,6 @@ export function footerEl(turn, cb, asked = false) {
           ] : []),
           ...(explain || turn.runId ? [{ type: "separator" }] : []),
           ...(explain ? [{ label: "Explain this request", icon: "scrollText", desc: "How it was composed: shapes, memory, the settings in force", onClick: explain }] : []),
-          ...(turn.runId ? [{ label: "Watch the run", icon: "eye", onClick: cb.onWatchRun }] : []),
         ];
         // On the button pressed, the one that stands: a footer drawn again over the one on the page spent the one made
         // here, and the press holds none of what it made.

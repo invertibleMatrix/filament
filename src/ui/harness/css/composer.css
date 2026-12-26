@@ -173,20 +173,6 @@
 .pane-empty { padding: 24px 8px; text-align: center; color: var(--color-foreground-subtle); font-size: var(--text-ui-base); }
 .pane-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); margin: 4px 0; }
 .pane-sub { font-size: var(--text-ui-base); margin: 12px 0 4px; }
-.pane-changes { margin: 0; padding-left: 18px; font-size: var(--text-ui-sm); }
-.pane-table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; }
-.pane-table th, .pane-table td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--color-border); }
-.pane-table th:first-child, .pane-table td:first-child { text-align: left; }
-.pane-table th { color: var(--color-foreground-subtlest); font-weight: 500; }
-.prompt-card { border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
-.prompt-card summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; list-style: none; font-size: var(--text-ui-sm); }
-.prompt-card summary::-webkit-details-marker { display: none; }
-.prompt-tag { border: 1px solid var(--color-border); border-radius: 4px; padding: 1px 6px; font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); flex: none; }
-.prompt-model { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.prompt-usage { margin-left: auto; font-family: var(--mono); color: var(--color-foreground-subtlest); flex: none; }
-.prompt-detail { padding: 8px 12px; border-top: 1px solid var(--color-border); }
-.prompt-msg { margin-bottom: 8px; }
-.prompt-msg pre { margin: 2px 0 0; white-space: pre-wrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .pane-overview-label { padding: 6px 4px 2px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
 .pane-overview-row { text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: var(--text-ui-base); }
 .pane-overview-row:hover { background: var(--color-surface-hover); }

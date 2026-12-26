@@ -1550,7 +1550,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
   // (fails before: yes — nothing in a turn's footer said a watcher read it)
   test("a turn a watcher read has a Reviewed chip at the far end of its footer's row, shown with no pointer on it: plain where it sent nothing, guided where it wrote, counted where several read it; its tip says who, when and what came of it", async () => {
     const { footerEl } = await import(TURN);
-    const acts = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+    const acts = { onCopy() {}, onFork() {}, onRetry() {} };
     /** @param {any[]} [reviews] */
     const done = (reviews) => ({ n: 3, status: "done", history: true, startedAt: at(14), endedAt: at(14, 5), blocks: [], ...(reviews ? { reviews } : {}) });
     /** @param {any[]} [reviews] @returns {any} */
@@ -1591,7 +1591,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     const host = /** @type {any} */ (document.createElement("div"));
     doc.document.body.append(host);
     try {
-      const tl = createTimeline(host, /** @type {any} */ ({ onRetry() {}, onFork() {}, onWatchRun() {} }));
+      const tl = createTimeline(host, /** @type {any} */ ({ onRetry() {}, onFork() {} }));
       /** @param {number} n @param {any} [o] */
       const t = (n, o = {}) => ({ n, status: "done", past: false, history: true, userText: `Message ${n}`, blocks: [], steers: [], segments: [], startedAt: at(14, n), endedAt: at(14, n) + 30_000, ...o });
       /** @type {any} */

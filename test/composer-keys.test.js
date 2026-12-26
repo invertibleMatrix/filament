@@ -1073,9 +1073,3 @@ describe("what the box takes in", () => {
   });
 });
 
-// (fails before: yes — the control room sent a steer as an input method's word ended)
-test("the control room's Enter sends nothing as an input method's word ends", () => {
-  const ime = /e\.key === "Enter" && !e\.shiftKey && !e\.isComposing && e\.keyCode !== 229\) \{ e\.preventDefault\(\); /;
-  const room = readFileSync("src/ui/harness/control-room.js", "utf8");
-  assert.match(room.slice(room.indexOf('mail.addEventListener("keydown"')), new RegExp(`^mail\\.addEventListener\\("keydown", \\(e\\) => \\{\\s*(//[^\\n]*\\n\\s*)?if \\(${ime.source}steer\\(\\); \\}`));
-});

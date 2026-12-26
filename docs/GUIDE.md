@@ -7103,10 +7103,11 @@ but its screenshots are files in the temp folder, outside the project, which the
   command center, Past chats under the box's `#`, a notification's *Chat completed*, Settings' *Old chats* and *When
   a chat finishes*, the Start's "Filament's agent loop runs this chat". *Task* means a task of the task graph, the one a
   worker or an agent on the side is given, or a coding agent's background task — never the chat itself.
-- **The panes** keep what you use beside the conversation: Changes, Outputs, Files, Terminal and Run, then Next
-  request. An agent's thread can stand beside the chat too, as a tile of its own (a press on the agent's row in the
-  chat or the left bar, or **Open beside** in the Agents tab); its head has the way back to the same thread in the Agents tab. **Run** shows the run in three depths: *Rounds*, a station per round; *Calls*, every model call
-  of the chat under the newest reply's figures; *For developers*, the token table, the network and what Filament did.
+- **The panes** keep what you use beside the conversation: Changes, Outputs, Files and Terminal, then Next request.
+  An agent's thread can stand beside the chat too, as a tile of its own (a press on the agent's row in the
+  chat or the left bar, or **Open beside** in the Agents tab); its head has the way back to the same thread in the
+  Agents tab. Every model call of a chat is in Settings › **Requests**; in the chat, a tool call's
+  **Show the prompt that made this call** opens the request behind it.
   **Next request** shows what the next message sends, part by part (Filament's part, the conversation, your draft as
   you type) and turn by turn; in a coding agent's chat it is **In the window**, what the agent holds now, and its
   compactions. Over them in the header, **Changes** and **Terminal** have buttons of their own

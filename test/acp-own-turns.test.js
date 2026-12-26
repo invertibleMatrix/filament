@@ -1513,7 +1513,7 @@ describe("the page's side of a turn of the agent's own (HarnessV3-ACP AC3-9)", (
   test("its footer offers no Retry: there is no text of the developer's to send again", () => {
     const doc = stubDocument();
     try {
-      const cb = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+      const cb = { onCopy() {}, onFork() {}, onRetry() {} };
       /** @param {any} turn */
       const titles = (turn) => /** @type {any} */ (footerEl(turn, cb)).querySelectorAll("button").map((/** @type {any} */ b) => String(b.getAttribute("title")).split(" — ")[0]);
       assert.deepEqual(titles({ n: 2, status: "done", own: claude }), ["Copy", "Fork from here"]);

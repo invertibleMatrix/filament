@@ -391,14 +391,17 @@ export function toldWidget(ctx) {
     const rows = rec ? contextSources(rec).rows : [];
     return TOLD_PARTS.map((p) => ({ ...p, value: rows.find(([l]) => l === p.label)?.[1] || 0 })).filter((p) => p.value > 0);
   };
-  const read = () => ctx.openPane?.(coder(ctx) ? "next-request:now" : "run:calls");
+  // A coding agent's window, piece by piece, else the newest request in its sheet: none before the chat's first.
+  const request = () => String(ctx.live()?.rec?.id || "");
+  const read = () => (coder(ctx) ? ctx.openPane?.("next-request:now") : ctx.openRequest?.(request()));
+  const toRead = () => !!coder(ctx) || !!request();
   return {
     id: "told",
     label: "What the agent is told",
     icon: "notepadText",
     state: () => (parts().length ? tok(parts().reduce((n, p) => n + p.value, 0)) : "—"),
     tileSub: () => "read only",
-    tileTrail: (mk) => link(mk, "Read it", read),
+    tileTrail: (mk) => (toRead() ? link(mk, "Read it", read) : null),
     tile: (mk) => {
       const c = coderName(ctx);
       const list = parts();
@@ -410,7 +413,7 @@ export function toldWidget(ctx) {
     now: () => note(h, coder(ctx)
       ? "What fills the agent's window now, read from its own session: its instructions and tools, what Filament put in, and the talk. Read it opens each piece in its own words."
       : "The prompt's parts as the newest request carried them, from its record. Read it opens the request itself."),
-    link: () => ({ label: coder(ctx) ? "Read what is in the window" : "Read the newest request", onClick: read }),
+    link: () => (toRead() ? { label: coder(ctx) ? "Read what is in the window" : "Read the newest request", onClick: read } : null),
   };
 }
 

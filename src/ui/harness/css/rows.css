@@ -241,8 +241,6 @@
 .meter-pop-link { border: 0; background: none; padding: 0; color: var(--color-primary); font-size: var(--text-ui-sm); cursor: pointer; }
 .meter-pop-link:hover { text-decoration: underline; }
 .meter-pop .zc-btn { flex: none; margin-left: auto; }
-.meter-swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; }
-.meter-swatch.held { background: repeating-linear-gradient(45deg, transparent 0 3px, color-mix(in srgb, var(--color-foreground) 30%, transparent) 3px 6px); }
 .term-none { padding: 4px 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
 
 /* ---- command center (§5.11) ---- */

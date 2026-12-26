@@ -219,7 +219,6 @@ test("the views' host tells the plan's work at each paint of its badges: none wh
     mk: fakeH,
     api: async () => null,
     openAgent: () => {},
-    openRunLog: () => {},
     onShow: () => {},
     loadRun: () => new Promise(() => {}),
     later: () => {},

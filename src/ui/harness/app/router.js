@@ -6,7 +6,6 @@ import { GUEST } from "../lib/visit.js";
 import { topOf, viewOf } from "../views/host.js";
 import { chatReleased } from "../lib/release.js";
 import { hostFolder } from "../lib/host-profile.js";
-import { renderControlRoom } from "../control-room.js";
 import { renderArtifactView } from "../artifact-view.js";
 import { renderArtifactsPage } from "../artifacts-page.js";
 import { copyText } from "../lib/clipboard.js";
@@ -153,7 +152,6 @@ export function createRouter(page) {
     // The room tears itself down when its element goes, but only if it was removed from the parent it was mounted in.
     // Settings renders into the same frame, so the room must go first or it stays mounted over the settings page.
     const frame = shell.mainFrame;
-    if (route.kind !== "control-room") frame.querySelector(":scope > .control-room")?.remove();
     if (route.kind !== "settings") frame.querySelector(":scope > .settings")?.remove();
     if (route.kind !== "library") frame.querySelector(":scope > .library")?.remove();
     // A Space left keeps your look now, not at its next tick: one opened again at once reads it (the Hunter on S1).
@@ -261,11 +259,6 @@ export function createRouter(page) {
       if (c?.chainId) openOverviewAt(route.tab);
       return;
     }
-    if (route.kind === "control-room") {
-      const room = renderControlRoom(frame, route.id, { onClose: () => { location.hash = backTo(); } });
-      room.el.dataset.run = route.id;
-      return;
-    }
     if (route.kind === "artifacts") {
       renderArtifactsPage(frame, {
         onClose: () => { location.hash = backTo(); },
@@ -346,7 +339,7 @@ export function createRouter(page) {
       transcript.openFolder();
       return;
     }
-    // home, settings, control-room: the conversation view (the settings and control-room screens arrive later).
+    // home, settings: the conversation view (the settings screen arrives later).
     const current = chatOf(state.currentId);
     if (!current || current.turns.some((t) => !t.past) || current.live) {
       if (!current) newChat();

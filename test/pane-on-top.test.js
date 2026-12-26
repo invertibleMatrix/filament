@@ -473,7 +473,6 @@ describe("the header's tabs and the views host", () => {
       mk: fakeH,
       api: async () => null,
       openAgent: () => {},
-      openRunLog: () => {},
       onShow: (chat) => void shown.push([chat.id, chat.viewTab]),
       loadRun: async () => {},
       later: () => {},

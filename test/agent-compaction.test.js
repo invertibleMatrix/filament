@@ -13,7 +13,6 @@ import { createUpdateReader } from "../src/adapters/agents/acp/updates.js";
 import { createKeptMarks, KEPT_ENDS, placeKept } from "../src/core/kept-marks.js";
 import { ActivityRenderer } from "../src/app/acp-render.js";
 import { alignEvents, roundCompactingWords, roundCompactionWords, roundNotes } from "../src/ui/harness/lib/labels.js";
-import { compactionWords, stationsFrom } from "../src/ui/harness/panes/run.js";
 
 /** A translator over a recording sink. @param {string} [agent] @param {(() => string | null) | null} [session] */
 function make(agent, session = null) {
@@ -386,23 +385,6 @@ describe("the agent's own compaction, drawn (AC2-1)", () => {
     );
     assert.match(roundCompactionWords({ own: true, by: "Claude Code", result: "held", held: 1, line: 1, why: "agents" }), /because one of Claude Code's own agents is at work beside it\./);
     assert.match(roundCompactionWords({ own: true, by: "Claude Code", result: "held", held: 1, line: 1, why: "no-compact" }), /because Claude Code's session offers no \/compact\./);
-  });
-
-  test("the Run pane: at the first round's station before it, a fold in its figures; a failed one is none", () => {
-    const view = stationsFrom([
-      { type: "compacting", round: 0, own: true, by: "Codex" },
-      { type: "compaction", round: 0, own: true, by: "Codex", tokensBefore: 180000, tokensAfter: 31000 },
-      { type: "round-start", round: 1 },
-      { type: "compaction", round: 1, own: true, by: "Codex", result: "failed", error: "boom" },
-    ]);
-    assert.deepEqual(view.rounds.map((/** @type {any} */ r) => r.n), [1], "no round 0");
-    assert.deepEqual(view.rounds[0].bodies, [
-      { kind: "folding", text: "Codex is compacting its own context…" },
-      { kind: "compaction", text: "Codex compacted its own context (~180k → ~31k tok) — what came before is a summary in its session now." },
-      { kind: "folding", text: "Codex could not compact its context: boom" },
-    ]);
-    assert.deepEqual([view.metrics.rounds, view.metrics.compactions], [1, 1]);
-    assert.equal(compactionWords({ own: true, manual: true }), "The agent compacted its own context on request — what came before is a summary in its session now.");
   });
 
   test("an outside client's text: a line once it has compacted, or could not; none while it runs", () => {

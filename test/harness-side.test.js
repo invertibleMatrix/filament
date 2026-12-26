@@ -1721,7 +1721,6 @@ describe("Side: a tab among the session's views", () => {
       mk: fakeH,
       api: async () => null,
       openAgent: () => {},
-      openRunLog: () => {},
       onShow: (chat) => { shown.push([chat.id, chat.viewTab]); },
       loadRun: () => Promise.resolve(),
       later: (fn) => { due.push(fn); },

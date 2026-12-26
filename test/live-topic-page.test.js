@@ -2794,7 +2794,7 @@ describe("a message a card stopped before it was sent, and the rows on no record
   test("a row on no record offers no Fork and no Copy: waiting, withdrawn, or stopped by a card; Retry stays where it sends the message after all", () => {
     const doc = stubDocument();
     try {
-      const cb = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+      const cb = { onCopy() {}, onFork() {}, onRetry() {} };
       const titles = (/** @type {any} */ turn) => /** @type {any} */ (footerEl(turn, cb)).querySelectorAll("button").map((/** @type {any} */ b) => String(b.getAttribute("title")).split(" — ")[0]);
       assert.deepEqual(titles(asked(2)), ["Retry"]);
       assert.deepEqual(titles({ n: 2, status: "stopped", withdrawn: true }), ["Retry"]);
@@ -2819,7 +2819,7 @@ describe("a message a card stopped before it was sent, and the rows on no record
     assert.equal(fns.forkAt({ turns: [one, stopped] }), stopped, "a stopped turn ended with what it said");
     const doc = stubDocument();
     try {
-      const cb = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+      const cb = { onCopy() {}, onFork() {}, onRetry() {} };
       const titles = (/** @type {any} */ turn) => /** @type {any} */ (footerEl(turn, cb)).querySelectorAll("button").map((/** @type {any} */ b) => String(b.getAttribute("title")).split(" — ")[0]);
       assert.deepEqual(titles({ n: 2, status: "error", error: "overloaded" }), ["Copy", "Retry"], "failed");
       assert.ok(titles({ n: 2, status: "done", paused: { kind: "question" } }).includes("Fork from here"), "waiting on its question");

@@ -11,7 +11,6 @@ import { fileURLToPath } from "node:url";
 
 import { KNOBS } from "../src/services/session-settings.js";
 import { usableWindow, roundsHead, roundsLead, ROUNDS_LINE, COMPACTION_SYSTEM } from "../src/app/sessions/compaction.js";
-import { compactionWords, stationsFrom, windowLine } from "../src/ui/harness/panes/run.js";
 import { turnStateWords, windowSourceWords, verdictWords } from "../src/ui/harness/lib/labels.js";
 import { WIDGETS, DEFAULT_LAYOUT, TILES, widgetsFor } from "../src/ui/harness/widgets/registry.js";
 import { mountWidgets } from "../src/ui/harness/widgets/host.js";
@@ -121,34 +120,6 @@ describe("Step 4: the owners", () => {
 // ---------------------------------------------------------------------------------------------------
 
 describe("Step 4: the run card's, the live turn's and the window's words", () => {
-  // (fails before: yes — the three shapes printed "rounds undefined–undefined")
-  test("compactionWords says each of the loop's three compaction shapes in a sentence, never undefined (D6)", () => {
-    const rounds = compactionWords({ type: "compaction", fromRound: 3, toRound: 7, tokensBefore: 180_000, tokensAfter: 22_000 });
-    assert.equal(rounds, "Compacted rounds 3–7 into a summary (~180k → ~22k tok).");
-    // HarnessV3-Compaction Phase 1b: a summary the fork wrote from the loop's warm cache says so.
-    assert.equal(compactionWords({ type: "compaction", fromRound: 3, toRound: 7, tokensBefore: 180_000, tokensAfter: 22_000, fork: true }), "Compacted rounds 3–7 into a summary written from the warm cache (~180k → ~22k tok).");
-    assert.match(compactionWords({ type: "compaction", stoodDown: true }), /standing down for the rest of this turn/);
-    assert.equal(compactionWords({ type: "compaction", why: "overflow-refusal", cleared: 4, folded: true }), "The provider refused a round for size — retried once after clearing 4 old tool results and summarizing the oldest rounds into one.");
-    assert.match(compactionWords({ type: "compaction", why: "overflow-refusal", folded: true, local: true }), /folding the oldest rounds without a model/);
-    assert.equal(compactionWords({ type: "compaction", why: "overflow-refusal" }), "The provider refused a round for size — retried once, with nothing to clear or summarize.");
-    for (const e of [{ stoodDown: true }, { why: "overflow-refusal", cleared: 1 }, { fromRound: 1, toRound: 2, tokensBefore: 5000, tokensAfter: 1000 }])
-      assert.equal(/undefined|NaN/.test(compactionWords(e)), false, JSON.stringify(e));
-  });
-
-  // (fails before: yes — a Compact that folded nothing read "Compacted rounds undefined–undefined into a summary
-  // (~1k → ~1k tok)." in the Run pane, and counted as a compaction)
-  test("a Compact that folded nothing says so in the Run pane, and is no compaction in its figures", () => {
-    assert.equal(compactionWords({ type: "compaction", round: 2, manual: true, result: "little" }), "Compact asked — this turn has too little finished work to summarize yet; nothing was summarized.");
-    assert.equal(compactionWords({ type: "compaction", round: 2, manual: true, result: "empty" }), "Compact asked — the summarizer came back empty, so nothing was summarized.");
-    const view = stationsFrom([{ type: "round-start", round: 1 }, { type: "compaction", round: 1, manual: true, result: "little" }]);
-    assert.deepEqual([view.rounds[0].bodies.map((/** @type {any} */ b) => b.kind), view.metrics.compactions], [["folding"], 0]);
-  });
-
-  test("the window line: its size, where the number came from, the compaction line (D6)", () => {
-    assert.equal(windowLine({ window: 256_000, source: "endpoint", usable: 197_000 }), "Window 256k — from the provider's model list · compacts 197k");
-    assert.equal(windowLine({ window: null }), "Window unknown for this model — the window machinery stands down.");
-  });
-
   // (fails before: yes — the live fold said nothing but the timer)
   test("turnStateWords: thinking, running N tool calls, running a hook, reading results (D6)", () => {
     assert.equal(turnStateWords({ to: "planning", why: "round 2" }), "thinking");

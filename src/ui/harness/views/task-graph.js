@@ -3,7 +3,7 @@
 // the Plan page made one page, HarnessV4_TaskGraphPlus_Design E41 P4; the Product agent's redesign of 11-05, the
 // owner's yes): the session's graph as the Plan page shows it, from top to bottom as a flow is drawn. The head: the
 // goal, how much is done, what runs, asks you or failed, the time and what its agents or workers spent, a straight
-// line's fact, the page's tools and Run log; a closed graph's outcome under it, in a sentence; the ready tasks that can
+// line's fact, the page's tools; a closed graph's outcome under it, in a sentence; the ready tasks that can
 // run side by side, offered. On the Plan tab the graph is one canvas (lib/graph-boxes.js lays it out): a row a step,
 // never wrapped — a wide graph opens as small as its words read and pans, Fit drawing it whole — each task one line
 // in its row, placed from the needs and the order the tasks were added, never their state, so nothing moves sideways
@@ -796,7 +796,7 @@ const subsWords = (sb) => (sb.live ? `${sb.done} of ${sb.live} done${sb.dropped 
 
 /**
  * The graph drawn whole (HarnessV4_TaskGraphPlus_Design, E41 P4; the Product agent's redesign of 11-05, the owner's
- * yes): the head — its figures, the goal, a straight line's fact (D18), the page's tools and Run log — the held
+ * yes): the head — its figures, the goal, a straight line's fact (D18), and the page's tools — the held
  * callout, a closed graph's outcome, the offer of tasks that can run in parallel (D10), then the graph. On the Plan
  * tab, one canvas (lib/graph-boxes.js lays it out) under its bar — Rearrange, top to bottom or left to right, −, + and
  * Fit — the finished steps at its top
@@ -820,7 +820,7 @@ const subsWords = (sb) => (sb.live ? `${sb.done} of ${sb.live} done${sb.dropped 
  * drawing.
  * @param {any} view  graphView's answer
  * @param {{ h?: Mk, chosen?: string | null, onChoose?: (id: string) => void, popped?: Set<string>, now?: number,
- *   onRunLog?: (() => void) | null, progress?: Map<string, TaskProgress> | null,
+ *   progress?: Map<string, TaskProgress> | null,
  *   onOpenAgent?: ((id: string) => void) | null, onReview?: ((agent: string) => void) | null, onSendBack?: ((id: string, fresh: boolean) => void) | null,
  *   atWork?: boolean, kept?: KeptPane | null, hunt?: HuntPane | null, width?: number | null, height?: number | null, font?: number | null,
  *   pane?: boolean, autoPick?: boolean, fold?: { open: boolean, onToggle: () => void } | null,
@@ -968,8 +968,6 @@ export function drawGraph(view, o = {}) {
   // A plan that is one straight line is drawn as one, and the head says why it looks like a list (D18).
   const straight = straightLine(tasks);
   // The head's buttons by their keys (the page's tools give theirs): one come or gone moves no other under the pointer.
-  const runLog = o.onRunLog ? link(mk, "Run log", o.onRunLog) : null;
-  runLog?.setAttribute("data-key", "run-log");
   const headEl = mk("div", { class: "tg-head", "data-key": "head" },
     o.pane ? null : mk("span", { class: "tg-tile", "aria-hidden": "true", html: ICONS.network }),
     mk("div", { class: "tg-ht" },
@@ -977,7 +975,7 @@ export function drawGraph(view, o = {}) {
       mk("div", { class: "tg-goal" }, view.goal || "The agent's checklist"),
       straight ? mk("div", { class: "tg-fact" }, mk("span", { class: "tg-fact-ic", "aria-hidden": "true", html: ICONS.info }), "One straight line: each task waits for the one before it, so none can run in parallel.") : null,
       ownKept ? mk("button", { class: `tg-kept-graph${ownKept.graphShown ? " is-open" : ""}`, type: "button", "aria-expanded": ownKept.graphShown ? "true" : "false", onclick: () => ownKept.onGraph() }, `Kept behind the graph: ${keptWords(view.kept)}`) : null),
-    ...(o.tools?.length || o.onRunLog ? [mk("div", { class: "tg-head-acts" }, ...(o.tools || []), runLog)] : []));
+    ...(o.tools?.length ? [mk("div", { class: "tg-head-acts" }, ...o.tools)] : []));
   const graphKept = ownKept?.graphShown ? keptCard(mk, null, view.kept, ownKept, now) : null;
   graphKept?.setAttribute("data-key", "kept");
 

@@ -82,7 +82,7 @@ test("the page's one rule: an element marked data-writes, with all it holds, is 
 // which this test does not read)
 test("a reply's Fork and Retry, a message's Rewind, a turn's Send without it: gone on a view-only page and back at once; Copy and Details stay", () => {
   const turn = { status: "done", requestId: "r1", reply: { text: "The parser is built." }, facts: {}, startedAt: Date.now() - 1000, endedAt: Date.now() };
-  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {}, onExplain() {} }));
+  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {}, onExplain() {} }));
   const acts = foot.querySelectorAll(".a-act");
   assert.deepEqual(acts.map((/** @type {any} */ b) => b.getAttribute("aria-label").split(" ")[0]), ["Copy", "Fork", "Retry", "Details"]);
   assert.deepEqual(across(acts), [ALL(4), ALL(4), [true, false, false, true], ALL(4)]);

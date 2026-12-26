@@ -1231,7 +1231,7 @@ describe("the host: a flow on the Agents tab", () => {
     const views = createViews({
       frame, slot,
       overview: { el: fakeH("div", {}), setShown: () => {}, paint: () => {} },
-      mk: fakeH, api: async () => null, openAgent: () => {}, openRunLog: () => {},
+      mk: fakeH, api: async () => null, openAgent: () => {},
       onShow: () => {}, loadRun: () => Promise.resolve(), later: () => {},
       parts: partsIO({ flows: () => [running], flow: pane }),
       side: /** @type {any} */ (sideIO({ rows: () => [] })),

@@ -84,7 +84,7 @@ test("what goes again: a wake names its watcher's run and its turn, no word of i
 });
 
 test("under a reply: no Retry on a watcher's wake or on a run's first message; the person's own keeps it", () => {
-  const cb = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+  const cb = { onCopy() {}, onFork() {}, onRetry() {} };
   /** @param {any} turn */
   const titles = (turn) => /** @type {any} */ (footerEl(turn, cb)).querySelectorAll("button").map((/** @type {any} */ b) => String(b.getAttribute("title")).split(" — ")[0]);
   for (const failed of [false, true]) {

@@ -618,12 +618,11 @@ test("a turn's end draws the section again: the host names the state its preview
   assert.ok(textOf(s.el).includes("≈7K after"), textOf(s.el).slice(0, 600));
 });
 
-// (proposal_ux R2, M5: the Context pane's parts went to the Run pane and the Next request pane; the sheet's door is
+// (proposal_ux R2, M5: the Context pane's parts went to the Next request pane; the sheet's door is
 // Overview's How earlier turns are kept, and the Context widget's)
 test("the page's wiring: Overview's tile opens the sheet, which draws the section from the widgets' context; the run's pulse refreshes the panes in place; the section repaints with the session view, a compaction and its Undo", () => {
   const src = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8");
   const app = appSource();
-  assert.match(app, /\{ id: "run", label: "Run", [^\n]*render: \(body, ctx\) => renderRun\(body, runCtx\(ctx\)\), refresh: \(body, ctx\) => refreshRun\(body, runCtx\(ctx\)\) \}/);
   assert.match(app, /id: "next-request", get label\(\) \{ return coderNameOf\(chatOf\(state\.currentId\)\) \? "In the window" : "Next request"; \}, [^\n]*\n\s*render: \(body, ctx\) => paintNextRequest\(body, ctx, true\), refresh: \(body, ctx\) => paintNextRequest\(body, ctx\),/);
   assert.match(app, /\(coder \? \(again \? refreshAgentWindow : renderAgentWindow\) : again \? refreshNextRequest : renderNextRequest\)\(body, nextRequestCtx\(ctx\)\);/, "a coding agent's chat shows its window there");
   assert.match(app, /openHow: \(\) => openHow\(\),/, "the widgets' door to the sheet");
@@ -636,30 +635,10 @@ test("the page's wiring: Overview's tile opens the sheet, which draws the sectio
   assert.match(host, /pulseTimer = setTimeout\(\(\) => \{ pulseTimer = null; refresh\(\); \}, 1200\);/);
   assert.match(host, /function refresh\(\) \{\s*syncKey\(\);\s*const top = topNow\(\);\s*for \(const v of \[\.\.\.\(look\.on \? shownViews\(\) : \[\]\), \.\.\.\(top \? \[top\] : \[\]\)\]\) if \(!refreshTile\(v\)\) drawTile\(v, true\);\s*\}/, "each tile in place where its pane can, and the pane on top");
   assert.match(host, /if \(!pane\?\.refresh \|\| v\.chat !== chat \|\| !v\.body\.firstChild\) return false;/, "drawn for this chat, and drawn at all");
-  const run = src("panes/run-pane.js");
-  assert.doesNotMatch(run, /howSection/, "the section is the sheet's");
-  assert.match(run, /renderRun\(body, ctx\);\s*return;\s*\}\s*refreshPart\(box, ctx\);/, "drawn again in place");
-  assert.doesNotMatch(run, /activeElement/, "typed in too: Calls' search is never drawn over (run-in-place.test.js)");
   assert.match(src("panes/next-request.js"), /export function refreshNextRequest\(body, ctx\) \{\s*const draw = drawers\.get\(body\);\s*if \(draw\) return draw\(\);/, "read again in place");
   const sheet = src("how-sheet.js");
   assert.match(sheet, /shown = howSection\(o\.how, \{ key: String\(o\.chainId\) \}\);/, "the chat's section, drawn again with the session");
   assert.match(sheet, /export function repaintContextHow\(force = false\) \{\s*shown\?\.repaint\(force\);\s*\}/);
-});
-
-// (fails before: yes — HarnessV4_Tasks U3, V4-D216: a reload brings the turns without their records, so the anatomy
-// under the section said "No reply yet." over a session with replies; mid-turn it pointed at the composer instead)
-test("Run › Calls' record: the newest finished reply's, read once where the page has none; mid-turn, the reply before", async () => {
-  const { anatomyTurn } = await import("../src/ui/harness/panes/last-reply.js");
-  const first = { n: 1, status: "done", requestId: "r1", facts: { held: 10_000 } };
-  const command = { n: 2, status: "done", command: true, requestId: "r2" };
-  const running = { n: 3, status: "streaming", requestId: "r3" };
-  assert.equal(anatomyTurn([first, command, running]), first, "a command and the running turn have no anatomy of their own");
-  assert.equal(anatomyTurn([running]), null, "the first reply is still running");
-  assert.equal(anatomyTurn([]), null);
-  const pane = readFileSync(new URL("../src/ui/harness/panes/last-reply.js", import.meta.url), "utf8");
-  assert.match(pane, /api\(`\/requests\/\$\{encodeURIComponent\(String\(turn\.requestId\)\)\}`\)/, "the record read as the meter reads it");
-  assert.match(pane, /const records = new WeakMap\(\);/, "once per turn");
-  assert.doesNotMatch(pane, /the true anatomy lands/);
 });
 
 // (fails before: yes — HarnessV4_Envelopes_Plan EN5: subagents.envelopes had no control on the page, only /set; and

@@ -4,7 +4,7 @@
 // of its views, or at `/move` with its sheet to continue on another machine open (HarnessV3-Views VW-D1; `side` since HarnessV4_Tasks E15 step 5, `overview` since proposal_ux phase 4),
 // `#/settings/<section>` the full-page settings view, `#/context/<tab>` the Session inspector's old address — the page
 // leads it to the open chat's Overview and the sheet that holds what the tab held (proposal_ux R1) —,
-// `#/control-room/<runId>` the maximised control room, `#/artifacts` the Artifacts page
+// `#/artifacts` the Artifacts page
 // (HarnessV4_Artifacts_Plan AF-D10), `#/artifacts/<name>` an artifact's full view (AF-D36), and `#/library/<page>` a
 // page of the Library — Agents, Skills, Memory (proposal_ux §4.15, phase 7), Plugins & Connectors —,
 // Memory's with the workspace it opens on (`#/library/memory/<scope>`), Plugins & Connectors' with the plugin whose
@@ -58,7 +58,7 @@ export function libraryOf(section) {
 
 /**
  * @typedef {{ kind: "home", folder?: string, openFolder?: boolean } | { kind: "task", id: string, view: string, act?: TaskAct } | { kind: "settings", section: string }
- *   | { kind: "context", tab: string } | { kind: "control-room", id: string } | { kind: "artifacts" }
+ *   | { kind: "context", tab: string } | { kind: "artifacts" }
  *   | { kind: "artifact", id: string } | { kind: "library", page: string, scope: string, part?: string }
  *   | { kind: "space", id: string, tab?: string } | { kind: "your-space" }} Route
  *   `scope`: the workspace Library › Memory opens on ("" for the first one it holds), the plugin Library › Plugins &
@@ -81,7 +81,7 @@ export function libraryOf(section) {
 const TASK_ACTS = /** @type {const} */ (["move", "fork", "project", "worktree", "watch"]);
 
 /** The routes a full-frame screen owns: it lies over the conversation, which stays as it is underneath. */
-const SCREENS = Object.freeze(["settings", "control-room", "artifacts", "artifact", "library", "space", "your-space"]);
+const SCREENS = Object.freeze(["settings", "artifacts", "artifact", "library", "space", "your-space"]);
 /** Is a route of this kind a full-frame screen (Settings, a control room, the Artifacts page, an artifact, a Library
  *  page, a Space, Your Space)? @param {string} kind */
 export const isScreen = (kind) => SCREENS.includes(kind);
@@ -162,7 +162,6 @@ export function parseRoute(hash) {
   }
   if (parts[0] === "settings") return { kind: "settings", section: parts[1] ? decoded(parts[1]) : "" };
   if (parts[0] === "context") return { kind: "context", tab: parts[1] ? decoded(parts[1]) : "map" };
-  if (parts[0] === "control-room" && parts[1]) return { kind: "control-room", id: decoded(parts[1]) };
   if (parts[0] === "artifacts" && !parts[1]) return { kind: "artifacts" };
   if (parts[0] === "artifacts" && isArtifactName(parts[1])) return { kind: "artifact", id: parts[1] };
   if (parts[0] === "library") {
@@ -200,7 +199,6 @@ export function routeFor(kind, extra = {}) {
   if (k === "task" && id) return `#/task/${encodeURIComponent(id)}${view !== VIEWS[0] && VIEWS.includes(view) ? `/${view}` : ""}`;
   if (k === "settings") return section ? `#/settings/${encodeURIComponent(section)}` : "#/settings";
   if (k === "context") return tab ? `#/context/${encodeURIComponent(tab)}` : "#/context/map";
-  if (k === "control-room" && id) return `#/control-room/${encodeURIComponent(id)}`;
   if (k === "artifacts") return "#/artifacts";
   if (k === "artifact" && id) return `#/artifacts/${encodeURIComponent(id)}`;
   if (k === "library") {

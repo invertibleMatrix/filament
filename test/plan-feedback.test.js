@@ -642,7 +642,6 @@ describe("the views' host: a chat's task graph, live", () => {
       mk,
       api: async () => null,
       openAgent: () => {},
-      openRunLog: () => {},
       onShow: () => {},
       loadRun: () => new Promise(() => {}),
       later: tick.later,

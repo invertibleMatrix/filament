@@ -148,7 +148,7 @@ test("a footer or a memory note drawn over the one that stands keeps nothing of 
   const { memoryNoteEl } = await import("../src/ui/harness/conversation/cards.js");
   const { morph } = await import("../src/ui/lib/dom.js");
   const turn = { n: 1, status: "done", runId: "run-1", endedAt: Date.now(), blocks: [], reviews: [{ guided: true, words: "read it" }] };
-  const acts = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+  const acts = { onCopy() {}, onFork() {}, onRetry() {} };
   const related = { told: 1, sessions: [{ id: "s1", title: "An earlier chat" }] };
   const told = { told: async () => ["A rule."] };
   for (const [what, make] of /** @type {[string, () => any][]} */ ([["footer", () => footerEl(turn, acts)], ["memory note", () => memoryNoteEl(related, told)]])) {

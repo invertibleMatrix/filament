@@ -1,7 +1,6 @@
 // @ts-check
-// Pure helpers behind the side panes: the git status letter, the network attempts a record carries, the
-// held-token series and its forecast, the prompt card's tag, the tab overview's age words, and the tabs a saved side
-// pane opens with. No DOM, no fetch — testable from Node, and kept out of the pane files so a pane may import the
+// Pure helpers behind the side panes: the git status letter, a request's held tokens and the next one's forecast, the
+// tab overview's age words, and the tabs a saved side pane opens with. No DOM, no fetch — testable from Node, and kept out of the pane files so a pane may import the
 // primitives (which need a window) while its arithmetic stays pure.
 import { parseArtifactTabId } from "../lib/artifacts.js";
 /**
@@ -23,48 +22,9 @@ export function statusLetter(f) {
   return { letter, cls };
 }
 
-
-/**
- * The upstream attempts a record tells about: the failover trail's failures in order, then the entry
- * that served (its attempt index, the total time, the error when the record is one) — none where nobody on the
- * route answered (`servedBy` null, HarnessV4_Tasks B10). A record without failover data is the one attempt it
- * names. Only what the record carries — a failed hop has no duration, and response headers are not recorded at all.
- * @param {any} rec
- * @returns {{ provider: string, attempt: number, http: number | null, ms: number | null, error: string | null, served: boolean }[]}
- */
-export function attemptsOf(rec) {
-  const trail = Array.isArray(rec?.failover?.trail) ? rec.failover.trail : [];
-  const out = trail.map((t, i) => ({
-    provider: String(t?.upstream || ""),
-    attempt: i + 1,
-    http: t?.status ?? null,
-    ms: null,
-    error: t?.reason ? String(t.reason).slice(0, 200) : null,
-    served: false,
-  }));
-  const servedBy = rec?.failover?.servedBy === null ? null : rec?.upstream || rec?.failover?.servedBy;
-  if (servedBy) {
-    out.push({
-      provider: String(servedBy),
-      attempt: rec?.failover?.attempt || trail.length + 1,
-      http: rec?.httpStatus ?? null,
-      ms: rec?.totalMs ?? null,
-      error: rec?.status === "error" ? String(rec?.error || "").slice(0, 200) : null,
-      served: true,
-    });
-  }
-  return out;
-}
-
 /** A record's held tokens: what the next request starts from (billed input plus both cache tokens). @param {any} rec */
 export const heldOf = (rec) =>
   (rec?.tokens?.input || 0) + (rec?.tokens?.cacheRead || 0) + (rec?.tokens?.cacheWrite || 0);
-
-/**
- * The session's held tokens per request, oldest first.
- * @param {any[]} records  @returns {number[]}
- */
-export const heldSeries = (records) => (records || []).map((r) => heldOf(r));
 
 /**
  * The forecast the plan asks for: a least-squares line over the tail of a series, read at the next
@@ -94,20 +54,6 @@ export function forecastNext(series, opts = {}) {
 }
 
 /**
- * The prompt card's tag, from what the record itself carries (the one classifier's outputs: `source`,
- * `memoryFor`, `subagentOf`, `memory.position`). A compaction is a record the memory stage stamped; memory's calls name their purpose. Goal checks and title
- * generation make no records yet, so they name no tag.
- * @param {any} rec
- * @returns {string}
- */
-export function promptTagOf(rec) {
-  if (rec?.memory?.position === "compaction") return "Compaction";
-  if (rec?.memoryFor) return rec.memoryFor.purpose ? `Memory · ${rec.memoryFor.purpose}` : "Memory";
-  if (rec?.subagentOf) return "Sub-agent";
-  return "Main session";
-}
-
-/**
  * The tab overview's age words: "just now", "{n}m ago", "{n}h ago", "{n}d ago".
  * @param {number} at  @param {number} [now]  @returns {string}
  */
@@ -120,13 +66,6 @@ export function ageOf(at, now = Date.now()) {
   if (h < 24) return `${h}h ago`;
   return `${Math.floor(h / 24)}d ago`;
 }
-
-/**
- * A record list cut to the main session's own calls: a loop's ticks, its sub-agents' calls and memory's own calls
- * carry their own rows; the token table is the chain's client traffic.
- * @param {any} rec  @returns {boolean}
- */
-export const isMainRecord = (rec) => !rec?.agentOf && !rec?.subagentOf && !rec?.memoryFor && !rec?.memory?.position;
 
 /** A file tab's id is its cwd and path, so the same leaf in two projects is two tabs. @param {string} cwd @param {string} path */
 export const fileTabId = (cwd, path) => `file:${JSON.stringify([cwd, path])}`;

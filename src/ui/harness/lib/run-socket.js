@@ -1,8 +1,8 @@
 // @ts-check
 // The page's run follows, on one WebSocket (http/admin/run-socket.js). A browser gives a page six HTTP/1.1 connections
 // to a host, shared by every window of the app, and a run followed as an event stream held one of them for as long as
-// it ran: with a few chats at work — followed while they run, whichever is shown — their threads and the Run pane's
-// views, the page's other requests, the transcript of the chat just clicked among them, waited for a free one. A
+// it ran: with a few chats at work — followed while they run, whichever is shown — and their
+// threads, the page's other requests, the transcript of the chat just clicked among them, waited for a free one. A
 // WebSocket counts against none of the six. The socket opens with the page's first follow and closes as its last one
 // ends; the server keys every frame by the follow it belongs to. A chat's browser, live, rides it too (`cast`): for a
 // Browser pane with no app of its own, the page's frames, and the person's clicks and keys back. So do the page's calls

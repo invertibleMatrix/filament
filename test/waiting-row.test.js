@@ -36,7 +36,7 @@ before(async () => {
   d.removeEventListener ||= () => {};
   const { createTimeline } = await import("../src/ui/harness/conversation/timeline.js");
   host = document.createElement("div");
-  tl = createTimeline(host, /** @type {any} */ ({ onPauseChange() {}, onRetry() {}, onFork() {}, onWatchRun() {} }));
+  tl = createTimeline(host, /** @type {any} */ ({ onPauseChange() {}, onRetry() {}, onFork() {} }));
 });
 after(() => {
   for (const k of ADDED) delete g[k];

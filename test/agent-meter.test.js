@@ -382,7 +382,6 @@ describe("the meter in a coding agent's session (AC3-5)", () => {
     const agentTurn = { ...composed, acp: { sessionId: "s" } };
     assert.deepEqual(contextSources(agentTurn), { rows: [], measured: false, reconciled: false, sysItemised: false, mismatch: null });
     assert.deepEqual(windowParts(agentTurn).parts, []);
-    assert.match(source("src/ui/harness/panes/last-reply.js"), /r\.acp\n\s+\? "A coding agent's turn — the agent keeps its own context and reports it whole, so there are no parts to name\."/, "Run › Calls' record says why");
   });
 
   /** The popover's figure: the number and the tokens under it, how it is counted in its title. @param {any} el @returns {any} */

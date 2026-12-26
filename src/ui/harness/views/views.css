@@ -199,7 +199,7 @@
 .tg-mark.is-done.is-unchecked { --st: var(--inst-label-3); --st-text: var(--inst-label-3); }
 .tg-view { --accent: var(--color-sys-blue); --accent-text: var(--color-sys-blue-text); display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; color: var(--inst-label); }
 
-/* The head: the tile, the title with its figures, the goal under it, Run log at its end. */
+/* The head: the tile, the title with its figures, the goal under it, the tools at its end. */
 /* Where its words would have less than 200 px — a phone's width (the Website chat's letter of 11-10: the goal ran down
    the tab a letter a line) — its tools go under them, wrapping too, never past the edge. */
 .tg-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 2px 2px 0; }

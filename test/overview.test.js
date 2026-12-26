@@ -1,7 +1,7 @@
 // @ts-check
 // proposal_ux phase 4: Overview (§4.6, §5) — its figures, the person's layout, a widget's tile, the page's edit mode and
 // every tile on a chat with nothing yet; what the page reads beside the session view; the setup sheets the tiles open;
-// the Run pane's parts (§4.10, M1) and the Next request pane's asks (§4.11, M5); the Session inspector's old address
+// the Next request pane's asks (§4.11, M5); the Session inspector's old address
 // (R1). A press on a tile opens, never starts (rule 1): the tests press every face's links and count what was written.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -33,9 +33,7 @@ const { featureTile } = await import("../src/ui/harness/widgets/frame.js");
 const { createOverview } = await import("../src/ui/harness/views/overview.js");
 const { keyedRead, chatState } = await import("../src/ui/harness/lib/chat-reads.js");
 const { SETUP_SHEETS, OLD_TABS } = await import("../src/ui/harness/setup-sheet.js");
-const { RUN_PARTS, renderRun, refreshRun, showRunPart } = await import("../src/ui/harness/panes/run-pane.js");
 const { renderNextRequest } = await import("../src/ui/harness/panes/next-request.js");
-const prompt = await import("../src/ui/harness/panes/prompt.js");
 const { h } = await import("../src/ui/lib/dom.js");
 const { familyPatch, TAGS } = await import("../src/ui/harness/widgets/overview-setup.js");
 
@@ -607,73 +605,6 @@ describe("the panes that took the inspector's parts", () => {
     body.remove();
   });
 
-  // (fails before: yes — the bug hunt of 10-30, the side panes' Lows: Calls' Expand all opened every card, and each read
-  // its record at once — up to a hundred reads holding the browser's six connections to Filament)
-  test("Calls' Expand all reads the records RECORD_READS_AT_ONCE at a time, every card filled with its own as before", async () => {
-    const proto = Object.getPrototypeOf(doc.document.createElement("div"));
-    // The page's own event dispatch, which Expand all uses to say each card opened.
-    proto.dispatchEvent = function (/** @type {Event} */ ev) {
-      this.dispatch(ev.type);
-      return true;
-    };
-    const rows = Array.from({ length: 6 }, (_, i) => ({ id: `rx${i}`, model: "m", tokens: { input: 10, output: 2 }, stopReason: "end_turn", totalMs: 5 }));
-    let out = 0;
-    let most = 0;
-    /** @type {(() => void)[]} */
-    const held = [];
-    serve = (url) => {
-      if (url.includes("/sessions/c-expand/requests?limit=100")) return { requests: rows };
-      const m = /\/api\/requests\/(rx\d)$/.exec(url);
-      if (!m) return undefined;
-      most = Math.max(most, ++out);
-      return new Promise((r) => held.push(() => {
-        out--;
-        r({ shapedBody: JSON.stringify({ messages: [{ role: "user", content: `the ask of ${m[1]}` }] }) });
-      }));
-    };
-    const body = /** @type {any} */ (h("div", { class: "pane-body" }));
-    doc.document.body.append(body);
-    try {
-      prompt.renderPrompt(body, { chat: { chainId: "c-expand" } });
-      await until(() => body.querySelectorAll("details.prompt-card").length === 6, "the cards");
-      body.querySelector("button[title='Expand all']").dispatch("click");
-      await until(() => held.length >= 2, "the first reads");
-      await settle();
-      assert.equal(most, prompt.RECORD_READS_AT_ONCE, "two at a time, the rest waiting their turn");
-      // Each read let land in turn: the next waiting one starts as a slot comes free, never more at once.
-      for (let landed = 0; landed < rows.length; landed++) {
-        await until(() => held.length, "a read under way");
-        held.shift()?.();
-      }
-      const asks = () => body.querySelectorAll("details.prompt-card").map((/** @type {any} */ d) => d.querySelector(".prompt-msg-text")?.textContent || "");
-      await until(() => asks().every(Boolean), "every card filled");
-      assert.deepEqual(asks(), rows.map((r) => `the ask of ${r.id}`));
-      assert.deepEqual([most, prompt.RECORD_READS_AT_ONCE], [2, 2]);
-    } finally {
-      delete proto.dispatchEvent;
-      body.remove();
-    }
-  });
-
-  test("Run: three parts under one control; a door picks Calls before it opens, and the pulse draws it then", async () => {
-    assert.deepEqual(RUN_PARTS.map((p) => p.label), ["Rounds", "Calls", "For developers"]);
-    serve = () => undefined;
-    const body = /** @type {any} */ (h("div", { class: "pane-body" }));
-    doc.document.body.append(body);
-    const ctx = { chat: { chainId: "c1", turns: [], live: null }, coder: () => "Claude Code" };
-    showRunPart("rounds");
-    renderRun(body, ctx);
-    assert.equal(body.querySelector(".run-part").dataset.part, "rounds");
-    showRunPart("calls");
-    refreshRun(body, ctx);
-    assert.equal(body.querySelector(".run-part").dataset.part, "calls", "the pulse follows the door");
-    assert.match(body.querySelector(".run-greyed").textContent, /^Claude Code's own requests do not pass through Filament/);
-    showRunPart("nope");
-    refreshRun(body, ctx);
-    assert.equal(body.querySelector(".run-part").dataset.part, "calls", "a part that does not exist picks nothing");
-    showRunPart("rounds");
-    body.remove();
-  });
 });
 
 describe("the Session inspector's old address (R1)", () => {

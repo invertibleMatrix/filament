@@ -525,7 +525,7 @@ function keepScroll(e) {
  * Designer's of 10-27, built 10-28), whose Run starts the tasks on sub-agents itself on the models `ctx.sideRun` offers,
  * and whose Ask your agent instead sends the chat the person's own sentence — a steer while a turn runs, else the next
  * message (`ctx.send`, case 19); without `ctx.sideRun` the press sends that sentence at once. `ctx.openAgent` opens a
- * sub-agent's conversation, `ctx.openRunLog` the run's log and `ctx.sendBack` sends a failed graph task back in the
+ * sub-agent's conversation, and `ctx.sendBack` sends a failed graph task back in the
  * developer's own name; the chat's `taskProgress` holds each running graph task's newest step, from the page's feed.
  * `ctx.hunt` starts a Reviewer hunting a done task (UX9) — its brief is `huntBrief`'s, its model the one picked here or
  * "" for its own; null where it did not start, the page having said why — lists the models its chip offers, and the
@@ -541,7 +541,7 @@ function keepScroll(e) {
  * timer, where a drag's moves are heard (`win`), and where the Still open card opens a project's Folders and worktrees
  * (`openPlaces`) and the footprint's sheet (`cleanUp`).
  * @param {any} body
- * @param {{ chat: any, openAgent?: (id: string) => void, reviewAgent?: ((id: string) => void) | null, openRunLog?: () => void,
+ * @param {{ chat: any, openAgent?: (id: string) => void, reviewAgent?: ((id: string) => void) | null,
  *   sendBack?: (task: string, fresh: boolean) => void, hunt?: PlanHunt | null, send?: ((text: string) => void) | null,
  *   toSide?: (() => void) | null, pane?: boolean, reading?: (() => boolean) | null, held?: (() => boolean) | null,
  *   sideRun?: { model: () => string, models: () => any[], families?: () => any[], accounts?: () => any[] } | null,
@@ -1044,7 +1044,6 @@ export function renderPlan(body, ctx, o = {}) {
       },
       popped,
       now,
-      onRunLog: ctx.openRunLog || null,
       progress: c?.taskProgress || null,
       onOpenAgent: ctx.openAgent || null,
       onReview: ctx.reviewAgent || null,
@@ -1443,7 +1442,7 @@ export function renderPlan(body, ctx, o = {}) {
   const ITEM = Object.freeze({ done: "done", doing: "running", pending: "waiting", blocked: "waiting" });
   /**
    * With no graph, the checklist on the same page (D19): the same head — a gray list tile, Checklist, how much is done,
-   * the session's goal, Copy plan, Beside the chat and Run log — the items in one grouped card with the graph's marks,
+   * the session's goal, Copy plan and Beside the chat — the items in one grouped card with the graph's marks,
    * and when a graph would show instead.
    */
   const checklistEl = () => {
@@ -1452,8 +1451,6 @@ export function renderPlan(body, ctx, o = {}) {
     // task (task-graph.js `betweenTurns`; the review of 67038d835).
     const still = !d.atWork;
     const goal = d.goal?.slice || d.goal?.text || "";
-    const runLog = ctx.openRunLog ? link(mk, "Run log", ctx.openRunLog) : null;
-    runLog?.setAttribute("data-key", "run-log");
     // Each item by its words — the same words again counted —: one added or ticked off above moves no other's mark.
     /** @type {Map<string, number>} */
     const seen = new Map();
@@ -1463,7 +1460,7 @@ export function renderPlan(body, ctx, o = {}) {
         mk("div", { class: "tg-ht" },
           mk("div", { class: "tg-title" }, mk("span", { class: "tg-title-name" }, "Checklist"), mk("span", { class: "tg-figs" }, `${done} of ${d.plan.length} done`)),
           goal ? mk("div", { class: "tg-goal" }, goal) : null),
-        ctx.pane && !ctx.openRunLog ? null : mk("div", { class: "tg-head-acts" }, ...(ctx.pane ? [] : [copyBtn(checklistText), besideBtn()]), runLog)),
+        ctx.pane ? null : mk("div", { class: "tg-head-acts" }, copyBtn(checklistText), besideBtn())),
       mk("div", { class: "pv-list", "data-key": "list" }, ...d.plan.map((/** @type {any} */ p) => {
         const st = /** @type {keyof typeof ITEM} */ (Object.hasOwn(ITEM, p.status) ? p.status : "pending");
         const n = (seen.get(p.text) || 0) + 1;

@@ -15,8 +15,7 @@ import { h, placeChildren } from "../src/ui/lib/dom.js";
 import { parseRoute, routeFor, onScreen, newChatFolder, onShare } from "../src/ui/harness/lib/router.js";
 import { matchShortcut, comboFromEvent } from "../src/ui/harness/shortcuts.js";
 import { groupRuns, familyOf } from "../src/ui/harness/conversation/tools/render.js";
-import { stationsFrom } from "../src/ui/harness/panes/run.js";
-import { statusLetter, attemptsOf, heldSeries, forecastNext, promptTagOf, isMainRecord, ageOf, crumbsOf } from "../src/ui/harness/panes/pane-data.js";
+import { statusLetter, heldOf, forecastNext, ageOf, crumbsOf } from "../src/ui/harness/panes/pane-data.js";
 import { richPainter } from "../src/ui/harness/lib/diff-render.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
@@ -870,13 +869,12 @@ test("the hash router: every route parses and round-trips through routeFor", () 
   assert.deepEqual(parseRoute("#/task/abc%20def"), { kind: "task", id: "abc def", view: "chat" });
   assert.deepEqual(parseRoute("#/settings"), { kind: "settings", section: "" }, "none named: General, or a compact page's list");
   assert.deepEqual(parseRoute("#/settings/appearance"), { kind: "settings", section: "appearance" });
-  assert.deepEqual(parseRoute("#/control-room/run-7"), { kind: "control-room", id: "run-7" });
+  assert.deepEqual(parseRoute("#/control-room/run-7"), { kind: "home" }, "the run's own screen went with the Run pane");
   assert.deepEqual(parseRoute("#/unknown/x"), { kind: "home" }, "an unknown route is home, never a crash");
   assert.equal(routeFor("home"), "#/");
   assert.equal(routeFor({ kind: "task", id: "a b", view: "chat" }), "#/task/a%20b");
   assert.equal(routeFor("task", { id: "x" }), "#/task/x");
   assert.equal(routeFor("settings", { section: "s" }), "#/settings/s");
-  assert.equal(routeFor("control-room", { id: "r" }), "#/control-room/r");
   assert.equal(routeFor("task"), "#/", "a task route without an id is home");
 });
 
@@ -958,7 +956,6 @@ test("the hash router: a part that holds no escape the URI reader takes is read 
   assert.deepEqual(parseRoute("#/task/50%off/plan"), { kind: "task", id: "50%off", view: "plan" });
   assert.deepEqual(parseRoute("#/settings/%E0%A4%A"), { kind: "settings", section: "%E0%A4%A" });
   assert.deepEqual(parseRoute("#/context/%zz"), { kind: "context", tab: "%zz" });
-  assert.deepEqual(parseRoute("#/control-room/%"), { kind: "control-room", id: "%" });
   assert.deepEqual(parseRoute("#/library/memory/100%"), { kind: "library", page: "memory", scope: "100%" });
   assert.deepEqual(parseRoute("#/space/%/%"), { kind: "space", id: "%", tab: "%" });
   assert.deepEqual(parseRoute("#/task/abc%20def"), { kind: "task", id: "abc def", view: "chat" }, "a good escape is still read");
@@ -1149,38 +1146,6 @@ test("tool grouping: consecutive stubs of one family, a running one among them; 
   ], "the read a turn broke at breaks it");
 });
 
-// (fails before: yes — a round was done only once its workers had all finished, so an agent turn's rounds, which have
-// none, all stayed lit as running until the run ended, and an error failed every one of them)
-test("stationsFrom: a round ends when the next one starts, and the run's end settles the last one", () => {
-  const events = [
-    { type: "round-start", round: 1 },
-    { type: "round-text", round: 1, text: "Looking." },
-    { type: "round-start", round: 2 },
-    { type: "vetoed", round: 2, text: "not that file" },
-    { type: "round-start", round: 3 },
-  ];
-  const live = stationsFrom(events);
-  assert.deepEqual(live.rounds.map((r) => r.state), ["done", "done", "running"]);
-  assert.equal(live.ended, false);
-  assert.equal(live.rounds[0].text, "Looking.");
-  assert.equal(live.rounds[1].bodies[0].text, "Vetoed: not that file");
-  const over = stationsFrom([...events, { type: "run-end", status: "error", summary: { inputTokens: 10 } }]);
-  assert.deepEqual(over.rounds.map((r) => r.state), ["done", "done", "failed"], "the error fails the round it ended, not the ones before");
-  assert.deepEqual([over.ended, over.summary.inputTokens, over.metrics.rounds], [true, 10, 3]);
-});
-
-// HarnessV3-TaskGraph-v2 TG2-D62. (fails before: yes — a cut the turn went on from drew nothing in its round)
-test("stationsFrom: a reply cut at its ceiling that the turn went on from says what it was cut at, where, and that it went on", () => {
-  const view = stationsFrom([
-    { type: "round-start", round: 1 },
-    { type: "output-cut", round: 1, at: 128000, limit: 128000, by: "ceiling", part: "thinking", chars: 207959, ran: 0 },
-    { type: "round-start", round: 2 },
-    { type: "output-cut", round: 2, at: 61000, limit: 128000, by: "window", part: "call", tool: "write", ran: 1 },
-  ]);
-  assert.equal(view.rounds[0].bodies[0].text, "Cut at the output ceiling (128,000 tokens) while thinking — Filament went on.");
-  assert.equal(view.rounds[1].bodies[0].text, "Cut at the room its window had left (61,000 tokens) while writing its call to write — Filament went on.");
-});
-
 test("stop reasons in words, the cut honestly flagged", () => {
   assert.equal(stopReasonText("end_turn"), "finished");
   assert.match(stopReasonText("max_tokens"), /cut at the output ceiling/);
@@ -1209,40 +1174,9 @@ test("git status letters: a last-turn word and a porcelain column land on the sa
   assert.deepEqual(statusLetter({ index: "M", worktree: "D" }), { letter: "D", cls: "d" });
 });
 
-test("network status: a record's failover trail plus the served entry become the attempt rows", () => {
-  const rows = attemptsOf({
-    model: "m1",
-    upstream: "backup-upstream",
-    status: "ok",
-    totalMs: 1234,
-    failover: {
-      trail: [
-        { upstream: "primary", status: 503, reason: "upstream 503" },
-        { upstream: "second", status: null, reason: "timeout" },
-      ],
-      servedBy: "backup-upstream",
-      attempt: 3,
-    },
-  });
-  assert.deepEqual(rows, [
-    { provider: "primary", attempt: 1, http: 503, ms: null, error: "upstream 503", served: false },
-    { provider: "second", attempt: 2, http: null, ms: null, error: "timeout", served: false },
-    { provider: "backup-upstream", attempt: 3, http: null, ms: 1234, error: null, served: true },
-  ], "a failed hop has no duration — only what the record carries");
-  // (fails before: yes — HarnessV4_Tasks B10: a route nobody answered on drew its last upstream as the one that served)
-  assert.deepEqual(attemptsOf({ upstream: "second", status: "error", error: "upstream second unreachable", failover: { trail: [{ upstream: "primary", status: 503, reason: "upstream 503" }, { upstream: "second", status: null, reason: "timeout" }], servedBy: null } }).map((a) => [a.provider, a.served]), [["primary", false], ["second", false]]);
-  // no failover data: the one attempt the record names
-  assert.deepEqual(attemptsOf({ upstream: "main", totalMs: 10, status: "ok" }), [
-    { provider: "main", attempt: 1, http: null, ms: 10, error: null, served: true },
-  ]);
-  assert.deepEqual(attemptsOf({}), []);
-  // an error record names its error on the served row
-  assert.equal(attemptsOf({ upstream: "main", status: "error", error: "boom" })[0].error, "boom");
-});
-
 test("the context pane's history: held tokens per request and a forecast only when a fit is fundable", () => {
   const rec = (input, cacheRead = 0, cacheWrite = 0) => ({ tokens: { input, cacheRead, cacheWrite } });
-  assert.deepEqual(heldSeries([rec(100, 20, 5), rec(120)]), [125, 120]);
+  assert.deepEqual([rec(100, 20, 5), rec(120)].map(heldOf), [125, 120]);
   // three priced points fit; fewer do not
   const fit = forecastNext([10, 12, 14, 16]);
   assert.ok(fit != null && Math.abs(fit - 18) < 1e-9, `the line reads 18 at the next index, got ${fit}`);
@@ -1250,24 +1184,6 @@ test("the context pane's history: held tokens per request and a forecast only wh
   assert.equal(forecastNext([10, null, 12].filter((x) => x != null)), null, "still too few after the unpriced rows drop");
   assert.equal(forecastNext([10, 10, 10, 10]), 10, "a flat tail still forecasts its own value");
   assert.equal(forecastNext([-5, -6, -7]), 0, "a negative projection clamps to zero, never a promised refund");
-});
-
-// (fails before: yes — the tag read the old team engine's fields alone: a sub-agent's call was tagged "Main session")
-test("the prompt card's tag comes from what the record itself carries", () => {
-  assert.equal(promptTagOf({}), "Main session");
-  assert.equal(promptTagOf({ subagentOf: "r1" }), "Sub-agent");
-  assert.equal(promptTagOf({ memory: { position: "compaction" } }), "Compaction");
-  assert.equal(promptTagOf({ memoryFor: { purpose: "learn" } }), "Memory · learn");
-  assert.equal(promptTagOf({ memoryFor: {} }), "Memory");
-  assert.equal(promptTagOf({ memoryFor: { purpose: "memory" } }), "Memory · memory", "the tag never invents a nicer word for the default purpose");
-});
-
-// (fails before: yes — the cut read the old team engine's fields: a sub-agent's call was listed as the main session's)
-test("isMainRecord: the main session's own calls — never a loop's tick, a sub-agent's call or memory's own", () => {
-  assert.equal(isMainRecord({ id: "r1" }), true);
-  assert.equal(isMainRecord({ id: "r2", agent: { model: "m" } }), true, "the turn's own request");
-  for (const rec of [{ agentOf: "r2" }, { subagentOf: "r2" }, { subagentOf: "owner" }, { memoryFor: { purpose: "learn" } }, { memory: { position: "compaction" } }])
-    assert.equal(isMainRecord(rec), false, JSON.stringify(rec));
 });
 
 test("the tab overview's ages and the viewer's crumbs", () => {
@@ -1888,7 +1804,7 @@ test("factsLine: a turn answered after a failed request warns as a failover does
 test("footerEl: a failed turn is flagged once, \"failed\", its words on hover; one that ended well after a failure says so", () => {
   const doc = stubDocument();
   try {
-    const cb = { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {} };
+    const cb = { onCopy() {}, onFork() {}, onRetry() {} };
     const facts = { model: "m", tokens: { input: 5, output: 0, cacheRead: 0, cacheWrite: 0 }, errors: 1 };
     const flags = (/** @type {any} */ turn) => /** @type {any} */ (footerEl(turn, cb)).querySelectorAll(".a-flag").map((/** @type {any} */ f) => [f.textContent, f.getAttribute("title")]);
     assert.deepEqual(flags({ n: 1, status: "error", error: "Internal error: API Error: overloaded", facts }), [["failed", "Internal error: API Error: overloaded"]]);

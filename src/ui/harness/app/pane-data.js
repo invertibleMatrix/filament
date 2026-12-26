@@ -251,10 +251,6 @@ export function createPaneData(page) {
   function terminalCtx(ctx) {
     return { ...ctx, onToast: toast, getFolder: () => chatOf(state.currentId)?.cwd || folderIn.value.trim(), inSight: () => page.rail.front().includes("terminal") };
   }
-  /** What the Run pane reads beside the pane's own: the page's configuration, and the chat's coding agent. @param {any} ctx */
-  function runCtx(ctx) {
-    return { ...ctx, config: state.config, coder: () => coderNameOf(ctx.chat) };
-  }
   /** What each drawn Next request pane shows: a coding agent's window, or the loop's next request. @type {WeakMap<HTMLElement, boolean>} */
   const nextRequestOfCoder = new WeakMap();
   /**
@@ -283,6 +279,6 @@ export function createPaneData(page) {
     };
   }
 
-  return { revealFile, changesCtx, outputsCtx, filesCtx, terminalCtx, runCtx, coderNameOf, paintNextRequest,
+  return { revealFile, changesCtx, outputsCtx, filesCtx, terminalCtx, coderNameOf, paintNextRequest,
     threadsCtx, OUTPUTS_CLOSED, sayChat, paintAgents, openOutputs, offerOutputs, threadsSoon, threadArchivedNow };
 }

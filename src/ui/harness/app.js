@@ -55,7 +55,6 @@ import { renderThreadsPane, refreshThreadsPane } from "./panes/threads-pane.js";
 import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
 import { SITE_PANE, createSitePane } from "./panes/host-pane.js";
-import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { draftMoved } from "./panes/next-request.js";
 import { showWindowView } from "./panes/agent-window.js";
 import { agentWindowOf } from "./lib/agent-window.js";
@@ -85,6 +84,7 @@ import { chatLinks } from "./lib/chat-open.js";
 import { createCatalogueKeeper } from "./lib/catalogue.js";
 import { placesFirst, spaceForAsk } from "./space/space.js";
 import { WATCH_CHAT_WORDS } from "./lib/space-view.js";
+import { openRequest } from "./settings/request-details.js";
 import { holdJump } from "./settings/search.js";
 import { startHourlySweep } from "./settings/general.js";
 import { openModelPricing } from "./lib/model-rows.js";
@@ -572,7 +572,7 @@ const headerModule = shell.header;
 const errText = (e) => String(/** @type {any} */ (e)?.message || e);
 
 const {
-  revealFile, changesCtx, outputsCtx, filesCtx, terminalCtx, runCtx, coderNameOf, paintNextRequest, threadsCtx,
+  revealFile, changesCtx, outputsCtx, filesCtx, terminalCtx, coderNameOf, paintNextRequest, threadsCtx,
   OUTPUTS_CLOSED, sayChat, paintAgents, openOutputs, offerOutputs, threadsSoon, threadArchivedNow,
 } = createPaneData(page);
 
@@ -613,7 +613,6 @@ const rail = createPaneHost(shell.paneHost, {
     { id: "browser", label: "Browser", icon: "globe", tone: "var(--color-sys-cyan)", render: (body, ctx) => renderBrowser(body, { ...ctx, onToast: toast }), refresh: (body) => refreshBrowser(body) },
     // This run in three depths (proposal_ux M1, R2): Rounds, Calls (the Prompt pane's, and the newest reply's record the
     // Context pane held), For developers (Devtools, and what Filament did).
-    { id: "run", label: "Run", icon: "activity", tone: "var(--color-sys-indigo)", render: (body, ctx) => renderRun(body, runCtx(ctx)), refresh: (body, ctx) => refreshRun(body, runCtx(ctx)) },
     // What the next message sends, part by part and turn by turn (proposal_ux M5): the inspector's Context Map.
     // In a coding agent's chat, what its window holds now and what each of its compactions left (panes/agent-window.js).
     {
@@ -717,17 +716,23 @@ windowsLine.on((m) => {
  * @type {{ chain: string, line: { words: string, title: string } | null }}
  */
 let threadsLineOn = { chain: "", line: null };
+/** One model call whole, in its sheet over the chat (settings/request-details.js). @param {string} id */
+const showRequest = (id) => void openRequest(id, {
+  nameOf: (upstream) => state.models.find((m) => m?.upstream === upstream)?.upstreamName || upstream,
+  titleOf: (chain) => sidebar.chatNow(chain).title,
+  toast,
+  stop: () => stopCurrent(),
+});
 /**
- * A pane beside the chat, opened at a part (Overview's links): `run:calls` opens the Run pane at its Calls. A pane that
- * shows already is drawn again at that part.
+ * A pane beside the chat, opened at a part (Overview's links): `next-request:cuts` opens Next request at its cuts. A
+ * pane that shows already is drawn again at that part.
  * @param {string} id
  */
 function openPaneAt(id) {
   const [pane, part] = id.split(":");
-  if (pane === "run") showRunPart(part || "rounds");
   if (pane === "next-request" && part) showWindowView(String(chatOf(state.currentId)?.chainId || ""), part === "cuts" ? "cuts" : "now");
   rail.openTab(pane);
-  if (pane === "run" || part) rail.refreshInPlace();
+  if (part) rail.refreshInPlace();
 }
 // A window's resize fits the panes first; the sidebar's rule then goes by the chat they leave (shell.js).
 shell.onRoom(() => rail.relayout());
@@ -1365,9 +1370,6 @@ const transcript = createTimeline(shell.convFrame, {
   agentRowsKnown: () => subagentStore.known(),
   agentLogged: (sub) => subagentStore.logged(sub),
   onRevealAgent: (id) => views.reveal(id),
-  onWatchRun: () => {
-    rail.openTab("run");
-  },
   // A turn's files card opens Changes on that turn, its file open (HarnessV4_Git_Plan GWC-37).
   onChanges: (turn, f) => {
     showChanges({ scope: "turn", turn, file: { path: f.path, place: f.place, agent: f.agent } });
@@ -1463,7 +1465,7 @@ const transcript = createTimeline(shell.convFrame, {
   // A page the agent published opens in the side pane, in a tab of its own (HarnessV4_Artifacts_Plan AF-D35).
   onOpenArtifact: (name) => rail.openArtifactTab(name),
   onToast: (msg) => toast(msg),
-  onPrompt: () => openPaneAt("run:calls"),
+  onPrompt: (t) => showRequest(t.requestId),
   // The Start board's view of the page (HarnessV3-NewTask NT-D6): the create body the first send would carry — the
   // same `sessionStartBody` ensureSession posts, over the folder chip and the composer's held choices — so the board
   // weighs exactly the session the send will create. With no folder chosen the send works in Everything (readySession),
@@ -1526,7 +1528,7 @@ const overview = createOverview({
 });
 
 // The session's views (HarnessV3-Views VW-D1): the tabs in the header, and the Overview, Plan and Agents views in the
-// frame after the transcript — a task's run log is the Run pane.
+// frame after the transcript.
 const btwCard = sideQuestionCard({
   quote: (text) => void intoBox(text),
   ask: () => {
@@ -1545,7 +1547,6 @@ const views = createViews({
   reviewAgent: (id) => chipActions.reviewSubagent?.(id),
   // A chat being opened: the session's row waits for its transcript, which `hydrate` draws the views again after.
   opening: (c) => opening.has(c),
-  openRunLog: () => rail.openTab("run"),
   // The Plan page's Run them in parallel (E41 P4 case 19): the person's own sentence, a steer while a turn runs —
   // queued where the turn takes no words now, as every send of the page's own is.
   send: (text) => { void sendOrQueue(text); },
@@ -2071,6 +2072,7 @@ const widgetContext = {
   checklist: () => { const c = chatOf(state.currentId); return c ? planOf(c, null).plan : []; },
   openView: (id) => views.show(id),
   openPane: (id) => openPaneAt(id),
+  openRequest: (id) => showRequest(id),
   openSetup: (id) => openSetup(id),
   stopTurn: () => { void stopCurrent(); },
   chatChanges: () => { const c = sessionChat(); return c ? changesRead.get(String(c.chainId), chatState(c)) : null; },

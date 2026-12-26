@@ -126,7 +126,7 @@ async function compareForm(host, board, feature, cb, io) {
       const started = await call(`/sessions/${encodeURIComponent(chainId)}/replay-compare`, { method: "POST", body: { ...(variant.settings ? { settings: variant.settings } : {}), ...(variant.defaults ? { defaults: true } : {}), turns: Number(/** @type {HTMLInputElement} */ (turnsIn).value) || 3 } });
       const status = h("p", { class: "muted small" }, `replaying turn${started.turns.length === 1 ? "" : "s"} ${started.turns.join(", ")} on the copy ${started.forkId} under ${under}…`);
       const table = h("div", {}, compareTable(rows, null));
-      out.replaceChildren(status, table, h("p", { class: "small" }, h("a", { href: `#/task/${encodeURIComponent(started.forkId)}` }, "Open the copy"), " · ", h("a", { href: `#/control-room/${encodeURIComponent(started.runId)}` }, "the run")));
+      out.replaceChildren(status, table, h("p", { class: "small" }, h("a", { href: `#/task/${encodeURIComponent(started.forkId)}` }, "Open the copy")));
       /** The run's end came among its events: the totals and their line are drawn. */
       let ended = false;
       follow(started.runId, {

@@ -130,7 +130,6 @@ export function turnWidget(ctx) {
         t.asks ? row(h, { label: "Waits for", value: t.asks.replace(/^Waiting for /, "") }) : null,
         t.error ? row(h, { label: "Stopped", value: t.error }) : null);
     },
-    link: () => ({ label: "Open the run", onClick: () => ctx.openPane?.("run") }),
   };
 }
 
