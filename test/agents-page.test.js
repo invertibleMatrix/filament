@@ -1030,7 +1030,7 @@ describe("Library › Agents", () => {
     assert.deepEqual(LIBRARY_HITS.map((s) => [s.id, s.group, s.label]), [["saved-agents", "Library", "Agents"], ["skills", "Library", "Skills"], ["mcp-servers", "Library", "Connectors"]]);
     assert.deepEqual(LIBRARY_HITS.map((s) => libraryOf(s.id)?.page), ["agents", "skills", "connectors"], "a result opens the Library there");
     const page = readFileSync("src/ui/harness/settings/page.js", "utf8");
-    assert.match(page, /sections: \[\.\.\.SECTIONS, \.\.\.LIBRARY_HITS\],/);
+    assert.match(page, /sections: \[\.\.\.sectionsNow\(\), \.\.\.LIBRARY_HITS\],/);
     assert.doesNotMatch(page, /is-library|settings-item-go|drawMoved/);
     assert.equal(SECTIONS[ids.indexOf("agents")].label, "Coding agents");
     // (fails before: yes — step 6: Teams stood beside Agents, a second place for who works on a session)

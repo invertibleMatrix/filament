@@ -8,7 +8,7 @@
 // finished, unread-free, unpinned tasks older than the window and says how many it archived (never silently). The
 // sweep runs as the harness app starts and once an hour after, Settings open or not (app.js `startHourlySweep`, the
 // owner's settings cleanup of 11-09). And New chats start on (new-chat-model.js), the model a new chat starts with (the
-// same cleanup).
+// same cleanup). Last, developer mode (developer.js).
 import { h } from "../../lib/dom.js";
 import { api, readEvery } from "../lib/api.js";
 import { prefs } from "../prefs.js";
@@ -16,6 +16,7 @@ import { inDesktopApp } from "../notify.js";
 import { button } from "../lib/ui.js";
 import { row, switchControl, selectControl, segmented } from "./rows.js";
 import { NEW_CHAT_ROW, newChatModelCard } from "./new-chat-model.js";
+import { DEVELOPER_ROW, developerRow } from "./developer.js";
 
 const ARCHIVE_OPTIONS = [
   { value: "off", label: "Off" },
@@ -81,6 +82,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Send with", desc: "Enter sends and Shift+Enter makes a new line; or Ctrl+Enter (⌘+Enter) sends and Enter makes a new line." },
   { label: "A message while the agent works", desc: "Send at its next step: it goes into the running turn, which reads it once its current step is done. Send when it's done: it joins the chat's queue and goes when the turn ends. A message to an agent (@) and /btw go at once either way." },
   { label: "Auto-archive old chats", desc: "A chat becomes eligible for auto-archive only after its last update is older than this window." },
+  DEVELOPER_ROW,
 ]);
 
 /** A row's description as SEARCH_ROWS has it. @param {string} label */
@@ -154,6 +156,8 @@ export function renderGeneral(body, cb = {}, io = {}) {
     row("A message while the agent works", descOf("A message while the agent works"), whileWorking.el),
     h("h3", { class: "nset-h" }, "Old chats"),
     row("Auto-archive old chats", descOf("Auto-archive old chats"), archive),
+    h("h3", { class: "nset-h" }, "For developers"),
+    developerRow(cb, io),
   );
 }
 

@@ -22,7 +22,6 @@ import { renderInstructions, SEARCH_ROWS as INSTRUCTIONS_ROWS } from "./instruct
 import { renderLanguageServers, SEARCH_ROWS as LANGUAGE_SERVERS_ROWS } from "./language-servers.js";
 import { renderAgents, SEARCH_ROWS as AGENTS_ROWS } from "./agents.js";
 import { renderProviders } from "./providers.js";
-import { SEARCH_ROWS as FAILOVER_ROWS } from "./failover-card.js";
 import { renderUsage } from "./usage.js";
 import { alertStrip } from "../alerts.js";
 import { renderRequests } from "./requests.js";
@@ -39,6 +38,8 @@ import { renderSpaceSettings, SEARCH_ROWS as SPACE_ROWS } from "./space.js";
 import { renderDataPrivacy, SEARCH_ROWS as DATA_ROWS } from "./data-privacy.js";
 import { renderAbout, SEARCH_ROWS as ABOUT_ROWS } from "./about.js";
 import { SEARCH_ROWS as LIBRARY_AGENTS_ROWS } from "../library/agents.js";
+import { alertsSection, developerGate, developerOn, DEVELOPER_ROW, DEVELOPER_SECTIONS } from "./developer.js";
+import { onConfigMoved } from "../state.js";
 import { settingsSearch, lightRow, holdJump, takeJump } from "./search.js";
 import { AGENTS_LABEL } from "../../lib/agents-page.js";
 
@@ -92,6 +93,8 @@ export const LIBRARY_HITS = Object.freeze([
 
 /** The sections that fill the page: their own bar holds the title, and what the section does. */
 const FULL = new Set(["machines", "requests"]);
+/** The sections as they stand now: those of developer mode only while it is on. */
+const sectionsNow = () => (developerOn() ? SECTIONS : SECTIONS.filter((s) => !DEVELOPER_SECTIONS.includes(s.id)));
 /** The sections with a press of their own beside the title (`cb.head`). */
 const HEADED = new Set(["git"]);
 
@@ -114,13 +117,13 @@ export const DESCRIPTIONS = {
   context: "How earlier turns reach the model in a chat that has not chosen its own: what goes every turn, what happens when the window fills. A chat changes it for itself from its context ring: How earlier turns are kept.",
   "saved-agents": "In the Library now: every orchestrator and worker agent card. The programs Filament runs for you — Claude Code, Codex, Cursor — are under Coding agents.",
   skills: "In the Library: how-tos every agent can use, each a folder with a SKILL.md, and where each is on.",
-  providers: "Where models come from when you hold a key or an account, and each model's agents at once: how many of Filament's agents run on it across your chats, with none set as many as needed. A model's backups, tried when its provider fails, are set on its provider's page, and used only while the switch at the top is on.",
+  providers: "Where models come from when you hold a key or an account, and each model's agents at once: how many of Filament's agents run on it across your chats, with none set as many as needed.",
   agents: "The coding agents Filament runs — Claude Code, Codex, Cursor and more from ACP's registry. Connect or install one here, sign in its accounts, see how much of each plan is left, and choose which models each account shows in the picker and how many agents run on one at once. A key for a provider's API goes under Providers.",
   "mcp-servers": "In the Library now, on Plugins & Connectors: your MCP servers and your plugins', for all chats or a project — tools from other programs every engine in a chat can use.",
   usage: "Every model call that went through this Filament — its own chats' and any tool's that uses it as its endpoint — counted as it finished and kept on this computer for 400 days (daily-usage.json in the data folder). This page sends nothing: a day's counts leave this computer only where Anonymous usage statistics is on, in Data and privacy.",
   requests: "Every model call that goes through this Filament, as it happens: your chats' turns and their calls, other programs', and Filament's own. Open one for where it went, how long each part took, what it cost, why it failed, and what was sent; stop one that runs.",
   import: "Bring your chats from other coding agents into Filament. Each becomes a session in the sidebar, under its project, and you can go on with it on any model. The other agent's files are only read.",
-  features: "Each feature's switch, its state in the open session, a number from your own sessions, and the replay-compare action.",
+  features: "Each feature's switch, its state in the open session, and a number from your own sessions.",
   experimental: "Features still being tried. Each is off until you turn it on, and may change or go in a later version; the switches few need are kept here too.",
   machines: "Remote access: your machines, servers, phones and browsers in one list, how they reach this computer, what each may do here and what this one may do there. Add another with a code.",
   git: "Push, pull, clone, `gh` and pull requests use these in every chat, agent and terminal, on every machine of yours. Git's own logins outside Filament stay as they are.",
@@ -139,7 +142,6 @@ const coded = (words) => words.split("`").map((t, i) => (i % 2 ? h("code", { cla
 export const PAGE_ROWS = Object.freeze({
   general: GENERAL_ROWS,
   appearance: APPEARANCE_ROWS,
-  providers: FAILOVER_ROWS,
   agents: AGENTS_ROWS,
   permissions: PERMISSIONS_ROWS,
   instructions: INSTRUCTIONS_ROWS,
@@ -160,11 +162,13 @@ export const PAGE_ROWS = Object.freeze({
 });
 
 /**
- * An address no section has, by the section that holds its settings: models, Providers, where a model's backups are
- * set (the owner's settings cleanup of 11-09); remote, Machines, which took Remote access in. A link to it opens there,
- * its address put right.
+ * An address no section has, by the section that holds its settings: models, Providers;
+ * remote, Machines, which took Remote access in. A link to it opens there, its address put right.
  */
 export const MOVED = Object.freeze(/** @type {Record<string, string>} */ ({ models: "providers", remote: "machines" }));
+
+/** Stops the page shown last from hearing the configuration: one page hears it at a time. */
+let unhear = () => {};
 
 /**
  * @param {HTMLElement} host
@@ -185,13 +189,16 @@ export function renderSettings(host, section, cb) {
       h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")));
   const body = h("div", { class: "settings-body" });
   const title = h("h2", { class: "set-title" }, sectionTitle(current));
+  const developer = developerOn();
+  const gated = !developer && DEVELOPER_SECTIONS.includes(current);
+  const full = FULL.has(current) && !gated;
   const head = HEADED.has(current) ? h("div", { class: "set-title-end" }) : null;
   // A result in this section lights its row where it is; one elsewhere, or on a page the section opens on (a
   // provider's), draws that section first. A narrow page's list of sections (`listed`) shows none: its section opens.
   const finder = settingsSearch({
-    sections: [...SECTIONS, ...LIBRARY_HITS],
+    sections: [...sectionsNow(), ...LIBRARY_HITS],
     descriptions: DESCRIPTIONS,
-    rows: PAGE_ROWS,
+    rows: developer ? PAGE_ROWS : Object.fromEntries(Object.entries(PAGE_ROWS).filter(([id]) => !DEVELOPER_SECTIONS.includes(id))),
     onSearching: (on) => nav.classList.toggle("is-searching", on),
     open: (go) => {
       const moved = libraryOf(go.section);
@@ -204,35 +211,56 @@ export function renderSettings(host, section, cb) {
     },
   });
   nav.append(finder.field);
-  let lastGroup = "";
-  for (const s of SECTIONS) {
-    if (s.group !== lastGroup) {
-      nav.append(h("div", { class: "settings-group" }, s.group));
-      lastGroup = s.group;
-    }
-    nav.append(h("a", {
-      class: `settings-item${s.id === current ? " on" : ""}`,
-      href: routeFor("settings", { section: s.id }),
-    }, h("span", { class: "settings-ic", html: icon(/** @type {keyof typeof ICONS} */ (s.icon)) }), s.label,
-    s.id === "requests" && cb.alerts?.list().length ? h("span", { class: "settings-mark", title: "Something to tell you" }) : null));
-  }
   nav.append(finder.results);
+  /** The sections under their groups, as they are listed now. */
+  const list = () => {
+    for (const el of nav.querySelectorAll(".settings-group, .settings-item")) el.remove();
+    let lastGroup = "";
+    for (const s of sectionsNow()) {
+      if (s.group !== lastGroup) {
+        nav.insertBefore(h("div", { class: "settings-group" }, s.group), finder.results);
+        lastGroup = s.group;
+      }
+      nav.insertBefore(h("a", {
+        class: `settings-item${s.id === current ? " on" : ""}`,
+        href: routeFor("settings", { section: s.id }),
+      }, h("span", { class: "settings-ic", html: icon(/** @type {keyof typeof ICONS} */ (s.icon)) }), s.label,
+      s.id === alertsSection() && cb.alerts?.list().length ? h("span", { class: "settings-mark", title: "Something to tell you" }) : null), finder.results);
+    }
+  };
+  list();
   const existing = host.querySelector(".settings");
   if (existing) existing.remove();
   // Overlaid, not a replacement: the transcript, composer and find bar stay mounted underneath.
-  host.append(h("div", { class: `settings${listed ? " list-up" : ""}` },
-    nav,
-    h("div", { class: `settings-main${FULL.has(current) ? " is-full" : ""}` },
-      h("div", { class: "settings-top" },
-        h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "The list of settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
-        h("span", { class: "settings-crumb" }, `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
-        h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")),
-      FULL.has(current) ? null : head ? h("div", { class: "set-titled" }, title, head) : title,
-      DESCRIPTIONS[current] && !FULL.has(current) ? h("p", { class: "set-desc" }, ...coded(DESCRIPTIONS[current])) : null,
-      current === "memory" ? alertStrip(cb.alerts, { kind: "memory" }) : null,
-      body)));
+  const main = h("div", { class: `settings-main${full ? " is-full" : ""}` },
+    h("div", { class: "settings-top" },
+      h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "The list of settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
+      h("span", { class: "settings-crumb" }, `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
+      h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")),
+    full ? null : head ? h("div", { class: "set-titled" }, title, head) : title,
+    DESCRIPTIONS[current] && !full ? h("p", { class: "set-desc" }, ...coded(DESCRIPTIONS[current])) : null,
+    current === "memory" ? alertStrip(cb.alerts, { kind: "memory" }) : current === "usage" && !developer ? alertStrip(cb.alerts) : null,
+    body);
+  const page = h("div", { class: `settings${listed ? " list-up" : ""}` }, nav, main);
+  host.append(page);
+  // Developer mode turned on or off, here or in another window: the list follows. General, which holds its switch, and a
+  // page that waits for it are drawn over again where they were read; any other keeps what is being typed there.
   const start = taken?.start || cb.start || null;
-  drawSection(body, current, { ...cb, start, head });
+  let was = developer;
+  unhear();
+  unhear = onConfigMoved(() => {
+    if (!page.isConnected) return unhear();
+    if (developerOn() === was) return;
+    was = developerOn();
+    if (!gated && current !== "general") return list();
+    const [at, held] = [main.scrollTop, main.contains(document.activeElement)];
+    renderSettings(host, section, { ...cb, start });
+    const now = /** @type {HTMLElement | null} */ (host.querySelector(".settings-main"));
+    if (now) now.scrollTop = at;
+    if (held) /** @type {HTMLElement | null | undefined} */ (now?.querySelector(`[role="switch"][aria-label="${DEVELOPER_ROW.label}"]`))?.focus();
+  });
+  if (gated) developerGate(body, sectionTitle(current), cb);
+  else drawSection(body, current, { ...cb, start, head });
   finder.restore();
   if (taken) lightRow(body, taken);
 }

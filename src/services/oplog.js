@@ -22,7 +22,7 @@ import { randomBytes } from "node:crypto";
 // redacts its own lines for exactly this reason). Redact first, truncate after — truncating first could halve a
 // token and evade the patterns.
 import { redactSecrets } from "../core/redact.js";
-import { OP_KINDS, OP_KIND_KEYS, DEFAULT_OP_KINDS } from "../core/op-kinds.js";
+import { OP_KINDS, OP_KIND_KEYS, DEFAULT_OP_KINDS, NOISY_OP_KINDS } from "../core/op-kinds.js";
 import { logGenerationFiles, rotateLog } from "./records.js";
 
 // The kinds live in core/op-kinds.js (data the config schema needs without importing this log); re-exported here.
@@ -71,11 +71,12 @@ export function sanitizeDetail(detail) {
 }
 
 export class OpLog extends EventEmitter {
-  /** @param {{ dataDir?: string, options?: any, log?: ((level: string, message: string) => void) | null }} [o] */
-  constructor({ dataDir, options = {}, log = null } = {}) {
+  /** @param {{ dataDir?: string, options?: any, detailed?: () => boolean, log?: ((level: string, message: string) => void) | null }} [o]  `detailed`: whether the file takes the routine ones (`#routine`) */
+  constructor({ dataDir, options = {}, detailed = () => true, log = null } = {}) {
     super();
     this.dataDir = dataDir;
     this.options = options;
+    this.detailed = detailed;
     this.log = log;
     this.ops = [];
     this.byId = new Map();
@@ -96,6 +97,16 @@ export class OpLog extends EventEmitter {
   /** @type {string | null} */
   #sizeOf = null;
 
+  /**
+   * What comes with every step an agent takes and tells nobody anything: a call allowed, a tool run, a search, a call of
+   * memory's engine. Kept at hand (the ring), and in the file only while developer mode is on; one refused, failed or
+   * out of the ordinary always is. @param {any} op
+   */
+  #routine(op) {
+    if (op.level !== "info") return false;
+    if (NOISY_OP_KINDS.includes(op.kind)) return true;
+    return op.kind === "agent" && op.sub === "permission" && /^(allow|accept|approve)/i.test(String(op.detail?.decision || ""));
+  }
   configure(options) {
     this.options = options || {};
   }
@@ -153,7 +164,7 @@ export class OpLog extends EventEmitter {
         const old = this.ops.shift();
         this.byId.delete(old.id);
       }
-      this.#persist(op);
+      if (this.detailed() || !this.#routine(op)) this.#persist(op);
       this.emit("op", op);
       return op;
     } catch (/** @type {any} */ e) {

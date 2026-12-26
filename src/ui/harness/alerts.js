@@ -1,8 +1,8 @@
 // @ts-check
 // What Filament comes to find the person about (the owner's of 12-26: the old console's banner, in the app): a day's
 // spend past its line, a request a backup answered, a cache written again and again, a routine that went wrong, memory's
-// engine. Each is said once as it comes, a kind at most every few minutes; it stands over Settings › Requests — memory's
-// over Settings › Memory too — until it is dismissed, with a mark on the gear meanwhile. The server keeps the list.
+// engine. Each is said once as it comes, a kind at most every few minutes; it stands over Settings › Requests in
+// developer mode, else over Usage stats — memory's over Settings › Memory too — until it is dismissed, with a mark on the gear meanwhile. The server keeps the list.
 import { h } from "../lib/dom.js";
 import { ICONS } from "./lib/icons.js";
 
@@ -29,7 +29,7 @@ export function alertGroups(list) {
 /**
  * @param {{ api: (path: string, o?: any) => Promise<any>, bus: (fn: (msg: any) => void) => () => void,
  *   toast: (msg: string, kind?: string, o?: { action?: { label: string, onClick: () => void }, ms?: number }) => void, open: (section: string) => void, now?: () => number }} io
- *   `open`: Settings opened at a section
+ *   `open`: Settings opened at memory's section, or where the others stand ("")
  */
 export function createAlerts({ api, bus, toast, open, now = Date.now }) {
   /** @type {Alert[]} */
@@ -61,7 +61,7 @@ export function createAlerts({ api, bus, toast, open, now = Date.now }) {
     const { kind, text } = msg.alert;
     if (now() - (said.get(kind) ?? -Infinity) < QUIET_MS) return;
     said.set(kind, now());
-    toast(text.charAt(0).toUpperCase() + text.slice(1), "", { ms: 9000, action: { label: "Open", onClick: () => open(kind === "memory" ? "memory" : "requests") } });
+    toast(text.charAt(0).toUpperCase() + text.slice(1), "", { ms: 9000, action: { label: "Open", onClick: () => open(kind === "memory" ? "memory" : "") } });
   });
   return {
     /** @param {string} [kind] */

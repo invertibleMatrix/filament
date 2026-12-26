@@ -37,6 +37,9 @@ function fold(title, text, what) {
 
 const section = (/** @type {string} */ title, /** @type {any[]} */ ...kids) => h("section", { class: "rqd-sec" }, h("h3", {}, title), ...kids);
 
+/** What a request says that the log kept in brief. */
+const BRIEF = "What Filament did on its way was not kept: developer mode was off as it ran.";
+
 /** @param {any} d @param {RequestIo} io */
 function detailsOf(d, io) {
   const standing = standingOf(d);
@@ -61,7 +64,7 @@ function detailsOf(d, io) {
       { cls: "out", n: t.output || 0, words: `${fmt.k(t.output)} answered` },
     ]),
     tried ? section("Providers tried", h("ol", { class: "rqd-list" }, ...tried.steps.map((s) => h("li", {}, s.name ? h("b", {}, s.name) : null, s.name ? `: ${s.why}` : s.why)), h("li", {}, tried.by ? [h("b", {}, tried.by), ": answered"] : "None of them answered"))) : null,
-    changes.length ? section("What Filament did on the way", list, more) : null,
+    changes.length ? section("What Filament did on the way", list, more) : d.brief ? h("p", { class: "rqd-note" }, BRIEF) : null,
     steps.length ? h("details", { class: "rqd-fold" }, h("summary", {}, "What memory did"),
       h("ul", { class: "rqd-list" }, ...steps.map((/** @type {any} */ s) => h("li", { class: s.depth ? "is-under" : "" }, h("b", {}, s.name), s.note || s.why ? `: ${s.note || s.why}` : "", s.ms ? h("span", { class: "rqd-ms" }, tookWords(s.ms)) : null)))) : null,
     compared.length ? h("details", { class: "rqd-fold", ...(compared.some((f) => f.moved) && { open: "" }) }, h("summary", {}, "What came in, and what went out"),

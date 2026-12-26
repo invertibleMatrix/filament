@@ -24,6 +24,7 @@ export const SAME_FIELDS = Object.freeze([
   "memory.curator.everyHours",
   "memory.commands.",
   "ui.view",
+  "ui.developerMode",
   "ui.desk.overload",
   "ui.star.asked",
   "ui.community.card",

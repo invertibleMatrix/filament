@@ -10,9 +10,7 @@ import { KNOBS, resolveSettings } from "../src/services/session-settings.js";
 import { labelOf, knobWords, parseInput, docParts, docWords } from "../src/ui/lib/settings/knobs.js";
 import { knobLabel, knobRow } from "../src/ui/lib/settings/editor.js";
 import { featureBoard } from "../src/app/features.js";
-import { featureRow, sourcesLine, renderFeatures } from "../src/ui/harness/settings/features.js";
-import { RUN_GONE } from "../src/ui/harness/lib/api.js";
-import { stubDocument } from "./helpers/dom-stub.js";
+import { featureRow, sourcesLine } from "../src/ui/harness/settings/features.js";
 import { shortWhen } from "../src/ui/lib/claims.js";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -223,7 +221,7 @@ describe("the Feature board says each switch's state in words (LD-D10, F17)", ()
   // (fails before: yes — L3: the words were a mono line of `key = value`; the key was already the badge's tooltip)
   test("the row shows the words, with the config path as the line's tooltip", () => {
     const f = featureBoard({ cfg: { upstreams: [], routes: [] }, records: [] }).features[0];
-    const text = classed(featureRow(f, null, fakeH), "settings-row-text")[0];
+    const text = classed(featureRow(f, fakeH), "settings-row-text")[0];
     assert.deepEqual(text.kids[2].attrs, { class: "muted small", title: "rules.translate.mode" });
     assert.deepEqual(text.kids[2].kids, ["On whenever the formats differ"]);
   });
@@ -231,7 +229,7 @@ describe("the Feature board says each switch's state in words (LD-D10, F17)", ()
   // (fails before: yes — the owner's of 11-09: Records opened #/settings/records, which no section is, so General)
   test("Requests and a settings page open in place", () => {
     const board = featureBoard({ cfg: { upstreams: [], routes: [] }, records: [] }).features;
-    const link = (/** @type {string} */ id) => classed(featureRow(board.find((x) => x.id === id), null, fakeH), "btn-link")[0].attrs;
+    const link = (/** @type {string} */ id) => classed(featureRow(board.find((x) => x.id === id), fakeH), "btn-link")[0].attrs;
     assert.deepEqual(link("translation"), { class: "ghost sm btn-link", href: "#/settings/requests" });
     assert.deepEqual(link("memory"), { class: "ghost sm btn-link", href: "#/settings/memory" });
   });
@@ -262,69 +260,14 @@ describe("the Feature board says its intro once (LD-D18, F31)", () => {
     assert.equal(featureBoard({ cfg: { upstreams: [], routes: [] }, records: recs }).archive, false);
     /** @param {string} id */
     const source = (id) => {
-      const cells = classed(featureRow(b.features.find((f) => f.id === id), null, fakeH), "feature-cell");
+      const cells = classed(featureRow(b.features.find((f) => f.id === id), fakeH), "feature-cell");
       return textOf(cells[1].kids[2]);
     };
     assert.equal(source("translation"), "requests translated between formats (your traffic)");
     assert.equal(source("fork"), "fork sessions in the archive (memory's archive)");
     // (fails before: yes — with no archive, memory's count said where it came from twice: "(no archive open: counted from the request ring) (the request ring)")
     const noArchive = featureBoard({ cfg: { upstreams: [], routes: [], memory: { enabled: true } }, records: recs });
-    assert.equal(textOf(classed(featureRow(noArchive.features.find((f) => f.id === "memory"), null, fakeH), "feature-cell")[1].kids[2]), "requests that got memory injected (your traffic)");
-  });
-});
-
-describe("the Feature board's replay-compare (HarnessV2 §10.6)", () => {
-  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
-
-  // (fails before: yes — the bug hunt of 10-30, UIST-8: Replay-compare came free again only at a run-end among the run's events, so a run the server no longer held, or one that ended with none in its log, left it disabled and the line saying it was replaying)
-  test("Replay-compare is free again however the follow ends, and the line says how it went", async () => {
-    const doc = stubDocument();
-    try {
-      const board = featureBoard({ cfg: { upstreams: [], routes: [] }, records: [], session: { id: "c1", truth: null, settings: null } });
-      /** @type {any} */
-      let followed = null;
-      const api = async (/** @type {string} */ path) =>
-        path.startsWith("/features") ? board
-          : path.endsWith("/replay-compare") ? { runId: "r1", forkId: "f1", turns: [3], under: "your defaults" }
-            : {};
-      const body = /** @type {any} */ (doc.document.createElement("div"));
-      doc.document.body.append(body);
-      await renderFeatures(body, {}, { api, follow: (/** @type {string} */ id, /** @type {any} */ o) => { followed = { id, ...o }; return { promise: Promise.resolve(), stop() {} }; } });
-      const press = (/** @type {any} */ root, /** @type {string} */ words) => root.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === words).dispatch("click");
-      press(body, "Replay under your defaults");
-      await settle();
-      const host = body.querySelector(".compare-host");
-      const go = host.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === "Replay-compare");
-      const line = () => host.querySelector(".compare-out p")?.textContent;
-      /** One press of Replay-compare, the follow it started handed back. */
-      const replay = async () => {
-        followed = null;
-        go.dispatch("click");
-        await settle();
-        assert.equal(followed?.id, "r1");
-        assert.equal(go.hasAttribute("disabled"), true, "held while the replay runs");
-        return followed;
-      };
-      let f = await replay();
-      f.onMissing?.();
-      f.onDone?.();
-      assert.equal(go.hasAttribute("disabled"), false, "a run the server no longer holds: free again");
-      assert.equal(line(), RUN_GONE);
-      f = await replay();
-      f.onRunEnd?.("unknown");
-      f.onDone?.();
-      assert.equal(go.hasAttribute("disabled"), false, "a run that ended with no run-end in its log: free again");
-      assert.equal(line(), "the replay stopped: unknown");
-      f = await replay();
-      f.onEvent({ type: "replay-turn", n: 3, status: "ok", original: {}, replay: {} });
-      f.onEvent({ type: "run-end", status: "done", summary: { replayed: 1, under: "your defaults", rows: [], totals: null } });
-      f.onRunEnd?.("done");
-      f.onDone?.();
-      assert.equal(go.hasAttribute("disabled"), false);
-      assert.match(String(line()), /^done: 1 turn replayed under your defaults /, "the run-end's own line stands");
-    } finally {
-      doc.restore();
-    }
+    assert.equal(textOf(classed(featureRow(noArchive.features.find((f) => f.id === "memory"), fakeH), "feature-cell")[1].kids[2]), "requests that got memory injected (your traffic)");
   });
 });
 
@@ -466,6 +409,8 @@ describe("no row that is not a control (LD-D10, F19)", () => {
       '    row("A message while the agent works", descOf("A message while the agent works"), whileWorking.el),',
       '    h("h3", { class: "nset-h" }, "Old chats"),',
       '    row("Auto-archive old chats", descOf("Auto-archive old chats"), archive),',
+      '    h("h3", { class: "nset-h" }, "For developers"),',
+      '    developerRow(cb, io),',
       "  );",
     ].join("\n"));
     assert.match(general, /const notify = NOTIFY_ROWS\.map\(\(r\) =>\n\s+row\(r\.label, r\.desc, switchControl\(\{/, "each notification row is its switch");

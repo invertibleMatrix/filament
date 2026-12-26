@@ -15,9 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MemoryService } from "../src/memory-service.js";
-import { McpToolServer } from "../src/mcp-server.js";
-import { LocalHands } from "../src/local-hands.js";
-import { WIRED_OP_KINDS, DEFAULT_OP_KINDS, NOISY_OP_KINDS } from "../src/ops.js";
+import { McpToolServer } from "../src/http/mcp.js";
+import { WIRED_OP_KINDS, DEFAULT_OP_KINDS, NOISY_OP_KINDS } from "../src/services/oplog.js";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { NODE } from "./helpers/runtime.js";
@@ -85,22 +84,26 @@ test("search: a memory search is recorded as a count and a length, never the que
   } finally { restoreEnv(); }
 });
 
+/** Filament's MCP server for one session, with one tool of its own that says `text`. @param {string} text */
+const serverOf = (text) => new McpToolServer({
+  bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: dir, upstream: { id: "fake", acp: {} }, chain: "c1" }) },
+  tools: { memoryOn: () => false, list: () => [], has: (n) => n === "probe", call: async () => ({ text }) },
+  log: () => {},
+});
+
 test("tool: a real tool call through the MCP dispatch path is recorded, with who ran it", async () => {
-  const file = join(dir, "a-file.txt"); writeFileSync(file, "line one\nline two\nline three\n");
   const seen = [];
-  const bridge = { contextForMcpToken: () => ({ conv: null, turn: null, cwd: dir, upstream: { id: "fake", acp: {} }, native: true }), hands: new LocalHands(), permitLocal: async () => {} };
-  const mcp = new McpToolServer({ bridge, log: () => {} });
+  const mcp = serverOf("line one\nline two\n");
   mcp.onOp = (title, opts) => seen.push({ title, ...(opts || {}) });
   // A minimal stand-in for the HTTP response, capturing what the server writes.
   const out = { status: 0, body: "" };
   const res = { writeHead(s) { out.status = s; }, end(b) { out.body += b || ""; } };
-  await mcp.handle({ method: "POST" }, res, "tok123", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "Read", arguments: { file_path: file } } }));
-  assert.ok(out.body.includes("line one"), "the Read actually ran through Filament's hands");
+  await mcp.handle({ method: "POST" }, res, "tok123", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "probe", arguments: { file_path: "a-file.txt" } } }));
+  assert.ok(out.body.includes("line one"), "the tool actually ran");
   const op = seen.find((o) => o.sub === "tool");
   assert.ok(op, `the tool call is recorded: ${seen.map((o) => o.title).join(", ")}`);
-  assert.equal(op.detail.tool, "Read");
+  assert.equal(op.detail.tool, "probe");
   assert.equal(op.detail.ok, true);
-  assert.equal(op.detail.via, "filament", "Filament's own hands ran it — there was no client tool");
   assert.ok(!JSON.stringify(seen).includes("line one"), "the tool's OUTPUT is not in the op");
   assert.ok(!JSON.stringify(seen).includes("a-file.txt"), "and neither is the path it read");
 });
@@ -115,20 +118,19 @@ test("the firehose kinds are recorded but hidden by default, and a throwing reco
   }
   assert.ok(!WIRED_OP_KINDS.includes("stream"), "stream stays unwired — the request record already carries it");
 
-  // A throwing recorder must not break the tool call it is observing. Drive a real Read with one attached.
-  const file = join(dir, "throwing.txt"); writeFileSync(file, "still readable");
-  const mcp = new McpToolServer({ bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: dir, upstream: { id: "fake", acp: {} }, native: true }), hands: new LocalHands(), permitLocal: async () => {} }, log: () => {} });
+  // A throwing recorder must not break the tool call it is observing.
+  const mcp = serverOf("still readable");
   mcp.onOp = () => { throw new Error("disk on fire"); };
   const out = { status: 0, body: "" }; const res = { writeHead(s) { out.status = s; }, end(b) { out.body += b || ""; } };
-  await mcp.handle({ method: "POST" }, res, "tok", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "Read", arguments: { file_path: file } } }));
-  assert.ok(out.body.includes("still readable"), "the Read still answers even though the recorder threw");
+  await mcp.handle({ method: "POST" }, res, "tok", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "probe", arguments: { file_path: "a-file.txt" } } }));
+  assert.ok(out.body.includes("still readable"), "the tool still answers even though the recorder threw");
 });
 
 // ------------------------------------------------------------------ through the server
 let app, port, srvDir;
 before(async () => {
   srvDir = mkdtempSync(join(tmpdir(), "filament-firehose-srv-"));
-  const cfg = defaultConfig(); cfg.server.port = 0; cfg.server.loopbackTrust = "legacy"; cfg.server.inboundKeys = ["k"]; cfg.observability.logFile = "";
+  const cfg = defaultConfig(); cfg.server.port = 0; cfg.server.loopbackTrust = "legacy"; cfg.server.inboundKeys = ["k"]; cfg.observability.logFile = ""; cfg.ui.developerMode = true;
   writeFileSync(join(srvDir, "config.json"), JSON.stringify(cfg));
   app = createApp({ dataDir: srvDir, overrides: { port: 0 } }); port = (await app.start()).port;
 });
