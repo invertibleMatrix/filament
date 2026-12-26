@@ -66,7 +66,7 @@ export function clockTicker(host) {
   /** @type {ReturnType<typeof setInterval> | null} */
   let t = null;
   const tick = () => {
-    for (const el of [...(host()?.querySelectorAll("[data-since]") || [])]) {
+    for (const el of Array.from(host()?.querySelectorAll("[data-since]") || [])) {
       const words = elapsed(Date.now() - Number(el.getAttribute("data-since")));
       if (el.textContent !== words) el.textContent = words;
     }

@@ -556,6 +556,7 @@ export const PRESS_TABLE = [
   ["GET /git/status", READS],
   ["GET /git/log", READS],
   ["GET /git/place", READS],
+  ["GET /git/place/facts", READS],
   ["GET /git/where", READS],
   ["GET /git/changes", READS],
   ["GET /git/branch", READS],

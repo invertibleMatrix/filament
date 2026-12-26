@@ -169,8 +169,8 @@ describe("a place read for Changes", { skip: !hasGit && "git is not on PATH" }, 
     run(repo, ["add", "-A", "b.txt", "c.txt"]);
     const p = await placeChanges(repo);
     assert.deepEqual([p.ok, p.branch, p.base, p.ahead, p.behind, typeof p.headAt], [true, "feature", "main", 1, 0, "number"]);
-    assert.deepEqual(p.files.map((f) => [f.path, f.status, f.added, f.removed]).sort(), [["a.txt", "M", 2, 1], ["c.txt", "R", 0, 0], ["new.txt", "A", null, null]]);
-    assert.deepEqual(p.uncommitted, { files: 3, added: 2, removed: 1 });
+    assert.deepEqual(p.files.map((f) => [f.path, f.status, f.added, f.removed]).sort(), [["a.txt", "M", 2, 1], ["c.txt", "R", 0, 0], ["new.txt", "A", 1, null]], "a new file by its own lines, as the count under the box has them");
+    assert.deepEqual(p.uncommitted, { files: 3, added: 3, removed: 1, untracked: 1, staged: 1, conflicted: 0, uncounted: 0 });
     const { times } = await lastCommits(top(repo), 0, ["a.txt", "f.txt"]);
     assert.deepEqual([...times.keys()].sort(), ["a.txt", "f.txt"]);
     assert.ok((times.get("f.txt") || 0) >= (times.get("a.txt") || 0));

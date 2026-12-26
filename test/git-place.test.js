@@ -82,7 +82,8 @@ describe("a place, read", { skip: !hasGit && "git is not on PATH" }, () => {
       [top(repo), false, top(repo), "main", false, "main", true, 0, 0],
     );
     assert.match(String(p.head), /^[0-9a-f]{7,}$/);
-    assert.deepEqual(p.uncommitted, { files: 2, added: 2, removed: 1 }, "the untracked file counts as a file; its lines are not against HEAD");
+    assert.deepEqual(p.uncommitted, { files: 2, added: 3, removed: 1, untracked: 1, staged: 0, conflicted: 0, uncounted: 0 }, "the untracked file counts as a file, and its lines as added, as the count beside the pill has them");
+    assert.deepEqual([p.doing, p.upstream], ["", undefined], "nothing half done; it follows no branch");
     run(repo, ["checkout", "-q", "--", "a.txt"]);
     rmSync(join(repo, "new.txt"));
   });
@@ -91,7 +92,7 @@ describe("a place, read", { skip: !hasGit && "git is not on PATH" }, () => {
   test("a linked worktree: whose it is, its branch, how far ahead of main and, once main moves, behind (GWC-33, GWC-34)", async () => {
     const p = await placeInfo(wt, { whole: true });
     assert.deepEqual([p.place, p.worktree, p.main, p.branch, p.base, p.onBase, p.ahead, p.behind], [top(wt), true, top(repo), "feat", "main", false, 2, 0]);
-    assert.deepEqual(p.uncommitted, { files: 0, added: 0, removed: 0 });
+    assert.deepEqual(p.uncommitted, { files: 0, added: 0, removed: 0, untracked: 0, staged: 0, conflicted: 0, uncounted: 0 });
     commit(repo, "m1.txt");
     const q = await placeInfo(join(wt), { whole: true });
     assert.deepEqual([q.ahead, q.behind], [2, 1]);
@@ -158,7 +159,7 @@ describe("a place, read", { skip: !hasGit && "git is not on PATH" }, () => {
     run(unborn, ["add", "s.txt"]);
     const u = await placeInfo(unborn, { whole: true });
     assert.deepEqual([u.ok, u.branch, u.head, u.base, u.ahead, u.behind], [true, "trunk", null, null, null, null]);
-    assert.deepEqual(u.uncommitted, { files: 1, added: 1, removed: 0 }, "before the first commit, the staged lines count");
+    assert.deepEqual(u.uncommitted, { files: 1, added: 1, removed: 0, untracked: 0, staged: 1, conflicted: 0, uncounted: 0 }, "before the first commit, the staged lines count");
     assert.equal(baseWords(u), "no base branch to compare with (no main, master, trunk, develop or origin/HEAD)");
 
     const old = repoIn(fresh("filament-gp-master-"), "master");

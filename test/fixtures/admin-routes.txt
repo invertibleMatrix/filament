@@ -81,6 +81,7 @@ GET /api/git/changes
 GET /api/git/footprint
 GET /api/git/log
 GET /api/git/place
+GET /api/git/place/facts
 GET /api/git/places
 GET /api/git/places/new
 GET /api/git/places/template

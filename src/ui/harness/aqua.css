@@ -1642,11 +1642,10 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
 .ws-chip { height: 28px; padding: 0 8px; border-radius: 8px; color: var(--aq-label-2); }
 .ws-chip:hover { background: var(--aq-control); color: var(--aq-label); }
 .ws-chip-ic { color: var(--color-sys-blue-text); }
-.ws-ahead { color: var(--aq-label-3); }
 .place-chip { background: var(--aq-control-hover); color: var(--aq-label-2); }
 .place-chip:hover { background: var(--aq-control-press); color: var(--aq-label); }
 .place-chip.away { background: color-mix(in oklab, var(--color-sys-green) 16%, transparent); color: var(--aq-label); }
-.place-ahead, .place-more, .place-sec-label { color: var(--aq-label-3); }
+.place-ahead, .place-more { color: var(--aq-label-3); }
 .c-diff:hover { background: var(--aq-control); }
 .c-div { background: var(--aq-hairline); }
 .pbtn { color: var(--aq-label-2); }

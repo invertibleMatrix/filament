@@ -20,6 +20,7 @@ import { allowedFolderSoon } from "./folder.js";
 import { newFolderRefusal } from "../../app/agent/turn.js";
 import { statusOf, logOf, branchesOf, placeInfo, apartInfo, noPlace, branchOf, branchFileOf, headSideOf, placeChanges, lastCommits } from "../../adapters/git/inspect.js";
 import { patchPlace } from "../../adapters/git/patch.js";
+import { placeFacts } from "../../adapters/git/place-facts.js";
 import { ROUNDS_BACK_MS, attribute, namedFiles, writersOf } from "../../core/changes-view.js";
 import { goesWith, heldBack, planWorktree, putBack, readWorktree, removeWorktree, worktreesOf } from "../../adapters/git/places.js";
 import { copyCandidates, measure } from "../../adapters/git/template.js";
@@ -217,6 +218,8 @@ export function gitRoutes(a) {
   };
   /** The Changes tab's reads of each place. @type {Map<string, { p: Promise<any>, done: number }>} */
   const changeReads = new Map();
+  /** The cards' reads of each place. @type {Map<string, { p: Promise<any>, done: number }>} */
+  const factReads = new Map();
   /**
    * The git marks, each answered at once from its last read (`keptReads`, the slowness of 11-02): a place read whole as
    * `/git/place` answers it — the header's and the panel's —, lightly and `apart` as `/git/where` reads it — the
@@ -362,6 +365,17 @@ export function gitRoutes(a) {
           (await thereOnes(others.filter((p) => p !== place.place))).map((p) => placeAt(p, { whole: true })),
         );
         return sendJson(r.res, 200, { ...place, cwd: root, also: also.filter((p) => !p.ok || p.place !== place.place) });
+      }),
+    ],
+    [
+      // What the place's card says past `/git/place` as it opens (place-facts.js): the last commits, the branch on its
+      // remote and when that was last heard of, the remote's pages on the web.
+      "GET",
+      "/git/place/facts",
+      servedGuard(async (r) => {
+        const root = await rootOf(r);
+        if (!root) return;
+        return sendJson(r.res, 200, { cwd: root, ...(await shared(factReads, root, false, () => placeFacts(root))) });
       }),
     ],
     [

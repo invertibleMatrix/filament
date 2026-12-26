@@ -588,7 +588,7 @@ export async function patchPlace(dest) {
     onBase: false,
     ahead: null,
     behind: null,
-    uncommitted: changed ? { files: files.length, added: files.reduce((n, f) => n + (f.added || 0), 0), removed: files.reduce((n, f) => n + (f.removed || 0), 0) } : null,
+    uncommitted: changed ? { files: files.length, added: files.reduce((n, f) => n + (f.added || 0), 0), removed: files.reduce((n, f) => n + (f.removed || 0), 0), untracked: 0, staged: 0, conflicted: 0, uncounted: 0 } : null,
     headAt: null,
     files,
   };

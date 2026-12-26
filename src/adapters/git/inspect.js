@@ -12,6 +12,7 @@ import { fewAtOnce } from "../../core/at-once.js";
 import { commitTimes, filesOf } from "../../core/changes-view.js";
 import { resolveInside } from "../tools/fs-fence.js";
 import { FOLDER_STAT_MS, folderThere } from "./folder-there.js";
+import { halfDoneSoon } from "./half-done.js";
 import { SKIP_LFS, gitBytes } from "./worktree.js";
 
 export { FOLDER_STAT_MS, FOLDER_STATS_HUNG, SHARE_ANSWERED_MS, folderHung, folderThere, shareOf } from "./folder-there.js";
@@ -23,6 +24,8 @@ const MAX_BRANCH_COMMITS = 50;
 export const MAX_BRANCH_FILES = 500;
 /** An untracked file larger than this is listed with no lines read from it. */
 export const MAX_UNTRACKED_PATCH_BYTES = 512 * 1024;
+/** An untracked file larger than this has its lines counted nowhere: its place's card says how many are. */
+const MAX_UNTRACKED_COUNT_BYTES = 8 * 1024 * 1024;
 /**
  * Filament's reads never take a repository's index lock (HarnessV4_Git_Plan GW-D23): in a worktree where another agent
  * runs `git commit`, a lock a read holds makes that commit fail. `git status` refreshes the index unless told not to; a
@@ -61,8 +64,8 @@ const WHOLE_UNREAD = Object.freeze({ base: null, onBase: false, ahead: null, beh
  * @param {string} z
  */
 export function parsePorcelainV2(z) {
-  /** @type {{ head: string | null, oid: string | null, upstream: string | null, ahead: number, behind: number }} */
-  const branch = { head: null, oid: null, upstream: null, ahead: 0, behind: 0 };
+  /** `gone`: the branch it follows is not there, so git counted nothing against it. @type {{ head: string | null, oid: string | null, upstream: string | null, ahead: number, behind: number, gone: boolean }} */
+  const branch = { head: null, oid: null, upstream: null, ahead: 0, behind: 0, gone: false };
   /** @type {StatusFile[]} */
   const files = [];
   const parts = String(z || "").split("\0");
@@ -75,8 +78,11 @@ export function parsePorcelainV2(z) {
       const value = rest.join(" ");
       if (key === "branch.oid") branch.oid = value === "(initial)" ? null : value;
       else if (key === "branch.head") branch.head = value === "(detached)" ? null : value;
-      else if (key === "branch.upstream") branch.upstream = value;
-      else if (key === "branch.ab") {
+      else if (key === "branch.upstream") {
+        branch.upstream = value;
+        branch.gone = true;
+      } else if (key === "branch.ab") {
+        branch.gone = false;
         const m = /^\+(\d+) -(\d+)$/.exec(value);
         if (m) {
           branch.ahead = Number(m[1]);
@@ -196,12 +202,20 @@ export async function statusOf(folder, { eachFile = false } = {}) {
  * @property {number | null} [behind]  `whole` only: commits the base has that it lacks
  * @property {boolean} [fresh]  `whole` only: a branch none of the base's lacks commits of, that never moved since it was
  *   made (its reflog's one line) — nothing of its own yet, not merged
- * @property {{ files: number, added: number, removed: number } | null} [uncommitted]  `whole` only: the files git
- *   status lists (an untracked one by its own name, as Branch lists it), and the lines the tracked ones add and remove
- *   against HEAD
+ * @property {Uncommitted | null} [uncommitted]  `whole` only: what its working tree holds that HEAD lacks
+ * @property {string} [doing]  `whole` only: a merge, a rebase or the like that stands half done there, in words; ""
+ * @property {{ name: string, ahead: number, behind: number, gone: boolean } | null} [upstream]  `whole` only: the branch
+ *   it follows ("origin/main") as this repository last heard of it: the commits it lacks and those it has more
  * @property {{ files: number, added: number, removed: number } | null} [sinceBase]  `sinceBase` only: all the place
  *   holds that its base lacks, committed or not — its working tree against where its branch left the base, an untracked
  *   file's lines too; on its base, or with none, what is uncommitted. Null where git could not tell
+ */
+
+/**
+ * @typedef {{ files: number, added: number, removed: number, untracked: number, staged: number, conflicted: number, uncounted: number }} Uncommitted
+ *   the files git status lists, an untracked one by its own name; the lines they add and remove, an untracked file's its
+ *   own; how many are untracked, staged whole or in part, and in conflict; `uncounted`, the untracked ones whose lines
+ *   are not in it (`untrackedLines`)
  */
 
 /**
@@ -242,10 +256,32 @@ export async function placeInfo(folder, { whole = false, sinceBase = false } = {
   /** @type {PlaceInfo} */
   const info = { ok: true, cwd: folder, place, worktree, main, branch, detached: !branch, head, error: null, ...extra };
   if (!whole) return info;
-  const reads = { listed: listedIn(place), based: baseOf(place) };
+  const reads = readsOf(place, head, { branch: true });
+  const doing = halfDoneSoon(gitDir);
   await Promise.all([wholeOnto(info, reads), sinceBase ? sinceBaseOnto(info, reads) : null]);
+  info.doing = await doing;
   return info;
 }
+
+/**
+ * What a place's readers ask of it, each read once for all of them: its status and its base at once, its tracked files'
+ * lines against HEAD — against nothing before the first commit — and its untracked files' own as one asks.
+ * @param {string} place @param {string | null | undefined} head @param {{ branch?: boolean }} [o]  `branch`: the status with the branch it follows
+ */
+function readsOf(place, head, { branch = false } = {}) {
+  const listed = listedIn(place, { branch });
+  /** @type {ReturnType<typeof git> | undefined} */
+  let changed;
+  /** @type {ReturnType<typeof untrackedLines> | undefined} */
+  let loose;
+  return {
+    listed,
+    based: baseOf(place),
+    changed: () => (changed ??= git(["diff-index", "--numstat", "-z", "-M", head ? "HEAD" : EMPTY_TREE], { cwd: place })),
+    loose: () => (loose ??= listed.then((st) => untrackedLines(place, st.code === 0 ? parsePorcelainV2(st.out).files.filter((f) => f.kind === "untracked").map((f) => f.path) : []))),
+  };
+}
+/** @typedef {ReturnType<typeof readsOf>} Reads */
 
 /**
  * What a place holds that its base lacks, onto its info as `sinceBase`: the working tree against where its branch left
@@ -253,17 +289,16 @@ export async function placeInfo(folder, { whole = false, sinceBase = false } = {
  * moved (`-M`, as Changes reads it) —, an untracked file's lines as its diff would add them; on its base, or with none,
  * against HEAD; before the first commit, against nothing. Null where git could not tell, or the branch shares no commit
  * with its base.
- * @param {PlaceInfo} info  an ok one
- * @param {{ listed: ReturnType<typeof listedIn>, based: ReturnType<typeof baseOf> }} reads
+ * @param {PlaceInfo} info  an ok one @param {Reads} reads
  */
-async function sinceBaseOnto(info, { listed, based }) {
+async function sinceBaseOnto(info, { listed, based, changed, loose }) {
   const place = /** @type {string} */ (info.place);
   const { head, branch } = info;
   info.sinceBase = null;
   const [st, base] = await Promise.all([listed, based]);
   if (st.code !== 0) return;
   const stFiles = parsePorcelainV2(st.out).files;
-  const untracked = stFiles.filter((f) => f.kind === "untracked").map((f) => f.path);
+  const untracked = stFiles.filter((f) => f.kind === "untracked").length;
   let from = head ? "HEAD" : EMPTY_TREE;
   if (head && base && branch !== base.name) {
     const mb = await git(["merge-base", base.ref, "HEAD"], { cwd: place });
@@ -274,7 +309,7 @@ async function sinceBaseOnto(info, { listed, based }) {
   let tracked = 0;
   let totals = { added: 0, removed: 0 };
   if (hasTracked || (head && from !== "HEAD")) {
-    const num = await git(["diff-index", "--numstat", "-z", "-M", from], { cwd: place });
+    const num = await (from === "HEAD" || !head ? changed() : git(["diff-index", "--numstat", "-z", "-M", from], { cwd: place }));
     if (num.code !== 0) return;
     // A file listed with no line changed and its path on its row is one git lists for its stat alone — touched, its
     // bytes as they were (the index is never refreshed, GW-D23) —: no change. A rename's row names its paths apart.
@@ -282,36 +317,58 @@ async function sinceBaseOnto(info, { listed, based }) {
     tracked = rows.filter((l) => !/^0\t0\t./.test(l)).length;
     totals = numstatTotals(num.out);
   }
-  info.sinceBase = { files: tracked + untracked.length, added: totals.added + (await untrackedLines(place, untracked)), removed: totals.removed };
+  info.sinceBase = { files: tracked + untracked, added: totals.added + (await loose()).added, removed: totals.removed };
 }
 
 /**
- * The lines untracked files add, as their diffs would: up to `MAX_BRANCH_FILES` of them (`untrackedCount`).
+ * The lines untracked files add, as their diffs would, up to `MAX_BRANCH_FILES` of them (`untrackedCount`); `uncounted`,
+ * how many are not in it: the files past those, and the ones too large to read.
  * @param {string} place @param {string[]} paths  repository-relative
  */
 async function untrackedLines(place, paths) {
   const counts = await fewAtOnce(paths.slice(0, MAX_BRANCH_FILES), (rel) => untrackedCount(join(place, rel)));
-  return counts.reduce((a, c) => a + c.added, 0);
+  return {
+    added: counts.reduce((a, c) => a + c.added, 0),
+    uncounted: counts.filter((c) => c.large).length + Math.max(0, paths.length - MAX_BRANCH_FILES),
+  };
 }
 
+/** @typedef {{ added: number, binary: boolean, large?: boolean }} Lines  `large`: too large to read, so nothing of it is counted */
+/** The untracked files read last, with what told that they had not changed: a place is read at every turn's end, and most of these stand as they were. @type {Map<string, { size: number, at: number, lines: Lines }>} */
+const untrackedRead = new Map();
+const UNTRACKED_KEPT = 5000;
+
 /**
- * The lines a file git does not track adds, as its diff would, read whole up to `MAX_UNTRACKED_PATCH_BYTES` — a larger
- * one, a folder, one gone meanwhile or an empty one adds none; a binary one none, and says so. Read apart from the
- * server's thread and its newlines found natively: the header's read runs at every turn's end.
- * @param {string} abs @returns {Promise<{ added: number, binary: boolean }>}
+ * The lines a file git does not track adds, as its diff would, read whole up to `MAX_UNTRACKED_COUNT_BYTES` and read
+ * again only once its size or its time moved — a folder, one gone meanwhile or an empty one adds none; a binary one
+ * none, and says so. Read apart from the server's thread and its newlines found natively.
+ * @param {string} abs @returns {Promise<Lines>}
  */
 async function untrackedCount(abs) {
   try {
     const st = await stat(abs);
-    if (!st.isFile() || st.size > MAX_UNTRACKED_PATCH_BYTES) return { added: 0, binary: false };
-    const buf = await readFile(abs);
-    if (buf.subarray(0, 8192).includes(0)) return { added: 0, binary: true };
-    let n = 0;
-    for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, i + 1)) n++;
-    return { added: buf.length && buf[buf.length - 1] !== 10 ? n + 1 : n, binary: false };
+    if (!st.isFile()) return { added: 0, binary: false };
+    if (st.size > MAX_UNTRACKED_COUNT_BYTES) return { added: 0, binary: false, large: true };
+    const had = untrackedRead.get(abs);
+    if (had && had.size === st.size && had.at === st.mtimeMs) return had.lines;
+    const lines = linesOf(await readFile(abs));
+    // One written a moment ago may be written again within the same tick of the drive's clock: not kept.
+    if (Date.now() - st.mtimeMs > 2000) {
+      untrackedRead.delete(abs);
+      untrackedRead.set(abs, { size: st.size, at: st.mtimeMs, lines });
+      if (untrackedRead.size > UNTRACKED_KEPT) untrackedRead.delete(/** @type {string} */ (untrackedRead.keys().next().value));
+    }
+    return lines;
   } catch {
     return { added: 0, binary: false };
   }
+}
+/** A file's lines, the last one with or without its newline. @param {Buffer} buf @returns {Lines} */
+function linesOf(buf) {
+  if (buf.subarray(0, 8192).includes(0)) return { added: 0, binary: true };
+  let n = 0;
+  for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, i + 1)) n++;
+  return { added: buf.length && buf[buf.length - 1] !== 10 ? n + 1 : n, binary: false };
 }
 
 /**
@@ -326,23 +383,23 @@ async function untrackedCount(abs) {
 export async function apartInfo(folder) {
   const info = await placeInfo(folder);
   if (!info.ok || !info.place) return { ...info, ...WHOLE_UNREAD };
-  const based = baseOf(info.place);
-  const base = await based;
+  const base = await baseOf(info.place);
   /** @type {PlaceInfo} */
   const out = { ...info, ...WHOLE_UNREAD };
   if (!info.worktree && (!base || info.branch === base.name)) {
     if (!base) return out;
     return { ...out, base: base.name, onBase: true, ahead: info.head ? 0 : null, behind: info.head ? 0 : null };
   }
-  await wholeOnto(out, { listed: listedIn(info.place), based });
+  await wholeOnto(out, readsOf(info.place, info.head));
   return out;
 }
 
 /**
- * What `git status` lists in a place, untracked files by their own names, without the index lock (GW-D23).
- * @param {string} place
+ * What `git status` lists in a place, untracked files by their own names, without the index lock (GW-D23); `branch`,
+ * with the branch it follows and how far the two are apart.
+ * @param {string} place @param {{ branch?: boolean }} [o]
  */
-const listedIn = (place) => git([...NO_LOCKS, "status", "--porcelain=v2", "-z", "--untracked-files=all"], { cwd: place });
+const listedIn = (place, { branch = false } = {}) => git([...NO_LOCKS, "status", "--porcelain=v2", ...(branch ? ["--branch"] : []), "-z", "--untracked-files=all"], { cwd: place });
 
 /**
  * The files uncommitted in the repository a folder belongs to (11-09) — staged or not, untracked ones by their own
@@ -359,22 +416,27 @@ export async function uncommittedIn(folder) {
 }
 
 /**
- * The rest of a whole read onto a place's info: what is uncommitted, the base branch, how far ahead and behind it.
- * `listed` and `based`: the place's status and base, read once for every reader of them.
- * @param {PlaceInfo} info  an ok one
- * @param {{ listed: ReturnType<typeof listedIn>, based: ReturnType<typeof baseOf> }} reads
+ * The rest of a whole read onto a place's info: what is uncommitted, the branch it follows where its status was read with
+ * it, the base branch, how far ahead and behind it.
+ * @param {PlaceInfo} info  an ok one @param {Reads} reads
  */
-async function wholeOnto(info, { listed, based }) {
+async function wholeOnto(info, { listed, based, changed, loose }) {
   const place = /** @type {string} */ (info.place);
   const { head, branch } = info;
   const [st, base] = await Promise.all([listed, based]);
   if (st.code === 0) {
-    const parsedFiles = parsePorcelainV2(st.out).files.filter((f) => f.kind !== "ignored");
-    const hasTracked = parsedFiles.some((f) => f.kind !== "untracked");
-    const lines = hasTracked
-      ? await git(["diff-index", "--numstat", "-z", ...(head ? ["HEAD"] : ["--cached", EMPTY_TREE])], { cwd: place })
-      : { out: "" };
-    info.uncommitted = { files: parsedFiles.length, ...numstatTotals(lines.out) };
+    const read = parsePorcelainV2(st.out);
+    const files = read.files.filter((f) => f.kind !== "ignored");
+    const of = (/** @type {string[]} */ ...kinds) => files.filter((f) => kinds.includes(f.kind)).length;
+    const untracked = of("untracked");
+    const [lines, own] = await Promise.all([files.length > untracked ? changed() : { out: "" }, untracked ? loose() : { added: 0, uncounted: 0 }]);
+    const tracked = numstatTotals(lines.out);
+    info.uncommitted = {
+      files: files.length, added: tracked.added + own.added, removed: tracked.removed,
+      untracked, staged: of("staged", "both"), conflicted: of("conflicted"), uncounted: own.uncounted,
+    };
+    const up = read.branch;
+    if (up.upstream) info.upstream = { name: up.upstream, ahead: up.ahead, behind: up.behind, gone: up.gone };
   }
   if (!base) return;
   info.base = base.name;
@@ -400,41 +462,33 @@ async function wholeOnto(info, { listed, based }) {
 
 /**
  * A place as the Changes tab reads it (the Designer's of 10-29): where it is, its branch and its base, how far ahead
- * and behind, when its last commit was, and each uncommitted file with its counts (core/changes-view.js `filesOf`) —
- * one status and one numstat for the files, beside `placeInfo`'s own reads and the base's.
+ * and behind, when its last commit was, and each uncommitted file with its counts (core/changes-view.js `filesOf`), an
+ * untracked one's its own lines — one status and one numstat for the files, beside `placeInfo`'s own reads and the base's.
  * @param {string} folder
  * @returns {Promise<PlaceInfo & { headAt: number | null, files: import("../../core/changes-view.js").PlaceFile[] }>}
  */
 export async function placeChanges(folder) {
   const info = await placeInfo(folder);
-  if (!info.ok || !info.place) return { ...info, ...WHOLE_UNREAD, headAt: null, files: [] };
-  const place = info.place;
-  const [st, counts, when, base] = await Promise.all([
-    listedIn(place),
-    git(["diff-index", "--numstat", "-z", "-M", ...(info.head ? ["HEAD"] : ["--cached", EMPTY_TREE])], { cwd: place }),
-    info.head ? git(["log", "-1", "--format=%ct", "HEAD"], { cwd: place }) : Promise.resolve(null),
-    baseOf(place),
-  ]);
-  const files = st.code === 0 ? filesOf(parsePorcelainV2(st.out).files, parseNumstat(counts.out)) : [];
-  const added = files.reduce((n, f) => n + (f.added || 0), 0);
-  const removed = files.reduce((n, f) => n + (f.removed || 0), 0);
   /** @type {PlaceInfo & { headAt: number | null, files: import("../../core/changes-view.js").PlaceFile[] }} */
-  const out = { ...info, ...WHOLE_UNREAD, uncommitted: st.code === 0 ? { files: files.length, added, removed } : null, headAt: when?.code === 0 ? Number(when.out.trim()) * 1000 || null : null, files };
+  const out = { ...info, ...WHOLE_UNREAD, headAt: null, files: [] };
+  if (!info.ok || !info.place) return out;
+  const place = info.place;
+  const reads = readsOf(place, info.head);
+  const [st, counts, when] = await Promise.all([
+    reads.listed,
+    reads.changed(),
+    info.head ? git(["log", "-1", "--format=%ct", "HEAD"], { cwd: place }) : Promise.resolve(null),
+    wholeOnto(out, reads),
+  ]);
+  out.headAt = when?.code === 0 ? Number(when.out.trim()) * 1000 || null : null;
   if (st.code !== 0) return { ...out, ok: false, error: st.error || "git status failed" };
-  if (!base) return out;
-  out.base = base.name;
-  out.onBase = info.branch === base.name;
-  if (info.head && !out.onBase) {
-    const ab = await git(["rev-list", "--left-right", "--count", `${base.ref}...HEAD`], { cwd: place });
-    const m = /^(\d+)\s+(\d+)$/.exec(ab.out);
-    if (ab.code === 0 && m) {
-      out.behind = Number(m[1]);
-      out.ahead = Number(m[2]);
-    }
-  } else if (info.head) {
-    out.ahead = 0;
-    out.behind = 0;
-  }
+  out.files = filesOf(parsePorcelainV2(st.out).files, parseNumstat(counts.out));
+  await fewAtOnce(out.files.filter((f) => f.untracked), async (f) => {
+    const own = await untrackedCount(join(place, f.path));
+    if (own.large) return;
+    f.added = own.added;
+    f.binary = own.binary;
+  });
   return out;
 }
 
@@ -519,8 +573,8 @@ export async function branchOf(folder) {
   const place = info.place;
   // The place read whole, what is uncommitted and what the commits brought, side by side, its status and its base
   // read once for all three.
-  const reads = { listed: listedIn(place), based: baseOf(place) };
-  const [, uncommitted] = await Promise.all([wholeOnto(out, reads), uncommittedOf(place, info.head, reads.listed), committedOnto(out, place, reads.based)]);
+  const reads = readsOf(place, info.head);
+  const [, uncommitted] = await Promise.all([wholeOnto(out, reads), uncommittedOf(place, reads), committedOnto(out, place, reads.based)]);
   out.files.uncommitted = uncommitted;
   out.moreCommits = Math.max(0, (out.ahead ?? out.commits.length) - out.commits.length);
   return out;
@@ -554,11 +608,11 @@ const listOf = (files) => ({ files: files.slice(0, MAX_BRANCH_FILES), more: Math
 /**
  * A place's uncommitted files against HEAD: what `git status` lists, an untracked file by its own name, with the lines
  * the working tree adds and removes — an untracked file's its lines, read bounded. Without the index lock (GW-D23).
- * @param {string} place @param {string | null} head @param {ReturnType<typeof listedIn>} listed  its status
+ * @param {string} place @param {Reads} reads
  * @returns {Promise<FileList | null>}  null where git could not tell
  */
-async function uncommittedOf(place, head, listed) {
-  const [st, num] = await Promise.all([listed, git(["diff-index", "--numstat", "-z", "-M", head ? "HEAD" : EMPTY_TREE], { cwd: place })]);
+async function uncommittedOf(place, reads) {
+  const [st, num] = await Promise.all([reads.listed, reads.changed()]);
   if (st.code !== 0) return null;
   const counts = num.code === 0 ? parseNumstat(num.out) : new Map();
   /** @type {FileChange[]} */
@@ -578,7 +632,10 @@ async function uncommittedOf(place, head, listed) {
     const c = counts.get(f.path) || { added: 0, removed: 0, binary: false };
     files.push({ path: f.path, oldPath: f.oldPath, status: STATUS_WORDS[letter] || letter, ...c });
   }
-  await fewAtOnce(untracked, async (row) => Object.assign(row, await untrackedCount(join(place, row.path))));
+  await fewAtOnce(untracked, async (row) => {
+    const { added, binary } = await untrackedCount(join(place, row.path));
+    Object.assign(row, { added, binary });
+  });
   return listOf(files);
 }
 

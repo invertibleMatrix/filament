@@ -3,8 +3,7 @@
 // worktree's mark, a hover card with the path and the place) › the chat's title,
 // whose press opens the chat menu (pin, rename, archive, copy, reload, move to a worktree, fork) and whose double-click
 // renames. The header reads where the chat works, and makes the one place chip — where the chat works, or where its agent
-// works now while that is elsewhere; its card says the rest: the chat's folder and branch, where the agent is now, the
-// other places its agents wrote in, Open Changes and Move to a worktree… — and that place's `+N −N`, all its branch
+// works now while that is elsewhere; the git card it opens says the rest (place-card.js) — and that place's `+N −N`, all its branch
 // holds that its base lacks, a press opening Changes; the two stand under the message box (`place`, the app mounts them:
 // in the header they were easy to miss, the owner's of 10-30). The view tabs in the middle. On the right, over the
 // panes: a running flow's line (views/flow.js), the pane buttons and the Layout button (the app mounts them:
@@ -13,7 +12,9 @@
 import { h, setHtml } from "../lib/dom.js";
 import { api, apiShared, remotePage } from "./lib/api.js";
 import { ICONS, icon } from "./lib/icons.js";
-import { aheadWords, baseWords, branchWords, pathLike, placeName, uncommittedWords, worktreeWords } from "./lib/labels.js";
+import { aheadWords, baseWords, branchWords, placeName, uncommittedWords, worktreeWords } from "./lib/labels.js";
+import { inTheWay, pushWords } from "./lib/place-words.js";
+import { createPlaceCard } from "./place-card.js";
 import { menu, popover, tooltip, diffCount, closeOverlaysFor } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { routeFor } from "./lib/router.js";
@@ -33,7 +34,7 @@ const DOUBLE_PRESS_MS = 240;
 
 /**
  * @param {{ onFork: () => void, onReload: () => void, onRenamed: (title: string, chat: any) => void, onArchived: () => void,
- *   onToast: (msg: string, kind?: string) => void, getChat: () => any, onOpenChanges?: () => void, onPlace?: () => void,
+ *   onToast: (msg: string, kind?: string) => void, getChat: () => any, onOpenChanges?: () => void, onAsk?: (words: string) => void, onPlace?: () => void,
  *   onMove?: () => void, onMoveOn?: () => void, onComeHere?: () => void, at?: () => string, closedCards?: () => number, onShowClosedCards?: () => void, platform?: () => string,
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
  *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void,
@@ -44,7 +45,7 @@ const DOUBLE_PRESS_MS = 240;
  *   `onBack`, `onMore`: a narrow page's ← and ⋮ (shell.js width class), the page back a step and its views and panes;
  *   `threadsListed`: whether the Threads pane lists a thread of the chat shown, which the linked
  *   chats' chip's Show in the Threads pane opens (`onShowThreads`);
- *   `onOpenChanges`: the `+N −N`'s press and the place card's Open Changes; `onPlace`: where the chat shown works was
+ *   `onOpenChanges`: the `+N −N`'s press and the git card's Open Changes; `onAsk`: words the git card's Commit… and the like write into the message box; `onPlace`: where the chat shown works was
  *   read (`placeOf`); `onMove`: Move to a worktree…, the chat menu's and the place card's; `onMoveOn`: Continue on another machine…; `onComeHere`: Continue here…, asked of the desk showing the page; `at`: this page's machine, where the person sits at another; `closedCards`: how many of
  *   the chat's agent cards the person hid, which `onShowClosedCards` brings back (E37); `platform`: the system Filament
  *   runs on, as `/api/state` says it, which names the file manager; `onOpenFolder`: the Open in menu's file manager item;
@@ -78,7 +79,7 @@ export function createHeader(cb) {
       const body = h("div", { class: "ws-card" }, h("div", { class: "ws-path" }, cwd));
       const card = (hoverCard = popover(chip, body, { side: "bottom", align: "start" }));
       const p = await refreshGit();
-      if (hoverCard === card && p) body.append(placeRows(p, cwd, false));
+      if (hoverCard === card && p) body.append(h("div", { class: "gc-sub" }, placeSaid(p, cwd)));
     }, 300);
   });
   chip.addEventListener("pointerleave", hideCard);
@@ -240,12 +241,12 @@ export function createHeader(cb) {
   const placeMore = h("span", { class: "place-more" });
   const placeChip = h("button", { class: "place-chip hidden", type: "button", "aria-haspopup": "dialog" }, placeIc, placeName_, placeAhead, placeMore);
   tooltip(placeChip, { title: () => placeTip() });
-  /** @type {any} */
-  let placeCard = null;
   placeChip.addEventListener("click", (e) => {
     e.stopPropagation();
-    openPlaceCard();
+    hideCard();
+    placeCard.open();
   });
+  for (const on of ["pointerenter", "focus"]) placeChip.addEventListener(on, () => placeCard.ready());
 
   /** Where the agent works now, as its running turn's newest `place` says. @type {{ place: string, home: boolean } | null} */
   let nowAt = null;
@@ -279,16 +280,22 @@ export function createHeader(cb) {
 
   /**
    * The chip: while the agent works outside the chat's folder, that place (live, its branch once read); else the
-   * folder's branch and how far from its base. "+N": the other places its agents wrote in. Hidden with nothing to say.
+   * folder's branch and how far from its base — on the base, what the remote lacks —, amber while something is in the way
+   * there. A folder and a number: the other places its agents wrote in. Hidden with nothing to say.
    */
   function drawPlaceChip() {
+    drawChip();
+    placeCard.paint();
+  }
+  function drawChip() {
     const p = drawn && drawn.chat === chat ? drawn.p : null;
     const a = away();
     const n = alsoNow().length;
     const home = p?.ok ? branchWords(p) : "";
     placeChip.classList.toggle("hidden", !a && !home && !n);
     placeChip.classList.toggle("away", !!a);
-    placeMore.textContent = n ? `+${n}` : "";
+    placeChip.classList.toggle("is-way", !a && !!inTheWay(p));
+    placeMore.replaceChildren(...(n ? [h("span", { class: "place-ic", html: icon("folder") }), String(n)] : []));
     if (a) {
       setHtml(placeIc, icon("folder"));
       placeName_.textContent = placeName(a);
@@ -297,7 +304,10 @@ export function createHeader(cb) {
       const read = nowRead();
       void read.then((q) => {
         // A read the feed's word put aside (`gitMoved`) lands after the one asked in its place: only the newest draws.
-        if (away() !== a || nowReads.get(a) !== read || !q?.ok) return;
+        if (away() !== a || nowReads.get(a) !== read) return;
+        nowSeen = q ? { at: a, q } : null;
+        placeCard.paint();
+        if (!q?.ok) return;
         setHtml(placeIc, icon(q.worktree ? "gitFork" : "folder"));
         if (branchWords(q)) placeName_.textContent = branchWords(q);
         drawStats(q);
@@ -306,7 +316,7 @@ export function createHeader(cb) {
     }
     setHtml(placeIc, icon(p?.ok && p.worktree ? "gitFork" : "gitBranch"));
     placeName_.textContent = home || (n ? "also" : "");
-    placeAhead.textContent = p?.ok ? aheadWords(p) : "";
+    placeAhead.textContent = p?.ok ? aheadWords(p) || pushWords(p) : "";
     drawStats(p);
   }
 
@@ -322,32 +332,23 @@ export function createHeader(cb) {
     return h("button", { class: "sm ghost", type: "button", "data-writes": "", title: "The conversation and its tasks move to this project. Files stay where they are.", onclick: () => { close(); moveTo(at); } }, h("span", { html: icon("folder") }), "Move this chat here…");
   };
 
-  /** The card: the chat's folder and branch, where the agent works now, the other places, and what to do from here. */
-  async function openPlaceCard() {
-    hideCard();
-    const cwd = chat?.cwd || folderIn.value.trim();
-    const body = h("div", { class: "ws-card place-card" });
-    // Above the chip, from its left edge: it stands under the message box, near the window's foot.
-    const card = (placeCard = popover(placeChip, body, { side: "top", align: "start", width: 320, label: "Where this chat works", onClose: () => { if (placeCard === card) placeCard = null; } }));
-    /** @param {string} words @param {...any} kids */
-    const section = (words, ...kids) => h("div", { class: "place-sec" }, h("div", { class: "place-sec-label" }, words), ...kids);
-    const [p, q] = await Promise.all([refreshGit(), away() ? nowRead() : Promise.resolve(null)]);
-    if (placeCard !== card) return;
-    const a = away();
-    const also = alsoNow();
-    const m = moveItem(chat);
-    const move = h("button", { class: "sm ghost", type: "button", "data-writes": "", title: m.desc, onclick: () => { card.close(); m.onClick(); } }, h("span", { html: icon("gitFork") }), m.label);
-    if (m.disabled) move.setAttribute("disabled", "");
-    /** @type {HTMLElement[]} */
-    const parts = [section("Works in", h("div", { class: "ws-path" }, cwd || "no folder yet"), p ? placeRows(p, cwd, false) : null)];
-    if (a) parts.push(section("Now in", q ? placeRows(q, cwd, true, moveHere(q, p, cwd, () => card.close())) : h("div", { class: "ws-path" }, h("b", {}, placeName(a)), h("span", { class: "ws-sub" }, pathLike(a, cwd)))));
-    if (also.length) parts.push(section("Also wrote in", ...also.map((/** @type {any} */ x) => placeRows(x, cwd, true, moveHere(x, p, cwd, () => card.close())))));
-    parts.push(h("div", { class: "place-acts" },
-      h("button", { class: "sm ghost", type: "button", onclick: () => { card.close(); cb.onOpenChanges?.(); } }, h("span", { html: icon("fileDiff") }), "Open Changes"),
-      move));
-    body.replaceChildren(...parts);
-    card.place?.();
-  }
+  let placeMark = "";
+  /** The place the agent works in now, once read. @type {{ at: string, q: any } | null} */
+  let nowSeen = null;
+  /** What the chip opens (place-card.js). */
+  const placeCard = createPlaceCard({
+    chip: placeChip,
+    shown: () => {
+      const p = drawn && drawn.chat === chat ? drawn.p : null;
+      const a = away();
+      return { cwd: chat?.cwd || folderIn.value.trim(), p, away: a, now: a && nowSeen?.at === a ? nowSeen.q : null, also: alsoNow() };
+    },
+    read: () => Promise.all([refreshGit(), nowRead()]),
+    moveHere: (x, close) => moveHere(x, drawn?.p, chat?.cwd || "", close),
+    moveItem: () => moveItem(chat),
+    onOpenChanges: () => cb.onOpenChanges?.(),
+    ...(cb.onAsk ? { onAsk: (words) => cb.onAsk?.(words) } : {}),
+  });
 
   /**
    * Where the agent works now, from its running turn (the aligned run's `place`); null when no turn runs or it has
@@ -560,26 +561,9 @@ export function createHeader(cb) {
     left,
     h("div", { class: "c-right" }, statusSlot, h("span", { class: "c-sp" }), machine?.el ?? null, paneSlot, h("span", { class: "c-div", "aria-hidden": "true" }), layoutSlot, editorBtn, helpBtn, moreBtn));
 
-  /**
-   * One place's rows in a card: its folder (`named`, for another place), whose worktree it is, its branch and how far
-   * from its base, what is uncommitted; or why it could not be read (GWC-55 to GWC-57); then `act`.
-   * @param {any} p  a `/git/place` answer @param {string} like  the chat's folder, for the slashes @param {boolean} named
-   * @param {HTMLElement | null} [act]
-   */
-  const placeRows = (p, like, named, act = null) => {
-    const where = p.place || p.cwd;
-    const row = (/** @type {any[]} */ ...kids) => h("div", { class: "ws-row" }, ...kids);
-    return h("div", { class: "ws-place" },
-      named ? h("div", { class: "ws-path" }, h("b", {}, placeName(where)), h("span", { class: "ws-sub" }, pathLike(where, like))) : null,
-      !p.ok ? row(p.error || "git could not read it") : null,
-      p.ok && p.worktree ? row(worktreeWords(p, like)) : null,
-      p.ok ? h("div", { class: "ws-branch" },
-        h("span", { class: "ws-branch-ic", html: icon("gitBranch") }), branchWords(p),
-        aheadWords(p) ? h("span", { class: "ws-ahead" }, aheadWords(p)) : null) : null,
-      p.ok ? row(baseWords(p)) : null,
-      p.ok && p.uncommitted ? row(uncommittedWords(p.uncommitted)) : null,
-      act ? h("div", { class: "place-move" }, act) : null);
-  };
+  /** A place in a line, as the folder chip's card says it. @param {any} p  a `/git/place` answer @param {string} like  the chat's folder, for the slashes */
+  const placeSaid = (p, like) =>
+    !p.ok ? p.error || "git could not read it" : [worktreeWords(p, like), branchWords(p), baseWords(p), p.uncommitted ? uncommittedWords(p.uncommitted) : ""].filter(Boolean).join(" · ");
 
   let gitSeq = 0;
   /** The newest answer drawn, and whose chat it was read for: the Changes pane's place heads read it. @type {{ chat: any, p: any } | null} */
@@ -618,6 +602,10 @@ export function createHeader(cb) {
   }
   /** The folder chip's mark and the place chip, from a `/git/place` answer. @param {any} p */
   function drawPlace(p) {
+    // The card's facts are of the commit, the branch and what its remote was last heard to have: read again as those move.
+    const mark = p?.ok ? JSON.stringify([p.place, p.branch, p.head, p.upstream]) : "";
+    if (mark !== placeMark) placeCard.moved();
+    placeMark = mark;
     setHtml(folderIc, icon(p?.ok && p.worktree ? "gitFork" : "folder"));
     drawPlaceChip();
   }
@@ -650,7 +638,7 @@ export function createHeader(cb) {
     shownCwd = String(c?.cwd || "");
     nowReads.clear();
     nowAt = null;
-    placeCard?.close();
+    placeCard.close();
     setNow(c?.live?.turn?.aligned?.place || null);
     drawPlaceChip();
     // The chip says the folder of a chat shown anew, or of the chat shown where its folder changed — a move, the worktree

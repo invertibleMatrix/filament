@@ -1,0 +1,92 @@
+/* The place chip under the message box, the count beside it, and the git card the chip opens (place-card.js; the owner's
+   of 12-26). One quiet language: a label's column and what it says; amber only for what is in the way. */
+
+/* The one place chip (M2): the chat's branch, or the place its agent works in now — green, live — while elsewhere. It
+   stands under the box with its branch's count, after Overview's button (the owner's of 10-30). */
+.composer-strip .slot-place { display: contents; }
+.strip-place { display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 0; }
+.place-chip {
+  display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 260px; height: 22px; padding: 0 8px;
+  border: 0; border-radius: 11px; background: var(--color-surface-hover); color: var(--color-foreground-subtle);
+  font: inherit; font-size: var(--text-ui-sm); white-space: nowrap; cursor: pointer;
+}
+.place-chip.hidden { display: none; }
+.place-chip.away { background: color-mix(in oklab, var(--color-sys-green) 16%, transparent); color: var(--color-foreground); }
+.place-chip.is-way { background: color-mix(in oklab, var(--color-sys-orange) 18%, transparent); color: var(--color-foreground); }
+.place-ic { display: inline-flex; flex: none; }
+.place-ic svg { width: 12px; height: 12px; }
+.place-chip.away .place-ic { color: var(--color-sys-green-text); }
+.place-chip.is-way .place-ic { color: var(--color-sys-orange-text); }
+.place-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.place-ahead, .place-more { flex: none; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
+.place-more { display: inline-flex; align-items: center; gap: 2px; }
+.place-more svg { width: 11px; height: 11px; }
+.place-ahead:empty, .place-more:empty { display: none; }
+/* All the branch holds that its base lacks, `+N −N`: a press opens Changes. */
+.c-diff { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; cursor: pointer; }
+.c-diff:hover { background: var(--color-hover); }
+.c-diff-dot { flex: none; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--color-sys-orange); }
+.c-diff:not(:has(.zc-diff-add, .zc-diff-del)) { display: none; }
+
+/* The card. */
+.place-card { display: flex; flex-direction: column; max-height: min(620px, calc(100vh - 120px)); margin: -4px; }
+.place-card > * { flex: none; }
+.place-card > .gc-mid { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.gc-head { display: flex; align-items: flex-start; gap: 9px; padding: 6px 4px 10px 8px; }
+.gc-ic { display: inline-flex; flex: none; margin-top: 2px; color: var(--color-foreground-subtle); }
+.gc-ic svg { width: 15px; height: 15px; }
+.gc-who { flex: 1; min-width: 0; }
+.gc-name { font-size: var(--text-ui-lg); font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; overflow-wrap: anywhere; user-select: text; }
+.gc-path { margin-top: 1px; font-family: var(--font-mono); font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); overflow-wrap: anywhere; user-select: text; }
+.gc-sub { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); overflow-wrap: anywhere; }
+.gc-copy { flex: none; width: 26px; height: 26px; }
+.gc-copy svg { width: 13px; height: 13px; }
+.gc-copy.copied { color: var(--color-sys-green-text); }
+
+.gc-way { display: flex; align-items: flex-start; gap: 8px; margin: 0 4px 8px; padding: 8px 8px 8px 9px; border-radius: 9px; background: color-mix(in oklab, var(--color-sys-orange) 13%, transparent); font-size: var(--text-ui-base); }
+.gc-way b { font-weight: 600; color: var(--color-sys-orange-text); }
+.gc-way-ic { display: inline-flex; flex: none; margin-top: 2px; color: var(--color-sys-orange-text); }
+.gc-way-ic svg { width: 14px; height: 14px; }
+
+.gc-rows { display: flex; flex-direction: column; margin: 0; }
+.gc-row { display: grid; grid-template-columns: 98px minmax(0, 1fr) auto; column-gap: 8px; align-items: start; padding: 7px 4px 7px 8px; border-top: 1px solid color-mix(in srgb, var(--color-border) 45%, transparent); }
+.gc-row dt { font-size: var(--text-ui-sm); line-height: 18px; color: var(--color-foreground-subtle); overflow-wrap: anywhere; }
+.gc-row dd { min-width: 0; margin: 0; }
+.gc-said { display: block; font-size: var(--text-ui-base); line-height: 18px; font-variant-numeric: tabular-nums; }
+.gc-row .gc-sub { display: block; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.gc-lines { display: inline-flex; gap: 5px; margin-left: 7px; font-weight: 600; }
+.gc-sub .gc-lines { margin-left: 5px; font-weight: 500; }
+.gc-asks { display: flex; gap: 4px; }
+.gc-ask { flex: none; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--color-foreground) 8%, transparent); color: var(--color-foreground); font: inherit; font-size: var(--text-ui-sm); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.gc-ask:hover { background: color-mix(in oklab, var(--color-foreground) 14%, transparent); }
+.gc-ask:focus-visible, .gc-act:focus-visible, .gc-commit:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: -1px; }
+
+.gc-sec { display: flex; flex-direction: column; gap: 1px; padding: 8px 0 6px; border-top: 1px solid color-mix(in srgb, var(--color-border) 45%, transparent); }
+.gc-sec-head { display: flex; align-items: center; padding: 0 8px 3px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.gc-commit { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; border-radius: 6px; font-size: var(--text-ui-sm); color: var(--color-foreground); text-decoration: none; }
+a.gc-commit:hover { background: var(--color-hover); }
+/* A dot by each commit the remote lacks, its meaning at the head's end; no column for it where there is none. */
+.gc-dot { flex: none; align-self: center; width: 6px; height: 6px; border-radius: 50%; }
+.gc-key { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--color-foreground-subtlest); }
+.gc-key .gc-dot, .gc-commit.is-mine .gc-dot { background: var(--color-sys-blue); }
+.gc-sec:not(.has-mine) .gc-dot { display: none; }
+.gc-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-age { flex: none; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
+
+.gc-other { padding: 3px 8px 5px; font-size: var(--text-ui-base); }
+.gc-other-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.gc-other-line b { flex: none; max-width: 60%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-other-branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.gc-mini { display: inline-flex; }
+.gc-mini svg { width: 12px; height: 12px; }
+.gc-other-branch .gc-mini { margin-right: 4px; vertical-align: -2px; }
+.place-move { margin: 4px 0 0 -10px; }
+.place-move button { display: inline-flex; align-items: center; gap: 6px; }
+.place-move svg { width: 14px; height: 14px; }
+
+.gc-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 0 0; border-top: 1px solid color-mix(in srgb, var(--color-border) 45%, transparent); }
+.gc-act { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--color-foreground-subtle); font: inherit; font-size: var(--text-ui-sm); font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.gc-act:hover { background: var(--color-hover); color: var(--color-foreground); }
+.gc-act:disabled { opacity: 0.45; cursor: default; background: none; }
+.gc-act svg { width: 13px; height: 13px; }
+.gc-why { padding: 0 8px 2px; flex-basis: 100%; }

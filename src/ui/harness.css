@@ -572,34 +572,6 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .c-thread-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A thread's tag after its name (lib/thread-head.js; the owner's design of 12-01, screen 7), in a thread's indigo. */
 .c-thread-tag { flex: none; margin-left: 4px; padding: 0 6px; border-radius: 5px; line-height: 18px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--color-sys-indigo-text); background: color-mix(in oklab, var(--color-sys-indigo) 16%, transparent); }
-/* The one place chip (M2): the chat's branch, or the place its agent works in now — green, live — while elsewhere. It
-   stands under the box with the last turn's count, after Overview's button (the owner's of 10-30). */
-.composer-strip .slot-place { display: contents; }
-.strip-place { display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 0; }
-.place-chip {
-  display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 220px; height: 22px; padding: 0 8px;
-  border: 0; border-radius: 11px; background: var(--color-surface-hover); color: var(--color-foreground-subtle);
-  font: inherit; font-size: var(--text-ui-sm); white-space: nowrap; cursor: pointer;
-}
-.place-chip.hidden { display: none; }
-.place-chip.away { background: color-mix(in oklab, var(--color-sys-green) 16%, transparent); color: var(--color-foreground); }
-.place-ic { display: inline-flex; flex: none; }
-.place-ic svg { width: 12px; height: 12px; }
-.place-chip.away .place-ic { color: var(--color-sys-green-text); }
-.place-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.place-ahead, .place-more { flex: none; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
-.place-ahead:empty, .place-more:empty { display: none; }
-.place-card .place-sec { display: flex; flex-direction: column; gap: 6px; }
-.place-card .place-sec + .place-sec { border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); padding-top: 10px; }
-.place-sec-label { font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-foreground-subtlest); }
-.place-acts { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); padding-top: 10px; }
-.place-acts button, .place-move button { display: inline-flex; align-items: center; gap: 6px; }
-.place-acts svg, .place-move svg { width: 14px; height: 14px; }
-/* The last turn's `+N −N`: a press opens Changes on it. */
-.c-diff { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; cursor: pointer; }
-.c-diff:hover { background: var(--color-hover); }
-.c-diff-dot { flex: none; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--color-sys-orange); }
-.c-diff:not(:has(.zc-diff-add, .zc-diff-del)) { display: none; }
 .c-mid { flex: 1 1 auto; display: flex; justify-content: center; min-width: max-content; }
 @media (max-width: 480px) {
   .c-bar:not(.crumb-away) { container-name: conv-bar hdr-left; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; height: auto; min-height: var(--bar-h); padding: 4px 8px; }
@@ -2131,7 +2103,6 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .mem-given { margin: 6px 0 0; font-family: var(--mono); }
 .term-out { max-height: 12rem; overflow: auto; color: var(--color-foreground-subtle); margin-top: 8px; }
 .file-counts { font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
-.ws-ahead { flex: none; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
 /* The meter's hover card lives with the composer meter styles further down (one block, the Cursor shape). */
 /* A changed file's kind letter, in its colour: the Files pane's and the Changes pane's rows. */
 .git-letter { font-family: var(--mono); font-size: var(--text-ui-xs); font-weight: 700; width: 12px; flex: none; text-align: center; }
@@ -3287,16 +3258,6 @@ textarea.zc-input { height: auto; padding: 8px; }
 /* the header's cards and glyph buttons */
 .ws-card { display: flex; flex-direction: column; gap: 8px; font-size: var(--text-ui-base); }
 .ws-path { word-break: break-word; font-size: var(--text-ui-base); color: var(--color-foreground); }
-.ws-branch { display: flex; align-items: center; gap: 6px; border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); padding-top: 12px; color: var(--color-foreground-subtle); }
-.ws-branch-ic { display: flex; flex: none; }
-.ws-branch-ic svg { width: 14px; height: 14px; }
-/* A card's place: its rows under the folder's path, a hairline between two places. */
-.ws-place { display: flex; flex-direction: column; gap: 6px; }
-.ws-place .ws-branch { border-top: 0; padding-top: 0; color: var(--color-foreground); }
-.ws-card .ws-path + .ws-place, .ws-place + .ws-place { border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); padding-top: 12px; }
-.ws-place .ws-path { display: flex; flex-direction: column; gap: 2px; }
-.ws-place .ws-sub { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.ws-row { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .c-title-edit { min-width: 0; max-width: 320px; height: 24px; font-size: var(--text-ui-base); }
 .hdr-editor, .hdr-help, .pbtn-more { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; color: var(--color-foreground-subtle); }
 .hdr-editor svg, .hdr-help svg, .pbtn-more svg { width: 16px; height: 16px; }

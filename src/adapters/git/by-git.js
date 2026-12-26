@@ -15,7 +15,8 @@ import { copyFailure, foldedPath, foldsNames, isSha } from "../../core/move-wire
 import { removeFile, removeTree } from "../../files/remove-tree.js";
 import { NO_LOCKS } from "./inspect.js";
 import { linesIn } from "./line-ends.js";
-import { branchClash, branchesHeld, halfDone, nulParts, real, same } from "./move-repo.js";
+import { halfDone } from "./half-done.js";
+import { branchClash, branchesHeld, nulParts, real, same } from "./move-repo.js";
 import { worktreesOf } from "./places.js";
 import { ARRIVING, LONG_MS, inRef, isIn, known, letGo, lfsFile, lfsPut, lfsTaken, lockTaken, must, packTaken, pointers, unrecorded } from "./repo-back.js";
 import { firstLine, gitWithoutHooks, repoPlaceOf } from "./snapshot.js";

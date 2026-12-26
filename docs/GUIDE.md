@@ -5391,16 +5391,30 @@ button, one chip says the branch, then its `+N −N`, which opens Changes: all t
 lacks, committed or not — the working tree against where the branch left its base, new files' lines too —, or, on
 the base branch itself, what is uncommitted; hover it for which. The chip reads `⑂ main`, with `↑2 ↓1` when the branch is ahead of or behind its base: the local branch
 `origin/HEAD` names, else main, master, trunk or develop. A folder that is a git worktree wears the worktree mark.
-When the chat's agents wrote in another repository or worktree too, the chip adds how many (`⑂ main ↑2 +1`); a
-folder you have removed since is left out. While a turn runs and the agent's calls
+On the base branch it says what your remote lacks instead (`main 3 to push`). It turns amber while something is in the
+way of ordinary work there: a merge or a rebase half done, or files in conflict. When the chat's agents wrote in
+another repository or worktree too, the chip adds a folder and how many; a folder you have removed since is left out. While a turn runs and the agent's calls
 work somewhere other than the chat's folder — a file read by its path in a worktree, a command that starts with `cd`
 into one, a coding agent's command run there — the chip turns green and names that folder (`filament-wt`, then its
 branch once read), before anything is written; it turns back when the calls come back to the chat's folder or the
 turn ends, and the work fold says the same ("in filament-wt"). A command with no `cd` in a coding agent's shell,
-which keeps its folder from call to call, leaves the chip as it was. A press on the chip opens its card: where the
-chat works (its path, whose worktree it is, its branch, how far from its base, what is uncommitted, or why git could
-not read it), where the agent works now, and where else its agents wrote, with **Open Changes** and **Move to a
-worktree…**; it opens above the chip. When one of those places is another project, **Move this chat here…** beside it
+which keeps its folder from call to call, leaves the chip as it was. A press on the chip opens the git
+card above it. At its top, the branch's name with a button that copies it, the folder, and whose worktree it is; under
+them, in amber, what is in the way, if anything is. Then three comparisons, each named by what it is against:
+
+- **Uncommitted**: how many files, with the lines they add and remove, new files' own lines among them; how many are
+  changed, new and staged. A new file over 8 MB, and each past the first 500, is said to be left out of the lines.
+- **Against main** (or whichever branch is the base), on another branch: commits ahead and behind, and all the branch
+  holds that the base lacks.
+- **On origin**: commits to push and to pull, and when Git last heard of the remote. Filament does not fetch, so an old
+  answer says how old it is.
+
+**Last commits** lists four, a dot by each that is not pushed yet; one your remote has opens its page there. The card
+also names where the agent works now and where else its agents wrote. **Commit…**, **Push…**, **Pull…** and **Finish…**
+write the request in the message box for you to send: Filament never commits, pushes, pulls or checks out by itself.
+At the foot, **Open Changes**, the branch on GitHub, GitLab or Bitbucket, **Pull request** (opens one, or shows the one
+there is) and **Move to a worktree…**, with the reason beside it while it cannot be used. When one of the other places
+is another project, **Move this chat here…** beside it
 opens Move to project's preview on that folder: helpers' worktrees, checks, Changes and memory follow the chat's folder,
 so a chat whose real work is elsewhere is better moved there. A long branch name is cut short, and the chip's tooltip says it whole; where the
 box is narrow, the chip lets `↑2 ↓1` go. In

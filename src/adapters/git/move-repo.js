@@ -18,23 +18,12 @@ import { shortHash } from "../../core/hash.js";
 import { copyFailure, foldedPath, foldsNames } from "../../core/move-wire.js";
 import { removeFile, removeTree } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
+import { halfDone } from "./half-done.js";
 import { NO_LOCKS, withoutCredentials } from "./inspect.js";
 import { badName, listWorktrees } from "./places.js";
 import { firstLine, git, gitAbove, gitElsewhere, gitWithoutHooks, repoPlaceOf } from "./snapshot.js";
 import { TASK_HOME, gitBytes } from "./worktree.js";
 
-/** What git keeps in a working folder's own git folder while a piece of work is half done, and how that is said. */
-const UNDER_WAY = Object.freeze({
-  MERGE_HEAD: "a merge",
-  "rebase-merge": "a rebase",
-  "rebase-apply": "a rebase, or patches being applied",
-  "sequencer/todo": "a cherry-pick or a revert of several commits",
-  CHERRY_PICK_HEAD: "a cherry-pick",
-  REVERT_HEAD: "a revert",
-  BISECT_LOG: "a bisect",
-});
-/** What is half done in a working folder, by its own git folder, in words; "" where nothing is. @param {string} gitDir */
-export const halfDone = (gitDir) => Object.entries(UNDER_WAY).find(([file]) => existsSync(join(gitDir, file)))?.[1] ?? "";
 /**
  * The branches git has taken off a working folder for as long as work in it is half done — moved onto another, searched
  * by halves —, each as its whole name: none goes on elsewhere meanwhile. @param {string} common  the repository's own folder

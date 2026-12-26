@@ -431,7 +431,8 @@ function createPane(body, ctx, v, fresh) {
       h("span", { class: `git-letter ${cls}` }, letter),
       h("span", { class: "chg-path" }, dir ? h("span", { class: "chg-dir" }, dir) : null, leaf, f.oldPath ? h("span", { class: "chg-dir" }, ` ← ${f.oldPath}`) : null),
       f.also.length ? h("span", { class: "chg-mark", title: `${f.also.join(", ")} also wrote it since its last commit` }, `also ${f.also[0]}${f.also.length > 1 ? ` +${f.also.length - 1}` : ""}`) : null,
-      f.binary ? h("span", { class: "chg-fig" }, "binary") : f.untracked ? h("span", { class: "chg-fig" }, "new") : diffCount({ added: f.added || 0, removed: f.removed || 0 }).el);
+      f.binary || f.untracked ? h("span", { class: "chg-fig" }, f.binary ? "binary" : "new") : null,
+      f.binary ? null : diffCount({ added: f.added || 0, removed: f.removed || 0 }).el);
     const holder = h("div", { class: "chg-row", "data-key": key }, row);
     if (open) holder.append(diffBox(b, f, key, sub));
     return holder;

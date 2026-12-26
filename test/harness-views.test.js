@@ -730,8 +730,9 @@ describe("Views V2: the side pane", () => {
     assert.match(css, /\n@container hdr-left \(max-width: 440px\) \{\n {2}:where\(\.c-bar:not\(\.crumb-away\)\) \.view-tab-label \{ display: none; \}/);
     assert.match(hc, /\n\.c-title \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/, "a long name ellipsizes");
     assert.match(hc, /\n\.c-title-edit \{ min-width: 0;/);
-    assert.match(hc, /\n\.place-chip \{[^}]*max-width: 220px;/);
-    assert.match(hc, /\n\.place-name \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/, "a long branch is cut short");
+    const place = readFileSync(new URL("../src/ui/harness/place-card.css", import.meta.url), "utf8");
+    assert.match(place, /\n\.place-chip \{[^}]*max-width: 260px;/);
+    assert.match(place, /\n\.place-name \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/, "a long branch is cut short");
     // The pane buttons give their names up where their part is narrow: docked, by its own width; floating, the header's.
     assert.match(hc, /\n@container hdr-right \(max-width: 380px\) \{ \.pbtn-label \{ display: none; \}/);
     assert.match(hc, /\n@container conv-bar \(max-width: 860px\) \{ \.app-shell:not\(\.panes-docked\) \.pbtn-label \{ display: none; \}/);

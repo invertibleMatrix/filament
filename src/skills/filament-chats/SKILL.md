@@ -183,8 +183,9 @@ subject and blanks too. **Copy draft** copies one block, **Wrap lines** is displ
   **Undo move…** before sending. `chats move`: **filament-setup**. To another machine: **filament-machines**.
   Exit 4 with `review`? Send that link unchanged for desktop approval. Verify with `chats show <id>`.
 - Hover *folder* for its path. **Open in** offers editors, file manager and Copy path.
-- The branch chip offers **Open Changes**, **Move to a worktree…** and, where agents work in another project,
-  **Move this chat here…**: checks, worktrees and memory follow the chat's folder.
+- The branch chip's card: uncommitted, to push, to pull (**Commit…**, **Push…** only draft the request), **Open Changes**,
+  **Move to a worktree…** and, where agents work in another project, **Move this chat here…**: checks, worktrees and
+  memory follow the chat's folder.
 - **Changes** groups edits by repo and writer, other chats' worktrees and builders' copies too.
   Orange dot by its count: some is uncommitted.
   **Outputs** lists files agents wrote outside Git.

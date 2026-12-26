@@ -385,6 +385,8 @@ const shell = createShell(must("app"), {
       showChanges({ scope: "turn" });
       rail.openTab("changes");
     },
+    // The git card's Commit…, Push… and the like: the ask in the message box, the person's to send.
+    onAsk: (words) => void intoBox(words),
     // Changes' place heads say the branch and how far from its base as the header read them: they follow its read, and so
     // does a thread's brief's foot.
     onPlace: () => {

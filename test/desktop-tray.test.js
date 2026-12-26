@@ -1475,7 +1475,7 @@ describe("every machine, watched", () => {
   test("each machine's watch reads through its partition's session; a turn's unread mark goes to its machine where no page of its harness is open here", () => {
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
     // One reader of a machine's sign-in, its partition's cookies, for the watch and the agents' switch alike (f-ui).
-    assert.match(main, /const cookieOf = async \(partition, url\) => \(await session\.fromPartition\(partition\)\.cookies\.get\(\{ url \}\)\)\.map\(\(c\) => `\$\{c\.name\}=\$\{c\.value\}`\)\.join\("; "\);/);
+    assert.match(main, /const cookieOf = async \(partition, url\) => \(await session\.fromPartition\(partition\)\.cookies\.get\(\{ url \}\)\)\.filter\(\(c\) => url\.startsWith\("https:"\) \|\| !c\.name\.startsWith\("__Host-"\)\)\.map\(\(c\) => `\$\{c\.name\}=\$\{c\.value\}`\)\.join\("; "\);/);
     assert.match(main, /const fleet = createFleet\(\{ machines: \(\) => readKept\(machinesFile\), pick: pickHeld, cookieOf, keepSignIn, revision: pairingVersion \}\);/);
     // (fails before: yes — the review of p3-watch: one machine's look that threw threw out this computer's with it)
     // A look some machines' events stream asked (`only`) reads those alone, this computer's own not (the review of s1e).
@@ -1617,7 +1617,7 @@ describe("every machine, watched", () => {
     assert.match(railState(counted, { dark: true }).list, /<span class="ct">99\+<\/span>/);
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
     assert.match(main, /const waitingOn = \(id\) => Number\(machineRows\.find\(\(m\) => m\.id === id\)\?\.needs\) \|\| 0;/);
-    assert.match(main, /localWatched,\n\s+waiting: waitingOn,/);
+    assert.match(main, /localWatched,\n\s+asleep: \(id\) => machineGroup\.asleep\(id\),\n\s+waiting: waitingOn,/);
     assert.match(main, /machineRows = rows;\n\s+paintTray\(\);\n\s+rail\?\.paint\(\);/, "told as the counts move");
     assert.doesNotMatch(main, /railCountsCss|paintCounts/);
   });

@@ -300,15 +300,15 @@ describe("the page reads it (GW-D65)", () => {
       /** @type {any} */ (hd.folderIn).value = "H:/filament";
       hd.setChat({ id: "c", chainId: "ch", turns: [] });
       await until(() => !chip.classList.contains("hidden"), "the chip drawn");
-      assert.deepEqual(says(), ["main", "+1", false], "no turn runs: the chat's branch, and the other place its agents wrote in");
+      assert.deepEqual(says(), ["main", "1", false], "no turn runs: the chat's branch, and the other place its agents wrote in");
       hd.setNow({ place: "H:/filament-wt", home: false });
-      assert.deepEqual(says(), ["filament-wt", "", true], "the place the agent works in now; the other place is that one, so no +1");
+      assert.deepEqual(says(), ["filament-wt", "", true], "the place the agent works in now; the other place is that one, so no 1");
       await until(() => name.textContent === "filament-agent", "its branch read");
       assert.ok(chip.classList.contains("away"));
       hd.setNow({ place: "H:/filament", home: true });
-      assert.deepEqual(says(), ["main", "+1", false], "back in the chat's folder");
+      assert.deepEqual(says(), ["main", "1", false], "back in the chat's folder");
       hd.setNow(null);
-      assert.deepEqual(says(), ["main", "+1", false]);
+      assert.deepEqual(says(), ["main", "1", false]);
       assert.equal(asked.filter((u) => u.includes("H%3A%2Ffilament-wt") && !u.includes("chain=")).length, 1, "the place read once");
     } finally {
       serve = () => undefined;

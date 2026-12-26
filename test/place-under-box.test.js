@@ -62,7 +62,7 @@ test("the header hands its place chip and the last turn's count to the strip und
   }
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   assert.match(app, /\ncomposer\.place\.append\(shell\.header\.place\);\n/);
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = readFileSync("src/ui/harness/place-card.css", "utf8");
   assert.match(css, /\.composer-strip \.slot-place \{ display: contents; \}/, "the slot leaves no box of its own in the strip");
 });
 
@@ -84,8 +84,8 @@ test("the chip's card opens above it, from its left edge; its tooltip names the 
     assert.ok(pop, "its card");
     assert.equal(pop.getAttribute("data-side"), "top", "above the chip");
     assert.equal(pop.style.left, "240px", "from the chip's left edge");
-    for (let i = 0; i < 100 && !pop.querySelector(".place-sec"); i++) await new Promise((r) => setTimeout(r, 5));
-    assert.ok(pop.querySelector(".place-sec"), "its place read and drawn");
+    for (let i = 0; i < 100 && !pop.querySelector(".gc-rows"); i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(pop.querySelector(".gc-rows"), "its place read and drawn");
   } finally {
     d.restore();
   }
@@ -174,10 +174,10 @@ test("the chip's tooltip counts the other folders the chat's agents wrote in, in
       return more.textContent;
     };
     hd.setChat({ id: "c1", chainId: "s1", cwd: "H:/two", turns: [] });
-    assert.equal(await drawn("+2"), "+2");
+    assert.equal(await drawn("2"), "2", "a folder and a number: \"+2\" read as lines added");
     assert.equal(hover(), "Where this chat works: main · also wrote in 2 other folders");
     hd.setChat({ id: "c2", chainId: "s2", cwd: "H:/one", turns: [] });
-    assert.equal(await drawn("+1"), "+1");
+    assert.equal(await drawn("1"), "1");
     assert.equal(hover(), "Where this chat works: main · also wrote in 1 other folder");
     hd.setNow({ place: "H:/elsewhere", home: false });
     assert.equal(hover(), "The agent works in elsewhere now · also wrote in 1 other folder");
