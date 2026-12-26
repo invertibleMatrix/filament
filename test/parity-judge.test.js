@@ -13,7 +13,6 @@ import { BIG_ANSWER_TEXT, DOTTED, LONG_WORDS_TEXT, PLANTED_TOOLS } from "./fixtu
 import { resultRef } from "../src/app/sessions/shapes.js";
 import { fitAnswer, partOf } from "../src/core/result-fit.js";
 import { probes as startProbes } from "./parity/start.js";
-import { probes as turnProbes } from "./parity/turns.js";
 import { probes as midturnProbes } from "./parity/midturn.js";
 import { CALL_SCALE } from "./parity/stage.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
@@ -28,18 +27,6 @@ const codex = traitsOf("codex");
 /** A record no probe saw load a server's tools up front for its entry. @param {any} r @returns {any} */
 const marks = (r) => ({ ...r, traits: { ...r?.traits, "tools.upfrontByConfig": undefined } });
 const item = (/** @type {string} */ id) => /** @type {import("../src/core/parity/contract.js").ContractItem} */ (CONTRACT.find((i) => i.id === id));
-
-test("TE-02 needs both the developer frame and the unwrapped objection on Codex", () => {
-  const probe = turnProbes(/** @type {any} */ ({}))["TE-02"];
-  const note = { step: "te-02", boundary: "steer", text: "(objection, arrived after your reply)", developer: true };
-  const words = { step: "te-02", boundary: "steer", text: "PARITY-TE02: no, keep the old name" };
-  const check = (/** @type {any[]} */ seen) => judge(item("TE-02"), probe, seen, { agent: "codex", record: codex }).result;
-  assert.equal(check([note, words]), "met");
-  assert.equal(check([note]), "not met");
-  assert.equal(check([words]), "not met");
-  assert.equal(check([note, { ...words, text: note.text + " " + words.text }]), "not met");
-  assert.equal(check([{ ...note, text: note.text + " " + words.text }, words]), "not met");
-});
 
 // (fails before: yes — Grok Build, Copilot CLI and GLM Agent had no row: nothing scored what their probed records make
 // Filament do)
@@ -141,8 +128,6 @@ test("the prompt Filament carries a cancelled turn on with is a round of the tur
   assert.deepEqual(judge(item("MT-22"), { step: "mid", marker: "[Filament: this came" }, seen, ctx), { result: "met", why: "on round", channel: "round" });
   assert.equal(judge(item("MT-18"), { step: "mid", marker: "Also fix the docs." }, seen, ctx).result, "met");
   assert.equal(judge(item("MT-11"), { step: "mid", marker: "Also fix the docs." }, seen, ctx).result, "not met", "the person's words are no frame of Filament's");
-  // A step's words are no words the person typed as the turn would end.
-  assert.deepEqual(judge(item("TE-02"), { step: "mid", marker: "Also fix the docs." }, seen, ctx), { result: "not met", why: "sent on round, which it may not ride" });
 });
 
 test("an item is met on an allowed channel, framed as it asks, in its step and its session; otherwise what was seen instead", () => {
@@ -190,21 +175,20 @@ test("a tool's answer reads as Filament's, but for a message of the developer's 
 // so the person's objection in it, TE-02, read as Filament's)
 test("a coding agent's prompt that carries its turn on reads as its person's message, but for the blocks Filament's bracket names as its own", () => {
   const ctx = { agent: "grok-build", record: null };
-  const late = "(objection, arrived after your reply) keep the old name";
-  assert.equal(judge(item("TE-02"), { step: "end", marker: "(objection, arrived after your reply)" }, [{ step: "end", boundary: "turn-end", text: `${late}\n\n[Filament: you are on t1.]` }], ctx).result, "met");
-  assert.deepEqual(judge(item("TE-02"), { step: "end", marker: "keep the old name" }, [{ step: "end", boundary: "turn-end", text: `[Filament: the developer said "keep the old name".]` }], ctx), { result: "not met", why: "sent on turn-end, read as the filament's" });
-  // Filament's own words in it, a block whose words hold brackets of their own among them.
+  const words = "keep the old name";
   const sealed = "[Filament: 1 envelope is still sealed (envelope 1, from [the lead]: plan): open it now with Filament's envelope tool, or end your turn and it waits for your next one.]";
-  assert.equal(judge(item("TE-03"), { step: "end", marker: "now with Filament's envelope tool, or end your turn" }, [{ step: "end", boundary: "turn-end", text: `${late}\n\n${sealed}` }], ctx).result, "met");
-  // A block's words with a bracket left open or closed: it opens and closes no block (fails before: yes — the stray "]"
-  // closed the block, its objection read as the person's; the colour's "[" kept it open over the person's words past it).
-  const stray = `[Filament: a call of yours was not run. Filament's words for it:\n- \`ls build]\`: ${late}\nGo on with your task.]`;
-  assert.deepEqual(judge(item("TE-02"), { step: "end", marker: "(objection, arrived after your reply)" }, [{ step: "end", boundary: "turn-end", text: stray }], ctx), { result: "not met", why: "sent on turn-end, read as the filament's" });
-  const colour = "[Filament: your command printed \x1b[31mFAIL and ended.]";
-  assert.equal(judge(item("TE-02"), { step: "end", marker: "(objection, arrived after your reply)" }, [{ step: "end", boundary: "turn-end", text: `${colour}\n\n${late}` }], ctx).result, "met");
-  assert.deepEqual(readingOf("turn-end", { native: false, record: null, words: { text: late, at: 0 } }), { channel: "turn-end", framing: "person", reaches: true });
+  // Filament's own words in it, a block whose words hold brackets of their own among them.
+  assert.equal(judge(item("TE-03"), { step: "end", marker: "now with Filament's envelope tool, or end your turn" }, [{ step: "end", boundary: "turn-end", text: `${words}\n\n${sealed}` }], ctx).result, "met");
+  // The words of the person beside a block, before it or after it: theirs, whatever brackets the block's words leave
+  // open or closed.
+  const at = (/** @type {string} */ text) => readingOf("turn-end", { native: false, record: null, words: { text, at: text.indexOf(words) } }).framing;
+  assert.equal(at(`${words}\n\n${sealed}`), "person");
+  assert.equal(at(`[Filament: your command printed \x1b[31mFAIL and ended.]\n\n${words}`), "person", "a colour's bracket keeps no block open over them");
+  assert.equal(at(`[Filament: the developer said "${words}".]`), "filament");
+  assert.equal(at(`[Filament: a call of yours was not run. Filament's words for it:\n- \`ls build]\`: ${words}\nGo on with your task.]`), "filament", "a stray bracket closes no block");
+  assert.deepEqual(readingOf("turn-end", { native: false, record: null, words: { text: words, at: 0 } }), { channel: "turn-end", framing: "person", reaches: true });
   // The native loop frames its own blocks; with no words judged, Filament's.
-  assert.equal(readingOf("turn-end", { native: true, record: null, words: { text: late, at: 0 } }).framing, "filament");
+  assert.equal(readingOf("turn-end", { native: true, record: null, words: { text: words, at: 0 } }).framing, "filament");
   assert.equal(readingOf("turn-end", { native: false, record: null }).framing, "filament");
 });
 

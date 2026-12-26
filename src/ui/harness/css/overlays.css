@@ -224,7 +224,7 @@
 .zc-dialog { max-height: calc(100% - 48px); }
 :where(.zc-dialog-body) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: -4px; padding: 4px; }
 .zc-dialog > .inst-group { margin: 0; }
-.zc-dialog > :is(.inst-group, .ed-sheet, .rw-picks) { padding: 0; }
+.zc-dialog > :is(.inst-group, .ed-sheet) { padding: 0; }
 @keyframes zc-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes zc-dialog-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
 .zc-dialog-title { font-size: var(--text-ui-base); font-weight: 500; margin: 0; }

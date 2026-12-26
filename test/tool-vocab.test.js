@@ -3,7 +3,7 @@
 // units included — and everything without an equivalent folds (null), never a guess.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canonicalOf, buildCall, callLines, cardOf, kindOfName, keptCardOf, pathsWritten, toolsOfTurn, ROLE_NAMES } from "../src/core/tool-vocab.js";
+import { canonicalOf, buildCall, callLines, cardOf, kindOfName, keptCardOf, pathsWritten, toolsOfTurn } from "../src/core/tool-vocab.js";
 import { HAND_TOOLS } from "../src/adapters/tools/hands.js";
 import { PLAN_TOOL, DELEGATE_READ_TOOL } from "../src/app/agent/tools.js";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "../src/adapters/tools/web-hands.js";
@@ -183,17 +183,6 @@ test("the timeout follows the spelling when it says the unit: a timeout_ms alias
   const cursorShell = [{ name: "run_terminal_cmd", schema: schema({ required: ["command"], properties: { command: { type: "string" }, timeout_ms: { type: "number" } } }) }];
   assert.deepEqual(round("bash", { command: "ls", timeout: 30 }, cursorShell), { name: "run_terminal_cmd", input: { command: "ls", timeout_ms: 30000 } });
   assert.deepEqual(round("run_terminal_cmd", { command: "ls", timeout_ms: 2000 }, OURS), { name: "bash", input: { command: "ls", timeout: 2 } });
-});
-
-test("ROLE_NAMES is the one table, exactly the six lists the bridge always asked by", () => {
-  assert.deepEqual(ROLE_NAMES, {
-    ask: ["AskUserQuestion", "ask_user_question", "ask_user", "askUser"],
-    todo: ["TodoWrite", "todo_write", "update_plan", "TaskCreate"],
-    read: ["Read", "read_file", "ReadFile", "view_file", "cat"],
-    write: ["Write", "write_file", "WriteFile", "create_file"],
-    edit: ["Edit", "edit_file", "str_replace_based_edit_tool", "str_replace_editor"],
-    bash: ["Bash", "bash", "run_command", "execute_command", "shell", "Shell", "run_terminal_cmd"],
-  });
 });
 
 test("a required property that cannot be filled refuses the build", () => {

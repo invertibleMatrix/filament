@@ -13,10 +13,10 @@ import { join, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { Archive } from "../src/archive.js";
-import { MemoryBrain, usedInReply } from "../src/memory-brain.js";
-import { MemoryEngine, sidecarEnv } from "../src/memory-engine.js";
-import { engineState } from "../src/memory-install.js";
+import { Archive } from "../src/services/memory/archive.js";
+import { MemoryBrain, usedInReply } from "../src/services/memory/brain.js";
+import { MemoryEngine, sidecarEnv } from "../src/adapters/sidecar/client.js";
+import { engineState } from "../src/adapters/sidecar/install.js";
 import { loadKey } from "../src/services/config/secrets.js";
 import { appDataDir } from "../src/services/config/store.js";
 

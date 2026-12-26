@@ -38,6 +38,7 @@ description: Load it when the person asks where a setting is, what a row in Sett
 | General › **Send with** | Enter, or Ctrl+Enter (⌘+Enter) |
 | General › **A message while the agent works** | Steer it now (into the running turn) or wait for the turn's end (the queue) |
 | General › **Auto-archive old chats** | Off, or after 3, 7, 14 or 30 days without an update |
+| General › **Developer mode** | `ui.developerMode`, off: shows Requests, All settings, Feature board; the logs keep each request's details |
 | Appearance | **App theme**, **Windows open on** (`ui.view`: `full`, or `chat`, the messages and box alone; `/chat` and `/full` switch one window), **Animations**, **UI font size**, **Code font size**, **Show reasoning**, **Show todos**, **Group exploration tools**, **Group terminal commands**, **Group file changes**, **Chat status**, **Performance mode** |
 | Keyboard shortcuts | Every shortcut, rebindable |
 | Archived chats | Chats and projects archived, each with **Unarchive** |
@@ -48,13 +49,13 @@ Work continues. Choose **Animations** in Appearance locally.
 ## Models and agents
 
 - **Providers**: each provider with its name, key (sealed; **Replace**), plan, models (a tick keeps one in the picker,
-  **Ping**, **Agents at once** 1 to 64, **Tune ›**, **Backups ›**), **Add a provider**. Its **Name** (first on its
+  **Ping**, **Agents at once** 1 to 64, **Tune ›**), **Add a provider**. Its **Name** (first on its
   page, a step of Add) is what the model picker's tab calls it: two keys of one provider get names apart. A name
   another provider has is refused with a free one (`Anthropic 2`); two alike from before show their ids there,
-  `Anthropic (work)`. Above them **Use backups when a provider fails** (`rules.resilience.failover`). From a shell:
+  `Anthropic (work)`. A route's `fallbacks` (**All settings**, as text) are tried when a provider fails once
+  `rules.resilience.failover` is on. From a shell:
   `filament keys add [--name <name>]`, `filament keys list`, `filament keys show <id>`, `filament keys set <id> <field>
-  <value>` (a provider's name, switch, address, billing, hidden models, prefix…), `filament routes backups <model>
-  <provider>=<model there>` (a model's **Backups ›**). Skill **filament-proxy**.
+  <value>` (a provider's name, switch, address, billing, hidden models, prefix…). Skill **filament-proxy**.
 - **Coding agents**: Claude Code, Codex, Cursor, Grok Build, Qoder, Antigravity and ACP's registry's agents: connect
   or install, each account (**Turn off**, **Turn on**) with its plan's meters, models with Agents at once; every
   plan at once is Library › **Accounts & limits**. Under Your agents, **Keep coding agents up to date**
@@ -79,7 +80,6 @@ told words, the web and context are each chat's.
 | **Cards wait for your answer** | `loop.cardWait` | Minutes a permission card waits before Filament says no for you and the agent goes on: 5, 10 (the default), 30, 60, or Until I answer (`0`); six hours at most |
 | **Folders it may also read** | `loop.addedFolders` | Read without asking; a project's add to yours |
 | **What it may and may not do** | `loop.rules` | In words, each with **Forget**; made as it asks. `mcp__<server>__*`: all its tools |
-| **Second look before risky commands** | `loop.secondLook` | Deploys, migrations, force pushes, DROP… ask in every mode, with the Reviewer's five lines |
 | **Commands it never runs** | `privacy.bashDeny` | One pattern a line, `*` any run |
 | **Text hidden from the model** | `privacy.redact` | One regular expression a line |
 | **Check after each edit** | `loop.verify.afterEdits` | A command run after edits (`npm run lint`) |
@@ -166,7 +166,6 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Anonymous usage statistics**, **What's sent** | `telemetry.enabled`: on in official builds, off in others until turned on (or `FILAMENT_TELEMETRY=1`); `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` keep it off, and the switch can't turn it back on. No notice at start; the Windows installer asks on a first install |
 | Usage stats | A range's calls, money, by account and by model; **Export CSV** |
 | Import | Chats from other coding agents, only read |
-| Feature board | Each feature's switch and its number |
 | Experimental › **Name chats with memory's model** | `experimental.nameChats` |
 | **Memory's model** | That model, with a link to Settings › Memory |
 | **Parallelize tasks** | `experimental.parallelizeTasks`; one chat's own is `subagents.parallelize` |
@@ -180,10 +179,10 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Cursor through its SDK** | `experimental.cursorSdk` |
 | About › **Version**, **Updates**, **Running for**, **Restart Filament** | |
 
-**All settings** holds every one, with a search and those **Set by you**: `server.maxBodyBytes`, the logs' files
+In developer mode: **All settings** holds every one, with a search and those **Set by you**: `server.maxBodyBytes`, the logs' files
 (`observability.logFile`, `observability.ops.logFile`: a name inside the data folder, never a path outside it),
 `agentLoop.systemPrompt`, the rules. **Edit as text** changes routes and upstreams, and first says what a save would
-change. **Requests** lists every model call.
+change. **Requests** lists every model call, **Feature board** each feature's switch.
 
 ## Change one for the person
 

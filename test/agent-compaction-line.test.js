@@ -109,7 +109,7 @@ describe("the rule", () => {
       /** @type {string[]} */
       const notes = [];
       const upstream = o.upstream || claude;
-      const p = planToolset({ acp: o.acp || {}, upstream, proc: { initResult: init }, profile: readProfile(init, confirmedOf(upstream)), turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes, line: "line" in o ? o.line : 850_000, modelConfig: o.modelConfig === true, trailer: o.trailer === true, ownHeaders: o.ownHeaders ?? null, atDoor: o.atDoor === true });
+      const p = planToolset({ acp: o.acp || {}, upstream, proc: { initResult: init }, profile: readProfile(init, confirmedOf(upstream)), turn: { bridge: "prompts" }, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes, line: "line" in o ? o.line : 850_000, modelConfig: o.modelConfig === true, trailer: o.trailer === true, ownHeaders: o.ownHeaders ?? null, atDoor: o.atDoor === true });
       return { options: p.sessionMeta._meta?.claudeCode?.options, line: p.line, window: p.compactWindow, notes };
     };
     const now = claudeInit(COMPACT_WINDOW_FROM);

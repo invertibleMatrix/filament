@@ -53,8 +53,8 @@ export const VIEW_ROUTES = Object.freeze([
   "/sessions/:id/turns/:n/visuals/:vid", "/sessions/:id/visuals/:vid", "/sessions/:id/made", "/sessions/:id/settings", "/sessions/:id/settings/history",
   "/sessions/:id/commands", "/sessions/:id/switch", "/defaults/settings",
   // The archive's chat list and turns.
-  "/memory/status", "/memory/sessions", "/memory/sessions/:id", "/memory/sessions/:id/turns/:n/memory", "/memory/sessions/:id/lineage",
-  "/memory/sessions/:id/changes", "/memory/sessions/:id/outputs", "/memory/projects", "/memory/turns/:id",
+  "/memory/status", "/memory/sessions", "/memory/sessions/:id", "/memory/sessions/:id/turns/:n/memory",
+  "/memory/sessions/:id/changes", "/memory/sessions/:id/outputs", "/memory/projects",
   // Runs.
   "/runs", "/runs/:id", "/runs/:id/events", "/runs/:id/changes", "/runs/:id/agent-commands", "/runs/images/:ref",
   // Flows.
@@ -63,7 +63,7 @@ export const VIEW_ROUTES = Object.freeze([
   "/agents", "/skills", "/coding-agents", "/coding-agents/icons/:id", "/model-routes", "/agent-accounts", "/spaces", "/spaces/own",
   "/artifacts", "/artifacts/:name", "/artifacts/:name/text",
   // Traffic and usage.
-  "/requests", "/requests/:id*", "/requests/:id/composition", "/ops", "/usage/summary", "/usage/days", "/usage/days.csv", "/usage/breakdown", "/usage/tools", "/usage/upstreams",
+  "/requests", "/requests/:id*", "/ops", "/usage/summary", "/usage/days", "/usage/days.csv", "/usage/breakdown", "/usage/tools", "/usage/upstreams",
   // The project's files and git, as read.
   "/files/tree", "/files/read", "/git/status", "/git/log", "/git/branches",
 ]);

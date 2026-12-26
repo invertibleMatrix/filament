@@ -25,7 +25,6 @@ const data = (extra = {}) => ({
   live: { active: [] },
   reqs: { requests: [] },
   ups: { upstreams: {}, health: {} },
-  failover: { enabled: true, routesWithBackups: [] },
   alerts: { alerts: [] },
   ...extra,
 });
@@ -35,7 +34,7 @@ const quietNow = { needs: 0, works: 0, done: [], fill: (/** @type {any} */ host)
 const view = (o = {}) => ({ part: "today", data: data(), at: Date.parse("2026-10-22T12:04:31"), app: { owned: true, state: "up", port: 20300 }, port: 20300, now: quietNow, ...o });
 /** @type {string[]} */
 let acted = [];
-const acts = { act: (/** @type {string} */ id, /** @type {any} */ route) => void acted.push(route ? `${id} ${route}` : id), setFailover: (/** @type {boolean} */ on) => void acted.push(`failover ${on}`), choose: (/** @type {string} */ p) => void acted.push(`part ${p}`), open: (/** @type {string} */ p) => void acted.push(`open ${p}`) };
+const acts = { act: (/** @type {string} */ id, /** @type {any} */ route) => void acted.push(route ? `${id} ${route}` : id), choose: (/** @type {string} */ p) => void acted.push(`part ${p}`), open: (/** @type {string} */ p) => void acted.push(`open ${p}`) };
 
 /** The harness's Now over a fake Filament: a chat whose turn waits for a yes, one whose agent works, one done. */
 async function harnessNow(/** @type {string[]} */ opened = []) {
@@ -124,16 +123,15 @@ describe("the tray's card", () => {
     assert.equal(nowWords(null), "");
   });
 
-  test("Today: the alerts first but memory's, the day's four figures, failover as a switch; no setup line", () => {
+  test("Today: the alerts first but memory's, the day's four figures; no setup line", () => {
     const el = cardView(mk, view({ data: data({ alerts: { alerts: [{ id: "1", kind: "budget", text: "older" }, { id: "m", kind: "memory", text: "the engine stopped" }, { id: "2", kind: "failover", text: "a request was served by backup" }] } }) }), acts);
     const t = textOf(el);
-    for (const want of ["Requests today", "|12|", "0 errors · 40 in 24 h", "Tokens today", "11.3K", "10.5K in · 800 out", "Cache hit", "90%", "Cost today", "$0.42", "API models only · $1.25 in 24 h", "Use a route's backups when its provider fails", "No model has a backup yet"]) assert.ok(t.includes(want), want);
+    for (const want of ["Requests today", "|12|", "0 errors · 40 in 24 h", "Tokens today", "11.3K", "10.5K in · 800 out", "Cache hit", "90%", "Cost today", "$0.42", "API models only · $1.25 in 24 h"]) assert.ok(t.includes(want), want);
     assert.ok(!t.includes("the engine stopped"), "memory's alert is not the card's");
     assert.deepEqual(cardAlerts([{ kind: "memory" }, { kind: "flow" }]).map((a) => a.kind), ["flow"]);
     assert.ok(!t.includes("agents reach Filament at"), "the setup line is Upstreams'");
     assert.ok(t.indexOf("a request was served by backup") < t.indexOf("older"), "the newest alert first");
     assert.ok(t.indexOf("older") < t.indexOf("Requests today"), "the alerts above the figures");
-    assert.ok(/** @type {any} */ (JSON.stringify(el)).includes('"role":"switch"'));
   });
 
   test("Today: the coding agents' plans, the fullest window first; where the money went, the three dearest models", () => {
@@ -163,11 +161,10 @@ describe("the tray's card", () => {
     assert.deepEqual(planWords({ ...account, extraCovers: false, spent: true }), { words: "5h 100% · weekly 41% · free again at 14:00", state: "spent" });
   });
 
-  test("Today: a whole-body request log is said; failover's routes are named by their upstreams", () => {
-    const el = cardView(mk, view({ data: data({ state: { ...data().state, config: { ...data().state.config, observability: { storeBodies: "full" } } }, failover: { enabled: false, routesWithBackups: [{ match: "claude-*", chain: ["anthropic", "claude"] }] } }) }), acts);
+  test("Today: a whole-body request log is said", () => {
+    const el = cardView(mk, view({ data: data({ state: { ...data().state, config: { ...data().state.config, observability: { storeBodies: "full" } } } }) }), acts);
     const t = textOf(el);
     assert.ok(t.includes("storeBodies is full"));
-    assert.ok(t.includes("claude-*: Anthropic → Claude Code"));
   });
 
   test("Requests: each its time, provider, speed, cache and tokens, its status as a pill; a backup's attempt and a child call marked", () => {
@@ -244,7 +241,7 @@ describe("the tray's card", () => {
     const now = await asked("now");
     assert.deepEqual(now.paths, ["/state", "/usage/summary", "/usage/days?limit=1", "/live", "/runs?limit=50", "/sessions/holders"]);
     const today = await asked("today", { chats: true, accounts: true });
-    assert.deepEqual(today.paths.slice(6), ["/failover", "/alerts", "/memory/sessions?limit=200&kind=interactive,fork,team", "/agent-accounts"]);
+    assert.deepEqual(today.paths.slice(6), ["/alerts", "/memory/sessions?limit=200&kind=interactive,fork,team", "/agent-accounts"]);
     assert.equal(today.d.alerts, undefined, "one that does not answer is left out");
     assert.deepEqual((await asked("requests")).paths.slice(6), ["/requests?limit=12"]);
     assert.deepEqual((await asked("upstreams")).paths.slice(6), ["/usage/upstreams?hours=24"]);

@@ -286,10 +286,10 @@ export function runRoutes(a) {
         });
       },
     ],
-    // The mailbox's write side (plan §4.6): the chat input and the veto button both land here. `kind` is note (advisory,
-    // read at the loop's next decision point), veto (refuse what the loop just proposed, with the text as the reason)
-    // or stop (end the turn at the next decision point). `images` ([{ name, mediaType, data }]): the pictures a note or
-    // a veto carries into a run that reads them (its meta says `steerImages`), refused in words elsewhere, so the
+    // The mailbox's write side (plan §4.6): the chat input lands here. `kind` is note (advisory,
+    // read at the loop's next decision point)
+    // or stop (end the turn at the next decision point). `images` ([{ name, mediaType, data }]): the pictures a note
+    // carries into a run that reads them (its meta says `steerImages`), refused in words elsewhere, so the
     // sender keeps them for the next message. `overrules` ([{ agentId, exchange, name?, question? }]) on a note: the
     // saved agents' answers its words overrule. `along` ([tag]) on a note: the saved agents its words name past their
     // start — Filament asks each of them the note, and the running turn waits for their answers. `interrupt: true` on a coding agent's note interrupts its
@@ -316,7 +316,7 @@ export function runRoutes(a) {
           if (forced.ok) return sendJson(r.res, 200, { ok: true, forced: true, queued: forced.queued });
           return sendJson(r.res, /no loop is running|has ended/.test(forced.error) ? 409 : 400, { error: forced.error });
         }
-        // A note, a veto or a compaction steers the session's turn: a harness tab that follows the session, read-only,
+        // A note or a compaction steers the session's turn: a harness tab that follows the session, read-only,
         // is refused in words (decision 22). A stop is open to every tab.
         if (b?.kind !== "stop") {
           const chain = runs.getRun(id)?.meta?.chain;

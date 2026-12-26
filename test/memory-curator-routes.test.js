@@ -6,8 +6,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KEY_PROMPT, DOSSIER_PROMPT } from "../src/services/memory/curator.js";
-import { pageSource } from "../src/services/memory/brain.js";
+import { memoryCommand } from "../src/app/commands/mem.js";
 import { world, adminCall } from "./fixtures/memory-world.mjs";
+
+/** What a chat's `@mem` answers. @param {any} w @param {any} sit @param {string} text */
+const mem = async (w, sit, text) => (await memoryCommand(w.svc, text, sit))?.text || "";
 
 /** Keys every "port" note to the api's port; writes each fact into the dossier word for word. @param {any} a */
 const judge = async (a) => {
@@ -39,19 +42,16 @@ test("the inbox's routes: listed by project and status, answered accept or rejec
     assert.equal((await adminCall(w.svc, "GET", `/memory/inbox?project=${project}&status=accepted`)).body.questions[0].by, "owner");
   }));
 
-test("the curator's routes: a pass asked for, the passes listed with the model and the queue, a pass undone; an unknown pass is a 404", () =>
+test("the curator's route: a pass asked for, which its undo takes back; a pass there is none of undoes nothing", () =>
   world({ models: { summarizer: "judge" }, callModel: judge }, async (w) => {
     const { sit } = await w.session("a").send("hello");
     const project = sit.project.id;
     await w.svc.brain.fileLearned({ projectId: project, chainId: "c1", kind: "fact", text: "the cli entry point is bin/run.mjs", importance: 0.7 });
     const ran = (await adminCall(w.svc, "POST", "/memory/curator/run", { project })).body;
     assert.equal(ran.dossier, "v1");
-    const runs = (await adminCall(w.svc, "GET", `/memory/curator/runs?project=${project}`)).body;
-    assert.deepEqual([runs.model, runs.queued, runs.runs.map((/** @type {any} */ r) => `r${r.id}`)], ["judge", [], [ran.run]]);
-    const undo = await adminCall(w.svc, "POST", `/memory/curator/runs/${ran.run}/undo`);
-    assert.deepEqual([undo.status, undo.body.ok], [200, true], JSON.stringify(undo.body));
+    assert.match(await mem(w, sit, `@mem undo ${ran.run}`), /^Undid `r\d+`/);
     assert.equal(w.svc.archive.dossiers.latest(project), null, "its dossier went with it");
-    assert.equal((await adminCall(w.svc, "POST", "/memory/curator/runs/r999/undo")).status, 404);
+    assert.match(await mem(w, sit, "@mem undo r999"), /r999/);
   }));
 
 test("the dossier's route: what a session starting now reads; no project is a 400, an unknown one a 404, memory closed a 503", () =>
@@ -69,25 +69,6 @@ test("the dossier's route: what a session starting now reads; no project is a 40
     assert.equal((await adminCall(w.svc, "GET", "/memory/dossier?project=nope")).status, 404);
     assert.equal((await adminCall({ isOpen: () => false, archiveWhy: () => "Memory has not started." }, "GET", `/memory/dossier?project=${project}`)).status, 503);
     assert.equal((await adminCall({ isOpen: () => false, archiveWhy: () => "Memory has not started." }, "GET", "/memory/inbox")).status, 503);
-  }));
-
-// (fails before: yes for the pages — the memory plan's f7)
-test("the topic pages' route: each page as a search serves it now; no project is a 400, an unknown one a 404, memory closed a 503", () =>
-  world({ models: { summarizer: "judge" }, callModel: judge }, async (w) => {
-    const { sit } = await w.session("a").send("hello");
-    const project = sit.project.id;
-    const a = await w.svc.brain.fileLearned({ projectId: project, chainId: "c1", kind: "fact", text: "the cli entry point is bin/run.mjs", importance: 0.7 });
-    const b = await w.svc.brain.fileLearned({ projectId: project, chainId: "c2", kind: "fact", text: "the cli reads its flags with node:util parseArgs", importance: 0.7 });
-    assert.deepEqual((await adminCall(w.svc, "GET", `/memory/pages?project=${project}`)).body, { project, pages: [] });
-    const lines = [{ text: "the cli entry point is bin/run.mjs", cites: [`i${a.id}`] }, { text: "the cli reads its flags with node:util parseArgs", cites: [`i${b.id}`] }];
-    const sources = [a.id, b.id].map((id) => pageSource(w.svc.archive.items.get(id)));
-    w.svc.archive.pages.add({ projectId: project, topic: "about:cli", slug: "cli", title: "cli", sections: [{ title: "Facts", lines }], cites: [a.id, b.id], sources, basis: "x", model: "judge" });
-    const got = (await adminCall(w.svc, "GET", `/memory/pages?project=${encodeURIComponent(project)}`)).body.pages;
-    assert.deepEqual(got.map((/** @type {any} */ p) => [p.slug, p.title, p.version, p.lines, p.hidden, p.written.model]), [["cli", "cli", 1, 2, 0, "judge"]]);
-    assert.match(got[0].text, /^Topic page "cli" \(page:cli, v1, [\d-]+; each line ends with the memories it rests on\):\nFacts:\n- the cli entry point is bin\/run\.mjs \[i\d+\]\n- /);
-    assert.equal((await adminCall(w.svc, "GET", "/memory/pages")).status, 400);
-    assert.equal((await adminCall(w.svc, "GET", "/memory/pages?project=nope")).status, 404);
-    assert.equal((await adminCall({ isOpen: () => false, archiveWhy: () => "Memory has not started." }, "GET", `/memory/pages?project=${project}`)).status, 503);
   }));
 
 test("deleting a project takes its claims' questions, events, anchors, dossiers and topic pages with it; another project's stay", () =>

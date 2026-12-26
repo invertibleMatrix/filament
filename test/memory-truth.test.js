@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, adminCall } from "./fixtures/memory-world.mjs";
-import { executeMemoryTool } from "../src/memory-tools.js";
+import { executeMemoryTool } from "../src/app/memory-tools.js";
 import { dateOf, trustOf } from "../src/services/memory/brain.js";
 
 const refresh = (id, content) => ({ id, content: `[MODEL_REFRESH_PROPOSAL] ${content}`, source: "sleep_model_refresh_proposal", importance: 0.95, veracity: "inferred", scope: "session", memory_type: "context", timestamp: "2026-09-25T03:00:07" });

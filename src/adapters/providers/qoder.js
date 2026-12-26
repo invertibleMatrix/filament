@@ -14,7 +14,7 @@ import {
 import { providerFetch, redirected, redirectRefusal } from "./fetch.js";
 import { LINE_MAX, createLineReader } from "../../core/lines.js";
 import { INCOMPLETE_STREAM } from "../../core/wire/errors.js";
-// The old src/qoder.js path exported the catalogue; it lives in core now and stays reachable from here.
+// The catalogue lives in core and stays reachable from here.
 export { QODER_MODELS } from "../../core/catalogues.js";
 /** `fetch`, or the provider's (fetch.js `providerFetch`). @typedef {(url: string | URL, init?: RequestInit) => Promise<Response>} FetchImpl */
 

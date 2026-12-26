@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OpLog, sanitizeDetail, OP_KIND_KEYS, OP_KINDS, NOISY_OP_KINDS, DEFAULT_OP_KINDS, WIRED_OP_KINDS } from "../src/ops.js";
-import { schemaAsJson } from "../src/schema.js";
+import { OpLog, sanitizeDetail, OP_KIND_KEYS, OP_KINDS, NOISY_OP_KINDS, DEFAULT_OP_KINDS, WIRED_OP_KINDS } from "../src/services/oplog.js";
+import { schemaAsJson } from "../src/core/schema.js";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -391,8 +391,8 @@ test("both agent bridges were given a recorder, and a recorder that throws canno
   // Two bridges share the one `agent` kind — the ACP process bridge and the in-process Cursor SDK one — so each
   // operation is tagged with which produced it. Without the tag the Agents tab cannot say whether a session was
   // started by a subprocess or by the SDK, and the two fail in completely different ways.
-  const { AcpBridge } = await import("../src/acp.js");
-  const { CursorSdkBridge } = await import("../src/cursor-sdk.js");
+  const { AcpBridge } = await import("../src/adapters/agents/acp/bridge.js");
+  const { CursorSdkBridge } = await import("../src/adapters/agents/cursor-sdk.js");
   const seen = [];
   const b = new AcpBridge({ log: () => {}, stateFile: null });
   b.onOp = (title, opts) => seen.push({ title, ...(opts || {}) });

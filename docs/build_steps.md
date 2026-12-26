@@ -199,7 +199,7 @@ you ever want them back).
 - **Settings**: use the app. If you must edit `config.json`, stop Filament first, make a
   copy of the file next to itself, and start again. Bad JSON is caught (see the table above).
 - **Code**: it is one file per job (see the map below). After any change:
-  `npm test` → all green → restart Filament. If you touched `src/schema.js` (any setting), also
+  `npm test` → all green → restart Filament. If you touched `src/core/schema.js` (any setting), also
   `npm run docs` so the parameter documentation matches.
 - **Keep a way back**: `git add -A` and `git commit -m "what I changed and why"` *before*
   experimenting, so `git checkout .` always returns you to safety.

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Archive } from "../src/archive.js";
-import { LISTED_KINDS, MemoryBrain } from "../src/memory-brain.js";
+import { Archive } from "../src/services/memory/archive.js";
+import { LISTED_KINDS, MemoryBrain } from "../src/services/memory/brain.js";
 
 function fixture(t) {
   const archive = new Archive({ file: ":memory:" });

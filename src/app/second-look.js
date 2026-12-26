@@ -1,7 +1,6 @@
 // @ts-check
-// A second look's run (HarnessV4_Space_Plan S3b, SG-D12): the Reviewer — the saved agent, read-only — reads a move before
-// the person answers it, as an agent of a chat: the one that asks, or the one that made the dashboard version a button
-// belongs to. It goes through the registry every agent goes through, as an agent that starts by itself does
+// A second look's run (HarnessV4_Space_Plan S3b, SG-D12): the Reviewer — the saved agent, read-only — reads what a
+// dashboard's button would do before the person presses it, as an agent of the chat that made the dashboard version. It goes through the registry every agent goes through, as an agent that starts by itself does
 // (`origin: "self"`): it takes no seat, leaves no row in the chat's transcript, and its answer stays with the person,
 // never sent to the chat's agent. `start` launches it — on the model the person chose, where they chose one (a
 // dashboard's button, the owner's word of 10-31), else as its card and its chat say —; `run` waits — no clock: its
@@ -171,19 +170,3 @@ export function createSecondLook({ registry, events, chatOf, log = () => {} }) {
 }
 
 /** @typedef {ReturnType<typeof createSecondLook>} SecondLook */
-
-/**
- * A chat's second looks, as a turn's gate asks for them — the loop's (`secondLook`) and a coding agent's permits
- * (`look`): the Reviewer starts in that chat, in the folder the move runs in, and stops once its call is answered.
- * @param {SecondLook} looks @param {string} chainId
- * @returns {{ start: (about: LookAbout) => LookRef, stop: (look: LookRef) => void }}
- */
-export const lookIn = (looks, chainId) => ({
-  start: (about) => {
-    const r = looks.start({ chainId, cwd: about.folder, about, why: about.why });
-    return r.ok ? { chain: r.chain, agent: r.agent } : { error: r.error };
-  },
-  stop: (look) => {
-    if ("agent" in look) looks.stop(look.chain, look.agent);
-  },
-});

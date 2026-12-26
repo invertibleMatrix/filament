@@ -78,18 +78,14 @@ test("the page's one rule: an element marked data-writes, with all it holds, is 
   assert.doesNotMatch(app, /followsOnly|paintFollowsOnly/, "no window's say in what the page offers");
 });
 
-// (fails before: yes for Send without it — offered on a view-only page; Fork, Retry and Rewind were hidden by their classes,
+// (fails before: yes for Send without it — offered on a view-only page; Fork and Retry were hidden by their classes,
 // which this test does not read)
-test("a reply's Fork and Retry, a message's Rewind, a turn's Send without it: gone on a view-only page and back at once; Copy and Details stay", () => {
-  const turn = { status: "done", requestId: "r1", reply: { text: "The parser is built." }, facts: {}, startedAt: Date.now() - 1000, endedAt: Date.now() };
-  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {}, onExplain() {} }));
+test("a reply's Fork and Retry, a turn's Send without it: gone on a view-only page and back at once; Copy and Details stay", () => {
+  const turn = { status: "done", requestId: "r1", runId: "r1", reply: { text: "The parser is built." }, facts: {}, startedAt: Date.now() - 1000, endedAt: Date.now() };
+  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {} }));
   const acts = foot.querySelectorAll(".a-act");
   assert.deepEqual(acts.map((/** @type {any} */ b) => b.getAttribute("aria-label").split(" ")[0]), ["Copy", "Fork", "Retry", "Details"]);
   assert.deepEqual(across(acts), [ALL(4), ALL(4), [true, false, false, true], ALL(4)]);
-  const user = /** @type {any} */ (userRow({ n: 2, userText: "Build the parser", status: "done" }, { onCopy() {}, onRewind() {} }));
-  const [copy, rewind] = user.querySelectorAll(".u-act");
-  assert.deepEqual([copy.getAttribute("aria-label"), rewind.getAttribute("aria-label")], ["Copy", "Rewind"]);
-  assert.deepEqual(across([copy, rewind]), [ALL(2), ALL(2), [true, false], ALL(2)]);
   const fold = workFold({ status: "streaming", phase: { skippable: true }, startedAt: Date.now() }, { onSkip() {} });
   const skip = /** @type {any} */ (fold.el).querySelector(".work-skip");
   assert.equal(skip.textContent, "Send without it");
@@ -114,7 +110,7 @@ test("the offers under a reply: a plan's Approve and Amend, a plan offer's depth
 
 // (fails before: yes for a card's commands and Reset, the rewound lines' Undo and Open as a fork, Compacting's and a
 // command's Stop — offered on a view-only page; a failure's Retry and Sign in were hidden by their classes)
-test("a failure's Retry and Sign in, a card's commands and Reset, a rewind's Undo and Open as a fork, a Stop under the turn — gone; their words, Show them and Show files stay", () => {
+test("a failure's Retry and Sign in, a card's commands and Reset, an Undo of files, Open as a fork, a Stop under the turn — gone; their words, Show them and Show files stay", () => {
   const banner = /** @type {any} */ (errorBanner("the provider refused the request", { onRetry() {}, onSignIn() {} }));
   assert.deepEqual(across([banner.querySelector(".f-retry"), banner.querySelector(".f-sign-in")]), [ALL(2), ALL(2), NONE(2), ALL(2)]);
   const list = /** @type {any} */ (cardEl({ kind: "settings-list", rows: [{ path: "effort", value: "max", source: "session" }, { path: "model", value: "x", source: "default" }] }, { onCommand() {} }));
@@ -122,10 +118,10 @@ test("a failure's Retry and Sign in, a card's commands and Reset, a rewind's Und
   assert.deepEqual(across([reset, list.querySelector(".card-path")]), [ALL(2), ALL(2), [false, true], ALL(2)]);
   const change = /** @type {any} */ (cardEl({ kind: "settings-change", changes: [{ path: "effort", from: "low", to: "max" }], actions: [{ label: "Undo", command: "/unset effort" }] }, { onCommand() {} }));
   assert.deepEqual(across([change.querySelector(".card-actions button"), change.querySelector(".card-title")]), [ALL(2), ALL(2), [false, true], ALL(2)]);
-  const line = /** @type {any} */ (rewoundRow({ n: 5, userText: "Build it", rewound: { from: 5, to: 7, line: "r1", by: "harness", what: "both" } }, { chainId: "c1" }, { h, show() {}, undo() {} }));
-  const [show, undo, fork] = line.querySelectorAll("button");
-  assert.deepEqual([show, undo, fork].map((b) => b.textContent), ["Show them", "Undo", "Open as a fork"]);
-  assert.deepEqual(across([show, undo, fork, line.querySelector(".boundary-label")]), [ALL(4), ALL(4), [true, false, false, true], ALL(4)]);
+  const line = /** @type {any} */ (rewoundRow({ n: 5, userText: "Build it", rewound: { from: 5, to: 7, line: "r1", by: "harness", what: "both" } }, { chainId: "c1" }, { h, show() {} }));
+  const [show, fork] = line.querySelectorAll("button");
+  assert.deepEqual([show, fork].map((b) => b.textContent), ["Show them", "Open as a fork"]);
+  assert.deepEqual(across([show, fork, line.querySelector(".boundary-label")]), [ALL(3), ALL(3), [true, false, true], ALL(3)]);
   const files = /** @type {any} */ (filesRewoundRow({ turn: 5, files: 2 }, { h, undo() {}, changes() {} }));
   assert.deepEqual(across(files.querySelectorAll("button")), [ALL(2), ALL(2), [true, false], ALL(2)]);
   const folding = compactingRow();

@@ -347,7 +347,7 @@ test("AH-C4: a reset while the app window holds its profile stops nothing and mo
       try {
         const { code, out, err } = await reset(dir, ["--yes"]);
         assert.equal(code, 1, err || out);
-        assert.match(err, /app-profile, the browser profile of the app window `npm run app` opens, is in use \(E[A-Z]+\): the window holds it while it is open — close it, then run this again\. Nothing was touched/);
+        assert.match(err, /app-profile, the browser profile of the app window `npm run app` opened, is in use \(E[A-Z]+\): the window holds it while it is open — close it, then run this again\. Nothing was touched/);
       } finally {
         closeSync(held);
       }

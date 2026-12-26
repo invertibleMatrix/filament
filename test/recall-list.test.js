@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { MemoryBrain } from "../src/services/memory/brain.js";
 import { recall, recallList } from "../src/app/sessions/recall.js";
 import { recallToolDef } from "../src/app/memory-tools.js";

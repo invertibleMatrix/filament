@@ -9,14 +9,13 @@ import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { Archive, CHAIN_KINDS, FEED_DAYS, SCHEMA_VERSION, textOfMessage, isRetired } from "./archive.js";
+import { Archive, CHAIN_KINDS, FEED_DAYS, SCHEMA_VERSION, textOfMessage } from "./archive.js";
 import { messageKind } from "../../core/messages.js";
 import { chainRefOf } from "../../core/conversation.js";
 import { activeCompactions } from "../../core/compaction-rows.js";
 import {
   MemoryBrain,
   chainLookup,
-  stripMessageMemoryBlocks,
   newestUserIndex,
   stripMemoryBlocks,
   createConversationScan,
@@ -40,9 +39,6 @@ import { MemoryCurator } from "./curator.js";
 import { ObservationBus, PitfallMiner } from "./observe.js";
 import { BackupManager } from "./backup.js";
 import {
-  importClaudeCode,
-  importMnemosyneDb,
-  detectSources,
   SOURCES,
   sourceById,
   importOverview,
@@ -76,7 +72,6 @@ import {
   harnessGlobalLayer,
   settingsChangeCard,
   resolveSettings,
-  spaceLayerOf,
   resolveChainSettings,
   withMetaBacking,
   sliceConfigOf,
@@ -87,7 +82,6 @@ import { sha256 } from "../../core/hash.js";
 import { sessionTruth } from "./truth.js";
 import { memoryHandle } from "./port.js";
 import { OUTCOME_DAYS, callsIn, didOf, outcomeTable } from "./outcomes.js";
-import { METRIC_DAYS } from "./metrics.js";
 import { callWaits } from "../call-waits.js";
 import { summaryIdleMs, withSummaryClock } from "../../core/summary-clock.js";
 import { createSseFold, droppedLines } from "../../core/wire/sse.js";
@@ -162,14 +156,6 @@ const changeLines = (changes) => changes.map((c) => `${c.path}: ${c.to === undef
  * @param {"not-found" | "invalid"} code @param {string} message
  */
 const refused = (code, message) => Object.assign(new Error(message), { code });
-const fmtTokens = (n) => {
-  n = Number(n) || 0;
-  return n >= 1e6
-    ? `${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M tokens`
-    : n >= 1000
-      ? `${Math.round(n / 1000)}k tokens`
-      : `${n} tokens`;
-};
 // Normalize both sides of the in-flight-turn comparison in `archivedTranscript`. Neither side is "wrong": the archive
 // stores the client's RAW message bytes, while the text an agent turn works with has had `<system-reminder>` blocks
 // stripped and may carry a re-attached `<filament-memory>` block. Comparing them directly fails for exactly the clients
@@ -1817,111 +1803,6 @@ export class MemoryService {
     const head = this.learner && this.cfg().capture?.turns === false ? this.archive?.chainHead(id) : null;
     if (head && !head.native) return "turn capture is off in Memory settings: none of its new turns is kept";
     return this.#learningOff(id)?.why ?? null;
-  }
-  // The app's benchmark: memory's cost per request (from the traces on the records), memory's own model
-  // calls, and the learner's recent runs.
-  benchmark(records = [], { limit = 100 } = {}) {
-    const traced = records
-      .filter((r) => r.memoryTrace && r.status !== "pending")
-      .slice(-limit)
-      .reverse();
-    const usedOf = (id) => {
-      if (!this.archive) return null;
-      const rows = this.archive.injections.forRequest?.(id) || [];
-      if (!rows.length) return null;
-      return rows.some((x) => x.used === true) ? true : rows.every((x) => x.used === false) ? false : null;
-    };
-    const rows = traced.map((r) => {
-      const s = r.memoryTrace.summary || {};
-      const m = r.memory || {};
-      return {
-        id: r.id,
-        ts: r.ts,
-        model: r.model,
-        upstream: r.upstream,
-        status: r.status,
-        client: m.client,
-        position: m.position,
-        chain: m.chain,
-        turn: m.turn,
-        command: m.command || undefined,
-        blockingMs: r.memory ? s.blockingMs : undefined,
-        afterMs: s.afterMs,
-        toolRounds: s.toolRounds,
-        toolMs: s.toolMs,
-        engineCalls: s.engineCalls,
-        engineMs: s.engineMs,
-        engineErrors: s.engineErrors,
-        tokens: m.tokens || 0,
-        briefing: m.briefing || 0,
-        injected: m.injected || 0,
-        ttftMs: r.ttftMs,
-        totalMs: r.totalMs,
-        used: m.tokens ? usedOf(r.id) : null,
-        stayedOut: !r.memory
-          ? r.memoryTrace.steps.find((x) => x.name === "memory stays out")?.why ||
-            "no memory for this request"
-          : undefined,
-      };
-    });
-    const withMem = rows.filter((x) => typeof x.blockingMs === "number" && !x.command); // commands never reach an upstream: not part of the cost picture
-    const sorted = withMem.map((x) => x.blockingMs).sort((a, b) => a - b);
-    const pct = (q) =>
-      sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))] : null;
-    const timed = withMem.filter((x) => x.totalMs);
-    const engineCalls = withMem.reduce((n, x) => n + (x.engineCalls || 0), 0);
-    const judged = rows.filter((x) => x.used === true || x.used === false);
-    const stats = {
-      requests: rows.length,
-      withMemory: withMem.length,
-      blockingP50: pct(0.5),
-      blockingP95: pct(0.95),
-      blockingMax: pct(1),
-      shareOfTotal: timed.length
-        ? Math.round(
-            (timed.reduce((n, x) => n + x.blockingMs, 0) / timed.reduce((n, x) => n + x.totalMs, 0)) * 1000,
-          ) / 10
-        : null,
-      enginePerCallMs: engineCalls
-        ? Math.round((withMem.reduce((n, x) => n + (x.engineMs || 0), 0) / engineCalls) * 10) / 10
-        : null,
-      engineCalls,
-      engineErrors: withMem.reduce((n, x) => n + (x.engineErrors || 0), 0),
-      tokensAvg: withMem.length
-        ? Math.round(withMem.reduce((n, x) => n + (x.tokens || 0), 0) / withMem.length)
-        : 0,
-      toolRounds: withMem.reduce((n, x) => n + (x.toolRounds || 0), 0),
-      toolMs: withMem.reduce((n, x) => n + (x.toolMs || 0), 0),
-      usedRate: judged.length
-        ? Math.round((judged.filter((x) => x.used).length / judged.length) * 100)
-        : null,
-      judged: judged.length,
-    };
-    const modelCalls = records
-      .filter((r) => r.memoryFor && r.status !== "pending")
-      .slice(-limit)
-      .reverse()
-      .map((r) => ({
-        id: r.id,
-        ts: r.ts,
-        purpose: r.memoryFor.purpose,
-        chain: r.memoryFor.chain || null,
-        model: r.model,
-        upstream: r.upstream,
-        tokens: r.tokens,
-        cost: r.cost,
-        totalMs: r.totalMs,
-        status: r.status,
-      }));
-    const learning = this.learner
-      ? {
-          runs: this.learner.recent.slice(0, limit),
-          stats: { ...this.learner.stats, pending: this.learner.pending.size },
-          idleMinutes: Number(this.cfg().capture?.idleMinutes) || 30,
-          model: this.modelFor({}).model || null,
-        }
-      : null;
-    return { rows, stats, modelCalls, learning };
   }
   /** Before this Filament stops: what waits to be learned is read now. How many chats are being read. @returns {number} */
   readNow() {
@@ -3865,23 +3746,6 @@ export class MemoryService {
     const rows = a.outcomes.list({ since: a.now() - days * DAY_MS, project, kind });
     return { project, days, kind, runs: rows.length, groups: outcomeTable(rows) };
   }
-  /**
-   * Memory's metrics over the last `days` (the memory plan's b4): what each layer showed and what of it the work used,
-   * by day, its tokens, the showings that came again, whose memories are used, what was served then corrected, and what
-   * fades now — from the injection log on disk, so the figures outlive a restart. @param {{ days?: number }} [o]
-   */
-  metrics({ days = METRIC_DAYS } = {}) {
-    if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    return this.brain.metrics(days);
-  }
-  /**
-   * How often each memory was shown over the last `days`, and used (b4). @param {string[]} refs @param {{ days?: number }} [o]
-   * @returns {Record<string, { shown: number, judged: number, used: number }>}
-   */
-  useCounts(refs, { days = METRIC_DAYS } = {}) {
-    if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    return Object.fromEntries(this.brain.useCounts(refs, days));
-  }
   /** One claim's card as the claim browser draws it, or why there is none (M7-D34). @param {string} id */
   card(id) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
@@ -3896,11 +3760,6 @@ export class MemoryService {
   dossier(projectId) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     return this.brain.dossierOf(String(projectId));
-  }
-  // A project's topic pages as a search serves them now (the memory plan's f7).
-  pages(projectId) {
-    if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    return this.brain.pagesOf(String(projectId));
   }
   // The session's family: ancestors (lineageOf, newest first) and descendants (parent links and incoming
   // continues/child edges, breadth-first, capped), plus the edges between the nodes that made it in.
@@ -3973,32 +3832,6 @@ export class MemoryService {
         }
     return { root: chainId, nodes: [...nodes.values()], edges };
   }
-  turnDetail(turnId) {
-    if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
-    return this.archive.turnDetail(Number(turnId));
-  }
-  // The items behind an injection row. Each id resolves the way the model's tools resolve it (MD-9): a learned item
-  // (i<n>, or an engine twin), past words (s:), or an engine memory fetched by id. A retired item
-  // shows with its status.
-  async injectionItems(ids = []) {
-    if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    const out = [];
-    for (const raw of ids.slice(0, 30)) {
-      const id = String(raw);
-      const ref = this.brain.resolveRef(id);
-      if (ref.type === "words") out.push({ id, kind: "session", text: "a matching turn of a past session (found by search)" });
-      else if (ref.type === "item")
-        out.push({ id, kind: ref.item.kind, text: ref.item.text, chainId: ref.item.chain_id || null, itemId: ref.item.id, status: ref.item.status });
-      else {
-        let row = null;
-        try {
-          if (ref.type === "engine" && this.store?.status?.().state === "ready") row = await this.store.get(ref.engineId);
-        } catch {}
-        out.push(row?.content ? { id, kind: row.memory_type || row.source || "memory", text: row.content } : { id, kind: "memory", text: null });
-      }
-    }
-    return out;
-  }
   session(id, { view = "chat", budgetTokens = 8000, fromTurn = null, toTurn = null } = {}) {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
     // What a page shows of the chat, never its settings layer (archive.js `chainShown`).
@@ -4022,33 +3855,6 @@ export class MemoryService {
       compactions: this.archive.compactionsWithText?.(id) || [],
       rendered: this.archive.render(id, { view, budgetTokens, fromTurn, toTurn }),
     };
-  }
-  items(opts = {}) {
-    if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
-    // Each row names its project (LD-D8): the always-allow offers show the folder, not its id.
-    /** @type {Map<string, ReturnType<MemoryService["projectNamed"]>>} */
-    const named = new Map();
-    return this.archive.items.list(opts).map((/** @type {any} */ it) => {
-      if (!named.has(it.project_id)) named.set(it.project_id, this.projectNamed(it.project_id));
-      const p = named.get(it.project_id);
-      return { ...it, projectName: p?.name ?? null, projectCwd: p?.cwd ?? null };
-    });
-  }
-  activity({ limit = 50 } = {}) {
-    if (!this.archive) return [];
-    return this.archive.injections.recent(limit);
-  }
-  /** The facts about the user that hold in every project, as the Memory page's Identity facts list them (the memory plan's f5). */
-  identity() {
-    return this.brain ? this.brain.identityFacts() : [];
-  }
-  // Past sessions and an existing Mnemosyne database, as background jobs with progress.
-  sources() {
-    try {
-      return detectSources();
-    } catch (/** @type {any} */ e) {
-      return { error: e.message };
-    }
   }
   // ---- chats from other coding agents: the Import section (the plan: HarnessV4_Import_Plan in the vault) -----------
   /** The import under way. One runs at a time: two writers to one session would make its turns twice. @type {any} */
@@ -4224,57 +4030,6 @@ export class MemoryService {
     if (learn && out.newTurns && !this.#reading()) this.backfill({ imported: true });
     return out;
   }
-  /**
-   * An import: every chat of Claude Code (`claude-code`), or an existing Mnemosyne database.
-   * The chats go through the door the Import section's runs go through: one import at a time, and it can be stopped.
-   * @param {{ source?: string, root?: string, srcFile?: string, replace?: boolean, learn?: boolean }} [o]
-   */
-  import({ source, root, srcFile, replace = false, learn = true } = {}) {
-    if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
-    if (source === "claude-code")
-      return this.#startImport(`import-${source}`, async (onProgress, signal) => {
-        const r = await importClaudeCode({ archive: this.archive, root: root || undefined, onProgress, signal });
-        this.#listMoved(null);
-        if (learn && !this.#reading()) this.backfill();
-        return r;
-      });
-    return this.startJob(`import-${source}`, async (onProgress) => {
-      let r;
-      if (source === "mnemosyne") {
-        if (!srcFile) throw new Error("srcFile is required");
-        if (this.store) {
-          try {
-            // Closed for good, its process ended: whoever still holds it — a turn's recall, the outbox — must not start
-            // it again over the database the copy replaces. The engine memory opens after the copy is a new one.
-            await (this.store.close ? this.store.close() : this.store.stop?.());
-          } catch {}
-        }
-        try {
-          r = await importMnemosyneDb({ srcFile, memoryFolder: /** @type {string} */ (this.folder), onProgress, replace });
-        } finally {
-          // A new engine: its rows are adopted at the restart, like a first start's (M2-3).
-          /** @type {Archive} */ (this.archive).schemaMetaSet("engineAdoption", null);
-          this.openedWith = null;
-          this.start();
-        }
-        await this.engineStart;
-        r.adopted = this.archive?.schemaMetaGet("engineAdoption") || null;
-        if (this.store?.reindex) {
-          onProgress({ step: "mnemosyne", message: "rebuilding embeddings for the imported memories" });
-          const brain = this.brain;
-          if (brain) brain.reembedding = true;
-          try {
-            r.reindex = await this.store.reindex();
-          } catch (/** @type {any} */ e) {
-            r.reindexError = e.message;
-          } finally {
-            if (brain) brain.reembedding = false;
-          }
-        }
-      } else throw new Error(`unknown source ${source}`);
-      return r;
-    });
-  }
   // Learn from archived sessions that were never learned from (imports), newest first, a bounded batch per run.
   // `imported`: only the chats an import made (the Import section says how many those are before the click).
   // `signal`: the person's stop, heard between sessions: the one being read is read to its end.
@@ -4322,42 +4077,12 @@ export class MemoryService {
     job.done.then((r) => noteReading(this.archive, { at: this.now(), ...r })).catch(() => {});
     return job;
   }
-  // The reindex: every standing item the engine holds no copy of (a write set aside, or made before the outbox) is
-  // queued again through the outbox (HarnessV3-Memory M2-2), and the run waits for it to drain.
-  /** @param {{ limit?: number, onProgress?: (p: any) => void }} [o] */
-  async mirrorItems({ limit = 2000, onProgress = () => {} } = {}) {
-    if (!this.archive || !this.store || !this.brain) throw new Error("memory engine unavailable");
-    const items = this.archive.items
-      .list({ limit: 5000 })
-      .filter((it) => !it.memory_id && !isRetired(it.status))
-      .slice(0, limit);
-    onProgress({ step: "mirror", message: `${items.length} items queued`, done: 0, total: items.length });
-    this.archive.transaction(() => {
-      for (const it of items) /** @type {MemoryBrain} */ (this.brain).enqueue(it.id, "mirror", { via: "filament-reindex" });
-    });
-    await this.brain.outbox.drain();
-    const stored = items.filter((it) => /** @type {Archive} */ (this.archive).items.get(it.id)?.memory_id).length;
-    return { considered: items.length, stored, failed: items.length - stored };
-  }
   /** The engine begins empty (services/safe-copies.js): each item that stands is queued for it again, in the archive, so a stop meanwhile loses none. */
   engineAnew() {
     const { archive } = this;
     archive?.transaction(() => {
       for (const id of archive.items.forgetCopies()) archive.outbox.add(id, "mirror", { via: "filament-reindex" });
     });
-  }
-  mirror(opts = {}) {
-    return this.startJob("mirror", (onProgress) => this.mirrorItems({ ...opts, onProgress }));
-  }
-  /** Set a fact about the user that holds in every project, by its name: the owner's word (f5). @param {{ name: string, body: string }} row */
-  async identitySet({ name, body }) {
-    if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    return this.brain.setIdentity(String(name), String(body), { by: "owner" });
-  }
-  /** Retire a fact about the user that holds in every project, by its id, else its name (f5). @param {{ id?: string, name?: string }} row */
-  async identityForget({ id, name }) {
-    if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    return this.brain.forgetIdentity({ id: id ? String(id) : undefined, name: name ? String(name) : undefined }, { by: "owner" });
   }
   /**
    * Filament owns what is true (HarnessV3-Memory MD-0): what the engine wrote by itself — its sleep summaries and its
@@ -4469,13 +4194,5 @@ export class MemoryService {
     } finally {
       if (brain) brain.reembedding = was;
     }
-  }
-  async hygiene(opts) {
-    if (!this.store) throw new Error("memory engine unavailable");
-    return this.store.hygiene(opts);
-  }
-  async diagnose() {
-    if (!this.store?.diagnose) throw new Error("memory engine unavailable");
-    return this.store.diagnose();
   }
 }

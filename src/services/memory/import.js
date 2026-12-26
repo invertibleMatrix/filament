@@ -1,5 +1,5 @@
 // @ts-check
-// Chats from other coding agents become archive chains, and an existing Mnemosyne database seeds the engine
+// Chats from other coding agents become archive chains
 // (docs/memory-architecture.md §3, §5, §9; the plan: HarnessV4_Import_Plan in the vault). A file per source under
 // import/; this is what the rest of Filament imports.
 //
@@ -12,5 +12,4 @@ export { Sink, readLines } from "./import/sink.js";
 export * from "./import/claude-code.js";
 export * from "./import/codex.js";
 export * from "./import/cursor.js";
-export * from "./import/mnemosyne.js";
 export * from "./import/sources.js";

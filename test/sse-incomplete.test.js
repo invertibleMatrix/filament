@@ -1,7 +1,7 @@
 // W8.6 P2: a truncated Anthropic SSE (message_start + deltas, no message_stop) must not reassemble as success.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sseToJson } from "../src/proxy.js";
+import { sseToJson } from "../src/adapters/providers/http.js";
 import { jsonToSse } from "../src/core/wire/sse.js";
 import { INCOMPLETE_STREAM, streamError } from "../src/core/wire/errors.js";
 

@@ -37,7 +37,7 @@ test("a sub-agent's session is offered background_command, named as it connects,
   assert.ok(listed, "a sub-agent's");
   assert.match(serverInstructions({ cwd: "/w", background: true }), /Its `background_command` runs any command that can take more than a minute/);
   /** @param {Record<string, any>} turn @param {Record<string, any>} [more] */
-  const plan = (turn, more = {}) => planToolset({ acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http: true } } } }, profile: /** @type {any} */ ({ rawMessages: true, compactWindow: true, sessionEnv: true }), turn: { bridge: "prompts", ...turn }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [], ...more });
+  const plan = (turn, more = {}) => planToolset({ acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http: true } } } }, profile: /** @type {any} */ ({ rawMessages: true, compactWindow: true, sessionEnv: true }), turn: { bridge: "prompts", ...turn }, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [], ...more });
   const sub = plan({ toolsAt: { chain: "c1", by } });
   assert.deepEqual([sub.wantMcp, sub.mcpServers.map((s) => s.name)], [true, ["filament"]], "Filament's server carries the tool, whatever else the sub-agent goes without");
   const options = /** @type {any} */ (sub.sessionMeta)._meta?.claudeCode?.options;
@@ -519,7 +519,7 @@ describe("through the app", () => {
       memory: true,
       configure: (cfg, { dataDir }) => {
         // `cli` as Claude's adapter is (FAKE_ACP_CLAUDE): its sub-agents run on it.
-        const CLI = { id: "cli", name: "cli", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" } };
+        const CLI = { id: "cli", name: "cli", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: dataDir, permissions: "allow-all" } };
         // `gated`: so, Claude's task ending once the test says (`~wake-monitorlate`).
         const GATED = { ...CLI, id: "gated", name: "gated", acp: { ...CLI.acp, env: { ...CLI.acp.env, FAKE_ACP_WAKE_GATE: gate } } };
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } }, CLI, GATED];

@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";
 import { removeDirs } from "./helpers/wait.js";
 

@@ -132,8 +132,6 @@ describe("the words: each page's rows (HS-D68)", () => {
     /** The sections' code: each page's files. General draws from its list (test/composer-keys.test.js). */
     const FILES = /** @type {Record<string, string[]>} */ ({
       appearance: ["appearance.js"],
-      // Settings › Models went (the owner's settings cleanup of 11-09): its backups switch heads Providers.
-      providers: ["failover-card.js"],
       agents: ["agents.js"],
       permissions: ["permissions.js"],
       instructions: ["instructions.js"],

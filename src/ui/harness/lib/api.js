@@ -210,8 +210,7 @@ export const noteSendId = (runId, noteId) => `note-${noteId}-${runId}`.replace(/
  * `<row>`: one word of lowercase letters and dashes, at most 40 — `when-done` (the ⌄ menu's Send when it's done, or
  * the send key where it does that), `stop-and-send` (Stop and send), `next-step` (Send at its next step, where the message
  * went as the next one instead: its run took none, or the turn ended before a run was known), `unread-note` (a note the turn ended before reading, sent again as the next message),
- * `queue-next-step` (the queue panel's send on a row), and the menu's other rows as their steers name them (`veto`,
- * `interrupt`, `aside`). `<by>`: `key` (the send key or the veto key), `click` (the button, a row) or `auto` (no press:
+ * `queue-next-step` (the queue panel's send on a row), and the menu's other rows as their steers name them (`interrupt`, `aside`). `<by>`: `key` (the send key), `click` (the button, a row) or `auto` (no press:
  * Filament sent it again by itself). Exactly one space after the `;`, the fields in that order. No head at all for a
  * message typed between turns, or anything not of that form — a reader takes its absence as "not said".
  * @param {{ row: string, by: string } | null | undefined} via @returns {{ "x-filament-via"?: string }}
@@ -333,9 +332,6 @@ export async function postTurn({ chainId, content, sendId = null, permissions = 
   const reply = await readReply(res, onEvent, onRunEvent || null);
   return { requestId, status: res.status, reply, cardKind: res.headers.get("x-filament-card") };
 }
-
-/** What a view drawing a run from its log says when the server no longer holds it (`followRun`'s `onMissing`). */
-export const RUN_GONE = "This run's log is no longer kept: what is drawn is all it had.";
 
 /**
  * Follow a run's event log: replay everything after `since`, then follow live, on the page's run socket

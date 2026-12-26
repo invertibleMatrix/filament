@@ -30,10 +30,9 @@ import { ADDS_HEADER, ADDS_NOTHING_LINE, conversationKey } from "../../../core/c
 import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
-import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, askingPolicy, describeToolCall, givenTo, isPolicy, mcpAddress, noteUnanswerable, policyRefused, preToolDecision } from "../turn-bridge.js";
+import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, describeToolCall, givenTo, isPolicy, mcpAddress, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
-import { ClientToolset } from "../client-bridge.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
 import { filamentsDoor } from "../acp/toolset.js";
 import { modelLabels, typedName } from "../acp/negotiate.js";
@@ -451,8 +450,8 @@ function codexLogin(u) {
 /**
  * Filament's permission policy as Codex's own approval policy and sandbox. `allow-all` needs no approvals and has full
  * access. `read-only` and `reject` keep Codex read-only and bring Filament every command Codex does not know to be safe,
- * and so does a word that is none of the policies, which lets nothing be written unasked (`askingPolicy`). `allow-once`
- * and `ask` let it write in the project folder where its sandbox is set up (Codex itself makes that read-only where it
+ * and so does a word that is none of the policies, which lets nothing be written unasked. `allow-once`
+ * lets it write in the project folder where its sandbox is set up (Codex itself makes that read-only where it
  * is not, as on Windows until the person sets it up) and bring Filament anything else.
  * @param {string} policy
  * @returns {{ approvalPolicy: "never" | "untrusted", sandbox: "danger-full-access" | "read-only" | "workspace-write" }}
@@ -1041,35 +1040,13 @@ export class CodexBridge extends TurnBridge {
       // A request Codex withdrew is Codex's to end.
       if (j.outcome === "refused" || j.outcome === "declined") kept = { how: j.outcome, why: j.outcome === "refused" ? String(j.why || "") : "" };
       else if (j.outcome === "cancelled" && !signal?.aborted) kept = { how: "stopped", why: "" };
-    } else if (askingPolicy(policy) && turn && !turn.done && turn.bridge !== "off" && turn.clientTools.has("ask")) {
-      const options = [
-        { optionId: "allow", name: "Allow", kind: "allow_once" },
-        { optionId: "reject", name: "Reject", kind: "reject_once" },
-      ];
-      const question = `${agentName} wants to ${describeToolCall(call)}. Allow it?`;
-      try {
-        const id = await this.askClient(turn, {
-          kind: "permission",
-          call: turn.clientTools.buildAsk({ question, header: "Permission", options }),
-          parse: (/** @type {string} */ t) => ClientToolset.parseAskAnswer(t, options, question, turn.clientTools.askShown(options)),
-        });
-        allow = id === "allow";
-        how = id ? "asked the user" : "asked the user (no clear answer)";
-        if (id === "reject") kept = { how: "declined", why: "" };
-      } catch (/** @type {any} */ e) {
-        how = `asked the user (${e.message})`;
-      }
     } else {
       allow =
         policy === "allow-all" ||
         policy === "allow-once" ||
-        policy === "ask" ||
         (policy === "read-only" && what === "command" && readsOnly(params.commandActions));
       if (!allow) kept = { how: "refused", why: turn?.plan ? "plan mode" : policyRefused(policy) };
-      if (policy === "ask") {
-        how = "ask (client has no question tool; allowed once)";
-        if (turn && !turn.done) noteUnanswerable(turn);
-      } else if (!isPolicy(policy)) how = `"${policy}", none of the policies: nobody to ask, refused`;
+      if (!isPolicy(policy)) how = `"${policy}", none of the policies: refused`;
     }
     /** Codex's decision, in its own words. A question left unanswered declines it and stops the turn (Codex's `cancel`).
      *  A yes is Codex's once, under every policy, an MCP tool's elicitation too: its "for this session" would keep the
@@ -1765,27 +1742,19 @@ export class CodexBridge extends TurnBridge {
         exited: p.exited,
         stderr: p.stderr.slice(-8).map((l) => String(l).trim().slice(0, 300)),
       })),
-      conversations: [...this.convs.entries()].map(([key, c]) => {
-        const t = this.turns.get(c.sessionId);
-        return {
-          key,
-          sessionId: c.sessionId,
-          upstreamId: c.upstreamId,
-          cwd: c.cwd,
-          turns: c.turns,
-          idleMs: now - c.lastUsed,
-          modelId: c.modelId,
-          mode: c.mode,
-          title: c.title || null,
-          commands: [],
-          live: !!this.procs.get(c.upstreamId)?.loaded.has(c.sessionId),
-          bridge: t?.bridgeEffective || null,
-          bridgeConfigured: t?.bridge || null,
-          bridgeNote: null,
-          steering: false,
-          clientTools: t?.clientTools?.summary?.() || null,
-        };
-      }),
+      conversations: [...this.convs.entries()].map(([key, c]) => ({
+        key,
+        sessionId: c.sessionId,
+        upstreamId: c.upstreamId,
+        cwd: c.cwd,
+        turns: c.turns,
+        idleMs: now - c.lastUsed,
+        modelId: c.modelId,
+        mode: c.mode,
+        title: c.title || null,
+        commands: [],
+        live: !!this.procs.get(c.upstreamId)?.loaded.has(c.sessionId),
+      })),
       turns: [...this.turns.values()].map((t) => t.describe()),
     };
   }
@@ -1919,7 +1888,7 @@ export class CodexBridge extends TurnBridge {
     return Promise.all([written, ...kills, this.stopLetGo()]).then(() => {});
   }
 
-  /** Resolves with the finished turn, or with { clientAction, turn } when the turn needs the client's hands first. @param {any} opts */
+  /** Resolves with the finished turn. @param {any} opts */
   async run(opts) {
     const acp = opts.upstream.acp || {};
     const flat = flattenMessages(opts.format, opts.body);
@@ -1929,11 +1898,8 @@ export class CodexBridge extends TurnBridge {
       convKey,
       upstreamId: opts.upstream.id,
       sessionPurpose: opts.sessionPurpose,
-      clientTools: opts.clientTools || ClientToolset.from(opts.format, opts.body),
-      bridge: acp.clientBridge || "prompts",
       onEvent: opts.onEvent || (() => {}),
       log: this.log,
-      clientWaitMs: Math.max(1, Number(acp.clientWaitMinutes) || 60) * 60000,
       asker: opts.asker || null,
       permits: opts.permits || null,
       toolsAt: opts.toolsAt || null,
@@ -2214,7 +2180,7 @@ export class CodexBridge extends TurnBridge {
         made.sandbox?.type !== "readOnly" || made.approvalPolicy !== "untrusted" || !question.current()))
         throw new Error("Codex could not confirm a temporary read-only fork of this thread on the same model. The question was not sent.");
       const r = createCodexReader({
-        threadId: forkId, out, onEvent: () => {}, notes: [], turn: { bridgePlan: () => false }, version: proc.version,
+        threadId: forkId, out, onEvent: () => {}, notes: [], version: proc.version,
         onRerouted: (name) => {
           if (question && name !== model) {
             moved = true;
@@ -2435,7 +2401,6 @@ export class CodexBridge extends TurnBridge {
           onEvent?.(ev);
         },
         notes: [],
-        turn: { bridgePlan: () => false },
         version: proc.version,
         onCompacted: () => (compactedNow = true),
       });
@@ -2498,7 +2463,7 @@ export class CodexBridge extends TurnBridge {
     const opened = this.keepsOpened(token);
     for (const c of this.convs.values()) if (c.mcpToken === token) return { ...this.#mcpAt(c), opened };
     const p = this.pendingMcp.get(token);
-    return p ? { opened, conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph, report: p.report, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, shape: p.shape ?? this.#shapeOf(String(p.upstream?.id || "")), door: p.door ?? null, emit: null } : null;
+    return p ? { opened, conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph, report: p.report, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, shape: p.shape ?? this.#shapeOf(String(p.upstream?.id || "")), door: p.door ?? null, emit: null } : null;
   }
   /**
    * Where Filament's tools stand for a chat's thread (`contextForMcpToken`).
@@ -2512,7 +2477,6 @@ export class CodexBridge extends TurnBridge {
       turn,
       cwd: c.cwd,
       upstream: { id: c.upstreamId, name: c.upstreamId, acp: this.latestAcp.get(c.upstreamId) || {} },
-      native: false,
       chain: turn?.toolsAt?.chain ?? c.toolsChain ?? null,
       // The conversation's key at Filament's MCP door, the one the thread's answers are kept whole under (s6 g-results).
       results: turn?.toolsAt?.door ?? null,
@@ -2560,7 +2524,7 @@ export class CodexBridge extends TurnBridge {
       // A fault of Filament's own in answering one is said on that turn's record, once a turn. The thread's trust is
       // read off the process the turn runs on, which may have been let go of since (`letGo`), else the upstream's.
       // A hook of a sub-agent thread of Codex's own, which opens with its thread's config, is none of the turn's
-      // calls: it carries on, said once on the record — the turn's objection, its owed words and its turn-end are its
+      // calls: it carries on, said once on the record — the turn's owed words and its turn-end are its
       // main thread's. Codex says on its stream what a hook is about before it runs the hook, which comes over this
       // server: the hook waits for the turn's reader to have read it (`#hookReadUp`).
       ...(hooksIn((live?.proc ?? this.procs.get(c.upstreamId))?.opened.get(c.sessionId))
@@ -2581,7 +2545,7 @@ export class CodexBridge extends TurnBridge {
                     const own = live.toolsAt?.hookAnswer;
                     if (typeof own !== "function") return {};
                     if (event !== "PreToolUse") return own(event, payload, o);
-                    // A call the turn's own rules refuse — the person's objection, their pre-tool hooks, the sleep rule —
+                    // A call the turn's own rules refuse — the person's pre-tool hooks, the sleep rule —
                     // Codex starts no item for: its cards are drawn here, ended as the turn refused it (`hookRefused`).
                     /** @type {import("../turn-bridge.js").HookRefusal | null} */
                     let refusal = null;
@@ -2643,7 +2607,7 @@ export class CodexBridge extends TurnBridge {
       const { turn, cwd } = at;
       const notes = turn.notes || [];
       notes.push(`codex: ${e.message}`);
-      return { tools: [], stopReason: "cancelled", sessionId: null, reused: false, seeded: false, resumed: false, cwd, notes, structured: turn.structured || [], bridge: turn.bridgeEffective ?? null, steering: false };
+      return { tools: [], stopReason: "cancelled", sessionId: null, reused: false, seeded: false, resumed: false, cwd, notes, structured: turn.structured || [] };
     } finally {
       held.release();
     }
@@ -2730,9 +2694,6 @@ export class CodexBridge extends TurnBridge {
     turn.plan = mode === "plan";
     if (mode === "plan") notes.push("codex: plan mode: Codex reads only (its sandbox read-only, its commands asked of Filament)");
     if (switched) notes.push(`codex: the session's switch (${switched}) answers Codex: it asks before each change and each command it does not know to be safe, in a ${want.sandbox} sandbox`);
-    turn.bridgeEffective = turn.bridge === "off" ? "off" : "prompts";
-    if (turn.bridge === "full" || turn.bridge === "native")
-      notes.push(`codex: client bridge ${turn.bridge} is not available for Codex, which runs its own commands and edits; its plan and its questions still reach the client`);
     const sysText = acp.forwardSystemPrompt === true ? history.filter((m) => m.role === "system").map((m) => m.text).join("\n\n") : "";
     // Filament's own tools reach a thread as an MCP server in its config, as it opens: memory's while their switch is
     // on — never for a chat Memory settings leave out (D4 of 11-01) — the task graph's while the session's is (AC4-2,
@@ -2907,7 +2868,7 @@ export class CodexBridge extends TurnBridge {
     if (conv) {
       held.release = await this.lockSession(conv.sessionId, signal);
       if (signal?.aborted)
-        return { tools: [], stopReason: "cancelled", sessionId: conv.sessionId, reused: false, seeded: false, resumed, cwd: conv.cwd || cwd, notes, structured, bridge: turn.bridgeEffective, steering: false };
+        return { tools: [], stopReason: "cancelled", sessionId: conv.sessionId, reused: false, seeded: false, resumed, cwd: conv.cwd || cwd, notes, structured };
     }
     // Whether it has the task graph or memory's tools (the chat left out or taken back in, memory's tools switched),
     // what Filament's agent tool offers it, the
@@ -3369,8 +3330,6 @@ export class CodexBridge extends TurnBridge {
       structured,
       linesAdded: 0,
       linesRemoved: 0,
-      bridge: turn.bridgeEffective,
-      steering: false,
       // Filament's envelope tool reached the thread (HarnessV4_Envelopes_Plan EN3): without it a result comes whole.
       opensEnvelopes: has(ENVELOPES_TOOL),
       /** @type {any} */ usage: null,
@@ -3557,7 +3516,6 @@ export class CodexBridge extends TurnBridge {
       onEvent: heard,
       onRerouted: (name) => { sideModel.name = name; },
       notes,
-      turn,
       version: proc.version,
     });
     const entry = { proc, reader, turn };
@@ -3583,15 +3541,11 @@ export class CodexBridge extends TurnBridge {
       // takes, the thread has: a later turn's catch-up counts it. The pictures they carry go with them, as a turn's
       // own do (HarnessV4_Tasks C22).
       // Filament's own words mid-turn go with the thread's hooks where it trusts Filament's (codex/hooks.js) and the turn
-      // answers them, as Claude Code's do (k3): steered into its running turn, its model reads them as the person's. The
-      // person's objection refuses its next command or MCP call with the hook before it (MT-19): Codex names no message
-      // of its calls, so the one alone (agent-run.js `messageOf`). Words steered while its Stop hook runs reach its model
-      // within the turn, as the user's, once the hook lets it end (the parity probe's `lateSteer`, Codex 0.163): the
-      // person's objection to its last reply goes in there (`atStop`, TE-02). A patch its model runs through its shell Codex
+      // answers them, as Claude Code's do (k3): steered into its running turn, its model reads them as the person's. A patch its model runs through its shell Codex
       // applies itself, its hooks seeing the command alone (`shellPatches`). A hook's rewrite of a call it runs as given,
       // asking its own approval of it after (`rewrites`, the probe's `hookRewrite`).
       // What its model read from them is the thread's, as what its steer took is (`countTaken`).
-      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true), hookAfterEnd: /** @type {const} */ (true), shellPatches: /** @type {const} */ (true), rewrites: /** @type {const} */ (true), heard: (/** @type {string} */ text) => tookWithin(conv, counted, text) } : {};
+      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, hookAfterEnd: /** @type {const} */ (true), shellPatches: /** @type {const} */ (true), rewrites: /** @type {const} */ (true), heard: (/** @type {string} */ text) => tookWithin(conv, counted, text) } : {};
       // A fork of the thread weighs the person's note while Codex works on (k16, MT-20), where its version forks a thread
       // and Filament's hooks reach the turn: the fork's verdict goes to Codex with them, as Filament's own words do.
       const forks = !!hooked.hooks && codexProfile(proc.version).sessions.fork ? { fork: { can: () => this.#forkable(turn), weigh: async (/** @type {string} */ prompt, /** @type {AbortSignal} */ s) => {

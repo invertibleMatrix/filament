@@ -256,7 +256,7 @@ describe("through the app: every path that makes a chat leaves its row and layer
 
   // (fails before: yes — a fork under the project's settings alone kept its source's muted row; the side chats a chat
   // archives went in their row alone)
-  test("create, thread, fork under either layer and replay: no chat of the archive is left with its row apart from its layer", async () => {
+  test("create, thread and fork under either layer: no chat of the archive is left with its row apart from its layer", async () => {
     const id = await create({ title: "source", settings: { display: { pinned: true, unread: true }, memory: { enabled: false } } });
     await send(id, "first");
     await send(id, "second");
@@ -265,12 +265,6 @@ describe("through the app: every path that makes a chat leaves its row and layer
     await call(`/api/sessions/${encodeURIComponent(id)}/fork`, { atTurn: 1 });
     const bare = (await call(`/api/sessions/${encodeURIComponent(id)}/fork`, { atTurn: 2, settings: "project" })).chainId;
     assert.deepEqual(flagsSet(archive(), bare), {}, "a fork under the project's settings alone: no muted row its layer does not hold");
-    const replay = await call(`/api/sessions/${encodeURIComponent(id)}/replay-compare`, { settings: { memory: { enabled: true } }, turns: 1 });
-    for (let i = 0; i < 200; i++) {
-      const run = await call(`/api/runs/${encodeURIComponent(replay.runId)}`);
-      if ((run?.status || run?.run?.status) !== "running") break;
-      await new Promise((r) => setTimeout(r, 50));
-    }
     await call(`/api/sessions/${encodeURIComponent(id)}/settings`, { patch: { display: { archived: true } } }, "PATCH");
     assert.deepEqual(apart(archive()), []);
   });

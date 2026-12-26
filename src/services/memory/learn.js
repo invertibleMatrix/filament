@@ -41,7 +41,6 @@ export const PASS_TURNS = 16;
 export const TURN_CHARS = 24_000;
 const TURN_CALLS = 40;
 export const MAX_PASSES = 12;
-export const LEARN_OUTPUT_TOKENS = 3_000;
 // A secret's shape: no learning run files one.
 const SECRET = /\b(sk-[a-z0-9]{8,}|bearer [a-z0-9._-]{16,}|api[_ -]?key\s*[:=]\s*\S{8,}|password\s*[:=])/i;
 const dayKey = (t) => new Date(t).toISOString().slice(0, 10);

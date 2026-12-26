@@ -172,9 +172,6 @@ function under(dir, sub, rel) {
 /** Why the library changes nothing where `under` gives null. @param {string} name  the skill's */
 const linkedOut = (name) => `a link in ${name}'s folder redirects its references or sources. Make them plain folders of the skill first`;
 
-/** Whether a skill's folder carries a library. @param {string} dir */
-export const hasLibrary = (dir) => booksIn(dir).length > 0;
-
 /** @param {string} path @param {string} text */
 const writeAtomic = (path, text) => {
   mkdirSync(resolve(path, ".."), { recursive: true });

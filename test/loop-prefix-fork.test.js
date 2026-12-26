@@ -5,7 +5,7 @@ import { Archive } from "../src/services/memory/archive.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { callsOn, invalidAt, plain, signed, text, ticks, use, wireChat } from "./helpers/loop-wire.js";
+import { callsOn, invalidAt, outFrom, plain, signed, text, ticks, use, wireChat } from "./helpers/loop-wire.js";
 import { forkPrompt } from "../src/services/memory/fork-prompt.js";
 
 const thoughts = b => b.messages.flatMap((m, i) => m.content?.some?.(v => v.type === "thinking") ? [i] : []);
@@ -44,8 +44,7 @@ test("fork and rewind split a joined " + kind + " answer" + (prior ? " after a t
   const cuts = chat.archive.lastPrompt(chat.id, "harness").cuts;
   assert.deepEqual(cuts.slice(0, 2), [[turns[0].turnId, 0, 0, 0], [turns[1].turnId, at, at, 1]]);
   const child = await fork(chat, 1);
-  const rewind = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(rewind.status, 200, await rewind.clone().text());
+  outFrom(chat, 2);
   if (later) await chat.restart();
   for (const [id, event] of [[child, "fork"], [chat.id, "rewind"]]) {
     const sent = await next(chat, id);
@@ -137,8 +136,7 @@ for (const [last, rewind] of [[2, 2], [3, 2], [3, 3]]) test("rewind to turn " + 
   const answered = await chat.send("yes");
   assert.deepEqual(thoughts(answered), [1, 5]);
   const child = await fork(chat, last);
-  const back = await chat.app.api("/api/sessions/" + child + "/rewind", { method: "POST", body: { turn: rewind, what: "conversation" } });
-  assert.equal(back.status, 200, await back.clone().text());
+  outFrom(chat, rewind, child);
   await chat.restart();
   const sent = await next(chat, child);
   assert.deepEqual(thoughts(sent), [1]);
@@ -157,8 +155,7 @@ test("a line fork restores the signed question that the live line replaced with 
 }, async chat => {
   await chat.send("ask");
   const answered = await chat.send("yes");
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(back.status, 200);
+  outFrom(chat, 2);
   const line = chat.archive.getTurns(chat.id).find(t => t.meta?.rewound)?.meta.rewound.line;
   await chat.send("replacement");
   await chat.send("more");
@@ -188,8 +185,7 @@ test("a line fork rejoins the question where the note stood after an effort entr
   const asked = await chat.send("ask me");
   assert.ok(asked.messages.length > 3, "the effort entry follows the asking message");
   await chat.send("yes");
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 3, what: "conversation" } });
-  assert.equal(back.status, 200);
+  outFrom(chat, 3);
   const line = chat.archive.getTurns(chat.id).find(t => t.meta?.rewound)?.meta.rewound.line;
   const { config } = await (await chat.app.api("/api/state")).json();
   config.rules.effort.inPlaceModels = "^never$";
@@ -218,8 +214,7 @@ test("a line fork rejoins the question where the note stood after the chat moved
 }, async chat => {
   await chat.send("ask");
   await chat.send("yes");
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(back.status, 200);
+  outFrom(chat, 2);
   const line = chat.archive.getTurns(chat.id).find(t => t.meta?.rewound)?.meta.rewound.line;
   const moved = await chat.app.api(chat.api + "/settings", { method: "PATCH", body: { patch: { model: { name: "agent/gpt-model" } } } });
   assert.equal(moved.status, 200, await moved.clone().text());
@@ -239,8 +234,7 @@ test("reopening an answer after a prefix edit retires the old signature once", (
 }, async chat => {
   await chat.send("ask");
   await chat.send("yes");
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(back.status, 200);
+  outFrom(chat, 2);
   const line = chat.archive.getTurns(chat.id).find(t => t.meta?.rewound)?.meta.rewound.line;
   await chat.send("replacement");
   await chat.send("new tools", { settingsPatch: { loop: { tools: { bash: false } } }, sendAsIs: true });
@@ -306,8 +300,7 @@ test("a joined question has the right request positions after translation to " +
   const at = sent.findIndex(m => m.call_id === "ask" || m.tool_calls?.[0].id === "ask");
   assert.ok(at > 2);
   const child = await fork(chat, 1);
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(back.status, 200);
+  outFrom(chat, 2);
   await chat.restart();
   for (const [id, event] of [[child, "fork"], [chat.id, "rewind"]]) {
     const body = await next(chat, id);
@@ -345,8 +338,7 @@ test("a reopened line reports only the reasoning beyond the inherited request", 
   strict: true, answer: exchange,
 }, async chat => {
   for (const name of ["one", "two", "three"]) await chat.send(name);
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(back.status, 200);
+  outFrom(chat, 2);
   await chat.send("replacement");
   const line = chat.archive.getTurns(chat.id).find(t => t.meta?.rewound)?.meta.rewound.line;
   const r = await chat.app.api(chat.api + "/lines/" + encodeURIComponent(line) + "/fork", { method: "POST", body: {} });
@@ -367,8 +359,7 @@ test("a reopened line explains signed work hidden during composition with thinki
   await chat.send("first");
   const old = await chat.send("on the old line");
   assert.deepEqual(thoughts(old), [5]);
-  const res = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(res.status, 200);
+  outFrom(chat, 2);
   await chat.send("new line");
   const line = chat.archive.getTurns(chat.id).find(t => t.meta?.rewound)?.meta.rewound.line;
   const forked = await chat.app.api(chat.api + "/lines/" + encodeURIComponent(line) + "/fork", { method: "POST", body: {} });
@@ -476,8 +467,7 @@ for (const change of ["agent", "operator"]) test("rewinding the turn that carrie
   const said = b => JSON.stringify(b.messages.at(-1)).includes(change === "agent" ? AGENT_CHANGE : "use shorter paragraphs");
   assert.equal(said(await chat.send("second")), true);
   assert.equal(said(await chat.send("already told")), false);
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(back.status, 200, await back.text());
+  outFrom(chat, 2);
   assert.equal(said(await chat.send("replacement")), true);
   assert.equal(said(await chat.send("third")), false);
 }));
@@ -631,8 +621,7 @@ test("fork and rewind restore a changed file's notice only where the model has n
     assert.equal(JSON.stringify(b.messages.at(-1)).includes("new wording"), at === 1);
     assert.equal(count(await next(chat, child)), 1);
   }
-  const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-  assert.equal(back.status, 200, await back.text());
+  outFrom(chat, 2);
   await chat.restart();
   assert.equal(count(await chat.send("replacement")), 1);
   assert.equal(count(await chat.send("third")), 1);

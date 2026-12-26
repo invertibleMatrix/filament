@@ -840,21 +840,17 @@ describe("the turn's end (AC1-3)", () => {
 describe("the updates the run is read from (AC1-2)", () => {
   // (fails before: no — a guard the mutation pass asked for: the fake agent named each call in both of Claude's places,
   // gave no result only raw, and the harness has no task list a sub-agent's plan could reach)
-  test("a call's own name and raw output go on; a sub-agent's plan is marked its own and never the client's", () => {
+  test("a call's own name and raw output go on; a sub-agent's plan is marked its own", () => {
     /** @type {any[]} */
     const events = [];
-    /** @type {any[]} */
-    const bridged = [];
-    const turn = { bridgePlan: (/** @type {any} */ entries) => (bridged.push(entries), true) };
-    const read = createUpdateReader({ out: { tools: [] }, conv: {}, turn, onEvent: (/** @type {any} */ e) => events.push(e), notes: [] });
+    const read = createUpdateReader({ out: { tools: [] }, turn: null, conv: {}, onEvent: (/** @type {any} */ e) => events.push(e), notes: [] });
     const meta = { claudeCode: { toolName: "WebFetch" } };
     read({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Fetch https://example.com", kind: "fetch", status: "completed", rawOutput: { status: 200 }, _meta: meta });
     const entries = [{ content: "Search src", priority: "high", status: "completed" }];
     read({ sessionUpdate: "plan", entries }, { subagent: "task_1" });
     read({ sessionUpdate: "plan", entries });
     assert.deepEqual([events[0].toolName, events[0].rawOutput], ["WebFetch", { status: 200 }]);
-    assert.deepEqual(events.slice(1).map((e) => [e.subagent ?? null, e.bridged ?? null]), [["task_1", null], [null, true]]);
-    assert.equal(bridged.length, 1, "the client's task list is the turn's own");
+    assert.deepEqual(events.slice(1).map((e) => e.subagent ?? null), ["task_1", null]);
   });
 
   // (fails before: yes — Claude's adapter names no sub-agent on a plan, so a sub-agent's own to-do list became the
@@ -862,17 +858,13 @@ describe("the updates the run is read from (AC1-2)", () => {
   test("a plan Claude sends right after a sub-agent's message is the sub-agent's own", () => {
     /** @type {any[]} */
     const events = [];
-    /** @type {any[]} */
-    const bridged = [];
-    const turn = { bridgePlan: (/** @type {any} */ entries) => (bridged.push(entries), true) };
-    const read = createUpdateReader({ out: { tools: [] }, conv: {}, turn, onEvent: (/** @type {any} */ e) => events.push(e), notes: [] });
+    const read = createUpdateReader({ out: { tools: [] }, turn: null, conv: {}, onEvent: (/** @type {any} */ e) => events.push(e), notes: [] });
     const entries = [{ content: "Search src", status: "pending" }];
     read.raw({ type: "assistant", parent_tool_use_id: "toolu_task", message: { id: "c1", role: "assistant", content: [{ type: "tool_use", id: "td1", name: "TodoWrite", input: { todos: [] } }] } });
     read({ sessionUpdate: "plan", entries });
     read.raw({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tc1", content: "Task #1 created" }] } });
     read({ sessionUpdate: "plan", entries });
-    assert.deepEqual(events.filter((e) => e.type === "plan").map((e) => [e.subagent ?? null, e.bridged ?? null]), [["toolu_task", null], [null, true]]);
-    assert.equal(bridged.length, 1, "the client's task list is the turn's own");
+    assert.deepEqual(events.filter((e) => e.type === "plan").map((e) => e.subagent ?? null), ["toolu_task", null]);
   });
 
   // (fails before: yes — the turn ended with its prompt, so Claude's answer to a background task that ended during the

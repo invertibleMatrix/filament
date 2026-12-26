@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normWords, segmentsOf, segmentCounts, pairsOf, trigramsOf, shortUnspaced, hasUnspaced } from "../src/services/memory/words.js";
 import { keywordsOf, queryOf, usedInReply, identifyingWords, termsOf } from "../src/services/memory/brain.js";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const dir = mkdtempSync(join(tmpdir(), "filament-words-"));

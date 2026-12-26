@@ -4,10 +4,10 @@
 // type "cursor-sdk" is used, and explains in words when it is missing. Runs use the person's Cursor API key
 // (Cursor Dashboard → Integrations) and bill their Cursor plan like IDE runs.
 //
-// Same client-facing behaviour as the ACP bridge: one conversation = one SDK agent (resumed across turns and
-// restarts), streaming text and thinking, tool lines with diffs and command output, plans as the client's own task
-// list, and with clientBridge = full/native Cursor's read/edit/shell/delete tools are replaced by Filament's custom
-// tools so every file change and command runs through the chat client's hands (or Filament's, under the policy).
+// Same behaviour as the ACP bridge: one conversation = one SDK agent (resumed across turns and restarts), streaming text
+// and thinking, its tool calls and its plans. The SDK runs Cursor's own tools unasked, so wherever something is to judge
+// them — a chat's permission switch, or a policy that does not allow all — its read, edit, shell and delete are replaced
+// by Filament's custom tools: every file change and command is then checked first and done by Filament's own hands.
 import { randomBytes } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
@@ -16,7 +16,6 @@ import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, givenTo, mcpAddress, wit
 import { TASKKILL_MS } from "../tools/kill-tree.js";
 import { gitReady } from "../tools/git-login-env.js";
 import { personEnvFresh } from "../tools/passed-env.js";
-import { ClientToolset } from "./client-bridge.js";
 import { determineCwd, extractImages, findSession } from "./acp/bridge.js";
 import { widenFor } from "../git/worktree.js";
 import { widenedWords } from "../git/sparse.js";
@@ -52,7 +51,7 @@ export const CURSOR_OWN_AGENTS = Object.freeze(["task"]);
  */
 export const CURSOR_OWN_ASK = Object.freeze(["askQuestion"]);
 /**
- * Cursor's own shell and file tools, which Filament's hands stand in for (`native`), by the SDK's names (read in 1.0.31:
+ * Cursor's own shell and file tools, which Filament's hands stand in for (`ownHands`), by the SDK's names (read in 1.0.31:
  * its proto's tool calls). `edit` makes a file too: the SDK's stream says a `write`, and its tool lists know none — the
  * name was refused as every agent of a strict chat opened (the review of 11-11).
  */
@@ -564,7 +563,6 @@ export class CursorSdkBridge extends TurnBridge {
       turn,
       cwd: conv?.cwd || d.cwd,
       upstream: d.upstream,
-      native: false,
       doorAlone: true,
       chain: turn?.toolsAt?.chain ?? d.chain,
       results: d.door.chat,
@@ -627,7 +625,6 @@ export class CursorSdkBridge extends TurnBridge {
           title: c.title,
           seenUserTurns: c.seenUserTurns,
           given: c.given,
-          steerSaid: c.steerSaid,
           // An agent no message of the person's has reached is still owed its seed (the bug report's L21).
           ...(c.fresh ? { fresh: true } : {}),
           // The start of Filament's copy its count was made on, where that start is an agent's own summary, and
@@ -834,32 +831,19 @@ export class CursorSdkBridge extends TurnBridge {
             },
           ]
         : [],
-      // Same four bridge fields as `AcpBridge.status()`, because `/api/acp/status` merges both bridges into ONE
-      // table: an SDK conversation without them rendered as "not run" beside real ACP ones that had run.
-      conversations: [...this.convs.entries()].map(([key, c]) => {
-        const t = c.agentId ? this.turns.get(c.agentId) : null;
-        const divergence = (/** @type {import("./acp/bridge.js").BridgeTurn | null | undefined} */ (t)?.notes || []).find((n) =>
-          /declares no tools; Filament's own hands/.test(String(n)),
-        );
-        return {
-          key,
-          sessionId: c.agentId,
-          upstreamId: c.upstreamId,
-          cwd: c.cwd,
-          turns: c.turns,
-          idleMs: now - c.lastUsed,
-          modelId: c.modelId,
-          mode: c.mode,
-          title: c.title || null,
-          commands: [],
-          live: this.agents.has(c.agentId),
-          bridge: t?.bridgeEffective || null,
-          bridgeConfigured: t?.bridge || null,
-          bridgeNote: divergence ? String(divergence).replace(/^sdk:\s*/, "") : null,
-          steering: !!c.steering,
-          clientTools: t?.clientTools?.summary?.() || null,
-        };
-      }),
+      conversations: [...this.convs.entries()].map(([key, c]) => ({
+        key,
+        sessionId: c.agentId,
+        upstreamId: c.upstreamId,
+        cwd: c.cwd,
+        turns: c.turns,
+        idleMs: now - c.lastUsed,
+        modelId: c.modelId,
+        mode: c.mode,
+        title: c.title || null,
+        commands: [],
+        live: this.agents.has(c.agentId),
+      })),
       turns: [...this.turns.values()].map((t) => t.describe()),
     };
   }
@@ -1027,25 +1011,18 @@ export class CursorSdkBridge extends TurnBridge {
     return Promise.all([written, Promise.race([Promise.allSettled(closes), new Promise((r) => setTimeout(r, TASKKILL_MS).unref())])]).then(() => {});
   }
 
-  // Resolves with the finished turn, or with { clientAction, turn } when the agent needs the client's hands first.
+  /** Resolves with the finished turn. @param {any} opts */
   async run(opts) {
     const acp = opts.upstream.acp || {};
     const flat = flattenMessages(opts.format, opts.body);
     const { cwd } = determineCwd(acp, flat, opts.cwdHint);
     const convKey = conversationKey(opts.upstream.id, cwd, flat, opts.conversationId);
-    // The SDK runs Cursor's own tools unasked: a turn with a permission switch runs them off, Filament's hands in
-    // their place, each call judged by the switch as it stands then (the review of 11-10: a read-only chat on Cursor's
-    // SDK still edited and ran commands). Under Auto too: the tool lists hold for the turn, and the person may move the
-    // switch while it runs (the re-read of 11-11).
     const turn = new LiveTurn({
       convKey,
       upstreamId: opts.upstream.id,
       sessionPurpose: opts.sessionPurpose,
-      clientTools: opts.clientTools || ClientToolset.from(opts.format, opts.body),
-      bridge: opts.permits ? "native" : acp.clientBridge || "prompts",
       onEvent: opts.onEvent || (() => {}),
       log: this.log,
-      clientWaitMs: Math.max(1, Number(acp.clientWaitMinutes) || 60) * 60000,
       asker: opts.asker || null,
       permits: opts.permits || null,
       toolsAt: opts.toolsAt || null,
@@ -1162,43 +1139,24 @@ export class CursorSdkBridge extends TurnBridge {
     const resolved = resolveMode(wantedMode, SDK_MODES, MODE_ALIASES);
     const mode = resolved === "plan" ? "plan" : "agent";
     if (modeOverride || !resolved) notes.push(`sdk: mode ${mode}${!resolved ? ` (it has no mode ${wantedMode})` : mode !== wantedMode ? ` (alias of ${wantedMode})` : ""}`);
-    const native = turn.bridge === "full" || turn.bridge === "native";
+    // The SDK runs Cursor's own tools unasked: a turn with a permission switch runs them off, Filament's hands in
+    // their place, each call judged by the switch as it stands then (the review of 11-10: a read-only chat on Cursor's
+    // SDK still edited and ran commands). Under Auto too: the tool lists hold for the turn, and the person may move the
+    // switch while it runs (the re-read of 11-11). Another app's turn runs them off wherever its policy does not allow
+    // all. The SDK does not store that ban: it goes on create and resume, and a warm handle is loaded again when this
+    // turn's list is different. send cannot set it.
+    const policy = this.policyOf(acp, upstream.id);
+    const ownHands = !!turn.permits || policy !== "allow-all";
     const strict = turn.permits?.mode?.();
     // Stricter than Auto as the turn begins: what Cursor does by itself is kept to what reads and plans (below).
     const stricter = !!strict && strict !== "auto";
-    if (native && turn.permits && (acp.clientBridge || "prompts") !== turn.bridge)
-      notes.push(`sdk: Cursor's own shell, read, edit and delete are off in a chat with a permission switch: Filament's hands do that work, each call judged by the switch as it stands then${strict ? ` (${strict} as the turn began)` : ""}`);
-    // What is actually in force, for the app's "bridge in force" column and the request record — the SDK was
-    // reporting nothing here, so every Cursor conversation rendered as "not run" next to real ACP ones. `native` is
-    // the honest label for both configured `full` and `native`: this bridge passes `disallowedTools` for
-    // shell/read/edit/delete, so Cursor's built-ins really are off and Filament's custom tools really do the work.
-    // The SDK does not store that ban: it goes on create and resume, and a warm handle is loaded again when this
-    // turn's list is different. send cannot set it.
-    turn.bridgeEffective = turn.bridge === "off" ? "off" : native ? "native" : "prompts";
-    // Rung 2 for the SDK, mirroring src/acp.js exactly (see the DUPLICATED LOGIC note below on the catch-up block):
-    // `steering` passes Filament's custom tools WITHOUT disallowing Cursor's own, so the agent has a choice, and the
-    // first prompt asks it to prefer Filament's. `off` wins here too — it promises the chat client is never involved,
-    // and a custom-tool call is routed straight to the client. A knob offered in the app for both upstream types
-    // has to work for both, which is the lesson the catch-up gate was late learning.
-    const steering = acp.steering === true && !native && turn.bridge !== "off";
-    if (acp.steering === true && !steering && !native)
-      notes.push(
-        `sdk: steering is on but clientBridge is "off", which promises the chat client is never involved — steering was skipped`,
-      );
-    const toolsOffered = native || steering;
-    if (native && !(turn.clientTools?.summary?.() || []).length)
-      notes.push(
-        `sdk: client bridge ${turn.bridge} but this client declares no tools; Filament's own hands do the work under the permission policy`,
-      );
+    if (ownHands)
+      notes.push(`sdk: Cursor's own shell, read, edit and delete are off: Filament's hands do that work, each call judged by ${turn.permits ? `the switch as it stands then${strict ? ` (${strict} as the turn began)` : ""}` : `the ${policy} permission policy`}`);
     let conv = this.convs.get(convKey);
     let reused = false,
       seeded = false,
       resumed = false,
       agent = null;
-    // Whether THIS turn actually handed Cursor the custom tools. They ride on `agentOpts`, which is only passed to
-    // `Agent.create` / `Agent.resume`; an agent already in memory is reused as-is and gets nothing new. Same rule as
-    // the ACP bridge, and for the same reason: the record must not claim an offer that never reached the agent.
-    let offeredNow = false;
     let archSeed = null; // P7: the archived transcript, when there is one — computed once, at agent creation
     // The compaction this agent's session of the chat stands on, as a harness turn names it (AC5-1, HarnessV4_Tasks
     // A8): the chat's newest, or a newer one of Filament's copy alone that moved it; null for anyone else's request.
@@ -1258,7 +1216,7 @@ export class CursorSdkBridge extends TurnBridge {
     // A plain chat's agent tool (HarnessV4_Tasks E12 step 2).
     const launchGiven = !!own[LAUNCH_TOOL] && !!turn.toolsAt?.launch;
     const customTools =
-      toolsOffered || Object.keys(own).length ? this.#guarded(turn, { ...(toolsOffered ? this.#customTools(turn, upstream, where) : {}), ...own }) : undefined;
+      ownHands || Object.keys(own).length ? this.#guarded(turn, { ...(ownHands ? this.#customTools(turn, upstream, where) : {}), ...own }) : undefined;
     // Its own sub-agents (`task`) off where Filament's agent tool stands in for them (the owner's of 11-10:
     // "have other agents stop from spawning their sub agents"), as Claude Code's are (acp/toolset.js `CLAUDE_OWN_AGENTS`):
     // the SDK takes them off its list (its options' "Disallow `task` to prevent subagents entirely"), at every load.
@@ -1266,7 +1224,7 @@ export class CursorSdkBridge extends TurnBridge {
     // A chat stricter than Auto starts none either: a sub-agent of Cursor's keeps tools of its own, which neither list
     // reaches and nothing judges (the re-read of 11-11).
     /** Cursor's own tools the turn runs off, by the SDK's names. */
-    const wantedOff = [...(native ? CURSOR_OWN_HANDS : []), ...(ownHeld || stricter ? CURSOR_OWN_AGENTS : []), ...CURSOR_OWN_ASK];
+    const wantedOff = [...(ownHands ? CURSOR_OWN_HANDS : []), ...(ownHeld || stricter ? CURSOR_OWN_AGENTS : []), ...CURSOR_OWN_ASK];
     /** The ones a chat stricter than Auto keeps, and no other; both lists go, since an SDK from before `tools` reads only the one of what goes. */
     const wantedKept = stricter ? CURSOR_KEPT : null;
     /** A list as the loaded SDK takes it: a name it said it does not know (`unknownTools`) is in none. @param {readonly string[]} names */
@@ -1379,7 +1337,6 @@ export class CursorSdkBridge extends TurnBridge {
           onEvent({ type: "step", step: "resuming" });
           const id = conv.agentId;
           agent = await open((o) => Agent.resume(id, o));
-          offeredNow = true;
           notes.push(...givenWords());
           this.agents.set(conv.agentId, agent);
           this.openedWith.set(conv.agentId, openWith().ban);
@@ -1408,7 +1365,6 @@ export class CursorSdkBridge extends TurnBridge {
           .slice(0, 60) || "Filament chat";
       onEvent({ type: "step", step: "opening" });
       agent = await open((o) => Agent.create({ ...o, name: title }));
-      offeredNow = true;
       notes.push(...givenWords());
       this.#op(`started a Cursor agent on ${upstream.id} (${short(agent.agentId)})`, {
         sub: "new",
@@ -1463,27 +1419,11 @@ export class CursorSdkBridge extends TurnBridge {
     // the other chat's (the bug report's X5). A stop while it waits ends it there.
     held.release = await this.lockSession(conv.agentId, signal);
     if (signal?.aborted)
-      return { text: "", tools: [], stopReason: "cancelled", sessionId: conv.agentId, reused, seeded, resumed, cwd: where, notes, bridge: turn.bridgeEffective ?? null, steering: !!conv.steering };
+      return { text: "", tools: [], stopReason: "cancelled", sessionId: conv.agentId, reused, seeded, resumed, cwd: where, notes };
     turn.sessionId = conv.agentId;
     turn.conv = conv;
     turn.notes = notes;
     this.takeSession(conv.agentId, turn, onEvent);
-    if (offeredNow) conv.steering = steering;
-    if (native)
-      notes.push(
-        `sdk: native toolset: Cursor's read, edit, shell and delete are replaced by Filament's Read, Write, Edit, Bash and Delete running through the client (${turn.clientTools.summary().join(", ") || "no client tools: Filament's own hands"})`,
-      );
-    // `conv.steering` is the SESSION's truth; `steering` is what the config asks for now. They differ exactly when
-    // steering was switched on mid-conversation, and the record has to say which is which rather than claim an offer
-    // that never reached the agent.
-    else if (conv.steering)
-      notes.push(
-        `sdk: steering (Rung 2 experiment): Filament's tools were offered ALONGSIDE Cursor's own built-ins, with an instruction to prefer them. Cursor may ignore it — the leak rate on this request says how often it did. Executed by ${turn.clientTools.summary().join(", ") || "no client tools: Filament's own hands"}`,
-      );
-    else if (steering)
-      notes.push(
-        `sdk: steering is switched on, but this Cursor agent was created before it, so it was never offered Filament's tools or the instruction — there is nothing to measure yet. It takes effect on the next new agent (a new chat starts one).`,
-      );
     notes.push(`sdk: @cursor/sdk ${version}, in-process, billed to the Cursor plan behind the API key`);
 
     // Prompt: the newest message, plus what this agent missed (seeding a new agent, catching up after a detour) and
@@ -1496,7 +1436,7 @@ export class CursorSdkBridge extends TurnBridge {
     const standing = standingFor(context, has, ownHeld);
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;
-    const { promptText, userTurns, command, steered, skipped, carried: carriedHistory, held: heldIds } = composePrompt({
+    const { promptText, userTurns, command, skipped, carried: carriedHistory, held: heldIds } = composePrompt({
       acp,
       flat,
       history,
@@ -1526,8 +1466,8 @@ export class CursorSdkBridge extends TurnBridge {
 
     /**
      * @type {{ text: string, tools: any[], stopReason: string | null, sessionId: string, reused: boolean, seeded: boolean, resumed: boolean,
-     *   cwd: string, notes: string[], structured: { at: number, note: any }[], linesAdded: number, linesRemoved: number, bridge: string | null,
-     *   steering: boolean, opensEnvelopes: boolean, agentModel: string, account: any, given?: import("./context.js").GivenRecord, usage?: any, context?: any }}
+     *   cwd: string, notes: string[], structured: { at: number, note: any }[], linesAdded: number, linesRemoved: number,
+     *   opensEnvelopes: boolean, agentModel: string, account: any, given?: import("./context.js").GivenRecord, usage?: any, context?: any }}
      */
     const out = {
       text: "",
@@ -1542,8 +1482,6 @@ export class CursorSdkBridge extends TurnBridge {
       structured,
       linesAdded: 0,
       linesRemoved: 0,
-      bridge: turn.bridgeEffective ?? null,
-      steering: !!conv.steering,
       // Filament's envelope tool went with the message, one of the agent's own (EN3): without it a result comes whole.
       opensEnvelopes: has(ENVELOPES_TOOL),
       // The model asked for until Cursor says which ran, and the key's owner once Cursor says who: a turn that fails
@@ -1711,7 +1649,6 @@ export class CursorSdkBridge extends TurnBridge {
       // What the prompt said is the session's — unless Cursor compacted after it, and its summary may have dropped it
       // (AC-R4).
       if (update) said(conv.given, standing, update, !!ctx.compacted);
-      if (steered && !ctx.compacted) conv.steerSaid = true;
       this.#save();
       return out;
     } catch (/** @type {any} */ e) {
@@ -1876,7 +1813,7 @@ export class CursorSdkBridge extends TurnBridge {
 
   // One streaming update from the SDK -> the same events the ACP bridge emits (text, thought, tool, plan, subagent).
   #update(update, ctx) {
-    const { onEvent, out, turn, tools } = ctx;
+    const { onEvent, out, tools } = ctx;
     if (!update || typeof update !== "object") return;
     switch (update.type) {
       case "text-delta":
@@ -1930,9 +1867,8 @@ export class CursorSdkBridge extends TurnBridge {
           // The list as Cursor keeps it after the update (its result); an update that failed changed nothing.
           const r = tc.result;
           const entries = planEntries(r ? (r.status === "success" ? r.value?.todos : null) : tc.args?.todos);
-          // A sub-agent's list is its own, as its words are: on its card (HarnessV3-ACP AC3-4), never the turn's
-          // checklist or the client's.
-          if (entries.length) onEvent(ctx.parent ? { type: "plan", entries, subagent: ctx.parent } : { type: "plan", entries, bridged: turn.bridgePlan(entries) || undefined });
+          // A sub-agent's list is its own, as its words are: on its card (HarnessV3-ACP AC3-4), never the turn's checklist.
+          if (entries.length) onEvent(ctx.parent ? { type: "plan", entries, subagent: ctx.parent } : { type: "plan", entries });
           return;
         }
         const d = describeSdkTool(tc);
@@ -2057,15 +1993,13 @@ export class CursorSdkBridge extends TurnBridge {
       return null;
     }
   }
-  // Filament's replacements for Cursor's read / edit / shell / delete: through the chat client's tools when the live
-  // turn has them, otherwise Filament's own hands under the upstream's permission policy. Custom tools never trigger
-  // Cursor's own approval flow, so the policy here is the one that counts.
+  // Filament's replacements for Cursor's read / edit / shell / delete: Filament's own hands, under the chat's switch or the
+  // upstream's permission policy. Custom tools never trigger Cursor's own approval flow, so what judges here is what counts.
   /**
-   * Whether a call went to one of Filament's file tools (the leak rate's "routed"). Cursor reports a call to an injected
+   * Whether a call went to one of Filament's file tools (the record's `routed`). Cursor reports a call to an injected
    * toolset as type "mcp" — and that includes MCP servers the USER attached via acp.mcpServers, which are not
-   * Filament's and count as leaks. The SDK surfaces its own custom tools under the synthetic provider id
-   * "custom-user-tools" (see @cursor/sdk's custom-tools typings), so that is the discriminator — matching on
-   * `type === "mcp"` alone understated the leak rate. Memory's tools and the task graph's are Filament's too, but stand
+   * Filament's. The SDK surfaces its own custom tools under the synthetic provider id
+   * "custom-user-tools" (see @cursor/sdk's custom-tools typings), so that is the discriminator. Memory's tools and the task graph's are Filament's too, but stand
    * in for no file tool.
    * @param {any} tc
    */
@@ -2195,15 +2129,10 @@ export class CursorSdkBridge extends TurnBridge {
     const text = (t) => String(t ?? "");
     const err = (e, said = "") => ({ content: [{ type: "text", text: `Error: ${e.message}${said}` }], isError: true });
     const abs = (p) => (p && !/^([A-Za-z]:[\\/]|\/)/.test(p) ? join(cwd, p) : p);
-    const viaClient = (role) => {
-      const t = live();
-      return t && t.clientTools.has(role) ? t : null;
-    };
     // A file read or written outside a helper's sparse copy's cone has its folder brought in (worktree.js `widenFor`,
     // the owner's plan of 11-09 for big repos), as Filament's MCP tools do: what the result says of it after a blank
-    // line — its error too —, "" where nothing came in. The client's own tools ask their own way, so the folder comes
-    // in before the client is asked, or the file is not there for it; Filament's own hands are permitted first, so a
-    // call refused brings nothing in.
+    // line — its error too —, "" where nothing came in. The hands are permitted first, so a call refused brings nothing
+    // in.
     const widened = async (path) => {
       const w = await widenFor(path).catch(() => null);
       return w ? `\n\n${widenedWords(w, this.cli)}` : "";
@@ -2222,22 +2151,6 @@ export class CursorSdkBridge extends TurnBridge {
           let said = "";
           try {
             const path = abs(a.path);
-            const t = viaClient("read");
-            if (t) {
-              said = await widened(path);
-              return (
-                text(
-                  await this.askClient(t, {
-                    kind: "read",
-                    call: t.clientTools.buildRead({ path, line: a.offset, limit: a.limit }),
-                    parse: (s, isErr) => {
-                      if (isErr) throw new Error(s.slice(0, 300) || "the client could not read the file");
-                      return ClientToolset.parseReadResult(s);
-                    },
-                  }),
-                ) + said
-              );
-            }
             await this.permitLocal(live(), upstream, "read", path, judged);
             said = await widened(path);
             return (await this.hands.readTextFile({ path, line: a.offset, limit: a.limit })).content + said;
@@ -2258,19 +2171,6 @@ export class CursorSdkBridge extends TurnBridge {
           let said = "";
           try {
             const path = abs(a.path);
-            const t = viaClient("write");
-            if (t) {
-              said = await widened(path);
-              await this.askClient(t, {
-                kind: "write",
-                call: t.clientTools.buildWrite({ path, content: text(a.content) }),
-                parse: (s, isErr) => {
-                  if (isErr) throw new Error(s.slice(0, 300) || "the client could not write the file");
-                  return s;
-                },
-              });
-              return `Wrote ${path}${said}`;
-            }
             const fence = await this.permitLocal(live(), upstream, "edit", path, judged);
             said = await widened(path);
             await this.hands.writeTextFile({ path, content: text(a.content) }, fence);
@@ -2300,30 +2200,6 @@ export class CursorSdkBridge extends TurnBridge {
             const path = abs(a.path);
             const oldS = text(a.old_string),
               newS = text(a.new_string);
-            const t = viaClient("edit");
-            if (t) {
-              said = await widened(path);
-              return (
-                text(
-                  await this.askClient(t, {
-                    kind: "edit",
-                    call: {
-                      name: t.clientTools.nameFor("edit"),
-                      input: {
-                        file_path: path,
-                        old_string: oldS,
-                        new_string: newS,
-                        ...(a.replace_all ? { replace_all: true } : {}),
-                      },
-                    },
-                    parse: (s, isErr) => {
-                      if (isErr) throw new Error(s.slice(0, 300) || "the client could not edit the file");
-                      return s || `Edited ${path}`;
-                    },
-                  }),
-                ) + said
-              );
-            }
             const fence = await this.permitLocal(live(), upstream, "edit", path, judged);
             said = await widened(path);
             return (
@@ -2356,20 +2232,6 @@ export class CursorSdkBridge extends TurnBridge {
           try {
             const command = text(a.command);
             if (!command.trim()) throw new Error("command is required");
-            const t = viaClient("bash");
-            if (t) {
-              const r = await this.askClient(t, {
-                kind: "terminal",
-                call: t.clientTools.buildBash({
-                  command,
-                  cwd: null,
-                  timeoutMs: Number(a.timeout) || null,
-                  description: a.description || "",
-                }),
-                parse: (s, isErr) => ClientToolset.parseBashResult(s, isErr),
-              });
-              return `${r.output || "(no output)"}${r.exitCode ? `\nExit code: ${r.exitCode}` : ""}`;
-            }
             await this.permitLocal(live(), upstream, "execute", command, judged);
             // The variables passed to commands as the person's environment has them now (passed-env.js), and the login its
             // folder's repository uses (git-login-env.js).
@@ -2416,22 +2278,6 @@ export class CursorSdkBridge extends TurnBridge {
         execute: async (a) => {
           try {
             const path = abs(a.path);
-            const t = viaClient("bash");
-            if (t) {
-              await this.askClient(t, {
-                kind: "terminal",
-                call: t.clientTools.buildBash({
-                  command: `rm -f ${JSON.stringify(String(path).replace(/\\/g, "/"))}`,
-                  cwd: null,
-                  description: `delete ${path}`,
-                }),
-                parse: (s, isErr) => {
-                  if (isErr) throw new Error(s.slice(0, 300));
-                  return s;
-                },
-              });
-              return `Deleted ${path}`;
-            }
             const fence = await this.permitLocal(live(), upstream, "delete", path, judged);
             await this.hands.deleteFile({ path }, fence);
             return `Deleted ${path}`;

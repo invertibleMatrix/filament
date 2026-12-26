@@ -1,16 +1,9 @@
 // @ts-check
-// Filament's MCP toolset: Claude Code's own tool names (Read, Write, Edit, Bash, Glob, Grep) served over MCP's
-// Streamable HTTP transport, so that an agent whose built-in tools are switched off ("native" client bridge) does
-// every read, edit and command through the chat client's own tools, with the client's cards and permission mode.
-// Reads, edits, writes and commands go through the live turn's client bridge when the client has the tool; Glob
-// and Grep, and anything the client cannot do, run here on the same machine. Beside them, Filament's own tools for the
-// agent's session (app/agent-tools.js): memory's, and the task graph's (HarnessV3-ACP AC4-2, AC4-5).
+// Filament's MCP server: Filament's own tools for a coding agent's session (app/agent-tools.js: memory's, the task
+// graph's and the rest, HarnessV3-ACP AC4-2, AC4-5), served over MCP's Streamable HTTP transport, and Filament's door to
+// the tools of the session's other servers.
 import { randomBytes } from "node:crypto";
 import { writeHeld } from "./events.js";
-import { readdir, stat } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
-import { globToRegExp } from "../core/path-glob.js";
-import { canonicalOf } from "../core/tool-vocab.js";
 import { shortHash } from "../core/hash.js";
 import { toolsRead } from "../core/tools-read.js";
 import { limitsNamed } from "../core/tool-limits.js";
@@ -19,12 +12,7 @@ import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
 import { filedParts } from "../app/served-answer.js";
 import { shapeServer, shapeTools } from "../core/tool-shape.js";
 import { DOOR_ALONE_SERVED, DOOR_SERVED, MCP_DOOR, doorAnswer, doorContext, doorFirst, doorIndex, resolveTool } from "../core/mcp-door.js";
-import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL, givenTo } from "../adapters/agents/turn-bridge.js";
-import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
-import { gitReady } from "../adapters/tools/git-login-env.js";
-import { filamentBelow, keptBelow, keptPastBelow, resolveInside } from "../adapters/tools/fs-fence.js";
-import { widenFor } from "../adapters/git/worktree.js";
-import { widenedWords } from "../adapters/git/sparse.js";
+import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { SPACE } from "../app/agent/space.js";
 import { FLOW_NAME } from "../app/agent/flow-tool.js";
 import { THREAD } from "../app/agent/thread-tool.js";
@@ -34,110 +22,12 @@ import { SECRET } from "../app/agent/secret-tool.js";
 import { ASK_OWN_TOOL } from "../app/agent/tools.js";
 import { CORE_TOOLS, SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
 import { redactedResult } from "../core/redact.js";
-import { handCardOff, handOffWords, handsOffOf } from "../core/tools-off.js";
 import { refusedError, refusedOf } from "./handed-calls.js";
 import { whileDoing } from "../core/doing.js";
 
 const VERSION = "0.1";
 /** The most sessions whose door Filament keeps (`#doorBy`), the one asked longest ago let go first. */
 const READ_MAX = 2000;
-const SKIP_DIRS = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", ".next", ".cache", "__pycache__", ".venv", "venv", "target"]);
-
-// Defaults for the agent-facing result page. These MIRROR `acp.nativePageLines` / `acp.nativePageChars` in
-// src/schema.js and a test pins the two agreeing, because a drift here would silently make the app's displayed
-// default a lie about what actually happens.
-export const DEFAULT_PAGE_LINES = 400;
-export const DEFAULT_PAGE_CHARS = 24000;
-
-// Cap a tool result on its way back to the AGENT (§7.1 — the anti-bloat lever).
-//
-// With the client bridge on, a read or a command lands in TWO histories: the client's and the agent's. Both are
-// re-sent as context on every later turn, so the duplication is paid twice. The client's copy is the record — it ran
-// the tool, rendered the card and kept the full result — so the agent's copy is the one to bound. Paging makes it
-// SMALLER than the client's instead of equal, which is what turns "paying twice" into "one authoritative copy plus a
-// bounded shadow". This is also exactly what the CLIs already do (Claude Code's own Read stops at ~2000 lines and
-// says so), so the agent loses nothing it would have had from its native tool.
-//
-// A read keeps the FIRST lines, so `offset` walks the file forward in order. Command output keeps the LAST lines,
-// because the error and the exit status are at the end and the start is almost always noise.
-// `lines`/`chars` of 0 mean "no cap" (that is how `nativePaging: false` is expressed).
-export function pageResult(text, { lines = DEFAULT_PAGE_LINES, chars = DEFAULT_PAGE_CHARS, keepTail = false } = {}) {
-  const s = String(text ?? "");
-  const maxLines = Number.isFinite(lines) && lines > 0 ? Math.floor(lines) : 0;
-  const maxChars = Number.isFinite(chars) && chars > 0 ? Math.floor(chars) : 0;
-  const all = s.split("\n");
-  // A trailing newline is not an extra line. `split` produces a phantom empty element for it, which would be counted
-  // as a line, advertised as one more page to fetch, and (on the read path) numbered — so every newline-terminated
-  // file, i.e. nearly every text file, would report one line too many and promise a page that is always empty.
-  const hadTrailingNewline = all.length > 1 && all[all.length - 1] === "";
-  if (hadTrailingNewline) all.pop();
-  let kept = all, droppedHead = 0, droppedTail = 0;
-  if (maxLines && all.length > maxLines) {
-    if (keepTail) { kept = all.slice(all.length - maxLines); droppedHead = all.length - maxLines; }
-    else { kept = all.slice(0, maxLines); droppedTail = all.length - maxLines; }
-  }
-  let out = kept.join("\n");
-  let byChars = false, splitLine = false;
-  if (maxChars && out.length > maxChars) {
-    byChars = true;
-    // Cut at a LINE boundary whenever one fits inside the ceiling, so a page never ends on half a line: a fragment
-    // the agent can see but not match is worse than one line fewer, and it makes the continuation offset exact.
-    if (keepTail) {
-      const cut = out.slice(out.length - maxChars);
-      const nl = cut.indexOf("\n");
-      if (nl >= 0) out = "…" + cut.slice(nl + 1);
-      else { out = "…" + cut; splitLine = true; }
-    } else {
-      const cut = out.slice(0, maxChars);
-      const nl = cut.lastIndexOf("\n");
-      if (nl > 0) out = cut.slice(0, nl);
-      else { out = cut + "…"; splitLine = true; }
-    }
-  }
-  const truncated = droppedHead > 0 || droppedTail > 0 || byChars;
-  // Nothing cut: hand back the ORIGINAL bytes, not a rejoin — the caller may be forwarding a client's answer and a
-  // rejoin would silently normalize it.
-  if (!truncated) return { text: s, truncated: false, totalLines: all.length, keptLines: all.length, droppedHead: 0, droppedTail: 0, byChars: false, splitLine: false };
-  // `splitLine` means a SINGLE line is longer than the whole character ceiling, so no page boundary can ever advance
-  // past it: the caller must not advertise an offset (it would return this same page forever) and must say what to
-  // use instead. Minified bundles and one-line JSON are exactly this shape.
-  return { text: out, truncated: true, totalLines: all.length, keptLines: kept.length, droppedHead, droppedTail, byChars, splitLine };
-}
-
-export const MCP_TOOLS = [
-  { name: "Read", description: "Read a file from the local filesystem. `file_path` must be absolute. Returns the file with line numbers (cat -n). Use `offset` (1-based line) and `limit` for long files.", inputSchema: { type: "object", properties: { file_path: { type: "string", description: "Absolute path of the file" }, offset: { type: "number", description: "First line to read (1-based)" }, limit: { type: "number", description: "How many lines to read" } }, required: ["file_path"] } },
-  { name: "Write", description: "Write a whole file (creating it, or replacing its contents). Prefer Edit for changes to an existing file.", inputSchema: { type: "object", properties: { file_path: { type: "string" }, content: { type: "string" } }, required: ["file_path", "content"] } },
-  { name: "Edit", description: "Replace text in a file. `old_string` must occur exactly once unless `replace_all` is true. Read the file first.", inputSchema: { type: "object", properties: { file_path: { type: "string" }, old_string: { type: "string" }, new_string: { type: "string" }, replace_all: { type: "boolean" } }, required: ["file_path", "old_string", "new_string"] } },
-  { name: "Bash", description: `Run a shell command in the project folder and return its output. ${ENV_WORDS} Use \`timeout\` (ms) for long commands. Prefer Glob/Grep/Read for finding and reading files.`, inputSchema: { type: "object", properties: { command: { type: "string" }, timeout: { type: "number" }, description: { type: "string", description: "What the command does, in a few words" } }, required: ["command"] } },
-  { name: "Glob", description: "Find files by glob pattern (e.g. `**/*.js`, `src/**/*.test.ts`) under `path` (default: the project folder). Returns matching paths, newest first.", inputSchema: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" } }, required: ["pattern"] } },
-  { name: "Grep", description: "Search file contents with a regular expression (ripgrep's syntax). `output_mode`: files_with_matches (default), content (each matching line as path:line:text; `-A`, `-B` or `-C` for the lines around it), count. Filter files with `glob` or `type`; `-i` for case-insensitive; `multiline` lets a match span lines. Hidden and ignored files are skipped unless `path` names them. Past `head_limit` entries, continue with `offset`.", inputSchema: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, glob: { type: "string" }, type: { type: "string", description: "A ripgrep file type, e.g. js, py, rust" }, output_mode: { type: "string", enum: ["files_with_matches", "content", "count"] }, "-i": { type: "boolean" }, "-A": { type: "number" }, "-B": { type: "number" }, "-C": { type: "number" }, multiline: { type: "boolean" }, head_limit: { type: "number" }, offset: { type: "number" } }, required: ["pattern"] } },
-];
-
-export { globToRegExp };
-
-async function walk(root, { maxFiles = 20000 } = {}) {
-  const out = []; const stack = [root];
-  while (stack.length && out.length < maxFiles) {
-    const dir = stack.pop(); let entries; try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }
-    for (const e of entries) { const full = join(dir, e.name); if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) stack.push(full); } else if (e.isFile()) out.push(full); }
-  }
-  return out;
-}
-
-/**
- * The fence Filament's own Glob and Grep keep in a chat another machine's agents drive without Full control (acp-turn.js
- * `fenced`: its turn says so, and between turns the session as it was opened): the folders the chat adds for reading,
- * beside its own. The search stays in them, out of a repository's own `.git` and of a credentials folder
- * (tools/fs-fence.js `keptFromAgents`), as the loop's own hands keep it. Null for any other chat, whose searches go
- * where they say, and under Auto, which their chat runs in only where their device may run without asking: a command
- * runs unread there, as the person's own — but for Filament's own data folder (`theirChat`, s0d).
- * @param {any} ctx @returns {{ reads: string[] } | null}
- */
-const theirFence = (ctx) => (theirChat(ctx) && ctx.modeNow?.() !== "auto" ? { reads: dirsOf(ctx) } : null);
-/** The folders the chat adds to its working folder. @param {any} ctx @returns {string[]} */
-const dirsOf = (ctx) => (Array.isArray(ctx.turn?.toolsAt?.dirs) ? ctx.turn.toolsAt.dirs : []);
-/** Whether the call is a chat another machine's agents drive without Full control: under Auto too, its searches never reach Filament's data folder. @param {any} ctx */
-const theirChat = (ctx) => ctx.turn?.toolsAt?.agentsChat === true || ctx.conv?.opened?.fenced === true;
 
 /** A call's stream, as `handle` hands it to the call's sink: whether it beats, and its server's progress. */
 const STREAMED = Symbol("streamed");
@@ -169,7 +59,7 @@ const toolCtxOf = (ctx, signal = null) => ({ cwd: ctx.cwd || "", upstream: ctx.u
 
 /**
  * What the agent is told of Filament's server as it connects (MCP's `instructions`, which Claude Code adds to its system
- * prompt; HarnessV3-ACP AC-R): who Filament is, its own tools, and — for a session given the hands — where they run.
+ * prompt; HarnessV3-ACP AC-R): who Filament is and its own tools.
  * @param {any} ctx
  */
 export const serverInstructions = (ctx) => {
@@ -177,7 +67,6 @@ export const serverInstructions = (ctx) => {
   const own = ctx.leftOut === true
     ? "Filament is the harness the person works with you through. This chat is left out of its memory, as the person's Memory settings say, and so are memory's tools. Its `tasks` keeps this session's task graph."
     : "Filament is the harness the person works with you through. While the person has memory on, its memory tools search and keep what the person and earlier sessions learned, and what you learn goes there, not into a memory of your client's own. Its `tasks` keeps this session's task graph.";
-  const hands = ctx.native === false ? "" : " Its file and shell tools run through the person's chat client, with its permission prompts, or on their machine; their paths are absolute.";
   // A plain chat given Filament's agent tool (HarnessV4_Tasks E12 step 2): told from the agent's own as it connects;
   // where Filament holds that one back (`held`: Claude Code's, Codex's, Qoder's, Cursor's SDK's, Grok Build's), said plainly
   // (the owner's prompt pass of 11-08); where it can't (Antigravity), asked in place of the agent's own (11-10).
@@ -223,7 +112,7 @@ export const serverInstructions = (ctx) => {
   // wait on a call of its servers handed back running.
   if (ctx.doorAlone === true)
     return `Filament is the harness the person works with you through: its own tools are among yours, and this server holds its door alone.${door} A call of one of those servers that runs longer than your program lets one run comes back running, its id named: \`mcp\`'s wait takes its answer.${cli} The project folder is ${ctx.cwd || "unknown"}.`;
-  return `${own}${hands}${launch}${envelope}${background}${comeBack}${secret}${asks}${visuals}${artifacts}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
+  return `${own}${launch}${envelope}${background}${comeBack}${secret}${asks}${visuals}${artifacts}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
 };
 
 
@@ -234,12 +123,6 @@ export const serverInstructions = (ctx) => {
 const refusalOf = (result) =>
   (Array.isArray(result?.content) ? result.content : []).filter((c) => c?.type === "text").map((c) => c.text).join(" ") || "the tool refused the call";
 
-/**
- * A call's error with what its sparse copy said after its own words (`#widened`), its code kept; the error itself
- * where nothing was said.
- * @param {any} e @param {string} said
- */
-const toldIn = (e, said) => (said ? Object.assign(new Error(`${e?.message ?? e}${said}`), e?.code != null ? { code: e.code } : {}) : e);
 
 /**
  * One server's tool as the door reaches it (core/mcp-door.js `DoorTool`): by its whole name and its own, its words and
@@ -320,15 +203,14 @@ const calledThrough = (tctx, door) =>
 
 export class McpToolServer {
   /**
-   * @param {{ bridge: any, hands?: any, log?: (level: string, msg: string) => void, tools?: import("../core/ports.js").AgentTools | null, cli?: string,
+   * @param {{ bridge: any, log?: (level: string, msg: string) => void, tools?: import("../core/ports.js").AgentTools | null, cli?: string,
    *   redactOf?: ((chainId: string) => ((text: string) => string) | null) | null }} o
    *   `tools`: Filament's own tools for the agent's session; `cli`: Filament's command line, as the agent's shell runs it;
    *   `redactOf`: the redaction of the chat a session's calls are for, as its settings stand (`privacy.redact`), which
-   *   its hands' answers go through — it throws where they cannot be read (sessions/service.js `redactorFor`)
+   *   its door's answers go through — it throws where they cannot be read (sessions/service.js `redactorFor`)
    */
-  constructor({ bridge, hands, log = () => {}, tools = null, cli = "", redactOf = null }) {
+  constructor({ bridge, log = () => {}, tools = null, cli = "", redactOf = null }) {
     this.bridge = bridge;
-    this.hands = hands || bridge?.hands;
     this.log = log;
     this.tools = tools;
     this.cli = cli;
@@ -386,33 +268,17 @@ export class McpToolServer {
   // "which tool calls failed overnight" had no durable answer. Every field it records is a fixed enum or a truncated
   // error — never a tool's arguments or output, because those are conversation and ops.jsonl is durable.
   #op(title, opts) { try { this.onOp?.(title, opts); } catch { /* observability must never break a tool call */ } }
-  // `sink` is a per-call object the tool fills in as it runs: who actually did the work (`client` — the chat tool's
-  // own Read/Bash, so it rendered a native card — or `filament`, meaning the client had no such tool and Filament's own
-  // hands ran it under the permission policy), and whether the result was paged. Per call rather than per server,
-  // because a batched JSON-RPC message runs its calls concurrently and an instance field would interleave.
+  // `sink` is a per-call object the call fills in as it runs. Per call rather than per server, because a batched JSON-RPC
+  // message runs its calls concurrently and an instance field would interleave.
   /** @param {any} token @param {string} method @param {string | null} tool @param {boolean} ok @param {string | null} [error] @param {any} [sink] */
-  #hit(token, method, tool, ok, error = null, sink = null) { this.hits.push({ at: Date.now(), token: String(token || "").slice(0, 6), method, tool: tool || null, ok, via: sink?.via || null, paged: sink?.paged || null, ...(error ? { error: String(error).slice(0, 200) } : {}) }); if (this.hits.length > 100) this.hits.shift(); this.log(ok ? "debug" : "info", `[mcp] ${method}${tool ? " " + tool : ""} (${String(token || "").slice(0, 6)}) ${ok ? "ok" : "error: " + error}${sink?.via ? ` via ${sink.via}` : ""}${sink?.paged ? " (paged)" : ""}`);
-    // The durable copy. `via` is the useful half: it says whether the client's own tool or Filament's hands did the
-    // work, which is the divergence the Agents tab measures. A failure is a warning so it reaches the badge. A hook's
+  #hit(token, method, tool, ok, error = null, sink = null) { this.hits.push({ at: Date.now(), token: String(token || "").slice(0, 6), method, tool: tool || null, ok, ...(error ? { error: String(error).slice(0, 200) } : {}) }); if (this.hits.length > 100) this.hits.shift(); this.log(ok ? "debug" : "info", `[mcp] ${method}${tool ? " " + tool : ""} (${String(token || "").slice(0, 6)}) ${ok ? "ok" : "error: " + error}${sink?.via ? ` via ${sink.via}` : ""}${sink?.paged ? " (paged)" : ""}`);
+    // The durable copy. A failure is a warning so it reaches the badge. A hook's
     // call is none of the agent's tool calls: it has none, as an HTTP hook has none (the turn's record counts them).
-    if (tool && !sink?.hook) this.#op(`${method} ${tool} ${ok ? "ok" : "failed"}${sink?.via ? ` via ${sink.via}` : ""}`, {
+    if (tool && !sink?.hook) this.#op(`${method} ${tool} ${ok ? "ok" : "failed"}`, {
       sub: "tool", level: ok ? "info" : "warn",
-      detail: { method, tool, ok: !!ok, via: sink?.via || null, paged: sink?.paged || null, error: error ? String(error).slice(0, 160) : undefined },
+      detail: { method, tool, ok: !!ok, error: error ? String(error).slice(0, 160) : undefined },
       ref: { sessionId: token ? String(token).slice(0, 6) : null },
     }); }
-  // The page limits for this call, from the upstream's own settings. 0 means no cap, which is how `nativePaging: false`
-  // is expressed — and why an unset or non-numeric value (an upstream that is no agent has none) falls back to the
-  // schema's defaults rather than to 0.
-  #pageOpts(ctx) {
-    const acp = ctx?.upstream?.acp || {};
-    if (acp.nativePaging === false) return { lines: 0, chars: 0 };
-    const lines = Number(acp.nativePageLines), chars = Number(acp.nativePageChars);
-    return {
-      lines: Number.isFinite(lines) && lines > 0 ? Math.floor(lines) : DEFAULT_PAGE_LINES,
-      chars: Number.isFinite(chars) && chars > 0 ? Math.floor(chars) : DEFAULT_PAGE_CHARS,
-    };
-  }
-
   // Streamable HTTP: JSON-RPC over POST; notifications get 202; GET (SSE stream) is not offered. A call whose agent asked
   // for its progress and takes its answer as a stream, where progress holds the agent's clock off (core/call-clock.js,
   // s6 g-time), is answered as one: the call's progress while it runs — its server's, through the door, and Filament's
@@ -517,7 +383,7 @@ export class McpToolServer {
     return this.#fitted(ctx, token).door;
   }
 
-  // The session's list: Filament's own tools, and the hands where it takes them. An agent that keeps only so much of its
+  // The session's list: Filament's own tools. An agent that keeps only so much of its
   // servers' tools (Antigravity: past its budget the heaviest go unseen) is given its share of the session's split
   // (`splitFor`, s6 g-agy) — the core set first, each whole —, the rest at Filament's door, which its words name.
   // `token`: the session's, whose door stays once its list held it.
@@ -528,10 +394,6 @@ export class McpToolServer {
       const whole = [loadsWhole(DOOR_ALONE_SERVED)];
       return { whole, listed: whole, own: {}, shaped: null, door: true, left: [], core: [MCP_DOOR] };
     }
-    // Every one marked to load whole, the hands too (agent-tools.js `loadsWhole`, TL-03) — less those the person switched
-    // off (k18).
-    const off = new Set(ctx.handsOff || []);
-    const hands = ctx.native === false ? [] : MCP_TOOLS.filter((t) => !off.has(t.name));
     const listedTools = this.tools ? this.tools.list(toolCtxOf(ctx)) : [];
     const limits = limitsNamed(ctx.shape);
     const budgeted = !!limits?.budget;
@@ -539,8 +401,6 @@ export class McpToolServer {
     const declared = budgeted ? (ctx.split?.declared?.filament ?? null) : null;
     const cacheKey = JSON.stringify([
       ctx.shape ?? null,
-      ctx.native !== false,
-      hands.map((t) => t.name),
       knownDoor,
       declared,
       listedTools.map((t) => [t.name, t.description ?? "", t.inputSchema ?? null]),
@@ -551,11 +411,12 @@ export class McpToolServer {
       this.#fittedCache.set(cacheKey, hit);
       return hit;
     }
-    const own = [...hands, ...listedTools].map(loadsWhole);
+    // Every one marked to load whole (agent-tools.js `loadsWhole`, TL-03).
+    const own = listedTools.map(loadsWhole);
     // Shaped for the agent's program where a probe measured it (core/tool-shape.js, s6 g-shape): a name it takes, the
     // schema keywords its model never reads said in words, and words past its cap as their head and the door's place for
     // the rest (s6 g-door).
-    const core = [...CORE_TOOLS, ...hands.map((t) => t.name)];
+    const core = [...CORE_TOOLS];
     // Only shape `own` alone when `knownDoor` is false (so we need to check whether shaping itself requires the door);
     // otherwise go straight to shaping `whole` once instead of running `shapeServer()` twice.
     const ownShaped = !knownDoor && limits ? shapeServer(limits, "filament", own, { core }) : null;
@@ -707,8 +568,7 @@ export class McpToolServer {
         return result;
       }
       case "ping": return {};
-      // The hands only when the agent's built-in tools are off or steered; Filament's own tools as the session has them.
-      // What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
+      // Filament's own tools as the session has them. What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
       // a server's name is the agent's config's to give, this address only Filament's. A fork of a session at an address
       // of its own is listed what the session's was (`asOpened`), and holds the door where that held it.
       case "tools/list": {
@@ -732,7 +592,7 @@ export class McpToolServer {
   }
 
   /**
-   * One call of a tool of Filament's server, answered as Filament's tools, its hands, its door and the agent's hooks
+   * One call of a tool of Filament's server, answered as Filament's tools, its door and the agent's hooks
    * answer: what goes back before it is fitted to the agent (`#keptWithin`). @param {any} m @param {any} ctx @param {any} sink
    * @param {AbortSignal | null} hungUp @param {string} token
    */
@@ -740,7 +600,7 @@ export class McpToolServer {
     const args = m.params?.arguments || {};
     // A name the agent's program was given in place of a tool's own (core/tool-shape.js `own`) is called by the tool's own.
     const asked = m.params?.name;
-    const own = typeof asked === "string" && ctx.shape && asked !== HOOK_TOOL && !this.tools?.has(asked) && !MCP_TOOLS.some((t) => t.name === asked) ? this.#fitted(ctx, token).own : null;
+    const own = typeof asked === "string" && ctx.shape && asked !== HOOK_TOOL && !this.tools?.has(asked) ? this.#fitted(ctx, token).own : null;
     const name = own && Object.hasOwn(own, asked) ? own[asked] : asked;
     if (name === HOOK_TOOL && !this.tools?.has(name)) return this.#hook(args, ctx, token, sink, hungUp);
     // The session writes Filament's summary (HarnessV3-ACP AC5-4): it reads only, so no tool runs for it. Its tools
@@ -765,48 +625,24 @@ export class McpToolServer {
     // The call stops with its turn, or when the agent lets go of it.
     const over = at.turn?.over?.signal || null;
     const signal = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
-    // Filament's own hands (Read, Bash … where the session is given them): what one answers, and an error, leave
-    // through the chat's redaction as its tools' answers do (agent-tools.js, k15, TL-16), read before it runs — a
-    // chat whose settings cannot be read is answered nothing run. Its tools' answers went through it already.
-    /** @type {((text: string) => string) | null} */
-    let clean = null;
-    const said = (/** @type {string} */ text) => (clean ? clean(text) : text);
     // Whose turn's words its answer's end carries, by the tool it ran (`#tailed`).
     const tctx = calledThrough({ ...toolCtxOf(at, signal), ...patienceOf({ shape: at.shape ?? ctx.shape, patienceMs: at.patienceMs ?? ctx.patienceMs }, sink) }, sink.door);
     sink.tailAs = { name, ctx: tctx };
-    const run = async () => {
-      if (this.tools?.has(name)) {
-        // Its turn hears whether Filament refused it, and in what words (core/drift.js, d-refused), handed back or not.
-        const heard = (/** @type {any} */ r) => {
-          if (at.turn && !at.turn.done) at.turn.toolsAt?.ownEnded?.(name, args, r.isError ? String(r.text ?? "") : null);
-          return r;
-        };
-        const back = this.#handsBack(at, ctx, sink, token);
-        if (back) return this.#ownHanded(name, args, tctx, back, signal, sink, heard);
-        return ownAnswer(heard(await this.tools.call(name, args, tctx)));
-      }
-      // A session not given the hands has none to call: they were never listed to it.
-      if (at.native === false) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
-      // One the person switched off (k18): as the session opened without it, or as the running turn reads the chat's
-      // switches, should its session have kept it listed (an agent that cannot open its session again).
-      if ((at.handsOff || []).includes(name) || handsOffOf(at.turn && !at.turn.done ? at.turn.toolsAt?.off || [] : []).includes(name))
-        return { content: [{ type: "text", text: handOffWords(name) }], isError: true };
-      // One the card in force goes without (its `toolsOff`): refused as the turn reads it, its session's list as it was.
-      const cardOff = at.turn && !at.turn.done ? (at.turn.toolsAt?.cardOff?.() ?? null) : null;
-      if (handCardOff(cardOff, name)) return { content: [{ type: "text", text: String(cardOff?.words) }], isError: true };
-      // The chat the session's answers go by: its turn's, else the one its conversation was last given (`privacyChain`).
-      const chat = at.chain ?? at.privacyChain ?? null;
-      if (this.redactOf && chat) {
-        try {
-          clean = this.redactOf(chat);
-        } catch {
-          return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
-        }
-      }
-      return { content: [{ type: "text", text: said(String((await this.call(name, args, at, sink, clean, signal)) ?? "")) }] };
+    const { tools } = this;
+    if (!tools?.has(name)) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
+    // Its turn hears whether Filament refused it, and in what words (core/drift.js, d-refused), handed back or not.
+    const heard = (/** @type {any} */ r) => {
+      if (at.turn && !at.turn.done) at.turn.toolsAt?.ownEnded?.(name, args, r.isError ? String(r.text ?? "") : null);
+      return r;
     };
-    try { return await run(); }
-    catch (/** @type {any} */ e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
+    try {
+      const back = this.#handsBack(at, ctx, sink, token);
+      if (back) return await this.#ownHanded(name, args, tctx, back, signal, sink, heard);
+      return ownAnswer(heard(await tools.call(name, args, tctx)));
+    } catch (/** @type {any} */ e) {
+      if (e.code === -32601) throw e;
+      return { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true };
+    }
   }
 
   /**
@@ -902,7 +738,7 @@ export class McpToolServer {
    * session's agent does not hold whole and has not read through the door hands its words instead of running
    * (`doorFirst`). One of Filament's own is called by its own name, as the agent's call of it would be. A chat server's
    * is judged before it runs as the agent's own call of it is, under its own name, mcp__<server>__<tool>: the turn's
-   * rules — the person's objection, their pre-tool hooks — by the call the door call came in (acp-turn.js
+   * rules — the person's pre-tool hooks — by the call the door call came in (acp-turn.js
    * `beforeCall`), then the session's switch, which reads it as only reading where its server says so (Read-only's
    * refusal in its own words, TL-17); it runs on the chat's connection at Filament's MCP door, its answer goes through
    * the chat's redaction, and the person's post-tool hooks read it (`afterCall`), a block withholding it. Each claims
@@ -1123,158 +959,5 @@ export class McpToolServer {
     const { body, own } = await this.hooks(token, event, { ...fields, hook_event_name: event }, { signal: hungUp ?? new AbortController().signal, sent });
     sink.own = own;
     return { content: [{ type: "text", text: JSON.stringify(ctx.hookTool(event, body)) }] };
-  }
-
-  /**
-   * A helper's sparse copy widened for a file read or written outside its cone (worktree.js `widenFor`, the owner's plan
-   * of 11-09 for big repos): what the call's result says of it after a blank line, "" where nothing was brought in.
-   * @param {string} path
-   */
-  async #widened(path) {
-    const w = await widenFor(path).catch(() => null);
-    return w ? `\n\n${widenedWords(w, this.cli || "filament")}` : "";
-  }
-
-  // One tool call, through the client when possible, otherwise locally. `clean`: the chat's redaction, which what a
-  // read or a command brings back goes through before it is paged (the caller redacts the rest of the answer). `signal`:
-  // the turn's end or the agent's hang-up, which stops a command.
-  /** @param {string} name @param {any} args @param {any} ctx @param {any} [sink] @param {((text: string) => string) | null} [clean] @param {AbortSignal | null} [signal] */
-  async call(name, args, ctx, sink = {}, clean = null, signal = null) {
-    const turn = ctx.turn && !ctx.turn.done ? ctx.turn : null; const tools = turn?.clientTools; const cwd = ctx.cwd || process.cwd();
-    const abs = (p) => (p && !/^([A-Za-z]:[\\/]|\/)/.test(p) ? join(cwd, p) : p);
-    // A file read or written outside a helper's sparse copy's cone has its folder brought in (`#widened`), and the call
-    // says so — its failure too: a folder that could not come in is why the file is not there. The client's own tools
-    // ask their own way, so the folder comes in before the client is asked, or the file is not there for it; Filament's
-    // own hands are permitted first, so a call refused brings nothing in.
-    let said = "";
-    switch (name) {
-      case "Read": {
-        const path = abs(args.file_path); if (!path) throw new Error("file_path is required");
-        const start = Math.max(1, Number(args.offset) || 1);
-        let content;
-        try {
-          if (turn && tools.has("read")) {
-            sink.via = "client";
-            said = await this.#widened(path);
-            content = await this.bridge.askClient(turn, { kind: "read", call: tools.buildRead({ path, line: args.offset, limit: args.limit }), parse: (t, isErr) => { if (isErr) throw new Error(t.slice(0, 300) || "the client could not read the file"); return t; } });
-          } else {
-            sink.via = "filament";
-            await this.bridge.permitLocal(turn, ctx.upstream, "read", path, { chat: ctx.chat === true });
-            said = await this.#widened(path);
-            content = (await this.hands.readTextFile({ path, line: args.offset, limit: args.limit })).content;
-          }
-        } catch (e) { throw toldIn(e, said); }
-        // Page the UNNUMBERED text and number only the window the agent will actually see. Numbering every line of a
-        // large file and then throwing ~98% of it away is a full split+map+join on the request handler for nothing;
-        // the file is already in memory once, which is unavoidable, but it does not need to be rebuilt twice.
-        // Redacted whole before any page is cut (k15), so no cut leaves a piece of a secret no pattern finds alone.
-        const original = clean ? clean(String(content ?? "")) : String(content ?? "");
-        const body = original.endsWith("\n") ? original.slice(0, -1) : original; // a trailing newline is not a line
-        const opts = this.#pageOpts(ctx);
-        const pg = pageResult(body, opts);
-        const numbered = (t) => t.split("\n").map((l, i) => `${String(start + i).padStart(6)}\t${l}`).join("\n");
-        // Nothing cut: the client's bytes go back exactly as it sent them, and the local path gets its line numbers.
-        if (!pg.truncated) return (sink.via === "filament" ? numbered(body) + (original.endsWith("\n") ? "\n" : "") : original) + said;
-        const text = sink.via === "filament" ? numbered(pg.text) : pg.text;
-        // How many lines the agent can ACTUALLY see. A character ceiling can discard most of the lines the line cap
-        // kept, so reporting `keptLines` would claim the agent has 400 lines when it has a hundred — and the offset it
-        // is told to continue from would then skip everything in between.
-        const shown = pg.text.split("\n").length;
-        sink.paged = `${shown}/${pg.totalLines} lines`;
-        // Who has the rest, stated honestly per path. On the client path the client ran the read and keeps its own
-        // copy — but it may have capped what it returned, so claim no more than "this read". On Filament's own hands
-        // there is NO client copy at all (that fallback is the reason `via` is recorded), and the rest is on disk.
-        const where = sink.via === "client" ? "Your chat client ran this read and keeps its own copy." : "The rest is still on disk.";
-        if (pg.splitLine) {
-          // One line longer than the whole character ceiling: no offset can advance past it, because the next page
-          // would start on the same line and come back identical. Advertising an offset here is a loop the agent
-          // cannot escape, and the remainder would be unreachable through Read — so say what to use instead.
-          // Minified bundles and single-line JSON are exactly this shape.
-          return `${text}\n(Filament: line ${start} of this file is longer than the ${opts.chars}-character page ceiling, so Read cannot page past it — asking for the next page would return this same one. Search inside it with Grep, or use Bash to cut out the part you need. ${where})${said}`;
-        }
-        // Exact because the character cut now lands on a line boundary: the page ends after a whole line, so the next
-        // one starts immediately after it, with no gap and no overlap.
-        const next = start + shown;
-        // The warning matters more than the arithmetic. An agent that has seen one page of a file and then uses Write
-        // replaces the WHOLE file with what it saw — real data loss, and the only new hazard paging introduces (before
-        // it, the agent had read everything). Edit is safe on a partial read because it matches a string; Write is not.
-        return `${text}\n(Filament: ${shown} of ${pg.totalLines} lines from this read${pg.byChars ? ", cut at the character ceiling" : ""}. Call Read again with offset=${next} for the next page. ${where} To change this file, use Edit — Write would replace all ${pg.totalLines} lines with only the part you have read.)${said}`;
-      }
-      case "Write": {
-        const path = abs(args.file_path); if (!path) throw new Error("file_path is required");
-        try {
-          if (turn && tools.has("write")) { sink.via = "client"; said = await this.#widened(path); await this.bridge.askClient(turn, { kind: "write", call: tools.buildWrite({ path, content: String(args.content ?? "") }), parse: (t, isErr) => { if (isErr) throw new Error(t.slice(0, 300) || "the client could not write the file"); return t; } }); return `Wrote ${path}${said}`; }
-          sink.via = "filament"; const fence = await this.bridge.permitLocal(turn, ctx.upstream, "edit", path, { chat: ctx.chat === true }); said = await this.#widened(path); await this.hands.writeTextFile({ path, content: String(args.content ?? "") }, fence); return `Wrote ${path}${said}`;
-        } catch (e) { throw toldIn(e, said); }
-      }
-      case "Edit": {
-        const path = abs(args.file_path); if (!path) throw new Error("file_path is required"); const oldS = String(args.old_string ?? ""), newS = String(args.new_string ?? "");
-        const told = (/** @type {any} */ r) => (said ? `${r}${said}` : r);
-        try {
-          if (turn && tools.has("edit")) { sink.via = "client"; said = await this.#widened(path); const n = tools.nameFor("edit"); return told(await this.bridge.askClient(turn, { kind: "edit", call: { name: n, input: { file_path: path, old_string: oldS, new_string: newS, ...(args.replace_all ? { replace_all: true } : {}) } }, parse: (t, isErr) => { if (isErr) throw new Error(t.slice(0, 300) || "the client could not edit the file"); return t || `Edited ${path}`; } })); }
-          sink.via = "filament"; const fence = await this.bridge.permitLocal(turn, ctx.upstream, "edit", path, { chat: ctx.chat === true });
-          said = await this.#widened(path);
-          return told(await this.hands.editTextFile({ path, edits: [{ old_string: oldS, new_string: newS, replace_all: args.replace_all === true }] }, fence));
-        } catch (e) { throw toldIn(e, said); }
-      }
-      case "Bash": {
-        const command = String(args.command || ""); if (!command.trim()) throw new Error("command is required");
-        let raw, note = "";
-        if (turn && tools.has("bash")) {
-          sink.via = "client";
-          const r = await this.bridge.askClient(turn, { kind: "terminal", call: tools.buildBash({ command, cwd: null, timeoutMs: Number(args.timeout) || null, description: args.description || "" }), parse: (t, isErr) => ({ output: t, isErr }) });
-          raw = r.output || (r.isErr ? "(command failed)" : "(no output)");
-        } else {
-          sink.via = "filament";
-          await this.bridge.permitLocal(turn, ctx.upstream, "execute", command, { chat: ctx.chat === true });
-          await gitReady(cwd);
-          if (signal?.aborted) throw new Error("the turn was stopped before the command started");
-          const term = { output: "", exit: /** @type {{ exitCode: number | null, signal: string | null } | null} */ (null) }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null, ...givenTo(ctx.turn?.toolsAt) });
-          const ms = Math.min(600000, Math.max(1000, Number(args.timeout) || 120000)); let timedOut = false; let timer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
-          // The timer must not outlive the command it guards: left running, every Bash call held a 120 s timer after
-          // the command had already finished — one per call in production, and a two-minute wait for the process to
-          // exit in any test that ran one.
-          const stop = () => void this.hands.kill(term); signal?.addEventListener("abort", stop, { once: true });
-          try { await Promise.race([p, new Promise((/** @type {(v: void) => void} */ r) => { timer = setTimeout(() => { timedOut = true; r(); }, ms); })]); } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
-          if (timedOut) this.hands.kill(term);
-          raw = term.output.trimEnd() || "(no output)";
-          // Built separately and appended AFTER paging: a long output must never be able to push the timeout or the
-          // exit code out of the page, because those are the two things the agent needs most from a failed command.
-          note = `${timedOut ? `\n(Filament: command killed after ${Math.round(ms / 1000)} s)` : ""}${term.exit && term.exit.exitCode ? `\nExit code: ${term.exit.exitCode}` : ""}`;
-        }
-        // Tail-kept, unlike a read: the start of a command's output is almost always noise and the end is the result.
-        // Redacted whole first, as a read is.
-        const pg = pageResult(clean ? clean(raw) : raw, { ...this.#pageOpts(ctx), keepTail: true });
-        if (!pg.truncated) return pg.text + note;
-        // Counted from the text actually returned, for the same reason as Read: a character ceiling can discard most
-        // of the lines the line cap kept, and the number in the note has to describe what the agent can see.
-        const shown = pg.text.split("\n").length;
-        sink.paged = `kept ${shown}/${pg.totalLines} lines`;
-        return `${pg.text}\n(Filament: kept the last ${shown} of ${pg.totalLines} lines${pg.byChars ? ", cut at the character ceiling" : ""} — the tail, because that is where errors and the exit status are. Narrow the command, or redirect it to a file and Read that.)${note}`;
-      }
-      case "Glob": {
-        sink.via = "filament"; // search always runs here: the client's own tools are for reading, writing and commands
-        const root = abs(args.path) || cwd; const fence = theirFence(ctx); const theirs = theirChat(ctx);
-        if (theirs) resolveInside(cwd, root, { fenced: !!fence, reads: fence?.reads ?? [], theirs: true });
-        // The person's own agent short of Full access lists none of what a read past its folder keeps, as the loop's glob.
-        const kept = fence ? keptBelow(root, [cwd, ...fence.reads]) : theirs ? filamentBelow(root) : ctx.modeNow?.() !== "auto" ? keptPastBelow(root, [cwd, ...dirsOf(ctx)]) : null;
-        const re = globToRegExp(String(args.pattern || "*")); const files = await walk(root);
-        const hits = []; for (const f of files) { const rel = relative(root, f).split(sep).join("/"); if ((re.test(rel) || re.test(f.replace(/\\/g, "/"))) && !kept?.(f)) hits.push(f); }
-        const withTime = await Promise.all(hits.slice(0, 2000).map(async (f) => ({ f, t: (await stat(f).catch(() => ({ mtimeMs: 0 }))).mtimeMs }))); withTime.sort((a, b) => b.t - a.t);
-        return withTime.length ? withTime.slice(0, 500).map((x) => x.f).join("\n") + (withTime.length > 500 ? `\n… ${withTime.length - 500} more` : "") : "No files found";
-      }
-      case "Grep": {
-        sink.via = "filament";
-        // The loop's grep: ripgrep, or a walk in a worker its time ends, so the agent's pattern never runs on the
-        // proxy's thread (fable51's list: one that backtracks froze every chat). Claude Code's words read as ours; its
-        // default output is the files that match.
-        const { fields } = /** @type {any} */ (canonicalOf("Grep", args));
-        const fence = theirFence(ctx);
-        // The person's own agent short of Full access finds none of what a read past its folder keeps, as the loop's grep.
-        const past = !theirChat(ctx) && ctx.modeNow?.() !== "auto";
-        return runHand("grep", { ...fields, output: fields.output ?? "files" }, { root: cwd, ...(fence ? { fenced: true, reads: fence.reads, theirs: true } : { fenced: false, theirs: theirChat(ctx), past, reads: dirsOf(ctx) }), fullPaths: true, maxBytes: RESULT_BUDGET_BYTES });
-      }
-      default: throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
-    }
   }
 }

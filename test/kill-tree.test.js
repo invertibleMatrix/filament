@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { killTree, useTaskkill } from "../src/adapters/tools/kill-tree.js";
 import { LocalHands } from "../src/adapters/tools/local-hands.js";
 import { runHook } from "../src/app/agent/hooks.js";
-import { MemoryEngine } from "../src/memory-engine.js";
+import { MemoryEngine } from "../src/adapters/sidecar/client.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 

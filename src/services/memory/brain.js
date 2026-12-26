@@ -29,7 +29,7 @@ import { isRetired } from "./archive.js";
 import { ROLES, filamentRole, speaksForUser, userBacked } from "./port.js";
 export { userBacked };
 import { EngineOutbox } from "./outbox.js";
-import { holdsValue, slotNorm, aboutUser, USER_SLOT } from "./slots.js";
+import { holdsValue, aboutUser, USER_SLOT } from "./slots.js";
 import { PROCEDURE_CHARS, asProcedure, goalOfProcedure, procedureHead, procedureRefusal, procedureSlot } from "./procedures.js";
 import { AnchorCheck, anchorsFor, namedPaths, worstOf } from "./anchors.js";
 import { pitfallsOf, callShapes, shapesToMatch, triggerTool, callText, holdsWay, callCarries, sameTrigger, commandOf } from "./triggers.js";
@@ -45,7 +45,6 @@ import { BRIEFING_TOKENS, briefingLimit } from "../../core/schema.js";
 // signal that archives a compaction is the same one that names a summary cut at the output cap.
 import { COMPACTION_PROMPT_RE } from "../trim.js";
 import { localDay } from "../daily-usage.js";
-import { METRIC_DAYS, METRIC_DAYS_MAX, memoryMetrics } from "./metrics.js";
 import { normWords, segmentsOf, segmentCounts, shortestWord } from "./words.js";
 import { isEffortMark, withoutMarks } from "../../core/effort-marks.js";
 
@@ -569,14 +568,6 @@ export const allUserTexts = (format, body) =>
     .filter(isPersonText)
     .map((m) => stripMemoryBlocks(m.text))
     .filter(Boolean);
-export const systemTextOf = (format, body, responsesBody) =>
-  responsesBody?.instructions
-    ? String(responsesBody.instructions)
-    : flattenMessages(format, body)
-        .filter((m) => m.role === "system")
-        .map((m) => m.text)
-        .join("\n");
-
 // Is this message a person speaking, rather than a tool-result leg continuing the previous turn? Three places must
 // agree on the answer — the newest-user search, block re-attachment and the `nth` occurrence count — so it lives here
 // once, and reads a leg as the archive's turns do (`isUserTurn`): a tool message; an Anthropic user message of tool
@@ -5005,23 +4996,6 @@ export class MemoryBrain {
     return out;
   }
   /**
-   * A project's topic pages as a search serves them now (the memory plan's f7): each topic's newest version, its text,
-   * what wrote it, how many lines show and how many its retired or held claims hide. Null for no project.
-   * @param {string} projectId
-   */
-  pagesOf(projectId) {
-    const project = this.archive.getProject(projectId);
-    if (!project) return null;
-    const sit = { fileCheck: this.anchorCheck.run(), env: null };
-    return {
-      project: project.id,
-      pages: this.archive.pages.list(project.id).map((p) => {
-        const b = this.pageBlock(p, sit);
-        return { slug: p.slug, title: p.title, topic: p.topic, version: p.version, written: { at: p.created_at, model: p.model, run: p.run_id != null ? `r${p.run_id}` : null }, text: b.text, lines: b.lines, hidden: b.hidden, cites: b.cites };
-      }),
-    };
-  }
-  /**
    * The claims a dossier rendered from claims shows (M4-D11): of those that earned a place (`items.dossierPool`: the
    * user said or confirmed it, or two sessions did, or it is an open thread, the user's own rules aside, which L0
    * shows), the ones memory is sure of (M3-6), not held back and not left for going unused (`dossierUse`, f3), most
@@ -5359,44 +5333,6 @@ export class MemoryBrain {
     const text = lines.length ? ["What holds in every project (the user's own word):", ...lines, ...(more > 0 ? [`…and ${more} more; filament_memory_search finds them.`] : [])].join("\n") : "";
     return { text, shown, facts: rows.length };
   }
-  /**
-   * The user's word that holds in every project, each in a slot about them (the memory plan's f5): the Memory page's
-   * Identity facts. @returns {{ id: string, name: string, body: string, trust: string }[]}
-   */
-  identityFacts() {
-    return [...this.archive.items.usersWord(null, EVERYWHERE_KINDS).rows()]
-      .filter((it) => aboutUser(it.slot))
-      .map((it) => ({ id: itemRef(it.id), name: String(it.slot).slice(USER_SLOT.length), body: String(it.text), trust: trustOf(it) }));
-  }
-  /**
-   * Set a fact about the user that holds in every project, by its name (the Memory page, f5): the standing one of that
-   * name is corrected to the words, else they are remembered in its slot — beside the others where the slot holds
-   * several values (a language they write). @param {string} name @param {string} body @param {{ by: any }} o
-   */
-  async setIdentity(name, body, { by }) {
-    const slot = `${USER_SLOT}${slotNorm(name)}`;
-    const there = this.archive.items.inSlot(null, slot);
-    const had = there.find((it) => !it.slot_multi);
-    if (had) return norm(had.text) === norm(body) ? { ok: true, id: itemRef(had.id), unchanged: true } : this.correct(itemRef(had.id), { text: body, by, reason: "set on the Memory page" });
-    const r = await this.remember(body, { kind: "fact", projectId: null, by });
-    const to = { slot, value: null, multi: there.length > 0 };
-    if (r.itemId != null && !this.archive.items.get(r.itemId)?.slot)
-      this.archive.transaction(() => {
-        this.archive.items.setSlot(r.itemId, to);
-        this.archive.items.note(r.itemId, "slot", { by, detail: { from: null, to } });
-      });
-    return { ok: true, ...r };
-  }
-  /**
-   * Retire a fact about the user that holds in every project (the Memory page, f5): by its id — of a slot that holds
-   * several, the one asked — else by its name. @param {{ id?: string, name?: string }} which @param {{ by: any }} o
-   */
-  async forgetIdentity({ id, name }, { by }) {
-    const facts = this.identityFacts();
-    const had = id ? facts.find((f) => f.id === String(id)) : facts.find((f) => slotNorm(f.name) === slotNorm(name));
-    return had ? this.forget(had.id, { by, reason: "removed on the Memory page" }) : { ok: false, error: `no fact about the user ${id ? clip(String(id), 20) : `named ${clip(String(name ?? ""), 60)}`} holds in every project` };
-  }
-
   /**
    * The session's briefing (once per chain and compaction, kept byte-stable between them): the user's rules (L0) and
    * identity first, then each block in its share of the room left (`BRIEFING_SHARES`), so none starves another (the
@@ -6314,24 +6250,6 @@ export class MemoryBrain {
     if (meta?.muted) return "memory is off for this chat (@mem off, or memory.enabled off)";
     return null;
   }
-  /**
-   * How often each memory was shown over the last `days`, and used (b4): what the claim browser and the curator read.
-   * @param {string[]} refs @param {number} [days] @returns {Map<string, { shown: number, judged: number, used: number }>}
-   */
-  useCounts(refs, days = METRIC_DAYS) {
-    return this.archive.injections.useCounts(refs, this.now() - days * 86400_000);
-  }
-  /**
-   * Memory's metrics over the last `days` (b4): by layer and day, what was shown and used, its tokens, the showings that
-   * came again in a session, whose memories are used, what was served and then corrected, and what fades now.
-   * @param {number} [days]
-   */
-  metrics(days = METRIC_DAYS) {
-    const d = Math.max(1, Math.min(METRIC_DAYS_MAX, Math.round(Number(days) || METRIC_DAYS)));
-    const since = this.now() - d * 86400_000;
-    return memoryMetrics(this.archive.injections.rollupRows(since), { since, days: d, fades: (it) => !NEVER_FADES.has(it.kind) && it.status !== "confirmed" });
-  }
-
   // Chat commands and tools call these.
   /**
    * An explicit search: every standing claim that matches, a held one included with its flags (M3-3, M3-4), of

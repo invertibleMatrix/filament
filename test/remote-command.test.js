@@ -462,7 +462,7 @@ describe("a background command on another machine", () => {
   });
 
   // (fails before: yes — a deny rule alone was read here: with that machine in auto mode, the command ran there unasked)
-  test("an ask or a review rule of this chat asks here first, on this chat's card, before anything is sent there — whatever that machine's mode", async () => {
+  test("an ask rule of this chat asks here first, on this chat's card, before anything is sent there — whatever that machine's mode", async () => {
     const id = await chat("auto", [{ tool: "bash", pattern: "node -e *ran-rl*", verdict: "ask" }]);
     const { res, runId } = await start(id, "CASE:there TAG:rl1 make the file there");
     const ask = await askOf(runId);
@@ -473,12 +473,10 @@ describe("a background command on another machine", () => {
     assert.equal((await press(runId, ask, "allow")).status, 200);
     await res.text();
     assert.equal(existsSync(join(thereRepo, "ran-rl1.txt")), true, "allowed here, it ran there: this chat's auto, which that machine lets run without asking, asked nothing more");
-    // A review rule, as the second look's risky rules are: asked the same, and Deny sends nothing there.
-    const id2 = await chat("auto", [{ tool: "bash", pattern: "node -e *ran-rv*", verdict: "review" }]);
+    // Deny sends nothing there.
+    const id2 = await chat("auto", [{ tool: "bash", pattern: "node -e *ran-rv*", verdict: "ask" }]);
     const second = await start(id2, "CASE:there TAG:rv1 make the file there");
-    const ask2 = await askOf(second.runId);
-    assert.equal(ask2.form.title, "Run this command on Workstation? A rule of this chat asks first: bash(node -e *ran-rv*) review.");
-    assert.equal((await press(second.runId, ask2, "deny")).status, 200);
+    assert.equal((await press(second.runId, await askOf(second.runId), "deny")).status, 200);
     await second.res.text();
     assert.equal(existsSync(join(thereRepo, "ran-rv1.txt")), false);
     assert.match(String(seen("rv1", 1)?.last), /Not run on Workstation: the person denied it\./);
@@ -1004,10 +1002,10 @@ describe("a background command on another machine, its exec stream as that machi
   });
 
   // (fails before: yes — the coding agents' permits had no rulesAsk)
-  test("a coding agent's permits name the ask or review rule that speaks for a command, whatever the mode", () => {
-    const permits = createAgentPermits(/** @type {any} */ ({ rules: [{ tool: "bash", pattern: "git push*", verdict: "ask" }, { tool: "bash", pattern: "rm -rf *", verdict: "review" }], modeNow: () => "auto", learned: null }));
+  test("a coding agent's permits name the ask rule that speaks for a command, whatever the mode", () => {
+    const permits = createAgentPermits(/** @type {any} */ ({ rules: [{ tool: "bash", pattern: "git push*", verdict: "ask" }], modeNow: () => "auto", learned: null }));
     const of = (/** @type {string} */ command) => permits.rulesAsk?.([{ name: "bash_background", input: { command } }], folder) ?? "none";
-    assert.deepEqual([of("git push --force"), of("rm -rf build"), of("npm test")], ["bash(git push*) ask", "bash(rm -rf *) review", "none"]);
+    assert.deepEqual([of("git push --force"), of("npm test")], ["bash(git push*) ask", "none"]);
   });
 
   // (fails before: yes — the shutdown waited for every stop, one sent to a machine that never answers for good)

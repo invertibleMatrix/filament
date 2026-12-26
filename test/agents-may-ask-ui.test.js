@@ -285,7 +285,7 @@ describe("the line that names whom the agent may ask", () => {
     const user = { role: "user", content: [{ type: "text", text: "[Filament: the developer named saved agents for you to consult: pm. Before you settle a choice between ways that could both be right, in a plan or in the files, ask one first.]" }, { type: "text", text: "fix it" }] };
     const [t] = transcriptTurns({ turns: [{ n: 1, turnId: 1, requestIds: [], user, deliveries: 1, asking: 1, work: [], final: { role: "assistant", content: [{ type: "text", text: "ok" }] } }] });
     assert.deepEqual([t.userText, t.deliveries, t.asking], ["fix it", 1, 1]);
-    const row = /** @type {any} */ (userRow(t, { onCopy: () => {}, onRewind: () => {} }));
+    const row = /** @type {any} */ (userRow(t, { onCopy: () => {} }));
     assert.equal(row.querySelector(".u-delivered"), null);
     assert.ok(source("lib/api.js").includes("x-filament-asking") && appSource().includes("turn.asking = marks.asking"), "the live turn takes the count from the reply's head");
   });
@@ -299,7 +299,7 @@ describe("a message that overrules says so", () => {
     assert.equal(deliveredWords({ deliveries: 2 }), "with 2 messages from agents");
     assert.equal(overrulesEl({}), null);
     assert.equal(/** @type {any} */ (overrulesEl({ overrules: [{ name: "PM" }, { name: "Designer" }] })).textContent, "overrules the answers of PM and Designer");
-    const row = /** @type {any} */ (userRow({ userText: "no: queue it", userContent: [{ type: "text", text: "no: queue it" }], deliveries: 1, overrules: [{ name: "PM" }] }, { onCopy: () => {}, onRewind: () => {} }));
+    const row = /** @type {any} */ (userRow({ userText: "no: queue it", userContent: [{ type: "text", text: "no: queue it" }], deliveries: 1, overrules: [{ name: "PM" }] }, { onCopy: () => {} }));
     assert.equal(row.querySelector(".u-overrules").textContent, "overrules PM's answer");
     assert.equal(row.querySelector(".u-delivered"), null);
     assert.ok(source("conversation/history.js").includes("overrules"), "a turn read back keeps whose answers");
@@ -351,8 +351,8 @@ describe("a message that overrules says so", () => {
     /** @type {any[]} */
     const posted = [];
     const held = createHeldSteers({ post: async (runId, m) => { posted.push([runId, m.text, m.overrules?.map((/** @type {any} */ o) => o.name)]); return {}; } });
-    held.hold("note", "no: queue it", [overruled()]);
-    held.hold("note", "carry on");
+    held.hold("no: queue it", [overruled()]);
+    held.hold("carry on");
     await held.flush("run-1");
     assert.deepEqual(posted, [["run-1", "no: queue it", ["PM"]], ["run-1", "carry on", undefined]]);
   });

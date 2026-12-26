@@ -152,6 +152,9 @@ export function normalizeConfig(raw) {
   }));
   for (const u of cfg.upstreams) {
     if (u.acp === undefined) delete u.acp;
+    // The policy `ask` put each question to another app's own question tool (before 12-26). Nobody can be asked in one
+    // now, so what would have waited for a yes is not done, and what never asked, a read, still runs.
+    else if (u.acp.permissions === "ask") u.acp.permissions = "read-only";
     if (u.qoder === undefined) delete u.qoder;
   }
   cfg.routes = (raw?.routes || []).map((r) => ({
@@ -428,8 +431,8 @@ export function validateConfig(cfg) {
       if (refused) errors.push(refused);
     }
   }
-  // A word that is none of the permission policies is refused here, at every save: the bridges ask for one where
-  // someone can be asked and refuse it where nobody can, and only a config.json edited by hand reaches them with it.
+  // A word that is none of the permission policies is refused here, at every save: only a config.json edited by hand
+  // reaches the bridges with one, which refuse everything under it.
   const policies = UPSTREAM.acp.permissions.options;
   for (const [i, u] of (cfg.upstreams || []).entries()) {
     const policy = u.acp?.permissions;

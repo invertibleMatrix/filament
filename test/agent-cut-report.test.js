@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { cutReportOfRun } from "../src/core/run-work.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { createMemoryToolStream, mergeJsonRounds } from "../src/memory-tools.js";
+import { createMemoryToolStream, mergeJsonRounds } from "../src/app/memory-tools.js";
 import { until } from "./helpers/wait.js";
 
 const root = tmpdir();

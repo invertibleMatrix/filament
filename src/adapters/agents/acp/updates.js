@@ -532,7 +532,7 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
   /**
    * How a call ends that a hook before it kept from running ahead of the agent's word of it (`read.notRun`): Claude Code
    * posts its hook while its adapter's announcement of the call is still on its way. Ended as the call comes.
-   * @type {Map<string, { how: "declined" | "refused" | "vetoed" | "stopped", why: string, from: { subagent: string } | null }>}
+   * @type {Map<string, { how: "declined" | "refused" | "stopped", why: string, from: { subagent: string } | null }>}
    */
   const endsAhead = new Map();
   /**
@@ -557,7 +557,7 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
     emit(!sub && owes(conv) ? { ...ev, partial: true } : ev);
     if (ev.state === "completed" && !sub) {
       say("compaction", "acp: the agent compacted its context during this turn");
-      // What Filament said ahead of its prompts may be summarised away, steering too: the next prompt says it again
+      // What Filament said ahead of its prompts may be summarised away: the next prompt says it again
       // (AC4-1, AC-R4).
       compactedHere = true;
       if (conv) agentCompacted(conv);
@@ -618,14 +618,10 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
               exitCode: tx?.exitCode ?? tx?.exit_code ?? null,
             }
           : null;
-      // Tag a call that came through Filament's OWN MCP toolset rather than the agent's built-in tools. It has to be
-      // decided here, where the `mcp__filament__` prefix is still on the title: the rewrite below strips it, so
-      // nothing downstream could tell the two apart — and the steering leak rate (P6) is exactly that distinction.
+      // A call through Filament's own MCP server, its title as the agent wrote it, in backticks or not: told as one here,
+      // while its name still leads the title, which reads `Read <path>` from now on. The closing backtick goes with the
+      // opening one, as acp-render.js reads the title.
       if (/^`?mcp__filament__/.test(rec.title)) rec.routed = true;
-      // Same prefix test as the routing tag above, backtick and all: the two used to differ, so a title wrapped in
-      // backticks was counted as routed yet never decoded — the agent's raw `mcp__filament__Read` stayed on screen
-      // instead of `Read <path>`, and the kind stayed "other". One spelling, in both places; the closing backtick goes
-      // with the opening one, as acp-render.js reads the title.
       if (/^`?mcp__filament__/.test(rec.title) && u.rawInput && typeof u.rawInput === "object") {
         const ri = u.rawInput;
         const name = rec.title.replace(/^`?mcp__filament__/, "").replace(/`$/, "");
@@ -686,12 +682,11 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
       }
     } else if (k === "plan") {
       const entries = Array.isArray(u.entries) ? u.entries : [];
-      // The client's own task list, when it has one: a TodoWrite tool call instead of a text checklist (the agent is
-      // not blocked by it). A sub-agent's plan is its own, never the client's or the turn's — and Claude's adapter
+      // A sub-agent's plan is its own, never the turn's — and Claude's adapter
       // names no sub-agent on one: it sends a plan right after the message it read it from (a TodoWrite call, a task
       // tool's result), which says whose it is.
       const owner = sub || rawFrom;
-      onEvent({ type: "plan", entries, ...(owner ? { subagent: owner } : { bridged: turn.bridgePlan(entries) || undefined }) });
+      onEvent({ type: "plan", entries, ...(owner ? { subagent: owner } : {}) });
     } else if (k === "available_commands_update")
       onEvent({ type: "commands", commands: conv.commands || [] });
     else if (k === "usage_update" || k === "usage") {
@@ -789,7 +784,7 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
       release();
       conv.todos = mergeTodos(conv.todos, params);
       const entries = conv.todos.filter((t) => t.status !== "cancelled").map((t) => ({ content: t.content, status: t.status, priority: "medium" }));
-      onEvent({ type: "plan", entries, bridged: turn.bridgePlan(entries) || undefined });
+      onEvent({ type: "plan", entries });
     } else if (held && held.id === String(params?.toolCallId || "")) {
       const { ev } = held;
       if (method === "cursor/task" && typeof params.model === "string" && params.model) ev.model = params.model;
@@ -813,10 +808,10 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
   };
   /**
    * A call its permission's answer kept from running ends there (`declined`: the person's answer; `refused`: a rule's,
-   * the switch's or the permission policy's, `why` saying which; `vetoed`: the person's objection, at the agent's ask;
+   * the switch's or the permission policy's, `why` saying which;
    * `stopped`: the turn stopped while it was asked): such an agent says nothing more of a call it never ran. One that
    * ended is left as it is; one not yet announced ends as it is (`endsAhead`).
-   * @param {string} toolCallId @param {"declined" | "refused" | "vetoed" | "stopped"} how @param {string} why
+   * @param {string} toolCallId @param {"declined" | "refused" | "stopped"} how @param {string} why
    * @param {{ subagent: string } | null} [from]  the sub-agent whose session asked
    */
   read.notRun = (toolCallId, how, why, from = null) => {

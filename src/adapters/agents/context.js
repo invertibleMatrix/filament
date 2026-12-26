@@ -135,12 +135,6 @@ export const SERVED_ASK_TOOL = "ask";
 export const ARTIFACT_TOOL_NAME = "artifact";
 /** Filament's thread tool (app/agent/thread-tool.js): when a thread and when a sub-agent stands where the session was given it and the agent tool. */
 export const THREAD_TOOL_NAME = "thread";
-/**
- * The agent's own Edit and Write (app/agent-context.js `editsBlock`): a block about them stands where its session keeps
- * them — every session but one opened in native mode, whose built-ins are off for Filament's (acp/toolset.js
- * `toolsetMode`).
- */
-export const OWN_EDITS_TOOL = "own-edits";
 
 /**
  * The words ahead of the standing context: whose it is, how to read its blocks, and that the person's messages are the
@@ -276,13 +270,12 @@ export function readAgain(conv, moment) {
 /**
  * Whether a session was given the Filament tool a block is about: the task graph's, a plain chat's agent tool, the
  * envelope tool — a plain chat's —, the skill tool, Filament's ask served in place of the
- * agent's own, the artifact tool, or the thread tool beside the agent tool (the words on when each, which name both);
- * and whether it keeps the agent's own Edit and Write, as every session does but one opened in native mode (`native`).
- * @param {{ graph: boolean, launch: boolean, skills?: boolean, ask?: boolean, artifact?: boolean, thread?: boolean, native?: boolean }} has
+ * agent's own, the artifact tool, or the thread tool beside the agent tool (the words on when each, which name both).
+ * @param {{ graph: boolean, launch: boolean, skills?: boolean, ask?: boolean, artifact?: boolean, thread?: boolean }} has
  * @returns {(tool: string) => boolean}
  */
 export const givenTools = (has) => (tool) =>
-  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : tool === THREAD_TOOL_NAME ? has.thread === true && has.launch : tool === OWN_EDITS_TOOL ? has.native !== true : false;
+  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : tool === THREAD_TOOL_NAME ? has.thread === true && has.launch : false;
 
 /**
  * The standing blocks a session takes: one about a Filament tool stands only where the session was given the tool, in
@@ -426,16 +419,15 @@ export function steeringAgain(state, blocks, update = null) {
 
 /**
  * An agent session compacted its own context (HarnessV3-ACP AC4-1, AC-R4): Filament's context said ahead of its prompts
- * is said again, and so are steering and the chat's Read-only mode, said once per session — the summary may have dropped
- * any of them. An agent that reads its instruction files again as it compacts (`again` "compact") read them now.
- * @param {{ given?: ContextState | null, steerSaid?: boolean, modeSaid?: string | null }} conv
+ * is said again, and so is the chat's Read-only mode, said once per session — the summary may have dropped
+ * it. An agent that reads its instruction files again as it compacts (`again` "compact") read them now.
+ * @param {{ given?: ContextState | null, modeSaid?: string | null }} conv
  */
 export function agentCompacted(conv) {
   if (conv.given) {
     compacted(conv.given);
     readAgain(conv, "compact");
   }
-  conv.steerSaid = false;
   conv.modeSaid = null;
 }
 

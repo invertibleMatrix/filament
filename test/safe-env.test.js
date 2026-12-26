@@ -12,7 +12,6 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { ENV_WORDS, HAND_TOOLS, bashDescription, powershellDescription, runHand, safeEnv } from "../src/adapters/tools/hands.js";
-import { MCP_TOOLS } from "../src/http/mcp.js";
 import { BACKGROUND_COMMAND_MACHINE_TOOL, BACKGROUND_COMMAND_TOOL } from "../src/app/agent/commands.js";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
 import { defaultConfig } from "../src/config.js";
@@ -309,13 +308,12 @@ test("each shell tool's text says the filtered environment and the way on, in on
   for (const kind of /** @type {const} */ (["powershell", "pwsh"]))
     assert.ok(powershellDescription({ kind, name: "", file: "" }).includes(`and a non-zero exit is an error. ${ENV_WORDS} Set timeout (seconds) for long scripts.`), kind);
   assert.ok(hand("bash_background").endsWith(`read its new output with bash_output, stop it with bash_kill. ${ENV_WORDS}`), hand("bash_background"));
-  assert.equal(MCP_TOOLS.find((t) => t.name === "Bash")?.description, `Run a shell command in the project folder and return its output. ${ENV_WORDS} Use \`timeout\` (ms) for long commands. Prefer Glob/Grep/Read for finding and reading files.`);
   for (const tool of [BACKGROUND_COMMAND_TOOL, BACKGROUND_COMMAND_MACHINE_TOOL])
     assert.ok(tool.description.includes(` in your project folder. ${ENV_WORDS} When the command ends, its result comes back to you whole `), tool.description);
   // Once in each, and in no tool that runs no command.
-  const texts = [bashDescription({ kind: "bash", name: "", file: "" }), powershellDescription({ kind: "pwsh", name: "", file: "" }), hand("bash_background"), String(MCP_TOOLS.find((t) => t.name === "Bash")?.description), BACKGROUND_COMMAND_TOOL.description];
-  assert.deepEqual(texts.map((t) => t.split(ENV_WORDS).length - 1), [1, 1, 1, 1, 1]);
-  assert.deepEqual([...HAND_TOOLS, ...MCP_TOOLS].filter((t) => !["bash", "powershell", "bash_background", "Bash"].includes(t.name) && JSON.stringify(t).includes("filtered copy")).map((t) => t.name), []);
+  const texts = [bashDescription({ kind: "bash", name: "", file: "" }), powershellDescription({ kind: "pwsh", name: "", file: "" }), hand("bash_background"), BACKGROUND_COMMAND_TOOL.description];
+  assert.deepEqual(texts.map((t) => t.split(ENV_WORDS).length - 1), [1, 1, 1, 1]);
+  assert.deepEqual(HAND_TOOLS.filter((t) => !["bash", "powershell", "bash_background"].includes(t.name) && JSON.stringify(t).includes("filtered copy")).map((t) => t.name), []);
 });
 
 // (fails before: yes — `envPassFrom` is not a function, and nothing read the setting)

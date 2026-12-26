@@ -11,7 +11,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AcpBridge } from "../src/acp.js";
+import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { COPILOT_HELD, COPILOT_HELD_FOR, heldAtStart, heldOpened, heldUnknownSaid, heldWanted, ownOffAtStart, switchesAtStart } from "../src/adapters/agents/acp/own-agents.js";
 import { acpSessionSwitches } from "../src/adapters/agents/acp/toolset.js";
 import { removeDirs } from "./helpers/wait.js";

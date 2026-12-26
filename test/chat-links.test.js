@@ -219,7 +219,7 @@ describe("a press on a chat's link", () => {
     await settle();
     assert.equal(said.length, 2, "pressed again, it says so again");
     // Your bubble's chip and an agent's reply: the same link, heard by the same press.
-    const bubble = userRow(/** @type {any} */ ({ userText: `look at ${TAG}`, blocks: [], status: "done" }), { onCopy: () => {}, onRewind: () => {} });
+    const bubble = userRow(/** @type {any} */ ({ userText: `look at ${TAG}`, blocks: [], status: "done" }), { onCopy: () => {} });
     const chip = bubble.querySelector("[data-chat]");
     assert.equal(chip?.getAttribute("data-chat"), "vmzt5ard");
     const reply = inline(`It is in ${TAG}, and [a page](https://x.dev).`);

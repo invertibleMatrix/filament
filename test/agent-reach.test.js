@@ -170,7 +170,7 @@ describe("one list for every engine (OV-D15, OV-D16)", () => {
     const upstream = { id: "claude-code", name: "Claude", acp: { command: "claude-agent-acp" } };
     /** @param {any} initResult @param {any} toolsAt */
     const plan = (initResult, toolsAt) =>
-      planToolset({ acp: upstream.acp, upstream, proc: { initResult }, profile: readProfile(initResult, confirmedOf(upstream)), turn: { bridge: "prompts", toolsAt }, fullBridge: false, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: [] });
+      planToolset({ acp: upstream.acp, upstream, proc: { initResult }, profile: readProfile(initResult, confirmedOf(upstream)), turn: { bridge: "prompts", toolsAt }, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: [] });
     const takes = plan(init({ additionalDirectories: {}, resume: {} }), { mcp: CHAT, dirs: ["/x/notes", "/x/more"] });
     assert.deepEqual(takes.dirs, ["/x/notes", "/x/more"]);
     assert.deepEqual(takes.mcpServers.map((/** @type {any} */ s) => s.name), ["files", "web"]);

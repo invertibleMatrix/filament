@@ -567,31 +567,3 @@ export function compactionWords(c) {
   return c.summary ? `[${what}, and this ${c.folded ? "fold" : "summary"} stands for them:]\n\n${c.summary}` : `[${what}; the run's log kept no summary of them.]`;
 }
 
-/** How much of a lead's newest words its board shows: their end. */
-export const LEAD_WORDS_CHARS = 600;
-
-/**
- * Where a team's lead is in its running turn, for its board on the main chat's Teams tab (team_v2_plan §10 O2): how
- * many rounds it has begun, its newest words (their end), and the calls of its newest round that made any — each by
- * name and target, and whether it still runs (a wait on its workers runs while they do). Pure.
- * @param {readonly any[]} events  the run's events in order
- * @returns {{ rounds: number, words: string, calls: { name: string, subject: string, open: boolean }[] }}
- */
-export function leadNow(events) {
-  const log = readRun(events);
-  const ns = [...log.rounds.keys()].filter((n) => n > 0).sort((a, b) => b - a);
-  let words = "";
-  for (const n of ns) {
-    const said = String(/** @type {LoggedRound} */ (log.rounds.get(n)).said.at(-1)?.text || "").trim();
-    if (said) {
-      words = said.length > LEAD_WORDS_CHARS ? `…${said.slice(-LEAD_WORDS_CHARS)}` : said;
-      break;
-    }
-  }
-  const called = ns.find((n) => /** @type {LoggedRound} */ (log.rounds.get(n)).calls.length > 0);
-  const calls = called == null ? [] : /** @type {LoggedRound} */ (log.rounds.get(called)).calls
-    .map((id) => log.calls.get(id))
-    .filter((c) => !!c)
-    .map((c) => ({ name: /** @type {LoggedCall} */ (c).name, subject: /** @type {LoggedCall} */ (c).subject || /** @type {LoggedCall} */ (c).args, open: !(/** @type {LoggedCall} */ (c).end) }));
-  return { rounds: ns.length, words, calls };
-}

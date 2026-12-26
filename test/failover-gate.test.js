@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
-import { gateSseFirstEvent, reattachSseBody, createSseScanner } from "../src/proxy.js";
+import { gateSseFirstEvent, reattachSseBody, createSseScanner } from "../src/adapters/providers/http.js";
 import { createFailoverTrail, unreachable } from "../src/app/pipeline/dispatch/attempt.js";
 import { judgeReply } from "../src/app/pipeline/dispatch/verdict.js";
 import { removeDirs } from "./helpers/wait.js";

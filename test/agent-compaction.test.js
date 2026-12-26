@@ -11,7 +11,6 @@ import { readFileSync } from "node:fs";
 import { createAgentRun } from "../src/app/agent-run.js";
 import { createUpdateReader } from "../src/adapters/agents/acp/updates.js";
 import { createKeptMarks, KEPT_ENDS, placeKept } from "../src/core/kept-marks.js";
-import { ActivityRenderer } from "../src/app/acp-render.js";
 import { alignEvents, roundCompactingWords, roundCompactionWords, roundNotes } from "../src/ui/harness/lib/labels.js";
 
 /** A translator over a recording sink. @param {string} [agent] @param {(() => string | null) | null} [session] */
@@ -385,16 +384,5 @@ describe("the agent's own compaction, drawn (AC2-1)", () => {
     );
     assert.match(roundCompactionWords({ own: true, by: "Claude Code", result: "held", held: 1, line: 1, why: "agents" }), /because one of Claude Code's own agents is at work beside it\./);
     assert.match(roundCompactionWords({ own: true, by: "Claude Code", result: "held", held: 1, line: 1, why: "no-compact" }), /because Claude Code's session offers no \/compact\./);
-  });
-
-  test("an outside client's text: a line once it has compacted, or could not; none while it runs", () => {
-    const r = new ActivityRenderer({ agentName: "Claude Code" });
-    assert.equal(r.handle({ type: "compaction", id: "u1", state: "started" }), null);
-    assert.equal(r.handle({ type: "compaction", id: "u1", tokensBefore: 180000 }), null);
-    assert.equal(r.handle({ type: "compaction", id: "u1", state: "completed" }), "✓ Claude Code compacted its context\n");
-    assert.equal(r.handle({ type: "compaction", id: "u2", state: "failed", error: "Not enough\nmessages." }), "✗ Claude Code could not compact its context: Not enough messages.\n");
-    assert.equal(r.handle({ type: "compaction", id: "u3", state: "completed", subagent: "S1" }), null);
-    assert.equal(new ActivityRenderer(/** @type {any} */ ({ icons: false })).handle({ type: "compaction", id: "u1", state: "completed" }), "ok: the agent compacted its context\n");
-    assert.deepEqual(r.lines, [], "not a tool");
   });
 });

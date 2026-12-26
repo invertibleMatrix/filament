@@ -138,7 +138,7 @@ function rig(o = {}) {
         return { id };
       },
       launchInfo: () => ({ cwd: o.cwd ?? here, model: "sonnet", full: "claude-code/sonnet", ...(o.worktreeSet ? { worktreeSet: o.worktreeSet } : {}) }),
-      settingsOf: () => ({ effective: o.effective ?? { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }], secondLook: true }, privacy: { bashDeny: ["rm -rf"] }, model: { name: "x" } } }),
+      settingsOf: () => ({ effective: o.effective ?? { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }] }, privacy: { bashDeny: ["rm -rf"] }, model: { name: "x" } } }),
       folderProject: (cwd) => ({ home: cwd, projectId: projectOf(cwd), known: known.has(cwd) }),
       besideFacts: (id) => o.facts?.get(id) ?? { busy: false, last: null },
     },
@@ -254,7 +254,7 @@ describe("the thread tool", () => {
     assert.deepEqual(t, { id: "t1", title: "Advisor", model: "claude-code/opus", effort: "high", folder: here, branch: null, shares: "reads", made: false, asked: false, notify: false });
     assert.deepEqual(r.made[0], {
       cwd: here, model: "claude-code/opus", title: "Advisor", thread: "s1",
-      settings: { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }], secondLook: true }, privacy: { bashDeny: ["rm -rf"] }, model: { effort: "high" } },
+      settings: { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }] }, privacy: { bashDeny: ["rm -rf"] }, model: { effort: "high" } },
     });
     assert.equal(r.posted[0].id, "t1");
     assert.equal(r.posted[0].body.by, "thread");

@@ -1348,7 +1348,7 @@ describe("through the app", () => {
     await say(id, "two");
     const { text } = await say(id, "/compact the plan");
     // What it holds after is about its figure until its next request counts it (the lead's X14b).
-    assert.match(text, /^✓ own compacted its context\n\*\*Compacted\.\*\* own compacted its own context \(turns 1–2\) — 120\.0k → about [\d.]+k tokens, in 31\.0s\. Until your next message, Undo on its row in the conversation brings back the session from before it\.$/, "its mark as the agent said it, then the answer");
+    assert.match(text, /^\*\*Compacted\.\*\* own compacted its own context \(turns 1–2\) — 120\.0k → about [\d.]+k tokens, in 31\.0s\. Until your next message, Undo on its row in the conversation brings back the session from before it\.$/, "the answer alone");
     assert.equal(compacted("own").at(-1)?.told, "the plan");
     const [row] = rows(id);
     assert.deepEqual([row.method, row.kind, row.detail.forked, row.detail.agentAfter, row.detail.exact], ["own", "manual", true, 18_000, false]);
@@ -1383,7 +1383,7 @@ describe("through the app", () => {
     await say(id, "one");
     await say(id, "two");
     const { text } = await say(id, "/compact the plan");
-    assert.match(text, /^✓ Codex compacted its context\n\*\*Compacted\.\*\* Codex compacted its own context \(turns 1–2\) — 912 → about [\d.]+k tokens, in [\d.]+s\. Until your next message, Undo on its row in the conversation brings back the session from before it\. Codex takes no instructions for its compaction: what you asked it to keep was not passed on\.$/, text);
+    assert.match(text, /^\*\*Compacted\.\*\* Codex compacted its own context \(turns 1–2\) — 912 → about [\d.]+k tokens, in [\d.]+s\. Until your next message, Undo on its row in the conversation brings back the session from before it\. Codex takes no instructions for its compaction: what you asked it to keep was not passed on\.$/, text);
     const [row] = rows(id);
     assert.deepEqual([row.method, row.detail.before, row.detail.agentAfter, row.detail.forked, row.detail.untold], ["own", 912, 18_000, true, true]);
   });

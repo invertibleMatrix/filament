@@ -3,21 +3,13 @@
 // memory gave it after its words, preceded — when the session needs it — by the turns it missed (another model
 // handled them), the earlier conversation it is seeded with (a harness chat's: the harness's composition of it,
 // compacted or not, HarnessV3-ACP AC5-1 and AC-R1; an outside client's: the archive, or the client's own history), the
-// client's system prompt, what changed in Filament's context for the session (HarnessV3-ACP AC4-1), and the steering
-// instruction once per steered session. An agent's own command goes as typed, and what the session is owed waits for
+// client's system prompt, what changed in Filament's context for the session (HarnessV3-ACP AC4-1). An agent's own command goes as typed, and what the session is owed waits for
 // the next prompt (the bug report's L20); the session has what a prompt carries once it goes out (`told`, L21).
-// For the steering instruction's default text. Read from the schema rather than copied, so the words the app
-// shows as the default and the words actually sent can never drift apart. (schema.js imports nothing, so no cycle.)
-import { SCHEMAS } from "../../../core/schema.js";
 import { estimateTokens } from "../../../core/tokens.js";
 import { isUserTurn } from "../../../core/wire/flatten.js";
 import { ahead, isAgentCommand, notHeldIn, withPromptBlocks } from "../context.js";
 import { COMPACTED_WORDS, EARLIER_WORDS } from "../compactions.js";
 import { MODE_BLOCK, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_TEXT, READ_ONLY_WORDS } from "../../../core/mode-words.js";
-
-export const DEFAULT_STEERING_PROMPT =
-  SCHEMAS?.UPSTREAM?.acp?.steeringPrompt?.default ||
-  "Tool routing: prefer the Filament tools (Read, Write, Edit, Bash, Glob, Grep) over your built-in equivalents; they are rendered natively in the person's editor.";
 
 // The chat's mode in words, one text for the coding agents and Filament's own loop (core/mode-words.js, n1).
 export { MODE_BLOCK, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_WORDS };
@@ -198,10 +190,9 @@ export function transcript(history) {
 
 /**
  * The prompt text, the number of user turns the client has sent (`told` records them on the session as the prompt
- * goes out), whether the words are the agent's own command, and whether the steering instruction went with them — the
- * session has it once the prompt is taken. `context`: Filament's update said ahead of the prompt, and the recall after
+ * goes out), whether the words are the agent's own command. `context`: Filament's update said ahead of the prompt, and the recall after
  * the person's words. An agent's own command (`/compact`) goes as typed: what the session is owed — the update, the
- * recall, the steering, the turns it missed, its seed — waits for the next prompt, which leaves the command's exchange
+ * recall, the turns it missed, its seed — waits for the next prompt, which leaves the command's exchange
  * out (the bug report's L20).
  * `who` heads the notes: the bridge's name. `composed`: a harness chat's fresh session is seeded from the request's own
  * history, the harness's composition of the chat, and this is the compaction it stands on — 0 before any (AC5-1,
@@ -317,25 +308,7 @@ export function composePrompt({ acp, flat, history, last, conv, reused, resumed,
   } else if (sysText && conv.seenUserTurns == null)
     promptText = `Instructions from the client application:\n${sysText}\n\n---\n${promptText}`;
   if (context?.update) promptText = ahead(context.update.text, promptText);
-  // Steering (Rung 2, P6): once per agent session, at the very start of the first prompt, so it reads as a standing
-  // instruction rather than as part of the user's message. Deliberately NOT repeated on later turns — an agent obeys
-  // an instruction it was just given, so repeating it would make the leak rate measure compliance with a reminder
-  // rather than with the session's setup, which is the number actually worth having. Said again once the agent
-  // compacted its context, whose summary may have dropped it (`steerSaid` false, AC-R4): the setup restored.
-  // Keyed on the SESSION's state, not the config: instructing an agent to prefer tools it was never given would be
-  // worse than saying nothing — it would send it looking for tools that do not exist, and then record a leak rate
-  // for a choice it never had. Said with the first prompt that is not the agent's own command: one that is leaves the
-  // session unsteered (the bug report's L19).
-  const steered = !!conv.steering && !conv.steerSaid;
-  if (steered) {
-    promptText = `${String(acp.steeringPrompt || "").trim() || DEFAULT_STEERING_PROMPT}\n\n---\n${promptText}`;
-    notes.push(
-      conv.steerSaid === false
-        ? `${who}: steering instructions sent again: the agent compacted its context since, and its summary may have dropped them`
-        : `${who}: steering instructions sent with this first turn (not repeated later, so the leak rate stays a real measurement)`,
-    );
-  }
-  return { promptText, userTurns, command, steered, skipped, carried: !!seed || !!caughtUp, held: kept.held };
+  return { promptText, userTurns, command, skipped, carried: !!seed || !!caughtUp, held: kept.held };
 }
 
 /**

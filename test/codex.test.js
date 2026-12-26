@@ -48,7 +48,7 @@ function reading({ bridgePlan = () => false } = {}) {
   /** @type {string[]} */
   const notes = [];
   const out = { text: "", tools: [], linesAdded: 0, linesRemoved: 0, title: null, agentModel: null, error: null };
-  const reader = createCodexReader({ threadId: "T", out, onEvent: (ev) => events.push(ev), notes, turn: { bridgePlan }, version: "0.154.0" });
+  const reader = createCodexReader({ threadId: "T", out, onEvent: (ev) => events.push(ev), notes, version: "0.154.0" });
   /** @param {string} method @param {any} [params] */
   const hear = (method, params = {}) => reader.read(method, { threadId: "T", turnId: "U", ...params });
   return { reader, events, notes, out, hear };
@@ -97,7 +97,7 @@ describe("Codex's reader", () => {
   // its hook refused drew none, and a refusal drew no vetoed card nor the words its model read)
   test("a call its hook refused, which Codex starts no item for, draws the cards its item would have — a command, a patch a card a file, an MCP tool's — ended as the turn refused it", () => {
     const { reader, events } = reading();
-    reader.hookRefused("c1", "Bash", { command: "rm -rf build" }, { how: "vetoed", why: "the developer's objection", said: "Not run: the developer objected." });
+    reader.hookRefused("c1", "Bash", { command: "rm -rf build" }, { how: "refused", why: "a rule", said: "Not run: a rule refused it." });
     const patch = "*** Begin Patch\n*** Add File: new.txt\n+hi\n*** Update File: old.txt\n*** Move to: moved.txt\n@@\n-a\n+b\n*** Delete File: gone.txt\n*** End Patch";
     reader.hookRefused("p1", "apply_patch", { command: patch }, { how: "refused", why: "the pre-tool hook `x`", hook: "`x`", said: "Not run: the hook blocked it." });
     reader.hookRefused("m1", "mcp__github__create_issue", { title: "t" }, { how: "refused", why: "a rule", said: "Not run: a rule refused it." });
@@ -112,7 +112,7 @@ describe("Codex's reader", () => {
     ], "each once, the one drawn already never again");
     const ends = events.filter((e) => e.type === "tool" && e.phase === "update").map((e) => [e.id, e.status, e.notRun, e.hook ?? null, e.said]);
     assert.deepEqual(ends, [
-      ["c1", "failed", "vetoed", null, "Not run: the developer objected."],
+      ["c1", "failed", "refused", null, "Not run: a rule refused it."],
       ["p1#0", "failed", "refused", "`x`", "Not run: the hook blocked it."],
       ["p1#1", "failed", "refused", "`x`", "Not run: the hook blocked it."],
       ["p1#2", "failed", "refused", "`x`", "Not run: the hook blocked it."],
@@ -309,21 +309,18 @@ describe("Codex's reader", () => {
     ], "a report that leaves the window out keeps the one said before; one said again wrote nothing");
   });
 
-  test("a plan: the turn's checklist and the client's task list; a sub-agent's stays its own", () => {
-    /** @type {any[][]} */
-    const bridged = [];
-    const { hear, events, reader } = reading({ bridgePlan: (e) => (bridged.push(e), true) });
+  test("a plan: the turn's checklist; a sub-agent's stays its own", () => {
+    const { hear, events, reader } = reading();
     hear("turn/plan/updated", { explanation: null, plan: [{ step: "Read", status: "completed" }, { step: "Write", status: "inProgress" }, { step: " ", status: "pending" }] });
     const entries = [
       { content: "Read", status: "completed", priority: "medium" },
       { content: "Write", status: "in_progress", priority: "medium" },
     ];
-    assert.deepEqual(events[0], { type: "plan", entries, bridged: true });
+    assert.deepEqual(events[0], { type: "plan", entries });
     hear("item/started", { item: spawn("s") });
     reader.read("thread/started", { thread: { id: "C", parentThreadId: "T" } });
     reader.read("turn/plan/updated", { threadId: "C", turnId: "V", plan: [{ step: "Count", status: "pending" }] });
     assert.deepEqual(events.at(-1), { type: "plan", entries: [{ content: "Count", status: "pending", priority: "medium" }], subagent: "s" });
-    assert.equal(bridged.length, 1, "the client's task list is the turn's own");
   });
 
   test("what Filament does not draw is said once in the record; the person's own message and a hook's say nothing", () => {
@@ -503,7 +500,6 @@ describe("Codex's policy, model and failure words", () => {
     assert.deepEqual(codexPolicy("read-only"), { approvalPolicy: "untrusted", sandbox: "read-only" });
     assert.deepEqual(codexPolicy("reject"), { approvalPolicy: "untrusted", sandbox: "read-only" });
     assert.deepEqual(codexPolicy("allow-once"), { approvalPolicy: "untrusted", sandbox: "workspace-write" });
-    assert.deepEqual(codexPolicy("ask"), { approvalPolicy: "untrusted", sandbox: "workspace-write" });
   });
 
   test("a model name as Codex's model and effort", () => {
@@ -1232,16 +1228,16 @@ describe("Codex's bridge against a fake app-server", () => {
 
   // (fails before: yes — the owner's word on AGT-3, 10-30: a word that is none of the policies, read as ask, let Codex
   // write in the project folder unasked and allowed its approval once where nobody could be asked)
-  test("a permission policy that is none of the known words, in a config.json edited by hand: Codex is kept read-only, and with nobody to ask its approval is refused", async () => {
+  test("a permission policy that is none of the known words, in a config.json edited by hand: Codex is kept read-only, and its approval is refused", async () => {
     const id = "cx-policy-typo";
     const { out, events } = await send(fake(id, { permissions: "readonly" }), "~approve", { conversationId: "c-typo" });
     assert.equal(out.text, "decision: decline");
     const start = sent(id, "thread/start").at(-1);
     assert.deepEqual([start.params.approvalPolicy, start.params.sandbox], ["untrusted", "read-only"], "nothing written unasked");
     const entry = bridge.permissionLog.filter((p) => p.upstream === id).at(-1);
-    assert.deepEqual([entry.decision, entry.policy], ["decline", '"readonly", none of the policies: nobody to ask, refused']);
+    assert.deepEqual([entry.decision, entry.policy], ["decline", '"readonly", none of the policies: refused']);
     const end = events.find((e) => e.type === "tool" && e.phase === "update" && e.status === "failed");
-    assert.deepEqual([end?.notRun, end?.why], ["refused", 'the permission policy "readonly", which is none of the policies and asks first, with nobody to ask']);
+    assert.deepEqual([end?.notRun, end?.why], ["refused", 'the permission policy "readonly", which is none of the policies']);
   });
 
   test("a file change's approval names its files", async () => {
@@ -1259,28 +1255,6 @@ describe("Codex's bridge against a fake app-server", () => {
     assert.equal(bridge.permissionLog.filter((p) => p.upstream === "cx-access-yes").at(-1)?.title, "reach the network");
     const no = await send(fake("cx-access-no", { permissions: "reject" }), "~more-access", { conversationId: "c-access-no" });
     assert.equal(no.out.text, "granted: {}");
-  });
-
-  test("ask, and the client has a question tool: the person decides", async () => {
-    const up = fake("cx-ask", { permissions: "ask" });
-    const tools = [{ name: "AskUserQuestion", description: "Ask the user", input_schema: { type: "object", properties: { questions: { type: "array" } } } }];
-    /** @type {any[]} */
-    const events = [];
-    const first = await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body("~approve", [], { tools }), conversationId: "c-ask", onEvent: (/** @type {any} */ ev) => events.push(ev) });
-    assert.ok(first.clientAction, "the question goes to the client");
-    assert.equal(first.clientAction.name, "AskUserQuestion");
-    assert.equal(first.clientAction.input.questions[0].question, "cx-ask wants to run `rm -rf build`. Allow it?");
-    bridge.detach(first.turn);
-    const { res } = await bridge.resume({ turn: first.turn, results: [{ id: first.clientAction.id, text: "Reject" }], onEvent: (/** @type {any} */ ev) => events.push(ev) });
-    assert.equal(res.text, "decision: decline");
-    assert.equal(bridge.permissionLog.filter((p) => p.upstream === "cx-ask").at(-1)?.policy, "asked the user");
-  });
-
-  test("ask, and no question tool: allowed once, and the turn says the person could not be asked", async () => {
-    const { out, events } = await send(fake("cx-ask-none", { permissions: "ask" }), "~approve", { conversationId: "c-ask-none" });
-    assert.equal(out.text, "decision: accept");
-    const note = events.find((e) => e.type === "note");
-    assert.deepEqual(note?.note, { kind: "permissions-unanswerable" });
   });
 
   /**
@@ -1451,7 +1425,7 @@ describe("Codex's bridge against a fake app-server", () => {
   test("a question Codex asks, with nobody to ask it, is skipped at once, and the record says why", async () => {
     const { out, events } = await send(fake("cx-question"), "~ask", { conversationId: "c-question" });
     assert.equal(out.text, "answers: {}");
-    assert.deepEqual(events.find((e) => e.type === "note")?.note, { kind: "question-unasked", asked: "Which file?", why: "this chat tool declares no question tool", heard: "Skipped" });
+    assert.deepEqual(events.find((e) => e.type === "note")?.note, { kind: "question-unasked", asked: "Which file?", why: "the app that sent this message shows no questions of an agent's", heard: "Skipped" });
     assert.deepEqual(asks(events), [
       { type: "ask", id: "q1", waits: false },
       { type: "ask-end", id: "q1", outcome: "skipped", words: ["Skipped"], nobody: true },
@@ -1475,23 +1449,6 @@ describe("Codex's bridge against a fake app-server", () => {
       form.questions.map((/** @type {any} */ q) => [q.id, q.header, q.prompt, q.choices.map((/** @type {any} */ c) => c.id)]),
       [["q1", "Pick", "Which file?", ["a.txt", "b.txt"]]],
     );
-  });
-
-  test("without a page, a question Codex asks goes to the client's question tool, and its answer is read back", async () => {
-    const up = fake("cx-question-client");
-    const tools = [{ name: "AskUserQuestion", description: "Ask the user", input_schema: { type: "object", properties: { questions: { type: "array" } } } }];
-    /** @type {any[]} */
-    const events = [];
-    const onEvent = (/** @type {any} */ ev) => events.push(ev);
-    const first = await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body("~ask", [], { tools }), conversationId: "c-question-client", onEvent });
-    assert.equal(first.clientAction?.name, "AskUserQuestion");
-    assert.deepEqual(first.clientAction.input, {
-      questions: [{ question: "Which file?", header: "Pick", options: [{ label: "a.txt", description: "" }, { label: "b.txt", description: "" }], multiSelect: false }],
-    });
-    bridge.detach(first.turn);
-    const { res } = await bridge.resume({ turn: first.turn, results: [{ id: first.clientAction.id, text: 'User has answered your questions: "Which file?"="b.txt".' }], onEvent });
-    assert.equal(res.text, 'answers: {"q1":{"answers":["b.txt"]}}');
-    assert.deepEqual(asks(events).at(-1), { type: "ask-end", id: "q1", outcome: "answered", words: ["Pick: b.txt"] });
   });
 
   test("Codex withdraws a question it no longer waits on: the page's wait ends, cancelled", async () => {
@@ -1991,10 +1948,6 @@ describe("Codex's bridge against a fake app-server", () => {
     await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: pic, conversationId: "c-handed", onEvent: () => {} });
     assert.equal(sent("cx-handed", "thread/start")[0].params.developerInstructions, "Answer in French.");
     assert.deepEqual(sent("cx-handed", "turn/start")[0].params.input[1], { type: "image", url: "data:image/png;base64,iVBORw0KGgo=" });
-    // Its client gone after the turn began, what the turn said goes to the chat's next turn.
-    await send(up, "hello", { conversationId: "c-left", onEvent: (/** @type {any} */ ev) => ev.type === "session" && bridge.turns.get(ev.sessionId)?.detach() });
-    const next = await send(up, "again", { conversationId: "c-left" });
-    assert.equal(next.events.filter((e) => e.type === "text").map((e) => e.text).join(""), "Echo: helloEcho: again");
     const off = await send(fake("cx-noseed", { seedHistory: false }), "c", { conversationId: "c-noseed", history: echoed("a", "b") });
     assert.deepEqual([off.out.seeded, sent("cx-noseed", "thread/inject_items").length], [false, 0]);
     /** @type {any} */ (bridge).archivedTranscript = () => ({ text: "User: a\n\nAssistant: noted", view: "chat", turns: 1, tokens: 9, dropped: 0 });

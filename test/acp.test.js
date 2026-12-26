@@ -6,11 +6,14 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../src/server.js";
-import { formatToolLine } from "../src/acp.js";
+import { formatToolLine } from "../src/app/acp-render.js";
 import { defaultConfig } from "../src/config.js";
-import { flattenMessages, determineCwd, choosePermission, conversationKey, extractAttachments } from "../src/acp.js";
+import { flattenMessages } from "../src/core/wire/flatten.js";
+import { determineCwd, extractAttachments } from "../src/adapters/agents/acp/bridge.js";
+import { choosePermission } from "../src/adapters/agents/turn-bridge.js";
+import { conversationKey } from "../src/core/conversation.js";
 import { estimateBodyTokens } from "../src/core/tokens.js";
-import { mergeRules, shapeAnthropic, parseModelSuffix } from "../src/rules.js";
+import { mergeRules, shapeAnthropic, parseModelSuffix } from "../src/core/shaping.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { keptConversations } from "../src/adapters/agents/acp/sessions.js";
 import { NODE } from "./helpers/runtime.js";
@@ -91,7 +94,7 @@ before(async () => {
   cfg.memory.enabled = false;
   // The routes with backups below are tried: failover is off until switched on (the owner's of 11-09).
   cfg.rules.resilience.failover = true;
-  cfg.upstreams = [{ id: "fake", name: "fake", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, thoughts: "thinking-block", toolActivity: "text", permissions: "allow-all" } },
+  cfg.upstreams = [{ id: "fake", name: "fake", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, thoughts: "thinking-block", permissions: "allow-all" } },
     // `hints: true` pinned: Filament's own voice is opt-in now (P2 — it used to be the default), and the hints test
     // below is specifically about that feature. Every other fake upstream leaves it off, which is the new default.
     { id: "fakecfg", name: "fake with config options", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile, FAKE_ACP_CONFIG: "1", FAKE_ACP_ALLOW_LOAD: "1" }, modelSelection: "session", cwdDefault: projDir, permissions: "allow-all", hints: true } }];
@@ -100,20 +103,14 @@ before(async () => {
   // as the condition the quiet turn's test below failed under; nothing reads it now.
   cfg.upstreams.push({ id: "fakeslow", name: "fake that goes silent", type: "acp", timeoutMs: 2500, acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile, FAKE_ACP_HOLD_GATE: holdDir }, cwdDefault: projDir, permissions: "allow-all", hints: false } });
   cfg.upstreams.push({ id: "fakehk", name: "fake with a housekeeping model", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "allow-all", hints: false, housekeeping: "model", housekeepingModel: "agent/title-helper" } });
-  cfg.upstreams.push({ id: "fakeask", name: "fake that asks", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "ask", hints: false } });
-  cfg.upstreams.push({ id: "fakefull", name: "fake with the full client bridge", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "full" } });
-  cfg.upstreams.push({ id: "fakenative", name: "fake with the native toolset", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "native", nativeTools: true } });
-  // P9.2: the same native+steering configuration on an agent that DECLARES it cannot take HTTP MCP servers, and on one
-  // that declares it can — the gate must skip the first and leave the second exactly as before.
-  cfg.upstreams.push({ id: "fakenomcp", name: "fake that declares no HTTP MCP", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile, FAKE_ACP_MCP_CAPS: "none" }, cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "native", nativeTools: true, steering: true } });
-  cfg.upstreams.push({ id: "fakehttpmcp", name: "fake that declares HTTP MCP", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile, FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "native", nativeTools: true } });
+  cfg.upstreams.push({ id: "fakeask", name: "fake whose config still says ask", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "ask", hints: false } });
   cfg.upstreams.push({ id: "fakeauto", name: "fake with default thoughts", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "allow-all", hints: false } });
-  cfg.upstreams.push({ id: "fakewait", name: "fake whose commands run long", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "full" } });
-  cfg.upstreams.push({ id: "fakefullno", name: "fake with the full client bridge that refuses", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile }, cwdDefault: projDir, permissions: "reject", hints: false, clientBridge: "full" } });
-  cfg.routes = [{ match: "agent/*", upstream: "fake", upstreamModel: "{1}", format: "auto" }, { match: "cfg/*", upstream: "fakecfg", upstreamModel: "{1}", format: "auto" }, { match: "cp/*", upstream: "fakeparam", upstreamModel: "{1}", format: "auto" }, { match: "slow/*", upstream: "fakeslow", upstreamModel: "{1}", format: "auto" }, { match: "hk/*", upstream: "fakehk", upstreamModel: "{1}", format: "auto" }, { match: "ask/*", upstream: "fakeask", upstreamModel: "{1}", format: "auto" }, { match: "full/*", upstream: "fakefull", upstreamModel: "{1}", format: "auto" }, { match: "native/*", upstream: "fakenative", upstreamModel: "{1}", format: "auto" }, { match: "nomcp/*", upstream: "fakenomcp", upstreamModel: "{1}", format: "auto" }, { match: "httpmcp/*", upstream: "fakehttpmcp", upstreamModel: "{1}", format: "auto" }];
+  cfg.upstreams.push({ id: "fakewait", name: "fake that asks Filament for files and commands, whatever Filament declares", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile, FAKE_ACP_ANYWAY: "1" }, cwdDefault: projDir, permissions: "allow-all", hints: false } });
+  cfg.upstreams.push({ id: "fakeno", name: "fake that refuses", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_LOG: logFile, FAKE_ACP_ANYWAY: "1" }, cwdDefault: projDir, permissions: "reject", hints: false } });
+  cfg.routes = [{ match: "agent/*", upstream: "fake", upstreamModel: "{1}", format: "auto" }, { match: "cfg/*", upstream: "fakecfg", upstreamModel: "{1}", format: "auto" }, { match: "cp/*", upstream: "fakeparam", upstreamModel: "{1}", format: "auto" }, { match: "slow/*", upstream: "fakeslow", upstreamModel: "{1}", format: "auto" }, { match: "hk/*", upstream: "fakehk", upstreamModel: "{1}", format: "auto" }, { match: "ask/*", upstream: "fakeask", upstreamModel: "{1}", format: "auto" }];
   cfg.routes.push({ match: "auto/*", upstream: "fakeauto", upstreamModel: "{1}", format: "auto" });
   cfg.routes.push({ match: "wait/*", upstream: "fakewait", upstreamModel: "{1}", format: "auto" });
-  cfg.routes.push({ match: "fullno/*", upstream: "fakefullno", upstreamModel: "{1}", format: "auto" });
+  cfg.routes.push({ match: "no/*", upstream: "fakeno", upstreamModel: "{1}", format: "auto" });
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg));
   app = createApp({ dataDir, overrides: { port: 0, heartbeatMs: 1000 } }); port = (await app.start()).port;
 });
@@ -135,13 +132,13 @@ const harnessSays = async (id, content, more = {}) => {
   return j.content.filter((b) => b.type === "text").map((b) => b.text).join("");
 };
 
-test("anthropic streaming: thinking block, tool line, text, session reused on the next turn with only the newest message", async () => {
+test("anthropic streaming: thinking block, text, session reused on the next turn with only the newest message", async () => {
   const sys = `<env>\nWorking directory: ${projDir}\n</env>`;
   const r1 = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: H, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 100, stream: true, system: sys, messages: [{ role: "user", content: "first question" }] }) });
   assert.equal(r1.status, 200); assert.ok(r1.headers.get("content-type").includes("text/event-stream"));
   const s1 = await r1.text();
   assert.ok(s1.includes('"type":"message_start"') && s1.includes('"thinking_delta"') && s1.includes("thinking about it"), s1.slice(0, 500));
-  assert.ok(s1.includes("⚙ Read") && s1.includes("echo(1): ") && s1.includes('"stop_reason":"end_turn"') && s1.includes("message_stop"));
+  assert.ok(!s1.includes("⚙") && s1.includes("echo(1): ") && s1.includes('"stop_reason":"end_turn"') && s1.includes("message_stop"));
   const p1 = prompts(); assert.equal(p1.length, 1); assert.equal(p1[0].cwd, projDir); assert.equal(p1[0].model, "fake-a"); assert.equal(p1[0].text, "first question");
   // (fails before: no — a guard the mutation pass asked for: no agent here was asked for raw messages it never sends)
   assert.equal(p1[0].raw, false, "an agent that is not Claude's adapter is not asked for Claude's raw messages");
@@ -616,157 +613,27 @@ test("an agent's own command after a switch away goes as typed; the turns it mis
   assert.ok(!p.includes("/review") && !p.includes("first with the agent"), "the command's own exchange, and the turns the session saw, are not handed back");
 });
 
-test("P4: a client with no tools is reported as the divergence it is", async () => {
-  // The other half of the same column: `full` configured, but this client declares no tools at all, so the agent's
-  // delegated work falls back to Filament's own hands rather than rendering as native cards. The bridge writes a note
-  // saying so; the dashboard must surface it, and the regex that recognises it has to match the note's REAL wording —
-  // it was first written from memory as "no client tools" and silently matched nothing.
-  const sys = `Working directory: ${projDir}`; const up = app.config.upstreams.find((u) => u.id === "fake");
-  const was = up.acp.clientBridge; up.acp.clientBridge = "full";
-  try {
-    // No `tools` in the body: this client cannot run anything for the agent.
-    await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `nohands-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, system: sys, messages: [{ role: "user", content: "hi" }] }) }).then((r) => r.json());
-    const rec = app.usage.list(1)[0];
-    assert.equal(rec.acp.configuredBridge, "full");
-    assert.equal(rec.acp.bridge, "full", "the mode is still full; what changed is who does the work");
-    assert.ok(rec.changes.some((c) => /client bridge full \(client has no tools/.test(c)), `the record says whose hands were used: ${rec.changes.join(" | ").slice(-200)}`);
-    const s = await (await fetch(`http://127.0.0.1:${port}/api/acp/status`, { headers: { "x-filament-ui": "1" } })).json();
-    const cv = s.conversations.find((c) => c.sessionId === rec.acp.sessionId);
-    assert.ok(cv, "this conversation is on the live surface");
-    assert.match(cv.bridgeNote || "", /client has no tools/, "and the column explains that the client could not do the work");
-    assert.deepEqual(cv.clientTools, [], "it also shows that this client declared no tools");
-  } finally { up.acp.clientBridge = was; }
-});
-
-test("P6: clientBridge off wins over steering, and the record says steering was skipped", async () => {
-  // `off` promises the chat client is never involved. A call to a Filament tool is routed to the client by
-  // McpToolServer, which checks the client's tools and not the bridge — so steering under `off` broke that promise.
-  // Both knobs sit in the same dashboard form, which makes the combination easy to create by accident.
-  const sys = `Working directory: ${projDir}`;
-  const up = app.config.upstreams.find((u) => u.id === "fake");
-  const wasB = up.acp.clientBridge; up.acp.clientBridge = "off"; up.acp.steering = true;
-  try {
-    await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `off-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, system: sys, messages: [{ role: "user", content: "hi" }] }) }).then((r) => r.json());
-    const p = prompts().at(-1);
-    assert.ok(!p.text.includes("Tool routing:"), `no steering instruction was sent: ${p.text.slice(0, 120)}`);
-    const rec = app.usage.list(1)[0];
-    assert.ok(!rec.acp.steering, "and the record does not claim steering was in force");
-    assert.equal(rec.acp.bridge, "off", "the bridge in force is off");
-    assert.ok(rec.changes.some((c) => /steering is on but clientBridge is "off"/.test(c)), `the record explains why: ${rec.changes.join(" | ").slice(-240)}`);
-  } finally { up.acp.clientBridge = wasB; up.acp.steering = false; }
-});
-
-test("P6: steering switched on mid-conversation does not claim an offer the session never got", async () => {
-  // The toolset only reaches the agent when a session is created or reloaded. Enabling steering on a live session
-  // cannot retro-offer it, and the old code still pushed "Filament's tools were offered ALONGSIDE the agent's own"
-  // and set `acp.steering` — so a user read a 100% leak rate as evidence about a session that was never offered
-  // anything at all.
-  const sys = `Working directory: ${projDir}`;
-  const sess = `mid-${Math.random().toString(36).slice(2, 8)}`;
-  const up = app.config.upstreams.find((u) => u.id === "fake");
-  const post = (msgs) => fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, system: sys, messages: msgs }) }).then((r) => r.json());
-  await post([{ role: "user", content: "turn one" }]); // session created with steering OFF
-  const rec1 = app.usage.list(1)[0];
-  assert.ok(!rec1.acp.steering, "turn one was not steered");
-  up.acp.steering = true;
-  try {
-    await post([{ role: "user", content: "turn one" }, { role: "assistant", content: "echo(1): turn one" }, { role: "user", content: "turn two" }]);
-    const p2 = prompts().at(-1);
-    assert.ok(!p2.text.includes("Tool routing:"), `no instruction went to a session that has no tools: ${p2.text.slice(0, 120)}`);
-    const rec2 = app.usage.list(1)[0];
-    assert.ok(!rec2.acp.steering, "and the record does not claim steering was in force");
-    assert.ok(rec2.changes.some((c) => /started before it|takes effect on the next new session/i.test(c)), `it says what the user must do instead: ${rec2.changes.join(" | ").slice(-260)}`);
-  } finally { up.acp.steering = false; }
-  // A NEW session on the same chat does get it, which is what the note tells the user to do.
-  const sess2 = `mid2-${Math.random().toString(36).slice(2, 8)}`;
-  up.acp.steering = true;
-  try {
-    await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": sess2 }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, system: sys, messages: [{ role: "user", content: "fresh session" }] }) }).then((r) => r.json());
-    assert.ok(prompts().at(-1).text.includes("Tool routing:"), "a new session gets the instruction");
-    assert.equal(app.usage.list(1)[0].acp.steering, true, "and is recorded as steered");
-  } finally { up.acp.steering = false; }
-});
-
-test("P6: steering offers Filament's tools ALONGSIDE the agent's own, and states the instruction once per session", async () => {
-  const sys = `Working directory: ${projDir}`;
-  const up = app.config.upstreams.find((u) => u.id === "fake");
-  const post = (sess, msgs) => fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, system: sys, messages: msgs }) }).then((r) => r.json());
-  const sess = `steer-${Math.random().toString(36).slice(2, 8)}`;
-  up.acp.steering = true;
-  try {
-    await post(sess, [{ role: "user", content: "first turn" }]);
-    const p = prompts().at(-1);
-    assert.ok(p.mcp >= 1, "Filament's MCP server was passed to the agent");
-    assert.ok(p.mcpTools >= 6, `and the six file tools are listed, not only memory tools: ${p.mcpTools}`);
-    // THE distinction from `native`: the agent keeps its own tools, so steering is a request, not an enforcement —
-    // which is exactly why the leak rate has to be measured rather than assumed.
-    assert.ok(!p.disableBuiltIn, "but the agent KEEPS its built-in tools");
-    assert.ok(p.text.startsWith("Tool routing:"), `the instruction leads the prompt: ${JSON.stringify(p.text.slice(0, 80))}`);
-    const rec = app.usage.list(1)[0];
-    assert.equal(rec.acp.steering, true, "the record says steering was in force for this turn");
-    assert.ok(rec.changes.some((c) => /steering \(Rung 2 experiment\)/.test(c)), `and says it may be ignored: ${rec.changes.join(" | ").slice(-240)}`);
-    // Second turn of the SAME session: not repeated. Repeating it would make the leak rate measure compliance with a
-    // reminder instead of with the session's setup, which is the number actually worth having.
-    await post(sess, [{ role: "user", content: "first turn" }, { role: "assistant", content: "x" }, { role: "user", content: "second turn" }]);
-    const p2 = prompts().at(-1);
-    assert.ok(!p2.text.includes("Tool routing:"), `sent once per session, not every turn: ${JSON.stringify(p2.text.slice(0, 100))}`);
-    // The instruction is editable, because the wording IS the experiment.
-    up.acp.steeringPrompt = "CUSTOM STEERING MARKER: please use the Filament tools for everything.";
-    const sess2 = `steer2-${Math.random().toString(36).slice(2, 8)}`;
-    await post(sess2, [{ role: "user", content: "custom wording" }]);
-    assert.ok(prompts().at(-1).text.startsWith("CUSTOM STEERING MARKER"), "a custom instruction replaces the default");
-  } finally { up.acp.steering = false; delete up.acp.steeringPrompt; }
-  // Off: no instruction, and the record does not claim steering.
-  const sess3 = `nosteer-${Math.random().toString(36).slice(2, 8)}`;
-  await post(sess3, [{ role: "user", content: "plain turn" }]);
-  assert.ok(!prompts().at(-1).text.includes("Tool routing:"), "with steering off there is no instruction in the prompt");
-  assert.equal(app.usage.list(1)[0].acp.steering, undefined, "and the record does not claim it was on");
-});
-
-test("P6: the leak rate counts calls made with the agent's OWN tools, once per call", async () => {
+test("the record counts an agent's calls once each, and those that went to Filament's server", async () => {
   const sys = `Working directory: ${projDir}`;
   // The `~leak` fixture emits one call through Filament's toolset (titled the way Claude Code titles MCP tools) and two
-  // with built-ins, plus a second update for one of them; the fixture's own unconditional call is a third built-in.
+  // with its own, plus a second update for one of them; the fixture's own unconditional call is a third of its own.
   await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `leak-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, system: sys, messages: [{ role: "user", content: "~leak" }] }) }).then((r) => r.json());
   const st = app.usage.list(1)[0].acp.toolStats;
   assert.equal(st.calls, 4, `four distinct calls, not five events: ${JSON.stringify(st)}`);
   assert.equal(st.routed, 1, "the call through Filament's toolset is recognised as routed");
-  assert.equal(st.builtIn, 3, "and the agent's own calls are counted as leaks");
-  assert.equal(st.routed + st.builtIn, st.calls, "every call is in exactly one column");
-  assert.equal(st.leakRate, 75, "so the leak rate is 3 of 4");
   // The routed call's title is rewritten for display, so the classification has to happen before that — asserting the
   // rendered line here too pins that the rewrite did not cost the routing information.
   const rec = app.usage.list(1)[0];
   assert.ok(rec.acp.tools.some((t) => /Read /.test(t)), `the routed call is still legible in the record: ${JSON.stringify(rec.acp.tools)}`);
 });
 
-test("P4: native mode with a client that has no tools says whose hands did the work", async () => {
-  // The cell the truth table got wrong. `native` on a capable agent really does switch the agent's built-in tools
-  // off, but with no client tools to route to, Filament's OWN hands run everything under the permission policy and the
-  // client renders no cards at all. The column's tooltip promises native cards, so the divergence has to be flagged —
-  // the bridge writes the note, and the regex that recognises it has to match this third wording too.
-  const sys = `Working directory: ${projDir}`;
-  // `native/*` is configured clientBridge: "native" with nativeTools: true, so the agent IS capable.
-  await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `nat-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "native/fake-a", max_tokens: 20, system: sys, messages: [{ role: "user", content: "hi" }] }) }).then((r) => r.json());
-  const rec = app.usage.list(1)[0];
-  assert.equal(rec.acp.configuredBridge, "native");
-  assert.equal(rec.acp.bridge, "native", "the mode really is native — the agent's built-in tools are off");
-  assert.ok(rec.changes.some((c) => /no client tools: Filament's own hands/.test(c)), `and the record says who did the work: ${rec.changes.join(" | ").slice(-220)}`);
-  const s = await (await fetch(`http://127.0.0.1:${port}/api/acp/status`, { headers: { "x-filament-ui": "1" } })).json();
-  const cv = s.conversations.find((c) => c.sessionId === rec.acp.sessionId);
-  assert.ok(cv, "this conversation is on the live surface");
-  assert.equal(cv.bridge, "native");
-  assert.match(cv.bridgeNote || "", /Filament's own hands/, "so the column warns that the client rendered nothing");
-  assert.deepEqual(cv.clientTools, []);
-});
-
 test("P4: every §10 rendering parameter exists in the schema, so it reaches the dashboard and the docs", async () => {
   // A hard requirement for this whole plan: no config-file-only knobs. The dashboard form and
   // docs/PARAMETERS.md are both generated from the schema, so a parameter that is not here is a parameter nobody can
   // change without editing JSON — and this test is what stops one being added to the code but not to the schema.
-  const { SCHEMAS } = await import("../src/schema.js");
+  const { SCHEMAS } = await import("../src/core/schema.js");
   const acp = SCHEMAS.UPSTREAM.acp;
-  const want = ["toolActivity", "toolDiffStyle", "toolDiffMaxFiles", "toolOutput", "toolOutputMaxLines", "toolIcons", "thoughts", "clientBridge", "pacingMs", "seedHistory", "catchUp", "hints", "steering", "steeringPrompt", "nativePaging", "nativePageLines", "nativePageChars", "seedFromArchive", "seedView", "seedBudgetTokens"];
+  const want = ["thoughts", "pacingMs", "seedHistory", "catchUp", "hints", "seedFromArchive", "seedView", "seedBudgetTokens"];
   for (const k of want) {
     assert.ok(acp[k], `${k} is in the schema`);
     assert.ok(typeof acp[k].description === "string" && acp[k].description.length > 12, `${k} has a description a person can read`);
@@ -774,19 +641,10 @@ test("P4: every §10 rendering parameter exists in the schema, so it reaches the
   }
   // The enums must list every value the code accepts: an option missing here is a mode the dashboard cannot select,
   // which is exactly the bug `native-then-inline` had. The leading "" is "not set — follow the mode's default".
-  assert.deepEqual(acp.toolActivity.options, ["quiet", "text", "verbose", "hide"]);
-  assert.deepEqual(acp.toolDiffStyle.options, ["", "summary", "fenced", "off"]);
-  assert.deepEqual(acp.toolOutput.options, ["", "failure", "always", "never"]);
-  assert.deepEqual(acp.clientBridge.options, ["off", "prompts", "full", "native"]);
   assert.deepEqual(acp.thoughts.options, ["auto", "native-then-inline", "thinking-block", "text", "hide"]);
   // And the defaults the plan chose.
-  assert.equal(acp.toolActivity.default, "quiet", "quiet is the default feed");
   assert.equal(acp.hints.default, false, "Filament's own voice is opt-in");
-  assert.equal(acp.toolIcons.default, true, "glyphs stay on unless asked otherwise");
   assert.equal(acp.catchUp.default, true, "a returning agent is told what it missed");
-  assert.equal(acp.steering.default, false, "steering is opt-in: it is an experiment whose outcome is unknown, not a default");
-  assert.ok(String(acp.steeringPrompt.default).length > 80, "and the default instruction is a real instruction, not a placeholder");
-  assert.equal(acp.nativePaging.default, true, "result paging is on by default");
   assert.equal(acp.seedFromArchive.default, true, "the archive is the preferred seed source by default");
   assert.deepEqual(acp.seedView.options, ["chat", "summary", "compact"], "and the three views it can take");
   assert.equal(acp.seedView.default, "chat", "a transcript by default; summary is the handoff shape");
@@ -818,7 +676,7 @@ test("P4: acp.catchUp = off stops the missed-turns preamble", async () => {
 test("P4: native-then-inline is selectable on its own, not only through auto", async () => {
   // This mode existed in the code but was missing from the schema's options, so the dashboard could not select it
   // and nothing tested it: it was reachable only as what `auto` resolves to for an OpenAI-format client.
-  const { SCHEMAS } = await import("../src/schema.js");
+  const { SCHEMAS } = await import("../src/core/schema.js");
   const opts = SCHEMAS.UPSTREAM.acp.thoughts.options;
   assert.ok(opts.includes("native-then-inline"), `the dashboard can select it: ${opts.join(", ")}`);
   assert.ok(opts.includes("auto") && opts.includes("thinking-block") && opts.includes("text") && opts.includes("hide"), "and the other four are still there");
@@ -839,36 +697,6 @@ test("P4: native-then-inline is selectable on its own, not only through auto", a
     assert.ok(iNative >= 0 && iText > iNative && iInline > iText, `the order is native thought, text, inline thought (${iNative} < ${iText} < ${iInline})`);
     assert.ok(wire.includes("after rethink"), "and the reply still completes");
   } finally { up.acp.thoughts = was; }
-});
-
-test("P4: the record and the live surface report the bridge mode IN FORCE, not the configured one", async () => {
-  const sys = `Working directory: ${projDir}`; const up = app.config.upstreams.find((u) => u.id === "fake");
-  const was = up.acp.clientBridge;
-  // `native` needs an agent that can switch its built-in tools off. This one cannot (nativeTools is unset), so the
-  // turn really runs as `full` — and a display that showed the configured value would claim a guarantee it did not
-  // get, which is the one thing this column must not do.
-  up.acp.clientBridge = "native"; up.acp.nativeTools = false;
-  try {
-    await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `bridge-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, system: sys, messages: [{ role: "user", content: "hi" }] }) }).then((r) => r.json());
-    const rec = app.usage.list(1)[0];
-    assert.equal(rec.acp.configuredBridge, "native", "what the upstream asks for");
-    assert.equal(rec.acp.bridge, "full", "and what the turn actually got");
-    assert.ok(rec.changes.some((c) => /native is only for agents that can switch their built-in tools off/.test(c)), "with the reason on the record");
-    // Tool stats: the dedupe/merge counters §10 asks the dashboard to show.
-    const st = rec.acp.toolStats;
-    assert.ok(st && typeof st.calls === "number" && st.calls >= 1, `calls counted: ${JSON.stringify(st)}`);
-    assert.ok(typeof st.announced === "number" && typeof st.updatesMerged === "number" && typeof st.failures === "number", `and the rest of the summary: ${JSON.stringify(st)}`);
-    assert.ok(Array.isArray(rec.acp.tools) && rec.acp.tools.length >= 1, "the announced tool lines are still on the record");
-    // The live surface carries it per conversation, with the reason when it diverges.
-    const s = await (await fetch(`http://127.0.0.1:${port}/api/acp/status`, { headers: { "x-filament-ui": "1" } })).json();
-    // Matched by THIS turn's session id. `find(c => c.bridge === "full")` would happily return an older conversation
-    // left over from an earlier test, whose turn is long gone and whose notes are empty — a test that passes for the
-    // wrong reason, or fails for one that has nothing to do with the code.
-    const cv = s.conversations.find((c) => c.sessionId === rec.acp.sessionId);
-    assert.ok(cv, `this conversation is on the live surface: ${JSON.stringify(s.conversations.map((c) => (c.sessionId || "").slice(0, 8)))}`);
-    assert.equal(cv.bridge, "full", "and it reports the mode in force");
-    assert.match(cv.bridgeNote || "", /behaving as full/, "with the reason it is not the configured mode");
-  } finally { up.acp.clientBridge = was; delete up.acp.nativeTools; }
 });
 
 test("a harness chat's /cost summarises the agent session like Claude CLI: cost, durations, code changes, usage by model, cache; an outside client's goes to the agent as typed", async () => {
@@ -1040,13 +868,12 @@ test("P3: a thought run is flushed as ONE unit, and a tool boundary resets it", 
   assert.equal(run, "first part of the thought second part third part", "all three chunks flushed as one unit, in order");
   assert.equal(thinkDeltas.filter((d) => d.includes("first part") || d.includes("second part") || d.includes("third part")).length, 1, "and they were not split across several blocks");
   assert.ok(thinkDeltas.some((d) => d.includes("thinking about it")), "the pre-tool thought is its own run");
-  assert.equal((wire.match(/"content_block":\{"type":"thinking"/g) || []).length, 2, "one block per run, reset at the tool boundary");
+  assert.equal((wire.match(/"content_block":\{"type":"thinking"/g) || []).length, 1, "in one block: the tool between them draws nothing for an outside client");
   // The thought must precede the text — that ordering is the whole point of buffering the run.
   assert.ok(wire.indexOf(run) < wire.indexOf("the answer"), "the thought lands before the answer");
   assert.match(wire, /the answer/, "and the answer still arrives");
 
-  // Thought, tool, thought: the tool boundary resets the run, so the two thoughts are separate blocks and the tool
-  // line sits between them. Merging them would put reasoning about the next step underneath the step before it.
+  // Thought, tool, thought: the tool boundary resets the run, so the two thoughts are separate runs. Merging them would put reasoning about the next step underneath the step before it.
   const r2 = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `p3b-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "agent/fake-thinktool", max_tokens: 100, stream: true, system: sys, messages: [{ role: "user", content: "~thinktool" }] }) });
   const w2 = await r2.text();
   const d2 = [...w2.matchAll(/"thinking_delta","thinking":"([^"]*)"/g)].map((m) => m[1]);
@@ -1056,9 +883,8 @@ test("P3: a thought run is flushed as ONE unit, and a tool boundary resets it", 
   assert.ok(d2.some((d) => d.includes("thinking after the tool")), "and so was the post-tool one");
   assert.ok(!d2.some((d) => d.includes("thinking before the tool") && d.includes("thinking after the tool")), "but they were NOT merged into one run — the tool boundary reset it");
   const iBefore = w2.indexOf("thinking before the tool");
-  const iTool = w2.indexOf("Read src/a.js");
   const iAfter = w2.indexOf("thinking after the tool");
-  assert.ok(iBefore >= 0 && iTool > iBefore && iAfter > iTool, `the order is thought, tool, thought (${iBefore} < ${iTool} < ${iAfter})`);
+  assert.ok(iBefore >= 0 && iAfter > iBefore, `in their order (${iBefore} < ${iAfter})`);
   assert.match(w2, /done thinking/, "and the reply finishes");
 });
 
@@ -1095,38 +921,11 @@ test("P3: steady thinking streams in pieces while it lasts, not in one lump when
   assert.ok(wire.indexOf("step8") < wire.indexOf("after steady thinking"), "and before the answer");
 });
 
-test("P2: a permission policy that could not be honoured is told to the user even with hints off", async () => {
+test("a saved `ask`, which asked through a client's own question tool until 12-26, is read as read-only: nothing that changes something runs", async () => {
   const sys = `Working directory: ${projDir}`;
-  // `fakeask` has permissions: "ask" AND hints: false. This client declares no question tool, so Filament cannot ask
-  // and auto-allows every prompt instead. That is a silent downgrade of a security setting: the user believes they
-  // are being asked and never are, and nothing else in the chat reveals it (the turn's record shows the policy, away
-  // from the chat). So it is said once per conversation regardless of `hints`.
   const r = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `p2p-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "ask/fake-a", max_tokens: 100, system: sys, messages: [{ role: "user", content: "~perm please" }] }) }).then((x) => x.json());
   const t = r.content.map((b) => b.text || "").join("");
-  assert.match(t, /permission policy is .ask./, `the auto-allow is disclosed in the reply: ${t.slice(-300)}`);
-  assert.match(t, /prompts were allowed once/, "and it says what Filament did instead of asking");
-});
-
-// (fails before: no — a guard the mutation pass asked for: no sub-agent asked for permission on its own session)
-test("P2: a sub-agent's permission prompt, on its own session, is its turn's: the auto-allow is told there too", async () => {
-  const sys = `Working directory: ${projDir}`;
-  const r = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `p2s-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "ask/fake-a", max_tokens: 100, system: sys, messages: [{ role: "user", content: "~subask please" }] }) }).then((x) => x.json());
-  const t = r.content.map((b) => b.text || "").join("");
-  assert.match(t, /sub-permission:allow/, t.slice(-300));
-  assert.match(t, /permission policy is .ask./, `the auto-allow is disclosed in the reply: ${t.slice(-300)}`);
-});
-
-// (fails before: yes — the bug hunt of 10-30, AGT-1: under ask with nobody to ask, an agent that offered only to always
-// allow it was handed its "always", and the reply said its prompts were allowed once; and since 11-25 its refusal is
-// the agent's own reject, with Filament's why, not a cancel that ends the agent's turn)
-test("ask with nobody to ask allows once alone: an agent that offers only to always allow it is refused, and nothing says it was allowed once", async () => {
-  const sys = `Working directory: ${projDir}`;
-  const r = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": `p2a-${Math.random().toString(36).slice(2, 8)}` }, body: JSON.stringify({ model: "ask/fake-a", max_tokens: 100, system: sys, messages: [{ role: "user", content: "~permalways" }] }) }).then((x) => x.json());
-  const t = r.content.map((b) => b.text || "").join("");
-  assert.match(t, /permalways: reject \(the \S+ permission policy/, t.slice(-300));
-  assert.doesNotMatch(t, /allowed once/, t.slice(-300));
-  const rec = app.usage.list(1)[0];
-  assert.equal((rec.notes || []).some((n) => n.kind === "permissions-unanswerable"), false, JSON.stringify(rec.notes));
+  assert.match(t, /permission:no\b/, t.slice(-300));
 });
 
 test("P3: invisible Unicode tag characters never reach the client, the archive, or the next model", async () => {
@@ -1390,19 +1189,14 @@ test("housekeeping: a client's title request is answered by Filament, never by t
 });
 
 // ---- Phase 1: faithful rendering of what the agent does -------------------------------------------------
-test("rendering: edits become diff blocks, command output a fenced block, plans a checklist, failures and sub-agents lines", async () => {
+test("an outside client is sent the agent's words: its edits, commands, plan, failures and sub-agents draw nothing in the reply", async () => {
   const sys = `Working directory: ${projDir}`;
   const ask = async (text) => { const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "agent/fake-r", messages: [{ role: "system", content: sys }, { role: "user", content: text }] }) }); assert.equal(r.status, 200); return (await r.json()).choices[0].message.content; };
-  const d = await ask("please ~diff this");
-  assert.ok(d.includes("⚙ Edit src/app.js") && d.includes("```diff") && d.includes("-two") && d.includes("+two changed") && d.includes("+five"), d);
-  const t = await ask("run the ~terminal");
-  assert.ok(t.includes("⚙ run `npm test`") && t.includes("```text") && t.includes("3 passing"), t);
-  const p = await ask("make a ~plan");
-  assert.ok(p.includes("**Plan**") && p.includes("- [ ] Read the failing test ·high") && p.includes("✓ Read the failing test") && p.includes("▸ Fix the off-by-one"), p);
-  const f = await ask("~failtool now");
-  assert.ok(f.includes("✗ failed: Delete tmp/cache"), f);
-  const sa = await ask("use a ~subagent");
-  assert.ok(sa.includes("⚙ sub-agent explorer started") && sa.includes("↳ ⚙ Read src/index.js") && sa.includes("✓ sub-agent explorer finished"), sa);
+  for (const text of ["please ~diff this", "run the ~terminal", "make a ~plan", "~failtool now", "use a ~subagent"]) {
+    const said = await ask(text);
+    assert.match(said, /echo\(|done/, text);
+    assert.doesNotMatch(said, /⚙|```|\*\*Plan\*\*|↳|✗/, `${text}: ${said}`);
+  }
   const w = await ask("something ~weird");
   assert.ok(w.includes("echo("), "an unknown update kind is ignored, the turn completes");
 });
@@ -1419,86 +1213,10 @@ test("rendering: refusal and title updates are surfaced; a crashing agent is exp
   const s3 = await r3.text(); assert.ok(s3.includes("about to crash") && s3.includes("_filament: fake failed:") && s3.includes("exited"), s3.slice(-600));
 });
 
-// ---- Phase 2 / 3: the client's own hands ----------------------------------------------------------------------
-const ZTOOLS = [
-  { type: "function", function: { name: "AskUserQuestion", parameters: { type: "object", properties: { questions: { type: "array" } }, required: ["questions"] } } },
-  { type: "function", function: { name: "TodoWrite", parameters: { type: "object", properties: { todos: { type: "array" } }, required: ["todos"] } } },
-  { type: "function", function: { name: "Read", parameters: { type: "object", properties: { file_path: { type: "string" }, offset: { type: "number" }, limit: { type: "number" } }, required: ["file_path"] } } },
-  { type: "function", function: { name: "Write", parameters: { type: "object", properties: { file_path: { type: "string" }, content: { type: "string" } }, required: ["file_path", "content"] } } },
-  { type: "function", function: { name: "Bash", parameters: { type: "object", properties: { command: { type: "string" }, timeout: { type: "number" }, description: { type: "string" } }, required: ["command"] } } },
-];
-// Drive a chat client's tool loop: run the tools Filament asks for with `runTool`, feed results back, until the reply ends.
-async function toolLoop(model, userText, runTool, { sessionId = `s-${Math.random().toString(36).slice(2, 8)}`, maxSteps = 8 } = {}) {
-  const messages = [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: userText }];
-  const calls = []; let text = "", last = null;
-  for (let step = 0; step < maxSteps; step++) {
-    const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { ...H, "x-session-id": sessionId }, body: JSON.stringify({ model, messages, tools: ZTOOLS, tool_choice: "auto" }) });
-    assert.equal(r.status, 200); last = await r.json(); const msg = last.choices[0].message; text += msg.content || "";
-    if (last.choices[0].finish_reason !== "tool_calls") return { text, calls, last, messages };
-    messages.push({ role: "assistant", content: msg.content, tool_calls: msg.tool_calls });
-    for (const tc of msg.tool_calls) { const input = JSON.parse(tc.function.arguments); calls.push({ name: tc.function.name, input, id: tc.id }); const out = await runTool(tc.function.name, input); messages.push({ role: "tool", tool_call_id: tc.id, content: typeof out === "string" ? out : JSON.stringify(out) }); }
-  }
-  throw new Error(`tool loop did not end in ${maxSteps} steps`);
-}
-
-test("client bridge: permissions = ask puts the question to the client as AskUserQuestion and continues the same turn", async () => {
-  const before = prompts().length;
-  const r = await toolLoop("ask/fake-a", "need perm for this", async (name, input) => { assert.equal(name, "AskUserQuestion"); assert.match(input.questions[0].question, /wants to run `Run command`\. Allow it\?/); assert.deepEqual(input.questions[0].options.map((o) => o.label), ["Allow", "Always", "Reject"]); return JSON.stringify({ questions: input.questions, answers: { [input.questions[0].question]: "Allow" } }); });
-  assert.equal(r.calls.length, 1); assert.ok(r.calls[0].id.startsWith("filament_act_"));
-  assert.ok(r.text.includes("permission:allow") && r.text.includes("echo(1)"), r.text);
-  assert.equal(prompts().length, before + 1, "one agent turn, not two");
-  // (fails before: no — a guard the mutation pass asked for: no one asked the reply that continued a turn for its run)
-  assert.equal(app.usage.list(1)[0].acp?.run?.status, "done", "the reply that continued the turn ran it as a run");
-  // the exact label refuses as it allows; words that hold a label pick nothing, and nothing picked refuses (a3)
-  const r2 = await toolLoop("ask/fake-a", "need perm again", async () => "Reject");
-  assert.ok(r2.text.includes("permission:no"), r2.text);
-  const r3 = await toolLoop("ask/fake-a", "need perm once more", async () => "The user chose: Allow");
-  assert.ok(r3.text.includes("permission:cancelled") && !r3.text.includes("permission:allow"), r3.text);
-  // Anthropic format, streaming: tool_use block, stop_reason tool_use, then the continuation
-  const sess = `s-${Math.random().toString(36).slice(2, 8)}`; const sysA = `Working directory: ${projDir}`;
-  const a1 = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "ask/fake-a", max_tokens: 200, stream: true, system: sysA, tools: [{ name: "AskUserQuestion", input_schema: { type: "object", properties: { questions: { type: "array" } } } }], messages: [{ role: "user", content: "perm check" }] }) });
-  const sa = await a1.text(); assert.ok(sa.includes('"type":"tool_use"') && sa.includes('"name":"AskUserQuestion"') && sa.includes('"stop_reason":"tool_use"'), sa.slice(-700));
-  const id = /"id":"(filament_act_[a-f0-9]+)"/.exec(sa)[1];
-  const a2 = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "ask/fake-a", max_tokens: 200, stream: false, system: sysA, tools: [{ name: "AskUserQuestion", input_schema: { type: "object", properties: { questions: { type: "array" } } } }], messages: [{ role: "user", content: "perm check" }, { role: "assistant", content: [{ type: "tool_use", id, name: "AskUserQuestion", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Allow" }] }] }) });
-  const j2 = await a2.json(); assert.equal(j2.stop_reason, "end_turn"); assert.match(j2.content.map((c) => c.text || "").join(""), /permission:allow/);
-});
-
-test("client bridge: the agent's plan becomes the client's TodoWrite; the turn keeps running meanwhile", async () => {
-  const r = await toolLoop("agent/fake-a", "make a ~plan then finish", async (name, input) => { assert.equal(name, "TodoWrite"); assert.ok(Array.isArray(input.todos) && input.todos.length === 2 && input.todos[0].content === "Read the failing test", JSON.stringify(input)); return "Todos have been modified successfully"; });
-  assert.ok(r.calls.length >= 1 && r.calls.every((c) => c.name === "TodoWrite"), JSON.stringify(r.calls.map((c) => c.name)));
-  assert.ok(r.text.includes("echo(") && !r.text.includes("**Plan**"), r.text);
-  const done = r.calls.at(-1).input.todos; assert.equal(done[0].status, "completed"); assert.equal(done[1].status, "in_progress");
-});
-
-// (fails before: no — a guard the mutation pass asked for: no plan came with the client bridge off)
-test("client bridge off: the agent's plan is drawn in the reply, never sent to the client's TodoWrite", async () => {
-  const up = app.config.upstreams.find((u) => u.id === "fake");
-  const was = up.acp.clientBridge; up.acp.clientBridge = "off";
-  try {
-    const r = await toolLoop("agent/fake-a", "make a ~plan then finish", async (name) => assert.fail(`the client was asked to run ${name}`));
-    assert.deepEqual(r.calls, []);
-    assert.ok(r.text.includes("**Plan**"), r.text);
-  } finally { up.acp.clientBridge = was; }
-});
-
-test("client bridge (full): file reads, writes and commands run through the client's Read, Write and Bash", async () => {
-  writeFileSync(join(projDir, "README.md"), "hello readme\nsecond line\n");
-  const seen = [];
-  const r = await toolLoop("full/fake-a", "~readfile then ~writefile then ~runcmd", async (name, input) => {
-    seen.push(name);
-    if (name === "Read") { assert.ok(String(input.file_path).endsWith("README.md")); return "     1\thello readme\n     2\tsecond line\n"; }
-    if (name === "Write") { assert.ok(String(input.file_path).endsWith("out.txt")); assert.equal(input.content, "hello from agent"); return "File written"; }
-    if (name === "Bash") { assert.equal(input.command, "echo hi"); return "hi\n"; }
-    throw new Error(`unexpected tool ${name}`);
-  });
-  assert.deepEqual(seen, ["Read", "Write", "Bash"]);
-  assert.ok(r.text.includes("read:hello readme") && r.text.includes("wrote") && r.text.includes("cmd:hi(exit 0)"), r.text);
-  assert.ok(!existsSync(join(projDir, "out.txt")), "the client wrote the file, not Filament");
-});
-
-test("client bridge (full) without client tools: Filament's own hands read, write and run under the permission policy", async () => {
+// ---- What Filament runs for an agent that asks it to ------------------------------------------------------------
+test("an agent that asks Filament for files and commands is served them under the permission policy", async () => {
   writeFileSync(join(projDir, "README.md"), "hello readme\n");
-  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "full/fake-b", messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "~readfile ~writefile ~runcmd" }] }) });
+  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "wait/fake-b", messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "~readfile ~writefile ~runcmd" }] }) });
   assert.equal(r.status, 200); const j = await r.json(); const t = j.choices[0].message.content;
   assert.ok(t.includes("read:hello readme") && t.includes("wrote") && /cmd:hi\(exit 0\)/.test(t), t);
   assert.equal(readFileSync(join(projDir, "out.txt"), "utf8"), "hello from agent");
@@ -1506,9 +1224,9 @@ test("client bridge (full) without client tools: Filament's own hands read, writ
 
 // (fails before: yes — the bug hunt of 10-30, AGT-5: Filament's own hands read whatever file an agent delegated, under
 // any policy, while its writes and commands were judged: under reject the agent read README.md)
-test("client bridge (full) without client tools: under reject, Filament's own hands read nothing for the agent, as they write and run nothing", async () => {
+test("under reject, Filament reads nothing for the agent, as it writes and runs nothing", async () => {
   writeFileSync(join(projDir, "README.md"), "hello readme\n");
-  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "fullno/fake-b", messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "~readfile" }] }) });
+  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "no/fake-b", messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "~readfile" }] }) });
   assert.equal(r.status, 200);
   const t = (await r.json()).choices[0].message.content;
   assert.match(t, /readerr:refused by Filament's permission policy \(reject\)/, t);
@@ -1556,74 +1274,15 @@ test("a command Filament runs for an agent ends with the agent, or once the agen
   }
 });
 
-test("a command Filament runs for an agent keeps each argument whole, and the question names them so (fails before: yes — the program and its arguments were joined unquoted: the question read `x&echo INJECTED a b` and the shell ran a second command)", async () => {
+// (fails before: yes — the program and its arguments were joined unquoted: the shell ran a second command)
+test("a command Filament runs for an agent keeps each argument whole", async () => {
   writeFileSync(join(projDir, "say.js"), "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
-  /** @type {string[]} */
-  const asked = [];
-  const r = await toolLoop("ask/fake-a", "~runargs", async (name, input) => {
-    assert.equal(name, "AskUserQuestion");
-    asked.push(input.questions[0].question);
-    return JSON.stringify({ questions: input.questions, answers: { [input.questions[0].question]: "Allow" } });
-  });
-  assert.equal(asked.length, 1, JSON.stringify(asked));
-  assert.ok(asked[0].includes("'x&echo INJECTED' 'a b'"), asked[0]);
-  assert.ok(r.text.includes('argv:["x&echo INJECTED","a b"](exit 0)'), r.text);
+  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "wait/fake-a", messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "~runargs" }] }) });
+  const t = (await r.json()).choices[0].message.content;
+  assert.ok(t.includes('argv:["x&echo INJECTED","a b"](exit 0)'), t);
 });
 
-test("client bridge: stale tool results and a new message during a wait are handled in words", async () => {
-  // results for an action Filament never issued (it restarted): a sentence, no agent call
-  const before = prompts().length;
-  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "agent/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "hello" }, { role: "assistant", content: null, tool_calls: [{ id: "filament_act_deadbeef0000", type: "function", function: { name: "AskUserQuestion", arguments: "{}" } }] }, { role: "tool", tool_call_id: "filament_act_deadbeef0000", content: "Allow" }] }) });
-  const j = await r.json(); assert.match(j.choices[0].message.content, /has already ended/); assert.equal(prompts().length, before);
-  // the agent waits for a permission answer; the user sends a new message instead: the old turn is cancelled and its leftovers shown
-  const sess = `s-${Math.random().toString(36).slice(2, 8)}`;
-  const first = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "ask/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "perm one" }] }) });
-  const j1 = await first.json(); assert.equal(j1.choices[0].finish_reason, "tool_calls");
-  const second = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "ask/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "perm one" }, { role: "assistant", content: "…" }, { role: "user", content: "never mind, do something else" }] }) });
-  const j2 = await second.json(); const t2 = j2.choices[0].message.content;
-  // This upstream has hints off (the default), so Filament's prose label is gone but the previous turn's own output is
-  // still delivered, still separated by a rule, and still explained on the record.
-  assert.ok(t2.includes("permission:cancelled") && t2.includes("echo(2)"), `the previous turn's buffered output is still delivered: ${t2}`);
-  assert.ok(t2.includes("---"), "and a rule still separates the two turns, so they do not merge into one blob");
-  assert.ok(!t2.includes("_filament:"), `but Filament does not speak in the reply with hints off: ${t2}`);
-  const rec2 = app.usage.list(3).find((r) => (r.priorChanges || []).some((c) => /buffered event/.test(c)) || (r.changes || []).some((c) => /buffered event/.test(c)));
-  assert.ok(rec2, "the record explains the carry-over instead");
-  assert.match(JSON.stringify([...(rec2.priorChanges || []), ...(rec2.changes || [])]), /buffered event\(s\) from the previous turn delivered first/);
-});
-
-test("native toolset: the agent gets Filament's MCP tools instead of its built-ins; Read runs through the client, Glob/Grep/Edit locally", async () => {
-  writeFileSync(join(projDir, "README.md"), "hello readme\n"); writeFileSync(join(projDir, "notes.txt"), "alpha\nbeta gamma\n");
-  const sess = `s-${Math.random().toString(36).slice(2, 8)}`; const sys = `Working directory: ${projDir}`; const HS = { ...H, "x-session-id": sess };
-  const A = fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: HS, body: JSON.stringify({ model: "native/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: sys }, { role: "user", content: "hang here" }] }) });
-  await new Promise((r) => setTimeout(r, 500));
-  const p = prompts().at(-1); assert.equal(p.mcp, 1, "Filament's MCP server was passed to the agent"); assert.equal(p.disableBuiltIn, true); assert.ok(String(p.mcpUrl).includes("/mcp/"), p.mcpUrl);
-  assert.equal(p.mcpInit, 200, "the toolset answers while session/new is still open (Claude Code connects then)"); assert.equal(p.mcpTools, 8, "the six file tools, the chat's own recall (11-06) and Filament's door, as no probe measured its program; no Space, its project has none made (10-29)");
-  const rpc = (m) => fetch(p.mcpUrl, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(m) }).then((r) => r.json());
-  const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
-  assert.equal(init.result.serverInfo.name, "filament"); assert.equal(init.result.protocolVersion, "2025-06-18");
-  const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }); assert.deepEqual(list.result.tools.map((t) => t.name), ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "filament_recall", "mcp"], "and the chat's own recall (11-06), and Filament's door");
-  const glob = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "Glob", arguments: { pattern: "*.txt", path: projDir } } }); assert.match(glob.result.content[0].text, /notes\.txt/);
-  const grep = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "Grep", arguments: { pattern: "beta", path: projDir, output_mode: "content" } } }); assert.match(grep.result.content[0].text, /notes\.txt:2:beta gamma/);
-  // Read goes through the client's own Read tool: the pending chat reply ends with that tool call, the client answers, the MCP call resolves
-  const readP = rpc({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "Read", arguments: { file_path: join(projDir, "README.md") } } });
-  const a = await (await A).json(); assert.equal(a.choices[0].finish_reason, "tool_calls", JSON.stringify(a).slice(0, 300)); const tc = a.choices[0].message.tool_calls[0]; assert.equal(tc.function.name, "Read"); assert.ok(JSON.parse(tc.function.arguments).file_path.endsWith("README.md"));
-  const hangUp = new AbortController();
-  const B = fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: HS, signal: hangUp.signal, body: JSON.stringify({ model: "native/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: sys }, { role: "user", content: "hang here" }, { role: "assistant", content: a.choices[0].message.content, tool_calls: a.choices[0].message.tool_calls }, { role: "tool", tool_call_id: tc.id, content: "     1\thello readme" }] }) });
-  const read = await readP; assert.match(read.result.content[0].text, /hello readme/);
-  // The fake stays silent after the read: the client hanging up ends its turn, as no clock does.
-  hangUp.abort(); await B.catch(() => {});
-  // with the turn over, tools still work locally
-  const edit = await rpc({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "Edit", arguments: { file_path: join(projDir, "notes.txt"), old_string: "alpha", new_string: "ALPHA" } } });
-  assert.match(edit.result.content[0].text, /Successfully replaced 1 block in .*notes\.txt/); assert.ok(readFileSync(join(projDir, "notes.txt"), "utf8").startsWith("ALPHA"));
-  const bad = await rpc({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "Edit", arguments: { file_path: join(projDir, "notes.txt"), old_string: "zzz", new_string: "y" } } }); assert.equal(bad.result.isError, true);
-  const unknown = await fetch(`http://127.0.0.1:${port}/mcp/nope`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) }); assert.equal(unknown.status, 404);
-});
-
-test("parallel client actions go out in one reply; housekeeping summaries never wait behind a live turn", async () => {
-  writeFileSync(join(projDir, "a.txt"), "A"); writeFileSync(join(projDir, "b.txt"), "B");
-  const r = await toolLoop("full/fake-p", "~readfile2 now", async (name, input) => { assert.equal(name, "Read"); return String(input.file_path).endsWith("a.txt") ? "     1\tA" : "     1\tB"; });
-  assert.equal(r.calls.length, 2, "both reads in one reply"); assert.ok(r.text.includes("two:A+B"), r.text);
-  const legs = app.usage.list(3).filter((x) => x.acp?.clientAction); assert.ok(legs.some((x) => x.acp.clientAction.calls === 2), JSON.stringify(legs.map((x) => x.acp.clientAction)));
+test("housekeeping summaries never wait behind a live turn", async () => {
   // a compaction / summary request from the client is answered by Filament, not queued behind the agent
   const before = prompts().length;
   const s = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: H, body: JSON.stringify({ model: "agent/fake-a", messages: [{ role: "system", content: "Summarize the conversation below for a compact context. This is not a conversation; do not answer the user." }, { role: "user", content: "User asked about login bugs. Assistant found two." }] }) });
@@ -1701,40 +1360,4 @@ test("P9.1: an agent started from a Claude Code terminal is not told it is neste
     assert.ok(note, `the record names the withheld variables: ${rec.changes.join(" | ").slice(-300)}`);
     assert.match(note, /CLAUDECODE/, "including the nested-session marker that was actually present");
   } finally { if (had == null) delete process.env.CLAUDECODE; else process.env.CLAUDECODE = had; }
-});
-
-// (fails before: yes — the review of 11-10: an agent that declares no HTTP MCP support was handed none of Filament's
-// server, its built-in tools left on and `native` given up, though ACP asks every agent to take MCP over stdio)
-test("P9.2: an agent that declares no HTTP MCP support is handed Filament's MCP server over stdio, through the relay, and native is in force", async () => {
-  // Until P9.2 the URL was pushed regardless of `agentCapabilities.mcpCapabilities.http`, so on such an agent `native`
-  // and `steering` silently never connected. Since, it went without them; now the relay carries them to it.
-  writeFileSync(join(projDir, "README.md"), "hello readme\n");
-  const sess = `nomcp-${Math.random().toString(36).slice(2, 8)}`;
-  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "nomcp/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "hello" }] }) });
-  assert.equal(r.status, 200, await r.text().catch(() => ""));
-  const p = prompts().at(-1);
-  assert.equal(p.mcp, 1, "Filament's server reached session/new");
-  assert.equal(p.mcpVia, "stdio", "as a server the agent starts");
-  assert.equal(p.mcpInit, 200, "whose handshake went through to Filament");
-  assert.equal(p.mcpTools, 8, "with the six file tools, the chat's own recall and Filament's door listed, as over HTTP");
-  assert.equal(p.disableBuiltIn, true, "and the built-ins are off: native is genuinely in force");
-  const rec = app.usage.list(1)[0];
-  assert.equal(rec.acp.bridge, "native");
-  const all = [...(rec.priorChanges || []), ...(rec.changes || [])].join(" | ");
-  assert.match(all, /takes no MCP server over HTTP \(mcpCapabilities\.http\): Filament's tools reach it over stdio, through Filament's relay/, `the record says how: ${all.slice(-400)}`);
-  assert.ok(!/declares no HTTP MCP support/.test(all), "and claims nothing lost");
-});
-
-test("P9.2: an agent that declares HTTP MCP support is offered the server exactly as before, and an agent that omits the field keeps the old behaviour", async () => {
-  // The positive declaration must change nothing; and `fakenative` (no mcpCapabilities at all) is exercised by the
-  // native toolset test above — an older agent that predates the field is unknown, and unknown is not "no".
-  const sess = `httpmcp-${Math.random().toString(36).slice(2, 8)}`;
-  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { ...H, "x-session-id": sess }, body: JSON.stringify({ model: "httpmcp/fake-a", tools: ZTOOLS, messages: [{ role: "system", content: `Working directory: ${projDir}` }, { role: "user", content: "hello" }] }) });
-  assert.equal(r.status, 200, await r.text().catch(() => ""));
-  const p = prompts().at(-1);
-  assert.equal(p.mcp, 1, "Filament's MCP server was passed"); assert.equal(p.disableBuiltIn, true, "and the built-ins are off: native is genuinely in force");
-  assert.equal(p.mcpTools, 8, "with the six file tools, the chat's own recall (11-06) and Filament's door listed; no Space, its project has none made (10-29)");
-  const rec = app.usage.list(1)[0];
-  assert.equal(rec.acp.bridge, "native");
-  assert.ok(![...(rec.priorChanges || []), ...(rec.changes || [])].some((c) => /declares no HTTP MCP support/.test(c)), "and no capability note is written when nothing was lost");
 });

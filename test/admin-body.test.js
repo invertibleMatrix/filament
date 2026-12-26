@@ -15,7 +15,7 @@ test("a malformed admin body is refused once and no route acts on it", async () 
     },
   });
   try {
-    const failover = await t.api("/api/failover", { method: "POST", body: "{not json" });
+    const failover = await t.api("/api/config/fields", { method: "PATCH", body: "{not json" });
     assert.equal(failover.status, 400);
     assert.deepEqual(await failover.json(), { error: "invalid JSON body" });
     assert.equal(t.app.config.rules.resilience.failover, false, "the refused body did not flip failover");
@@ -34,7 +34,7 @@ test("a malformed admin body is refused once and no route acts on it", async () 
       "one answer, the reader's — not the handler's second one",
     );
 
-    const ok = await t.api("/api/failover", { method: "POST", body: { enabled: true } });
+    const ok = await t.api("/api/config/fields", { method: "PATCH", body: { set: { "rules.resilience.failover": true } } });
     assert.equal(ok.status, 200, "a well-formed body still reaches the route");
     assert.equal(t.app.config.rules.resilience.failover, true);
   } finally {

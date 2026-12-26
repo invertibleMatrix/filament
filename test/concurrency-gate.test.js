@@ -2,8 +2,8 @@
 // function (HarnessV3-AtHome AH-F5); the ceiling a 429 teaches is slot-waits.test.js's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConcurrencyGate } from "../src/resilience.js";
-import { HealthBoard } from "../src/resilience.js";
+import { ConcurrencyGate } from "../src/services/health.js";
+import { HealthBoard } from "../src/services/health.js";
 import { mockTimers } from "./helpers/clock.js";
 
 const one = () => ({ cap: 1, liftsAt: null });

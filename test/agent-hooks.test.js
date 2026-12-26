@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
 import { SLEEP_REFUSAL } from "../src/app/agent/tools.js";
-import { objectionPictures } from "../src/core/refusal-words.js";
 import { createAgentHookDoor, HOOK_ANSWER_MS, PRE_COMPACT_ANSWER } from "../src/http/agent-hooks.js";
 import { SUMMARY_KEEPS, SUMMARY_SHAPE } from "../src/app/sessions/compaction.js";
 import { pathShown } from "../src/http/front-door.js";
@@ -261,7 +260,7 @@ describe("the session's options", () => {
     const init = claudeInit(version);
     /** @type {string[]} */
     const notes = [];
-    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose, cacheTtl }, prior, ownTtl, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}), ...(accountToolsOff ? { accountToolsOff } : {}), ...(skillOverrides ? { skillOverrides } : {}) });
+    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose, cacheTtl }, prior, ownTtl, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}), ...(accountToolsOff ? { accountToolsOff } : {}), ...(skillOverrides ? { skillOverrides } : {}) });
     return { p, notes, settings: /** @type {any} */ (p.sessionMeta)._meta?.claudeCode?.options?.settings };
   };
 
@@ -495,10 +494,11 @@ describe("end to end, with Claude's fake adapter", () => {
   test("each hook a turn's Claude POSTs reaches the turn, is answered {}, and is counted on its record; the next turn at the same token opens nothing again", async () => {
     let calls = "";
     const t = await startApp({
+      memory: true,
       configure: (cfg, { dataDir }) => {
         calls = join(dataDir, "calls.jsonl");
-        // Steering offers Filament's server to an outside client's turn: the session holds a token of Filament's.
-        cfg.upstreams = [{ id: "cc", name: "cc", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: dataDir, permissions: "allow-all", steering: true } }];
+        // Memory gives an outside client's turn Filament's server: the session holds a token of Filament's.
+        cfg.upstreams = [{ id: "cc", name: "cc", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: dataDir, permissions: "allow-all" } }];
         cfg.routes = [{ match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true }];
       },
     });
@@ -530,10 +530,10 @@ describe("end to end, with Claude's fake adapter", () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-hooks-restart-"));
     const stateFile = join(dir, "acp-sessions.json");
     const calls = join(dir, "calls.jsonl");
-    const up = { id: "cc", name: "cc", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_OWN_COMPACT: "1", FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: dir, permissions: "allow-all", steering: true } };
+    const up = { id: "cc", name: "cc", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_OWN_COMPACT: "1", FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: dir, permissions: "allow-all" } };
     const MCP = "http://127.0.0.1:9";
     /** @param {AcpBridge} b @param {string} text */
-    const say = (b, text) => b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body: { model: "m", max_tokens: 100, messages: [{ role: "user", content: text }] }, conversationId: "chat", onEvent: () => {}, mcpBase: MCP, toolsAt: { chain: null, turn: null, graph: false } });
+    const say = (b, text) => b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body: { model: "m", max_tokens: 100, messages: [{ role: "user", content: text }] }, conversationId: "chat", onEvent: () => {}, mcpBase: MCP, toolsAt: { chain: null, turn: null, graph: true } });
     const one = new AcpBridge(/** @type {any} */ ({ log: () => {}, stateFile }));
     /** @type {AcpBridge | null} */
     let two = null;
@@ -743,89 +743,6 @@ describe("the hook before a call, answered as Filament's loop answers its own ca
     assert.equal(r.status, 200);
     assert.match((await r.json()).content.map((/** @type {any} */ b) => b.text || "").join(""), /permbash: hook-deny/);
     assert.match(preHooks(from)[0].out?.permissionDecisionReason, /^Not run: bash needs the developer's approval in this session, and this turn was sent with nobody at the page to ask\./);
-  });
-
-  // (fails before: yes — a coding agent's turn took no veto: the objection was refused at the mailbox, and Claude ran
-  // the calls it had proposed)
-  test("the person's objection refuses Claude's next call in their words, and the turn goes on", async () => {
-    fresh();
-    const id = await session("auto");
-    const from = lines(calls).length;
-    const t = await turn(id, "~queue3");
-    await q1Began(t.runId);
-    const steered = await steer(t.runId, { kind: "veto", text: "not that file", from: "chat", images: [{ name: "shot.png", mediaType: "image/png", data: "iVBORw0KGgo=" }] });
-    assert.equal(steered.status, 200, await steered.clone().text());
-    const veto = String((await steered.json()).message.id);
-    writeFileSync(join(gates, "q1"), "");
-    await until(() => preHooks(from).length >= 3, "q3's hook");
-    writeFileSync(join(gates, "q3"), "");
-    writeFileSync(join(gates, "end"), "");
-    assert.match(await words(t.res), /done/, "the turn went on");
-    const [first, second, third] = preHooks(from);
-    assert.notEqual(first.out?.permissionDecision, "deny", "the call that ran before it stands");
-    // (fails before: yes — the reviewer's of k2: its pictures were dropped, the words saying nothing of them)
-    assert.equal(second.out?.permissionDecisionReason, 'Not run: the developer objected before it ran — "not that file", with a picture, which follows in a message of their own. Weigh that before proposing it again.');
-    // (fails before: no — a guard: an objection is done with once the model moved on, a call of its next message runs)
-    assert.equal(third.answer, "{}", "q3 came in the model's next message");
-    // (fails before: yes — the reviewer's of k2: the veto was read as the hook took it, before its answer went; handed now,
-    // it is read once the refusal reached Claude)
-    const evs = await runEvents(t.runId);
-    const sentAt = evs.findIndex((e) => e.type === "steer-sent" && e.ids?.includes(veto));
-    const readAt = evs.findIndex((e) => e.type === "steer-read" && e.ids?.includes(veto));
-    assert.ok(sentAt >= 0 && readAt > sentAt, JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
-    // (fails before: yes — the same: its pictures reached Claude nowhere)
-    assert.ok(lines(calls).some((c) => c.method === "queued prompt" && c.images === 1 && c.words === objectionPictures(1)), "its picture followed, as a note's go");
-    const rec = await record(t.runId);
-    assert.ok((rec.priorChanges || []).some((/** @type {string} */ c) => /the developer objected to .* before they ran/.test(c)), JSON.stringify(rec.priorChanges));
-  });
-
-  // (fails before: yes — the reviewer's of k2: the veto was read as its hook took it, so one whose refusal never reached
-  // Claude was lost — neither heard nor sent again)
-  test("an objection whose refusal never reached Claude stays unread, for the turn's end to send it on", async () => {
-    fresh();
-    const id = await session("auto");
-    const from = lines(calls).length;
-    const t = await turn(id, "~queue ~hooklate q2");
-    await q1Began(t.runId);
-    const steered = await steer(t.runId, { kind: "veto", text: "not that file", from: "chat" });
-    assert.equal(steered.status, 200, await steered.clone().text());
-    const veto = String((await steered.json()).message.id);
-    writeFileSync(join(gates, "q1"), "");
-    await until(() => preHooks(from).length >= 2, "q2's hook");
-    writeFileSync(join(gates, "q2"), "");
-    writeFileSync(join(gates, "end"), "");
-    await words(t.res);
-    assert.ok(preHooks(from)[1].error, "q2's hook was hung up unanswered");
-    await until(async () => (await runEvents(t.runId)).some((x) => x.type === "run-end"), "the run's end");
-    const evs = await runEvents(t.runId);
-    assert.ok(!evs.some((e) => e.type === "steer-read" && e.ids?.includes(veto)), "never read");
-    assert.ok(evs.some((e) => e.type === "steer-unread" && e.ids?.includes(veto)), "unread at the run's end, for the page to send as the next message");
-  });
-
-  // (fails before: yes — the reviewer's of k2: the hook took the veto however the person's settings kept it from Claude;
-  // s4r-ask: none was taken, though its asks and its turn's end could carry it)
-  test("where the person's own Claude settings keep its hooks out, an objection waits for its asks instead, and one none took goes as its turn would end", async () => {
-    fresh();
-    const held = join(root, "held");
-    mkdirSync(join(held, ".claude"), { recursive: true });
-    writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
-    const from = lines(calls).length;
-    const t = await turn(await session("auto", { cwd: held }), "~queue");
-    let veto = "";
-    try {
-      await q1Began(t.runId);
-      assert.equal((await runOf(t.runId)).meta.vetoes, true);
-      const r = await steer(t.runId, { kind: "veto", text: "not that file", from: "chat" });
-      assert.equal(r.status, 200, await r.clone().text());
-      veto = String((await r.json()).message.id);
-    } finally {
-      // Its steps end whatever was found, so no step of its waits on the next test's gates.
-      for (const g of ["q1", "q2", "end"]) writeFileSync(join(gates, g), "");
-      await words(t.res);
-    }
-    assert.equal(preHooks(from).length, 0, "no hook of Filament's reached it");
-    const evs = await runEvents(t.runId);
-    assert.ok(evs.some((e) => e.type === "steer-read" && e.ids?.includes(veto)), "read once the prompt its turn's end sent reached it");
   });
 
   // (fails before: yes — the reviewer's of k2: the look at the hook took the switch's move, which no verdict then said)

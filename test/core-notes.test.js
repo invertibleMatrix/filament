@@ -11,7 +11,7 @@ import {
   appendNotes,
   cwdSourceText,
 } from "../src/core/notes.js";
-import { determineCwd } from "../src/acp.js";
+import { determineCwd } from "../src/adapters/agents/acp/bridge.js";
 
 /** @typedef {import("../src/core/notes.js").Note} Note */
 
@@ -114,16 +114,6 @@ const samples = [
       {
         mustSay: false,
         text: "1 attached file(s) could not be delivered to Cursor; paste the text or give it the file's path.",
-      },
-    ],
-  },
-  {
-    note: { kind: "permissions-unanswerable" },
-    record: "acp: permissions ask: the client has no question tool, so the prompt was allowed once",
-    hints: [
-      {
-        mustSay: true,
-        text: "Cursor's permission policy is “ask”, but this chat tool declares no question tool, so its prompts were allowed once; Claude Code offers AskUserQuestion and gets real prompts.",
       },
     ],
   },

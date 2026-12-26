@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeRules, parseModelSuffix, shapeAnthropic, shapeOpenAI, shapeHeaders } from "../src/rules.js";
+import { mergeRules, parseModelSuffix, shapeAnthropic, shapeOpenAI, shapeHeaders } from "../src/core/shaping.js";
 import { upstreamModelOf } from "../src/app/plan.js";
 import { findRoute } from "../src/core/routing.js";
 import { traitsOf } from "../src/core/model-traits.js";

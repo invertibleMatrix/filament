@@ -50,7 +50,7 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
         cfg.upstreams = [
           { id: "coder", name: "coder", type: "acp", acp: acp("allow-all") },
           { id: "refuser", name: "refuser", type: "acp", acp: acp("reject") },
-          { id: "hands", name: "hands", type: "acp", acp: { ...acp("allow-all"), clientBridge: "full" } },
+          { id: "hands", name: "hands", type: "acp", acp: acp("allow-all", { FAKE_ACP_ANYWAY: "1" }) },
           { id: "claudeish", name: "claudeish", type: "acp", acp: acp("allow-all", { FAKE_ACP_CONFIG: "1", FAKE_ACP_CALLS: calls }) },
         ];
         cfg.routes = ["coder", "refuser", "hands", "claudeish"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
@@ -298,7 +298,7 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
     const second = await allowOnce();
     const offer = (await runEvents(second.runId)).find((e) => e.type === "permission-offer");
     assert.deepEqual([offer?.tool, offer?.shape, offer?.count], ["bash", "npm test", 2]);
-    const item = (await (await shim.api("/api/memory/items?kind=permission&limit=50")).json()).items.find((/** @type {any} */ x) => x.id === offer.itemId);
+    const item = shim.app.memory.archive?.items.list({ kind: "permission", limit: 50 }).find((/** @type {any} */ x) => x.id === offer.itemId);
     assert.deepEqual([item?.text, item?.status], ["bash: npm test", "inferred"]);
     assert.ok((await judged(second.runId)).includes(`permission: an always-allow for "bash: npm test" was offered (memory item ${offer.itemId}, inferred)`));
     const third = await allowOnce();
@@ -392,7 +392,7 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
       assert.equal((await runEvents(t.runId)).some((e) => e.type === "permission-offer"), false, `yes ${i + 1}`);
       assert.ok((await judged(t.runId)).every((x) => !/an always-allow for/.test(x)), `yes ${i + 1}`);
     }
-    const items = (await (await shim.api("/api/memory/items?kind=permission&limit=50")).json()).items;
+    const items = shim.app.memory.archive?.items.list({ kind: "permission", limit: 50 });
     assert.equal(items.some((/** @type {any} */ x) => x.text === "bash: make"), false, items.map((/** @type {any} */ x) => x.text).join(", "));
   });
 

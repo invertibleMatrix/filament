@@ -1363,9 +1363,6 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .ix-head-ic { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: #fff; background: var(--color-sys-orange); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 2px rgba(0, 0, 0, 0.25); }
 .ix-head-ic.ask { background: var(--aq-accent); color: #fff; }
 .ix-head-ic svg { width: 15px; height: 15px; }
-/* A review rule's ask (HarnessV4_Space_Plan SG-D13): the rule at the head's end, the Reviewer's second look under it. */
-.ix-rule { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-xs); font-weight: 400; color: var(--aq-label-3); }
-.ix-rule code { font-family: var(--mono); font-size: 0.95em; color: var(--aq-label-2); }
 /* The Reviewer's second look: purple is the Reviewer's, its five lines numbered, its label words bold. */
 .slk { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid color-mix(in oklab, var(--color-sys-purple) 45%, var(--aq-hairline)); border-radius: 10px; background: color-mix(in oklab, var(--color-sys-purple) 14%, transparent); font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label); }
 .slk-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--aq-label); }

@@ -34,7 +34,6 @@
     "docs": "node scripts/gen-docs.js",
     "acp-schema": "node scripts/acp-schema.mjs",
     "codex-schema": "node scripts/codex-schema.mjs",
-    "app": "node scripts/app.mjs",
     "desktop": "electron desktop/main.js",
     "test:desktop": "node scripts/desktop-drive.mjs",
     "dist": "node scripts/dist.mjs",

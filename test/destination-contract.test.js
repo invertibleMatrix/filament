@@ -71,16 +71,11 @@ function agentContract(/** @type {Destination} */ dest) {
   for (const m of [
     "run",
     "turnForRequest",
-    "resume",
     "interrupt",
     "drain",
-    "detach",
-    "attach",
-    "peekByRequest",
     "forgetByRequest",
     "listSessions",
     "listModels",
-    "offer",
     "processInfo",
     "test",
   ])

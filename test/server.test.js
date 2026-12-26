@@ -1,8 +1,8 @@
 // Integration: real Filament server in front of a fake upstream that records what it receives.
 import { test as t0 } from "node:test";
-import { UsageStore, localDay, rateNow, addWriting, writingRate } from "../src/usage.js";
+import { UsageStore, localDay, rateNow, addWriting, writingRate } from "../src/services/records.js";
 t0("pricing keys may be spelled like the model name; the longest prefix wins", async () => {
-  const { estimateCost } = await import("../src/usage.js");
+  const { estimateCost } = await import("../src/services/records.js");
   const table = { "grok-4.6": { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 }, "grok-4": { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } };
   assert.equal(estimateCost("grok-4.6", { input: 1_000_000, output: 0 }, table), 2, "dot spelling in the key matches the model");
   assert.equal(estimateCost("xai/grok-4.6-high", { input: 0, output: 1_000_000, cacheRead: 1_000_000 }, table), 6.5, "provider prefix and effort suffix are ignored; cache read priced");
@@ -319,13 +319,14 @@ test("failover order: an unknown model on the primary moves to the next entry wi
 });
 
 test("failover switch: off means backups are ignored and the primary's failure reaches the client", async () => {
-  const r0 = await fetch(`http://127.0.0.1:${shimPort}/api/failover`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: false }) }); assert.equal((await r0.json()).enabled, false);
+  const setFailover = async (on) => { const r = await fetch(`http://127.0.0.1:${shimPort}/api/config/fields`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ set: { "rules.resilience.failover": on } }) }); assert.equal(r.status, 200, await r.text()); };
+  await setFailover(false);
   await fetch(`http://127.0.0.1:${shimPort}/api/health/fake/reset`, { method: "POST" });
   fakeMode = "fail-once"; failOnce = true; seen = [];
   const r = await call("/v1/messages", { ...agentBody, stream: false });
   assert.equal(r.status, 529, "no fallback when failover is off"); assert.equal(seen.length, 1);
   const rec = app.usage.list(1)[0]; assert.ok(rec.changes.some((x) => /failover is off/.test(x)), rec.changes.join("; "));
-  const r1 = await fetch(`http://127.0.0.1:${shimPort}/api/failover`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: true }) }); const j1 = await r1.json(); assert.equal(j1.enabled, true); assert.ok(j1.routesWithBackups.some((x) => x.match === "claude-*" && x.chain.join(",") === "fake,fake2"));
+  await setFailover(true);
   await fetch(`http://127.0.0.1:${shimPort}/api/health/fake/reset`, { method: "POST" }); fakeMode = "stream";
 });
 

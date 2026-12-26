@@ -126,7 +126,7 @@ function receiptEl() {
 }
 
 /**
- * Filament's note into its run (why a call of its was refused, a command that keeps failing, an objection's pictures)
+ * Filament's note into its run (why a call of its was refused, a command that keeps failing)
  * as one line beside its shield (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 6): its first
  * sentence (labels.js `noteLine`), its words whole folded under What it was told, its receipt beside; code in its
  * backticks drawn as code (md-stream.js `inline`, which escapes the rest). A note of one sentence reads whole on its

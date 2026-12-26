@@ -2,7 +2,7 @@
 // An agent's question in one shape (HarnessV3-ACP AC2-4). Each agent asks in its own terms: ACP's elicitation (a form,
 // or a link to open), Cursor's questions and the plan it proposes, Codex's questions and its MCP servers' elicitations,
 // Grok Build's questions, and the plan an agent proposes through a permission (Claude's). Each is read here into one form, which the page draws
-// and an outside client's question tool carries, and the person's answer is written back in the asking agent's terms.
+// and the person's answer is written back in the asking agent's terms.
 // In a harness session the switch answers every other permission, and one it asks about is the loop's own question
 // (HarnessV3-ACP AC3-2). Pure: no I/O.
 import { headChars } from "../../core/text.js";
@@ -25,13 +25,11 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
  *   `wants`: the value the agent reads back (a form's field type); `other`: the form's field that takes the words
  *   written beside this one's choices (Claude's "Other"); `preset`/`presetWords`: the form's defaults
  * @typedef {{ tool: string, command: string, reason: string, changes: import("../../core/types.js").FileChange[],
- *   changesLeft: number, offer: { itemId: number, tool: string, shape: string } | null, review?: string,
- *   look?: import("../../core/second-look.js").LookRef | null, always?: true,
+ *   changesLeft: number, offer: { itemId: number, tool: string, shape: string } | null, always?: true,
  *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] }, hears?: true }} JudgedAsk
  *   a permission the session's switch asks about (HarnessV3-ACP AC3-2), as the loop's permission card draws it: the
  *   loop's tool the request reads as, the command whole, why it asks apart from it, each file it changes as its diff
- *   and how many more past those (AC3's drive D5), and the project's always-allow waiting for the call's shape — or,
- *   where a review rule asks (HarnessV4_Space_Plan SG-D13), the rule and its second look; `always`: the agent offers
+ *   and how many more past those (AC3's drive D5), and the project's always-allow waiting for the call's shape; `always`: the agent offers
  *   only to always allow it; `keeps`: what "Always allow in this chat" would keep of the command, where the project
  *   offers no always-allow for it (d-allow, app/agent/chat-always.js); `hears`: the agent hears the answer's words
  *   itself, as its refusal (a pre-tool hook holds the ask, k2), so nobody need tell it them after — till the hook hands
@@ -661,26 +659,24 @@ export const cardHandedOver = (form) => HANDED.has(form);
 /**
  * A permission the session's switch asks the person about (HarnessV3-ACP AC3-2), in the loop's words: its question
  * (the gate's, or a rule's), the command whole and why it asks, the files it changes as their diffs, and the
- * always-allow waiting for the call's shape — or, where a review rule asks (HarnessV4_Space_Plan SG-D13), the rule and
- * its second look, with no always-allow. It is answered Allow or Deny — Deny with the person's words, which go to
+ * always-allow waiting for the call's shape. It is answered Allow or Deny — Deny with the person's words, which go to
  * the agent as their message — or judged again when the switch moves (`switched`). `always`: the agent offers only to
  * always allow it, so Allow grants that, as its card says. `keeps`: what "Always allow in this chat" would keep
  * (d-allow) — the page presses that first, on the session's route, and then answers Allow.
  * @param {{ agent: string, call?: string | null, tool: string, words: string, command?: string, reason?: string,
  *   changes?: import("../../core/types.js").FileChange[], changesLeft?: number,
- *   offer?: { itemId: number, tool: string, shape: string } | null, review?: string | null,
- *   look?: import("../../core/second-look.js").LookRef | null, always?: boolean,
+ *   offer?: { itemId: number, tool: string, shape: string } | null, always?: boolean,
  *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] } | null, hears?: boolean }} o
  * @returns {AskForm}
  */
-export function fromJudged({ agent, call = null, tool, words, command = "", reason = "", changes = [], changesLeft = 0, offer = null, review = null, look = null, always = false, keeps = null, hears = false }) {
+export function fromJudged({ agent, call = null, tool, words, command = "", reason = "", changes = [], changesLeft = 0, offer = null, always = false, keeps = null, hears = false }) {
   const choices = JUDGED_CHOICES.map((c) => (always && c.id === "allow" ? { ...c, description: ALWAYS_ALLOW_WORDS } : { ...c }));
   return form("permission", "switch", {
     agent,
     title: keep(words),
     call,
     questions: [question("permission", { prompt: keep(words), choices, words: "text", required: true })],
-    judged: { tool, command: keep(command, JUDGED_COMMAND_CHARS), reason: keep(reason), changes, changesLeft, offer, ...(review ? { review, look } : {}), ...(always ? { always: true } : {}), ...(keeps ? { keeps } : {}), ...(hears ? { hears: true } : {}) },
+    judged: { tool, command: keep(command, JUDGED_COMMAND_CHARS), reason: keep(reason), changes, changesLeft, offer, ...(always ? { always: true } : {}), ...(keeps ? { keeps } : {}), ...(hears ? { hears: true } : {}) },
   });
 }
 
@@ -959,120 +955,4 @@ export function toGrokQuestion(f, a) {
 export function toPermission(a) {
   const id = a?.outcome === "answered" ? a.answers?.permission?.chosen?.[0] : null;
   return id ? { outcome: { outcome: "selected", optionId: String(id) } } : { outcome: { outcome: "cancelled" } };
-}
-
-/**
- * The questions an outside client's question tool is asked: a form's own (a plan's ways on, where its agent offers
- * them), and a plan or a link as one question with its two answers (and the person's words, a plan's reason to reject
- * it).
- * @param {AskForm} f @returns {AskQuestion[]}
- */
-export function clientQuestions(f) {
-  if (f.kind === "plan" && !f.questions.length)
-    return [
-      question("plan", {
-        header: "Plan",
-        prompt: `Accept the plan “${f.plan?.name || f.agent || "proposed"}”?${f.plan?.overview ? ` ${f.plan.overview}` : ""}`,
-        choices: [
-          { id: "accepted", label: "Accept", description: "the agent goes on with this plan" },
-          { id: "rejected", label: "Reject", description: "the agent plans again" },
-        ],
-        words: "text",
-      }),
-    ];
-  if (f.kind === "link")
-    return [
-      question("link", {
-        header: "Link",
-        prompt: `${f.title ? `${f.title} ` : ""}Open ${f.link?.url || "the link"}?`,
-        choices: [
-          { id: "accepted", label: "Open it", description: "you open the link yourself" },
-          { id: "declined", label: "Decline", description: "the agent goes on without it" },
-        ],
-      }),
-    ];
-  return f.questions;
-}
-
-/**
- * What an outside client's question tool says each question was answered, in its machine format, as it was written:
- * a JSON object of question to answer (beside the tool's input, under `answers`, or not), the answer a string or a list
- * of them; else Claude Code's `"<question>"="<answer>"` pairs (`User has answered your questions: "Q1"="A1", "Q2"="A2".
- * You can now continue…`), each answer running to the last quote before the next pair, or before the end. Where the
- * tool asked one question, its one answer or one pair is that question's though its words aren't echoed, and else the
- * result whole is (a client that returns what was chosen). Null for a question it says nothing of. Only these say
- * what was chosen: words are never searched for a choice's name.
- * @param {string} text @param {string[]} asked  the questions' words, as the tool was given them
- * @returns {(string | string[] | null)[]}
- */
-export function clientSaid(text, asked) {
-  const t = String(text || "");
-  /** @type {any} */
-  let j = null;
-  try {
-    j = JSON.parse(t);
-  } catch {}
-  if (j && typeof j === "object" && !Array.isArray(j)) {
-    const said = j.answers && typeof j.answers === "object" && !Array.isArray(j.answers) ? j.answers : j;
-    const keys = Object.keys(said);
-    return asked.map((w) => {
-      const v = Object.hasOwn(said, w) ? said[w] : asked.length === 1 && keys.length === 1 ? said[keys[0]] : null;
-      return typeof v === "string" ? v : Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null;
-    });
-  }
-  const at = asked.map((w) => (w ? t.indexOf(`"${w}"="`) : -1));
-  return asked.map((w, i) => {
-    let from = at[i] < 0 ? -1 : at[i] + w.length + 4;
-    if (from < 0 && asked.length === 1) {
-      const pair = t.indexOf('"="');
-      if (pair < 0) return t.trim() || null;
-      from = pair + 3;
-    }
-    if (from < 0) return null;
-    const next = at.filter((x) => x >= from).sort((x, y) => x - y)[0];
-    const part = t.slice(from, next ?? t.length);
-    const end = part.lastIndexOf('"');
-    return end < 0 ? null : part.slice(0, end);
-  });
-}
-
-/**
- * One question's answer, from what the client said of it (`clientSaid`): a choice's label exactly as it was shown, or
- * — where several may be chosen — each of the labels joined by commas (or listed) as Claude Code joins them; what names
- * no choice is the person's own words, where the question takes them.
- * @param {AskQuestion} q @param {string | string[] | null} said @returns {AskReply | null}
- */
-function replyIn(q, said) {
-  if (said == null) return null;
-  /** @param {string} w */
-  const label = (w) => q.choices.find((c) => c.label === w.trim())?.id;
-  const pieces = Array.isArray(said) ? said : label(said) != null || !q.several ? [said] : said.split(", ");
-  const chosen = pieces.map(label).filter((id) => id != null).map(String);
-  const words = pieces.filter((p) => label(p) == null).join(", ").trim();
-  if (!chosen.length && !(q.words && words)) return null;
-  return { chosen: q.several ? chosen : chosen.slice(0, 1), ...(q.words && words ? { words: words.slice(0, MAX_WORDS) } : {}) };
-}
-
-/**
- * The answer an outside client's question tool gave (to `clientQuestions`), read back per question from its machine
- * format (`clientSaid`), a choice by its exact label alone. A result that is an error, or that answers nothing, is a
- * skip; a plan's is a rejection, with the person's words as its reason.
- * @param {AskForm} f @param {string} text @param {boolean} [isError] @returns {AskAnswer}
- */
-export function answerFromText(f, text, isError = false) {
-  const qs = clientQuestions(f);
-  // As `buildQuestions` asks them.
-  const said = clientSaid(isError ? "" : text, qs.map((q) => q.prompt || f.title));
-  /** @type {Record<string, AskReply>} */
-  const answers = {};
-  qs.forEach((q, i) => {
-    const r = replyIn(q, said[i]);
-    if (r) answers[q.id] = r;
-  });
-  if (f.kind === "plan" && !f.questions.length) {
-    const r = answers.plan;
-    return r?.chosen[0] === "accepted" ? { outcome: "accepted" } : { outcome: "rejected", ...(r?.words ? { reason: r.words } : {}) };
-  }
-  if (f.kind === "link") return { outcome: answers.link?.chosen[0] === "accepted" ? "accepted" : "declined" };
-  return Object.keys(answers).length ? { outcome: "answered", answers } : { outcome: "skipped" };
 }

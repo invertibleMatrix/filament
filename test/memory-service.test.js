@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MemoryService } from "../src/memory-service.js";
-import { MemoryEngine } from "../src/memory-engine.js";
-import { MEMORY_TAG, allUserTexts, applyUserBlock, memoryBlock } from "../src/memory-brain.js";
-import { attachMemoryTools, memoryToolDefs, executeMemoryTool } from "../src/memory-tools.js";
+import { MemoryEngine } from "../src/adapters/sidecar/client.js";
+import { MEMORY_TAG, allUserTexts, applyUserBlock, memoryBlock } from "../src/services/memory/brain.js";
+import { attachMemoryTools, memoryToolDefs, executeMemoryTool } from "../src/app/memory-tools.js";
 import { memoryCommand } from "../src/app/commands/mem.js";
 import { deferMemoryResults, memoryToolCtx } from "../src/app/memory-tools.js";
 import { responsesToChat } from "../src/core/wire/responses.js";
@@ -144,7 +144,7 @@ test("chatLeftOut fails closed: a chat whose leaving-out cannot be read is left 
 
 test("autopilot: first turn gets a briefing with tools, the message gets a block, a correction files nothing by its words, replay re-attaches", async () => {
   await svc.store.remember({ content: "The tray script tray/filament-tray.ps1 restarted Filament twice because the watchdog and the tray both relaunch it.", source: "fact", importance: 0.8, metadata: { kind: "fact" } });
-  await svc.identitySet({ name: "name", body: "The user's name is Alice." });
+  await svc.brain.remember("The user's name is Alice.", { kind: "fact", projectId: null, by: "owner" });
   const r1 = req(["the tray keeps restarting Filament twice again, like last time"]);
   const sit = svc.situate(r1); assert.ok(sit); assert.equal(sit.project.name, "filament"); assert.equal(sit.client, "claude-code"); assert.equal(sit.position, "first"); assert.equal(sit.keySource, "fingerprint");
   const prep = await svc.prepare(sit, { requestId: "r1", upstream: "anthropic" });
@@ -717,8 +717,7 @@ test("status and api helpers", async () => {
   const st = await svc.status({ probe: true }); assert.equal(st.enabled, true); assert.equal(st.engine.version, "fake-3.15.1"); assert.ok(st.archive.chains >= 3); assert.equal(st.summarizer, "claude-haiku-4-5");
   const found = await svc.scope({ role: "owner" }).search("tray watchdog"); assert.ok(found.length >= 1, JSON.stringify(found));
   const sessions = svc.sessions("tray"); assert.ok(sessions.length >= 1); const detail = svc.session(sessions[0].id); assert.ok(detail.turns.length >= 1); assert.ok(detail.rendered.text);
-  assert.ok(svc.items({ status: "inferred" }).length >= 1 || svc.items({}).length >= 1);
-  assert.equal(svc.identity()[0].name, "name");
+  assert.ok(svc.archive.items.list({}).length >= 1);
 });
 
 // HarnessV3-Memory MD-1: superseded, not dismissed — kept with the correction as its replacement, and the engine copy
@@ -835,47 +834,6 @@ test("the rewrite runs on memory's model; its call is waited for, and a failed o
     assert.deepEqual(await svc.brain.rewriteQueries(asked), [], "a failed rewrite yields no variants");
     assert.equal(seen.length, 2);
   } finally { svc.brain.callModel = prev; delete cfg.memory.autopilot.rewriteTimeoutMs; }
-});
-
-test("projects, lineage graph, turn detail, injection items and the project filter are served", async () => {
-  // a two-session lineage in its own project
-  const r1 = req(["start the graph walk in a fresh folder"], { cwd: "C:\\graph", headers: { ...CC_UA, "x-session-id": "gr-1" } });
-  const sit1 = svc.situate(r1); const prep1 = await svc.prepare(sit1, { requestId: "gr1" });
-  svc.afterReply({ chainId: prep1.chain, turnId: prep1.turn, requestId: "gr1", finalMessage: { role: "assistant", content: [{ type: "text", text: "The walk started." }] }, replyText: "The walk started.", outputChars: 17 });
-  const r2 = req(["This session is being continued from a previous conversation. Summary: the graph walk started."], { cwd: "C:\\graph", headers: { ...CC_UA, "x-session-id": "gr-2" } });
-  const prep2 = await svc.prepare(svc.situate(r2), { requestId: "gr2" });
-  // projects
-  const ps = svc.projects(); const proj = ps.find((p) => (p.cwd || "").toLowerCase().includes("graph"));
-  assert.ok(proj, "the project exists"); assert.ok(proj.chains >= 2 && proj.turns >= 1); assert.equal(proj.dossier, null, "no dossier until the curator writes one");
-  assert.equal(svc.dossier(proj.id)?.version, null, "until then it is rendered from the project's claims"); assert.equal(svc.dossier("no-such-project"), null);
-  // lineage
-  const lin = svc.lineage(prep2.chain);
-  assert.equal(lin.nodes.length, 2);
-  assert.ok(lin.nodes.some((n) => n.id === prep1.chain) && lin.nodes.some((n) => n.id === prep2.chain));
-  assert.ok(lin.nodes.find((n) => n.id === prep2.chain).current); assert.equal(lin.nodes.find((n) => n.id === prep1.chain).depth, -1);
-  assert.ok(lin.edges.some((e) => e.src === prep2.chain && e.dst === prep1.chain && e.type === "continues"));
-  // (fails before: yes — a node carried its title alone, so the console's graph called an untitled session "untitled"
-  // where its list names it by its first message: HarnessV3-Launch F14)
-  const untitled = lin.nodes.find((n) => n.id === prep1.chain);
-  assert.equal(untitled.title, null);
-  assert.equal(untitled.preview, "start the graph walk in a fresh folder", "an untitled session is named by its first message");
-  svc.archive.setTitle(prep1.chain, "The graph walk");
-  assert.equal(svc.lineage(prep2.chain).nodes.find((n) => n.id === prep1.chain).preview, null, "a titled one carries none, as the sessions list's rows");
-  svc.archive.setTitle(prep1.chain, null);
-  // turn detail
-  const td = svc.turnDetail(prep1.turn);
-  assert.ok(td.user.preview.includes("start the graph walk")); assert.ok(td.final.preview.includes("The walk started")); assert.equal(td.work.length, 0);
-  // sessions filtered by project
-  const only = svc.brain.sessions("", { limit: 50, project: proj.id });
-  assert.ok(only.length >= 2 && only.every((s) => s.project === proj.id), "the filter holds");
-  assert.ok(!svc.brain.sessions("", { limit: 50, project: "nope" }).some((s) => s.project === proj.id));
-  // injection items resolve to text
-  const inj = svc.archive.injections.recent(200).find((x) => (x.ids || []).length);
-  assert.ok(inj, "some injection with ids exists");
-  const items = await svc.injectionItems(inj.ids);
-  assert.equal(items.length, inj.ids.length);
-  assert.ok(items.some((it) => it.text), "at least one item resolved to text");
-  assert.ok((await svc.injectionItems(["e:m-gone", "s:a1:1", "m-not-there"])).length === 3, "odd ids resolve to labelled rows");
 });
 
 test("the rewrite is conditional: a base query that already finds enough skips the model call; the load budget caps a request", async () => {

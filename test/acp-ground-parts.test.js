@@ -254,7 +254,7 @@ describe("an agent's profile (AC0-1)", () => {
     const claude = { id: "claude-code", acp: { command: "claude-agent-acp" } };
     /** The Claude options a session this turn opens is given. @param {any} init @param {any} upstream @param {any} [acp] */
     const meta = (init, upstream, acp = {}) =>
-      planToolset({ acp, upstream, proc: { initResult: init }, profile: readProfile(init, confirmedOf(upstream)), turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: [] }).sessionMeta._meta?.claudeCode;
+      planToolset({ acp, upstream, proc: { initResult: init }, profile: readProfile(init, confirmedOf(upstream)), turn: { bridge: "prompts" }, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: [] }).sessionMeta._meta?.claudeCode;
     assert.equal(readProfile(CLAUDE_INIT, confirmedOf(claude)).thinkingDisplay, true);
     assert.deepEqual(meta(CLAUDE_INIT, claude)?.options, { extraArgs: { "thinking-display": "summarized" } });
     assert.ok(meta(CLAUDE_INIT, claude)?.emitRawSDKMessages, "beside its raw messages");
@@ -272,7 +272,7 @@ describe("an agent's profile (AC0-1)", () => {
   test("a Claude Code session is told of the git logins for its own folder, over what its process was; one told none is given no variable of theirs", () => {
     const claude = { id: "claude-code", acp: { command: "claude-agent-acp" } };
     const envOf = (/** @type {Record<string, string> | null} */ gitEnv) =>
-      planToolset({ acp: {}, upstream: claude, proc: { initResult: CLAUDE_INIT }, profile: readProfile(CLAUDE_INIT, confirmedOf(claude)), turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: [], gitEnv }).sessionMeta._meta?.claudeCode?.options?.env ?? {};
+      planToolset({ acp: {}, upstream: claude, proc: { initResult: CLAUDE_INIT }, profile: readProfile(CLAUDE_INIT, confirmedOf(claude)), turn: { bridge: "prompts" }, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: [], gitEnv }).sessionMeta._meta?.claudeCode?.options?.env ?? {};
     assert.equal(envOf({ GH_CONFIG_DIR: "/data/git-logins/gh-1", GIT_CONFIG_COUNT: "1" }).GH_CONFIG_DIR, "/data/git-logins/gh-1");
     assert.deepEqual(Object.keys(envOf(null)).filter((k) => /^(GIT|GH)_/.test(k)), []);
   });

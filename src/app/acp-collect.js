@@ -1,6 +1,6 @@
 // @ts-check
 // What an agent turn collects while it runs: the reply text, the thoughts (buffered into runs and flushed as one unit
-// each — natively, or woven into the text), rendered tool activity, and the notes the bridge raises. One `onEvent`
+// each — natively, or woven into the text), and the notes the bridge raises. One `onEvent`
 // for the bridge to call; the collected text is what the reply, the archive and the record read afterwards.
 import { ThoughtInliner, sanitizeUnicodeTags } from "./acp-render.js";
 
@@ -12,12 +12,12 @@ const THOUGHT_FLUSH_MS = 400;
  * @param {boolean} args.stream  whether text and thoughts go out live through `wire`
  * @param {import("./acp-wire.js").AgentReply} args.wire
  * @param {string} args.thoughtsMode  "thinking-block" | "native-then-inline" | "text" | "hide"
- * @param {any} args.renderer  the ActivityRenderer turning tool events into lines
+ * @param {import("./acp-render.js").TurnCalls} args.calls  the turn's calls, counted for its record
  * @param {(level: string, ...args: unknown[]) => void} args.log
  * @param {(fields: { outChars: number, thinkChars: number, thinkTokens: number | null, stage: string }) => void} args.progress  the live view's counters
  * @param {boolean} [args.harness]  the harness's own turn (HarnessV3-ACP AC1-4): the reply is the agent's words and
  *   thoughts, a block per round, and Filament's own lines a block of their own; the run's cards draw the tools, the plan
- *   and the sub-agents, so their lines stay out of the text (the renderer still reads them, for the record's counts)
+ *   and the sub-agents
  * @param {boolean} [args.paged]  a harness chat's turn, whoever sent it (HarnessV4_Overnight_Plan OV-D37): the page
  *   reads it in the shape of its own turn — its live words and its rounds' `blocksBefore` a block per round, the tools
  *   as the run's cards alone, the thoughts as thinking — while the reply on the wire is the one its sender asked for
@@ -25,15 +25,12 @@ const THOUGHT_FLUSH_MS = 400;
  * @param {{ piece: (type: "text" | "thinking", text: string) => void, endBlock: () => void } | null} [args.words]  the
  *   turn's run's live words (HarnessV3-Launch LD-D16): a page that joins mid-turn reads them there
  */
-export function createTurnCollector({ rec, stream, wire, thoughtsMode, renderer, log, progress, harness = false, paged = harness, words = null }) {
+export function createTurnCollector({ rec, stream, wire, thoughtsMode, calls, log, progress, harness = false, paged = harness, words = null }) {
   // The page's shape and the sender's part ways: a chat's turn sent another way than by its page.
   const split = paged && !harness;
   const col = { text: "", thought: "", nativeThought: "" }; // thought: everything the agent thought; nativeThought: the part sent as thinking blocks
-  // Characters the AGENT itself wrote, counted separately from `col.text`. `col.text` also accumulates Filament's
-  // own narration — quiet tool lines, inline 💭 quotes, the previous turn's carry-over — none of which is an answer.
-  // Deciding "did the agent say anything?" from `col.text` is how a turn that burned its whole budget on tools and
-  // produced no answer came to look like a complete reply, so its truncation went unexplained and the user was left
-  // with two `⚙` lines and nothing else.
+  // Characters the AGENT itself wrote, counted separately from `col.text`, which also holds Filament's own sentences,
+  // inline 💭 quotes and the previous turn's carry-over — none of which is an answer.
   let agentChars = 0;
   /** Filament's own words in the reply, each as it was said: the archive keeps them as the turn's closing lines. */
   /** @type {string[]} */
@@ -62,21 +59,15 @@ export function createTurnCollector({ rec, stream, wire, thoughtsMode, renderer,
   };
   /**
    * The reply's last two characters, kept as it grows (`grow`, the one way into `col.text`): what decides the line break
-   * before a tool's line and the gaps around a woven thought. Asked of the reply itself — a string grown a piece at a
-   * time — each ask copied the whole of it, a long turn's tool lines quadratic (the owner's of 11-17: a coding agent's
-   * burst of updates held the server 14.5 s, 3.2 s of it here).
+   * before a notice's line and the gaps around a woven thought. Asked of the reply itself — a string grown a piece at a
+   * time — each ask copied the whole of it (the owner's of 11-17: a coding agent's burst of updates held the server
+   * 14.5 s, 3.2 s of it here).
    */
   let tail = "";
   /** @param {string} s */
   const grow = (s) => {
     col.text += s;
     if (s) tail = s.length >= 2 ? s.slice(-2) : tail.slice(-1) + s;
-  };
-  // A tool's line: the page draws the call as its card.
-  const appendText = (t) => {
-    const line = `${tail && !tail.endsWith("\n") ? "\n" : ""}${t}`;
-    grow(line);
-    out("text", line, SENDER);
   };
   const inliner = new ThoughtInliner();
   let inlineNoted = false;
@@ -202,22 +193,15 @@ export function createTurnCollector({ rec, stream, wire, thoughtsMode, renderer,
       // What the agent tells the person beside its answer (HarnessV4_Tasks C21): the harness draws the run's event on a
       // line of its own; a client that draws no card gets it as a line of the reply, where it always came before. It
       // is no step of the agent's: the thought it interrupts ends only where its line is written.
-      const t = renderer.handle(ev);
-      if (t && !harness) {
-        flushThought();
-        endInlineThought();
-        appendText(sanitizeUnicodeTags(t));
-      }
+      if (harness || ev.subagent) return;
+      flushThought();
+      endInlineThought();
+      emitText(sanitizeUnicodeTags(`${tail && !tail.endsWith("\n") ? "\n" : ""}**${ev.title}${ev.description ? `:** ${ev.description}` : "**"}\n`), SENDER);
     } else if (ev.type === "tool" || ev.type === "plan" || ev.type === "subagent" || ev.type === "compaction") {
-      if (ev.type === "plan" && ev.bridged) return;
       // A tool boundary ends the thought run: whatever the agent was thinking before this call is flushed as its
       // own unit, and the next thought starts a fresh one.
       flushThought();
-      const t = renderer.handle(ev);
-      if (t && !harness) {
-        endInlineThought();
-        appendText(sanitizeUnicodeTags(t));
-      }
+      calls.note(ev);
       tick(ev.type === "plan" ? "planning" : ev.type === "subagent" ? "running a sub-agent" : ev.type === "compaction" ? "compacting its context" : "using tools");
     } else if (ev.type === "note") {
       (rec.priorChanges ||= []).push(String(ev.text || ""));

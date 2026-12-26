@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
-import { responsesToChat, chatToResponse, createChatToResponsesStream, ResponseStore, carryAdded, carriesReturned } from "../src/responses.js";
+import { responsesToChat, chatToResponse, createChatToResponsesStream, carryAdded, carriesReturned } from "../src/core/wire/responses.js";
+import { ResponseStore } from "../src/services/response-store.js";
 
 test("responsesToChat: instructions, items, function calls and outputs, tools, text format, reasoning, limits", () => {
   const { chat, items, notes } = responsesToChat({ model: "m", instructions: "be brief", input: [
@@ -229,7 +230,7 @@ test("POST /v1/responses streaming: reasoning summary, text and a function call 
 });
 
 // ---- the outbound direction: Filament talking to a server that only offers /v1/responses ----
-import { chatToResponsesRequest, responseToChat, createResponsesToChatStream } from "../src/responses.js";
+import { chatToResponsesRequest, responseToChat, createResponsesToChatStream } from "../src/core/wire/responses.js";
 import { sseToJson } from "../src/core/wire/sse.js";
 import { removeDirs } from "./helpers/wait.js";
 

@@ -20,9 +20,6 @@ import { methodName } from "../core/context-words.js";
  * @property {{ on: boolean | null, state: string, detail?: string } | null} session  its state in the open session, null without one
  * @property {{ value: number, what: string, source: "records" | "archive" }} count  a number from the owner's own sessions
  * @property {{ label: string, href: string }} evidence  where the numbers can be checked: a harness route (`#/…`)
- * @property {{ label: string, action: string, under: string, settings?: any, defaults?: boolean } | null} compare  the
- *   replay-compare action, where one makes sense: the copy runs under `settings` over the session's own, or under your
- *   defaults alone (`defaults`); `under` says it in words
  */
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -99,7 +96,6 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
         : null,
       count: { value: countRecords(own, (r) => !!r.translatedFormats), what: "requests translated between formats", source: "records" },
       evidence: { label: "Requests", href: RECORDS },
-      compare: null,
     },
     {
       id: "memory",
@@ -113,7 +109,6 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
         : null,
       count: { value: counts ? num(counts.injections) : countRecords(own, (r) => num(r.memory?.injected) > 0), what: counts ? "memory injections archived" : "requests that got memory injected", source: counts ? "archive" : "records" },
       evidence: { label: "Memory", href: "#/settings/memory" },
-      compare: session ? { label: "Replay with memory off", action: "replay-compare", under: "memory off", settings: { memory: { enabled: false } } } : null,
     },
     {
       id: "compaction",
@@ -127,7 +122,6 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
         ? { value: num(counts.compactions), what: `compaction summaries archived${chainCounts ? ` (${Object.entries(chainCounts.compactionsByKind).map(([k, n]) => `${n} ${k}`).join(", ") || "none"})` : ""}`, source: "archive" }
         : { value: countRecords(records, (r) => r?.memoryFor?.purpose === "compact" && r.status !== "pending"), what: "compaction summaries written (calls in the request log)", source: "records" },
       evidence: { label: "Usage stats", href: "#/settings/usage" },
-      compare: session ? { label: "Replay with tool results as one line", action: "replay-compare", under: "tool results as one line", settings: { context: { results: "line" } } } : null,
     },
     {
       id: "session-config",
@@ -139,7 +133,6 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
         : null,
       count: { value: chainCounts ? num(chainCounts.withSettings) : 0, what: "sessions with a document of their own", source: "archive" },
       evidence: { label: "Requests", href: RECORDS },
-      compare: session ? { label: "Replay under your defaults", action: "replay-compare", under: "your defaults", defaults: true } : null,
     },
     {
       id: "loop",
@@ -154,7 +147,6 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
         : null,
       count: { value: countRecords(own, (r) => !!r.agent), what: "agent-loop turns", source: "records" },
       evidence: { label: "Requests", href: RECORDS },
-      compare: null,
     },
     {
       id: "fork",
@@ -168,7 +160,6 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
         : null,
       count: { value: chainCounts ? num(chainCounts.byKind.fork) : 0, what: "fork sessions in the archive", source: "archive" },
       evidence: { label: "Sessions", href: "#/" },
-      compare: session ? { label: "Replay the last turns under your defaults", action: "replay-compare", under: "your defaults", defaults: true } : null,
     },
   ];
   return {

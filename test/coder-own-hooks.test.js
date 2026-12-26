@@ -238,24 +238,6 @@ describe("the person's hooks and the language server's errors reach Claude (k8)"
     assert.deepEqual(evs, ["hook pre-tool", "hook post-tool", "run-end"], "drawn on the cycle's run, before its end");
   });
 
-  // (fails before: yes — a cycle of Claude's own steered with no veto: the objection was refused at the mailbox, and its
-  // call ran)
-  test("the person's objection refuses a call of a cycle of Claude's own in their words, as in a turn of theirs", async () => {
-    const id = await session({}, "cw/fake-a");
-    await words((await turn(id, "~wake-perm ~hookopen please")).res);
-    const own = cycle(id);
-    const live = await own.live();
-    const from = mark();
-    const r = await shim.api(`/api/runs/${encodeURIComponent(live.requestId)}/steer`, { method: "POST", body: { kind: "veto", text: "not the tests now", from: "chat" } });
-    assert.equal(r.status, 200, await r.clone().text());
-    own.open();
-    const tr = await own.ended();
-    const pre = hooksRan(from.c).filter((c) => c.event === "PreToolUse").map((c) => JSON.parse(c.answer).hookSpecificOutput);
-    assert.deepEqual(pre, [{ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: 'Not run: the developer objected before it ran — "not the tests now". Weigh that before proposing it again.' }]);
-    const said = (tr.turns[1].final?.content || []).map((/** @type {any} */ b) => b.text || "").join("");
-    assert.equal(said, "The tests pass. Told: hook-deny.");
-  });
-
   // (fails before: yes — the review of k8, sa_34d56a19: a call the pre-tool hook refused ended failed with no hook after
   // it, and its post-tool hooks ran at its end on a command that never ran)
   test("a call the turn refused runs no post-tool hook, as the loop's refusal runs none", async () => {

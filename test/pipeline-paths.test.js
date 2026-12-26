@@ -9,7 +9,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { startApp, fakeUpstream, parseSse } from "./helpers/app.js";
-import { QODER } from "../src/qoder.js";
+import { QODER } from "../src/adapters/providers/qoder.js";
 
 /** A port with nothing listening: connection refused, instantly, with no network. */
 async function deadPort() {

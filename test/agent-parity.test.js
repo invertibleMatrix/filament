@@ -103,8 +103,8 @@ test("an agent's context falling to under half with no compaction said is taken 
   const notes = [];
   /** @type {any[]} */
   const events = [];
-  const conv = /** @type {any} */ ({ sessionId: "s1", steerSaid: true });
-  const read = createUpdateReader({ out: { tools: [] }, conv, turn: { bridgePlan: () => null }, onEvent: (/** @type {any} */ e) => events.push(e), notes });
+  const conv = /** @type {any} */ ({ sessionId: "s1" });
+  const read = createUpdateReader({ out: { tools: [] }, turn: null, conv, onEvent: (/** @type {any} */ e) => events.push(e), notes });
   const used = (/** @type {number} */ n) => read({ sessionUpdate: "usage_update", used: n, size: 1048576 });
   used(30000);
   used(90000);
@@ -113,7 +113,6 @@ test("an agent's context falling to under half with no compaction said is taken 
   used(12000);
   assert.equal(read.compacted(), true);
   assert.deepEqual(notes, ["acp: the agent's context fell from 60,000 to 12,000 tokens with no compaction said: taken as one, and Filament's standing context is said again"]);
-  assert.equal(conv.steerSaid, false, "what it was told ahead of its prompts is said again");
   // (fails before: yes — the persona's words of 12-11: no compaction was said, so the turn never heard one and its
   // words came back at the next prompt alone, never at the agent's next step in this turn)
   assert.deepEqual(events.filter((e) => e.type === "compaction"), [{ type: "compaction", id: "fell:60000:12000", state: "completed", tokensBefore: 60000, tokensAfter: 12000, inferred: true }], "said as the agent's compaction is: the turn hears it");
@@ -121,11 +120,11 @@ test("an agent's context falling to under half with no compaction said is taken 
   assert.equal(events.filter((e) => e.type === "compaction").length, 1, "once a turn");
   // A count from a session other than the one before is no fall; nor is one from under 20,000.
   const fresh = /** @type {any} */ ({ sessionId: "s2", usedSeen: 90000, usedSeenIn: "s1" });
-  const again = createUpdateReader({ out: { tools: [] }, conv: fresh, turn: { bridgePlan: () => null }, onEvent: () => {}, notes: [] });
+  const again = createUpdateReader({ out: { tools: [] }, turn: null, conv: fresh, onEvent: () => {}, notes: [] });
   again({ sessionUpdate: "usage_update", used: 5000, size: 1048576 });
   assert.equal(again.compacted(), false);
   const small = /** @type {any} */ ({ sessionId: "s3" });
-  const low = createUpdateReader({ out: { tools: [] }, conv: small, turn: { bridgePlan: () => null }, onEvent: () => {}, notes: [] });
+  const low = createUpdateReader({ out: { tools: [] }, turn: null, conv: small, onEvent: () => {}, notes: [] });
   for (const n of [15000, 2000]) low({ sessionUpdate: "usage_update", used: n, size: 1048576 });
   assert.equal(low.compacted(), false);
 });
@@ -423,7 +422,7 @@ test("an agent with no HTTP MCP is handed Filament's server through the relay; w
   const init = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: false, sse: false } }, agentInfo: { name: "fake", version: "1" } };
   const upstream = { id: "deaf", name: "Deaf", acp: { command: "deaf" } };
   const plan = (/** @type {boolean} */ relay, /** @type {string[]} */ notes) =>
-    planToolset({ acp: upstream.acp, upstream, proc: { initResult: init }, profile: readProfile(init), turn: { bridge: "prompts", toolsAt: {} }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: true, existingToken: "tok", notes, relay });
+    planToolset({ acp: upstream.acp, upstream, proc: { initResult: init }, profile: readProfile(init), turn: { bridge: "prompts", toolsAt: {} }, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: true, existingToken: "tok", notes, relay });
   const said = /** @type {string[]} */ ([]);
   const relayed = plan(true, said);
   assert.equal(relayed.wantMcp, true);

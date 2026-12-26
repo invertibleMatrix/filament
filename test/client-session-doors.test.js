@@ -90,17 +90,6 @@ describe("the harness and a client's session", () => {
     assert.equal(archive().getCompactions(id).length, 0, "nothing compacted");
   });
 
-  // (fails before: yes — the harness rewound a client's session in place, marking its client's turns a rewound line)
-  test("a rewind of a client's session is refused with the fork to rewind instead", async () => {
-    const id = await clientSession("zc-rewind");
-    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/rewind`, { method: "POST", body: { turn: 1, what: "conversation" } });
-    assert.equal(r.status, 409, await r.clone().text());
-    const b = await r.json();
-    assert.equal(b.error, "this session is OpenCode's: the harness rewinds a fork of it");
-    assert.equal(b.fork?.atTurn, 1);
-    assert.equal(archive().getTurns(id).some((/** @type {any} */ t) => t.meta?.rewound), false, "nothing rewound");
-  });
-
   // (fails before: yes — a rewound line opened as a fork was no chat of the harness's own (`native` unset), so the
   // harness's next turn there was refused as a client's)
   test("a rewound line of the harness's chat opens as a chat of its own, in the chat's folder, and takes the next turn", async () => {
@@ -108,10 +97,8 @@ describe("the harness and a client's session", () => {
     assert.equal(made.status, 200, await made.clone().text());
     const id = String((await made.json()).id);
     for (const words of ["one", "two"]) assert.equal((await harnessTurn(id, words)).status, 200);
-    const back = await shim.api(`/api/sessions/${encodeURIComponent(id)}/rewind`, { method: "POST", body: { turn: 2, what: "conversation" } });
-    assert.equal(back.status, 200, await back.clone().text());
-    const line = archive().getTurns(id).find((/** @type {any} */ t) => t.meta?.rewound)?.meta.rewound.line;
-    assert.ok(line, "turn 2 is a rewound line");
+    // As a version before 12-26 rewound it.
+    const { line } = shim.app.memory.markRewound(id, { from: 2, by: "harness", what: "conversation" });
     const opened = await shim.api(`/api/sessions/${encodeURIComponent(id)}/lines/${encodeURIComponent(line)}/fork`, { method: "POST" });
     assert.equal(opened.status, 200, await opened.clone().text());
     const fork = await opened.json();

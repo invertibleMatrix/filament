@@ -68,25 +68,20 @@ const unseenOnce = (chat) => {
   registry.writingIn = (/** @type {string} */ id) => (seen ? real(id) : ((seen = true), []));
   return () => (registry.writingIn = real);
 };
-/** @param {any} chat @param {string} what */
-const rewind = (chat, what) => chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 1, what } });
+/** @param {any} chat */
+const rewind = (chat) => chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 1, what: "files" } });
 /** @param {any} chat */
 const preview = async (chat) => (await chat.app.api(chat.api + "/rewind?turn=1")).json();
 
 // (fails before: yes — the review of group A, A2: a rewind asked of a running turn and a compaction alone, and put a
 // file back under the helper still writing it)
-test("a helper at work in the folder holds the files back in words, the preview saying so; the conversation alone goes", () => withHelper({ may: "edit", worktree: false }, async (chat) => {
+test("a helper at work in the folder holds the files back in words, the preview saying so", () => withHelper({ may: "edit", worktree: false }, async (chat) => {
   const p = await preview(chat);
   assert.match(String(p.blocked), /^The helper "Holder" \(sa_[0-9a-f]+\) is still working in this folder: stop it or wait for it\.$/);
-  assert.equal(p.busy, undefined, "the conversation is not held");
-  for (const what of ["files", "both"]) {
-    const r = await rewind(chat, what);
-    assert.equal(r.status, 409, await r.clone().text());
-    assert.equal((await r.json()).error, p.blocked, what);
-  }
+  const r = await rewind(chat);
+  assert.equal(r.status, 409, await r.clone().text());
+  assert.equal((await r.json()).error, p.blocked);
   assert.equal(readFileSync(join(chat.root, "b.txt"), "utf8"), "made\n", "nothing moved");
-  const conversation = await rewind(chat, "conversation");
-  assert.equal(conversation.status, 200, await conversation.clone().text());
 }));
 
 // (fails before: yes — the same: Undo put the files forward under the helper)
@@ -96,7 +91,7 @@ test("Undo of a rewind's files waits for a helper at work in the folder, in the 
   assert.match((await undo.json()).error, /^The helper "Holder" \(sa_[0-9a-f]+\) is still working in this folder: stop it or wait for it\.$/);
   assert.equal(existsSync(join(chat.root, "b.txt")), false, "the rewind stands");
 }, async (chat) => {
-  const r = await rewind(chat, "files");
+  const r = await rewind(chat);
   assert.equal(r.status, 200, await r.clone().text());
   assert.equal(existsSync(join(chat.root, "b.txt")), false);
 }));
@@ -106,7 +101,7 @@ test("Undo of a rewind's files waits for a helper at work in the folder, in the 
 test("a helper launched between a rewind's check and its write holds the files back in its words, nothing moved", () => withHelper({ may: "edit", worktree: false }, async (chat) => {
   const seen = unseenOnce(chat);
   try {
-    const r = await rewind(chat, "files");
+    const r = await rewind(chat);
     assert.equal(r.status, 409, await r.clone().text());
     assert.match((await r.json()).error, /^The helper "Holder" \(sa_[0-9a-f]+\) is still working in this folder: stop it or wait for it\. Nothing moved\.$/);
   } finally {
@@ -127,7 +122,7 @@ test("a helper launched between Undo's check and its write holds it back in its 
   }
   assert.equal(existsSync(join(chat.root, "b.txt")), false, "the rewind stands");
 }, async (chat) => {
-  const r = await rewind(chat, "files");
+  const r = await rewind(chat);
   assert.equal(r.status, 200, await r.clone().text());
 }));
 
@@ -140,7 +135,7 @@ test("a helper at work in a folder inside the repository holds the files back in
 }, async (chat) => {
   const p = await preview(chat);
   assert.match(String(p.blocked), /^The helper "Holder" \(sa_[0-9a-f]+\) is still working in this folder: stop it or wait for it\.$/);
-  const r = await rewind(chat, "files");
+  const r = await rewind(chat);
   assert.equal(r.status, 409, await r.clone().text());
   assert.equal((await r.json()).error, p.blocked);
   assert.equal(readFileSync(join(chat.root, "b.txt"), "utf8"), "made\n", "nothing moved");
@@ -185,7 +180,7 @@ test("a helper's work applied on a clock set back meets no round of another chat
 // (fails before: no — pins the other side: a helper that writes nothing holds nothing back)
 test("a helper that only reads holds no file back", () => withHelper({ may: "read" }, async (chat) => {
   assert.equal((await preview(chat)).blocked, undefined);
-  const r = await rewind(chat, "files");
+  const r = await rewind(chat);
   assert.equal(r.status, 200, await r.clone().text());
   assert.equal(existsSync(join(chat.root, "b.txt")), false);
 }));
@@ -193,7 +188,7 @@ test("a helper that only reads holds no file back", () => withHelper({ may: "rea
 // (fails before: no — pins the other side: a helper's own copy is no place of the plan)
 test("a helper at work in a copy of its own holds no file back", () => withHelper({ may: "edit", worktree: true }, async (chat) => {
   assert.equal((await preview(chat)).blocked, undefined);
-  const r = await rewind(chat, "files");
+  const r = await rewind(chat);
   assert.equal(r.status, 200, await r.clone().text());
   assert.equal(existsSync(join(chat.root, "b.txt")), false);
 }));

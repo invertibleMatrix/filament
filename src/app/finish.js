@@ -112,7 +112,7 @@ export function createFinish({ config, usage, health, liveAborts, pushAlert, log
       if ((rec.attempt || 0) > 1 && patch.status === "ok" && config.get().alerts?.failover !== false)
         pushAlert(
           "failover",
-          `a request was served by ${rec.upstream} after ${rec.attempt - 1} failover${rec.attempt === 2 ? "" : "s"}; Settings › Requests says which provider failed and why`,
+          `a request was served by ${rec.upstream} after ${rec.attempt - 1} failover${rec.attempt === 2 ? "" : "s"}; in developer mode, Settings › Requests says which provider failed and why`,
           `failover:${rec.id}`,
         );
       if (!rec.upstream) return;

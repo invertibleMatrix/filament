@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { Archive, textOfMessage, messageKind, ftsExpression, SCHEMA_VERSION } from "../src/archive.js";
+import { Archive, textOfMessage, messageKind, ftsExpression, SCHEMA_VERSION } from "../src/services/memory/archive.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const dir = mkdtempSync(join(tmpdir(), "filament-archive-")); let seq = 0; const opened = [];

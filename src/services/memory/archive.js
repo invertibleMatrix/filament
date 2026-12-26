@@ -406,21 +406,6 @@ const jsonAt = (col, key) => `(CASE WHEN json_valid(${col}) THEN json_extract(${
 const EVENT_PROJECT = `CASE WHEN p.settings_json IS NULL THEN 1 WHEN json_valid(p.settings_json) THEN
   json_type(p.settings_json) = 'object' AND NOT COALESCE(json_extract(p.settings_json, '$.display.archived'), 0)
   ELSE 0 END`;
-// A short human-readable preview of a stored message: its text, or the tool calls it makes when it has no text.
-function previewOf(msg, capChars = 400) {
-  const t = textOfMessage(msg);
-  if (t.trim()) return cap(t, capChars);
-  const calls = Array.isArray(msg?.content)
-    ? msg.content
-        .filter((b) => b?.type === "tool_use")
-        .map((b) => `${b.name} ${JSON.stringify(b.input ?? {}).slice(0, 120)}`)
-    : Array.isArray(msg?.tool_calls)
-      ? msg.tool_calls.map(
-          (c) => `${c.function?.name || c.name} ${String(c.function?.arguments || "").slice(0, 120)}`,
-        )
-      : [];
-  return calls.length ? cap(calls.join("; "), capChars) : "";
-}
 // Cut a string at a UTF-8 byte budget without leaving half a character behind.
 const capBytes = (s, n) => Buffer.from(s, "utf8").toString("utf8", 0, n).replace(/�+$/, "");
 /**
@@ -1778,8 +1763,6 @@ export class Archive {
        * kept is placed at its showing. @param {string[]} refs @returns {Map<string, number>}
        */
       briefedSinceUse: (refs) => this.#injBriefedSinceUse(refs),
-      /** The log since `since` as the metrics read it: injections, their ids, and the archive items those name. @param {number} since */
-      rollupRows: (since) => this.#injRollupRows(since),
     };
     // Counted as it opens, so a page that asks later finds the figures there.
     if (!this.#q("SELECT counted FROM message_totals WHERE id = 1").get()?.counted) this.#countMessages();
@@ -5813,30 +5796,6 @@ export class Archive {
       .all(chainId, limit)
       .map((c) => this.#chainRow(plain(c)));
   }
-  // One turn opened up: the user message, the work in order, the final answer, each as a capped preview
-  // plus its kind (no full bodies; the Rendered full view already shows raw JSON when needed).
-  turnDetail(turnId) {
-    const t = this.getTurn(turnId);
-    if (!t) return null;
-    const load = (hash) => {
-      if (!hash) return null;
-      const m = this.getMessage(hash);
-      return m
-        ? { kind: m.kind, bytes: m.bytes, truncated: !!m.truncated, preview: previewOf(m.message) }
-        : null;
-    };
-    return {
-      n: t.n,
-      chainId: t.chain_id,
-      startedAt: t.started_at,
-      endedAt: t.ended_at,
-      summary: t.summary || null,
-      user: load(t.user_hash),
-      final: load(t.final_hash),
-      workCount: (t.work || []).length,
-      work: (t.work || []).map((h) => load(h)).filter(Boolean),
-    };
-  }
   // Typed edge between any two ids (chains, turns as "turn:<id>", items, memory ids …); repeating it updates the weight.
   link(src, dst, type, weight = 1) {
     this.#q(
@@ -6822,25 +6781,6 @@ export class Archive {
     ).all(listParam(list)))
       out.set(String(r.ref), Number(r.n) || 0);
     return out;
-  }
-  /**
-   * The injections since `since`, the ids each carried and whether each was used, and the archive items those ids name
-   * (`i<n>`): their kind, origin and status, and whether a newer one replaced them.
-   * @param {number} since
-   */
-  #injRollupRows(since) {
-    const injections = this.#q("SELECT id, chain_id, turn_id, kind, tokens, used, created_at FROM injections WHERE created_at >= ? ORDER BY id").all(since);
-    const ids = this.#q("SELECT j.injection_id, j.memory_id, j.used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.created_at >= ?").all(since);
-    const items = this.#q(
-      "SELECT it.id, it.kind, it.origin, it.status, it.superseded_by FROM items it WHERE it.id IN (SELECT DISTINCT CAST(substr(j.memory_id, 2) AS INTEGER) FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.created_at >= ? AND j.memory_id GLOB 'i[0-9]*')",
-    ).all(since);
-    // The archive items whose last three judged showings went unused, over every day kept — whether one fades now is not
-    // a window's question — with their kind and status, which say whether it may fade.
-    const quiet = this.#q(
-      `SELECT it.id, it.kind, it.status FROM (SELECT memory_id, COUNT(*) AS n, SUM(used) AS u FROM (SELECT memory_id, used, ROW_NUMBER() OVER (PARTITION BY memory_id ORDER BY injection_id DESC) AS rn FROM injection_ids WHERE used IS NOT NULL AND memory_id GLOB 'i[0-9]*') WHERE rn <= 3 GROUP BY memory_id) q
-       JOIN items it ON it.id = CAST(substr(q.memory_id, 2) AS INTEGER) WHERE q.n = 3 AND q.u = 0`,
-    ).all();
-    return { injections, ids, items, quiet };
   }
   #injForRequest(requestId) {
     return this.#q("SELECT * FROM injections WHERE request_id = ? ORDER BY id")

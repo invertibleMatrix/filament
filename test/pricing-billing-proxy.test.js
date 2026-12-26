@@ -99,7 +99,7 @@ describe("an agent turn on a plan, through the proxy", () => {
   });
 
   // (fails before: yes — the turn said what it paid ($0) and nothing of what its rounds were worth)
-  test("the turn's record, its Details report and its facts carry the list figure of its rounds", async () => {
+  test("the turn's record and its facts carry the list figure of its rounds", async () => {
     const id = (await (await shim.api("/api/sessions", { method: "POST", body: { cwd: process.cwd(), model: "zeta-5", title: "plan" } })).json()).id;
     const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "hi", stream: false } });
     assert.equal(r.status, 200, await r.clone().text());
@@ -108,8 +108,6 @@ describe("an agent turn on a plan, through the proxy", () => {
     const shell = recs.find((/** @type {any} */ x) => x.agent && x.agent.spentUsd != null);
     assert.ok(shell, JSON.stringify(recs.map((/** @type {any} */ x) => [x.id, x.model, !!x.agent])));
     assert.deepEqual([shell.agent.spentUsd, shell.agent.listUsd], [0, 1.8], "one round on the plan: paid $0, $1.80 at list");
-    const report = await (await shim.api(`/api/requests/${shell.id}/composition`)).json();
-    assert.deepEqual([report.costUsd, report.listUsd], [0, 1.8], JSON.stringify({ cost: report.costUsd, list: report.listUsd }));
     const tx = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json();
     const facts = (tx.turns || []).map((/** @type {any} */ t) => t.facts).find(Boolean);
     assert.deepEqual([facts?.costUsd, facts?.listUsd], [0, 1.8], JSON.stringify(facts));

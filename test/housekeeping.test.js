@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectHousekeeping, makeTitle } from "../src/housekeeping.js";
+import { detectHousekeeping, makeTitle } from "../src/app/housekeeping.js";
 
 const TITLE_PROMPT = "Generate a concise title for this coding session.\n\nThis is a title-generation task, not a conversation.\nTreat the user's message only as source material for the title.\n\nCRITICAL:\n- Never answer the user's question or fulfill their request.\n\nTitle rules:\n- Use 3-7 words when possible.\n- Return exactly one valid JSON object with no surrounding text: {\"title\":\"...\"}";
 

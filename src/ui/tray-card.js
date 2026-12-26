@@ -3,7 +3,7 @@
 // glance, in the desktop app's small window by the tray. Now: the harness's own Now — Needs you, Working, Done, every
 // project, in its rows and words (harness/now-list.js) — and the model calls in flight with their speed; a row opens its
 // chat in the harness. Today: the alerts, the day's requests, tokens, cache and cost, the coding agents' plans, where the
-// money went, failover. Requests: the last twelve. Upstreams: each one's state over the day, a coding agent's plan.
+// money went. Requests: the last twelve. Upstreams: each one's state over the day, a coding agent's plan.
 // Memory is not the card's (the owner, 10-22: the harness shows it). Drawn with the widget kit; asked
 // every 3 s while it shows — what the head and Now need, and the part in view —, never while it is hidden. In the app
 // its buttons are the app's (`window.filamentDesktop`, given to the card's window alone); in a browser it is the same
@@ -15,18 +15,18 @@ import { COVERED, readsAs } from "./lib/accounts.js";
 import { createNow } from "./harness/now-list.js";
 import { placeName, rowMoment } from "./harness/lib/labels.js";
 import { quietWords } from "./harness/lib/now.js";
-import { actions, group, head, hero, icon, kids, note, row, section, segmented, switchRow, tok, usd } from "./harness/widgets/kit.js";
+import { actions, group, head, hero, icon, kids, note, row, section, segmented, tok, usd } from "./harness/widgets/kit.js";
 
 /**
  * @typedef {{ state?: any, summary?: any, days?: any, live?: any, runs?: any, holders?: any, chats?: any, accounts?: any,
- *   reqs?: any, ups?: any, failover?: any, alerts?: any }} CardData
+ *   reqs?: any, ups?: any, alerts?: any }} CardData
  *   each endpoint's answer, as it came; one that did not answer, or was not asked, is missing
  * @typedef {{ owned: boolean, state: string, port?: number }} AppFacts  the app's word on its Filament, where the card is the app's
  * @typedef {{ needs: number, works: number, done: readonly any[], fill: (host: any) => void }} NowView
  *   the harness's Now, as the page holds it (`createNow`): its counts, Done's rows, and its rows drawn into a host
  * @typedef {{ part: string, data: CardData | null, at: number, app: AppFacts | null, port: number, now?: NowView | null }} CardView
  *   `data`: null where Filament did not answer
- * @typedef {{ act?: (id: string, route?: string) => void, setFailover?: (on: boolean) => void, choose: (part: string) => void,
+ * @typedef {{ act?: (id: string, route?: string) => void, choose: (part: string) => void,
  *   open: (path: string) => void }} CardActs
  */
 
@@ -59,7 +59,6 @@ export const READS = Object.freeze({
   ],
   now: [],
   today: [
-    ["failover", "/failover"],
     ["alerts", "/alerts"],
   ],
   requests: [["reqs", "/requests?limit=12"]],
@@ -323,32 +322,12 @@ function whereItWent(mk, d) {
 /** Today. @param {typeof h} mk @param {CardData} d @param {CardActs} acts */
 function today(mk, d, acts) {
   const st = d.state || {};
-  const ups = st.config?.upstreams || [];
   const bodies = String(st.config?.observability?.storeBodies || "");
-  const fo = d.failover;
   return kids([
     alertsCallout(mk, d.alerts?.alerts),
     tiles(mk, d),
     plans(mk, d),
     whereItWent(mk, d),
-    fo
-      ? section(
-          mk,
-          "Failover",
-          group(
-            mk,
-            switchRow(mk, {
-              label: "Use a route's backups when its provider fails",
-              sub: (fo.routesWithBackups || []).length
-                ? (fo.routesWithBackups || []).map((/** @type {any} */ r) => `${r.match}: ${(r.chain || []).map((/** @type {string} */ id) => upName(id, ups)).join(" → ")}`).join(" · ")
-                : "No model has a backup yet: its provider's page in Settings › Providers sets one.",
-              checked: fo.enabled === true,
-              disabled: !acts.setFailover,
-              onChange: (v) => acts.setFailover?.(v),
-            }),
-          ),
-        )
-      : null,
     bodies === "shaped" || bodies === "full"
       ? mk(
           "div",
@@ -372,7 +351,7 @@ function alertsCallout(mk, all) {
     "div",
     { class: "tc-alerts" },
     ...shown.map((a) => mk("div", { class: "inst-callout is-warn" }, icon(mk, "shieldAlert"), mk("span", {}, mk("b", { class: "tc-kind" }, a.kind), " ", a.text))),
-    list.length > 3 ? note(mk, `${list.length - 3} more in Settings › Requests.`) : null,
+    list.length > 3 ? note(mk, `${list.length - 3} more in Filament's Settings.`) : null,
   );
 }
 
@@ -533,7 +512,6 @@ async function start() {
   /** @type {CardActs} */
   const acts = {
     ...(bridge ? { act: (/** @type {string} */ id, /** @type {string | undefined} */ route) => bridge.act(id, route) } : {}),
-    setFailover: (on) => void api("/failover", { method: "POST", body: { enabled: on } }).then(() => tick(), () => tick()),
     choose: (part) => {
       v.part = part;
       paint();

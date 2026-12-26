@@ -394,7 +394,7 @@ export function toldWidget(ctx) {
   // A coding agent's window, piece by piece, else the newest request in its sheet: none before the chat's first.
   const request = () => String(ctx.live()?.rec?.id || "");
   const read = () => (coder(ctx) ? ctx.openPane?.("next-request:now") : ctx.openRequest?.(request()));
-  const toRead = () => !!coder(ctx) || !!request();
+  const toRead = () => !!coder(ctx) || (!!request() && !!ctx.openRequest);
   return {
     id: "told",
     label: "What the agent is told",

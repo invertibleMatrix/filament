@@ -7,9 +7,9 @@ import * as sqlite from "node:sqlite";
 import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Archive, SCHEMA_VERSION } from "../src/archive.js";
+import { Archive, SCHEMA_VERSION } from "../src/services/memory/archive.js";
 import { EngineOutbox, OUTBOX_MAX_ATTEMPTS } from "../src/services/memory/outbox.js";
-import { executeMemoryTool, deferMemoryResults, callAgentMemoryTool } from "../src/memory-tools.js";
+import { executeMemoryTool, deferMemoryResults, callAgentMemoryTool } from "../src/app/memory-tools.js";
 import { memoryToolCtx, agentMemoryMcpTools, MEMORY_STARTING } from "../src/app/memory-tools.js";
 import { memoryHandle } from "../src/services/memory/port.js";
 import { slotOf, holdsValue } from "../src/services/memory/slots.js";
@@ -279,7 +279,6 @@ test("AH-C1: with the archive refused, the commands and routes that need it say 
       ["POST", "/api/memory/items/i1/correct", { text: "The queue drains hourly." }],
       ["GET", "/api/memory/sessions/s1/turns/1/memory", undefined],
       ["GET", "/api/memory/inbox", undefined],
-      ["GET", "/api/memory/curator/runs", undefined],
       ["GET", "/api/memory/claims/scopes", undefined],
       ["GET", "/api/memory/claims", undefined],
       ["GET", "/api/memory/claims/i1", undefined],
@@ -293,7 +292,6 @@ test("AH-C1: with the archive refused, the commands and routes that need it say 
     await up.close();
   }
 });
-
 
 // ---------------------------------------------------------------------------------------------------
 // M2-2 the outbox
@@ -668,49 +666,6 @@ test("M2-3: at the first start every row the engine can serve gets a claim, once
       assert.ok(w.engineRows().every((r) => !r.forgotten), "nothing deleted");
     },
   ));
-
-// (fails before: an imported engine's rows had no claims, and the import said nothing of them)
-test("M2-3: after an engine import, the restart adopts what was imported and the import says how many", () =>
-  world({}, async (w) => {
-    const src = join(w.dir, "other.db");
-    const db = new sqlite.DatabaseSync(src);
-    db.exec("CREATE TABLE working_memory (id TEXT PRIMARY KEY, content TEXT)");
-    db.close();
-    await w.withEngine(async () => {
-      await w.svc.store.stop();
-      w.setEngineRows([...w.engineRows(), { id: "x1", content: "The design system lives in packages/ui.", source: "fact", importance: 0.6, scope: "global" }]);
-      const job = w.svc.import({ source: "mnemosyne", srcFile: src });
-      await job.done;
-      assert.equal(job.status, "done", String(job.error));
-      assert.equal(job.result.adopted?.adopted, 1, JSON.stringify(job.result));
-    });
-    const [it] = w.svc.archive.items.byMemoryId("x1");
-    assert.equal(it?.origin, "import");
-  }));
-
-// (fails before: yes — the bug hunt of 10-30, MEMR-2: the import stopped the engine without closing it, so a call that
-// still held it — a turn's recall, the outbox — started it again over the database being replaced: "answered")
-test("an engine import closes the engine it replaces: a call that still holds it is refused, and no process starts for it", () =>
-  world({}, async (w) => {
-    const src = join(w.dir, "other.db");
-    const db = new sqlite.DatabaseSync(src);
-    db.exec("CREATE TABLE working_memory (id TEXT PRIMARY KEY, content TEXT)");
-    db.close();
-    const old = w.svc.store;
-    /** @type {Promise<string> | null} */
-    let raced = null;
-    const stop = old.stop.bind(old);
-    // A turn's recall that comes in once the engine has stopped for the copy, while the copy goes on.
-    old.stop = () => stop().then(() => void (raced ??= old.recall("anything").then(() => "answered", (/** @type {any} */ e) => e.message)));
-    await w.withEngine(async () => {
-      const job = w.svc.import({ source: "mnemosyne", srcFile: src, replace: true });
-      await job.done;
-      assert.equal(job.status, "done", String(job.error));
-    });
-    assert.match(String(await raced), /^memory engine closed/);
-    assert.equal(old.status().pid, null, "no process started for it");
-    assert.notEqual(w.svc.store, old, "memory runs on the engine opened after the copy");
-  }));
 
 // (fails before: the engine keeps one row per text, so two claims with the same words in two projects share it, and
 // retiring one invalidated the row the other still stood on)

@@ -8,7 +8,9 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentEnv, AGENT_ENV_SCRUB, AcpProcess, AcpBridge } from "../src/acp.js";
+import { agentEnv, AGENT_ENV_SCRUB } from "../src/adapters/agents/agent-process.js";
+import { AcpProcess } from "../src/adapters/agents/acp/process.js";
+import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { dropElectronVars, pathNode, scriptNode, withholdFromAgents } from "../src/adapters/agents/agent-process.js";
 import { AGENT_GIVEN, AGENT_HOMES, AGENT_OWN, AGENT_SET, TEST_HOMES } from "./helpers/clean-env.js";
 import { claudeHooksRefused } from "../src/adapters/agents/acp/toolset.js";

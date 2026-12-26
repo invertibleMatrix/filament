@@ -22,7 +22,7 @@ function random(seed) {
   };
 }
 
-const original = ["new", "new", "same", "same", "wake", "wake", "restart", "card", "keep", "rewind-undo", "rewind",
+const original = ["new", "new", "same", "same", "wake", "wake", "restart", "card", "keep", "rewind",
   "compaction", "effort", "budget", "tools", "build", "move", "upgrade", "briefing", "overlay"];
 const extended = [...original, "fork", "connector", "global-briefing", "file", "memory-tools", "aside", "results", "reader", "parallel"];
 const deeper = [...extended, "rewind-fork", "fork-before", "held-edit", "held-connector"];
@@ -210,7 +210,7 @@ function walk(seed, choices, script = /** @type {string[]} */ ([])) {
           const answered = last();
           await send("after the answer");
           if (op.endsWith("fork")) id = (await (await post("/fork", { atTurn: paused })).json()).chainId;
-          else await post("/rewind", { turn: answered, what: "conversation" });
+          else chat.app.app.memory.markRewound(id, { from: answered, by: "harness", what: "conversation" });
           await send("take the other path");
           break;
         }
@@ -342,12 +342,10 @@ function walk(seed, choices, script = /** @type {string[]} */ ([])) {
           for (const t of chat.archive.getTurns(id)) chat.archive.mergeTurnMeta(t.id, { opening: undefined });
           await chat.restart();
           break;
-        case "rewind-undo":
         case "rewind": {
           const turn = last();
           if (turn <= compacted() + 1) break;
-          await post("/rewind", { turn, what: "conversation" });
-          if (op === "rewind-undo") await post("/rewind/undo");
+          chat.app.app.memory.markRewound(id, { from: turn, by: "harness", what: "conversation" });
           break;
         }
         case "compaction": {
@@ -358,7 +356,7 @@ function walk(seed, choices, script = /** @type {string[]} */ ([])) {
         case "rewind-fork": {
           await send("alternate path", undefined, "read");
           const turn = last();
-          await post("/rewind", { turn, what: "conversation" });
+          chat.app.app.memory.markRewound(id, { from: turn, by: "harness", what: "conversation" });
           await send("replacement");
           const line = chat.archive.getTurns(id).find(t => t.n === turn)?.meta.rewound?.line;
           assert.ok(line);
@@ -457,7 +455,7 @@ if (process.env.WALK_SEEDS) {
   for (const seed of [608, 627]) test("replay a build, compaction and reasoning changes " + seed, () => walk(seed, original));
   test("signed history across project, connector, file and global changes", () => walk(44, extended, [
     "file", "new", "same", "memory-tools", "aside", "file", "fork", "global-briefing", "wake", "connector", "results", "move",
-    "file", "reader", "parallel", "connector", "restart", "same", "compaction", "fork", "same", "rewind-undo", "same",
+    "file", "reader", "parallel", "connector", "restart", "same", "compaction", "fork", "same", "rewind", "same",
   ]));
   test("signed history across reopened lines, older summaries and held changes", () => walk(17, deeper, [
     "read", "held-edit", "held-connector", "rewind-fork", "fork-before", "restart", "same", "tools", "briefing", "connector",

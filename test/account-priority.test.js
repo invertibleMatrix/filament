@@ -16,7 +16,7 @@ import { defaultsOf, RULES } from "../src/core/schema.js";
 import { createAgentAccounts } from "../src/services/agent-accounts.js";
 import { WAKE_SETTLE_MS, WAKE_WALL_MS } from "../src/app/sessions/wake.js";
 import { goalBlockText, newGoal } from "../src/services/memory/goal.js";
-import { Sink } from "../src/memory-import.js";
+import { Sink } from "../src/services/memory/import.js";
 import { createAnthropicAccumulator } from "../src/ui/harness/lib/stream.js";
 import { againOf } from "../src/ui/harness/lib/labels.js";
 import { alternativesOf } from "../src/ui/lib/accounts.js";

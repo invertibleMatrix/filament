@@ -504,7 +504,7 @@ export async function openStage() {
     /** Until a run's round `n` has begun. @param {string} runId @param {number} [n] */
     working: (runId, n = 1) => until(async () => (await eventsOf(runId)).some((e) => e.type === "round-start" && e.round === n), `round ${n} of ${runId} to begin`),
     /**
-     * Words into a running turn, as the page sends them: `{ kind: "note" | "veto" | "compact", text, from, overrules… }`.
+     * Words into a running turn, as the page sends them: `{ kind: "note" | "compact", text, from, overrules… }`.
      * @param {string} runId @param {Record<string, unknown>} body
      */
     async steer(runId, body) {

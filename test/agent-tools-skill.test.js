@@ -148,7 +148,7 @@ test("Filament's server names its skill tool as the agent connects, apart from t
 test("skills alone are enough for Filament's MCP server to be given; the pending context says so", () => {
   const init = { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } }, agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.90.0" } };
   const upstream = { id: "claude-code", acp: { command: "claude-agent-acp" } };
-  const plan = (/** @type {boolean} */ skillsWanted) => planToolset({ acp: {}, upstream, proc: { initResult: init }, profile: readProfile(init), turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:1", memoryWanted: false, skillsWanted, existingToken: null, notes: [] });
+  const plan = (/** @type {boolean} */ skillsWanted) => planToolset({ acp: {}, upstream, proc: { initResult: init }, profile: readProfile(init), turn: { bridge: "prompts" }, cwd: "/w", mcpBase: "http://127.0.0.1:1", memoryWanted: false, skillsWanted, existingToken: null, notes: [] });
   const on = plan(true);
   assert.equal(on.wantMcp, true);
   assert.equal(/** @type {any} */ (on.pending).skills, true);

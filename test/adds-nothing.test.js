@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startApp, fakeUpstream, FAKE_ACP_AGENT, FIXTURES, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
-import { AcpBridge } from "../src/acp.js";
+import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { claudeAtDoor, claudeLaunchEnv, claudeSessionHeaders, claudeSettingsHeaders, filamentsDoor, withAddsNothing, withSettingsHeaders, CLAUDE_BASE_VAR, CLAUDE_HEADERS_VAR } from "../src/adapters/agents/acp/toolset.js";

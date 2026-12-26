@@ -1263,7 +1263,7 @@ test("the shortcut registry: conflicts, browser-reserved combos, the mac labels,
   assert.ok(isReserved("Ctrl+W") && isReserved("Ctrl+T") && isReserved("Ctrl+N"), "a browser tab keeps W/T/N");
   assert.ok(!isReserved("Ctrl+Shift+F"), "the fork combo is free");
   const ids = list().map((s) => s.id);
-  for (const id of ["open-workspace", "close-context", "zoom-in", "zoom-out", "zoom-reset", "composer-send", "composer-veto"]) {
+  for (const id of ["open-workspace", "close-context", "zoom-in", "zoom-out", "zoom-reset", "composer-send", "composer-now"]) {
     assert.ok(ids.includes(id), `${id} is in the table`);
   }
   const composerRows = list().filter((s) => s.scope === "composer");

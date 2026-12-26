@@ -18,8 +18,6 @@ import {
   toCodexQuestion,
   toGrokQuestion,
   toPermission,
-  clientQuestions,
-  answerFromText,
   askedOf,
   endedBy,
   fromJudged,
@@ -420,32 +418,8 @@ test("Claude's plan: the plan whole, its ways on in the card's words, its yeses 
   assert.deepEqual(answerWords(f, { outcome: "cancelled" }), ["Cancelled"]);
   assert.equal(nobodyAnswer(f), null, "nobody to ask: the agent hears it cancelled");
   assert.equal(askedOf(f), "Ready to code?");
-  assert.deepEqual(clientQuestions(f), f.questions, "an outside client's question tool is asked its ways on");
-  assert.deepEqual(answerFromText(f, 'User has answered your questions: "Ready to code?"="Yes, build it".'), { outcome: "answered", answers: { permission: { chosen: ["exit-plan-default"] } } });
   const fresh = fromAgentPlan({ title: "Ready to code?", plan, options: [{ optionId: "exit-plan-clear-auto", name: "Yes, clear context and use auto mode", kind: "allow_always" }] });
   assert.deepEqual(fresh.questions[0].choices.map((c) => [c.label, c.description]), [["Yes, in a fresh context", "The agent starts on it with only the plan in its context"]], "no share of its context said where its adapter says none");
-});
-
-test("an outside client's answer, read back per question: Claude Code's pairs, its Other, a plan, a link, an error", () => {
-  const f = fromCursorQuestion({
-    questions: [
-      { id: "q1", prompt: "Which framework?", options: [{ id: "a", label: "React" }, { id: "b", label: "React Native" }] },
-      { id: "q2", prompt: "Which tests?", options: [{ id: "u", label: "Unit" }, { id: "e", label: "End to end" }], allowMultiple: true },
-    ],
-  });
-  const said = 'User has answered your questions: "Which framework?"="React Native", "Which tests?"="Unit, End to end". You can now continue with the user\'s answers in mind.';
-  assert.deepEqual(answerFromText(f, said), { outcome: "answered", answers: { q1: { chosen: ["b"] }, q2: { chosen: ["u", "e"] } } });
-  assert.deepEqual(answerFromText(f, "", true), { outcome: "skipped" });
-  const claude = fromElicitation(claudeForm([{ question: "Which database?", header: "Database", options: [{ label: "Postgres" }, { label: "SQLite" }] }]));
-  assert.deepEqual(answerFromText(claude, 'User has answered your questions: "Which database?"="DuckDB, please".'), { outcome: "answered", answers: { question_0: { chosen: [], words: "DuckDB, please" } } });
-  assert.deepEqual(answerFromText(claude, "SQLite"), { outcome: "answered", answers: { question_0: { chosen: ["SQLite"] } } });
-  const plan = fromCursorPlan({ name: "No-op cleanup", overview: "" });
-  assert.deepEqual(clientQuestions(plan).map((q) => q.choices.map((c) => c.label)), [["Accept", "Reject"]]);
-  assert.deepEqual(answerFromText(plan, 'User has answered your questions: "Accept the plan “No-op cleanup”?"="Accept".'), { outcome: "accepted" });
-  assert.deepEqual(answerFromText(plan, 'User has answered your questions: "Accept the plan “No-op cleanup”?"="smaller steps first".'), { outcome: "rejected", reason: "smaller steps first" });
-  const link = fromElicitation({ mode: "url", url: "https://example.com/a", message: "Sign in" });
-  assert.deepEqual(answerFromText(link, 'User has answered your questions: "Sign in Open https://example.com/a?"="Open it".'), { outcome: "accepted" });
-  assert.deepEqual(answerFromText(link, "Decline"), { outcome: "declined" });
 });
 
 // (fails before: no — a guard the mutation pass asked for: no form came in OpenAI's modes, no Codex label had capitals,
@@ -457,26 +431,6 @@ test("OpenAI's form modes drawn; a Codex choice's id its label whole; a reason o
   assert.deepEqual(f.questions[0].choices.map((/** @type {any} */ c) => c.id), ["Use Postgres"]);
   assert.equal(checkAnswer(f, { outcome: "answered", answers: { nope: { chosen: ["x"] } } }), "the form asks no question “nope”");
   assert.equal(checkAnswer(fromCursorPlan({ name: "P" }), { outcome: "rejected", reason: /** @type {any} */ (5) }), "a reason is words");
-});
-
-// (fails before: no — a guard the mutation pass asked for: no label held a comma or another label, no answer left a
-// question's words out, and no error's text named a choice)
-test("an outside client's answer: a label with a comma whole, the longest label, a question it doesn't name unanswered", () => {
-  const several = fromCursorQuestion({ questions: [{ id: "t", prompt: "Which tests?", options: [{ id: "uf", label: "Unit, fast" }, { id: "e", label: "End to end" }], allowMultiple: true }] });
-  assert.deepEqual(answerFromText(several, 'User has answered your questions: "Which tests?"="Unit, fast".'), { outcome: "answered", answers: { t: { chosen: ["uf"] } } });
-  const one = fromCursorQuestion({ questions: [{ id: "q1", prompt: "Which framework?", options: [{ id: "a", label: "React" }, { id: "b", label: "React Native" }] }] });
-  assert.deepEqual(answerFromText(one, "React Native"), { outcome: "answered", answers: { q1: { chosen: ["b"] } } });
-  const two = fromCursorQuestion({
-    questions: [
-      { id: "q1", prompt: "Which framework?", options: [{ id: "a", label: "React" }] },
-      { id: "q2", prompt: "Which tests?", options: [{ id: "u", label: "Unit" }] },
-    ],
-  });
-  assert.deepEqual(answerFromText(two, 'User has answered your questions: "Which framework?"="React". You can now continue with the user\'s answers in mind.'), { outcome: "answered", answers: { q1: { chosen: ["a"] } } });
-  // Words are never searched for a label (a3): free text that names both answers neither.
-  assert.deepEqual(answerFromText(two, "Which framework? React. Unit tests can wait."), { outcome: "skipped" });
-  assert.deepEqual(answerFromText(two, "Unit first. Which framework? React."), { outcome: "skipped" });
-  assert.deepEqual(answerFromText(two, 'User has answered your questions: "Which framework?"="React".', true), { outcome: "skipped" });
 });
 
 test("what a form asks, in a few words: its title, else its first question, its plan's name or its link", () => {

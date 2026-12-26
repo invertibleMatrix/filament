@@ -1015,38 +1015,6 @@ describe("a move to another engine, provider or account while the turn runs", ()
     assert.equal(refused.status, 409, await refused.clone().text());
   });
 
-  // A receiving agent's second prompt was required to carry the first one's picture all over again.
-  test("a transferred picture belongs to the first prompt alone, even with a late objection", async () => {
-    rmSync(gate, { force: true });
-    const log = join(root, "ag.jsonl");
-    const since = lines(log).length;
-    const { at, id } = await newChat("agent/brain-model");
-    brain = async (b) => {
-      await setModel(at, "ag/fake-big");
-      await step(at, "plain");
-      const runId = turns(id)[0].requestIds[0];
-      const images = [{ name: "one.png", mediaType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }];
-      const r = await shim.api(`/api/runs/${runId}/steer`, { method: "POST", body: { kind: "note", text: "~steps with image", images, from: "harness" } });
-      assert.equal(r.status, 200, await r.clone().text());
-      return anthropicReply("finished", { model: b.model });
-    };
-    try {
-      const res = await shim.api(at + "/turns", { method: "POST", body: { content: "just answer", stream: false } });
-      assert.equal(res.status, 200, await res.clone().text());
-      await until(() => lines(log).length > since, "the receiving prompt");
-      const runId = turns(id)[1].requestIds[0];
-      const r = await shim.api(`/api/runs/${runId}/steer`, { method: "POST", body: { kind: "veto", text: "keep the name", from: "harness" } });
-      assert.equal(r.status, 200, await r.clone().text());
-    } finally {
-      writeFileSync(gate, "");
-    }
-    await until(() => turns(id)[0].meta?.steerMove?.status !== "pending", "the agent's answer");
-    const prompts = lines(log).slice(since);
-    assert.deepEqual(prompts.map((p) => p.images), [1, 0]);
-    assert.match(prompts[1].text, /keep the name/);
-    assert.equal(turns(id)[0].meta?.steerMove.status, "received");
-  });
-
   // (fails before: yes — the route retried the person's held message on the backup account)
   for (const target of ["reject/fake-big", "agent/brain-refused"]) {
     test("a failed switch cannot send held words to the route's backup account for " + target, async () => {

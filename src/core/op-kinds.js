@@ -32,7 +32,7 @@ export const OP_KINDS = {
   },
   curator: {
     label: "Memory curator",
-    hint: "A curator pass over a project's memory: how many memories it merged, keyed, checked and retired, the questions it asked you, its model calls, and whether it ran out of budget. Counts only; the pass itself is at /api/memory/curator/runs.",
+    hint: "A curator pass over a project's memory: how many memories it merged, keyed, checked and retired, the questions it asked you, its model calls, and whether it ran out of budget. Counts only; `@mem undo r<n>` in a chat takes a pass back.",
     noisy: false,
   },
   engine: {

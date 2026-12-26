@@ -139,7 +139,7 @@ describe("the ⌄ menu while a turn runs, by agent (the owner's of 11-09)", () =
     }
   });
 
-  test("Filament's loop: the three rows, and More ways… opens Veto this round (its key kept) and Weigh aside first; Ctrl+Enter still vetoes", () => {
+  test("Filament's loop: the three rows, and More ways… opens Weigh aside first; Ctrl+Enter sends into the turn as Enter does", () => {
     const b = box();
     b.c.setLive(true, { kind: "agent-turn" });
     const shown = b.open();
@@ -147,12 +147,11 @@ describe("the ⌄ menu while a turn runs, by agent (the owner's of 11-09)", () =
     assert.deepEqual(shown.slice(0, 3).map(descOf), [NEXT, STOP_SEND, WHEN]);
     rowNamed("More ways…").dispatch("click");
     const more = rows();
-    assert.deepEqual(more.map(labelOf), ["Send at its next step", "Stop and send", "Send when it's done", "Veto this round", "Weigh aside first"]);
-    assert.equal(kbdOf(rowNamed("Veto this round")), "Ctrl+Enter");
+    assert.deepEqual(more.map(labelOf), ["Send at its next step", "Stop and send", "Send when it's done", "Weigh aside first"]);
     b.ta.value = "weigh this";
     rowNamed("Weigh aside first").dispatch("click");
     b.press("not that file", true);
-    assert.deepEqual(b.sent.map((s) => [s.text, s.modifier]), [["weigh this", "fork"], ["not that file", "veto"]]);
+    assert.deepEqual(b.sent.map((s) => [s.text, s.modifier]), [["weigh this", "fork"], ["not that file", "normal"]]);
   });
 
   test("an agent that takes no message mid-turn: Send when it's done on the send key, and Stop and send", () => {
@@ -184,7 +183,7 @@ describe("the ⌄ menu while a turn runs, by agent (the owner's of 11-09)", () =
       const b = box();
       b.c.setLive(true, run);
       const shown = b.open();
-      assert.deepEqual(shown.slice(0, 3).map(kbdOf), ["", "", "Enter"], JSON.stringify(run));
+      assert.deepEqual(shown.slice(0, 3).map(kbdOf), ["Ctrl+Enter", "", "Enter"], JSON.stringify(run));
       assert.equal(b.sendBtn.title, "Send when it's done");
       b.shut();
     }
@@ -213,7 +212,7 @@ describe("the words under and in the box name the same rows (the owner's of 11-0
     const AGENT = ["Enter sends at its next step · the Stop button stops", "The agent is working — what you send now is read at its next step"];
     /** @type {[any, string[]][]} */
     const faces = [
-      [{ kind: "agent-turn" }, ["Enter sends at its next step · Ctrl+Enter vetoes · the Stop button stops", "A turn is running — what you send now is read at its next step"]],
+      [{ kind: "agent-turn" }, ["Enter sends at its next step · the Stop button stops", "A turn is running — what you send now is read at its next step"]],
       [CLAUDE, AGENT],
       [{ kind: "coding-agent", steer: "live" }, AGENT],
       [{ kind: "coding-agent", steer: "next" }, AGENT],
@@ -233,7 +232,7 @@ describe("the words under and in the box name the same rows (the owner's of 11-0
     prefs.set("whileWorking", "wait");
     const waits = box();
     waits.c.setLive(true, { kind: "agent-turn" });
-    assert.equal(waits.hint(), "Enter sends when it's done · Ctrl+Enter vetoes · the Stop button stops");
+    assert.equal(waits.hint(), "Enter sends when it's done · Ctrl+Enter at its next step · the Stop button stops");
     assert.ok(!OLD.test(waits.hint()));
   });
 
@@ -288,7 +287,7 @@ describe("the row a message went by (via)", () => {
       ["instead", true, { row: "stop-and-send", by: "click" }],
       ["after this", true, { row: "when-done", by: "click" }],
     ]);
-    // The loop's veto by its key and its weighing aside by a row; Wait for the turn's end queues on the send key.
+    // The other key into the turn, and its weighing aside by a row; Wait for the turn's end queues on the send key.
     const loop = box();
     loop.c.setLive(true, { kind: "agent-turn" });
     loop.press("no", true);
@@ -300,7 +299,7 @@ describe("the row a message went by (via)", () => {
     loop.press("later");
     loop.c.setLive(false, null, "done");
     await settle();
-    assert.deepEqual(loop.sent.map((s) => s.o.via), [{ row: "veto", by: "key" }, { row: "aside", by: "click" }, { row: "when-done", by: "key" }]);
+    assert.deepEqual(loop.sent.map((s) => s.o.via), [{ row: "next-step", by: "key" }, { row: "aside", by: "click" }, { row: "when-done", by: "key" }]);
   });
 
   test("the steer carries it to the run, whose steer event records it; a via of another shape is left out", async () => {
@@ -317,10 +316,10 @@ describe("the row a message went by (via)", () => {
       /** @type {any[]} */
       const answered = [];
       const res = { writableEnded: false, destroyed: false, writeHead: (/** @type {number} */ s) => answered.push(s), end: () => {} };
-      await steer({ params: { id: "a1" }, req: { headers: {} }, res, json: async () => ({ kind: "veto", text: "not that", from: "harness", via: { row: "veto", by: "click" } }) });
+      await steer({ params: { id: "a1" }, req: { headers: {} }, res, json: async () => ({ kind: "note", text: "not that", from: "harness", via: { row: "aside", by: "click" } }) });
       assert.deepEqual(answered, [200]);
       const said = runs.events("a1")?.events.filter((e) => e.type === "steer") || [];
-      assert.deepEqual(said.map((e) => /** @type {any} */ (e).via ?? null), [{ row: "next-step", by: "key" }, null, { row: "unread-note", by: "auto" }, { row: "veto", by: "click" }]);
+      assert.deepEqual(said.map((e) => /** @type {any} */ (e).via ?? null), [{ row: "next-step", by: "key" }, null, { row: "unread-note", by: "auto" }, { row: "aside", by: "click" }]);
     } finally {
       runs.close();
       removeTreeSync(dir);
@@ -456,18 +455,6 @@ describe("a note the loop never read goes as the next message", () => {
     assert.equal(p.queued.length, 2);
   });
 
-  // (fails before: yes — the reviewer's of k2: a coding agent's veto its hook never carried was dropped with the turn, where
-  // the note it was before k2 went as the next message)
-  test("a coding agent's veto left unread goes as the next message, the person's words kept; Filament's loop's does not", async () => {
-    const p = page({ chainId: "c1", you: true });
-    const live = { runKind: "coding-agent", turn: { steers: steers() } };
-    p.agentUnheard(p.chat, live, { type: "steer-unread", ids: ["s2", "s3"] });
-    await settle();
-    assert.deepEqual(p.queued, [{ text: "not that", files: [], via: { row: "unread-note", by: "auto" } }], "a compact still goes nowhere");
-    assert.deepEqual(live.turn.steers.map((/** @type {any} */ s) => !!s.next), [false, true, false, false]);
-    assert.equal(steerWords({ ...live.turn.steers[1], unread: true }).state, "veto — The turn ended before the agent took this — queued as your next message");
-  });
-
   // (fails before: yes — each window's send had a name of its own, so the server could not tell it was one message)
   test("two windows that followed the run send its message on by one name, which their queues and a reload keep", async () => {
     const heard = async () => {
@@ -512,19 +499,6 @@ describe("a note the loop never read goes as the next message", () => {
     await settle();
     assert.deepEqual([q.queued, q.said], [[], []]);
   });
-
-  // (fails before: yes — the second read of k2's fixes: the pictures of an objection, which its refusal told Claude would
-  // follow, went as Filament's note, and one the turn ended before was dropped)
-  test("Filament's note with an objection's pictures, left unread, goes as the next message, the pictures with it", async () => {
-    const p = page({ chainId: "c1", you: true });
-    const live = { runKind: "coding-agent", turn: { steers: [
-      { id: "s1", kind: "note", text: "The picture the developer sent with their objection to your calls above.", from: "filament", files: ["shot.png"], shots: [{ src: "data:image/png;base64,AAAA" }] },
-    ] } };
-    p.agentUnheard(p.chat, live, { type: "steer-unread", ids: ["s1"] });
-    await settle();
-    assert.deepEqual(p.queued, [{ text: "The picture the developer sent with their objection to your calls above.", files: [{ kind: "image", name: "shot.png", type: "image/png", data: "AAAA", size: 3 }], via: { row: "unread-note", by: "auto" } }]);
-  });
-
 
   // (fails before: yes — the hunt of 11-09: a stop paused the queue, so the note its turn never read waited there for
   // Continue while its toast said it went out as the next one; and one the run said after the turn's end went at once
@@ -625,14 +599,14 @@ describe("a note the loop never read goes as the next message", () => {
 // (fails before: yes — the hunt of 11-09: while a loop turn starts, its run not known yet, the button and the ⌄ menu said
 // Send at its next step, held for its run, and Ctrl+Enter vetoed, but the hint said only "the Stop button stops")
 describe("the hint while a turn of the loop starts, its run not known yet", () => {
-  test("it says what Enter and the veto key do, as the button and the ⌄ menu do; an agent's or an unfollowed turn's own words stay", () => {
+  test("it says what Enter and the other key do, as the button and the ⌄ menu do; an agent's or an unfollowed turn's own words stay", () => {
     prefs.set("whileWorking", "steer");
     const b = box();
     b.c.setLive(true, null);
     assert.equal(b.sendBtn.title, "Send at its next step");
-    assert.equal(b.hint(), "Enter sends at its next step, held until its run starts · Ctrl+Enter vetoes · the Stop button stops");
+    assert.equal(b.hint(), "Enter sends at its next step, held until its run starts · the Stop button stops");
     b.press("not that", true);
-    assert.deepEqual(b.sent.map((s) => [s.text, s.modifier]), [["not that", "veto"]], "the veto key vetoes");
+    assert.deepEqual(b.sent.map((s) => [s.text, s.modifier]), [["not that", "normal"]], "the other key sends into the turn too");
     const unfollowed = box();
     unfollowed.c.setLive(true, { kind: "", unfollowed: true });
     assert.equal(unfollowed.hint(), "Enter sends when it's done · the Stop button stops");
@@ -644,7 +618,7 @@ describe("the hint while a turn of the loop starts, its run not known yet", () =
     prefs.set("whileWorking", "wait");
     const waits = box();
     waits.c.setLive(true, null);
-    assert.equal(waits.hint(), "Enter sends when it's done · Ctrl+Enter vetoes · the Stop button stops");
+    assert.equal(waits.hint(), "Enter sends when it's done · Ctrl+Enter at its next step · the Stop button stops");
     prefs.set("whileWorking", "steer");
   });
 });

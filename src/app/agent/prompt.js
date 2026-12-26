@@ -1,7 +1,7 @@
 // @ts-check
 // The agent loop's system prompt and tool descriptions, as an artifact (plan §4.4): frozen constants under one
 // PROMPT_VERSION that is stamped on every agent-turn record, so a change to any byte of it is its own step and can
-// be measured on the replay-compare rig before and after. Project rules never live here — they arrive through
+// be measured before and after. Project rules never live here — they arrive through
 // briefing, byte-stably — so the prompt stays short and the provider's cache stays warm.
 //
 // One conditional byte exists on purpose: the operator's overlay (`agentLoop.systemPrompt`, which replaces the role

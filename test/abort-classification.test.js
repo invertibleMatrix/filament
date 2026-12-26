@@ -7,7 +7,7 @@ import http from "node:http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isAbortError, requestWasAborted } from "../src/resilience.js";
+import { isAbortError, requestWasAborted } from "../src/services/health.js";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { removeDirs } from "./helpers/wait.js";

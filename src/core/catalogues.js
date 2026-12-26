@@ -40,7 +40,6 @@ import { MEMORY_CHANNELS } from "./memory-channels-probed.js";
  * @property {string[]} [listModelsArgs]
  * @property {Record<string, string>} [env]
  * @property {"arg" | "session"} [modelSelection]
- * @property {boolean} [nativeTools]
  * @property {{ cmd: string, args?: string[], parse: "claude" | "codex" | "cursor" | "qoder" }} [status]  how its sign-in
  *   is read without a turn: its CLI's status command and the way it says it (core/agent-limits.js `statusReading`)
  * @property {string} [home]  the variable its CLI reads its folder from — its login, its settings, its sessions: an
@@ -476,7 +475,6 @@ export const KNOWN_AGENTS = [
     onByDefault: true,
     mode: "agent",
     modelSelection: "session",
-    nativeTools: true,
     thinkingDisplayFrom: "0.76.0",
     ownQuietFrom: "0.93.0",
     idleOffFrom: "0.106.0",
@@ -795,7 +793,7 @@ export function catalogueUpstream(a, { enabled } = {}) {
     type: a.type,
     enabled: enabled ?? true,
     apiKey: "",
-    acp: { permissions: "allow-all", clientBridge: "prompts", thoughts: "auto", toolActivity: "text", cwdSource: "client", mode: "agent" },
+    acp: { permissions: "allow-all", thoughts: "auto", cwdSource: "client", mode: "agent" },
   };
 }
 /**
@@ -859,7 +857,6 @@ export function agentUpstream(a, { enabled } = {}) {
         : { mode: a.mode }),
       permissions: "allow-all",
       thoughts: "auto",
-      toolActivity: "text",
       cwdSource: "client",
     },
   };
@@ -1317,13 +1314,6 @@ export function lineVars(u) {
   const name = home ? agentHomeVar(u) : null;
   return { ...(currentAgent(u)?.ownEnv || {}), ...folderVars(u), ...(name ? { [name]: home } : {}) };
 }
-/**
- * Whether an agent can switch its built-in tools off and work with Filament's hands (`acp.clientBridge` native): its
- * upstream says so (`acp.nativeTools`), or the catalogue's agent it runs does (Claude Code).
- * @param {any} acp  the upstream's `acp` @param {{ id?: string } | null | undefined} upstream
- */
-export const nativeCapable = (acp, upstream) =>
-  acp?.nativeTools === true || !!KNOWN_AGENTS.find((a) => a.command === (acp?.command || "agent") || a.id === upstream?.id)?.nativeTools;
 /**
  * An agent upstream's name in a sentence: its own, without the catalogue's "(agent via ACP)".
  * @param {{ id?: string, name?: string } | null | undefined} u

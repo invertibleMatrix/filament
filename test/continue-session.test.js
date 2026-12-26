@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeDirs } from "./helpers/wait.js";
 import { startApp, fakeUpstream, anthropicReply, openaiReply } from "./helpers/app.js";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";
 import { archivedStubs, familyOf, groupRuns, kindOfStub } from "../src/ui/harness/conversation/tools/render.js";
 import { cardOf, toolsOfTurn } from "../src/core/tool-vocab.js";

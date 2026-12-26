@@ -93,13 +93,11 @@ describe("the composer", () => {
     /** The settings it wrote: each key and value. @type {any[]} */
     const changes = [];
     /** How many times Esc twice opened the list to rewind to. */
-    const rewinds = { n: 0 };
     const c = createComposer(host, {
       onSend: (text) => { sent.push(text); return true; },
       onStop: () => {},
       getChat: () => ({ chainId: "c1", turns: [] }),
       onSettingChange: (k, v) => void changes.push([k, v]),
-      onRewind: () => void rewinds.n++,
     });
     const ta = host.querySelector(".composer-input");
     /** Type the words, then press Enter. @param {string} text */
@@ -109,7 +107,7 @@ describe("the composer", () => {
     };
     /** The bar's parts that stand: their classes. */
     const standing = () => /** @type {any[]} */ (host.querySelector(".composer-bar").children).filter((x) => x.style.display !== "none").map((x) => x.className);
-    return { c, host, ta, sent, changes, rewinds, press, standing, bar: () => host.querySelector(".view-only-bar"), sendBtn: host.querySelector(".send"), hint: () => host.querySelector(".composer-hint").textContent };
+    return { c, host, ta, sent, changes, press, standing, bar: () => host.querySelector(".view-only-bar"), sendBtn: host.querySelector(".send"), hint: () => host.querySelector(".composer-hint").textContent };
   };
 
   // (fails before: yes — Ctrl+Shift+M cycled the hidden mode and wrote it, Ctrl+K's rows picked a model and a level,
@@ -190,9 +188,8 @@ describe("the composer", () => {
     assert.equal(b.hint(), "", "nor on steering it");
   });
 
-  // (fails before: yes — Esc twice in the empty box opened the list to rewind to, and a picture pasted into it became
-  // an attachment; the hunt of p4-view-ui)
-  test("on a view-only page Esc twice rewinds nothing and a pasted picture is taken in none; a full device's page as it was", async () => {
+  // (fails before: yes — a picture pasted into the box became an attachment; the hunt of p4-view-ui)
+  test("on a view-only page a pasted picture is taken in none; a full device's page as it was", async () => {
     const hadReader = g.FileReader;
     // A picture's bytes, read as the page reads them.
     g.FileReader = class {
@@ -205,20 +202,15 @@ describe("the composer", () => {
     };
     try {
       const b = box();
-      const esc = () => b.ta.dispatch("keydown", { key: "Escape", shiftKey: false, ctrlKey: false, metaKey: false, isComposing: false, keyCode: 27, preventDefault() {} });
       const paste = () => b.ta.dispatch("paste", { clipboardData: { items: [{ kind: "file", type: "image/png", getAsFile: () => new File(["x"], "shot.png", { type: "image/png" }) }], getData: () => "" }, preventDefault() {} });
       b.c.setViewOnly(true);
-      esc();
-      esc();
       paste();
       await flush();
-      assert.deepEqual([b.rewinds.n, b.c.files().length], [0, 0], "no Rewind, no attachment");
+      assert.deepEqual(b.c.files().length, 0, "no attachment");
       b.c.setViewOnly(false);
-      esc();
-      esc();
       paste();
       await flush();
-      assert.deepEqual([b.rewinds.n, b.c.files().map((/** @type {any} */ f) => f.name)], [1, ["shot.png"]]);
+      assert.deepEqual(b.c.files().map((/** @type {any} */ f) => f.name), ["shot.png"]);
     } finally {
       if (hadReader === undefined) delete g.FileReader;
       else g.FileReader = hadReader;
@@ -488,19 +480,17 @@ describe("the left bar", () => {
   });
 });
 
-// (fails before: yes — a reply's Fork and Retry and a message's Rewind stood on a view-only page; the drive's pictures)
-test("a reply's Fork and Retry and a message's Rewind are hidden on a view-only page by its class; Copy and Details stay", async () => {
+// (fails before: yes — a reply's Fork and Retry stood on a view-only page; the drive's pictures)
+test("a reply's Fork and Retry are hidden on a view-only page by its class; Copy and Details stay", async () => {
   if (typeof g.window.setInterval !== "function") g.window.setInterval = () => 0;
   const { footerEl } = await import("../src/ui/harness/conversation/turn.js");
-  const turn = { status: "done", requestId: "r1", reply: { text: "The parser is built." }, facts: {}, startedAt: Date.now() - 1000, endedAt: Date.now() };
-  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {}, onExplain() {} }));
+  const turn = { status: "done", requestId: "r1", runId: "r1", reply: { text: "The parser is built." }, facts: {}, startedAt: Date.now() - 1000, endedAt: Date.now() };
+  const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {} }));
   const acts = foot.querySelectorAll(".a-act").map((/** @type {any} */ b) => [b.getAttribute("aria-label").split(" ")[0], b.className, b.hasAttribute("data-writes")]);
   assert.deepEqual(acts, [["Copy", "a-act", false], ["Fork", "a-act a-fork", true], ["Retry", "a-act a-retry", true], ["Details", "a-act", false]]);
   // Every press that acts on the chat carries `data-writes`, which the page's one rule hides (view-only-presses.test.js).
   const css = harnessCss();
   assert.match(css, /\n\.view-only \[data-writes\] \{ display: none !important; \}\n/);
-  const user = readFileSync(new URL("../src/ui/harness/conversation/turn.js", import.meta.url), "utf8");
-  assert.match(user, /class: "u-act u-rewind", type: "button", "data-writes": "",/, "the mark the rule hides");
 });
 
 // (fails before: yes — the page read no device from /api/state, and offered New chat and the Start to any)

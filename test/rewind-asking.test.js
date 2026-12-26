@@ -1,9 +1,7 @@
 // @ts-check
 // Nothing rewrites a chat's history between a question and its answer (the decision of 11-02): an undo of a compaction
-// is refused in words while a question a turn paused on waits, as the compaction itself is. A rewind takes turns away
-// from the newest, so one of the conversation takes the turn that asked away and its question with it — its park ends,
-// and the loop takes the next message as a message of its own; Undo brings both back. A rewind of the files alone would
-// put them back under the turn that asked, which goes on from them with the answer: refused in the same words.
+// is refused in words while a question a turn paused on waits, as the compaction itself is. Files put back would change
+// under the turn that asked, which goes on from them with the answer: refused in the same words.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -96,7 +94,7 @@ describe("a rewind or an undo while a question waits for the person's answer", (
 
   // (fails before: yes — the files went back under the paused turn: the rewind of the files answered 200, taking
   // fresh.txt away while the turn that wrote it waited for its answer)
-  test("the files alone are refused in words; the conversation takes the question with its turn, and Undo brings both back", async () => {
+  test("the files are refused in words while a question waits, and go back once it is answered", async () => {
     const { at } = await chat();
     assert.equal(await say(at, "hello"), "Fresh words.");
     assert.match(await say(at, "edit fresh.txt then check"), /May I run this command\?/);
@@ -105,41 +103,22 @@ describe("a rewind or an undo while a question waits for the person's answer", (
     assert.deepEqual([files.status, (await files.json()).error], [409, ASKING.rewind]);
     assert.equal(fresh(), "fresh\n", "nothing went back");
     assert.equal((await transcript(at)).paused?.kind, "permission", "the question still waits");
-    // The conversation: the turn that asked goes, and its question with it.
-    const conv = await rewind(at, { turn: 2, what: "conversation" });
-    assert.equal(conv.status, 200, await conv.clone().text());
-    const gone = await transcript(at);
-    assert.equal(gone.paused, null, "the question went with its turn");
-    assert.deepEqual(gone.turns.filter((/** @type {any} */ t) => t.rewound).map((/** @type {any} */ t) => t.n), [2]);
-    // Undo: the turn back, and its question waiting again; the answer goes on in it.
-    const back = await shim.api(`${at}/rewind/undo`, { method: "POST", body: {} });
-    assert.equal(back.status, 200, await back.clone().text());
-    assert.equal((await transcript(at)).paused?.kind, "permission", "the question waits again");
     assert.equal(await say(at, "yes"), "The check printed checked.");
+    const back = await rewind(at, { turn: 2, what: "files" });
+    assert.equal(back.status, 200, await back.clone().text());
+    assert.equal(fresh(), null);
   });
 
   // The rewind's sheet says so up front (the decision of 11-02), from what the read of a rewind says.
-  // (fails before: yes — the read said nothing of the question: asking undefined, so the sheet offered the files alone)
-  test("the read of a rewind says a question waits, and the turn that asked it, which the conversation's rewind takes", async () => {
+  // (fails before: yes — the read said nothing of the question: asking undefined, so the sheet offered the files)
+  test("the read of a rewind says a question waits", async () => {
     const { at } = await chat();
     assert.equal(await say(at, "hello"), "Fresh words.");
     assert.match(await say(at, "edit third.txt then check"), /May I run this command\?/);
     const plan = await (await shim.api(`${at}/rewind?turn=1`)).json();
-    assert.deepEqual([plan.asking, plan.conversation], [{ turn: 2 }, { from: 1, to: 2, turns: 2 }]);
+    assert.deepEqual([plan.asking, plan.conversation], [true, undefined]);
     assert.equal(await say(at, "yes"), "The check printed checked.");
     assert.equal((await (await shim.api(`${at}/rewind?turn=1`)).json()).asking, undefined, "answered: nothing waits");
-  });
-
-  // (fails before: yes — the question stayed parked under the rewound turn: paused.kind "permission")
-  test("a rewind took the question away: the next message is a message of its own", async () => {
-    const { at } = await chat();
-    assert.match(await say(at, "edit second.txt then check"), /May I run this command\?/);
-    assert.equal(fresh("second.txt"), "fresh\n");
-    const both = await rewind(at, { turn: 1, what: "both" });
-    assert.equal(both.status, 200, await both.clone().text());
-    assert.equal(fresh("second.txt"), null, "the files went back too");
-    assert.equal((await transcript(at)).paused, null);
-    assert.equal(await say(at, "yes"), "Fresh words.");
   });
 
   // (fails before: yes — the undo went through while the question waited: 200, the compaction the retried turn was

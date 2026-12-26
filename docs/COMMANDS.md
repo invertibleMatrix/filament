@@ -1,6 +1,6 @@
 # Commands you can type into a chat
 
-Generated from `src/app/commands/registry.js` by `npm run docs`. Filament answers the commands here itself, most with no model, no agent and no tokens, the reply marked local in Settings › Requests; a row says where one calls a model or an agent (setting a goal, a sub-agent, a compaction). `/resume` and `/workflow` give the agent a turn to run, and the harness's own box answers `/compaction`, `/craft` and `/rewind`: nothing goes to the model or agent until you choose. Memory's commands, on unless Settings › Memory switches them off, are answered in every chat memory does not leave out, memory on or off (it leaves out Filament's own calls and the clients, models and folders excluded in Memory settings), and `/goal …` in every chat. The rest are answered in a chat Filament runs, the harness's — with a coding agent, `/status`, `/compact` and `/clear` are passed on to the agent where it publishes its own; in an outside client's chat they go to its model or its coding agent as typed.
+Generated from `src/app/commands/registry.js` by `npm run docs`. Filament answers the commands here itself, most with no model, no agent and no tokens, the reply marked local in Settings › Requests; a row says where one calls a model or an agent (setting a goal, a sub-agent, a compaction). `/resume` and `/workflow` give the agent a turn to run, and the harness's own box answers `/compaction` and `/craft`: nothing goes to the model or agent until you choose. Memory's commands, on unless Settings › Memory switches them off, are answered in every chat memory does not leave out, memory on or off (it leaves out Filament's own calls and the clients, models and folders excluded in Memory settings), and `/goal …` in every chat. The rest are answered in a chat Filament runs, the harness's — with a coding agent, `/status`, `/compact` and `/clear` are passed on to the agent where it publishes its own; in an outside client's chat they go to its model or its coding agent as typed.
 
 | where | meaning |
 |---|---|
@@ -121,14 +121,6 @@ In the harness, make a skill of anything — files, folders, books, web pages, t
 | command | forms | where | what happens |
 |---|---|---|---|
 | `/craft <words>` | `/craft <words>` | api, agent | Opens a crafter chat in the same folder with the same model, its first message — your words with Filament's brief — in its box, unsent: change the model or the words, then press Send. Its agent — every tool it has, the web and the browser among them, and its skill_craft tool — names the skill, adds its books, reads, and writes SKILL.md in the open. The chat you typed it in carries on. A skill's page has Craft it in a chat… for one already made. Outside the harness the word goes to the model or agent as typed. |
-
-## Rewind (/rewind)
-
-In the harness, go back to before one of your messages, in place: the files the chat's agents changed since, the conversation, or both. The turns are kept, folded into one line that opens as a fork; Undo on it puts it all back until your next message.
-
-| command | forms | where | what happens |
-|---|---|---|---|
-| `/rewind` | `/rewind` | api, agent | Go back to an earlier message in this chat: the list of your messages, newest first — Esc twice in an empty box opens it too — then a confirm that says which files go back and how, and which turns leave the conversation. Nothing moves until you press it. Rewind on a message's hover opens the same confirm. Outside the harness the word goes to the model or agent as typed. |
 
 ## Welcome (/welcome)
 

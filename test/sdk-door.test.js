@@ -56,7 +56,7 @@ test("Cursor's SDK: a call of Filament's own server holding the door is Filament
   t.after(() => bridge.shutdown());
   const folder = mkdtempSync(join(top, "named-"));
   const base = "http://127.0.0.1:9";
-  const upstream = { id: "cursor-sdk", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: folder, clientBridge: "prompts", hints: false } };
+  const upstream = { id: "cursor-sdk", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: folder, hints: false } };
   const given = { name: "board", url: `${base}${CONNECTOR_PATH}chat/board/sig` };
   /** The tool names its turn's calls were said by. @param {string} conversationId @param {any} toolsAt */
   const named = async (conversationId, toolsAt) => {
@@ -96,7 +96,7 @@ test("Cursor's SDK: a call at the door whose card is answered past its clock is 
   const base = `http://127.0.0.1:${/** @type {any} */ (http.address()).port}`;
   const folder = mkdtempSync(join(top, "chat-"));
   const bridge = new CursorSdkBridge(/** @type {any} */ ({ log: () => {}, loader: () => import(FAKE) }));
-  const upstream = { id: "cursor-sdk", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: folder, clientBridge: "prompts", hints: false } };
+  const upstream = { id: "cursor-sdk", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: folder, hints: false } };
   /** The person's answers to cards, as they come. @type {((yes: boolean) => void)[]} */
   const cards = [];
   /** @type {any} */ (bridge).askPerson = (/** @type {any} */ _turn, /** @type {any} */ _form, /** @type {any} */ o) =>

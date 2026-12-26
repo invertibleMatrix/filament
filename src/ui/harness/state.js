@@ -102,8 +102,7 @@ import { WHO } from "./lib/visit.js";
  * @property {{ space: string }} [from]  the Space of your own it was handed from to run elsewhere
  *   (HarnessV4_SpacesPlugins_Plan A4): its session remembers it, and that Space's What happened says when it finishes
  * @property {{ settings: { effective: any, flat: any, sources: any, window: { tokens: number | null, source: string | null, model: string | null } | null, engine: any, hash: string | null, usage: { usd: number, requests: number, input: number, output: number, cacheRead: number, cacheWrite: number, savedUsd: number, savedRequests?: number, unpriced: number, turns: number, last: any } | null, derived: any[], readOnlyPinned?: boolean, knobs?: any }, facts: any, windows: any, holder: any, memory: any }} [view]  the session view (Facade D7), created by the first applySessionView — `usage` and `derived` since Step 6 §2.2, read by the Spend and Cache widgets; `memory` what memory did for the newest turn (HarnessV3-Memory M6-1)
- * @property {{ at: string, turn: number, what: string, line: string, from: number, to: number, files: number } | null} [rewind]  the rewind that stands until the next message (rewind.js): its line's Undo, or the files-only line
- * @property {{ put: string, was: string } | null} [rewindDraft]  the rewound message put back in the box, and the draft it went above, which the rewind's Undo restores
+ * @property {{ turn: number, what: string, files: number } | null} [rewind]  the files put back, until the next message (rewind.js): the line that says so, and its Undo
  * @property {Set<string>} [rewoundShown]  the rewound lines whose turns are open, greyed
  * @property {any} [away]  where the chat goes on, or is going, when another machine owns it: this copy reads only (its transcript's `away`)
  * @property {{ name: string, at: number } | null} [cameFrom]  the machine it came here from last, and when (its transcript's `cameFrom`)

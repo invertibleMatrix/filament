@@ -140,7 +140,7 @@ for (const [name, folders] of /** @type {const} */ ([["at another path", ["here"
       assert.ok(!JSON.stringify(next.messages.at(-1)).includes("continued this chat on another machine"));
       assert.equal(r.shim.app.usage.records.flatMap((/** @type {any} */ x) => x.promptRewrites || []).length, 1);
 
-      // A fork from before that turn, and the chat rewound to before it, hear of the machine; one from after it has.
+      // A fork from before that turn hears of the machine; one from after it has.
       const forked = async (/** @type {number} */ atTurn) => {
         const res = await r.shim.api(`/api/sessions/${id}/fork`, { method: "POST", body: { atTurn } });
         return String(/** @type {any} */ (await res.json()).chainId);
@@ -149,12 +149,6 @@ for (const [name, folders] of /** @type {const} */ ([["at another path", ["here"
         await r.sent(await forked(at), "From here.");
         assert.equal(hears(asked.at(-1)), !heard, `a fork at turn ${at}`);
       }
-      const back = await r.shim.api(`/api/sessions/${id}/rewind`, { method: "POST", body: { turn: 3, what: "conversation" } });
-      assert.equal(back.status, 200, await back.text());
-      await r.sent(id, "Another way.");
-      assert.ok(hears(asked.at(-1)));
-      await r.sent(id, "And on.");
-      assert.ok(!hears(asked.at(-1)));
     } finally {
       await r.end();
     }

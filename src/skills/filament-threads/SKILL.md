@@ -57,7 +57,7 @@ Limits: 2 levels deep, a brief of 20,000 characters, a title of 120; no limit on
   that write would run unasked, Full access aside; a yes makes it a project (and the folder, where it is missing).
   Another project's folder asks where that write would ask. Where this chat's mode or rules refuse that write (Read
   only, a deny rule), the start is refused, nobody asked; so is a folder outside where chats may work.
-- It **asks as this chat does**: its permission mode, rules, second look, folders and the commands the person denied.
+- It **asks as this chat does**: its permission mode, rules, folders and the commands the person denied.
   A tool switched off for this chat is off in it; memory learns and indexes in it as here.
 
 ## Refused, and why

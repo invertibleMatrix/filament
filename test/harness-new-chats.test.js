@@ -67,13 +67,13 @@ const press = (f, key, more = {}) => f.onkeydown({ key, preventDefault() {}, ...
 
 /** Filament's defaults for the knobs these pages show. */
 const DEFAULTS = Object.freeze({
-  "loop.permissions": "edit", "loop.learnedPermissions.enabled": true, "loop.learnedPermissions.afterApprovals": 5, "loop.cardWait": 10, "loop.addedFolders": [], "loop.rules": [], "loop.secondLook": false,
+  "loop.permissions": "edit", "loop.learnedPermissions.enabled": true, "loop.learnedPermissions.afterApprovals": 5, "loop.cardWait": 10, "loop.addedFolders": [], "loop.rules": [],
   "privacy.bashDeny": [], "privacy.redact": [], "loop.verify.afterEdits": null, "instructions.session": "", "instructions.files": ["AGENTS.md"], "instructions.userFiles": [],
   "skills.on": [], hooks: [], "plugins.web.fetch": false, "plugins.web.search": false, "plugins.browser": false,
   "memory.enabled": true, "memory.briefing": true, "memory.turnBlock": true, "memory.tools": true, "memory.learn": true, "privacy.learn": true, "privacy.index": true,
 });
 /** The knobs a project holds. */
-const REPO = ["loop.addedFolders", "loop.rules", "loop.secondLook", "privacy.bashDeny", "privacy.redact", "loop.verify.afterEdits", "instructions.files", "skills.on", "hooks", "privacy.learn", "privacy.index"];
+const REPO = ["loop.addedFolders", "loop.rules", "privacy.bashDeny", "privacy.redact", "loop.verify.afterEdits", "instructions.files", "skills.on", "hooks", "privacy.learn", "privacy.index"];
 
 /**
  * A fake server over your defaults and one project's layer, answering as the routes do. `refuse(path, body)` returns
@@ -167,7 +167,7 @@ describe("Settings › Permissions", () => {
     const srv = server();
     const { body, toasts, changed } = await mount(renderPermissions, srv);
     assert.match(textOf(body), /^Applies to\|All chats\|A project ▾\|Every chat that has not chosen its own\./);
-    assert.deepEqual(labels(body), ["New chats start in", "Learn from approvals", "Offered in Memory after", "Cards wait for your answer", "Folders it may also read", "What it may and may not do", "Second look before risky commands", "Commands it never runs", "Text hidden from the model", "Check after each edit"]);
+    assert.deepEqual(labels(body), ["New chats start in", "Learn from approvals", "Offered in Memory after", "Cards wait for your answer", "Folders it may also read", "What it may and may not do", "Commands it never runs", "Text hidden from the model", "Check after each edit"]);
     const seg = find(body, (n) => n.attrs?.["aria-label"] === "New chats start in")[0];
     assert.deepEqual(seg.kids.map((/** @type {any} */ b) => textOf(b)), MODES.map((m) => m.label));
     assert.deepEqual(seg.kids.filter((/** @type {any} */ b) => b.attrs.class.includes(" on")).map((/** @type {any} */ b) => textOf(b)), ["Edit automatically"]);
@@ -182,14 +182,6 @@ describe("Settings › Permissions", () => {
     button(all(body, "nset-from")[0], "Reset").dispatch("click");
     await flush();
     assert.deepEqual(srv.writes().at(-1), ["/defaults/settings", "PATCH", { unset: ["loop.permissions"] }]);
-    // HarnessV4_Space_Plan SG-D13: the switch for a second look before risky commands, off until you switch it on.
-    const second = find(body, (n) => n.attrs?.["aria-label"] === "Second look before risky commands")[0];
-    assert.ok(second, "its switch");
-    assert.match(textOf(body), /Deploys and rollbacks, migrations, .* ask first in every mode, Full access too/);
-    second.dispatch("click");
-    await flush();
-    assert.deepEqual(srv.writes().at(-1), ["/defaults/settings", "PATCH", { patch: { loop: { secondLook: true } } }]);
-    assert.match(toasts.at(-1)?.[0] || "", /^Your default changed: Second look before risky commands: on — every chat that has not chosen its own/);
     // (fails before: yes — no row: a permission card waited until you answered it, the owner's of 11-30) How long a
     // permission card waits for your answer before Filament says no for you; Until I answer waits for good.
     const wait = find(body, (n) => n.attrs?.["aria-label"] === "Cards wait for your answer")[0];
@@ -258,7 +250,7 @@ describe("Settings › Permissions", () => {
     const srv = server({ yours: { "loop.addedFolders": ["D:\\wide"], "loop.rules": [rm] } });
     const { body, menus, toasts } = await mount(renderPermissions, srv, { project: true });
     assert.match(textOf(body), /\|filament ▾\|Chats in filament take these over yours; its folders add to yours\./);
-    assert.deepEqual(labels(body), ["New chats start in", "Folders it may also read", "What it may and may not do", "Second look before risky commands", "Commands it never runs", "Text hidden from the model", "Check after each edit"]);
+    assert.deepEqual(labels(body), ["New chats start in", "Folders it may also read", "What it may and may not do", "Commands it never runs", "Text hidden from the model", "Check after each edit"]);
     assert.ok(textOf(body).includes("New chats start in|A project holds no mode of its own: its chats start in the one All chats sets."), textOf(body));
     assert.ok(!textOf(body).includes("preset"), "no preset is said");
     assert.equal(textOf(all(body, "nset-items")[0]), "D:\\wide|All chats", "all chats' folder: no remove here");

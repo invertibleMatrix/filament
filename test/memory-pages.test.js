@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAGE_PROMPT, DOSSIER_PROMPT, capPage, slugOf } from "../src/services/memory/curator.js";
 import { idsInView } from "../src/services/memory/brain.js";
-import { executeMemoryTool } from "../src/memory-tools.js";
+import { executeMemoryTool } from "../src/app/memory-tools.js";
 import { memoryMcpCall } from "../src/app/memory-mcp.js";
 import { world } from "./fixtures/memory-world.mjs";
 import { removeTreeSync } from "../src/files/remove-tree.js";

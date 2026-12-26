@@ -1,7 +1,6 @@
 // @ts-check
 // A rewind's Undo stands until the next message (rewind in place, 10-27): once that message is on its way, the line
-// a rewind of the files alone left goes, and the rewound line keeps no Undo — at once, in place, while the new turn
-// runs, not when the chat is next drawn again. The real timeline is drawn here, on the stub document.
+// it left goes — at once, in place, while the new turn runs, not when the chat is next drawn again. The real timeline is drawn here, on the stub document.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -45,7 +44,7 @@ const undos = () => host.querySelectorAll(".boundary-row.is-rewound .is-undo");
 
 // (fails before: yes — nothing took them away when the next message went: the line and its Undo stood until the chat
 // was drawn again, the Undo then refused by the server)
-test("the next message takes the files-only line away, and the rewound line's Undo, in place", () => {
+test("the next message takes the files-only line away, in place; a line an older version rewound stays", () => {
   const files = /** @type {any} */ ({ chainId: "c1", turns: [pastTurn(1), pastTurn(2), pastTurn(3)], rewind: { at: "t", turn: 3, what: "files", line: "", from: 3, to: 3, files: 1 } });
   tl.render(files);
   assert.deepEqual(lines().map((/** @type {any} */ el) => el.querySelector(".boundary-label").textContent), ["↺ You put 1 file back as it was before turn 3"]);
@@ -54,16 +53,10 @@ test("the next message takes the files-only line away, and the rewound line's Un
   tl.rewindEnded(files);
   assert.equal(lines().length, 0, "the files-only line went with the next message");
 
+  // A line an older version rewound: it stays, with no Undo of its own.
   const mark = { from: 2, to: 3, line: "L1", by: "harness", what: "both" };
-  const both = /** @type {any} */ ({ chainId: "c2", turns: [pastTurn(1), pastTurn(2, mark), pastTurn(3, mark)], rewind: { at: "t", turn: 2, what: "both", line: "L1", from: 2, to: 3, files: 2 } });
-  tl.render(both);
+  tl.render(/** @type {any} */ ({ chainId: "c2", turns: [pastTurn(1), pastTurn(2, mark), pastTurn(3, mark)] }));
   assert.equal(lines().length, 1);
-  assert.equal(undos().length, 1, "Undo stands on the rewound line until the next message");
-  tl.rewindEnded(files);
-  assert.equal(undos().length, 1, "another chat's message leaves this one's Undo as it is");
-  both.rewind = null;
-  tl.rewindEnded(both);
-  assert.equal(lines().length, 1, "the rewound line stays");
-  assert.equal(undos().length, 0, "its Undo went with the next message");
+  assert.equal(undos().length, 0);
   assert.deepEqual(lines()[0].querySelectorAll("button").map((/** @type {any} */ b) => b.textContent), ["Show them", "Open as a fork"]);
 });

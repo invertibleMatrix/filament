@@ -21,8 +21,6 @@
  * @typedef {{ kind: "model-name-ignored", ignored: string[] }} ModelNameIgnoredNote
  * @typedef {{ kind: "images-dropped", count: number }} ImagesDroppedNote
  * @typedef {{ kind: "files-undelivered", count: number }} FilesUndeliveredNote
- * @typedef {{ kind: "permissions-unanswerable" }} PermissionsUnanswerableNote
- *   the policy is "ask" but the client has no question tool, so the prompt was allowed once
  * @typedef {{ kind: "question-unasked", asked: string, why: string, heard: string }} QuestionUnaskedNote
  *   the agent asked the person something nobody could be asked (HarnessV3-ACP AC2-4): `why` not, and what the agent
  *   heard at once instead (skipped, declined, or its plan accepted)
@@ -34,7 +32,7 @@
 
 /**
  * @typedef {CwdNote | ModelNotOfferedNote | ModeNotOfferedNote | EffortNotAppliedNote | ModelNameIgnoredNote
- *   | ImagesDroppedNote | FilesUndeliveredNote | PermissionsUnanswerableNote | QuestionUnaskedNote | OtherModelNote} Note
+ *   | ImagesDroppedNote | FilesUndeliveredNote | QuestionUnaskedNote | OtherModelNote} Note
  */
 
 /**
@@ -161,17 +159,6 @@ export const NOTE_KINDS = {
       {
         mustSay: false,
         text: `${n.count} attached file(s) could not be delivered to ${agentName}; paste the text or give it the file's path.`,
-      },
-    ],
-  },
-  "permissions-unanswerable": {
-    record: () => "acp: permissions ask: the client has no question tool, so the prompt was allowed once",
-    hints: (_n, { agentName }) => [
-      {
-        mustSay: true,
-        text:
-          `${agentName}'s permission policy is \u201cask\u201d, but this chat tool declares no question tool, so its ` +
-          `prompts were allowed once; Claude Code offers AskUserQuestion and gets real prompts.`,
       },
     ],
   },

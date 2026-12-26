@@ -50,7 +50,7 @@ const HANDS = ["shell", "read", "edit", "delete"];
  */
 const chatOn = (name, { acp = {}, stateFile = undefined, dir = mkdtempSync(join(top, `${name}-`)) } = {}) => {
   const bridge = new CursorSdkBridge(/** @type {any} */ ({ log: () => {}, loader: () => import(FAKE), ...(stateFile ? { stateFile } : {}) }));
-  const upstream = { id: name, name, type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, clientBridge: "prompts", hints: false, ...acp } };
+  const upstream = { id: name, name, type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, hints: false, ...acp } };
   /** @type {import("../src/app/agent/prompt.js").PermissionMode} */
   let mode = "read-only";
   /** @param {string} text @param {string} conv @param {any} [more] */
@@ -229,7 +229,7 @@ test("a turn with a switch runs on Filament's hands whatever the switch says as 
     assert.match(late.result, /^Error: refused: .*read-only/i, late.result);
     assert.equal(existsSync(join(c.dir, "late.txt")), false, "nothing written");
     assert.ok(
-      r.notes.includes("sdk: Cursor's own shell, read, edit and delete are off in a chat with a permission switch: Filament's hands do that work, each call judged by the switch as it stands then (auto as the turn began)"),
+      r.notes.includes("sdk: Cursor's own shell, read, edit and delete are off: Filament's hands do that work, each call judged by the switch as it stands then (auto as the turn began)"),
       r.notes.join("\n"),
     );
   } finally {

@@ -1,7 +1,7 @@
 // @ts-check
 // A turn a restart cut off goes on by itself (HarnessV3-TaskGraph-v2 TG2-D83). At start the cut turns get the work their
 // run logs hold (cut-turns.js); once the server listens, Filament sends each such chat a turn of its own through the
-// route a message takes, as replay-compare sends its copy's. The turn is a turn like any: its history has the cut
+// route a message takes. The turn is a turn like any: its history has the cut
 // turn's work, it carries what the stop told the session, it asks the page for permissions, Stop stops it. Every
 // question its send would ask first but the cold-cache one stops it instead (service.js `resume`), and the cut turn
 // says why. With `sessions.resumeAfterRestart` off, nothing goes on: the cut turn waits for the person's message. A

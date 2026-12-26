@@ -31,7 +31,7 @@ describe("care with actions and the environment for an agent whose own program l
   const projDir = join(root, "project");
   const dataDir = join(root, "data");
   const glmDir = join(root, "glm-project");
-  const logs = { codex: join(root, "codex-calls.jsonl"), agy: join(root, "agy-seen.jsonl"), claude: join(root, "claude-seen.jsonl"), claudeNative: join(root, "claude-native-seen.jsonl"), glm: join(root, "glm-seen.jsonl") };
+  const logs = { codex: join(root, "codex-calls.jsonl"), agy: join(root, "agy-seen.jsonl"), claude: join(root, "claude-seen.jsonl"), glm: join(root, "glm-seen.jsonl") };
   /** The captures made, by folder, in order: each one's clock says which it was. @type {string[]} */
   const captures = [];
   /** A capture that says which it was in its time: one taken again would read another. @param {string} folder */
@@ -64,7 +64,7 @@ describe("care with actions and the environment for an agent whose own program l
       environment: capture,
       configure: (cfg) => {
         cfg.upstreams = upstreams;
-        cfg.routes = ["cx", "agycli", "claude", "claudenat", "glm"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["cx", "agycli", "claude", "glm"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
         cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
       },
@@ -81,7 +81,6 @@ describe("care with actions and the environment for an agent whose own program l
       { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_SEEN: logs.agy }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
       { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SEEN: logs.claude }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
       // Claude Code in native mode: its own tools off, Filament's file tools in their place.
-      { id: "claudenat", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SEEN: logs.claudeNative }, cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "native", nativeTools: true } },
       { id: "glm", name: "GLM Agent", type: "acp", acp: { command: programNamed("glm-acp-agent"), args: [], env: { FAKE_ACP_SEEN: logs.glm }, cwdDefault: glmDir, permissions: "allow-all", hints: false } },
     ];
     shim = await start();
@@ -185,7 +184,7 @@ describe("care with actions and the environment for an agent whose own program l
 
   // (fails before: yes — found live 12-02: Claude Code's own Edit and Write drop the blanks that end each line they
   // write, a new_string's last too, and its session was told nothing of it; a builder's edits lost 67 blanks)
-  test("a Claude Code session that keeps its own Edit and Write opens told how to keep a replacement's blanks; one in native mode, and a Codex thread, are not", async () => {
+  test("a Claude Code session that keeps its own Edit and Write opens told how to keep a replacement's blanks; a Codex thread is not", async () => {
     const claude = await session("claude/sonnet");
     await turn(claude, "hello");
     await turn(claude, "again");
@@ -193,13 +192,6 @@ describe("care with actions and the environment for an agent whose own program l
     assert.ok(opens.length && opens.every((c) => c.disableBuiltInTools === false), "its own tools on");
     assert.equal(blockOf(String(opens.at(-1).system), "edits"), CODER_EDITS_TEXT, "in the system prompt it opened with");
     assert.ok(!lines(logs.claude).filter((c) => c.what === "prompt").some((c) => String(c.text).includes('kind="edits"')), "said once, as the session opened: no prompt says it again");
-
-    const native = await session("claudenat/sonnet");
-    await turn(native, "hello");
-    const opened = lines(logs.claudeNative).find((c) => c.what === "open");
-    assert.equal(opened?.disableBuiltInTools, true, "its own tools off: Filament's edit is its");
-    assert.ok(String(opened?.system).includes('<filament-context kind="work">'), "the fake saw Filament's context");
-    assert.equal(blockOf(acpSeen(logs.claudeNative).join("\n"), "edits"), null);
 
     const cx = await session("cx/gpt-6-astra");
     await turn(cx, "hello");

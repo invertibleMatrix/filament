@@ -1472,26 +1472,6 @@ describe("a watcher's turn that its chat does not take, or that does not end by 
     assert.equal(shim.app.spaces.get(project).log.filter((l) => l.text.includes("needs compacting")).length, 1);
   });
 
-  // (fails before: yes — the review of w5's fixes: a question its turn paused on that ended with no answer's turn — the
-  // person rewound past it — let no lock go: its run stayed "running" on its row, for good)
-  test("its turn paused on a question the person then rewound: the run ends as the question does", async () => {
-    // A watcher that writes: its turn works as its chat works, whose switch asks before a command runs — one held to
-    // reading is refused the command, and asks nothing.
-    const w = await woken("agent/brain-model", "ASK-FIRST: run the check, then say what it printed.", { writes: true });
-    const ran = await runNow(w);
-    assert.deepEqual([ran.status, ran.chain], [200, w.chat], JSON.stringify(ran));
-    await until(async () => (await (await shim.api(`${w.at}/transcript`)).json()).paused?.kind === "permission" || null, "its turn paused on a permission", { timeoutMs: 30_000 });
-    assert.equal(w.of()?.last?.state, "running", "it waits for the person");
-    const tr = await (await shim.api(`${w.at}/transcript`)).json();
-    const r = await shim.api(`${w.at}/rewind`, { method: "POST", body: { turn: tr.turns.at(-1).n, what: "conversation" } });
-    assert.equal(r.status, 200, await r.clone().text());
-    await until(() => w.of()?.last?.state !== "running" || null, "its run ended with its question", { timeoutMs: 5000 });
-    // Read as any run's end: what its turn said last, the question nobody answered.
-    assert.equal(w.of()?.last?.state, "done");
-    assert.match(String(w.of()?.last?.said), /^May I run this command\?/);
-    assert.equal(w.of()?.last?.turn, undefined, "under way no more");
-  });
-
   // (fails before: yes — the review of w5's fixes: Run now after a look that failed sends the same wake, which goes on
   // in the failed turn's row; its turn was guessed one further, so its answer was read as "nothing kept of it")
   test("Run now after a look that failed: the same wake goes on in that turn, and its run ends as it answered", async () => {

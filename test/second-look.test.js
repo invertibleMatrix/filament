@@ -1,34 +1,19 @@
 // @ts-check
-// HarnessV4_Space_Plan S3b (SG-D12, SG-D13): a second look before risky moves. A fourth verdict, `review`, asks as ask
-// does in every mode — Full access too — with no Always allow, never lifted by an allow rule or a brief's grant, and
-// refused where nobody answers; a command Filament can tell only reads is left to the gate. The switch "Second look
-// before risky commands" (`loop.secondLook`, off by default) adds the shipped patterns after the session's own rules.
-// As a review rule asks, the Reviewer — the saved agent, read-only — starts in the chat as an agent that started by
-// itself: no seat, no marks in the transcript, its answer held for the person; the card draws its five lines as they
-// come and stops it once answered. A coding agent's request asks the same way. The dashboard button's look is
+// HarnessV4_Space_Plan S3b (SG-D12): a second look at a dashboard's button before it is pressed. The Reviewer — the
+// saved agent, read-only — starts in the chat as an agent that started by itself: no seat, no marks in the transcript,
+// its answer held for the person; the sheet draws its five lines as they come. The button's side is
 // space-dashboards.test.js's (the runner) and space.test.js's (its sheet).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHECK_LINES, CHECK_SAID_CHARS, LOOK_LINES, RISKY, RISKY_RULES, checkWords, lookWords, verdictOf } from "../src/core/second-look.js";
-import { asksFirst, describeRule, ruleFor, rulesFrom } from "../src/app/agent/rules.js";
-import { ruled, toolSetFor } from "../src/app/agent/tools.js";
-import { runAgentTurn } from "../src/app/agent/loop.js";
-import { PAUSE_TTL_MS, createParks } from "../src/app/agent/turn.js";
-import { createAgentPermits } from "../src/app/agent-permits.js";
-import { fromJudged } from "../src/adapters/agents/asks.js";
-import { REVIEWER, createSecondLook, lookIn } from "../src/app/second-look.js";
+import { CHECK_LINES, CHECK_SAID_CHARS, LOOK_LINES, checkWords, lookWords, verdictOf } from "../src/core/second-look.js";
+import { REVIEWER, createSecondLook } from "../src/app/second-look.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { KNOBS } from "../src/services/session-settings.js";
-import { permissionBlock, reviewWords } from "../src/ui/harness/conversation/interaction.js";
-import { workerLine } from "../src/ui/harness/conversation/decisions.js";
 import { secondLookView } from "../src/ui/harness/conversation/second-look.js";
 import { lookAnswer, lookLine, lookLines, lookTime, readingWords, roundText } from "../src/ui/harness/lib/second-look.js";
-import { ruleWords } from "../src/ui/harness/composer/mode.js";
-import { pauseOf } from "../src/ui/harness/lib/labels.js";
 import { ARTIFACT_GUIDE } from "../src/app/agent/artifacts.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
@@ -65,64 +50,8 @@ const said = (n) => {
 };
 /** A permission card's rows, as its choices. @param {any} el */
 const rows = (el) => buttonsOf(el).filter((b) => String(b.attrs.class || "").split(/\s+/).includes("ix-option"));
-const FORCE = { tool: "bash", pattern: "git push*--force*", verdict: "review" };
-const SHIPPED = RISKY_RULES.find((r) => r.pattern === "git push*--force*");
 
-describe("the review rule, pure", () => {
-  // (fails before: yes — there was no review verdict, and no patterns)
-  test("the shipped patterns catch deploys, migrations, infrastructure, rewriting and publishing pushes, data drops and cloud deletes; everyday commands pass", () => {
-    const hit = (/** @type {string} */ command) => ruleFor(/** @type {any} */ (RISKY_RULES), "bash", { command })?.verdict ?? null;
-    for (const c of ["npx wrangler deploy --env production", "npx wrangler rollback 3f2a --yes", "npm run db:migrate", "npx prisma migrate deploy", "terraform apply -auto-approve",
-      "kubectl delete pod web-1", "git push --force origin main", "git push origin -f", "git push origin v1.8.0", "git push origin --tags", "git push origin :old-branch",
-      "psql -c \"DROP TABLE users\"", "sqlite3 app.db 'delete from sessions'", "aws s3 rm s3://bucket --recursive", "gh release delete v1.7", "cd infra && terraform destroy"])
-      assert.equal(hit(c), "review", c);
-    for (const c of ["git push origin main", "git push", "npm test", "terraform plan", "kubectl get pods", "npx wrangler dev", "git status", "aws s3 ls"]) assert.equal(hit(c), null, c);
-    assert.ok(RISKY_RULES.every((r) => r.tool === "bash" && r.verdict === "review" && r.shipped === true) && RISKY_RULES.length === RISKY.length);
-    assert.deepEqual(LOOK_LINES, ["What it does", "Production", "What can go wrong", "Way back", "Verdict"]);
-  });
-
-  // (fails before: yes — the same)
-  test("deny over review over ask over allow; the switch adds the shipped patterns after the session's own; review asks first; its words name the switch", () => {
-    const push = { command: "git push --force origin main" };
-    const allow = { tool: "bash", pattern: "git push*", verdict: "allow" };
-    const ask = { tool: "bash", pattern: "git push*", verdict: "ask" };
-    assert.equal(ruleFor(/** @type {any} */ ([allow, ask, FORCE]), "bash", push)?.verdict, "review", "review speaks over an earlier ask and allow");
-    assert.equal(ruleFor(/** @type {any} */ ([FORCE, { tool: "bash", pattern: "git push*", verdict: "deny" }]), "bash", push)?.verdict, "deny");
-    assert.equal(ruleFor(/** @type {any} */ ([allow, FORCE]), "bash", { command: "git push origin main" })?.verdict, "allow", "a push that forces nothing");
-    // (fails before: yes — found writing these tests: the first rule that covered a segment spoke for it, so an earlier
-    // allow, a learned one included, lifted the switch's review, which comes after the session's own rules)
-    const learnedPush = { tool: "bash", pattern: "git push", verdict: "allow", learned: true };
-    assert.equal(ruleFor(/** @type {any} */ ([learnedPush, ...RISKY_RULES]), "bash", push)?.verdict, "review", "a learned allow lifts no second look");
-    assert.equal(ruleFor(/** @type {any} */ ([learnedPush, ...RISKY_RULES]), "bash", { command: "git push origin main" })?.verdict, "allow");
-    assert.equal(ruleFor(/** @type {any} */ ([FORCE, { tool: "bash", pattern: "*--force*", verdict: "deny" }]), "bash", push)?.verdict, "deny", "a deny after it still refuses");
-    const doc = { privacy: { bashDeny: ["rm -rf /*"] }, loop: { rules: [ask, FORCE] } };
-    assert.deepEqual(rulesFrom(doc).map(describeRule), ["bash(rm -rf /*) deny", "bash(git push*) ask", "bash(git push*--force*) review"], "off by default: none shipped");
-    const on = rulesFrom({ ...doc, loop: { ...doc.loop, secondLook: true } });
-    assert.equal(on.length, 3 + RISKY.length);
-    assert.deepEqual(on.slice(3).map((r) => r.pattern), [...RISKY], "after the session's own, in order");
-    assert.equal(describeRule(on[3]), "bash(*wrangler deploy*) review · Second look before risky commands");
-    assert.equal(describeRule(/** @type {any} */ (FORCE)), "bash(git push*--force*) review");
-    assert.deepEqual([asksFirst(ruleFor(/** @type {any} */ ([FORCE]), "bash", push)), asksFirst(ruleFor(/** @type {any} */ ([ask]), "bash", push)), asksFirst(ruleFor(/** @type {any} */ ([allow]), "bash", push)), asksFirst(null)], [true, true, false, false]);
-    assert.equal(KNOBS["loop.secondLook"].default, false, "off: it changes how Full access behaves, so it is the person's to switch on");
-  });
-
-  // (fails before: yes — the same)
-  test("ruled: a review asks in every mode, Full access included, and says why; a command that only reads goes to the gate; read-only and deny still refuse", () => {
-    const hit = (/** @type {string} */ command) => /** @type {any} */ (ruleFor(/** @type {any} */ ([FORCE, { tool: "bash", pattern: "*drop table*", verdict: "review" }]), "bash", { command }));
-    const input = { command: "git push --force origin main" };
-    const full = /** @type {any} */ (ruled({ verdict: "run" }, hit(input.command), "bash", input, "/w"));
-    assert.deepEqual([full.verdict, full.review, full.rule.pattern], ["ask", true, "git push*--force*"]);
-    assert.match(full.question, / A rule of this session asks for a second look first\.$/);
-    const edit = /** @type {any} */ (ruled({ verdict: "ask", question: "May I run this command?", why: "it pushes" }, hit(input.command), "bash", input, "/w"));
-    assert.deepEqual([edit.verdict, edit.question, edit.why], ["ask", "May I run this command? A rule of this session asks for a second look first.", "it pushes"]);
-    const grep = { command: "grep -ri \"drop table\" migrations" };
-    const reads = /** @type {any} */ (ruled({ verdict: "run", readOnly: true }, hit(grep.command), "bash", grep, "/w", () => true));
-    assert.deepEqual([reads.verdict, reads.review], ["run", undefined], "it only reads: the gate decides");
-    assert.match(reads.note, /leaves `grep -ri "drop table" migrations` to the gate — it only reads$/);
-    assert.equal(/** @type {any} */ (ruled({ verdict: "run" }, hit(grep.command), "bash", grep, "/w", () => false)).verdict, "ask", "where it cannot tell, it asks");
-    assert.equal(ruled({ verdict: "refuse", text: "read-only" }, hit(input.command), "bash", input).verdict, "refuse");
-  });
-
+describe("what the Reviewer is asked, pure", () => {
   // (fails before: yes — the Reviewer had no task)
   test("its task: read and change nothing; the command, where, why; a button's sentence, its row and the others; five labelled lines", () => {
     const plain = lookWords({ command: "git push --force origin main", folder: "/w", why: "the rule bash(git push*--force*) review asks for a second look" });
@@ -174,211 +103,7 @@ describe("the review rule, pure", () => {
     for (const [report, verdict, reason] of cases) assert.deepEqual(verdictOf(report), { verdict, reason }, report);
   });
 });
-
-/** A turn's ask, as its model sends one tool call at a time. */
-const sink = { blocks: 0, text() {}, thinking() {}, signThinking() {}, endBlock() { this.blocks += 1; }, count() { return this.blocks; } };
 const answer = (/** @type {any[]} */ content) => ({ ok: true, status: 200, json: { content, usage: { input_tokens: 10, output_tokens: 5 } }, id: null });
-/** A stand-in for a chat's second looks: each start an agent of its own, every stop kept. */
-const looksOf = () => {
-  /** @type {any[]} */
-  const started = [];
-  /** @type {any[]} */
-  const stopped = [];
-  return {
-    started,
-    stopped,
-    start: (/** @type {any} */ about) => (started.push(about), { chain: "c1", agent: `sa-${started.length}` }),
-    stop: (/** @type {any} */ look) => void stopped.push(look),
-  };
-};
-/**
- * A loop turn whose model runs each command with bash, in order, then ends. `mode`: the mode in force, or a function
- * reading it; `asker`: a worker's, whose call waits in place; `resume`: a paused turn and its answer.
- * @param {{ commands?: string[], rules?: any[], mode?: string | (() => string), asker?: any, unattended?: string, grants?: any, looks?: ReturnType<typeof looksOf> | null, permissions?: any, resume?: any, root?: string }} o
- */
-const loopTurn = async ({ commands = [], rules = [FORCE], mode = "auto", asker, unattended, grants = null, looks = looksOf(), permissions = null, resume = null, root = tmpdir() }) => {
-  /** @type {string[]} */
-  const ran = [];
-  /** @type {any[]} */
-  const events = [];
-  let n = 0;
-  const out = await runAgentTurn(/** @type {any} */ ({
-    model: "m",
-    messages: [{ role: "user", content: "ship it" }],
-    system: "s",
-    tools: toolSetFor({ delegateRead: false }),
-    modeNow: typeof mode === "function" ? mode : () => mode,
-    rules,
-    root,
-    readerModel: "",
-    maxTokens: 100,
-    ...(asker ? { asker } : {}),
-    ...(unattended ? { unattended } : {}),
-    call: async () => {
-      const c = commands[n++];
-      return answer(c != null ? [{ type: "tool_use", id: `b${n}`, name: "bash", input: { command: c } }] : [{ type: "text", text: "Done." }]);
-    },
-    costOf: () => 0,
-    runHand: async (/** @type {string} */ _name, /** @type {any} */ input) => {
-      ran.push(String(input.command));
-      return "ok";
-    },
-    delegateRead: null,
-    mailbox: { read: () => [] },
-    permissions,
-    grants,
-    tree: null,
-    onEvent: (/** @type {any} */ e) => events.push(e),
-    previewChars: 0,
-    sink,
-    signal: null,
-    resume,
-    secondLook: looks,
-  }));
-  return { out, ran, events, looks: /** @type {ReturnType<typeof looksOf>} */ (looks) };
-};
-
-describe("the loop asks with a second look", () => {
-  // (fails before: yes — Full access ran a forced push without asking)
-  test("Full access: a risky command pauses with its rule and the Reviewer's look, offering no Always allow; a safe one runs; Allow stops the look and runs it", async () => {
-    const offered = { allowed: () => false, offered: () => ({ itemId: 3, tool: "bash", shape: "git push" }), recordAllow: () => null };
-    const t = await loopTurn({ commands: ["git status", "git push --force origin main"], permissions: offered });
-    assert.equal(t.out.status, "paused");
-    assert.deepEqual(t.ran, ["git status"]);
-    const p = /** @type {any} */ (t.out.pause);
-    assert.deepEqual([p.kind, p.review, p.look, p.offer], ["permission", "bash(git push*--force*) review", { chain: "c1", agent: "sa-1" }, undefined]);
-    assert.deepEqual(t.looks.started, [{ command: "git push --force origin main", folder: tmpdir(), why: "the rule bash(git push*--force*) review asks for a second look" }]);
-    const ask = t.events.find((e) => e.type === "ask");
-    assert.deepEqual([ask.review, ask.look, ask.offer], ["bash(git push*--force*) review", { chain: "c1", agent: "sa-1" }, undefined], "the card's event: the rule and its look, no offer");
-    assert.ok(t.out.notes.includes("agent: paused for permission to bash, with a second look (the rule bash(git push*--force*) review)"), t.out.notes.join("\n"));
-    assert.deepEqual(t.looks.stopped, [], "it reads while the card waits");
-    /** @type {string[]} */
-    const recorded = [];
-    const learning = { allowed: () => false, offered: () => null, recordAllow: (/** @type {string} */ _n, /** @type {any} */ i) => (recorded.push(String(i.command)), { offered: { id: 9 }, shape: { tool: "bash", shape: "git push", text: "bash: git push" }, count: 5 }) };
-    const yes = await loopTurn({ looks: t.looks, resume: { paused: p, answer: "yes", allow: true }, permissions: learning });
-    assert.equal(yes.out.status, "done");
-    assert.deepEqual([yes.ran, t.looks.stopped], [["git push --force origin main"], [{ chain: "c1", agent: "sa-1" }]], "answered: its look stopped, the command run");
-    // Its yes counts towards no always-allow: five force-pushes allowed would offer every `git push`.
-    // (fails before: yes — found by the Hunter on S3b: the yes was recorded, and its offer came at the fifth)
-    assert.deepEqual([recorded, yes.events.filter((e) => e.type === "permission-offer")], [[], []]);
-    assert.ok(yes.out.notes.includes("agent: a yes to a review rule's ask counts towards no always-allow"), yes.out.notes.join("\n"));
-    // A plain ask's yes still counts.
-    const plain = await loopTurn({ commands: ["rm -rf build"], rules: [], mode: "edit" });
-    const plainYes = await loopTurn({ resume: { paused: /** @type {any} */ (plain.out.pause), answer: "yes", allow: true }, rules: [], mode: "edit", permissions: learning });
-    assert.deepEqual([plainYes.ran, recorded, plainYes.events.filter((e) => e.type === "permission-offer").length], [["rm -rf build"], ["rm -rf build"], 1]);
-    // Off, or not covered: nothing asks under Full access, and nothing starts.
-    const off = await loopTurn({ commands: ["git push --force origin main"], rules: [] });
-    assert.deepEqual([off.out.status, off.ran, off.looks.started], ["done", ["git push --force origin main"], []]);
-  });
-
-  // (fails before: yes — the same)
-  test("the switch moved while it waits: judged again, the same look kept; read-only refuses it and stops the look; no chat to run one in, the card says why", async () => {
-    let mode = "auto";
-    const t = await loopTurn({ commands: ["git push --force origin main"], mode: () => mode });
-    const p = /** @type {any} */ (t.out.pause);
-    const again = await loopTurn({ looks: t.looks, mode: () => mode, resume: { paused: p, answer: "Switched to Edit automatically", modeSwitch: true } });
-    assert.equal(again.out.status, "paused");
-    assert.deepEqual([/** @type {any} */ (again.out.pause).look, t.looks.started.length, t.looks.stopped], [{ chain: "c1", agent: "sa-1" }, 1, []], "still asks, with the look already reading");
-    mode = "read-only";
-    const ro = await loopTurn({ looks: t.looks, mode: () => mode, resume: { paused: /** @type {any} */ (again.out.pause), answer: "Switched to Read only", modeSwitch: true } });
-    assert.deepEqual([ro.ran, t.looks.stopped], [[], [{ chain: "c1", agent: "sa-1" }]], "refused under read-only: its look stopped");
-    const none = await loopTurn({ commands: ["git push --force origin main"], looks: null });
-    assert.deepEqual(/** @type {any} */ (none.out.pause).look, { error: "this chat runs no agents of Filament's" });
-  });
-
-  // (fails before: yes — a brief's grant ran a covered command; a worker's ask offered Always allow)
-  test("a worker: the look rides its question and stops once answered; a brief's grant does not lift a review; with nobody to answer, it is refused and no look starts", async () => {
-    const root = folder("wt");
-    const grants = { list: { check: ["npm test"], mayRun: [], card: [] }, folder: folder("proj") };
-    const review = [{ tool: "bash", pattern: "npm test*", verdict: "review" }];
-    /** @type {any[]} */
-    const asked = [];
-    const asker = async (/** @type {any} */ q) => {
-      asked.push(q);
-      return { text: "no" };
-    };
-    const granted = await loopTurn({ commands: ["npm test"], rules: [], mode: "edit", grants, root, asker, unattended: "worker" });
-    assert.deepEqual([granted.ran, asked.length], [["npm test"], 0], "without the rule, its grant runs it");
-    const w = await loopTurn({ commands: ["npm test"], rules: review, mode: "edit", grants, root, asker, unattended: "worker", permissions: { allowed: () => false, offered: () => ({ itemId: 1, tool: "bash", shape: "npm test" }), recordAllow: () => null } });
-    assert.deepEqual(w.ran, [], "the grant does not lift it");
-    assert.deepEqual([asked[0].review, asked[0].look, asked[0].offer], ["bash(npm test*) review", { chain: "c1", agent: "sa-1" }, undefined]);
-    assert.deepEqual(w.looks.stopped, [{ chain: "c1", agent: "sa-1" }], "answered: stopped");
-    const alone = await loopTurn({ commands: ["git push --force origin main"], unattended: "self" });
-    assert.deepEqual([alone.ran, alone.looks.started], [[], []]);
-    assert.ok(alone.out.notes.includes("agent: bash refused — it needs approval, and nobody is asked for an agent that started by itself"), alone.out.notes.join("\n"));
-  });
-});
-
-describe("a paused turn let go", () => {
-  // (fails before: yes — found by the Hunter on S3b: a pause dropped unanswered left its Reviewer reading)
-  test("out of time — at a sweep, or as the next message finds it — its look stops; taken in time, it is the resume's and its look reads on", () => {
-    const clock = { at: 1_000 };
-    /** @type {any[]} */
-    const stopped = [];
-    const parks = createParks({ stopLook: (l) => void stopped.push(l), now: () => clock.at });
-    const look = { chain: "c1", agent: "sa-1" };
-    const paused = /** @type {any} */ ({ kind: "permission", look });
-    parks.park("a", paused, null);
-    parks.park("b", /** @type {any} */ ({ kind: "permission", look: { error: "none" } }), null);
-    parks.park("c", /** @type {any} */ ({ kind: "permission", look: { chain: "c2", agent: "sa-2" } }), null);
-    assert.equal(parks.take("a")?.paused, paused, "in time: the resume's");
-    assert.deepEqual(stopped, [], "its look reads on: the answer stops it");
-    parks.park("a", paused, null);
-    clock.at += PAUSE_TTL_MS + 1;
-    assert.equal(parks.take("a"), null, "out of time as the next message comes");
-    assert.deepEqual(stopped, [look]);
-    parks.sweep();
-    assert.deepEqual(stopped, [look, { chain: "c2", agent: "sa-2" }], "the sweep: only a look that runs is stopped");
-    assert.deepEqual([parks.take("b"), parks.take("c")], [null, null], "both let go");
-  });
-});
-
-describe("a coding agent's request", () => {
-  const root = tmpdir();
-  const bash = (/** @type {string} */ command) => ({ name: "bash", input: { command } });
-  const learned = { offered: () => ({ itemId: 4, tool: "bash", shape: "git push" }), recordAllow: () => null };
-
-  // (fails before: yes — a coding agent's forced push ran under Full access)
-  test("asks in Full access with the rule, no offer; the review speaks for a request that asks for other reasons too; reads go to the gate", () => {
-    const permits = createAgentPermits({ rules: /** @type {any} */ ([FORCE]), modeNow: () => "auto", learned: /** @type {any} */ (learned) });
-    const v = /** @type {any} */ (permits.judge([bash("git push --force origin main")], root));
-    assert.deepEqual([v.verdict, v.review, v.offer, v.how], ["ask", "bash(git push*--force*) review", undefined, "asked: the rule bash(git push*--force*) review asks with a second look first"]);
-    const edit = createAgentPermits({ rules: /** @type {any} */ ([FORCE]), modeNow: () => "edit", learned: /** @type {any} */ (learned) });
-    const both = /** @type {any} */ (edit.judge([bash("rm -rf build"), bash("git push --force origin main")], root));
-    assert.deepEqual([both.verdict, both.review, both.command], ["ask", "bash(git push*--force*) review", "git push --force origin main"], "the review's call speaks for the request");
-    const reads = createAgentPermits({ rules: /** @type {any} */ ([{ tool: "bash", pattern: "*drop table*", verdict: "review" }]), modeNow: () => "edit", learned: null });
-    assert.equal(reads.judge([bash("grep -ri \"drop table\" migrations")], root).verdict, "run", "it only reads");
-  });
-
-  // (fails before: yes — found by the Hunter on S3b: the yes was recorded for every shape, and its offer came)
-  test("the person's yes to a review's ask counts towards no always-allow; a plain ask's still does", () => {
-    /** @type {string[]} */
-    const recorded = [];
-    const counting = { offered: () => null, recordAllow: (/** @type {string} */ _n, /** @type {any} */ i) => (recorded.push(String(i.command)), { offered: { id: 4 }, shape: { tool: "bash", shape: "git push", text: "bash: git push" }, count: 5 }) };
-    const permits = createAgentPermits({ rules: /** @type {any} */ ([FORCE]), modeNow: () => "auto", learned: /** @type {any} */ (counting) });
-    const v = /** @type {any} */ (permits.allowed([bash("git push --force origin main")], root));
-    assert.deepEqual([v.verdict, v.how, v.offers, recorded], ["run", "ran: the person allowed it, with a second look", undefined, []]);
-    const plain = /** @type {any} */ (permits.allowed([bash("rm -rf build")], root));
-    assert.deepEqual([plain.how, plain.offers?.length, recorded], ["ran: the person allowed it", 1, ["rm -rf build"]]);
-  });
-
-  // (fails before: yes — the same)
-  test("look and unlook: the Reviewer starts and stops through the chat's looks; none, the card says why; its form carries the rule and the look", () => {
-    const looks = looksOf();
-    const permits = /** @type {any} */ (createAgentPermits({ rules: [], modeNow: () => "auto", learned: null, look: looks }));
-    const about = { command: "git push --force", folder: root, why: "the rule … asks for a second look" };
-    const l = permits.look(about);
-    assert.deepEqual([l, looks.started], [{ chain: "c1", agent: "sa-1" }, [about]]);
-    permits.unlook(l);
-    permits.unlook({ error: "none" });
-    permits.unlook(null);
-    assert.deepEqual(looks.stopped, [{ chain: "c1", agent: "sa-1" }], "only a look that runs is stopped");
-    assert.deepEqual(/** @type {any} */ (createAgentPermits({ rules: [], modeNow: () => "auto", learned: null })).look(about), { error: "this chat runs no agents of Filament's" });
-    const form = fromJudged({ agent: "Claude", tool: "bash", words: "May I run this command?", command: "git push --force", review: "bash(git push*--force*) review", look: l });
-    assert.deepEqual([form.judged?.review, form.judged?.look], ["bash(git push*--force*) review", { chain: "c1", agent: "sa-1" }]);
-    assert.equal("review" in /** @type {any} */ (fromJudged({ agent: "Claude", tool: "bash", words: "May I?" }).judged), false);
-  });
-});
 
 describe("the second look's run", () => {
   /** A registry's stand-in: what it launched and stopped, and its agents by id. */
@@ -460,16 +185,6 @@ describe("the second look's run", () => {
       assert.deepEqual(await looks.run(chain, id), { ok: false, error: "that second look is no longer kept" }, `${chain} ${id}`);
       assert.deepEqual(looks.stop(chain, id), { ok: false, error: "that second look is no longer kept" });
     }
-    // A chat's looks, as a turn's gate asks for them.
-    const chat = lookIn(looks, "c1");
-    reg.refuseWith("");
-    const l = chat.start(about);
-    assert.deepEqual(l, { chain: "c1", agent: "sa-3" });
-    assert.equal(reg.launched.at(-1).cwd, "/w", "in the folder the move runs in");
-    chat.stop(l);
-    chat.stop({ error: "none" });
-    assert.deepEqual(reg.stopped.at(-1), ["sa-3", { from: "filament" }]);
-    assert.deepEqual(lookIn(looks, "c9").start(about), { error: "the chat it would run in is gone" });
   });
 
   // HarnessV4_Space_Plan S5d: a button's check is the same Reviewer, read-only, by itself in the chat, told the check's
@@ -661,48 +376,8 @@ describe("the second look's run", () => {
 });
 
 describe("on the page", () => {
-  /** A look's stand-in: what it was asked to draw. */
-  const drawn = () => {
-    /** @type {any[]} */
-    const refs = [];
-    const look = /** @type {any} */ ((/** @type {any} */ ref, /** @type {any} */ o) => (refs.push([ref, typeof o?.h]), { el: fakeH("section", { class: "slk-stand-in" }), stop() {} }));
-    return { refs, look };
-  };
-
-  // (fails before: yes — the card had no review)
-  test("the permission card: the rule at its head, the Reviewer's look on top, Allow and Deny alone", () => {
-    const d = drawn();
-    const paused = { kind: "permission", tool: "bash", question: "May I run this command? A rule of this session asks for a second look first.", command: "git push --force origin main", offer: { itemId: 3, tool: "bash", shape: "git push" }, review: "bash(git push*--force*) review · Second look before risky commands", look: { chain: "c1", agent: "sa-1" } };
-    const el = /** @type {any} */ (permissionBlock({ paused }, { onAnswer: () => {}, onAlways: () => {} }, { h: fakeH, look: d.look }));
-    assert.ok(el.classList.contains("is-review"));
-    assert.equal(textOf(one(el, "ix-rule")), "rule: review · |git push*--force*| · Second look before risky commands");
-    assert.deepEqual(d.refs, [[{ chain: "c1", agent: "sa-1" }, "function"]]);
-    assert.ok(one(el, "slk-stand-in"));
-    assert.deepEqual(rows(el).map((x) => textOf(x)), ["Allow|only this time", "Deny|reject it for now"], "no Always allow, though one is offered");
-    const plain = /** @type {any} */ (permissionBlock({ paused: { ...paused, review: undefined, look: undefined } }, { onAnswer: () => {}, onAlways: () => {} }, { h: fakeH, look: d.look }));
-    assert.deepEqual([plain.classList.contains("is-review"), one(plain, "ix-rule"), d.refs.length, rows(plain).length], [false, null, 1, 3]);
-    assert.deepEqual(reviewWords("bash(git push*--force*) review"), { pattern: "git push*--force*", shipped: "" });
-    assert.deepEqual(reviewWords("bash(a (b) c) review · Second look before risky commands"), { pattern: "a (b) c", shipped: "Second look before risky commands" });
-    assert.deepEqual(pauseOf(/** @type {any} */ ({ kind: "permission", question: "q", review: "bash(x) review", look: { error: "none" } })).look, { error: "none" });
-  });
-
-  // (fails before: yes — the same)
-  test("a worker's line: the look under it, the rule named, no Always allow", () => {
-    const d = drawn();
-    const row = { id: "sa_1", card: { tag: "tester", name: "Tester", kind: "worker" }, asked: false, may: "edit", status: "running", team: { team: "architect", role: "tester" },
-      progress: { asking: { tool: "bash", args: "git push --force", question: "May I run this command?", command: "git push --force", offer: { itemId: 1, tool: "bash", shape: "git push" }, review: "bash(git push*--force*) review", look: { chain: "c1", agent: "sa-2" } } } };
-    const line = /** @type {any} */ (workerLine(fakeH, /** @type {any} */ (row), { answer: async () => true, always: async () => true, reveal: () => {}, place: (/** @type {any} */ p, /** @type {any[]} */ k) => p.replaceChildren(...k), look: d.look }));
-    assert.equal(String(line.attrs.class), "ask-strip-look");
-    assert.ok(one(line, "ask-strip") && one(line, "slk-stand-in"));
-    assert.equal(textOf(one(line, "ix-rule")), "rule: review · |git push*--force*");
-    assert.deepEqual(d.refs, [[{ chain: "c1", agent: "sa-2" }, "function"]]);
-    assert.ok(!textOf(line).includes("Always"), textOf(line));
-    const plain = /** @type {any} */ (workerLine(fakeH, /** @type {any} */ ({ ...row, progress: { asking: { ...row.progress.asking, review: undefined, look: undefined } } }), { answer: async () => true, always: async () => true, reveal: () => {}, place: (/** @type {any} */ p, /** @type {any[]} */ k) => p.replaceChildren(...k), look: d.look }));
-    assert.deepEqual([String(plain.attrs.class), d.refs.length], ["ask-strip", 1]);
-  });
-
   // (fails before: yes — there were no such words)
-  test("its words: the answer's lines with their labels, what it reads, how long; a rule's words and the switch's", () => {
+  test("its words: the answer's lines with their labels, what it reads, how long; the guide names both", () => {
     assert.deepEqual(lookLines("1. **What it does:** pushes\n\n2) Production: no\n- `Way back`: reflog\n  • Verdict: wait  \n"), ["What it does: pushes", "Production: no", "Way back: reflog", "Verdict: wait"]);
     // Its words before its first numbered line are not its answer: none while it comes, every line once done where it numbered none.
     assert.deepEqual(lookAnswer("Let me look at what it changes."), []);
@@ -717,7 +392,6 @@ describe("on the page", () => {
     assert.deepEqual([lookTime(0), lookTime(6400), lookTime(60_000), lookTime(72_000)], ["0 s", "6 s", "1 min", "1 min 12 s"]);
     assert.equal(roundText({ blocks: [{ type: "text", text: "old" }, { type: "thinking", text: "hm" }, { type: "text", text: "new " }, { type: "text", text: "words" }] }, 1), "new words");
     assert.equal(roundText(null, 0), "");
-    assert.equal(ruleWords({ tool: "bash", pattern: "git push*--force*", verdict: "review" }), "Asks with a second look before running `git push*--force*`");
     // (fails before: yes — the guide never named it, so no agent marked a button) The agent that builds a dashboard is told of it.
     assert.match(ARTIFACT_GUIDE.dashboard, /`secondLook`: true for a button whose act reaches production/);
     // A check after it ran (S5d): the author says what to look for.
@@ -884,48 +558,4 @@ describe("end to end on a native session", () => {
     await up?.close();
   });
   const reply = (/** @type {any[]} */ blocks, stop = "end_turn") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
-
-  // (fails before: yes — Full access pushed with --force unasked)
-  test("the switch on, Full access: a forced push pauses with the rule and the Reviewer's run; its five lines come back to the page; Deny stops nothing that ended and runs nothing", async () => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { loop: { permissions: "auto", secondLook: true } } } });
-    assert.equal(r.status, 200, await r.clone().text());
-    const id = String((await r.json()).id);
-    let round = 0;
-    brain = () => (++round === 1 ? reply([{ type: "tool_use", id: "b1", name: "bash", input: { command: "git push --force origin main" } }], "tool_use") : reply([{ type: "text", text: "Left as it is." }]));
-    const t = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "push it", stream: false } });
-    assert.equal(t.status, 200);
-    const row = await (await shim.api(`/api/sessions/${id}/transcript?limit=5&work=0`)).json();
-    const p = row.paused;
-    assert.equal(p?.kind, "permission", JSON.stringify(row.paused ?? null));
-    assert.equal(p.review, "bash(git push*--force*) review · Second look before risky commands");
-    assert.equal(p.look?.chain, id, JSON.stringify(p.look));
-    assert.match(String(p.look.agent), /\S/);
-    assert.match(String(p.question), /A rule of this session asks for a second look first\.$/);
-    // The page asks where its run is, and reads its end.
-    const look = `/api/sessions/${id}/second-looks/${encodeURIComponent(p.look.agent)}`;
-    const first = await (await shim.api(look)).json();
-    assert.match(String(first.runId), /\S/, JSON.stringify(first));
-    await until(async () => (await (await shim.api(look)).json()).status !== "running", "the Reviewer's end");
-    const end = await (await shim.api(look)).json();
-    assert.deepEqual([end.status, end.report], ["done", LINES]);
-    assert.equal(skeptic.length, 1);
-    assert.match(JSON.stringify(skeptic[0].body.messages), /The command: git push --force origin main/);
-    const agents = await (await shim.api(`/api/sessions/${id}/subagents`)).json();
-    const sa = (agents.subagents || agents).find((/** @type {any} */ s) => s.id === p.look.agent);
-    assert.deepEqual([sa?.second, sa?.may, sa?.card?.tag, agents.queued], [true, "read", "reviewer", 0], "its answer stays with the person");
-    // Its run says so in the runs list the left bar reads: its chat takes no working mark and no unread dot for it
-    // (seen live, S5d: a check left its chat a dot that opened on nothing new).
-    // (fails before: yes)
-    const runs = await (await shim.api("/api/runs?limit=50")).json();
-    const run = (runs.runs || runs).find((/** @type {any} */ x) => x.id === first.runId);
-    assert.deepEqual([run?.meta?.subagent, run?.meta?.chain, run?.meta?.second], [p.look.agent, id, true], JSON.stringify(run?.meta ?? null));
-    const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-    assert.match(bar, /if \(!chain \|\| seen\.has\(chain\) \|\| run\.meta\?\.second \|\| run\.meta\?\.weighs\) continue;/, "the left bar leaves it out");
-    const stop = await shim.api(`${look}/stop`, { method: "POST" });
-    assert.deepEqual(await stop.json(), { ok: true, ran: false });
-    assert.equal((await shim.api(`/api/sessions/${id}/second-looks/sa_nope`)).status, 404);
-    const no = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "no", stream: false } });
-    assert.equal(no.status, 200);
-    assert.equal(round, 2, "declined: the model heard so, and the push never ran");
-  });
 });

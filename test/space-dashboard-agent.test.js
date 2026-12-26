@@ -19,8 +19,7 @@ import { createDashboardRunner } from "../src/services/dashboard-runner.js";
 import { artifactCall } from "../src/app/agent/artifacts.js";
 import { SPACE_GUIDED, SPACE_TOOL, spaceCall, spaceGuide, spaceRun } from "../src/app/agent/space.js";
 import { PRESS_MOVED, PRESS_READ_ONLY, pressStandIn } from "../src/app/agent/space-dashboard.js";
-import { gate, ruled, toolSetFor } from "../src/app/agent/tools.js";
-import { ruleFor } from "../src/app/agent/rules.js";
+import { gate, toolSetFor } from "../src/app/agent/tools.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
@@ -262,14 +261,6 @@ describe("a press judged as its command (SA-D4, cases 12–15)", () => {
     assert.deepEqual(gate("edit", call.name, call.input, null, undefined, reads), { verdict: "ask", question: QUESTION });
     assert.deepEqual(gate("auto", call.name, call.input, null, undefined, reads), { verdict: "run" });
     assert.equal(gate("read-only", call.name, call.input, null, undefined, reads).verdict, "refuse", "a reader that says it only reads is not asked");
-  });
-
-  test("a review rule that covers its command asks with its second look, in every mode", async () => {
-    const call = await standIn(worldOf());
-    const rules = [{ tool: "bash", pattern: "npx wrangler rollback *", verdict: /** @type {const} */ ("review") }];
-    const hit = ruleFor(rules, call.name, call.input);
-    const v = ruled(gate("auto", call.name, call.input), hit, call.name, call.input, "", () => true);
-    assert.deepEqual([v.verdict, /** @type {any} */ (v).review, /** @type {any} */ (v).question], ["ask", true, `${QUESTION} A rule of this session asks for a second look first.`]);
   });
 
   test("a tool's button judged as that connection's tool", async () => {

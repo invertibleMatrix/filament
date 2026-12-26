@@ -68,7 +68,6 @@
  * @property {(chat: string) => string} [ownCopy]
  *   the folder of the copy placed for the person's chat `chat` (services/copies.js `owned`), where their machine's app
  *   started it and to which it is bound, or "": a root for that chat's turns whatever agentLoop.roots lists
- * @property {import("./second-look.js").SecondLook} [secondLook]  the Reviewer's second look at a move that asks
  *   (HarnessV4_Space_Plan S3b)
  * @property {(chainId: string | null | undefined) => boolean | "one"} [parallelFor]  Parallelize tasks for a chat: its own
  *   switch (`subagents.parallelize`, its card's Always accept in this chat), else its orchestrator's ("one": one writer

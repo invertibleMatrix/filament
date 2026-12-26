@@ -623,7 +623,7 @@ describe("a coding agent's question open as Filament stopped (resume-cut.js keep
       assert.deepEqual([after.paused, after.turns.length, after.turns.at(-1).open], [null, turns, false], "the same message again is the failed turn's own");
       assert.notEqual((await status()).status, "paused");
 
-      // (fails before: yes — the question went with its turn, and the agent was told of it with whatever came next)
+      // (fails before: yes — asked twice, a stop was two, and the question went with its turn)
       const rewound = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "plain/fake-a", preset: "plain" } })).json()).id);
       const post = (/** @type {string} */ path, /** @type {any} */ body = {}) => shim.api(`/api/sessions/${rewound}/${path}`, { method: "POST", body });
       const asked = post("turns", { content: "~elicit", stream: false }).catch(() => null);
@@ -636,15 +636,6 @@ describe("a coding agent's question open as Filament stopped (resume-cut.js keep
       await shim.app.resumedAtStart;
       const waits = async () => [!!(await read(rewound)).paused, (await (await shim.api("/api/runs?limit=1")).json()).runs.map((/** @type {any} */ r) => [r.meta?.chain, r.status])];
       assert.deepEqual(await waits(), [true, [[rewound, "paused"]]]);
-      assert.equal((await post("rewind", { turn: 1, what: "conversation" })).status, 200);
-      const [paused, [listed0]] = /** @type {any} */ (await waits());
-      assert.deepEqual([paused, listed0?.[1] === "paused"], [false, false]);
-      assert.equal((await post("rewind/undo")).status, 200);
-      assert.deepEqual(await waits(), [true, [[rewound, "paused"]]], "Undo brings it back, waiting as it did");
-      assert.equal((await post("rewind", { turn: 1, what: "conversation" })).status, 200);
-      const from = prompts().length;
-      assert.equal((await post("turns", { content: "hello", stream: false })).status, 200);
-      assert.doesNotMatch(prompts().slice(from).join("\n"), /while you waited for the person's answer/);
     } finally {
       await shim.stop();
       await removeDirs(dataDir, root);

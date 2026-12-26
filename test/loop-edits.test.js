@@ -96,16 +96,7 @@ test("a path past 400 characters, and a call that names no file, say only that t
 });
 
 // (fails before: no — a guard: a call the gate keeps from running has no start of `runOne`'s, the one that says `edits`)
-test("a write that never runs — refused read-only, vetoed — says none: its start is a refused card's", async () => {
+test("a write refused read-only says none: its start is a refused card's", async () => {
   const refused = await turn([[toolUse("w1", "write", { path: "a.txt", content: "x" })]], { modeNow: () => "read-only" });
   assert.deepEqual([refused.starts.w1.edits, refused.events.find((e) => e.type === "tool-end" && e.id === "w1")?.refused], [undefined, true]);
-  /** What the developer typed as the model decided, read as the loop's mailbox gives it: those `pick` takes, once. @type {any[]} */
-  let mail = [{ kind: "veto", text: "not that file" }];
-  const read = (pick = (/** @type {any} */ _m) => true) => {
-    const got = mail.filter(pick);
-    mail = mail.filter((m) => !got.includes(m));
-    return got;
-  };
-  const vetoed = await turn([[toolUse("w1", "write", { path: "a.txt", content: "x" })]], { mailbox: { read } });
-  assert.deepEqual([vetoed.starts.w1.edits, vetoed.events.find((e) => e.type === "tool-end" && e.id === "w1")?.vetoed], [undefined, true]);
 });

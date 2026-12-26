@@ -2,7 +2,7 @@
 // The composer: the glass shell, the mode switch, the model picker, the tuning chip, attachments, the queue and
 // the slash/mention panels — and under the box, the session strip with Session. The send key is General's Send with:
 // Enter, or Ctrl+Enter; while a run is live it steers, or queues where A message while the agent works says to wait,
-// and with Enter sending, Ctrl+Enter vetoes. Stopping is the Stop button only — Esc is never a stop (one slip of a key
+// and with Enter sending, Ctrl+Enter steers whatever that says. Stopping is the Stop button only — Esc is never a stop (one slip of a key
 // must not kill a run). The controls are views of the session's settings: a change writes at once through
 // `cb.onSettingChange` — a model or a tuning choice moves several knobs and goes as one change through
 // `cb.onSettingsWrite` (HarnessV3 §15 item 92) — or, for a chat with no session yet, is held for the create call.
@@ -49,8 +49,6 @@ import { THREAD_HINT } from "../lib/thread-head.js";
 
 /** Filament's own at-commands (docs/COMMANDS.md): a draft that starts with one is never held as a mistyped agent. */
 const OWN_AT_WORDS = new Set(["mem"]);
-/** How close two presses of Esc in an empty box are to count as one Esc Esc (the rewind's list). */
-const ESC_TWICE_MS = 600;
 /** What the line over the box says of a session nothing is known of yet. @type {import("./ask-line.js").AskFacts} */
 const NO_ASK_FACTS = Object.freeze({ defaultModel: "", tokens: null, running: false, runningTokens: 0, limit: null, refusedPictures: () => false, families: [] });
 
@@ -70,7 +68,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 
 /**
  * @param {HTMLElement} host
- * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
+ * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "interrupt" | "fork", o?: { queued?: boolean, orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
  *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void | Promise<boolean>, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, newChatCodexSpeed?: () => string | undefined, lastSpeed?: (upstream: string) => any, newChatEffortBy?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPickMeta?: (card: any) => void, onClearMeta?: () => void, onOpenWorkers?: () => void,
@@ -81,7 +79,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  *   onSide?: (ask: { question: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
  *   onCompactionCard?: (card: { message: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
  *   onCraft?: (craft: { words: string }) => (boolean | void | Promise<boolean | void>),
- *   foldQuestion?: () => boolean, onRewind?: () => void, onWelcome?: () => void,
+ *   foldQuestion?: () => boolean, onWelcome?: () => void,
  *   onView?: (v: import("../lib/page-view.js").View) => void, toBox?: () => void,
  *   visitor?: { commands: () => { command: string, summary: string }[] } }} cb
  *   A draft that starts with saved agents' tags is theirs (HarnessV4_Tasks E15 step 2): `agentCards` are your agents,
@@ -124,8 +122,6 @@ export function createComposer(host, cb) {
   let agentQueued = false;
   /** A note can interrupt the agent instead (FP-D8): Interrupt and send, in the menu — never what Enter does. */
   let agentInterrupts = false;
-  /** The agent hears a veto, as the loop does (k2): its hook before its next call refuses what its model proposed. */
-  let agentVetoes = false;
   /** A fork of the agent's session weighs a note aside first, as the loop's turn's does (k16). */
   let agentWeighs = false;
   /** The agent whose turn of its own a message waits behind (HarnessV3-ACP AC3-9). @type {string | null} */
@@ -798,10 +794,10 @@ export function createComposer(host, cb) {
   };
 
   /**
-   * @param {any} modifier  normal, veto or interrupt @param {boolean} [asWritten]  the draft goes to the main agent whatever it starts with
+   * @param {any} modifier  normal, interrupt or fork @param {boolean} [asWritten]  the draft goes to the main agent whatever it starts with
    * @param {boolean} [own]  the box's own send (its key, its button), which follows A message while the agent works; a
    *   ⌄ menu item does what it says
-   * @param {"key" | "click"} [by]  pressed with a key (the send key, the veto key) or clicked (the button, a row of the
+   * @param {"key" | "click"} [by]  pressed with a key or clicked (the button, a row of the
    *   ⌄ menu): said with the row it goes by while a turn runs (`via`, the owner's of 11-09)
    * @param {any} [fallback]  the exact switch confirmed on this chat’s Go on button
    */
@@ -852,16 +848,6 @@ export function createComposer(host, cb) {
         if (ok !== false) return;
         backInBox(text, files, [], c);
       });
-      return;
-    }
-    // `/rewind` (the Designer's rewind in place of 10-27): the list of your messages to go back to; nothing moves until
-    // its confirm is pressed.
-    if (!asWritten && cb.onRewind && /^\/rewind\s*$/i.test(text.trim())) {
-      ta.value = "";
-      refresh();
-      const c = cb.getChat();
-      if (c) saveDraft(c, "");
-      cb.onRewind();
       return;
     }
     // `/welcome` (the owner's FTUE of 11-05): the welcome tour, at the step it was left on; nothing is sent.
@@ -941,10 +927,8 @@ export function createComposer(host, cb) {
     if (own && modifier === "normal" && !weighs && holdsForEnd()) return toQueue(by);
     // While a turn runs, the row it goes by and how it was pressed (the owner's of 11-09): the steer says it to the run,
     // and the turn a message queued here starts says it in its head, so the ways people send mid-turn can be counted.
-    // The veto key vetoes Filament's loop, and an agent whose run says it hears one: another agent's turn takes what it
-    // sends as a note, at its next step (the page's `kind`), and that is the row it says.
     /** @type {import("./queue.js").SendVia | null} */
-    const via = live ? { row: weighs ? "aside" : modifier === "veto" && (!agentTurn || agentVetoes) ? "veto" : modifier === "interrupt" ? "interrupt" : agentQueues || unfollowed ? "when-done" : "next-step", by } : null;
+    const via = live ? { row: weighs ? "aside" : modifier === "interrupt" ? "interrupt" : agentQueues || unfollowed ? "when-done" : "next-step", by } : null;
     // A steer carries words, and pictures where the turn's run says it reads them (`liveReadsPictures`): a message
     // with any other file, or into a run that reads none, waits in the queue, whole, and goes when the turn ends — one
     // to weigh aside stays in the box.
@@ -1028,28 +1012,17 @@ export function createComposer(host, cb) {
       if (e.key === "Enter" && slash.choose()) { e.preventDefault(); return; }
       if (e.key === "Escape") { e.preventDefault(); slash.close(); return; }
     }
-    // Send with (HarnessV4_Settings_Plan HS-D70): Enter sends and Ctrl+Enter (⌘+Enter) vetoes; or Ctrl+Enter sends,
-    // Enter makes the new line and Veto this round has no key (HS-D71).
+    // Send with (HarnessV4_Settings_Plan HS-D70): Enter sends and Ctrl+Enter (⌘+Enter) sends into the
+    // running turn, whatever A message while the agent works says; or Ctrl+Enter sends and Enter makes the new line.
     if (e.key === "Enter" && !e.shiftKey) {
       const keys = composerKeys();
       const combo = e.ctrlKey || e.metaKey ? "Ctrl+Enter" : "Enter";
-      const how = combo === keys["composer-send"] ? "normal" : combo === keys["composer-veto"] ? "veto" : null;
-      if (how) { e.preventDefault(); send(visitor ? "normal" : how, false, true, "key"); }
+      const sends = combo === keys["composer-send"];
+      if (sends || combo === keys["composer-now"]) { e.preventDefault(); send("normal", false, sends || !!visitor, "key"); }
     }
-    // Esc never stops a live run — the Stop button is the only stop. Esc twice in an empty box: the list of your
-    // messages to rewind to, as in Claude Code (the Designer's §1). A view-only device's page rewinds nothing.
-    if (e.key === "Escape" && cb.foldQuestion?.()) { e.preventDefault(); return; }
-    if (e.key === "Escape" && !ta.value && cb.onRewind && !shut()) {
-      const now = Date.now();
-      if (now - lastEsc < ESC_TWICE_MS) {
-        lastEsc = 0;
-        e.preventDefault();
-        cb.onRewind();
-      } else lastEsc = now;
-    }
+    // Esc never stops a live run: the Stop button is the only stop.
+    if (e.key === "Escape" && cb.foldQuestion?.()) e.preventDefault();
   });
-  /** When Esc was last pressed in the empty box. */
-  let lastEsc = 0;
 
   function checkRepositories() {
     sendBtn.disabled = !!repositoryRefusal(cb.getChat());
@@ -1110,10 +1083,11 @@ export function createComposer(host, cb) {
     const holds = holdsForEnd();
     /** The send key's mark, on the item it does. @param {boolean} on */
     const sendKey = (on) => (on ? { kbd: keys["composer-send"] } : {});
+    const nowKey = keys["composer-now"] ? { kbd: keys["composer-now"] } : {};
     const takesNone = agentQueues || unfollowed;
     const nextStep = {
       label: "Send at its next step",
-      ...sendKey(!holds),
+      ...(holds ? nowKey : sendKey(true)),
       // Before its run is known the message is held for it (HarnessV3-CodebasePass decision 2), and an agent's run may
       // then say it takes no message mid-turn: the words say both.
       desc: runKnown
@@ -1132,15 +1106,11 @@ export function createComposer(host, cb) {
       desc: `Waits for the turn to end, then goes as your next message.${takesNone ? (agentQueues ? " This agent takes no message mid-turn." : " Nothing here reaches this turn while it runs.") : ""}`,
       onClick: () => toQueue(),
     };
-    // What waits under More ways…: Stop and send, where Interrupt and send stands in its row; the loop's veto, its key
-    // kept, and the forked steer asked for one message (the owner's of 11-05: Enter steers straight unless the switch is on).
-    const veto = { label: "Veto this round", ...(keys["composer-veto"] ? { kbd: keys["composer-veto"] } : {}), onClick: () => send("veto") };
-    // An agent that hears a veto takes it at its next call (k2): the calls its model proposed are refused with the words.
-    const agentVeto = agentVetoes ? [{ ...veto, desc: "Refuses the calls it proposes next, with your words; the turn goes on." }] : [];
+    // What waits under More ways…: Stop and send, where Interrupt and send stands in its row, and the forked steer asked for one message (the owner's of 11-05: Enter steers straight unless the switch is on).
     const weighAside = { label: "Weigh aside first", desc: "A fork of the turn sorts it first: a question answered here, work planned as tasks — or type /steer-fork", onClick: () => send("fork") };
     // A coding agent's turn whose session a fork weighs a note in offers it too (k16).
     const agentWeigh = agentWeighs ? [weighAside] : [];
-    const later = takesNone ? [] : agentInterrupts ? [stopAndSend, ...agentVeto, ...agentWeigh] : agentTurn ? [...agentVeto, ...agentWeigh] : [veto, weighAside];
+    const later = takesNone ? [] : agentInterrupts ? [stopAndSend, ...agentWeigh] : agentTurn ? agentWeigh : [weighAside];
     // More ways… opens the same menu again where it stood, its rows in its place: a press on a row closes the menu first.
     menu([
       ...(takesNone ? [whenDone, stopAndSend] : [nextStep, agentInterrupts ? interrupt : stopAndSend, whenDone]),
@@ -1267,13 +1237,10 @@ export function createComposer(host, cb) {
     // The keys as General's Send with sets them; with Wait for the turn's end the send key queues (HS-D72).
     const keys = composerKeys();
     const key = keys["composer-send"];
-    // The veto key vetoes the loop's turn, its run known or not yet — what it sends is held for the run (the hunt of
-    // 11-09) —, and an agent's whose run says it hears one (k2); another agent's turn takes it as a note, and a turn
-    // followed with no run to follow takes nothing.
-    const veto = on && !visitor && (!agentTurn || agentVetoes) && !unfollowed && keys["composer-veto"] ? ` · ${keys["composer-veto"]} vetoes` : "";
     const holds = holdsForEnd() && !asking;
-    // The row of the ⌄ menu the send key does (the owner's of 11-09), by its name — on the button and in the hint, with
-    // the veto key where it vetoes.
+    // Waiting for the turn's end is the setting's: the other key still sends into a turn that takes words.
+    const now1 = holds && !visitor && !agentQueues && !unfollowed && keys["composer-now"] ? ` · ${keys["composer-now"]} at its next step` : "";
+    // The row of the ⌄ menu the send key does (the owner's of 11-09), by its name — on the button and in the hint.
     sendBtn.title = asking ? "Ask — the main agent hears nothing"
       : on
       ? agentQueues || unfollowed || holds ? "Send when it's done" : agentTurn && !runKnown ? "Send at its next step — held until the agent is up" : "Send at its next step"
@@ -1284,16 +1251,16 @@ export function createComposer(host, cb) {
       // Your overrule (HarnessV4_Tasks E15 step 3): where the main agent reads it.
       : overruling().length && !asking ? (on ? `${key} sends your overrule${holds ? " when it's done" : ` · ${waits ? "it waits for the agent's next step or this turn's end" : "the main agent reads it at its next step"}`} · the Stop button stops` : `${key} sends your overrule to the main agent`)
       : on
-      ? holds || agentQueues || unfollowed ? `${key} sends when it's done${veto} · the Stop button stops`
-        : steerable ? `${key} sends at its next step${veto} · the Stop button stops`
-        : agentTurn ? (!runKnown ? `${key} sends at its next step, held until the agent is up · the Stop button stops` : `${key} sends at its next step${veto} · the Stop button stops`)
+      ? holds || agentQueues || unfollowed ? `${key} sends when it's done${now1} · the Stop button stops`
+        : steerable ? `${key} sends at its next step · the Stop button stops`
+        : agentTurn ? (!runKnown ? `${key} sends at its next step, held until the agent is up · the Stop button stops` : `${key} sends at its next step · the Stop button stops`)
         // The loop's turn starting, its run not known yet: what Enter sends is held for it, as the ⌄ menu says.
-        : `${key} sends at its next step, held until its run starts${veto} · the Stop button stops`
+        : `${key} sends at its next step, held until its run starts · the Stop button stops`
       : seen < 3 ? `${key} to send · ${keys["composer-newline"]} for a new line` : "";
   }
   /**
    * @param {boolean} on
-   * @param {{ kind: string, steer?: string | null, own?: string | null, interrupts?: boolean, pictures?: boolean, vetoes?: boolean, weighs?: boolean, unfollowed?: boolean } | null} [run]  the live
+   * @param {{ kind: string, steer?: string | null, own?: string | null, interrupts?: boolean, pictures?: boolean, weighs?: boolean, unfollowed?: boolean } | null} [run]  the live
    *   turn's run, once known: its kind, what a coding agent's does with a note ("live": its agent takes it into its
    *   running turn, HarnessV3-ACP AC3-1; "next": at its next step, AC-D6; "queued": it waits in the agent's own
    *   queue for its next step, HarnessV3-FailurePoints §7.2; "tail": with Filament's next tool answer to it), whether a
@@ -1313,7 +1280,6 @@ export function createComposer(host, cb) {
     agentQueues = agentTurn && runKnown && !agentTakesWords(run?.steer);
     agentQueued = agentTurn && runKnown && run?.steer === "queued";
     agentInterrupts = agentTurn && runKnown && run?.interrupts === true;
-    agentVetoes = agentTurn && runKnown && run?.vetoes === true;
     agentWeighs = agentTurn && runKnown && run?.weighs === true;
     ownAgent = agentQueues ? run?.own || null : null;
     steerable = on && runKnown && !agentTurn;

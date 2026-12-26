@@ -158,8 +158,8 @@ async function loopHears(stage, id, content, body, first, rest = []) {
 
 /**
  * The person's words (`body`, as the page sends them) into a turn of the agent's while it works, at its next step: the
- * loop's at its round's boundary, a coding agent's its own way in (`nextStep`). A way in that refuses them — a veto to a
- * coding agent, a note to an agent that takes no words while it works — sends nothing. `heard`: what Filament says with
+ * loop's at its round's boundary, a coding agent's its own way in (`nextStep`). A way in that refuses them — an
+ * agent that takes no words while it works — sends nothing. `heard`: what Filament says with
  * them. A watcher's guidance goes as Filament's own words go, never as the person's. → the agent session the chat's
  * turn ran in, the loop's none.
  * @param {Stage} stage @param {AgentId} agent @param {string} id @param {Record<string, unknown>} body @param {Marker} [heard]
@@ -287,8 +287,6 @@ const MT07_WORDS = "you read changed since — the developer";
 /** The person's words that reach a coding agent bare: the word in them that shows they came. */
 const MT18_WORDS = "PARITY-MT18: use the notes folder.";
 /** The person's objection to the calls the agent just proposed, and what Filament's refusal of them says with it. */
-const MT19_WORDS = "PARITY-MT19: not that file";
-const MT19_SAID = "Not run: the developer objected before it ran";
 
 /** @type {Record<string, Step>} */
 export const STEPS = {
@@ -553,35 +551,6 @@ export const STEPS = {
     const session = await personSays(stage, agent, id, { kind: "note", text: MT18_WORDS, from: "chat" }, MT18_WORDS);
     return stage.observe(agent, "mt-18", from, { main: [session] });
   },
-  // The person's objection to the calls the model just proposed. Antigravity's reaches the next command it asks to run
-  // (agy asks before every one): its model proposes it once the objection waits (`~agyrun ~tick`), and its turn, ended at
-  // the refusal, goes on with the developer's words. Another agent with no hook of Filament's before its calls hears it
-  // at its next ask (`ASKS`): a command after a call of Filament's tools, which waits at its gate as the objection comes.
-  async "mt-19"(stage, agent) {
-    const from = stage.mark(agent);
-    const id = await stage.open(agent);
-    const veto = { kind: "veto", text: MT19_WORDS, from: "chat" };
-    if (ASKS.has(scriptOf(agent))) {
-      const session = await nextStep(stage, agent, id, "~askbash rm -rf build", { between: async (runId) => {
-        const r = await stage.steer(runId, veto);
-        if (r.status !== 200) throw new Error(`the objection was not taken (${r.status}): ${JSON.stringify(r.body)}`);
-      } });
-      return stage.observe(agent, "mt-19", from, { main: [session] });
-    }
-    if (agent === "antigravity") {
-      const prompt = "~agyrun ~tick rm -rf build";
-      const t = await stage.start(id, prompt);
-      // Its model proposes nothing before the tick: the turn is at work once its prompt reached agy. Where the step
-      // fails, the stage stops the turn (`runStep`), whose wait would take the next step's tick.
-      await until(() => stage.observe(agent, "", from).some((o) => (o.text || "").includes(prompt)), "the prompt, at the agent");
-      const r = await stage.steer(t.runId, veto);
-      if (r.status !== 200) throw new Error(`the objection was not taken (${r.status}): ${JSON.stringify(r.body)}`);
-      stage.gate(agent, "agyrun");
-      return stage.observe(agent, "mt-19", from, { main: [(await t.done).session] });
-    }
-    const session = await personSays(stage, agent, id, veto);
-    return stage.observe(agent, "mt-19", from, { main: [session] });
-  },
   // The person's message while the agent works, weighed aside (the page's weigh): a fork of the turn reads it and
   // writes the agent a letter, which the agent opens. The loop's replies say what they read from the provider's cache,
   // so a fork pays; the fork, on the loop's own system prompt, is told by what it is asked. Claude Code's is weighed by a
@@ -700,25 +669,6 @@ export const probes = (stage) => (void stage, {
   "MT-17": { step: "mt-17", marker: /\[hook [^\n]*: saw post-tool of (read|bash)\]/ },
   // The person's words reach Claude, Codex and Antigravity bare: the words themselves show they came.
   "MT-18": { step: "mt-18", marker: MT18_WORDS },
-  // The objection refuses the calls it reached in the developer's words: the loop's own refusal, and a coding agent's
-  // through its hook before a call — Filament's refusal there, as the loop's is, quoting the developer's words as theirs.
-  "MT-19": {
-    step: "mt-19",
-    test: (seen, ctx) => {
-      const native = ctx.agent === "native";
-      const said = seen.filter((o) => (o.text || "").includes(MT19_SAID) && (o.text || "").includes(MT19_WORDS));
-      /** @type {string[]} */
-      const instead = [];
-      for (const o of said) {
-        const r = readingOf(o.boundary, { native, record: ctx.record, event: o.event });
-        if (r.reaches && r.channel === "refusal") return { met: true, why: native || o.boundary !== "hook" ? "on refusal" : `on refusal, through its ${o.event} hook: the developer's words, quoted as theirs` };
-        // Where its own program ended its turn at the refusal (Antigravity's), the prompt that carried it on.
-        if (r.reaches && r.channel === "turn-end" && ctx.item?.channels.includes("turn-end")) return { met: true, why: "on the prompt that carried its turn on past the refused call: the developer's words, quoted as theirs" };
-        instead.push(r.reaches ? `on ${r.channel}, which it may not ride` : `at ${o.boundary}, but ${r.why}`);
-      }
-      return { met: false, why: instead.length ? `sent ${[...new Set(instead)].join("; ")}` : seen.length ? "never sent" : "nothing seen in step mt-19" };
-    },
-  },
   // A fork weighs the note where the agent's program forks a session beside its running turn (Claude's, Codex's thread);
   // one whose program declares no fork (agy 1.5.15's session capabilities) is out of reach, and the judge says so: its
   // note goes in as the person's words (MT-18).

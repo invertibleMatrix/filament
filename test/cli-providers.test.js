@@ -117,55 +117,11 @@ describe("filament keys show and set, routes and settings set rules, against a r
     assert.deepEqual(stored("m").headers, { Authorization: "Bearer new-secret" });
   });
 
-  // (fails before: yes — a model's backups were Settings › Providers' alone)
-  test("routes: none with backups said, a model's backups set in order, shown, and taken away", async () => {
-    const list = await run(["routes"]);
-    assert.equal(list.code, EXIT.ok, list.text);
-    assert.match(list.out.join("\n"), /^Failover: off \(filament settings set rules\.resilience\.failover true turns it on\)\nNo model has backups/);
-    assert.equal((await run(["routes", "backups", "brain-model"])).code, EXIT.usage, "say its backups, or --none");
-    assert.equal((await run(["routes", "backups", "brain-model", "nobody=x"])).code, EXIT.usage);
-    assert.equal((await run(["routes", "backups", "brain-model", "Spare"])).code, EXIT.usage, "a backup names the model there");
-    const set = await run(["routes", "backups", "brain-model", "Spare=spare-model"]);
-    assert.equal(set.code, EXIT.ok, set.text);
-    assert.equal(set.out[0], "brain-model's backups: Spare as spare-model.");
-    const show = await run(["routes", "show", "brain-model"]);
-    assert.match(show.out.join("\n"), /^brain-model\n {2}goes first to: [^\n]* as brain-model\n {2}backups: Spare as spare-model\n/);
-    assert.match((await run(["routes"])).out.join("\n"), /\nbrain-model +[^\n]+ +Spare as spare-model$/m);
-    const none = await run(["routes", "backups", "brain-model", "--none"]);
-    assert.equal(none.code, EXIT.ok, none.text);
-    assert.equal(none.out[0], "brain-model's backups: none.");
-  });
-
-  // (fails before: yes — the second read of x81e: a variant its lead's backups do not cover had its backups written to
-  // the lead, and kept none)
-  test("routes: a variant its lead's backups do not cover gets its own, and says so", async () => {
-    /** @type {any[]} */
-    const puts = [];
-    const view = {
-      failover: false,
-      version: 7,
-      providers: [{ id: "n", name: "Spare" }],
-      routes: [],
-      models: [{ id: "kimi", lead: "kimi-k3", members: [{ id: "kimi-k3" }, { id: "kimi-k3-fast" }], alone: ["kimi-k3-fast"], upstream: { id: "m", name: "m", enabled: true }, sent: "kimi-k3", backups: [{ name: "Spare", sent: "kimi-k3" }], can: true }],
-    };
-    const client = { get: async () => view, put: async (/** @type {string} */ _p, /** @type {any} */ b) => (puts.push(b), view) };
-    const { runRoutes } = await import("../src/cli/provider-tools.js");
-    const r = (/** @type {string[]} */ words) => ({ words, flags: {}, term: { output: {} } });
-    const shown = await runRoutes(client, r(["show", "kimi-k3-fast"]));
-    assert.match(shown.lines.join("\n"), /^kimi-k3-fast \(a variant of kimi-k3, whose backups do not cover it\)/);
-    const set = await runRoutes(client, r(["backups", "kimi-k3-fast", "Spare=kimi-k3-fast"]));
-    assert.deepEqual(puts.at(-1), { name: "kimi-k3-fast", backups: [{ upstream: "n", upstreamModel: "kimi-k3-fast" }], base: 7 });
-    assert.equal(set.lines[0], "kimi-k3-fast's backups: Spare as kimi-k3-fast.");
-    await runRoutes(client, r(["backups", "kimi-k3", "Spare=other"]));
-    assert.equal(puts.at(-1).name, "kimi-k3", "the lead's own go to the lead");
-  });
-
   // (fails before: yes — settings set took eight sections, and the request rules were a page's alone)
   test("settings set rules: failover and a rule set, a pattern checked, the headers every request is sent with refused", async () => {
     const on = await run(["settings", "set", "rules.resilience.failover", "true"]);
     assert.equal(on.code, EXIT.ok, on.text);
     assert.match(on.out[0], /rules\.resilience\.failover/);
-    assert.match((await run(["routes"])).out[0], /^Failover: on/);
     assert.equal((await run(["settings", "set", "rules.cache.ttl", "1h"])).code, EXIT.ok);
     const ttl = await run(["settings", "set", "rules.cache.ttl", "1d"]);
     assert.notEqual(ttl.code, EXIT.ok);

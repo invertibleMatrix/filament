@@ -1,15 +1,9 @@
 // @ts-check
 // Shared machinery for agent bridges (ACP agents in acp/bridge.js, the Cursor SDK in cursor-sdk.js, Codex in
-// codex/bridge.js): the live turn that outlives one HTTP reply, the client-tool actions it can raise, and the wait /
-// resume / interrupt cycle.
-//
-// One agent turn as the chat client sees it. A turn may outlive the HTTP reply that started it: when the agent
-// needs the client's hands (a permission answer, a file, a command) Filament ends the reply with a tool call,
-// the client runs it and comes back with the result in a new request, and the same turn continues into that
-// new reply. Events that arrive while no reply is attached are buffered.
+// codex/bridge.js): one agent turn as the request that runs it sees it, the turns of each conversation one after
+// another, Filament's own hands and the permission policy of the moment.
 import { randomBytes } from "node:crypto";
-import { ClientToolset, newActionId } from "./client-bridge.js";
-import { answerFromText, answerWords, askedOf, endedBy, fromJudged, heardOf, nobodyAnswer } from "./asks.js";
+import { answerWords, askedOf, endedBy, fromJudged, heardOf, nobodyAnswer } from "./asks.js";
 import { LocalHands } from "../tools/local-hands.js";
 import { renderRecord } from "../../core/notes.js";
 import { agentTitle } from "../../core/catalogues.js";
@@ -25,18 +19,12 @@ const POLICIES = ACP.permissions.options;
 /** Whether a word is one of the permission policies. @param {string} word */
 export const isPolicy = (word) => POLICIES.includes(word);
 /**
- * Whether a policy puts what the agent asks to someone first: `ask`, and a word that is none of the policies (a
- * config.json edited by hand, `policyOf`). Where nobody can be asked, `ask` allows it once and says so; a word that is
- * none of them refuses it, as `reject` does (`choosePermission`): never allowed unasked.
+ * What refused a request where a policy refused it: the policy, or a word that is none of them (a config.json edited by
+ * hand, `policyOf`), which refuses everything as `reject` does (`choosePermission`). A noun phrase, as a refusal's `why`
+ * names what refused.
  * @param {string} policy
  */
-export const askingPolicy = (policy) => policy === "ask" || !isPolicy(policy);
-/**
- * What refused a request where a policy refused it: the policy, or a word that is none of them, which asked first and
- * found nobody to ask. A noun phrase, as a refusal's `why` names what refused.
- * @param {string} policy
- */
-export const policyRefused = (policy) => (isPolicy(policy) ? `the ${policy} permission policy` : `the permission policy "${policy}", which is none of the policies and asks first, with nobody to ask`);
+export const policyRefused = (policy) => (isPolicy(policy) ? `the ${policy} permission policy` : `the permission policy "${policy}", which is none of the policies`);
 
 /**
  * Filament's own MCP server's address for an agent's session, `/mcp/<token>`: the token is the session's capability,
@@ -203,7 +191,7 @@ const ASK_IDS = new WeakMap();
  * @typedef {{ chain: string | null, turn: string | null, graph: boolean, report?: boolean, confined?: boolean, leftOut?: boolean, memoryWorks?: boolean, rowless?: boolean, visuals?: boolean, artifacts?: boolean, spaceOn?: boolean, space?: false, model?: string, by?: { id: string, exchange: number, name?: string },
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
  *   served?: (name: string, input: unknown) => void, ownEnded?: (name: string, input: any, refusal: string | null) => void,
- *   hookAnswer?:(event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
+ *   hookAnswer?:(event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string } | null>,
  *   none?: boolean, pasted?: boolean, gitLogins?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
  *   redact?: ((text: string) => string) | null, door?: string, cardOff?: () => import("../../core/tools-off.js").CardOff | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
  *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now. `door`: the chat's
@@ -226,11 +214,10 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * @typedef {{ signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null, refused?: ((r: HookRefusal) => void) | null }} HookHold
  */
 /**
- * How the turn refused a call before it ran, as the loop ends that call's card (loop.js): `vetoed` by the person's
- * objection, else `refused` — by one of their pre-tool hooks (`hook`, its label), or by a rule of the loop's (`why`).
+ * How the turn refused a call before it ran, as the loop ends that call's card (loop.js): `refused` — by one of their pre-tool hooks (`hook`, its label), or by a rule of the loop's (`why`).
  * `said`: the words its model reads in the call's place. `input`: the call as the person's hooks left it, where one
  * rewrote it before it was refused (`Steer.rewrites`), whose cards are drawn from it.
- * @typedef {{ how: "vetoed" | "refused", why: string, hook?: string, said: string, input?: Record<string, any> }} HookRefusal
+ * @typedef {{ how: "refused", why: string, hook?: string, said: string, input?: Record<string, any> }} HookRefusal
  */
 /**
  * One of the chat's own MCP servers (`plugins.mcp`), as a turn hands it on: at Filament's MCP door, an address under its
@@ -286,9 +273,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * sub-agent's), `images` the pictures they carry. `interrupt`, where the agent can be: the words interrupt it instead
  * (FP-D8). `images`: the agent takes pictures with the words (HarnessV4_Tasks C22); where it doesn't, none are sent.
  * `by`: whose the words are — the person's, or Filament's own or relayed — which a turn cancelled at its next step says
- * ahead of them (acp/next-step.js; the nudge map of 11-10). `vetoes`: the person's objection reaches the agent — its
- * hook before a call, which its session was given, refuses the calls its model proposed with their words, as the loop's
- * veto does (k2, MT-19: app/acp-turn.js `preToolOwn`). `hooks`: its session was given Filament's hook after each call
+ * ahead of them (acp/next-step.js; the nudge map of 11-10). `hooks`: its session was given Filament's hook after each call
  * and as its turn would end, which its turn answers: Filament's own words go with those (k3, checkpoint.js "hook"),
  * and the person's alone go the way above. `prompts`: the words go in as a prompt of their own that takes the running
  * one over (Antigravity's, acp/bridge.js `overtake`), which its model reads as the person's whoever's they are:
@@ -297,11 +282,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * agent works on (the forked steer, k16: `SteerFork`), where its agent forks a session, its session reads with the
  * agent's own tools, and Filament's hooks before a call and as its turn would end reach it — the one keeps the fork to
  * reading, the other holds the turn for its verdict. `hookMost`: with `hooks`, the most of Filament's words one answer
- * of each carries whole (`HookMost`). `atStop`: with `hooks`, a live steer sent while its hook as its turn would end
- * runs reaches its model within that turn, as the person's words, once the hook lets the turn end (Codex 0.163, the
- * parity probe's `lateSteer`): what the person said as its last reply went out goes in by `send` there, as a queued
- * steer's does (TE-02: app/acp-turn.js `stopSaid`); Antigravity 1.5.15's too, where its prompt that takes the turn over
- * waits for that hook (the probe's `hooks.lateAtStop`). `beforeModel`: with `hooks`, what goes with its hook after a
+ * of each carries whole (`HookMost`). `beforeModel`: with `hooks`, what goes with its hook after a
  * call goes with its hook before its next model call (Antigravity's PreInvocation), which comes once the calls ended
  * and names none of them: what runs after a call runs at its end, the call named by what ACP says of it.
  * `endsUnhooked`: with `hooks`, it may end its turn without its hook as its turn would end — Antigravity 1.5.15, where a
@@ -332,7 +313,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * open behind it (Antigravity's: a later prompt takes such a one over, and a cancel would end the command; acp/bridge.js
  * `#letGoOf`); `why` goes on the record, false where none was out.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament", frames?: string[], framesSent?: () => void) => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, again?: () => { text: string, mark: () => void } | null, follows?: "prompt" | "step", accepts?: (modelId: string, effort: string | null) => boolean | string, release?: (why: string) => boolean }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament", frames?: string[], framesSent?: () => void) => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, hooks?: true, hookMost?: HookMost, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, again?: () => { text: string, mark: () => void } | null, follows?: "prompt" | "step", accepts?: (modelId: string, effort: string | null) => boolean | string, release?: (why: string) => boolean }} Steer
  */
 /** An accepted notice's pictures still due with its wake. Keep image bytes off the request record. */
 export const WAKE_IMAGES = Symbol("wakeImages");
@@ -385,8 +366,7 @@ export const WAKE_IMAGES = Symbol("wakeImages");
  * always-allow waiting for the call's shape — or, where the project offers none, what "Always allow in this chat"
  * would keep of the command (`keeps`, d-allow). `mode`: the mode it was judged under; `how`: the verdict in words for the
  * record; `notes`: more for the record (the switch moved, a rule reached part of a command); `offers`: the
- * always-allows a yes brought to its threshold; `review`: a review rule asks, with a second look first and no
- * always-allow (HarnessV4_Space_Plan SG-D13), as `describeRule` says it; `always`: the agent offers only to always
+ * always-allows a yes brought to its threshold; `always`: the agent offers only to always
  * allow it, so what would run asks, and its card says the grant stays with the agent. `text`: a refusal in the words
  * Filament's own loop gives its model for it ("Not run: …"), where the loop says one. `told`: the turn tells its agent
  * a refusal's words itself, by a note of Filament's (a worker's fence, `onStray`), so nothing
@@ -394,7 +374,7 @@ export const WAKE_IMAGES = Symbol("wakeImages");
  * past the fence (A2b).
  * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, text?: string, told?: true, tool?: string, outside?: true,
  *   question?: string, command?: string, reason?: string, changes?: import("../../core/types.js").FileChange[],
- *   changesLeft?: number, offer?: { itemId: number, tool: string, shape: string }, review?: string, always?: true,
+ *   changesLeft?: number, offer?: { itemId: number, tool: string, shape: string }, always?: true,
  *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] },
  *   offers?: { tool: string, shape: string, text: string, count: number, itemId: number }[] }} Judgement
  */
@@ -402,9 +382,8 @@ export const WAKE_IMAGES = Symbol("wakeImages");
  * How the harness's own turn judges what its agent asks to do (AC3-2, AC-D13): `judge` the calls under the session's
  * rules and its switch as they stand, `allowed` the person's yes to them — judged again, and counted towards the
  * project's always-allow; `mode` the switch's mode now, for an agent whose sandbox follows it as a turn
- * starts (Codex). `root`: the agent's folder, where a command is read for whether it only reads. `look`: a review
- * rule's second look starts on the request that asks (HarnessV4_Space_Plan S3b); `unlook` stops it once answered.
- * `rulesAsk`: the ask or review rule that speaks for the calls, whatever the mode (a command on another machine).
+ * starts (Codex). `root`: the agent's folder, where a command is read for whether it only reads.
+ * `rulesAsk`: the ask rule that speaks for the calls, whatever the mode (a command on another machine).
  * `judge`'s `always`: the agent offers only to always allow the calls; `allowed`'s: the person's yes to such a card,
  * which counts towards no always-allow of the project's; `judge`'s `peek`: a look that says nothing, which leaves a move
  * of the switch for the next verdict's notes. `onlyReads`: whether each of the calls is one the gate runs
@@ -414,32 +393,21 @@ export const WAKE_IMAGES = Symbol("wakeImages");
  * @typedef {{ judge: (calls: LoopCall[], root: string, o?: { always?: boolean, peek?: boolean, call?: string | null }) => Judgement,
  *   allowed: (calls: LoopCall[], root: string, o?: { always?: boolean, call?: string | null }) => Judgement, mode: () => string,
  *   hookAsks?: (call: string) => boolean,
- *   rulesAsk?: (calls: LoopCall[], root: string) => string | null, onlyReads?: (calls: LoopCall[], root: string) => boolean,
- *   look?: (about: import("../../core/second-look.js").LookAbout) => import("../../core/second-look.js").LookRef,
- *   unlook?: (look: import("../../core/second-look.js").LookRef | null) => void }} Permits
- */
-/**
- * Something the agent waits on from the client: a tool call the reply hands out, settled by the client's next request.
- * @typedef {{ id: string, kind: string, name: string, input: any, parse: ((text: string, isError: boolean) => any) | null,
- *   createdAt: number, settled: boolean, handedOut: boolean, handedAt?: number, promise: Promise<any>,
- *   resolve: (v: any) => void, reject: (e: any) => void }} ClientAction
+ *   rulesAsk?: (calls: LoopCall[], root: string) => string | null, onlyReads?: (calls: LoopCall[], root: string) => boolean }} Permits
  */
 
 export class LiveTurn {
   /**
-   * @param {{ convKey?: string, upstreamId?: string, clientTools?: ClientToolset | null, bridge?: string,
-   *   onEvent?: ((ev: any) => Promise<void> | void) | null, log?: Log, clientWaitMs?: number, asker?: Asker | null,
+   * @param {{ convKey?: string, upstreamId?: string,
+   *   onEvent?: ((ev: any) => Promise<void> | void) | null, log?: Log, asker?: Asker | null,
    *   permits?: Permits | null, toolsAt?: ToolsAt | null, asks?: { n: number } | null, carriesOn?: boolean, sessionPurpose?: "chat" | "worker" | "job",
    *   cacheTtl?: "5m" | "1h" }} [o]  `cacheTtl`: how long its prompt cache is kept, where its card or the sub-agents' setting says
    */
   constructor({
     convKey,
     upstreamId,
-    clientTools = null,
-    bridge = "prompts",
     onEvent = null,
     log = () => {},
-    clientWaitMs = 3600_000,
     asker = null,
     permits = null,
     toolsAt = null,
@@ -451,8 +419,6 @@ export class LiveTurn {
     this.id = randomBytes(4).toString("hex");
     this.convKey = convKey;
     this.upstreamId = upstreamId;
-    this.clientTools = clientTools || new ClientToolset();
-    this.bridge = bridge;
     /** How the person is asked on the page: the harness's own turn's, else none. */
     this.asker = asker;
     /** How what the agent asks to do is judged: by the harness session's switch, else by the upstream's policy. */
@@ -471,8 +437,7 @@ export class LiveTurn {
      * Calls kept from running at the agent's ask — Filament's refusals, the person's no with their words — whose words
      * its model has not read — where its own program ends its turn at such a call (`refusalEndsTurn`), or no hook of
      * Filament's before the call said them (acp/bridge.js `#ruledAtHook`): what each was, and Filament's words for it,
-     * which carry the turn on (refusal-words.js `refusedPrompt`), and `heard`, told whether they reached its model so (an
-     * objection is read on the run only then). @type {{ what: string, text: string, heard?: (ok: boolean) => void }[]}
+     * which carry the turn on (refusal-words.js `refusedPrompt`). @type {{ what: string, text: string }[]}
      */
     this.untold = [];
     /**
@@ -492,16 +457,9 @@ export class LiveTurn {
      */
     this.asks = asks || { n: 0 };
     this.log = log;
-    this.clientWaitMs = clientWaitMs;
     this.sink = onEvent;
-    /** Events that came while no reply was attached. @type {any[]} */
+    /** What came after its end, which no request read (`finish`). @type {any[]} */
     this.buffer = [];
-    /** @type {Map<string, ClientAction>} */
-    this.actions = new Map();
-    /** @type {((v?: any) => void)[]} */
-    this.waiters = [];
-    /** @type {Set<string>} */
-    this.knownActionIds = new Set();
     this.done = false;
     /** @type {any} */
     this.out = null;
@@ -513,9 +471,6 @@ export class LiveTurn {
     this.sessionId = null;
     /** @type {any} */
     this.conv = null;
-    // Whether the agent sends its raw messages beside its updates (Claude's adapter, asked when the session opened): a
-    // reply that continues this turn draws its calls as the first one did (HarnessV3-ACP AC1-1).
-    this.rawMessages = false;
     /**
      * The agent process the turn runs on, from the moment it chose the process (before its handshake and its session
      * open) to its end.
@@ -528,12 +483,6 @@ export class LiveTurn {
      * @type {string | null | undefined}
      */
     this.procFor = undefined;
-    /** @type {ClientAction | null} */
-    this.planAction = null;
-    /** @type {string | null} */
-    this.lastPlanJson = null;
-    /** @type {{ call: any, json: string } | null} */
-    this.planQueued = null;
     /** Set by the bridge: how to stop the agent's turn. @type {(() => Promise<void> | void) | null} */
     this.cancel = null;
     /** Aborted as the turn ends: a call of Filament's own the agent made in it stops with it (the browser's). */
@@ -550,14 +499,7 @@ export class LiveTurn {
     this.turnHooks = false;
     this.startedAt = Date.now();
     /** @type {number | null} */
-    this.detachedAt = null;
-    /** @type {number | null} */
     this.endedAt = null;
-    this.handedOut = 0;
-    /** How long sibling actions are gathered into one reply (tests shorten it). @type {number | undefined} */
-    this.batchMs = undefined;
-    /** What the turn actually got, once the bridge knows (see describe()). @type {string | undefined} */
-    this.bridgeEffective = undefined;
     this.emit = this.emit.bind(this);
   }
   /**
@@ -578,7 +520,7 @@ export class LiveTurn {
       throw Object.assign(new Error(`Filament cannot confirm a temporary session on ${agentTitle(upstream)}. Choose a provider model, Codex or Claude Code for this call. No prompt was sent.`), { code: "TEMPORARY_SESSION_UNAVAILABLE" });
   }
   /**
-   * One event to the request reading the turn, or into the buffer while none does. A reader that answers with a promise
+   * One event to the request reading the turn, or into the buffer once it ended (`finish`). A reader that answers with a promise
    * (the turn's start, which notes where the working tree stood) is waited for by a bridge that awaits the emit.
    * @param {any} ev @returns {Promise<void> | void}
    */
@@ -591,7 +533,7 @@ export class LiveTurn {
       this.buffer.splice(0, 1000, {
         type: "text",
         own: true,
-        text: "\n_filament: part of the agent's output while the client was busy could not be kept._\n",
+        text: "\n_filament: part of what the agent said after its turn ended could not be kept._\n",
       });
     this.buffer.push(ev);
   }
@@ -615,119 +557,17 @@ export class LiveTurn {
     const asked = this.sink;
     return (ev) => (this.done && !this.sink && asked ? this.#deliver(asked, ev) : this.emit(ev));
   }
-  /** @param {(ev: any) => Promise<void> | void} sink */
-  attach(sink) {
-    this.sink = sink;
-    this.detachedAt = null;
-    const b = this.buffer;
+  /**
+   * What it said after its end, given to a request that reads it now. → how many events.
+   * @param {(ev: any) => Promise<void> | void} sink
+   */
+  handOver(sink) {
+    const { buffer } = this;
     this.buffer = [];
-    for (const ev of b) this.emit(ev);
+    for (const ev of buffer) this.#deliver(sink, ev);
+    return buffer.length;
   }
-  detach() {
-    this.sink = null;
-    this.detachedAt = Date.now();
-  }
-  get waiting() {
-    return [...this.actions.values()].filter((a) => !a.settled);
-  }
-  nextUnhanded() {
-    for (const a of this.actions.values()) if (!a.handedOut && !a.settled) return a;
-    return null;
-  }
-  unhandedAll() {
-    return [...this.actions.values()].filter((a) => !a.handedOut && !a.settled);
-  }
-  /** @param {ClientAction} action */
-  request(action) {
-    this.actions.set(action.id, action);
-    this.knownActionIds.add(action.id);
-    this.wake();
-    return action.promise;
-  }
-  // A plan as the client's task list; one at a time, never the same plan twice in a row.
-  /** @param {{ name: string, input: any }} call @param {string} json */
-  sendPlan(call, json) {
-    /** @type {ClientAction} */
-    const action = /** @type {any} */ ({
-      id: newActionId(),
-      kind: "plan",
-      name: call.name,
-      input: call.input,
-      parse: null,
-      createdAt: Date.now(),
-      settled: false,
-      handedOut: false,
-    });
-    action.promise = new Promise((res, rej) => {
-      action.resolve = res;
-      action.reject = rej;
-    });
-    action.promise.catch(() => {});
-    action.promise
-      .finally(() => {
-        if (this.planQueued && this.planQueued.json !== this.lastPlanJson) {
-          const q = this.planQueued;
-          this.planQueued = null;
-          this.sendPlan(q.call, q.json);
-        } else this.planQueued = null;
-      })
-      .catch(() => {});
-    this.planAction = action;
-    this.lastPlanJson = json;
-    this.request(action);
-    return action;
-  }
-  // Plan entries from the agent -> the client's task list when it has one (returns true), else nothing.
-  /** @param {any[]} entries @returns {boolean} */
-  bridgePlan(entries) {
-    if (this.bridge === "off" || !entries.length) return false;
-    const call = this.clientTools.buildTodo(entries);
-    if (!call) return false;
-    const json = JSON.stringify(call.input);
-    const pa = this.planAction;
-    if (json === this.lastPlanJson && !(pa && !pa.handedOut && !pa.settled)) {
-      /* same plan again: nothing new for the client */
-    } else if (pa && !pa.handedOut && !pa.settled) {
-      pa.input = call.input;
-      this.lastPlanJson = json;
-    } else if (pa && pa.handedOut && !pa.settled) this.planQueued = { call, json };
-    else this.sendPlan(call, json);
-    return true;
-  }
-  wake() {
-    const w = this.waiters;
-    this.waiters = [];
-    for (const r of w) r();
-  }
-  /** @param {string} id @param {any} value */
-  settle(id, value) {
-    const a = this.actions.get(id);
-    if (!a || a.settled) return false;
-    a.settled = true;
-    this.actions.delete(id);
-    a.resolve(value);
-    return true;
-  }
-  /** @param {string} id @param {any} err */
-  fail(id, err) {
-    const a = this.actions.get(id);
-    if (!a || a.settled) return false;
-    a.settled = true;
-    this.actions.delete(id);
-    a.reject(err);
-    return true;
-  }
-  /** @param {string} reason */
-  abandon(reason, code = "CLIENT_ABANDONED") {
-    let n = 0;
-    for (const a of this.waiting) {
-      this.fail(a.id, Object.assign(new Error(reason), { code }));
-      n++;
-    }
-    return n;
-  }
-  // The turn is over. Actions the agent was waiting on are moot; a pending plan (fire-and-forget) still goes to the client.
-  /** @param {any} out @param {any} err */
+  /** The turn is over. @param {any} out @param {any} err */
   finish(out, err) {
     this.done = true;
     // An ended turn stays its session's for its undelivered output (`takeSession`), and what it held of the request
@@ -735,7 +575,7 @@ export class LiveTurn {
     // was sent, its chat whole — stayed alive with it (the crashes of 11-14). None of them has work left: nothing is left
     // to stop (its bridge let go of the request's abort before this; a hang-up or an interrupt asks for it only with
     // `?.`), nobody is asked and nothing judged on an ended turn (`askPerson`, `judged`'s callers), and what it says
-    // after this waits in its buffer for the chat's next request, as a detached turn's does.
+    // after this waits in its buffer for the chat's next request.
     this.cancel = null;
     this.asker = null;
     this.permits = null;
@@ -753,33 +593,15 @@ export class LiveTurn {
     this.out = out;
     this.error = err || null;
     this.endedAt = Date.now();
-    for (const a of this.waiting)
-      if (a.kind !== "plan" || a.handedOut)
-        this.fail(a.id, Object.assign(new Error("the agent's turn ended"), { code: "CLIENT_ABANDONED" }));
-    this.wake();
   }
-  // `bridge` is what was configured; `bridgeEffective` is what the turn actually got (set by the bridge once it knows
-  // whether the agent can switch its built-in tools off and whether the client declared any). Null until then.
   describe() {
     return {
       id: this.id,
       sessionId: this.sessionId,
       upstreamId: this.upstreamId,
-      bridge: this.bridge,
-      bridgeEffective: this.bridgeEffective ?? null,
-      clientTools: this.clientTools.summary(),
-      waiting: this.waiting.map((a) => ({
-        id: a.id,
-        kind: a.kind,
-        tool: a.name,
-        handedOut: a.handedOut,
-        ageMs: Date.now() - a.createdAt,
-      })),
       buffered: this.buffer.length,
-      attached: !!this.sink,
       done: this.done,
       startedAt: this.startedAt,
-      detachedAt: this.detachedAt,
     };
   }
 }
@@ -1043,17 +865,7 @@ function noteUnasked(turn, asked, why, heard) {
   turn.emit({ type: "note", text: renderRecord(n), note: n });
 }
 
-/**
- * The note an "ask" policy leaves on its turn when nobody could be asked: what was asked for was allowed once — the
- * agent's own request, or what Filament does for it. @param {LiveTurn} turn
- */
-export function noteUnanswerable(turn) {
-  /** @type {import("../../core/notes.js").Note} */
-  const n = { kind: "permissions-unanswerable" };
-  turn.emit({ type: "note", text: renderRecord(n), note: n });
-}
-
-// Common base for bridges: turns, client-tool actions, local hands, the permission policy of the moment.
+// Common base for bridges: turns, local hands, the permission policy of the moment.
 export class TurnBridge {
   /** @param {{ log?: Log }} [o] */
   constructor({ log = () => {} } = {}) {
@@ -1153,8 +965,8 @@ export class TurnBridge {
   }
   /**
    * An upstream's permission policy (`acp.permissions`), allow-all where it names none. A word that is none of the
-   * policies is kept as it is, never read as allow-all: it asks first where someone can be asked and is refused where
-   * nobody can (`askingPolicy`), and the log says so once for each upstream and word. A save refuses such a word
+   * policies is kept as it is, never read as allow-all: it refuses every request (`choosePermission`), and the log says
+   * so once for each upstream and word. A save refuses such a word
    * (validateConfig), so it comes from a config.json edited by hand ("readonly").
    * @param {any} acp  the upstream's agent settings @param {string} upstreamId
    */
@@ -1164,7 +976,7 @@ export class TurnBridge {
     const told = `${upstreamId}\n${word}`;
     if (!this.policyTold.has(told)) {
       this.policyTold.add(told);
-      this.log("warn", `[bridge] ${upstreamId}: acp.permissions "${word}" is none of the permission policies (${POLICIES.join(", ")}), so each request asks where someone can be asked and is refused where nobody can, until it is corrected`);
+      this.log("warn", `[bridge] ${upstreamId}: acp.permissions "${word}" is none of the permission policies (${POLICIES.join(", ")}), so each request is refused, until it is corrected`);
     }
     return word;
   }
@@ -1305,31 +1117,6 @@ export class TurnBridge {
       return again({ bare: true });
     }
   }
-  // Resolves with the finished turn, or with { clientAction, turn } when the agent needs the client's hands first.
-  /** @param {LiveTurn} turn @returns {Promise<any>} */
-  async waitTurn(turn) {
-    for (;;) {
-      // Agents call tools in parallel (Cursor reads several files at once): every action pending right now goes out
-      // in the same reply, so the client runs them together and answers them in one request. A plan that is still
-      // pending when the turn ends goes out too, so the client's task list shows the final state.
-      if (turn.unhandedAll().length) {
-        if (!turn.done) await new Promise((r) => setTimeout(r, turn.batchMs ?? 120)); // siblings arrive a few ms to ~200 ms apart
-        const all = turn.unhandedAll();
-        if (!all.length) continue; // settled meanwhile: re-evaluate
-        for (const a of all) {
-          a.handedOut = true;
-          a.handedAt = Date.now();
-          turn.handedOut++;
-        }
-        return { clientAction: all[0], clientActions: all, turn };
-      }
-      if (turn.done) {
-        if (turn.error) throw turn.error;
-        return turn.out;
-      }
-      await new Promise((r) => turn.waiters.push(r));
-    }
-  }
   /**
    * The agents' processes that run here, each with the turns that ended on it and those it runs now (no `to`): what a
    * chat takes of the machine is told by them (services/chat-load.js).
@@ -1341,8 +1128,10 @@ export class TurnBridge {
       .filter((p) => p.child?.pid && !p.exited)
       .map((p) => ({ pid: p.child.pid, at: p.madeAt, turns: [...p.worked, ...live.filter((t) => t.proc === p).map(({ startedAt, toolsAt }) => ({ chat: toolsAt?.chain ?? "", from: startedAt }))] }));
   }
-  // Run `body(turn)` as the turn's work: settle the turn when it ends, hand back the first result the client needs.
-  /** @param {LiveTurn} turn @param {Promise<any>} promise @param {(() => void) | null} [onEnd] */
+  /**
+   * Run `promise` as the turn's work: the turn settles as it ends, and so does what this hands back.
+   * @param {LiveTurn} turn @param {Promise<any>} promise @param {(() => void) | null} [onEnd] @returns {Promise<any>}
+   */
   trackTurn(turn, promise, onEnd = null) {
     this.live.add(turn);
     turn.promise = promise.then(
@@ -1355,7 +1144,6 @@ export class TurnBridge {
         throw err;
       },
     );
-    turn.promise.catch(() => {}); // surfaced through waitTurn, never as an unhandled rejection
     turn.promise
       .finally(() => {
         this.live.delete(turn);
@@ -1364,51 +1152,14 @@ export class TurnBridge {
         this.turnEnded(turn);
       })
       .catch(() => {});
-    return this.waitTurn(turn);
+    return turn.promise;
   }
-  // The reply that carried a tool call has ended; keep the turn alive for the client's next request.
-  /** @param {LiveTurn} turn */
-  detach(turn) {
-    turn.detach();
-  }
-  // The client came back with tool results (and possibly a fresh sink): settle what it answered, continue the turn. A
-  // hang-up of the request that brought them (`signal`) cancels the turn, as it does a turn a request began (the bug
-  // report's P10).
   /**
-   * @param {{ turn: LiveTurn, results?: { id: string, text?: string, isError?: boolean }[], onEvent: (ev: any) => void,
-   *   signal?: AbortSignal | null }} args
+   * What a turn that ended said afterwards, delivered at the start of the chat's next request. → how many events.
+   * @param {LiveTurn} turn @param {(ev: any) => void} onEvent
    */
-  async resume({ turn, results = [], onEvent, signal = null }) {
-    /** @type {ClientAction[]} */
-    const settled = [];
-    for (const r of results) {
-      const a = turn.actions.get(r.id);
-      if (!a) continue;
-      try {
-        const v = a.parse ? a.parse(String(r.text ?? ""), !!r.isError) : String(r.text ?? "");
-        if (turn.settle(r.id, v)) settled.push(a);
-      } catch (e) {
-        turn.fail(r.id, e);
-        settled.push(a);
-      }
-    }
-    turn.attach(onEvent);
-    const hangUp = () => void turn.cancel?.();
-    if (signal?.aborted) hangUp();
-    else signal?.addEventListener("abort", hangUp, { once: true });
-    try {
-      const res = await this.waitTurn(turn);
-      return { res, settled };
-    } finally {
-      signal?.removeEventListener("abort", hangUp);
-    }
-  }
-  // Output the agent produced while no reply was attached; delivered at the start of the client's next request.
-  /** @param {LiveTurn} turn @param {(ev: any) => void} onEvent */
   drain(turn, onEvent) {
-    const n = turn.buffer.length;
-    if (n) turn.attach(onEvent);
-    turn.detach();
+    const n = turn.handOver(onEvent);
     if (turn.done && turn.sessionId) this.turns.delete(turn.sessionId);
     return n;
   }
@@ -1419,34 +1170,28 @@ export class TurnBridge {
    */
   takeSession(sessionId, turn, onEvent) {
     const old = this.turns.get(sessionId);
-    if (old && old !== turn && old.conv === turn.conv && old.done && old.buffer.length) {
-      for (const ev of old.buffer) onEvent(ev);
-      old.buffer = [];
-    }
+    if (old && old !== turn && old.conv === turn.conv && old.done) old.handOver(onEvent);
     this.turns.set(sessionId, turn);
   }
-  // The live or leftover turn a request belongs to: by the ids of the tool calls it answers, else by its conversation.
-  /** @param {{ upstream: any, format: string, body: any, cwdHint?: string, conversationId?: string | null, actionIds?: string[] }} args */
-  turnForRequest({ upstream, format, body, cwdHint, conversationId, actionIds = [] }) {
-    if (actionIds.length)
-      for (const t of this.turns.values()) if (actionIds.some((id) => t.knownActionIds.has(id))) return t;
+  /**
+   * The turn a request's conversation left behind: one that still runs, or that ended with words no request read.
+   * @param {{ upstream: any, format: string, body: any, cwdHint?: string, conversationId?: string | null }} args
+   */
+  turnForRequest({ upstream, format, body, cwdHint, conversationId }) {
     const conv = /** @type {any} */ (this).peekByRequest({ upstream, format, body, cwdHint, conversationId });
     const t = conv ? this.turns.get(conv.sessionId || conv.agentId) : null; // ACP sessions vs SDK agents
     // The chat's own: two chats can share one session (each resumed it), and neither's message stops or takes the
     // other's turn (the bug report's H9).
     return t && t.conv === conv && (!t.done || t.buffer.length) ? t : null;
   }
-  // The user moved on while the agent waited for the client: cancel the outstanding actions and the agent's turn.
-  /** @param {LiveTurn} turn */
-  async interrupt(turn, reason = "the user sent a new message") {
-    const n = turn.abandon(reason);
+  /** A turn left running as its conversation goes on: cancelled, and waited for a while. @param {LiveTurn} turn */
+  async interrupt(turn) {
     if (!turn.done) {
       try {
         await turn.cancel?.();
       } catch {}
     }
     await Promise.race([turn.promise?.catch(() => {}), new Promise((r) => setTimeout(r, 15000))]);
-    return { cancelledActions: n, ended: turn.done };
   }
   /**
    * A new process's handshake, told to `onStart`: answered (no `err`); or failed by its program — it could not be run,
@@ -1519,10 +1264,9 @@ export class TurnBridge {
   }
   /**
    * An agent's question put to the person (HarnessV3-ACP AC2-4), on its turn's run as an `ask` and its `ask-end`:
-   * through the page, in a harness turn; else through the outside client's question tool, where the questions fit it;
-   * else to nobody, and the agent hears at once what `nobodyAnswer` says (a permission: cancelled), which the turn's
-   * note explains. The bridges put a permission here only where the page answers it: without the page they put it to
-   * the client themselves, or leave it to their policy. The signal ends the wait — the agent withdrew its question, or
+   * through the page, in a harness turn; else to nobody, and the agent hears at once what `nobodyAnswer` says (a
+   * permission: cancelled), which the turn's note explains. The bridges put a permission here only where the page
+   * answers it: without the page they leave it to their policy. The signal ends the wait — the agent withdrew its question, or
    * saw a link completed — as `endedBy` reads it. `again`: a permission the session's switch asks about is judged
    * again when the switch moves while it waits (the page's `switched`, HarnessV3-AtHome AH-F1): the answer that settles
    * it, or null when it still asks and waits on under the same id (HarnessV3-ACP AC3-2).
@@ -1543,7 +1287,6 @@ export class TurnBridge {
     // question may still wait.
     const asker = live.asker;
     const say = live.sayer();
-    const call = asker || live.bridge === "off" ? null : live.clientTools.buildQuestions(form);
     ASK_IDS.set(form, id);
     say({ type: "ask", id, form, waits: !!asker });
     /** @type {AskAnswer} */
@@ -1568,19 +1311,10 @@ export class TurnBridge {
         say({ type: "note", text: `ask: answering “${askedOf(form).slice(0, 80)}” failed (${why}); it ends unanswered` });
         answer = unanswered;
       }
-    } else if (call) {
-      try {
-        answer = await this.askClient(live, { kind: "question", call, parse: (t, isError) => answerFromText(form, t, isError), signal });
-      } catch {
-        answer = endedBy(signal);
-      }
     } else {
       nobody = true;
       answer = unanswered;
-      const why = live.bridge === "off"
-        ? "this agent's client bridge is off"
-        : live.clientTools.has("ask") ? "its questions don't fit this chat tool's question tool" : "this chat tool declares no question tool";
-      noteUnasked(live, askedOf(form), why, heardOf(form, answer).join("; "));
+      noteUnasked(live, askedOf(form), "the app that sent this message shows no questions of an agent's", heardOf(form, answer).join("; "));
     }
     // A card nobody answered in its wait says how long it waited (core/card-wait.js): the page's card and the run's end say so.
     say({ type: "ask-end", id, outcome: answer.outcome, words: answerWords(form, answer), ...(nobody ? { nobody: true } : {}), ...(answer.lapsed ? { lapsed: answer.lapsed } : {}) });
@@ -1677,10 +1411,7 @@ export class TurnBridge {
     if (first.verdict === "refuse") return refused(first);
     /** The verdict a switch brought while the card waited, when it settled it. @type {Judgement | null} */
     let switched = null;
-    // A review rule asks with a second look first (HarnessV4_Space_Plan SG-D13): the Reviewer reads the request while
-    // the card waits, and is stopped once it is answered.
-    const look = first.review ? permits.look?.({ command: first.command || what, folder: root, why: `the rule ${first.review} asks for a second look` }) || { error: "this chat runs no agents of Filament's" } : null;
-    const form = fromJudged({ agent, call, tool: String(first.tool), words: String(first.question), command: first.command, reason: first.reason, changes: first.changes, changesLeft: first.changesLeft, offer: first.offer, keeps: first.keeps, review: first.review, look, always: !!first.always, hears });
+    const form = fromJudged({ agent, call, tool: String(first.tool), words: String(first.question), command: first.command, reason: first.reason, changes: first.changes, changesLeft: first.changesLeft, offer: first.offer, keeps: first.keeps, always: !!first.always, hears });
     onAsk?.(form);
     const answer = await this.askPerson(turn, form, {
       signal,
@@ -1692,7 +1423,6 @@ export class TurnBridge {
         return { outcome: "answered", answers: { permission: { chosen: [j.verdict === "run" ? "allow" : "deny"] } }, reason: j.verdict === "run" ? `${j.mode} mode runs it` : `${j.why} refuses it` };
       },
     });
-    permits.unlook?.(look);
     const settled = /** @type {Judgement | null} */ (switched);
     if (settled) return settled.verdict === "run" ? { outcome: "run", mode: settled.mode } : refused(settled);
     const chosen = answer.outcome === "answered" ? answer.answers?.permission?.chosen?.[0] : null;
@@ -1768,7 +1498,7 @@ export class TurnBridge {
     return /** @type {Permits} */ (turn.permits).mode();
   }
   /**
-   * The session's ask or review rule that speaks for a request, whatever its mode, as describeRule says it — a command
+   * The session's ask rule that speaks for a request, whatever its mode, as describeRule says it — a command
    * on another machine asks the person on it first (the remote-agents plan's c-tools). Null where none does, or no turn
    * runs. @param {LiveTurn | null | undefined} turn @param {LoopCall[]} calls @returns {string | null}
    */
@@ -1784,46 +1514,6 @@ export class TurnBridge {
   unaskable(turn, asked, why, heard) {
     if (turn && !turn.done) noteUnasked(turn, asked, `Filament can't show it: ${why}`, heard);
     else this.log("info", `[bridge] an agent asked “${asked.slice(0, 80)}”, which Filament can't show (${why}); it heard “${heard}”`);
-  }
-  // Ask the chat client to run one of its tools; resolves with the parsed result from the client's next request. The
-  // signal withdraws it: an action not handed out yet never is, and an answer that comes anyway settles nothing.
-  /**
-   * @param {LiveTurn} turn
-   * @param {{ kind: string, call: { name: string, input: any } | null, parse?: ((text: string, isError: boolean) => any) | null,
-   *   fireAndForget?: boolean, signal?: AbortSignal | null }} ask
-   * @returns {Promise<any>}
-   */
-  askClient(turn, { kind, call, parse = null, fireAndForget = false, signal = null }) {
-    if (!call)
-      return Promise.reject(Object.assign(new Error("the client has no tool for this"), { code: -32000 }));
-    /** @type {ClientAction} */
-    const action = /** @type {any} */ ({
-      id: newActionId(),
-      kind,
-      name: call.name,
-      input: call.input,
-      parse,
-      createdAt: Date.now(),
-      settled: false,
-      handedOut: false,
-    });
-    action.promise = new Promise((res, rej) => {
-      action.resolve = res;
-      action.reject = rej;
-    });
-    if (fireAndForget) action.promise.catch(() => {});
-    turn.request(action);
-    if (signal) {
-      const withdraw = () => turn.fail(action.id, Object.assign(new Error("the agent no longer waits for it"), { code: "CLIENT_ABANDONED" }));
-      if (signal.aborted) withdraw();
-      else {
-        signal.addEventListener("abort", withdraw, { once: true });
-        // Settled, it lets go: a signal made with AbortSignal.any is kept by Node while a listener waits on it.
-        const off = () => signal.removeEventListener("abort", withdraw);
-        action.promise.then(off, off);
-      }
-    }
-    return action.promise;
   }
   /**
    * Permission for something Filament is about to do itself on the agent's behalf (a local write or command): in a
@@ -1852,47 +1542,14 @@ export class TurnBridge {
       if (j.outcome === "run") return { root: String(turn.conv?.cwd || ""), fenced: j.mode !== "auto" && !j.outside };
       throw Object.assign(new Error(j.outcome === "refused" ? `refused: ${j.why} refused it` : j.outcome === "declined" ? "refused by the user" : "the question was not answered"), { code: -32000 });
     }
-    // A read is no question `ask` puts to you, as the agent's own reads never are: it goes by allow-once, unsaid. A word
-    // that is none of the policies asks for every request, a read too, and refuses it where nobody can be asked.
-    const asks = askingPolicy(policy) && (policy !== "ask" || kind !== "read");
-    if (asks && turn && !turn.done && turn.bridge !== "off" && turn.clientTools.has("ask")) {
-      const question = `${agentName} wants Filament to ${describeToolCall({ kind, title })}. Allow it?`;
-      try {
-        const id = await this.askClient(turn, {
-          kind: "permission",
-          call: turn.clientTools.buildAsk({ question, header: "Permission", options }),
-          parse: (t) => ClientToolset.parseAskAnswer(t, options, question, turn.clientTools.askShown(options)),
-        });
-        if (id !== "allow") throw new Error("refused by the user");
-        return null;
-      } catch (/** @type {any} */ e) {
-        throw Object.assign(new Error(`refused: ${e.message}`), { code: -32000 });
-      }
-    }
-    const d = choosePermission(policy === "ask" ? "allow-once" : policy, {
-      toolCall: { kind, title },
-      options,
-    });
+    const d = choosePermission(policy, { toolCall: { kind, title }, options });
     if (d.outcome.optionId !== "allow")
       throw Object.assign(new Error(isPolicy(policy) ? `refused by Filament's permission policy (${policy})` : `refused by ${policyRefused(policy)}`), { code: -32000 });
-    // Allowed once as the agent's own requests are when nobody can be asked, and said as theirs are (the bug
-    // report's P2).
-    if (asks && turn && !turn.done) noteUnanswerable(turn);
     return null;
   }
-  // Time out actions the client never answered; forget turns that ended long ago.
+  /** Forget the turns that ended long ago. */
   sweepTurns(now = Date.now()) {
     for (const [sid, t] of this.turns) {
-      if (!t.done && t.detachedAt && t.waiting.length && now - t.detachedAt > t.clientWaitMs) {
-        const n = t.abandon(
-          `the client did not answer within ${Math.round(t.clientWaitMs / 60000)} min`,
-          "CLIENT_TIMEOUT",
-        );
-        this.log(
-          "warn",
-          `[bridge] ${String(sid).slice(0, 8)}: ${n} client action(s) abandoned after ${Math.round((now - t.detachedAt) / 60000)} min without an answer`,
-        );
-      }
       if (t.done && now - (t.endedAt || t.startedAt) > 30 * 60_000) this.turns.delete(sid);
     }
   }

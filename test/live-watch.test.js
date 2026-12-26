@@ -320,5 +320,4 @@ test("a run the server does not hold is said to whoever follows it: missing, the
     follower?.stop();
     await runs.close();
   }
-  assert.match(readFileSync("src/ui/harness/lib/api.js", "utf8"), /export const RUN_GONE = "This run's log is no longer kept: what is drawn is all it had\.";/);
 });

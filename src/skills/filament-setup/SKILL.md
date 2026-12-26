@@ -53,7 +53,6 @@ providers. Check `filament agents` and `filament models` first. A subscription a
 | A provider's fields: address, key set or not, prefix, billing, the models it hides, the routes that name it | `filament keys show <id>` | yes |
 | A provider's field changed (its name, switch, address, billing, hidden models, prefix…), a new key, its headers | `filament keys set <id> <field> <value>`, `keys set <id> key` (stars, or `--key-stdin`), `keys set <id> headers --json-stdin` (skill **filament-proxy**) | no |
 | Where each model goes first, its backups, failover | `filament routes`, `routes show <model>` | yes |
-| A model's backups set | `filament routes backups <model> <provider>=<model there> …` (`--none` for none) | no |
 | Find, install, connect a coding agent | `filament agents detect`, `agents install <id>`, `agents connect <id>` | no |
 | Sign an agent in, check, out | `filament agents sign-in <id> [--account <name>] [--way <id>] [--from <provider id>] [--no-open]`, `agents check <id>`, `agents sign-out <id>` | no |
 | An agent off | `filament agents off <id>` | no |

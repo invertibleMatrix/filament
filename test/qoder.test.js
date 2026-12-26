@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig, loadConfig } from "../src/config.js";
-import { deobfuscate, QODER, obfuscate, cosyHeaders, buildPayload, startDeviceLogin, parseExpiry, qoderEndpoints, chatBase, pollDeviceLogin, listModels, chat, isSignatureRejection, qoderDestination } from "../src/qoder.js";
+import { deobfuscate, QODER, obfuscate, cosyHeaders, buildPayload, startDeviceLogin, parseExpiry, qoderEndpoints, chatBase, pollDeviceLogin, listModels, chat, isSignatureRejection, qoderDestination } from "../src/adapters/providers/qoder.js";
 import { watchDispatches } from "./helpers/dispatch.js";
 import { removeDirs } from "./helpers/wait.js";
 

@@ -566,7 +566,7 @@ describe("the session API at home (AH-D3, AH-D5, AH-D7, AH-D8)", () => {
     assert.deepEqual((await settingsOf(id)).rulesInForce, [{ ...push, from: "session" }, { ...npm, from: "session" }, { ...npm, from: "learned" }]);
     const bad = await forget(id, { ...npm, verdict: "maybe" });
     assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, /^verdict is allow, ask, deny, review, not "maybe"$/);
+    assert.match((await bad.json()).error, /^verdict is allow, ask, deny, not "maybe"$/);
     // The session's written allow: the remembered permission with the same words stands.
     const f = await forget(id, { ...npm, from: "session" });
     assert.equal(f.status, 200, await f.clone().text());

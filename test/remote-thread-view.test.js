@@ -178,7 +178,7 @@ test("a laptop on a desktop sees one build thread only while the build server le
   assert.equal((await read(laptop.ask(path))).asking, false);
   await read(host.api(thread + "/turns", { method: "POST", body: { content: "Try another build", stream: false, sendAsIs: true } }));
   assert.ok((await read(laptop.ask(path))).turns.some((/** @type {any} */ turn) => turn.user === "Try another build"));
-  await read(host.api(thread + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } }));
+  /** @type {any} */ (host.app).memory.markRewound(decodeURIComponent(String(thread.split("/").at(-1))), { from: 2, by: "harness", what: "conversation" });
   assert.deepEqual((await read(laptop.ask(path))).turns, view.turns);
   const say = (/** @type {string} */ content) => read(host.api(thread + "/turns", { method: "POST", body: { content, stream: false } }));
   await say("Check the build");

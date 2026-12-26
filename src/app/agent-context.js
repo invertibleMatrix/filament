@@ -8,7 +8,7 @@
 // (HarnessV4_Git_Plan GW-D72); what of its services the chat's project uses, where a connector says (the owner's word
 // of 10-26); the chat's skills, where its session has Filament's skill tool (HarnessV4_Skills_Plan S1-2). The bridges hand them over, each through the agent's own channel
 // (adapters/agents/context.js).
-import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, OWN_EDITS_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME } from "../adapters/agents/context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME } from "../adapters/agents/context.js";
 import { pluginLine, skillLines } from "./agent/skills.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { liftMemoryBlocks, memoryBlock } from "../services/memory/brain.js";
@@ -76,13 +76,10 @@ export const EDITS_BLOCK = "edits";
  * its old_string.
  */
 export const CODER_EDITS_TEXT = `<filament-context kind="${EDITS_BLOCK}">\nYour own Edit and Write drop the blanks that end each line of what they write — new_string's last too, where it stops mid-line — in any file but .md and .mdx. So end an edit's old_string and new_string on a character that is no blank: where the change ends on a blank, take the character after it into both.\n</filament-context>`;
-/** What an agent is told when it leaves its session: one opened again in native mode, its own Edit and Write off. */
+/** What an agent is told when it leaves its session. */
 const EDITS_GONE = "What Filament said of your own Edit and Write's blanks no longer stands for this session.";
-/**
- * The block, standing where the session keeps the agent's own Edit and Write (`OWN_EDITS_TOOL`): never in native mode,
- * whose edits are Filament's, which write a replacement's blanks as sent. @returns {ContextBlock}
- */
-export const editsBlock = () => ({ id: EDITS_BLOCK, text: CODER_EDITS_TEXT, gone: EDITS_GONE, tool: OWN_EDITS_TOOL });
+/** The block. @returns {ContextBlock} */
+export const editsBlock = () => ({ id: EDITS_BLOCK, text: CODER_EDITS_TEXT, gone: EDITS_GONE });
 /** The prompt's block that tells an agent its chat moved to another place (HarnessV4_Git_Plan GW-D72). */
 export const MOVED_BLOCK = "moved";
 /** The prompt's block that says where the agent stands on its task graph (HarnessV4_TaskGraphPlus_Plan E41 P1). */

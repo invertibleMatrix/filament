@@ -116,7 +116,7 @@ describe("Undo takes back the chat's own work", () => {
       for (const n of [1, 2]) {
         const plan = await planFiles(roundsFrom(memory().roundsOf(id).rounds, n));
         assert.deepEqual(lists(plan), { files: [], left: [], cannot: ["a.txt"] });
-        assert.match(plan.cannot[0].why, /conversation alone/);
+        assert.match(plan.cannot[0].why, /It stays as it is\.$/);
       }
       assert.equal(readFileSync(a, "utf8"), "later\n");
     }

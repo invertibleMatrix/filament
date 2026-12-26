@@ -392,52 +392,6 @@ export const STEPS = {
     const r = await run.done;
     return stage.observe(agent, "te-01", from, { main: [r.session] });
   },
-  // The person objects while the agent writes its final reply. Claude Code takes a veto (k2): it comes once its last call
-  // ended, as its last words wait to go; so does Codex, whose hooks Filament runs (`~hooked`: a command, its words, then
-  // its end once its gate `done` is open). Antigravity calls Filament's hooks before its calls and as its turn would end
-  // (t-agy-turn-hooks): its turn runs a command, says its words on it, and ends once its gate `agydone` is open
-  // (`~agyrun … ~done`), its Stop hook then taking the objection in. Another coding agent's session runs no hook of
-  // Filament's: its run takes their objection at its next ask (bridge.js `#askRuled`), and one its held turn ended
-  // without asking goes in the prompt its turn's end sends (acp-turn.js `lateStill`).
-  async "te-02"(stage, agent) {
-    const objection = { kind: "veto", text: "PARITY-TE02: no, keep the old name", from: "chat" };
-    const from = stage.mark(agent);
-    const id = await stage.open(agent);
-    if (agent === "native") {
-      const known = opened();
-      /** @type {string} */
-      let runId = "";
-      stage.brain(plays({ on: { "rename the parser": async () => (await known.p, await stage.steer(runId, objection), brainSays.words("Renamed it to reader.")) } }));
-      const run = await stage.start(id, "rename the parser");
-      runId = run.runId;
-      known.open();
-      const r = await run.done;
-      return stage.observe(agent, "te-02", from, { main: [r.session] });
-    }
-    if (agent === "claude-code") {
-      const run = await stage.start(id, "~queue");
-      stage.gate(agent, "q1");
-      stage.gate(agent, "q2");
-      await until(async () => (await stage.events(run.runId)).some((e) => e.type === "tool-end" && e.id === "q2"), "its last call's end");
-      await stage.steer(run.runId, objection);
-      stage.gate(agent, "end");
-      const r = await run.done;
-      return stage.observe(agent, "te-02", from, { main: [r.session] });
-    }
-    if (agent === "codex" || agent === "antigravity") {
-      const run = await stage.start(id, agent === "codex" ? "~hooked echo renamed" : "~agyrun echo renamed ~done");
-      await until(async () => (await stage.events(run.runId)).some((e) => e.type === "tool-end"), "its last call's end");
-      await stage.steer(run.runId, objection);
-      stage.gate(agent, agent === "codex" ? "done" : "agydone");
-      const r = await run.done;
-      return stage.observe(agent, "te-02", from, { main: [r.session] });
-    }
-    const run = await held(stage, agent, id, "te-02");
-    const took = await stage.steer(run.runId, objection);
-    if (took.status !== 200) throw new Error(`the objection was not taken (${took.status}): ${JSON.stringify(took.body)}`);
-    const r = await letGo(stage, agent, "te-02", run, 10_000);
-    return stage.observe(agent, "te-02", from, { main: [r.session] });
-  },
   // A letter from another chat lands while the agent works, and stays sealed as its turn would end.
   async "te-03"(stage, agent) {
     const from = stage.mark(agent);
@@ -604,24 +558,6 @@ export const probes = (stage) => (
     "TS-13": { step: "ts-13", marker: DATE_MARK, own: "context.dateChangeReminder" },
     "TS-14": { step: "ts-14", marker: "This turn is read-only" },
     "TE-01": { step: "te-01", marker: "Its report:" },
-    // Every agent takes an objection: by a hook of Filament's before its calls (k2), else at its ask (`#askRuled`); a run
-    // that takes none fails the step, saying so.
-    "TE-02": {
-      step: "te-02",
-      test: (seen, ctx) => {
-        const frame = "(objection, arrived after your reply)";
-        const words = "PARITY-TE02: no, keep the old name";
-        const split = ctx.agent === "codex";
-        if (split) {
-          const note = seen.find(o => o.developer && o.text?.includes(frame));
-          if (!note || note.text?.includes(words) || !seen.some(o => !o.developer && o.boundary === note.boundary && o.text === words))
-            return { met: false, why: "the objection needs its developer frame and the person's words alone on the same step" };
-        }
-        if (!ctx.item) throw new Error("missing objection contract");
-        const result = judge(ctx.item, { step: "te-02", every: split ? [words] : [frame, words] }, seen, ctx);
-        return { met: result.result === "met", why: result.why };
-      },
-    },
     "TE-03": { step: "te-03", marker: "now with Filament's envelope tool, or end your turn" },
     "TE-04": { step: "te-04", marker: "[Filament: commands you started in the background still run:" },
     "TE-05": { step: "te-05", marker: REPORT_ASK },

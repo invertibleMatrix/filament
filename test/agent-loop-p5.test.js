@@ -108,7 +108,7 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
   });
   // (fails before: yes — the bug hunt of 10-30, PERM-1: with bash(curl *) deny, `cu'rl' x`, `"curl" x`, `c\url x` and
   // `/usr/bin/curl x` matched no rule and ran)
-  test("a deny, an ask or a review sees a command as its shell reads it: quotes and escapes taken away, the variables set before it left out, the command without its folder or .exe; an allow still covers only what is written", () => {
+  test("a deny or an ask sees a command as its shell reads it: quotes and escapes taken away, the variables set before it left out, the command without its folder or .exe; an allow still covers only what is written", () => {
     /** @type {import("../src/app/agent/rules.js").Rule[]} */
     const deny = [{ tool: "bash", pattern: "curl *", verdict: "deny" }];
     const verdict = (/** @type {string} */ command, name = "bash", /** @type {import("../src/app/agent/rules.js").Rule[]} */ rules = deny) => ruleFor(rules, name, { command })?.verdict ?? null;
@@ -118,9 +118,8 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
     for (const c of ["curly x", "echo curl x", "echo 'curl x'", "ls", "./curl-wrapper x"]) assert.equal(verdict(c), null, c);
     // PowerShell reads its own quotes and its backtick.
     for (const c of ["& 'curl' x", "& \"C:\\Program Files\\curl\\curl.exe\" x", "cu`rl x"]) assert.equal(verdict(c, "powershell"), "deny", c);
-    // An ask and a review see it the same way; a privacy.bashDeny is a deny rule.
+    // An ask sees it the same way; a privacy.bashDeny is a deny rule.
     assert.equal(verdict("\"git\" push --force", "bash", [{ tool: "bash", pattern: "git push --force*", verdict: "ask" }]), "ask");
-    assert.equal(verdict("git push \"--force\"", "bash", [{ tool: "bash", pattern: "git push --force*", verdict: "review" }]), "review");
     assert.equal(verdict("/bin/rm -rf build", "bash", rulesFrom({ privacy: { bashDeny: ["rm *"] } })), "deny");
     // An allow covers the words as written, as it did: a quoted spelling falls to the gate.
     /** @type {import("../src/app/agent/rules.js").Rule[]} */
@@ -131,7 +130,7 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
   // (fails before: yes — the bug hunt of 10-30: with bash(curl *) deny, `env curl x`, `env -i X=1 curl x`, `sudo curl x`,
   // `timeout 5 curl x`, `nice -n 5 curl x`, `nohup curl x`, `command curl x`, `exec curl x` and `xargs curl` matched no
   // rule and ran)
-  test("a deny, an ask or a review sees the command a wrapper runs — past the wrapper's own options, the words it takes first and the variables it sets, wrapper after wrapper; an allow still covers only what is written", () => {
+  test("a deny or an ask sees the command a wrapper runs — past the wrapper's own options, the words it takes first and the variables it sets, wrapper after wrapper; an allow still covers only what is written", () => {
     /** @type {import("../src/app/agent/rules.js").Rule[]} */
     const deny = [{ tool: "bash", pattern: "curl *", verdict: "deny" }];
     const verdict = (/** @type {string} */ command, name = "bash", /** @type {import("../src/app/agent/rules.js").Rule[]} */ rules = deny) => ruleFor(rules, name, { command })?.verdict ?? null;
@@ -149,9 +148,8 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
     for (const c of ["command -v curl", "command -pV curl", "env", "sudo -l", "timeout 5 sleep 1", "nice -n 5 echo curl x", "xargs echo curl", "env curlish x"]) assert.equal(verdict(c), null, c);
     // A rule on a wrapper sees it where another wrapper runs it.
     assert.equal(verdict("nice -n 5 sudo rm -rf /", "bash", [{ tool: "bash", pattern: "sudo *", verdict: "deny" }]), "deny");
-    // An ask and a review see it the same way, and PowerShell's spelling; a privacy.bashDeny is a deny rule.
+    // An ask sees it the same way, and PowerShell's spelling; a privacy.bashDeny is a deny rule.
     assert.equal(verdict("sudo git push --force", "bash", [{ tool: "bash", pattern: "git push --force*", verdict: "ask" }]), "ask");
-    assert.equal(verdict("timeout 60 git push --force", "bash", [{ tool: "bash", pattern: "git push --force*", verdict: "review" }]), "review");
     assert.equal(verdict("sudo curl x", "powershell"), "deny");
     assert.equal(verdict("sudo rm -rf build", "bash", rulesFrom({ privacy: { bashDeny: ["rm *"] } })), "deny");
     // An allow covers the words as written, as it did: a wrapped command falls to the gate.
@@ -160,11 +158,23 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
     assert.equal(verdict("env npm test", "bash", allow), null);
     assert.equal(verdict("timeout 60 npm test", "bash", allow), null);
   });
+
+  // A rule kept from before 0.9.98 may say `review`: it asks, ahead of the allows it was never lifted by.
+  test("a kept review rule asks, whatever allow stands before it, and a deny still refuses", () => {
+    const rules = rulesFrom({ loop: { rules: [
+      { tool: "bash", pattern: "rm -rf tmp", verdict: "deny" },
+      { tool: "bash", pattern: "git *", verdict: "allow" },
+      { tool: "bash", pattern: "git push --force*", verdict: "deny" },
+      { tool: "bash", pattern: "git push*", verdict: "review" },
+    ] } });
+    const verdict = (/** @type {string} */ command) => ruleFor(rules, "bash", { command })?.verdict;
+    assert.deepEqual([verdict("git push"), verdict("git push --force"), verdict("git status"), verdict("rm -rf tmp")], ["ask", "deny", "allow", "deny"]);
+  });
   // (fails before: yes — the bug hunt of 10-30: with bash(curl *) deny, `( curl x )`, `{ curl x; }`, `! curl x`,
   // `if curl x; then ls; fi`, `echo $(curl x)`, `diff <(curl x) <(ls)`, `sh -c 'curl x'`, `cmd /c curl x`,
   // `powershell -Command 'curl x'`, `start curl x`, `su -c 'curl x'`, `strace curl x` and `Start-Process curl` matched
   // no rule and ran)
-  test("a deny, an ask or a review sees the commands a group, a keyword, a substitution, a shell handed a string and a launcher run; an allow still covers only what is written", () => {
+  test("a deny or an ask sees the commands a group, a keyword, a substitution, a shell handed a string and a launcher run; an allow still covers only what is written", () => {
     /** @type {import("../src/app/agent/rules.js").Rule[]} */
     const deny = [{ tool: "bash", pattern: "curl *", verdict: "deny" }];
     const verdict = (/** @type {string} */ command, name = "bash", /** @type {import("../src/app/agent/rules.js").Rule[]} */ rules = deny) => ruleFor(rules, name, { command })?.verdict ?? null;
@@ -194,9 +204,8 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
     // PowerShell's launchers, and its backtick, which escapes rather than substitutes.
     for (const c of ["Start-Process curl -ArgumentList x", "Start-Process -Verb RunAs -FilePath curl x", "saps curl x", "start curl x", "powershell -c 'curl x'"])
       assert.equal(verdict(c, "powershell"), "deny", c);
-    // An ask and a review see them the same way; a privacy.bashDeny is a deny rule.
+    // An ask sees them the same way; a privacy.bashDeny is a deny rule.
     assert.equal(verdict("sh -c 'git push --force'", "bash", [{ tool: "bash", pattern: "git push --force*", verdict: "ask" }]), "ask");
-    assert.equal(verdict("( git push --force )", "bash", [{ tool: "bash", pattern: "git push --force*", verdict: "review" }]), "review");
     assert.equal(verdict("cmd /c rm -rf build", "bash", rulesFrom({ privacy: { bashDeny: ["rm *"] } })), "deny");
     // The subject said is the command as written.
     assert.equal(ruleFor(deny, "bash", { command: "ls && sh -c 'curl x'" })?.subject, "sh -c 'curl x'");

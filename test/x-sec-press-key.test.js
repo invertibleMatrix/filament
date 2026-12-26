@@ -479,7 +479,7 @@ describe("the press key, on one Filament", () => {
 
   // (fails before: yes — a program on this computer set a chat, your defaults, a project or the config to Auto, or let
   // every command run, with no key: the swarm's review of 11-10)
-  test("a settings write that lets the agent do more unasked is a press: the mode, a rule, the commands refused, the second look, the folders, a coding agent's mode in its model's name, for a chat, a new one, a fork, a turn, /set, your defaults, a project, the config, and a permission confirmed in Memory; one that asks more is not", async () => {
+  test("a settings write that lets the agent do more unasked is a press: the mode, a rule, the commands refused, the folders, a coding agent's mode in its model's name, for a chat, a new one, a fork, a turn, /set, your defaults, a project, the config, and a permission confirmed in Memory; one that asks more is not", async () => {
     const id = await create();
     const { projectId } = (await call(`${S(id)}/settings`)).json;
     assert.ok(projectId, "the chat is in a project");
@@ -489,7 +489,6 @@ describe("the press key, on one Filament", () => {
       [`${S(id)}/settings`, "PATCH", { patch: auto }],
       [`${S(id)}/settings`, "PATCH", auto],
       [`${S(id)}/settings`, "PATCH", { patch: { "loop.rules": [{ tool: "bash", pattern: "*", verdict: "allow" }] } }],
-      [`${S(id)}/settings`, "PATCH", { patch: { loop: { secondLook: false } } }],
       [`${S(id)}/settings`, "PATCH", { patch: { "privacy.bashDeny": [] } }],
       [`${S(id)}/settings`, "PATCH", { unset: ["loop.permissions"] }],
       [`${S(id)}/settings`, "PATCH", { patch: { loop: null } }],
@@ -502,7 +501,6 @@ describe("the press key, on one Filament", () => {
       ["/api/sessions", "POST", { cwd: root, model: "agent/brain-model", preset: "plain", settings: auto }],
       ["/api/sessions", "POST", { cwd: root, model: "coder/agent@bypassPermissions", preset: "plain" }],
       [`${S(id)}/fork`, "POST", { settings: auto }],
-      [`${S(id)}/replay-compare`, "POST", { settings: auto }],
       [`${S(id)}/turns`, "POST", { content: "hello", settingsPatch: auto, stream: false }],
       [`${S(id)}/turns`, "POST", { content: "/set loop.permissions auto", stream: false }],
       [`${S(id)}/turns`, "POST", { content: "/unset loop.rules", stream: false }],
@@ -530,7 +528,7 @@ describe("the press key, on one Filament", () => {
     assert.equal((await call("/api/state")).json.config.agentLoop.permissions, "edit", "the config's too");
     assert.equal((await call("/api/defaults/settings")).json.flat?.["loop.permissions"] ?? "edit", "edit", "your defaults' too");
     // Asking more needs no key, nor a write that names no such knob.
-    for (const patch of [{ loop: { permissions: "ask" } }, { "loop.permissions": "read-only" }, { loop: { secondLook: true } }, { "model.effort": "high" }]) {
+    for (const patch of [{ loop: { permissions: "ask" } }, { "loop.permissions": "read-only" }, { "model.effort": "high" }]) {
       const r = await call(`${S(id)}/settings`, { method: "PATCH", body: { patch } });
       assert.equal(r.status, 200, `${JSON.stringify(patch)}: ${r.text}`);
     }
@@ -753,7 +751,7 @@ describe("the press key, on one Filament", () => {
     refused(await call("/api/memory/restore", { method: "POST", body: { dir: join(root, "no-backup-here") } }), "from a folder that holds none: refused before it is read");
     const yes = await call("/api/memory/restore", { method: "POST", headers: PRESS, body: { dir } });
     assert.equal(yes.status, 200, yes.text);
-    assert.equal((await call("/api/memory/items?limit=5")).status, 200, "memory answers again");
+    assert.equal((await call("/api/memory/status")).status, 200, "memory answers again");
   });
 
   // (fails before: no — no answer held a header of the request's; it guards that none holds the key. That the key is

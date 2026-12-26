@@ -85,16 +85,16 @@ test("how their chat runs here in each mode: Full access as Edit unless their de
   assert.deepEqual(modesRun(device({ unasked: true }, 1)), asEdit, "a revoked device holds none");
 });
 
-/** What a lead keeps its thread to: rules that refuse and ask, a command refused, its second look, a tool off, memory's learn and index off. */
+/** What a lead keeps its thread to: rules that refuse and ask, a command refused, a tool off, memory's learn and index off. */
 const KEEPS = Object.freeze({
-  loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "bash", pattern: "git push*", verdict: "ask" }], tools: { grep: false }, secondLook: true },
+  loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "bash", pattern: "git push*", verdict: "ask" }], tools: { grep: false } },
   privacy: { bashDeny: ["curl *"], learn: false, index: false },
 });
 
 // (fails before: yes — there was nothing a lead kept its thread to)
 test("a lead keeps its thread to what narrows alone: an allow rule, a tool switched on, a folder, any other setting is refused in words", () => {
   assert.equal(keepsProblem(KEEPS), null);
-  assert.equal(keepsProblem({ "loop.rules": [{ tool: "read", pattern: "*.env", verdict: "review" }], "privacy.learn": false }), null, "dotted, as nested");
+  assert.equal(keepsProblem({ "loop.rules": [{ tool: "read", pattern: "*.env", verdict: "ask" }], "privacy.learn": false }), null, "dotted, as nested");
   assert.equal(leadRefusal({ ...LEAD, keeps: KEEPS }), null);
   for (const [keeps, words] of /** @type {const} */ ([
     [[], /^keeps is what its lead keeps the thread to/],
@@ -102,10 +102,10 @@ test("a lead keeps its thread to what narrows alone: an allow rule, a tool switc
     [{ loop: { rules: [{ tool: "bash", verdict: "deny" }] } }, /^keeps: "loop\.rules\[0\]" needs a pattern/],
     [{ loop: { tools: { grep: true } } }, /^keeps: "loop\.tools" holds the tools switched off alone; grep is true$/],
     [{ loop: { tools: { nope: false } } }, /^keeps: "loop\.tools" names a tool of .*; nope is none$/],
-    [{ loop: { addedFolders: ["/"] } }, /^keeps holds loop\.rules, privacy\.bashDeny, loop\.secondLook, loop\.tools, privacy\.learn, privacy\.index alone, what narrows what a chat may do; loop\.addedFolders is more than that$/],
+    [{ loop: { addedFolders: ["/"] } }, /^keeps holds loop\.rules, privacy\.bashDeny, loop\.tools, privacy\.learn, privacy\.index alone, what narrows what a chat may do; loop\.addedFolders is more than that$/],
     [{ loop: { permissions: "auto" } }, /; loop\.permissions is more than that$/],
     [{ hooks: [] }, /; hooks is more than that$/],
-    [{ loop: { secondLook: false } }, /^keeps: "loop\.secondLook" is on or not kept/],
+    [{ loop: { secondLook: true } }, /^keeps holds loop\.secondLook, which this Filament has no more: update Filament on its lead's machine$/],
     [{ privacy: { learn: true } }, /^keeps: "privacy\.learn" is off or not kept/],
     [{ privacy: { bashDeny: "curl *" } }, /^keeps: "privacy\.bashDeny" must be a list$/],
     [{ privacy: { bashDeny: Array.from({ length: LEAD_KEEPS_MAX + 1 }, (_, i) => `x${i}`) } }, /^keeps: "privacy\.bashDeny" holds 500 at most; this holds 501$/],
@@ -121,16 +121,16 @@ test("a lead keeps its thread to what narrows alone: an allow rule, a tool switc
 test("what a lead keeps its thread to holds over every layer of its settings here, and takes none of this machine's away", () => {
   const layers = {
     global: { loop: { rules: [{ tool: "bash", pattern: "echo *", verdict: "allow" }], tools: { web_fetch: false } }, privacy: { bashDeny: ["wget *"] } },
-    // The chat's own writes: a tool switched on, memory's learning on, its second look off.
-    session: { loop: { tools: { grep: true }, secondLook: false }, privacy: { learn: true } },
+    // The chat's own writes: a tool switched on, memory's learning on.
+    session: { loop: { tools: { grep: true } }, privacy: { learn: true } },
   };
   const plain = resolveSettings(layers).flat;
-  assert.deepEqual([plain["loop.tools"], plain["loop.secondLook"], plain["privacy.learn"]], [{ grep: true }, false, true], "the session's own layer, unkept");
+  assert.deepEqual([plain["loop.tools"], plain["privacy.learn"]], [{ grep: true }, true], "the session's own layer, unkept");
   const kept = resolveSettings({ ...layers, keeps: flatten(KEEPS) });
   assert.deepEqual(kept.flat["loop.rules"], [{ tool: "bash", pattern: "echo *", verdict: "allow" }, ...KEEPS.loop.rules.map((r) => ({ ...r, lead: true }))], "this machine's rules, then the lead's, each marked");
   assert.deepEqual(kept.flat["privacy.bashDeny"], ["wget *", "curl *"]);
   assert.deepEqual(kept.flat["loop.tools"], { grep: false }, "the session's own map, the lead's tool off over it");
-  assert.deepEqual([kept.flat["loop.secondLook"], kept.flat["privacy.learn"], kept.flat["privacy.index"]], [true, false, false]);
+  assert.deepEqual([kept.flat["privacy.learn"], kept.flat["privacy.index"]], [false, false]);
   assert.notEqual(kept.hash, plain.hash, "a turn's settings boundary says it");
   // Read as the gate reads it: the lead's rules after the chat's own, marked.
   assert.deepEqual(rulesFrom(kept.effective).map((r) => [r.pattern, r.verdict, r.lead === true]).slice(0, 4), [["wget *", "deny", false], ["curl *", "deny", false], ["echo *", "allow", false], ["rm *", "deny", true]]);
@@ -145,7 +145,6 @@ test("the lead's rules are judged apart from the chat's own: each list first mat
   const verdict = (rules, command) => ruleFor(rules, "bash", bash(command), { root: "/w", shell: "bash" })?.verdict ?? null;
   assert.equal(verdict([{ tool: "bash", pattern: "echo *", verdict: "allow" }, lead({ tool: "bash", pattern: "echo *", verdict: "ask" })], "echo hi"), "ask", "an allow of this machine's passes no ask of the lead's by");
   assert.equal(verdict([{ tool: "bash", pattern: "rm *", verdict: "deny" }, lead({ tool: "bash", pattern: "rm *", verdict: "ask" })], "rm x"), "deny", "an ask of the lead's softens no deny of this machine's");
-  assert.equal(verdict([{ tool: "bash", pattern: "git push*", verdict: "ask" }, lead({ tool: "bash", pattern: "git push*", verdict: "review" })], "git push"), "review");
   // Each list keeps its own exceptions: this machine's allow before its broad deny, the lead's ask before its broad deny.
   const own = [{ tool: "bash", pattern: "rm build/*", verdict: "allow" }, { tool: "bash", pattern: "rm *", verdict: "deny" }];
   assert.equal(verdict([...own, lead({ tool: "bash", pattern: "ls *", verdict: "ask" })], "rm build/a"), "allow");
@@ -435,17 +434,16 @@ describe("a thread from another machine, on the machine it runs on", () => {
     const keptIn = (s) => ({
       rules: s.flat["loop.rules"].filter((/** @type {any} */ r) => r.lead),
       bashDeny: s.flat["privacy.bashDeny"].includes("curl *"),
-      secondLook: s.flat["loop.secondLook"],
       grep: s.flat["loop.tools"]?.grep,
       memory: [s.flat["privacy.learn"], s.flat["privacy.index"]],
     });
-    const kept = { rules: KEEPS.loop.rules.map((r) => ({ ...r, lead: true })), bashDeny: true, secondLook: true, grep: false, memory: [false, false] };
+    const kept = { rules: KEEPS.loop.rules.map((r) => ({ ...r, lead: true })), bashDeny: true, grep: false, memory: [false, false] };
     const s = await settingsOf(id);
     assert.deepEqual(keptIn(s), kept);
     // Each named by the machine whose chat keeps it to them (rt3b: the permission switch's "Kept by its lead on Laptop").
     assert.deepEqual(s.rulesInForce.filter((/** @type {any} */ r) => r.from === "lead").map((/** @type {any} */ r) => [r.tool, r.pattern, r.verdict, r.on]), [["bash", "rm *", "deny", "Laptop"], ["bash", "git push*", "ask", "Laptop"]]);
     // The person here writes the chat's own settings: none reaches past what its lead keeps it to, and its rule stays.
-    const wrote = await there.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { grep: true }, secondLook: false, rules: [] }, privacy: { learn: true, bashDeny: [] } } } });
+    const wrote = await there.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { grep: true }, rules: [] }, privacy: { learn: true, bashDeny: [] } } } });
     assert.equal(wrote.status, 200, await wrote.clone().text());
     assert.deepEqual(keptIn(await settingsOf(id)), kept);
     await refused(await there.api(`${S(id)}/rules/forget`, { method: "POST", body: { tool: "bash", pattern: "rm *" } }), 409, /keeps it to bash\(rm \*\): the rule stays while this chat is its thread$/);

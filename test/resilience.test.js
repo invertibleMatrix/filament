@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
-import { HealthBoard } from "../src/resilience.js";
+import { HealthBoard } from "../src/services/health.js";
 import { postOverHttp } from "./helpers/app.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 import { removeDirs } from "./helpers/wait.js";

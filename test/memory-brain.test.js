@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { keywordsOf, queryOf, signalsOf, projectOf, clientOf, newestUserIndex, messageHash, stripMemoryBlocks, applySystemBlock, applyUserBlock, reattachBlocks, usedInReply, MEMORY_TAG, MemoryBrain, LISTED_KINDS } from "../src/memory-brain.js";
+import { keywordsOf, queryOf, signalsOf, projectOf, clientOf, newestUserIndex, messageHash, stripMemoryBlocks, applySystemBlock, applyUserBlock, reattachBlocks, usedInReply, MEMORY_TAG, MemoryBrain, LISTED_KINDS } from "../src/services/memory/brain.js";
 import { goalBlockText } from "../src/services/memory/goal.js";
 import { estimateTokens } from "../src/core/tokens.js";
 import { RELATED_HEAD, goalTokens, memoryBlock } from "../src/services/memory/brain.js";

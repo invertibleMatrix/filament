@@ -1,12 +1,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire, syncBuiltinESMExports } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, statSync, utimesSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { Archive } from "../src/archive.js";
-import { importClaudeCode, importMnemosyneDb, wslBackup, detectSources, parseClaudeCodeSession, listClaudeCodeFiles, claudeCodeChats, CONTINUATION_PREFIX } from "../src/memory-import.js";
+import { Archive } from "../src/services/memory/archive.js";
+import { importClaudeCode, parseClaudeCodeSession, listClaudeCodeFiles, claudeCodeChats, CONTINUATION_PREFIX } from "../src/services/memory/import.js";
 import { copyWindow } from "../src/app/sessions/compaction.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -490,96 +488,4 @@ test("a chat resumed from another is a chat of its own, named by its file, and l
   const alone = await importClaudeCode({ archive: b, root: lone });
   assert.equal(alone.links, 0); assert.equal(b.recentChains()[0].key, `cc:${R}`); assert.equal(b.recentChains()[0].parent_id, null);
   assert.equal((await importClaudeCode({ root: lone, dryRun: true })).links, 0, "a dry run looks no chat up");
-});
-
-// ---- Mnemosyne database -------------------------------------------------------------------------------------------------
-function makeMnemosyneDb(file) {
-  const db = new DatabaseSync(file); db.exec("PRAGMA journal_mode=WAL");
-  db.exec(`CREATE TABLE working_memory (id TEXT PRIMARY KEY, content TEXT, importance REAL, created_at TEXT);
-    CREATE TABLE episodic_memory (id TEXT PRIMARY KEY, content TEXT, session_id TEXT, created_at TEXT);
-    CREATE TABLE canonical_facts (id INTEGER PRIMARY KEY, owner TEXT, category TEXT, name TEXT, body TEXT);
-    CREATE TABLE triples (id INTEGER PRIMARY KEY, subject TEXT, predicate TEXT, object TEXT);
-    CREATE TABLE schema_version (version INTEGER)`);
-  for (let i = 0; i < 3; i++) db.prepare("INSERT INTO working_memory VALUES (?, ?, ?, ?)").run(`w${i}`, `working ${i}`, 0.5, "2026-01-01");
-  for (let i = 0; i < 2; i++) db.prepare("INSERT INTO episodic_memory VALUES (?, ?, ?, ?)").run(`e${i}`, `episode ${i}`, "s", "2026-01-01");
-  db.prepare("INSERT INTO canonical_facts (owner, category, name, body) VALUES ('user', 'tools', 'editor', 'vim')").run();
-  for (let i = 0; i < 4; i++) db.prepare("INSERT INTO triples (subject, predicate, object) VALUES (?, ?, ?)").run("a", `p${i}`, "b");
-  db.prepare("INSERT INTO schema_version VALUES (7)").run();
-  return db; // kept open: the rows stay in the -wal file until a checkpoint
-}
-
-test("importMnemosyneDb takes a consistent copy (rows still in the WAL included) and reads counts back from the copy", async () => {
-  const src = join(dir, "hermes", "mnemosyne.db"); mkdirSync(join(dir, "hermes"), { recursive: true }); const live = makeMnemosyneDb(src);
-  try {
-    assert.ok(statSync(`${src}-wal`).size > 0, "the data sits in the WAL, where a plain file copy would miss it");
-    const folder = join(dir, "memory1"); const progress = [];
-    const r = await importMnemosyneDb({ srcFile: src, memoryFolder: folder, rate: 1, onProgress: (p) => progress.push(p) });
-    assert.equal(r.file, join(folder, "mnemosyne", "mnemosyne.db")); assert.ok(existsSync(r.file)); assert.ok(r.bytes > 0); assert.equal(r.bytes, statSync(r.file).size); assert.equal(r.mode, "read-only");
-    assert.deepEqual(r.counts, { working_memory: 3, episodic_memory: 2, canonical_facts: 1, triples: 4 });
-    assert.deepEqual(r.tables, ["canonical_facts", "episodic_memory", "schema_version", "triples", "working_memory"]); assert.equal(r.rows.schema_version, 1); assert.deepEqual(r.skippedTables, []); assert.equal(r.reindex, true);
-    assert.ok(progress.length >= 2); assert.ok(progress.every((p) => p.step === "mnemosyne")); assert.equal(progress.at(-1).percent, 100); assert.ok(progress.some((p) => p.message === "copying pages"));
-    assert.ok(!existsSync(`${r.file}-wal`), "the copy is left checkpointed and closed");
-    const copy = new DatabaseSync(r.file, { readOnly: true }); try { assert.equal(copy.prepare("SELECT count(*) AS n FROM triples").get().n, 4); } finally { copy.close(); }
-  } finally { live.close(); }
-});
-
-test("importMnemosyneDb refuses to overwrite a non-empty database unless replace is set, and validates its inputs", async () => {
-  const src = join(dir, "hermes2", "mnemosyne.db"); mkdirSync(join(dir, "hermes2"), { recursive: true }); makeMnemosyneDb(src).close();
-  const folder = join(dir, "memory2"); const first = await importMnemosyneDb({ srcFile: src, memoryFolder: folder }); assert.equal(first.counts.triples, 4);
-  await assert.rejects(importMnemosyneDb({ srcFile: src, memoryFolder: folder }), /already holds a database.*replace/);
-  assert.equal(statSync(first.file).size, first.bytes, "the refused import left the existing copy untouched");
-  const replaced = await importMnemosyneDb({ srcFile: src, memoryFolder: folder, replace: true }); assert.deepEqual(replaced.counts, first.counts);
-  // an empty placeholder file is not a database and is overwritten without replace
-  const folder3 = join(dir, "memory3"); mkdirSync(join(folder3, "mnemosyne"), { recursive: true }); writeFileSync(join(folder3, "mnemosyne", "mnemosyne.db"), "");
-  assert.equal((await importMnemosyneDb({ srcFile: src, memoryFolder: folder3 })).counts.working_memory, 3);
-  await assert.rejects(importMnemosyneDb({ srcFile: join(dir, "nope.db"), memoryFolder: folder }), /not found/);
-  await assert.rejects(importMnemosyneDb({ memoryFolder: folder }), /required/);
-  await assert.rejects(importMnemosyneDb({ srcFile: first.file, memoryFolder: folder, replace: true }), /same file/);
-});
-
-// (fails before: yes — the bug hunt of 10-30, MEMR-4: the database was deleted before the copy was taken, so a copy that
-// failed left memory's engine with none: an empty file where the import's database had been)
-test("importMnemosyneDb: a replace whose copy fails leaves the database there as it was", async () => {
-  const src = join(dir, "hermes4", "mnemosyne.db"); mkdirSync(join(dir, "hermes4"), { recursive: true }); makeMnemosyneDb(src).close();
-  const folder = join(dir, "memory4"); const first = await importMnemosyneDb({ srcFile: src, memoryFolder: folder });
-  const bad = join(dir, "hermes4", "broken.db"); writeFileSync(bad, "this is no database at all. ".repeat(200));
-  await assert.rejects(importMnemosyneDb({ srcFile: bad, memoryFolder: folder, replace: true }), /not a database/);
-  assert.equal(existsSync(first.file) && statSync(first.file).size, first.bytes, "the database as the first import left it");
-  assert.deepEqual(readdirSync(join(folder, "mnemosyne")), ["mnemosyne.db"], "nothing of the failed copy left beside it");
-  const kept = new DatabaseSync(first.file, { readOnly: true });
-  try { assert.equal(kept.prepare("SELECT count(*) AS n FROM working_memory").get().n, 3); } finally { kept.close(); }
-});
-
-// (fails before: yes — the bug hunt of 10-30, MEMR-3: the path was written into the script WSL's bash ran, with only its
-// double quotes taken out, so a single quote in it ended the script's words and the rest ran as commands in the distro)
-test("wslBackup hands the distro its paths as arguments, never as words of the script it runs", async () => {
-  const cp = createRequire(import.meta.url)("node:child_process");
-  const real = cp.spawnSync;
-  const calls = [];
-  cp.spawnSync = (file, args) => (calls.push({ file, args }), { status: 1, stdout: "", stderr: "a stand-in for wsl.exe" });
-  syncBuiltinESMExports();
-  const src = "/home/me/it's mine'; touch /tmp/pwned; echo '/mnemosyne.db";
-  try {
-    await assert.rejects(wslBackup("Ubuntu", src, "C:\\Filament\\memory\\mnemosyne\\mnemosyne.db"), /the copy inside WSL failed: a stand-in for wsl\.exe/);
-  } finally {
-    cp.spawnSync = real;
-    syncBuiltinESMExports();
-  }
-  assert.deepEqual(calls.map((c) => [c.file, ...c.args.slice(0, 3)]), [["wsl.exe", "-d", "Ubuntu", "-e"]]);
-  assert.deepEqual(calls[0].args.filter((a) => a.includes("pwned")), [src], "the path is an argument of its own, and in no script");
-});
-
-// ---- detection --------------------------------------------------------------------------------------------------------
-test("detectSources reports what exists under a home folder and never throws on missing pieces", () => {
-  const home = join(dir, "home1"); mkdirSync(join(home, ".claude", "projects", "H--x"), { recursive: true }); mkdirSync(join(home, ".claude", "projects", "H--y"), { recursive: true });
-  writeFileSync(join(home, ".claude", "projects", "H--x", "s1.jsonl"), ""); writeFileSync(join(home, ".claude", "projects", "H--x", "s2.jsonl"), ""); writeFileSync(join(home, ".claude", "projects", "H--y", "s3.jsonl"), ""); writeFileSync(join(home, ".claude", "projects", "H--y", "notes.txt"), "");
-  mkdirSync(join(home, ".hermes", "mnemosyne", "data"), { recursive: true }); makeMnemosyneDb(join(home, ".hermes", "mnemosyne", "data", "mnemosyne.db")).close();
-  const d = detectSources({ home, wsl: false });
-  assert.deepEqual(d.claudeCode, { root: join(home, ".claude", "projects"), exists: true, files: 3, sessions: 3, projects: 2 });
-  assert.deepEqual(Object.keys(d), ["claudeCode", "hermes"], "the sources it looks for");
-  assert.deepEqual(d.hermes.candidates, [join(home, ".hermes", "mnemosyne", "data", "mnemosyne.db")]);
-  const empty = detectSources({ home: join(dir, "home-none"), wsl: ["No-Such-Distro"] });
-  assert.equal(empty.claudeCode.exists, false); assert.equal(empty.claudeCode.files, 0); assert.deepEqual(empty.hermes.candidates, []);
-  const overridden = detectSources({ home: join(dir, "home-none"), claudeRoot: join(home, ".claude", "projects"), wsl: false });
-  assert.equal(overridden.claudeCode.files, 3);
 });

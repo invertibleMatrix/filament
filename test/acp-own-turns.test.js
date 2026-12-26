@@ -13,7 +13,7 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fakeUpstream, startApp, parseSse } from "./helpers/app.js";
+import { fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { startCommandShell } from "../src/adapters/tools/hands.js";
@@ -235,29 +235,6 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     const text = (await (await shim.api(`/api/memory/sessions/${encodeURIComponent(id)}?view=chat`)).json()).rendered.text;
     assert.match(text, /No user message — the assistant went on by itself: A background task ended \(completed\): The tests pass\./);
     assert.equal((await transcript(id)).title ?? null, null, "no title from Filament's words");
-  });
-
-  // (fails before: yes — the rewind stood after the agent's own turn: its check read a start no turn row carries, so the
-  // transcript kept offering the rewind, and Undo took it back after a turn that came after it)
-  test("a turn of the agent's own after a rewind ends its Undo; the person's next message still says what the rewind did", async () => {
-    const id = await session();
-    asks.hold = id;
-    await turn(id, "~wake please");
-    const cycle = await until(() => asks.held.find((a) => a.chain === id) || null, "the cycle's ask");
-    asks.held.splice(asks.held.indexOf(cycle), 1);
-    asks.hold = "";
-    const back = await shim.api(`/api/sessions/${encodeURIComponent(id)}/rewind`, { method: "POST", body: { turn: 1, what: "conversation" } });
-    assert.equal(back.status, 200, await back.clone().text());
-    assert.equal((await transcript(id)).rewind?.turn, 1, "the rewind stands");
-    asks.real(cycle);
-    const tr = await settled(id, 2);
-    assert.ok(tr.turns[1].own, "the agent's own turn, after the rewind");
-    assert.equal(tr.rewind, undefined, "the transcript offers the rewind no more");
-    const undo = await shim.api(`/api/sessions/${encodeURIComponent(id)}/rewind/undo`, { method: "POST", body: {} });
-    assert.equal(undo.status, 409, "nor does Undo take it back");
-    assert.match((await undo.json()).error, /^no rewind to undo here: Undo lasts until the next message/, "refused for having no rewind to undo, not for a turn running");
-    await turn(id, "and now");
-    assert.match(JSON.stringify(prompts().at(-1)), /rewound the conversation to before their message of turn 1/, "the next message says what the rewind did");
   });
 
   // (fails before: yes — the review of the wake follow-up of 12-16: a turn of the agent's own ended past the turn-end path,

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AcpBridge } from "../src/acp.js";
+import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import * as keyModelsJs from "../src/adapters/agents/acp/key-models.js";
 import { renderHints } from "../src/core/notes.js";
 

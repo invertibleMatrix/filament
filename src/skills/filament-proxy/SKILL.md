@@ -12,13 +12,12 @@ description: Load it when the person asks to connect a tool to Filament, route a
 2. A tool sends Filament's **inbound key** (`Authorization: Bearer <key>` or `x-api-key`), never a provider's key.
    The key is the person's to copy (Settings › Connect other apps): never print it whole.
 3. Routes decide which upstream answers a model name: the first match, top to bottom.
-4. Backups are used only with failover on (`rules.resilience.failover`, off at first).
-5. Settings › Providers adds a provider (**Add a provider**), sets a model's **Backups ›** and the failover switch;
+4. A route's `fallbacks` are used only with failover on (`rules.resilience.failover`, off at first).
+5. Settings › Providers adds a provider (**Add a provider**);
    Settings › **All settings** holds every rule, and **Edit as text** there the whole configuration, routes and
    upstreams too. From a shell: `filament keys add` and `keys remove --also` make and remove a provider with its route,
    `filament keys set <id> <field> <value>` changes one field (`name`, `enabled`, `baseUrl`, `billing`,
-   `hiddenModels`, `models`, `prefix`…; `keys show <id>` says them), `filament routes backups <model>
-   <provider>=<model there>` sets a model's backups, `filament settings set rules.<path> <value>` a request rule
+   `hiddenModels`, `models`, `prefix`…; `keys show <id>` says them), `filament settings set rules.<path> <value>` a request rule
    (`rules.resilience.failover true`), and `filament agents connect` / `agents off` a coding agent's. A route set by
    hand is changed as text.
 6. Keys are typed by the person: `filament keys add <provider>`, or a new one with `filament keys set <id> key`
@@ -70,14 +69,14 @@ description: Load it when the person asks to connect a tool to Filament, route a
   `instructions`, which its newer models bill uncached on every request; other Responses servers get `instructions`.
 - A new provider's models need a route `<id>/*` (adding one from the catalogue makes it). Removing a provider takes
   the routes that point only at it (`filament keys remove <id> --also`).
-- **Failover** moves to the next entry before the reply starts, only while failover is on: Home's switch, the tray
-  card, or Settings › Providers › **Use backups when a provider fails**. On 429, 5xx, 529 or unreachable the failing
+- **Failover** moves to the next entry before the reply starts, only while failover is on
+  (`filament settings set rules.resilience.failover true`, or its row in Settings › **All settings**). On 429, 5xx, 529 or unreachable the failing
   upstream cools down (`rules.resilience.cooldownBaseSeconds` 10 s, doubling, at most
   `rules.resilience.cooldownMaxSeconds` 300 s) and is tried last, not skipped; 401, 403 and 404 (a refused key, a
   model it does not have) take the next entry without a cooldown.
-- Per-model backups: **Backups ›** on a model's row in Settings › Providers, or `filament routes backups <model>
-  <provider>=<model there> …` (`--none` takes them away; `filament routes` lists the models with backups). A coding
-  agent's model takes none: a chat on it stays with its agent.
+- A route's `fallbacks` (`[{ "upstream", "upstreamModel" }]`) are written as text, under `routes`; `filament routes`
+  lists the routes set by hand. For a chat, the message box's **Fallback order** says what it goes on with when an
+  account or provider runs out: no route is needed.
 
 ## Add a provider, step by step
 
@@ -94,7 +93,7 @@ description: Load it when the person asks to connect a tool to Filament, route a
 
 On a provider's page: **Test**, its switch, Connection (**Address**, the key with **Replace**, headers), its models,
 and **Remove this provider…** (with the routes only it serves). Each model row has **Agents at once** (1 to 64,
-empty for no limit), **Tune ›** (what it can do here and its list price), **Backups ›**, a tick to hide it from
+empty for no limit), **Tune ›** (what it can do here and its list price), a tick to hide it from
 pickers (its name still answers), **Hide all** / **Show all**, and **Add a model by name** for one the list leaves out.
 Checked models come first, then mixed families and unchecked models. Filter or refresh to reorder.
 A coding agent's account is under Settings › Coding agents instead, and every account's plan at once in Library ›
@@ -202,7 +201,7 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 
 ## Reading what happened
 
-- **Settings › Requests**: every call, live and past, with a search over all kept; one opens to its timing, tokens,
+- **Settings › Requests** (in developer mode, Settings › General): every call, live and past, with a search over all kept; one opens to its timing, tokens,
   headers, the changes applied, and bodies where kept, and a running one has **Stop**. From a shell: `filament requests
   [--running|--failed] [--last <n>]`, `requests show <id>`, `requests stop <id>`.
 - **`filament log [words] [--kind <kind>|all]`**: what Filament did besides (settings saved, a provider resting,
@@ -224,8 +223,7 @@ or compaction. Counts are free. Drafts, previews, subscriptions, gateways and in
 - No key: `GET /health`.
 - The admin API (`/api/*`) never takes the inbound key: this computer with the owner key (the `filament` command line
   and the app send it), a paired device, or `server.adminToken`. While the desktop app runs, changes that loosen
-  anything need the person's press there. `GET /api/failover` says whether failover is on and each route's backup
-  chain; `POST` with `{ "enabled": … }` switches it.
+  anything need the person's press there.
 
 ## Security
 

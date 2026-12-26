@@ -14,7 +14,6 @@ import { join } from "node:path";
 import { execRoutes } from "../src/http/admin/exec.js";
 import { createRouter } from "../src/http/router.js";
 import { agentFileRefusal } from "../src/http/admin/remote.js";
-import { McpToolServer } from "../src/http/mcp.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { runHand } from "../src/adapters/tools/hands.js";
 import { readOnlyCommand } from "../src/adapters/tools/read-only-commands.js";
@@ -335,52 +334,6 @@ test("the loop's own read, grep and glob in another machine's agents' chat: no p
   assert.match(listed, /src\/a\.js/);
   assert.ok(!/id_rsa|Cookies|config/.test(listed), listed);
   assert.match(String(await runHand("glob", { pattern: "**/*" }, { root })), /\.ssh\/id_rsa/, "the person's listing has them");
-});
-
-/** Filament's MCP server over stand-ins: no client tools, so its own hands answer. */
-const mcp = () => new McpToolServer({ bridge: { askClient: async () => "", permitLocal: async () => null, contextForMcpToken: () => null } });
-/** Where a call stands: `theirs`, a turn of another machine's agents' chat without Full control. @param {{ theirs?: boolean, resting?: boolean }} [o] */
-const at = ({ theirs = false, resting = false } = {}) => ({
-  turn: resting ? null : { done: false, clientTools: { has: () => false }, toolsAt: { ...(theirs ? { agentsChat: true } : {}), dirs: [added] } },
-  conv: { opened: theirs ? { fenced: true } : {} },
-  cwd: root,
-  upstream: { id: "u", acp: {} },
-  native: true,
-});
-
-// (fails before: yes — Glob walked any absolute path and Grep ran with no fence: a fenced chat's coding agent listed and
-// searched this machine's folders past its own, and its repository's .git)
-test("Filament's MCP Glob and Grep in another machine's agents' chat stay in its folder and the folders added to it, and under the same rule; the person's chats search where they say", async () => {
-  const srv = mcp();
-  const theirs = at({ theirs: true });
-  for (const [name, args, why] of /** @type {[string, any, RegExp][]} */ ([
-    ["Glob", { pattern: "**/*", path: outside }, /outside/],
-    ["Glob", { pattern: "*", path: join(root, ".git") }, KEPT],
-    ["Glob", { pattern: "*", path: join(root, "meta") }, KEPT],
-    ["Glob", { pattern: "*", path: join(root, "keys") }, KEPT],
-    ["Grep", { pattern: "needle", path: outside }, /outside/],
-    ["Grep", { pattern: "url", path: join(root, ".git") }, KEPT],
-    ["Grep", { pattern: "url", path: join(root, "meta", "config") }, KEPT],
-  ])) {
-    await assert.rejects(() => srv.call(name, args, theirs, {}), why, `${name} ${JSON.stringify(args)}`);
-    // A chat at rest between turns is fenced as it was opened.
-    await assert.rejects(() => srv.call(name, args, at({ theirs: true, resting: true }), {}), why, `at rest: ${name} ${JSON.stringify(args)}`);
-    const mine = String(await srv.call(name, args, at(), {}));
-    assert.ok(mine && mine !== "No files found", `the person's ${name} ${JSON.stringify(args)}: ${mine}`);
-    // Under Auto, which their chat runs in only where their device may run without asking, as the person's.
-    assert.equal(await srv.call(name, args, { ...theirs, modeNow: () => "auto" }, {}), mine, `Auto: ${name} ${JSON.stringify(args)}`);
-    await assert.rejects(() => srv.call(name, args, { ...theirs, modeNow: () => "edit" }, {}), why, `Edit: ${name} ${JSON.stringify(args)}`);
-  }
-  // In its folder and the one added to it: its own files, none of a credentials folder.
-  const listed = String(await srv.call("Glob", { pattern: "**/*" }, theirs, {}));
-  assert.ok(listed.includes(join(root, "src", "a.js")), listed);
-  assert.ok(!/id_rsa|Cookies/.test(listed), listed);
-  assert.ok(String(await srv.call("Glob", { pattern: "**/*" }, at(), {})).includes(join(root, ".ssh", "id_rsa")), "the person's listing has them");
-  assert.equal(await srv.call("Glob", { pattern: "*.md", path: added }, theirs, {}), join(added, "notes.md"));
-  assert.equal(await srv.call("Grep", { pattern: "needle", path: added }, theirs, {}), join(added, "notes.md"));
-  const found = String(await srv.call("Grep", { pattern: TOKEN }, theirs, {}));
-  assert.ok(!/Cookies|id_rsa|config/.test(found), found);
-  assert.equal(await srv.call("Grep", { pattern: "needle" }, theirs, {}), join(root, "src", "a.js"));
 });
 
 // (fails before: yes — the file route's rule read `.git` in the path's letters: a link inside the folder passed)

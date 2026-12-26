@@ -1,7 +1,7 @@
 // @ts-check
 // A turn against an agent upstream: the "model" is a local coding agent (over ACP, or Cursor's SDK in-process).
 // Filament relays the newest user message into an agent session and streams the agent's reply back in the client's
-// wire format — thoughts as thinking blocks or woven into the text, tool activity as rendered lines, and when the
+// wire format — thoughts as thinking blocks or woven into the text, and when the
 // agent needs the client's hands, a tool call that the client answers on its next request. A sub-agent's or a team
 // worker's run whose model is a coding agent is served here too, in host mode (HarnessV3-ACP AC6-1): the agent's turn
 // in an agent session of the sub-agent's own, its run under the launching turn's, reporting to the registry.
@@ -18,13 +18,12 @@ import { summarizeBody } from "../core/body-summary.js";
 import { clientConversationId, chainRefOf } from "../core/conversation.js";
 import { estimateBodyTokens } from "../core/tokens.js";
 import { authoredParts, flattenMessages } from "../core/wire/flatten.js";
-import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
 import { WAKE_IMAGES, loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
 import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
 import { answeredByPerson, cardHandedOver, checkAnswer, heldOf, keeperOf, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { cardWaitMs, unansweredText } from "../core/card-wait.js";
 import { unwatchedClock } from "../core/call-clock.js";
-import { ActivityRenderer, describeKeptEnd, describeStopReason, mapStopReason } from "./acp-render.js";
+import { TurnCalls, describeKeptEnd, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
 import { callWaits } from "../services/call-waits.js";
@@ -49,7 +48,6 @@ import { coderForkPrompt, coderSteerGate, weighAside } from "./agent/steer-fork.
 import { keptNow } from "./agent/chat-always.js";
 import { artifactsMakeHere } from "./agent/artifacts.js";
 import { createAgentPermits, strayWords, worktreeEnv } from "./agent-permits.js";
-import { lookIn } from "./second-look.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.js";
 import { createTurnTree } from "./turn-tree.js";
 import { worktreeFolders } from "./worktree-folders.js";
@@ -95,7 +93,6 @@ import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, 
 import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, agentsMachines, launchKey, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, cardOffTools } from "./agent/tools.js";
 import { cardServers, givesServer } from "../core/card-mcp.js";
 import { callsCardOff, cardOffWords } from "../core/tools-off.js";
-import { LATE_OBJECTION, objectedWords, objectionPictures } from "../core/refusal-words.js";
 import { FILAMENT, FILAMENT_HEAD, aloneSaid, carryOnPrompt, mixedPrompt, relayedWords, saidJoin, whoseStop } from "../core/relay-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
@@ -160,8 +157,7 @@ import { visitorOf } from "../services/embed.js";
  * @property {boolean} [workerChoices]
  * @property {boolean} [runEvents]  the harness's own turn (HarnessV3-ACP AC1-4): its reply carries the run's events,
  *   and is the agent's words and thoughts alone — the run's cards draw the rest
- * @property {boolean} [unattended]  a harness session's turn nobody is at the page for (Filament's replay of it in a
- *   copy): a request its mode asks about is refused at once (HarnessV4_Overnight_Plan OV-D34)
+ * @property {boolean} [unattended]  a harness session's turn nobody is at the page for: a request its mode asks about is refused at once (HarnessV4_Overnight_Plan OV-D34)
  * @property {import("../core/wire/flatten.js").PersonBlocks | null} [personBlocks]  the person's words in a mixed message
  * @property {string} [commandText]  the person's words as the session took them, where a command of the agent's is read
  * @property {AgentDelivery} [agentDelivery]
@@ -259,7 +255,7 @@ const READS_ONLY = (launchEnv) => createAgentPermits({ launchEnv, rules: [], mod
 export const NOBODY_AT_PAGE = "a turn sent unattended has nobody to ask";
 
 /**
- * How a harness chat's turn sent unattended asks (Filament's replay of the chat in a copy, OV-D34): a request its mode
+ * How a harness chat's turn sent unattended asks (OV-D34): a request its mode
  * asks about is refused at once, the agent told what to do instead; any other question has the answer nobody gives.
  * @type {import("../adapters/agents/turn-bridge.js").Asker}
  */
@@ -1349,43 +1345,6 @@ export function createAcpTurn(deps) {
     /** The agent's hooks that reached the turn (`toolsAt.hookAnswer`), by their event: the record's `acp.hooks`. @type {Map<string, number>} */
     const hooksHeard = new Map();
     /**
-     * The person's objection a hook before one of the agent's calls carried (MT-19): its words and pictures, the vetoes
-     * that said it, and the model message whose calls it refuses — each of them, as the loop's veto refuses its round's
-     * (loop.js `vetoRound`); null for a message not known, whose call that read it is refused alone. Done with at a call
-     * of another message: the model moved on.
-     * @typedef {{ text: string, msg: string | null, vetoes: import("../services/runs.js").SteerMessage[], pictures: SteerImage[] }} Objection
-     * @type {Objection | null}
-     */
-    let objection = null;
-    /**
-     * The vetoes a hook before one of the agent's own calls came for — waiting as it came —, by id: one whose refusal never
-     * reached it came before its last calls ran, so its turn's end sends it on as the person's next message
-     * (`objectionHeard`), never as one that came after its reply (`stopSaid`, TE-02).
-     * @type {Set<string>}
-     */
-    const vetoesHooked = new Set();
-    /**
-     * The objections the prompt its turn's end sends carries (`lateStill`), by id: none goes again, nor refuses a call of
-     * its next prompt's — one that prompt never reached goes as the person's next message.
-     * @type {Set<string>}
-     */
-    const lateGoing = new Set();
-    /**
-     * An objection's refusal reached the agent (`sent`): its vetoes are read on the run then, never before — one the
-     * agent never heard stays queued for its next call, or goes as the person's next message once the turn ends — and its
-     * pictures, which a refusal's words cannot carry, follow as a note of Filament's, the way a note's pictures go
-     * (`deliver`), once.
-     * @param {Objection} heard
-     */
-    const objectionHeard = (heard) => {
-      const mb = run.mailbox;
-      if (!mb) return;
-      const took = heard.vetoes.filter((m) => mb.took(m));
-      if (took.length && heard.pictures.length && runs) runs.steer(rec.id, { kind: "note", text: objectionPictures(heard.pictures.length), images: heard.pictures, from: FILAMENT });
-      // The person's words, which begin a new stretch of steps with none to them (`quiet`).
-      if (took.length) quiet.heard();
-    };
-    /**
      * The inputs the person's pre-tool hooks rewrote that the agent was told to propose (`preToolRewrite`), by tool: one
      * proposed as told runs as it stands, the hook's rewrite made once, as the loop makes it — a hook that rewrites its
      * own rewrite again would refuse the call for ever. @type {Set<string>}
@@ -1401,14 +1360,10 @@ export function createAcpTurn(deps) {
      * What the turn says of one of its agent's calls before it runs, ahead of the session's switch — at Claude Code's
      * or Codex's hook before the call (k2, `preToolOwn`), or at the agent's ask where no such hook of Filament's brought
      * the call here (`toolsAt.askAnswer`: Antigravity's, Cursor's, a plain ACP agent's) —: a refusal in the loop's words
-     * and why, or null, the switch's to judge. The person's objection, taken off the run's mailbox at the agent's next
-     * call of its own, refuses each call
-     * of the message that call came in with their words (`objectedWords`), as the loop's veto refuses the round it read
-     * it before, and is read once that refusal reached the agent (`objectionHeard`); a sub-agent of the agent's own works
-     * on, as one of the loop's does inside its call. The person's pre-tool hooks run: a block refuses it, and so does a
+     * and why, or null, the switch's to judge. The person's pre-tool hooks run: a block refuses it, and so does a
      * rewrite where the agent runs none. A foreground shell's plain sleep while what the turn owes runs — a sub-agent it
      * launched in the background — is refused in the loop's words (SLEEP_REFUSAL, MT-15), as loop.js refuses its own.
-     * `how` and `hook`: as the loop ends the call's card — vetoed by the objection, refused by a hook that blocked it (its
+     * `how` and `hook`: as the loop ends the call's card — refused by a hook that blocked it (its
      * command, as loop.js names it) or for a reason (a rule, a hook's rewrite, which the loop would run instead). Where the
      * agent runs a hook's rewrite (`may.rewrites`), the call as the person's hooks rewrote it instead (`rewrite`, in the
      * input its hook takes back); one refused after a rewrite names the call as the hooks left it (`input`), which its
@@ -1417,7 +1372,7 @@ export function createAcpTurn(deps) {
      * @param {any} payload  the call in Claude's terms, as its hook is handed it: `tool_use_id`, `tool_name`, `tool_input`
      * @param {import("../adapters/agents/turn-bridge.js").HookHold} [o]  `sent`: the refusal reached the agent's model
      * @param {{ rewrites?: boolean, answered?: boolean }} [may]
-     * @returns {Promise<{ text: string, why: string, how: "vetoed" | "refused", hook?: string, input?: Record<string, any> } | { rewrite: Record<string, any>, why: string } | null>}
+     * @returns {Promise<{ text: string, why: string, how: "refused", hook?: string, input?: Record<string, any> } | { rewrite: Record<string, any>, why: string } | null>}
      */
     const preCallOwn = async (payload, o = {}, may = {}) => {
       const call = String(payload?.tool_use_id || "");
@@ -1434,38 +1389,6 @@ export function createAcpTurn(deps) {
       const off = cardOffNow();
       if (off && callsCardOff(off, filamentCalls(tool, input, workCwd, { shellPatches: !!steerNow?.shellPatches })))
         return { text: off.words, why: "the card in force, which switches it off", how: /** @type {const} */ ("refused") };
-      if (call && (objection || run.mailbox?.list((m) => m.kind === "veto").length)) {
-        // The vetoes that wait as this hook comes are its own, before the wait below: the turn may reach its end meanwhile.
-        const waiting = (run.mailbox?.list((m) => m.kind === "veto") || []).map((m) => m.id).filter((id) => !vetoesHooked.has(id));
-        for (const id of waiting) vetoesHooked.add(id);
-        const said = run.agent ? await run.agent.messageOf(call) : null;
-        // A sub-agent's call of the agent's own takes none: they wait for the agent's own next call, or its turn's end.
-        if (said?.nested) for (const id of waiting) vetoesHooked.delete(id);
-        if (!said?.nested) {
-          const msg = said?.msg ?? null;
-          // Only a call known to be of another message ends it: one whose message is not known is refused with it still.
-          if (objection && msg && objection.msg !== msg) objection = null;
-          const mb = run.mailbox;
-          // Handed to the agent now: from here the developer can no longer change them or take them back. One queued at it
-          // as its turn would have ended (`stopSaid`) is on its way already, as the person's words.
-          const vetoes = objection || !mb ? [] : mb.list((m) => m.kind === "veto" && !atAgent.has(m.id) && !lateGoing.has(m.id)).filter((m) => mb.handing(m));
-          for (const m of vetoes) vetoesHooked.add(m.id);
-          // What waited and this hook did not hand on — an objection of before still refuses the message's calls — is not
-          // the hook's: it waits for the next, or goes at the turn's end as words its last reply never saw.
-          for (const id of waiting) if (!vetoes.some((m) => m.id === id)) vetoesHooked.delete(id);
-          if (vetoes.length) {
-            objection = { text: vetoes.map((m) => m.text).filter(Boolean).join("\n"), msg, vetoes, pictures: vetoes.flatMap((m) => m.images || []) };
-            (rec.priorChanges ||= []).push(`acp: the developer objected to ${agentName}'s calls before they ran: each of the calls of its message is refused with their words (MT-19)`);
-          }
-          if (objection) {
-            const heard = objection;
-            if (o.sent) void o.sent.then((ok) => ok && objectionHeard(heard));
-            else objectionHeard(heard);
-            if (!heard.msg) objection = null;
-            return { text: objectedWords(heard.text, heard.pictures.length), why: "the developer's objection", how: "vetoed" };
-          }
-        }
-      }
       // The person's pre-tool hooks (k8), as the loop runs them before its hands', the web's and an MCP server's tools —
       // never Filament's own —, whoever made the call: a block refuses it in the loop's words. A hook that rewrote its
       // input refuses it too, naming the input it would run, for the agent to propose as it stands: whether Claude Code
@@ -1606,8 +1529,7 @@ export function createAcpTurn(deps) {
     /**
      * What keeps the agent's turn going as it would end where Filament owes it nothing else (k3): the loop's gates at its
      * turn's end (loop.js), by its Stop hook, whose block's reason its model reads as a hook's — never a prompt after its
-     * turn, which it would read as the person's. One a hook and each once, in the loop's order: the person's objection
-     * that came as it wrote its last reply (TE-02), theirs, so queued at it, its turn going on with it; the envelopes still
+     * turn, which it would read as the person's. One a hook and each once, in the loop's order: the envelopes still
      * sealed (TE-03); a sub-agent's own background commands that still run (TE-04), which its run then waits for (h1);
      * a graph task's report it has not given (TE-05); tasks of its own it would leave running with nothing at work on
      * them (TE-07); then the person's turn-end hooks (TE-06, k8) — the last three as the prompt the turn's end sends says
@@ -1663,84 +1585,6 @@ export function createAcpTurn(deps) {
       }
       // A sub-agent's door owes its commands, which TE-04 tells of here; another's owes its sub-agents' reports.
       if (!subShells && doorTurn?.owes()) return null;
-      // The person's objection that came as it wrote its last reply: their words, queued at it as theirs — never in
-      // Filament's block, which its model reads as Filament's — marked as the loop's late boundary marks one; its turn
-      // goes on with them as its next prompt, each read where it took them (`settled`), as a note queued at it is. Words
-      // alone: one with pictures goes as their next message, whole, as a note's does (app.js `agentUnheard`); so does one
-      // a hook before a call came for, which came before its last calls ran (`vetoesHooked`). Where its words go into its
-      // running turn and reach its model there once this hook lets it end (`atStop`, Codex), they go in before the hook
-      // answers, so the turn never ends ahead of them, and are read where it took them.
-      const steer = steerNow;
-      const atStop = steer?.at === "live" && steer.atStop === true;
-      /** @type {import("../services/runs.js").SteerMessage[]} */
-      const late = [];
-      // In the order sent, never ahead of words of theirs that wait: past one that goes as their next message — a note
-      // held for a call that never came, an objection a hook came for or one with pictures —, the rest go with it. One
-      // queued at the agent already is on its way; nor does any go once the agent handed one back (`deliver`'s rule).
-      // Each is handed over as it goes: all at once where they are queued at it, one by one where each is sent in.
-      if (mb && (steer?.at === "queued" || atStop) && !handedBack)
-        for (const m of mb.list((x) => x.kind === "note" || x.kind === "veto")) {
-          if (atAgent.has(m.id) || lateGoing.has(m.id) || (m.kind === "note" && heldNotes.get(m.id) === m.text)) continue;
-          if (m.kind === "note" || m.images?.length || vetoesHooked.has(m.id) || (!atStop && !mb.handing(m))) break;
-          late.push(m);
-        }
-      if (mb && steer && late.length) {
-        let went = 0;
-        for (const m of late) {
-          // Sent in one by one: none goes past a stop, and one taken back meanwhile goes nowhere.
-          if (atStop && (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted)) break;
-          if (atStop && !mb.handing(m)) continue;
-          // A sub-agent's agent hears whose they are, as it does while it works. A chat's agent hears which task of its
-          // own they came during, as with any words of the person's (`deliver`, checkpoint.js "note"): with its next
-          // hook once they went in, where its session takes them.
-          const said = host ? workerNote(m) : `${LATE_OBJECTION} ${m.text}`;
-          const told = host ? null : noteBlocks(steer.at);
-          const framed = told?.via === "hook";
-          const frames = told && !framed ? [textOf(told.blocks)] : [];
-          const words = [said, ...frames].filter(Boolean).join("\n\n");
-          const frameOwed = () => told && hookWords.owe(HOOKED, { text: textOf(told.blocks), said: told.said, dropped: told.unsaid });
-          if (atStop) {
-            // While it goes, no hook before a call hands it on again (`preToolOwn`): none is sent twice.
-            /** @type {(v: void) => void} */
-            let gone = () => {};
-            atAgent.set(m.id, new Promise((r) => (gone = r)));
-            let framedNow = false;
-            const took = await steer.send(words, m.text, [], host ? "filament" : "person", [LATE_OBJECTION, ...frames], () => { framedNow = true; }).catch(() => null);
-            gone();
-            void (!took && !framedNow ? told?.unsaid() : framed ? frameOwed() : told?.said());
-            // One it refused goes as their next message, with those after it.
-            if (!settled(mb, m, took, "live", [])) break;
-            went++;
-            continue;
-          }
-          went++;
-          const unplaced = place(words, (after) => {
-            if (framed) frameOwed();
-            settled(mb, m, after ? "after" : true, "queued", []);
-          });
-          atAgent.set(
-            m.id,
-            steer
-              .send(words, m.text, [], host ? "filament" : "person", [LATE_OBJECTION, ...frames])
-              .catch(() => null)
-              .then((took) => {
-                const left = unplaced();
-                if (left || !framed) void (!took ? told?.unsaid() : framed ? frameOwed() : told?.said());
-                if (left) settled(mb, m, took, "queued", []);
-              }),
-          );
-        }
-        // None it took leaves the turn to end as it would, past what else keeps it going.
-        if (went) {
-          (rec.priorChanges ||= []).push(
-            atStop
-              ? `acp: the developer objected as ${agentName} wrote its last reply — their words went into its turn before its Stop hook let it end, and it goes on with them`
-              : `acp: the developer objected as ${agentName} wrote its last reply — queued as their words, which its turn goes on with`,
-          );
-          return null;
-        }
-        if (forced || runStatus || stopCtl.signal.aborted || clientAbort.signal.aborted) return null;
-      }
       const reminder = subShells ? null : (doorTurn?.remind?.(sent) ?? null);
       if (reminder) return block(reminder, () => (rec.priorChanges ||= []).push(`acp: the envelopes still sealed went to ${agentName} with its Stop hook`), undefined, false);
       const shells = shellsStill("hook");
@@ -1758,8 +1602,7 @@ export function createAcpTurn(deps) {
     };
     /**
      * What keeps the agent's turn going as it would end, past the envelopes still sealed and a graph task's report, each
-     * once and in the loop's order: the person's objection still waiting, where no Stop hook of Filament's queues it as
-     * theirs (TE-02, `lateStill`), a sub-agent's own background commands that still run
+     * once and in the loop's order: a sub-agent's own background commands that still run
      * (TE-04, `shellsStill`), tasks of its own it would leave running with nothing at work on them (TE-07, `idleStill`),
      * then the person's turn-end hooks and the read-back judgement (TE-06, k8, `endHooksSay`). They go with its Stop hook's
      * block where its session runs Filament's (`how` "hook", `stopSaid`), else with the prompt its turn's end sends
@@ -1803,52 +1646,6 @@ export function createAcpTurn(deps) {
           (rec.priorChanges ||= []).push(`acp: ${agentName}'s tasks of its own were left running with nothing at work on them as its turn would end (${ids.join(", ")}) — told ${endWith(how)}, once`);
         },
         missed: () => (idleAsked = false),
-      };
-    };
-    /**
-     * The person's objection still waiting as the agent's turn would end, where its session runs no Stop hook of
-     * Filament's (TE-02): one that came as it wrote its last reply, or one no ask of its own took since — calls it runs
-     * unasked take none. Their words, marked as the loop's late boundary marks one, in the prompt its turn's end sends,
-     * which its model reads as theirs, with what Filament says with their words (`noteBlocks`): each read once that
-     * prompt reached it, and never sent again (`lateGoing`), so no ask of its own refuses a call with it again — one the
-     * prompt never reached goes as their next message. In the order sent, never ahead of words of theirs that wait, as
-     * `stopSaid`'s: past a note, one with pictures or one a hook or an ask came for, the rest go as their next message.
-     * @returns {EndSaid | null}
-     */
-    const lateStill = () => {
-      const mb = run.mailbox;
-      if (!mb || handedBack) return null;
-      /** @type {import("../services/runs.js").SteerMessage[]} */
-      const late = [];
-      for (const m of mb.list((x) => x.kind === "note" || x.kind === "veto")) {
-        if (atAgent.has(m.id) || lateGoing.has(m.id) || (m.kind === "note" && heldNotes.get(m.id) === m.text)) continue;
-        if (m.kind === "note" || m.images?.length || vetoesHooked.has(m.id) || !mb.handing(m)) break;
-        late.push(m);
-      }
-      if (!late.length) return null;
-      for (const m of late) lateGoing.add(m.id);
-      // A sub-agent's agent hears whose they are, as it does while it works. The prompt carries what Filament says with
-      // their words itself: its prompt ended, and nothing else goes with them now.
-      const told = host ? null : noteBlocks(null);
-      /** @type {MixedPrompt} */
-      const parts = [];
-      for (const m of late) {
-        if (parts.length) parts.push("\n\n");
-        if (host) parts.push(workerNote(m));
-        else parts.push(parts.length ? LATE_OBJECTION : { by: "filament", text: LATE_OBJECTION }, " ", { by: "person", text: m.text });
-      }
-      if (told) parts.push("\n\n", { by: "filament", text: textOf(told.blocks) });
-      return {
-        text: mixedPrompt(parts).text,
-        ...(!host ? { authors: parts } : {}),
-        heard: () => {
-          const took = late.filter((m) => mb.took(m));
-          if (!took.length) return told?.unsaid();
-          told?.said();
-          if (took.some((m) => !["lead", "agent", FILAMENT, WATCHER].includes(String(m.from)))) quiet.heard();
-          (rec.priorChanges ||= []).push(`acp: the developer objected as ${agentName} wrote its last reply — their words went ${endWith("prompt")}, which it goes on with`);
-        },
-        missed: () => told?.unsaid(),
       };
     };
     /**
@@ -2184,19 +1981,7 @@ export function createAcpTurn(deps) {
         : null;
     /** @type {string[]} */
     let worktreeReads = [];
-    // The client's own tools (Read, Write, Edit, Bash, AskUserQuestion, TodoWrite …). When the agent needs
-    // a hand, Filament ends the reply with one of these tool calls and continues the turn from the client's next request.
-    const clientTools = ClientToolset.from(format, body);
-    const toolResults = extractToolResults(format, body).filter((r) => isActionId(r.id));
-    const liveTurn = bridge.turnForRequest({
-      upstream,
-      format,
-      body,
-      cwdHint,
-      conversationId,
-      actionIds: toolResults.map((r) => r.id),
-    });
-    const continuing = toolResults.length > 0 && !!liveTurn;
+    const liveTurn = bridge.turnForRequest({ upstream, format, body, cwdHint, conversationId });
     // Effort: from a Filament suffix (`cursor/grok-4.6-xhigh`) or the client's own field. Only applied when the
     // upstream says how its agent spells effort (acp.effortTemplate); otherwise effort is part of the model name.
     const clientEffort = (body.output_config && body.output_config.effort) || body.reasoning_effort || null;
@@ -2242,7 +2027,6 @@ export function createAcpTurn(deps) {
             ? "thinking-block"
             : "native-then-inline"
           : thoughtsSetting;
-    const toolMode = ownCall ? "hide" : acp.toolActivity || "quiet";
     // Whether Filament may speak in the reply at all. Defined once, early, because both the buffered-turn label and the
     // hint/stop-reason block below need it. Off (the default) sends Filament's notes to the request record only: a chat
     // client keeps the reply as permanent context, so every line Filament adds is a line the next model reads and may
@@ -2275,30 +2059,13 @@ export function createAcpTurn(deps) {
       last: isLast,
     });
 
-    // `null` means "not set, follow the mode's default"; an explicit 0 means "off". Collapsing the two with
-    // `Number(x) || 0` would turn "not set" into "show no diffs at all".
-    const knob = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-    const renderer =
-      (continuing && liveTurn?.renderer) ||
-      new ActivityRenderer(
-        /** @type {any} */ ({
-          toolMode,
-          agentName,
-          diffStyle: acp.toolDiffStyle || null,
-          outputMode: acp.toolOutput || null,
-          maxDiffFiles: knob(acp.toolDiffMaxFiles),
-          maxOutputLines: knob(acp.toolOutputMaxLines),
-          // Passed through as it is: the renderer treats only an explicit `false` as "no glyphs".
-          icons: acp.toolIcons,
-        }),
-      );
-    if (continuing && liveTurn) liveTurn.renderer = renderer;
+    const turnCalls = new TurnCalls();
     const collector = createTurnCollector({
       rec,
       stream,
       wire,
       thoughtsMode,
-      renderer,
+      calls: turnCalls,
       log,
       progress: (fields) => usage.progress(rec, fields),
       harness,
@@ -3501,7 +3268,7 @@ export function createAcpTurn(deps) {
     /**
      * A stretch of the agent's steps with no words to the person (core/quiet.js, MT-23), counted off its updates
      * (`createSteps`) as the loop counts its model's replies: every agentLoop.quietSteps steps, three times a stretch at
-     * most, the person's words — a note, an objection, an answer to its question — beginning a new one. Never a
+     * most, the person's words — a note, an answer to its question — beginning a new one. Never a
      * sub-agent's run, which reports as it ends, as the loop's sub-agent hears none, nor a call of Filament's own. Its
      * line is owed once a step begins with the stretch due, and goes with what Filament says at the agent's call
      * (`stepWords`), as the loop's rides a step's results: judged again as it goes (`quietNow`), so words to or from the
@@ -4283,11 +4050,10 @@ export function createAcpTurn(deps) {
         // words (C22), so the composer sends a message with pictures into the turn instead of queueing it for the
         // turn's end. `own`: the agent began the turn by itself (AC3-9), and the composer says whose turn a
         // note waits behind. `agent`: its name, for the words of a note sent to it ("Queued at Claude Code…").
-        // `vetoes`: the person's objection refuses the calls the agent proposed, at its hook before its next one (k2).
         // `weighs`: a fork of the agent's session weighs the person's note aside first, where they ask or the chat's
         // switch says so (k16), as the loop's turn's does. `agentKey`: which agent it is (core/catalogues.js), whose maker
         // a model it names none of is, for the mark its chat's row wears while it works (ui-marks).
-        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, ...(agentKey(upstream) ? { agentKey: agentKey(upstream) } : {}), root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : steer && waitingOf(steer) ? "tail" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
+        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, ...(agentKey(upstream) ? { agentKey: agentKey(upstream) } : {}), root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : steer && waitingOf(steer) ? "tail" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
         ...(host?.brief ? { brief: host.brief } : {}),
       });
       liveWords?.start(rec.id);
@@ -4810,8 +4576,6 @@ export function createAcpTurn(deps) {
         ownFiled: fenced && memory?.results ? (/** @type {string} */ p) => memory.results.filed(doorChat, p) : null,
         // The sites the chat's agents may act on in its browser (AT-D7).
         browserAllowed: chain && browsers ? (site) => browsers.allowed(chain, site) : null,
-        // A review rule's second look (HarnessV4_Space_Plan S3b): the Reviewer, in this chat.
-        look: deps.secondLook && (chain || chainRef) ? lookIn(deps.secondLook, String(chain || chainRef)) : null,
         // A routine's run acts through the connections' tools the person switched it on with (HarnessV4_SpacesPlugins_Plan
         // A2c), as the loop's own run does: Filament marked them on the chat as the run began; its workers get none.
         acts: !host && chain ? routineActs(archive?.metaOf(chain, ["routine"])) : null,
@@ -5536,7 +5300,7 @@ export function createAcpTurn(deps) {
      * one's came meanwhile (`mayHandOn`), the run stays open for it — its readers, the page's follow and the notes queued
      * at it carry on to that agent's —: this agent's end is said as `handed-on`, and the turn lets go of the run's stop
      * and Force stop (`runHeld`). → the run's end as it would have been said, where it stays open; else null.
-     * @param {"done" | "stopped" | "aborted" | "failed" | "paused"} status @param {Record<string, any>} [summary]
+     * @param {"done" | "stopped" | "aborted" | "failed"} status @param {Record<string, any>} [summary]
      * @param {{ handsOn?: boolean }} [o]
      * @returns {Promise<{ status: string, summary: Record<string, any> } | null>}
      */
@@ -5563,19 +5327,16 @@ export function createAcpTurn(deps) {
     /**
      * The record's `acp` block: how the turn ran and what it did, from its result, or from its facts as they stood when
      * it failed (HarnessV3-ACP AC2-5).
-     * @param {any} r @param {{ clientAction?: any, stoppedBy?: { by: string } | null }} [o]
+     * @param {any} r @param {{ stoppedBy?: { by: string } | null }} [o]
      */
-    const acpBlock = (r, { clientAction, stoppedBy = null } = {}) => ({
+    const acpBlock = (r, { stoppedBy = null } = {}) => ({
       sessionId: r.sessionId ?? null,
       cwd: r.cwd ?? null,
       reused: r.reused,
       seeded: r.seeded,
       resumed: r.resumed,
-      tools: [...renderer.lines],
-      bridge: r.bridge || null,
-      configuredBridge: acp.clientBridge || "prompts",
-      steering: r.steering || undefined,
-      toolStats: renderer.summary,
+      tools: turnCalls.lines,
+      toolStats: turnCalls.summary,
       modelUsage: r.modelUsage || undefined,
       linesAdded: r.linesAdded || 0,
       linesRemoved: r.linesRemoved || 0,
@@ -5591,8 +5352,6 @@ export function createAcpTurn(deps) {
       account: r.account || undefined,
       // What the turn gave the session of Filament's context, and through which channel (HarnessV3-ACP AC4-1).
       given: r.given || undefined,
-      clientAction,
-      continued: continuing || undefined,
       own: ownCycle ? true : undefined,
       // The turn's run (HarnessV3-ACP AC1-1): how it ended and what it did, counted.
       run: run.agent
@@ -5615,8 +5374,6 @@ export function createAcpTurn(deps) {
             reused: f.reused,
             seeded: f.seeded,
             resumed: f.resumed,
-            bridge: f.bridge,
-            steering: f.steering,
             linesAdded: f.linesAdded,
             linesRemoved: f.linesRemoved,
             agentModel: f.agentModel,
@@ -5844,14 +5601,14 @@ export function createAcpTurn(deps) {
      * What the agent's turn owes before the request ends, in Filament's words to it (AC6-1, AC6-4) — a graph task's
      * sub-agent that ended without its report is asked for it, once, as the loop's is; an agent whose turn holds a
      * door is woken with what its sub-agents sent — or null: a turn that ended by itself alone owes more — one its agent
-     * ended at a call kept from running as a cancel of its own (`keptEnd`) among them —, never one stopped, cut, waiting
-     * for the client or whose plan was sent back.
+     * ended at a call kept from running as a cancel of its own (`keptEnd`) among them —, never one stopped, cut or whose
+     * plan was sent back.
      * @param {any} r
      * @returns {Promise<string | MixedPrompt | null>}
      */
     const owed = async (r) => {
       // Nor one that ended for a move to another engine (`movedAway`): what it owes goes on there.
-      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || r?.clientAction || r?.planBack) return null;
+      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || r?.planBack) return null;
       // A prompt cancelled to follow a change of the chat's model or effort (`followInTurn`) goes on at once, on it, in
       // the same session: the words say what moved (`followSwitch`). One that ended by itself first owes what any turn
       // owes, and the change goes with the next prompt it owes, if any; else the chat's next turn runs on it.
@@ -5867,12 +5624,8 @@ export function createAcpTurn(deps) {
       // the agent (`wakeWent`).
       // An agent whose session ran no hook of Filament's as its turn would end — none given, or none that came as this one
       // ended where it may end without it (`endHookCame`, `endsUnhooked`) — hears with this prompt what its Stop hook's
-      // block would have said (`EndSaid`): the person's objection that waits first (`lateStill`), as the loop's late
-      // boundary says it — not while its sub-agents still owe their reports, whose wait goes first, as with its Stop hook
-      // (`stopSaid`) —, then a sub-agent's commands that still run before its run waits for them.
+      // block would have said (`EndSaid`): a sub-agent's commands that still run, before its run waits for them.
       const prompted = !endHooked || (endMayGoUnhooked && !endHookCame);
-      const late = prompted && (subShells || !doorTurn?.owes()) ? lateStill() : null;
-      if (late) return endPrompt(late);
       const shells = prompted ? shellsStill("prompt") : null;
       if (shells) return endPrompt(shells);
       if (host?.task && !taskReport && !reportAsked) {
@@ -6354,19 +6107,14 @@ export function createAcpTurn(deps) {
     // They are a harness session's alone: an outside client's `/status` or `/sessions` goes to its agent as typed. A
     // turn of the agent's own is no client's request: never a command, housekeeping, or a word to the agent; nor is a
     // sub-agent's brief, whatever it opens with. Read in the person's own words (`commandText`), as the send was judged.
-    const cmd = !session || toolResults.length || ownCycle || host || ownCall ? null : parseAgentCommand(commandText ?? lastUserText);
+    const cmd = !session || ownCycle || host || ownCall ? null : parseAgentCommand(commandText ?? lastUserText);
     /** @type {string | null} */
     let localReply = null;
     /** @type {string | null} */
     let localNote = null;
-    // Tool results for a turn Filament no longer has (it restarted, or waited too long for the client): say so, in words.
-    if (toolResults.length && !liveTurn) {
-      localReply = `_filament: the ${agentName} turn that asked for this has already ended (Filament restarted, or the answer came after ${acp.clientWaitMinutes || 60} minutes). Nothing was lost on disk; send your next message to continue in the same session._`;
-      localNote = `acp: ${toolResults.length} tool result(s) arrived for a turn Filament no longer has (${toolResults.map((r) => r.id.slice(-6)).join(", ")}); answered in words`;
-    }
     // Housekeeping requests (a client asking its model for a session title) must not become agent tasks: answered here,
     // or handed to a cheap API model through Filament's own front door when acp.housekeepingModel names one.
-    const hk = acp.housekeeping === "agent" || toolResults.length || ownCycle || host || ownCall ? null : detectHousekeeping(format, body);
+    const hk = acp.housekeeping === "agent" || ownCycle || host || ownCall ? null : detectHousekeeping(format, body);
     if (
       hk &&
       acp.housekeeping === "model" &&
@@ -6426,15 +6174,15 @@ export function createAcpTurn(deps) {
     }
     // A folder outside the roots (`fence` above), or one that is gone — a worktree removed, which its chat still names:
     // nothing of the agent's starts there, a command's neither, never in the folder the agent would fall back on (the
-    // home folder, `determineCwd`). The tool results its running turn waits for go on: that turn began where it works.
-    const refusedFolder = (fence?.why === "outside" || fence?.why === "missing") && !continuing ? folderRefusalOf(config(), String(cwdHint), fence) : null;
+    // home folder, `determineCwd`).
+    const refusedFolder = fence?.why === "outside" || fence?.why === "missing" ? folderRefusalOf(config(), String(cwdHint), fence) : null;
     if (refusedFolder && !localReply) {
       localReply = refusedFolder.text;
       localNote = `acp: refused — ${refusedFolder.note}; ${agentName} was not called`;
     }
     // Their chat without Full control works only where their fence lets a chat start (deps.js `agentsFolder`), judged at
     // each turn: one started under Full control in a folder the fence refuses works there no more once it is off.
-    const fencedOut = fenced && !ownCall && !continuing && cwdHint ? (deps.agentsFolder?.(String(cwdHint), agentDevice) ?? null) : null;
+    const fencedOut = fenced && !ownCall && cwdHint ? (deps.agentsFolder?.(String(cwdHint), agentDevice) ?? null) : null;
     if (fencedOut && !localReply) {
       localReply = fencedFolderWords(fencedOut);
       localNote = `acp: refused — another machine's agents' chat, fenced, in a folder their fence refuses; ${agentName} was not called`;
@@ -6494,12 +6242,12 @@ export function createAcpTurn(deps) {
       if (answer.body) body = answer.body;
     }
     // The person's session-start and prompt-submit hooks (k8: SS-24, TS-03), as the loop's turn runs them before its
-    // model reads the message (turn.js): for a chat's own turn of its agent, whichever agent it is — never a sub-agent's,
-    // a run of its own, or one that goes on with a client's results. A block refuses the turn in the hook's words, the
+    // model reads the message (turn.js): for a chat's own turn of its agent, whichever agent it is — never a sub-agent's
+    // or a run of its own. A block refuses the turn in the hook's words, the
     // agent not called; a session-start blocked or failed leaves the next turn to run them again. What the plugins'
     // session-start hooks said stands for the chat from here (`hooksSaid`, kept on its chain as the loop keeps it); what
     // the prompt-submit hooks said goes in the turn's first prompt after the person's words, in that prompt alone.
-    if (!localReply && personHooks && chatTurn && !host && !continuing && !ownCycle && memChain) {
+    if (!localReply && personHooks && chatTurn && !host && !ownCycle && memChain) {
       const doc = mem?.sit?.settings;
       const turnN = Number(mem?.prep?.turnN) || 0;
       const kept = memory.archive?.metaOf?.(memChain, ["hooksStarted"]) || {};
@@ -6541,9 +6289,8 @@ export function createAcpTurn(deps) {
     const answered = [];
     /** Whether the agent's turn failed: what it carried may never have reached the agent. */
     let agentFailed = false;
-    // The person's message goes to the agent now — no command Filament answered above, nor a client's results handed
-    // back: a chat's name may be read from it (memory's `messageSent`, app/chat-namer.js).
-    if (!localReply && !continuing && mem?.prep?.chain && mem.prep.turn) /** @type {any} */ (memory).messageSent?.(String(mem.prep.chain), Number(mem.prep.turn));
+    // The person's message goes to the agent now — no command Filament answered above: a chat's name may be read from it (memory's `messageSent`, app/chat-namer.js).
+    if (!localReply && mem?.prep?.chain && mem.prep.turn) /** @type {any} */ (memory).messageSent?.(String(mem.prep.chain), Number(mem.prep.turn));
     if (localReply) {
       // No agent runs, so no answer of Filament's goes to it: what this turn would work out as one goes lets go now, as
       // the run's end lets go of it (a sub-agent's own tail would stay with nothing to take it).
@@ -6565,232 +6312,216 @@ export function createAcpTurn(deps) {
         // A change that waits long in this turn with nothing said of it is weighed from its start (`stepWords`). The
         // turn's record begins here, where its end below lets go of it (`over`) by every road out: a message Filament
         // answers itself asks the agent nothing, and has none.
-        if (openFor && memChain) openFor.begin(memChain, { sealed: !ownCycle && !continuing });
+        if (openFor && memChain) openFor.begin(memChain, { sealed: !ownCycle });
         if (worktreesListed) worktreeReads = await worktreesListed;
-        if (continuing) {
-          // The client ran the tool Filament asked for; hand the results to the waiting agent and stream the rest of its turn here.
+        if (liveTurn && !liveTurn.done) {
+          await bridge.interrupt(liveTurn);
+          (rec.priorChanges ||= []).push("acp: the previous turn still ran; it was cancelled because a new message arrived");
+        }
+        // What the agent said after its previous turn ended is its own words, so it is always delivered; only Filament's
+        // prose label around it is gated. The rule that follows is structure, not commentary — it is what a chat
+        // client renders as a divider and models do not imitate it — but it is emitted only when the drain actually
+        // produced something visible. A buffer holding nothing but invisible events (notes, usage, config) would
+        // otherwise leave a stray divider hanging in the reply with nothing above it.
+        if (liveTurn && liveTurn.buffer.length) {
+          if (sayMeta)
+            onEvent({
+              type: "text",
+              own: true,
+              text: `_filament: from ${agentName}, after its previous turn ended:_\n`,
+            });
+          // Measured across text AND thoughts: a buffered thought is still buffered (not yet in col.text) at this
+          // point, and a `hide` thought will never become visible, so both cases are counted correctly.
+          const visible = () => col.text.length + (thoughtsMode === "hide" ? 0 : col.thought.length);
+          const hadVisible = visible();
+          const n = bridge.drain(liveTurn, onEvent);
           (rec.priorChanges ||= []).push(
-            `acp: continued the agent's turn with the client's result(s) for ${toolResults.map((r) => r.id.slice(-6)).join(", ")}`,
+            `acp: ${n} buffered event(s) from the previous turn delivered first${sayMeta ? "" : " (unlabelled in the reply, separated by a rule — acp.hints adds the label)"}`,
           );
-          // An agent that sends no raw messages (Codex's) names no message of its calls: its hooks wait for none (`messageOf`).
-          void openRun({ sessionId: liveTurn.sessionId, cwd: liveTurn.conv?.cwd || null, rawMessages: !!liveTurn.rawMessages, callsUnnamed: !liveTurn.rawMessages }, () => liveTurn.cancel?.());
-          const r = await orForced(bridge.resume({ turn: liveTurn, results: toolResults, onEvent: take, signal: clientAbort.signal }));
-          for (const a of r.settled || [])
-            rec.priorChanges.push(`acp: client ran ${a.name} for the agent (${a.kind})`);
-          result = forced ? r : r.res;
-        } else {
-          if (liveTurn && !liveTurn.done) {
-            const it = await bridge.interrupt(liveTurn, "the user sent a new message");
-            (rec.priorChanges ||= []).push(
-              `acp: the previous turn was still waiting for the client (${it.cancelledActions} action(s)); it was cancelled because a new message arrived`,
-            );
-          }
-          // The previous turn's buffered output is the AGENT's own words, so it is always delivered; only Filament's
-          // prose label around it is gated. The rule that follows is structure, not commentary — it is what a chat
-          // client renders as a divider and models do not imitate it — but it is emitted only when the drain actually
-          // produced something visible. A buffer holding nothing but invisible events (notes, usage, config) would
-          // otherwise leave a stray divider hanging in the reply with nothing above it.
-          if (liveTurn && liveTurn.buffer.length) {
-            if (sayMeta)
-              onEvent({
-                type: "text",
-                own: true,
-                text: `_filament: from ${agentName}'s previous turn, while it waited for the client:_\n`,
-              });
-            // Measured across text AND thoughts: a buffered thought is still buffered (not yet in col.text) at this
-            // point, and a `hide` thought will never become visible, so both cases are counted correctly.
-            const visible = () => col.text.length + (thoughtsMode === "hide" ? 0 : col.thought.length);
-            const hadVisible = visible();
-            const n = bridge.drain(liveTurn, onEvent);
-            (rec.priorChanges ||= []).push(
-              `acp: ${n} buffered event(s) from the previous turn delivered first${sayMeta ? "" : " (unlabelled in the reply, separated by a rule — acp.hints adds the label)"}`,
-            );
-            if (visible() !== hadVisible) onEvent({ type: "text", own: true, text: "\n---\n" });
-          }
-          // A move the person said step to cancels the agent's turn as a stop does (`moveCtl`), and is none.
-          const signal = AbortSignal.any([clientAbort.signal, stopCtl.signal, moveCtl.signal]);
-          const prompted = {
-            upstream,
-            modelId,
-            format,
-            body,
-            cwdHint,
-            headers: agentHeaders,
-            onEvent: take,
-            signal,
-            force: forceCtl.signal,
-            mode: modeOverride,
-            conversationId,
-            sessionPurpose,
-            cacheTtl: ownCall ? undefined : (host ? host.card?.cache : cardCacheOf(holdMeta, activeMeta)) ?? (sessionPurpose === "worker" ? host?.cacheDefault ?? workerCacheNow(config()) : undefined),
-            codexSpeed: harnessChat && takesCodexSpeed(upstream) ? host?.codexSpeed ?? peerSpeed?.choice ?? mem?.sit?.settings?.model?.codexSpeed : undefined,
-            codexSpeedInherited: host?.codexSpeedInherited ?? peerSpeed?.inherited ?? false,
-            effort: acp.effortTemplate ? null : effort,
-            resumeSessionId,
-            clientTools,
-            mcpBase: selfBase(),
-            // A sub-agent's run is judged by its session's switch under its own mode, its permission questions the
-            // developer's on its lead's timeline (AC6-1); a team's lead's under the chat's switch (decision 9).
-            // The words of a no to a worker's call — the developer's or its lead's — go into its run as a note: its
-            // agent hears only a reject (HarnessV3-TaskGraph-v2 TG2-D41). Every other turn of a harness chat, its
-            // page's or not, answers to the chat's switch, its questions waiting on its run as the page's do; one sent
-            // unattended has nobody to ask (HarnessV4_Overnight_Plan OV-D32 to OV-D34).
-            asks,
-            asker: harness ? askPage : host && registry ? workerAsker(registry, host, runs ? (text, from) => runs.steer(rec.id, { kind: "note", text, from }) : null) : chatTurn ? (unattended ? askNobody : askPage) : null,
-            permits: chatTurn || host ? sessionPermits() : ownCall ? READS_ONLY(launchEnv) : null,
-            // A call of Filament's own answers in its words: no prompt carries it on past a call it was kept from.
-            carriesOn: !ownCall,
-            // The harness chat the turn runs in: the agent's own turns show there (AC3-9).
-            chain: chatTurn ? chainRef : null,
-            toolsAt,
-            reseed,
-            recoverFold,
-            toolsStale,
-            // A window the agent names as it refuses a prompt for size is its model's from now on, as one named at a
-            // turn's end is (HarnessV4_Tasks C33).
-            windowSaid: (/** @type {number} */ tokens) => deps.noteAgentWindow?.(upstream.id, windowName, tokens),
-            // The chat's line as it stands, for the chat's own turn: one moved under what its agent holds makes room at
-            // the agent's next step (room-step.js). A sub-agent's line never moves, and Filament's own call has none.
-            lineNow: chatTurn && !ownCall ? lineNow : null,
-            // A change of the chat's model or effort, followed at the agent's next step where its bridge does so itself (the
-            // steer's `follows` "step", room-step.js); a call of Filament's own runs on what it was asked on.
-            follow: ownCall ? null : followHook,
-            ...(accountRoute ? { beforePrompt: accountRoute.beforePrompt, refreshAccount: accountRoute.refreshAccount } : host?.reservation ? { beforePrompt: host.reservation.verify } : {}),
-          };
-          // One prompt of the turn's to the agent: a lead's workers' reports go into it as they land (AC6-4). Once it
-          // has ended there is no way into it: what comes meanwhile waits for the next one. `ownTurns`: a later one's
-          // count of the turn's own user turns before its words (`ownTurnsOf`), which the session holds.
-          const prompt = (/** @type {any} */ b, ownTurns = 0, /** @type {{pictures:boolean} | undefined} */ reserved = undefined, /** @type {import("../adapters/agents/context.js").AgentContext["authored"]} */ follow = undefined) => {
-            if (side) side.ask = null;
-            // The first carries memory's blocks for the person's words and the list of the envelopes still sealed; the rest
-            // go without (EN-D6).
-            // A sub-agent's turn, which no chat shows a cycle of its agent's own, waits for the background tasks its agent
-            // left running and reads its answer to their end (the owner's D3 of 11-09), as long as its run waits for its
-            // background commands: one bound for the run, from its first wait, whichever prompt waits.
-            const tasksHeldMs = !host ? 0 : tasksUntil == null ? COMMANDS_HELD_MS : Math.max(0, tasksUntil - Date.now());
-            // Its own cancel, for a change of the chat's model or effort the turn follows from its next prompt
-            // (`followInTurn`); the model and effort it names, as the turn runs on them now (`takeSwitch`).
-            const step = new AbortController();
-            stepCtl = step;
-            hooksDue.clear();
-            // What the chat's copy says to dismiss is said only to an agent with the envelope tool (`dismissOk`).
-            // A prompt that ended without failing reached the agent, whatever it said — but one a Force stop gave up on,
-            // and one that failed, which leaves what it carried to be said again (`reachedNow`).
-            promptSaid.text = "";
-            promptSaid.worked = false;
-            const sent = bodyWithDismiss(b, dismissOk);
-            // Codex can reroute even after output starts. Its first word confirms the prompt reached the thread,
-            // but only the completed prompt can confirm that the selected model received these notes.
-            const checkRecipient = reserved && agentKey(upstream) === "codex";
-            const pending = checkRecipient ? promptNotes : null;
-            if (pending) promptNotes = null;
-            const authored = follow || authoredParts(sent.messages?.at(-1)?.content, !!beganBy, personBlocks);
-            if (authored && !follow && agentDelivery?.ids) Object.assign(authored, { ids: agentDelivery.ids });
-            const p = orForced(bridge.run({ ...prompted, modelId, effort: effortSent, reserved, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: { ...(firstContext || laterContext), authored, ...(firstContext && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, personBlocks }) }, body: sent, ...(ownTurns ? { ownTurns } : {}) })).then(
-              (r) => {
-                // Its one reply the agent's notice that its account's limit stops it, its prompt ended well with no call
-                // made (agy 1.5's "⚠ Individual quota reached. … Resets in 86h36m34s.", the owner's of 12-09): the
-                // prompt failed, as the error agy says the same words in fails it, and what it carried is said again.
-                const notice = forced || promptSaid.worked || r?.tools?.length || r?.stopReason !== "end_turn" ? null : limitNotice(promptSaid.text);
-                if (notice) {
-                  reaching = false;
-                  throw notice;
-                }
-                if (r?.stopReason === "cancelled") promptNotes = null;
-                if (!forced) reachedNow();
-                if (checkRecipient) {
-                  if (forced || r?.stopReason === "cancelled" || r?.rerouted || answeredAs(modelId, r?.agentModel || "") === "different") {
-                    if (switching?.reserved && reserved === switching.reserved) switching.reserved.unconfirmed = true;
-                  } else pending?.heard();
-                }
-                return r;
-              },
-              (e) => {
+          if (visible() !== hadVisible) onEvent({ type: "text", own: true, text: "\n---\n" });
+        }
+        // A move the person said step to cancels the agent's turn as a stop does (`moveCtl`), and is none.
+        const signal = AbortSignal.any([clientAbort.signal, stopCtl.signal, moveCtl.signal]);
+        const prompted = {
+          upstream,
+          modelId,
+          format,
+          body,
+          cwdHint,
+          headers: agentHeaders,
+          onEvent: take,
+          signal,
+          force: forceCtl.signal,
+          mode: modeOverride,
+          conversationId,
+          sessionPurpose,
+          cacheTtl: ownCall ? undefined : (host ? host.card?.cache : cardCacheOf(holdMeta, activeMeta)) ?? (sessionPurpose === "worker" ? host?.cacheDefault ?? workerCacheNow(config()) : undefined),
+          codexSpeed: harnessChat && takesCodexSpeed(upstream) ? host?.codexSpeed ?? peerSpeed?.choice ?? mem?.sit?.settings?.model?.codexSpeed : undefined,
+          codexSpeedInherited: host?.codexSpeedInherited ?? peerSpeed?.inherited ?? false,
+          effort: acp.effortTemplate ? null : effort,
+          resumeSessionId,
+          mcpBase: selfBase(),
+          // A sub-agent's run is judged by its session's switch under its own mode, its permission questions the
+          // developer's on its lead's timeline (AC6-1); a team's lead's under the chat's switch (decision 9).
+          // The words of a no to a worker's call — the developer's or its lead's — go into its run as a note: its
+          // agent hears only a reject (HarnessV3-TaskGraph-v2 TG2-D41). Every other turn of a harness chat, its
+          // page's or not, answers to the chat's switch, its questions waiting on its run as the page's do; one sent
+          // unattended has nobody to ask (HarnessV4_Overnight_Plan OV-D32 to OV-D34).
+          asks,
+          asker: harness ? askPage : host && registry ? workerAsker(registry, host, runs ? (text, from) => runs.steer(rec.id, { kind: "note", text, from }) : null) : chatTurn ? (unattended ? askNobody : askPage) : null,
+          permits: chatTurn || host ? sessionPermits() : ownCall ? READS_ONLY(launchEnv) : null,
+          // A call of Filament's own answers in its words: no prompt carries it on past a call it was kept from.
+          carriesOn: !ownCall,
+          // The harness chat the turn runs in: the agent's own turns show there (AC3-9).
+          chain: chatTurn ? chainRef : null,
+          toolsAt,
+          reseed,
+          recoverFold,
+          toolsStale,
+          // A window the agent names as it refuses a prompt for size is its model's from now on, as one named at a
+          // turn's end is (HarnessV4_Tasks C33).
+          windowSaid: (/** @type {number} */ tokens) => deps.noteAgentWindow?.(upstream.id, windowName, tokens),
+          // The chat's line as it stands, for the chat's own turn: one moved under what its agent holds makes room at
+          // the agent's next step (room-step.js). A sub-agent's line never moves, and Filament's own call has none.
+          lineNow: chatTurn && !ownCall ? lineNow : null,
+          // A change of the chat's model or effort, followed at the agent's next step where its bridge does so itself (the
+          // steer's `follows` "step", room-step.js); a call of Filament's own runs on what it was asked on.
+          follow: ownCall ? null : followHook,
+          ...(accountRoute ? { beforePrompt: accountRoute.beforePrompt, refreshAccount: accountRoute.refreshAccount } : host?.reservation ? { beforePrompt: host.reservation.verify } : {}),
+        };
+        // One prompt of the turn's to the agent: a lead's workers' reports go into it as they land (AC6-4). Once it
+        // has ended there is no way into it: what comes meanwhile waits for the next one. `ownTurns`: a later one's
+        // count of the turn's own user turns before its words (`ownTurnsOf`), which the session holds.
+        const prompt = (/** @type {any} */ b, ownTurns = 0, /** @type {{pictures:boolean} | undefined} */ reserved = undefined, /** @type {import("../adapters/agents/context.js").AgentContext["authored"]} */ follow = undefined) => {
+          if (side) side.ask = null;
+          // The first carries memory's blocks for the person's words and the list of the envelopes still sealed; the rest
+          // go without (EN-D6).
+          // A sub-agent's turn, which no chat shows a cycle of its agent's own, waits for the background tasks its agent
+          // left running and reads its answer to their end (the owner's D3 of 11-09), as long as its run waits for its
+          // background commands: one bound for the run, from its first wait, whichever prompt waits.
+          const tasksHeldMs = !host ? 0 : tasksUntil == null ? COMMANDS_HELD_MS : Math.max(0, tasksUntil - Date.now());
+          // Its own cancel, for a change of the chat's model or effort the turn follows from its next prompt
+          // (`followInTurn`); the model and effort it names, as the turn runs on them now (`takeSwitch`).
+          const step = new AbortController();
+          stepCtl = step;
+          hooksDue.clear();
+          // What the chat's copy says to dismiss is said only to an agent with the envelope tool (`dismissOk`).
+          // A prompt that ended without failing reached the agent, whatever it said — but one a Force stop gave up on,
+          // and one that failed, which leaves what it carried to be said again (`reachedNow`).
+          promptSaid.text = "";
+          promptSaid.worked = false;
+          const sent = bodyWithDismiss(b, dismissOk);
+          // Codex can reroute even after output starts. Its first word confirms the prompt reached the thread,
+          // but only the completed prompt can confirm that the selected model received these notes.
+          const checkRecipient = reserved && agentKey(upstream) === "codex";
+          const pending = checkRecipient ? promptNotes : null;
+          if (pending) promptNotes = null;
+          const authored = follow || authoredParts(sent.messages?.at(-1)?.content, !!beganBy, personBlocks);
+          if (authored && !follow && agentDelivery?.ids) Object.assign(authored, { ids: agentDelivery.ids });
+          const p = orForced(bridge.run({ ...prompted, modelId, effort: effortSent, reserved, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: { ...(firstContext || laterContext), authored, ...(firstContext && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, personBlocks }) }, body: sent, ...(ownTurns ? { ownTurns } : {}) })).then(
+            (r) => {
+              // Its one reply the agent's notice that its account's limit stops it, its prompt ended well with no call
+              // made (agy 1.5's "⚠ Individual quota reached. … Resets in 86h36m34s.", the owner's of 12-09): the
+              // prompt failed, as the error agy says the same words in fails it, and what it carried is said again.
+              const notice = forced || promptSaid.worked || r?.tools?.length || r?.stopReason !== "end_turn" ? null : limitNotice(promptSaid.text);
+              if (notice) {
                 reaching = false;
-                throw e;
-              },
-            );
-            firstContext = null;
-            const reports = doorTurn && pumpReports(doorTurn, p);
-            return p.catch(async (e) => {
-              // Process exit may end the turn before the live sender has returned the batch.
-              if (e?.liveDelivery && reports) await reports.catch(() => {});
-              throw e;
-            }).finally(() => {
-              if (stepCtl === step) stepCtl = null;
-              clearBgWait();
-              tasksWait = false;
-              steerTo(null);
-              // A compaction the agent never said the end of ends with its prompt: the next one is not held for it.
-              compacting?.release();
-            });
-          };
-          // A side agent's follow-up past its line, on an agent with no compaction of its own, makes room first: a fresh
-          // session takes it up from the summary (`exchangesGiveWay`).
-          if (host && !ownCycle) body = (await exchangesGiveWay(signal)) || body;
-          // A turn the agent began by itself holds the door too (the owner's list of 11-08: an agent woken by its own
-          // background work was refused Filament's agent and wait, for want of a turn of the person's): it is a whole
-          // turn of the chat — the lock, the Stop, the session's switch — and what its sub-agents send goes into it.
-          if (offer && memChain) openLaunch(launchOffer, memChain);
-          // A sub-agent's run hears its own background commands and stays open for them (h1).
-          else if (host && memChain) openCommands(memChain, host.id);
-          if (ownCycle && bridge.listen) {
-            const p = orForced(
-              bridge.listen({
-                upstream,
-                sessionId: ownCycle.sessionId,
-                onEvent: take,
-                signal,
-                force: forceCtl.signal,
-                asks,
-                asker: harness ? askPage : null,
-                permits: harness ? sessionPermits() : null,
-                toolsAt,
-                // Where the cycle sits in the chat's history: past the turns the chat had with another model since, which
-                // its session still owes.
-                place: ownCycle.place ?? null,
-              }),
-            );
-            if (doorTurn) void pumpReports(doorTurn, p);
-            result = await p;
-          } else result = await prompt(body, 0, switching?.reserved);
-          answered.push(result);
-          // What the turn still owes goes to the agent as its next prompt, in the same session and run, within this
-          // request (AC6-1, AC6-D4), after the turn so far; the turn is the prompts' together.
-          for (let owes = ownCycle ? null : await owed(result); owes; owes = await owed(result)) {
-            // The change of the chat's model or effort the turn follows from here goes with it (`followSwitch`).
-            const more = followSwitch(owes);
-            const { text: words, person, filament, spans, alone } = typeof more === "string"
-              ? { text: more, person: [], filament: [more], spans: undefined, alone: [] }
-              : mixedPrompt(more);
-            const soFar = run.agent?.archive() || { work: [], final: [] };
-            const held = /** @type {import("../adapters/agents/turn-bridge.js").FollowNotes | null} */ (promptNotes);
-            const input = held ? carryOnPrompt([{ text: words, by: "filament" }, ...held.sent]) : words;
-            const pictures = [...(result[WAKE_IMAGES] || []), ...(held?.images || [])];
-            const asked = followedBody(body, soFar, input, pictures);
-            const retract = run.agent?.prompted(words, spans, alone);
-            const missed = /** @type {((uncertain: boolean) => void) | null} */ (wakeMissed);
-            wakeMissed = null;
-            const ids = missed && bridge.separateDelivery && typeof more !== "string"
-              ? more.flatMap(part => typeof part !== "string" && part.by === "filament" ? [wakeIds.get(part) || ""] : [])
-              : undefined;
-            const next = await prompt(asked, ownTurnsOf(format, soFar), held ? { pictures: !!held.images.length } : undefined, {
-              ...(!words && !held ? { wakeOnly: true } : {}),
-              ...(ids && { ids }),
-              filament: [...filament, ...(held?.sent || []).filter(m => m.by === "filament").map(m => m.text)].map(s => withDismiss(s, dismissOk)),
-              person: [...person, ...(held?.sent || []).filter(m => m.by === "person").map(m => m.text)].join("\n\n"),
-            }).catch((e) => {
-              const delivery = deliveryFailure(e, !!missed);
-              if (delivery && !e?.liveDelivery) {
-                retract?.();
-                missed?.(delivery === "unknown");
-                if (agentDelivery) agentDelivery.follow = delivery;
+                throw notice;
               }
+              if (r?.stopReason === "cancelled") promptNotes = null;
+              if (!forced) reachedNow();
+              if (checkRecipient) {
+                if (forced || r?.stopReason === "cancelled" || r?.rerouted || answeredAs(modelId, r?.agentModel || "") === "different") {
+                  if (switching?.reserved && reserved === switching.reserved) switching.reserved.unconfirmed = true;
+                } else pending?.heard();
+              }
+              return r;
+            },
+            (e) => {
+              reaching = false;
               throw e;
-            });
-            answered.push(next);
-            result = joinTurns(result, next);
-          }
+            },
+          );
+          firstContext = null;
+          const reports = doorTurn && pumpReports(doorTurn, p);
+          return p.catch(async (e) => {
+            // Process exit may end the turn before the live sender has returned the batch.
+            if (e?.liveDelivery && reports) await reports.catch(() => {});
+            throw e;
+          }).finally(() => {
+            if (stepCtl === step) stepCtl = null;
+            clearBgWait();
+            tasksWait = false;
+            steerTo(null);
+            // A compaction the agent never said the end of ends with its prompt: the next one is not held for it.
+            compacting?.release();
+          });
+        };
+        // A side agent's follow-up past its line, on an agent with no compaction of its own, makes room first: a fresh
+        // session takes it up from the summary (`exchangesGiveWay`).
+        if (host && !ownCycle) body = (await exchangesGiveWay(signal)) || body;
+        // A turn the agent began by itself holds the door too (the owner's list of 11-08: an agent woken by its own
+        // background work was refused Filament's agent and wait, for want of a turn of the person's): it is a whole
+        // turn of the chat — the lock, the Stop, the session's switch — and what its sub-agents send goes into it.
+        if (offer && memChain) openLaunch(launchOffer, memChain);
+        // A sub-agent's run hears its own background commands and stays open for them (h1).
+        else if (host && memChain) openCommands(memChain, host.id);
+        if (ownCycle && bridge.listen) {
+          const p = orForced(
+            bridge.listen({
+              upstream,
+              sessionId: ownCycle.sessionId,
+              onEvent: take,
+              signal,
+              force: forceCtl.signal,
+              asks,
+              asker: harness ? askPage : null,
+              permits: harness ? sessionPermits() : null,
+              toolsAt,
+              // Where the cycle sits in the chat's history: past the turns the chat had with another model since, which
+              // its session still owes.
+              place: ownCycle.place ?? null,
+            }),
+          );
+          if (doorTurn) void pumpReports(doorTurn, p);
+          result = await p;
+        } else result = await prompt(body, 0, switching?.reserved);
+        answered.push(result);
+        // What the turn still owes goes to the agent as its next prompt, in the same session and run, within this
+        // request (AC6-1, AC6-D4), after the turn so far; the turn is the prompts' together.
+        for (let owes = ownCycle ? null : await owed(result); owes; owes = await owed(result)) {
+          // The change of the chat's model or effort the turn follows from here goes with it (`followSwitch`).
+          const more = followSwitch(owes);
+          const { text: words, person, filament, spans, alone } = typeof more === "string"
+            ? { text: more, person: [], filament: [more], spans: undefined, alone: [] }
+            : mixedPrompt(more);
+          const soFar = run.agent?.archive() || { work: [], final: [] };
+          const held = /** @type {import("../adapters/agents/turn-bridge.js").FollowNotes | null} */ (promptNotes);
+          const input = held ? carryOnPrompt([{ text: words, by: "filament" }, ...held.sent]) : words;
+          const pictures = [...(result[WAKE_IMAGES] || []), ...(held?.images || [])];
+          const asked = followedBody(body, soFar, input, pictures);
+          const retract = run.agent?.prompted(words, spans, alone);
+          const missed = /** @type {((uncertain: boolean) => void) | null} */ (wakeMissed);
+          wakeMissed = null;
+          const ids = missed && bridge.separateDelivery && typeof more !== "string"
+            ? more.flatMap(part => typeof part !== "string" && part.by === "filament" ? [wakeIds.get(part) || ""] : [])
+            : undefined;
+          const next = await prompt(asked, ownTurnsOf(format, soFar), held ? { pictures: !!held.images.length } : undefined, {
+            ...(!words && !held ? { wakeOnly: true } : {}),
+            ...(ids && { ids }),
+            filament: [...filament, ...(held?.sent || []).filter(m => m.by === "filament").map(m => m.text)].map(s => withDismiss(s, dismissOk)),
+            person: [...person, ...(held?.sent || []).filter(m => m.by === "person").map(m => m.text)].join("\n\n"),
+          }).catch((e) => {
+            const delivery = deliveryFailure(e, !!missed);
+            if (delivery && !e?.liveDelivery) {
+              retract?.();
+              missed?.(delivery === "unknown");
+              if (agentDelivery) agentDelivery.follow = delivery;
+            }
+            throw e;
+          });
+          answered.push(next);
+          result = joinTurns(result, next);
         }
       } catch (/** @type {any} */ e) {
         agentFailed = true;
@@ -7123,7 +6854,7 @@ export function createAcpTurn(deps) {
     // line as the reply's last block —, no stop of anyone's. A stop that came as well is the turn's end.
     // Set by `moveIfAsked` as the agent's events came: read as its type, not as the null it was declared with.
     const away = /** @type {{ line: string, to: string } | null} */ (movedAway);
-    const moveEnded = away && !stoppedBy && !clientAbort.signal.aborted && !result?.clientAction ? away : null;
+    const moveEnded = away && !stoppedBy && !clientAbort.signal.aborted ? away : null;
     if (moveEnded) {
       events.publish(topic, { type: "notice", kind: "moved", text: moveEnded.line });
       collector.breakBlock();
@@ -7131,42 +6862,6 @@ export function createAcpTurn(deps) {
       onEvent({ type: "text", own: true, text: apart + moveEnded.line });
       (rec.priorChanges ||= []).push(`acp: the person moved the chat to ${moveEnded.to} while the turn ran: ${agentName} cancelled its turn once a call of its own ended, and the next turn goes on there`);
     }
-    // The agent needs the client's hands: this reply ends with the tool call; the turn waits for the next request.
-    /** @type {any} */
-    let action = null;
-    /** @type {any} */
-    let actionTurn = null;
-    /** @type {any[]} */
-    let actions = [];
-    if (result && result.clientAction) {
-      action = result.clientAction;
-      actions = result.clientActions || [action];
-      actionTurn = result.turn;
-      const seen = actionTurn.notesSeen || 0;
-      const fresh = (actionTurn.notes || []).slice(seen);
-      actionTurn.notesSeen = (actionTurn.notes || []).length;
-      result = {
-        structured: (actionTurn.structured || []).filter((s) => s.at >= seen),
-        notes: [
-          ...fresh,
-          `acp: ${agentName} needs the client's ${[...new Set(actions.map((a) => a.kind))].join(", ")}: asked the client to run ${actions.map((a) => a.name).join(", ")}${actions.length > 1 ? ` (${actions.length} calls in one reply)` : ""}; the turn continues when the client answers`,
-        ],
-        stopReason: "tool_use",
-        sessionId: actionTurn.sessionId,
-        cwd: actionTurn.conv?.cwd || null,
-        reused: true,
-        seeded: false,
-        resumed: false,
-        title: actionTurn.conv?.title || null,
-        bridge: actionTurn.bridgeEffective ?? null,
-        steering: !!actionTurn.conv?.steering,
-      };
-    } else if (continuing && !forced && result && Array.isArray(result.notes))
-      result = {
-        ...result,
-        notes: result.notes.slice(liveTurn.notesSeen || 0),
-        structured: (result.structured || []).filter((s) => s.at >= (liveTurn.notesSeen || 0)),
-      };
     // How what the turn's end settles went is the record's.
     await settleEnd();
     sayWaited();
@@ -7174,7 +6869,7 @@ export function createAcpTurn(deps) {
     const structured = [...(rec._priorNotes || []), ...(result.structured || []).map((s) => s.note)];
     if (structured.length) rec.notes = structured;
     if (effortNote) rec.changes.push(effortNote);
-    // Filament's own voice, gated by `sayMeta` (defined with the renderer settings above). The CALLER decides whether
+    // Filament's own voice, gated by `sayMeta` (defined above). The CALLER decides whether
     // to speak — by passing text or null — because some cases must be said regardless of the setting (a turn that
     // failed with nothing to read). This helper only renders the decision and makes sure the record always has it.
     const meta = (text, note) => {
@@ -7189,7 +6884,7 @@ export function createAcpTurn(deps) {
     // (`endedAs`), the wire's own word kept in the record's note below.
     const keptEnd = result.keptEnd || null;
     const endedAs = keptEnd ? "end_turn" : result.stopReason;
-    const stopWords = action || stoppedBy || result.planBack || moveEnded ? null : keptEnd ? describeKeptEnd(keptEnd, agentName) : describeStopReason(result.stopReason, agentName, { harness: chatTurn });
+    const stopWords = stoppedBy || result.planBack || moveEnded ? null : keptEnd ? describeKeptEnd(keptEnd, agentName) : describeStopReason(result.stopReason, agentName, { harness: chatTurn });
     // When Filament may explain an unusual stop reason in the reply itself:
     //   • the turn FAILED (refusal, cancelled) — there is no answer to read, and most chat clients do not surface the
     //     mapped stop reason, so without a sentence the user just sees silence or a stray tool line;
@@ -7219,7 +6914,7 @@ export function createAcpTurn(deps) {
     //   • `hints` — conveniences and things the user can see for themselves (the turn's record shows the model, mode
     //     and folder in force). Gated on `acp.hints`, which is off by default: they are chatter in the client's context.
     // A stopped turn's note is its reply's last block.
-    if (!localReply && !action && !stoppedBy && !ownCall) {
+    if (!localReply && !stoppedBy && !ownCall) {
       const convH = bridge.peekByRequest({
         upstream,
         format,
@@ -7258,7 +6953,7 @@ export function createAcpTurn(deps) {
     }
     // The model that answered, where it is not the turn's (`weighModel`): on the record, and said where it is due —
     // never into a reply Filament answered itself, one that goes on at the client, or one that ends in a stop's note.
-    weighModel(result, { ended: true, quiet: !!localReply || !!action || (!!stoppedBy && !chatTurn) });
+    weighModel(result, { ended: true, quiet: !!localReply || (!!stoppedBy && !chatTurn) });
     const otherSaid = otherRecord();
     if (otherSaid) rec.changes.push(otherSaid);
     // Exact usage when the agent reports it (Claude Code); otherwise the estimate computed alongside the turn.
@@ -7321,7 +7016,7 @@ export function createAcpTurn(deps) {
     // A turn the client hung up on resolves (the bridge cancels it) instead of rejecting, so it lands here: it is
     // neither a delivered reply nor the agent's fault — the same `aborted` the provider path records.
     const hungUp = clientAbort.signal.aborted;
-    const status = action ? "paused" : stoppedBy ? "stopped" : hungUp ? "aborted" : "done";
+    const status = stoppedBy ? "stopped" : hungUp ? "aborted" : "done";
     // What the turn cost, its sub-agents counted, as the loop's run says its own (`childCostUsd`; HarnessV4_Tasks B12).
     // And the forks that weighed the person's notes aside (k16), as the loop's run counts its forks'.
     const forks = weighedSpend(result.account);
@@ -7390,28 +7085,13 @@ export function createAcpTurn(deps) {
         usd: billed,
         ms: Date.now() - startedAt,
       });
-    /** @type {{ id: string, name: string, args: string, input: any }[]} */
-    let actionCalls = []; // the client-action tool calls this turn, hoisted so the memory bookkeeping below can archive them
-    if (action) {
-      const calls = actions.map((a) => ({
-        id: a.id,
-        name: a.name,
-        args: JSON.stringify(a.input || {}),
-        input: a.input || {},
-      }));
-      actionCalls = calls;
-      if (stream) wire.endWithActions(calls, usageObj);
-      else wire.sendActions(col, calls, usageObj);
-      actionTurn.renderer = renderer;
-      bridge.detach(actionTurn);
-    } else if (stream) wire.endStream(stopReason, usageObj);
+    if (stream) wire.endStream(stopReason, usageObj);
     else wire.sendMessage(col, stopReason, usageObj);
     // Memory: the agent's turn goes into the archive (final text and the tools it called), and injected items are scored.
     // A sub-agent's run opens no turn — the registry's request is memory-quiet — so nothing of its conversation is
     // archived on the session it rode.
     if (mem?.prep?.turn) {
       try {
-        const memCalls = actionCalls;
         // A harness chat's turn is archived as a loop turn is (HarnessV3-ACP AC1-8): each round's words and calls with
         // the results the model read, then the closing words and Filament's own closing lines. An outside client's
         // archive keeps its reply as the client holds it.
@@ -7432,16 +7112,9 @@ export function createAcpTurn(deps) {
                 : own.work.length
                   ? [{ type: "text", text: EMPTY_REPLY_LINE }]
                   : []
-              : [
-                  ...(col.text ? [{ type: "text", text: col.text }] : []),
-                  ...memCalls.map((c) => {
-                    let input = {};
-                    try {
-                      input = JSON.parse(c.args || "{}");
-                    } catch {}
-                    return { type: "tool_use", id: c.id, name: c.name, input };
-                  }),
-                ],
+              : col.text
+                ? [{ type: "text", text: col.text }]
+                : [],
           },
           ...(own ? { workMessages: own.work } : {}),
           // How the turn ended, for those who hear it finished before its record's facts say.
@@ -7540,7 +7213,7 @@ export function createAcpTurn(deps) {
         stopReason: endedAs || "end_turn",
         thinkingChars: col.thought.length,
         textChars: col.text.length,
-        acp: acpBlock(result, { clientAction: action ? { kind: action.kind, tool: action.name, calls: actions.length } : undefined, stoppedBy }),
+        acp: acpBlock(result, { stoppedBy }),
       },
     );
   }

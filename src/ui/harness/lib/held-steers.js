@@ -6,7 +6,7 @@
 // ended first), handed back to go out as the next message.
 
 /**
- * @typedef {{ id: string, kind: "note" | "veto", text: string, overrules?: any[], use?: string[], weigh?: true }} HeldSteer
+ * @typedef {{ id: string, kind: "note", text: string, overrules?: any[], use?: string[], weigh?: true }} HeldSteer
  *   `overrules`: whose answers the message overrules (HarnessV4_Tasks E15 step 3) — they go with it; `use`: the agents'
  *   tags its words name with an `@` past their start, for the main agent to use (HarnessV4_OneAgent_Plan OA2); `weigh`:
  *   a fork of the turn weighs it first, as the person asked (the owner's of 11-05)
@@ -23,13 +23,13 @@ export function createHeldSteers({ post }) {
   return {
     /**
      * Hold a message for the run to come.
-     * @param {"note" | "veto"} kind @param {string} text @param {any[]} [overrules] @param {{ use?: string[], weigh?: boolean }} [carry]
+     * @param {string} text @param {any[]} [overrules] @param {{ use?: string[], weigh?: boolean }} [carry]
      * @returns {HeldSteer}
      */
-    hold(kind, text, overrules = [], carry = {}) {
+    hold(text, overrules = [], carry = {}) {
       const use = carry.use || [];
       /** @type {HeldSteer} */
-      const m = { id: `held-${++n}-${Date.now().toString(36)}`, kind, text: String(text), ...(overrules.length ? { overrules } : {}), ...(use.length ? { use } : {}), ...(kind === "note" && carry.weigh ? { weigh: /** @type {const} */ (true) } : {}) };
+      const m = { id: `held-${++n}-${Date.now().toString(36)}`, kind: "note", text: String(text), ...(overrules.length ? { overrules } : {}), ...(use.length ? { use } : {}), ...(carry.weigh ? { weigh: /** @type {const} */ (true) } : {}) };
       held.push(m);
       return m;
     },

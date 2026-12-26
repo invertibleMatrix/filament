@@ -119,7 +119,7 @@ const bringsBack = (b) => b?.archived === false;
  * folders, hooks and servers it takes for its own project's; a Codex account's reset credit spent. One switched off
  * or picked an account for is no press; one removed is, where that starts another beneath.
  * And what a second read found answering with no press (s-rows, 11-12), each weighed where its row finds what is kept:
- * the rows that write the configuration a piece at a time — a provider added or changed, a model's backups — by the configuration's
+ * the rows that write the configuration a piece at a time — a provider added or changed — by the configuration's
  * own weigher (config.js `pressNeeded`), which reads a kept key sent to an address it did not go to
  * (session-settings.js `keysMove`); a Space of your own made reading past its folder, or its reach widened
  * (own-spaces.js `widens`); an archived project brought back, which arms its routines and watchers again.
@@ -207,7 +207,6 @@ export const PRESS_TABLE = [
   ["GET /requests", READS],
   ["GET /ops", READS],
   ["POST /requests/:id/cancel", NARROWS],
-  ["GET /requests/:id/composition", READS],
   ["GET /requests/:id*", READS],
   ["GET /usage/summary", READS],
   ["GET /usage/days", READS],
@@ -227,8 +226,6 @@ export const PRESS_TABLE = [
   ["POST /keys/rotate", ALWAYS],
   ["GET /keys", ALWAYS],
   ["POST /dry-run", READS],
-  ["GET /failover", READS],
-  ["POST /failover", SETTING],
   ["GET /env-pass", READS],
   ["PUT /env-pass/:name", ALWAYS],
   ["DELETE /env-pass/:name", NARROWS],
@@ -293,16 +290,13 @@ export const PRESS_TABLE = [
   ["POST /memory/uninstall", NARROWS],
   ["GET /memory/jobs/:id", READS],
   ["POST /memory/jobs/:id/stop", NARROWS],
-  ["POST /memory/recall", READS],
   ["POST /memory/remember", WORDS],
   ["POST /memory/forget", NARROWS],
-  ["GET /memory/items", READS],
   ["POST /memory/items/:id", kept("memory.js")],
   ["POST /memory/items/:id/correct", kept("memory.js")],
   ["GET /memory/items/:id/history", READS],
   ["GET /memory/sessions", READS],
   ["GET /memory/sessions/:id/turns/:n/memory", READS],
-  ["GET /memory/sessions/:id/lineage", READS],
   ["GET /memory/sessions/:id/changes", READS],
   ["GET /memory/sessions/:id/outputs", READS],
   ["GET /memory/sessions/:id", READS],
@@ -314,16 +308,8 @@ export const PRESS_TABLE = [
   ["POST /memory/projects/everything", SETTING],
   ["POST /memory/projects/:id/archive", body(bringsBack)],
   ["POST /memory/projects/:id/delete", NARROWS],
-  ["GET /memory/turns/:id", READS],
-  ["POST /memory/injection-items", READS],
-  ["GET /memory/activity", READS],
-  ["GET /memory/benchmark", READS],
   ["GET /memory/traffic", READS],
   ["GET /memory/usage", READS],
-  ["GET /memory/usage.csv", READS],
-  ["GET /memory/identity", READS],
-  ["POST /memory/identity", WORDS],
-  ["DELETE /memory/identity", NARROWS],
   ["POST /memory/backup", SETTING],
   ["GET /memory/backups", READS],
   ["POST /memory/restore", ALWAYS],
@@ -332,7 +318,6 @@ export const PRESS_TABLE = [
   ["GET /memory/inbox", READS],
   ["POST /memory/inbox/:id", WORDS],
   ["POST /memory/curator/run", SETTING],
-  ["GET /memory/curator/runs", READS],
   ["GET /memory/models", READS],
   ["GET /memory/mcp", READS],
   ["POST /memory/models", SETTING],
@@ -341,21 +326,12 @@ export const PRESS_TABLE = [
   ["GET /memory/claims", READS],
   ["GET /memory/claims/:id", READS],
   ["GET /memory/dossier", READS],
-  ["GET /memory/pages", READS],
   ["GET /memory/outcomes", READS],
-  ["GET /memory/metrics", READS],
-  ["POST /memory/curator/runs/:id/undo", NARROWS],
-  ["POST /memory/hygiene", SETTING],
-  ["POST /memory/diagnose", READS],
-  ["POST /memory/reindex", SETTING],
-  ["GET /memory/sources", READS],
   ["GET /memory/import/overview", READS],
   ["GET /memory/import/chats", READS],
   ["PUT /memory/import/prefs", SETTING],
   ["POST /memory/import/chosen", SETTING],
   ["POST /memory/import/sync", SETTING],
-  ["POST /memory/import", SETTING],
-  ["POST /memory/mirror", SETTING],
   ["POST /memory/backfill", SETTING],
   // runs.js
   ["GET /runs/images/:ref", READS],
@@ -483,7 +459,6 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/move", READS],
   ["POST /sessions/:id/move", CHAT],
   ["POST /sessions/:id/move/back", CHAT],
-  ["POST /sessions/:id/replay-compare", body((b) => asksLess({ patch: b?.settings }))],
   ["POST /sessions/:id/recall", CHAT],
   ["GET /sessions/:id/instructions", READS],
   ["POST /sessions/draft-start", READS],
@@ -594,7 +569,6 @@ export const PRESS_TABLE = [
   ["DELETE /upstreams/:id", NARROWS],
   // model-routes.js
   ["GET /model-routes", READS],
-  ["PUT /model-routes", kept("config.js `pressNeeded`, from model-routes.js through app/model-routes.js `setBackups`")],
   // artifacts.js
   ["GET /artifacts", READS],
   // An artifact's address with a pass of its own: it changes nothing, and opens what the page frames already.

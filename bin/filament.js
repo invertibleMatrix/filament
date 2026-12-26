@@ -73,7 +73,7 @@ else {
     console.log(!k ? "(no key configured)" : has("--reveal") && process.stdout.isTTY ? k : `${k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "…"} (--reveal at a terminal prints it whole)`);
   }
   else if (cmd === "where") { const { loadConfig } = await import("../src/config.js"); const { file } = loadConfig(dataDir); console.log(`data dir:    ${dataDir}\nconfig file: ${file}`); }
-  else if (cmd === "doctor") { const { runDoctor, formatDoctor } = await import("../src/doctor.js"); const report = await runDoctor({ dataDir, turn: has("--turn"), agentFilter: opt("--agent") || null }); console.log(formatDoctor(report)); process.exitCode = report.summary.fail ? 1 : 0; }
+  else if (cmd === "doctor") { const { runDoctor, formatDoctor } = await import("../src/cli/doctor.js"); const report = await runDoctor({ dataDir, turn: has("--turn"), agentFilter: opt("--agent") || null }); console.log(formatDoctor(report)); process.exitCode = report.summary.fail ? 1 : 0; }
   else if (cmd === "start") await start(dataDir);
   else {
     const { runCli } = await import("../src/cli/main.js");

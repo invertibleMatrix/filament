@@ -53,7 +53,7 @@ test("a harness chat's own coding agent is offered come_back; its call sets the 
 test("its Claude Code is opened without its own timers wherever Filament's server serves a chat's agent or a sub-agent", () => {
   /** @param {Record<string, any>} want @param {boolean} [http] */
   const plan = (want, http = true) =>
-    planToolset(/** @type {any} */ ({ relay: false, acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http } } } }, profile: { rawMessages: true }, turn: { bridge: "prompts" }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [], ...want }));
+    planToolset(/** @type {any} */ ({ relay: false, acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http } } } }, profile: { rawMessages: true }, turn: { bridge: "prompts" }, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [], ...want }));
   const off = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.disallowedTools;
   assert.deepEqual(CLAUDE_OWN_WAKES, ["CronCreate", "CronDelete", "CronList", "ScheduleWakeup"]);
   assert.deepEqual(off(plan({ launchWanted: "agent" })), ["Agent", "Task", ...CLAUDE_OWN_WAKES], "the chat's own agent");
@@ -67,7 +67,7 @@ test("its Claude Code is opened without its own timers wherever Filament's serve
 test("a sub-agent's Claude Code is opened without its own sub-agent tool, as the loop's sub-agents launch none, with Filament's server or without", () => {
   /** @param {boolean} http */
   const sub = (http) =>
-    planToolset(/** @type {any} */ ({ relay: false, acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http } } } }, profile: { rawMessages: true }, turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [] }));
+    planToolset(/** @type {any} */ ({ relay: false, acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http } } } }, profile: { rawMessages: true }, turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } }, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [] }));
   const off = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.disallowedTools || [];
   assert.ok(["Agent", "Task"].every((t) => off(sub(true)).includes(t)), "beside Filament's server");
   assert.deepEqual(off(sub(false)), ["Agent", "Task", ...CLAUDE_OWN_ASK, ...CLAUDE_OWN_FLOWS], "with no server of Filament's: still none of its own, and no question to the person (k4)");

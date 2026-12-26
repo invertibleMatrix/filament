@@ -48,7 +48,7 @@
  *   model a session moved to is handed with its first prompt or request (sessions/reattach.js `handoverFor`), from the
  *   model that answered last; `after`, the newest turn the side moved to held already, whose own went unhanded; `held`,
  *   its task graph's part and the handover without it
- * @property {boolean} [unattended]  a session turn nobody is at the page for: Filament's replay of a session in a copy
+ * @property {boolean} [unattended]  a session turn nobody is at the page for: a program sent it
  *   (HarnessV4_Tasks C26), where a coding agent's request its mode asks about is refused at once
  *   (HarnessV4_Overnight_Plan OV-D34)
  * @property {(live?: import("../sessions/compactor.js").LiveSummary | null, rounds?: Promise<import("../sessions/reattach.js").RoundCoverage | null>) => Promise<{ history: any[], ahead?: any[], joins?: boolean, openings?: ReturnType<typeof import("../agent/openings.js").openingsOf>, id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string, covered?: boolean }>} [earlier]  a session turn of Filament's own

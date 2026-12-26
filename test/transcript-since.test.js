@@ -271,7 +271,7 @@ describe("the transcript read past a version", () => {
     let held = heldOf(id, real.transcript(id, { work: "held" }));
     const tick = () => new Promise((r) => setTimeout(r, 5));
     await tick();
-    await real.rewindTo(id, { turn: 3, what: "conversation" });
+    archive.mergeMeta(id, { rewind: { at: Date.now(), turn: 3, what: "files", places: [], spots: [], files: 1 } });
     await tick();
     // A command Filament answers ends no rewind.
     memory.recordCommandTurn({ chainRef: id, composed: true }, { requestId: "c5", userText: "/help", answerText: "The commands." });
@@ -284,41 +284,14 @@ describe("the transcript read past a version", () => {
       return { tr: sent.value, rows: sent.rows };
     };
     const first = again();
-    assert.deepEqual(first.tr.turns.map((/** @type {any} */ t) => t.n), [3, 4, 5], "the rewound line and the command");
-    assert.deepEqual(first.rows, [3, 4, 5], "no other turn's row read");
+    assert.deepEqual(first.tr.turns.map((/** @type {any} */ t) => t.n), [5], "the command");
+    assert.deepEqual(first.rows, [5], "no other turn's row read");
     assert.equal(first.tr.rewind?.turn, 3, "the rewind stands");
     await tick();
     turnOf(id, 6);
     const next = again();
     assert.deepEqual(next.rows, [6]);
     assert.equal(next.tr.rewind, undefined, "a turn after it ends it");
-  });
-
-  // (changed in the open: such a turn went on the rewound line with the rest, unseen; the rewind is refused instead, and
-  // the person confirms the list the turn is on)
-  test("a turn that starts while a rewind works on its files stops it: nothing is rewound until the new list is confirmed", async () => {
-    const real = createSessions({ memory, config, pipeline: { handle: async () => {} }, ops, log: () => {}, forkSession: async () => ({}), now: Date.now });
-    const { id } = real.create({ cwd: folder, model: "agent/m", preset: "plain" });
-    for (let i = 1; i <= 3; i++) turnOf(id, i);
-    await new Promise((r) => setTimeout(r, 5));
-    // A coding agent's own turn begins as the rewind works out which files go back: its row, as memory begins one.
-    const rounds = memory.roundsOf;
-    /** @type {any} */
-    let begun = null;
-    memory.roundsOf = (/** @type {Parameters<typeof rounds>} */ ...args) => {
-      begun ??= archive.beginTurn(id, { requestId: "own4", model: "agent/m", client: "harness", own: { agent: "Claude Code", tasks: [] }, userMessage: { role: "user", content: [{ type: "text", text: "A background task ended (completed): done." }] } });
-      return rounds.apply(memory, args);
-    };
-    try {
-      await assert.rejects(real.rewindTo(id, { turn: 2, what: "conversation" }), /The rewind changed/);
-    } finally {
-      memory.roundsOf = rounds;
-    }
-    assert.ok(begun, "the turn began while the rewind ran");
-    const rewound = () => real.transcript(id, { work: "held" }).turns.filter((/** @type {any} */ t) => t.rewound).map((/** @type {any} */ t) => t.n);
-    assert.deepEqual(rewound(), []);
-    await real.rewindTo(id, { turn: 2, what: "conversation" });
-    assert.deepEqual(rewound(), [2, 3, 4], "the turn that began during it goes once confirmed");
   });
 
   // (fails before: yes — the turns the read did not send kept the run the read before had found, after the sweep took it)

@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AcpBridge } from "../src/acp.js";
+import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { disposeBackgroundShells, endChatShells, startCommandShell } from "../src/adapters/tools/hands.js";
 import { KILL_MS, endsCarriedOut } from "../src/adapters/tools/kill-tree.js";
 import { spawnTerminal } from "../src/adapters/terminal/pty.js";

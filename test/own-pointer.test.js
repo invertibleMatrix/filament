@@ -1013,16 +1013,14 @@ describe("through the app, on Codex", () => {
   });
 
   // (fails before: yes — a rewind left a summary of what it took standing; the pointer is a row like it)
-  test("T6: a rewind of turn 8 takes the pointer away, the copy back from turn 1; Undo brings it back; one of turn 10 leaves it", async () => {
+  test("T6: turn 10 rewound leaves the pointer; turn 8 rewound takes it away, the copy back from turn 1", async () => {
     const { id } = await twelve();
     const from = async () => held((await preview(id, "x")).current)[0];
     assert.equal(await from(), 8);
-    assert.equal((await shim.api(`${at(id)}/rewind`, { method: "POST", body: { turn: 8, what: "conversation" } })).status, 200);
+    shim.app.memory.markRewound(id, { from: 10, by: "harness", what: "conversation" });
+    assert.equal(await from(), 8);
+    shim.app.memory.markRewound(id, { from: 8, by: "harness", what: "conversation" });
     assert.equal(await from(), 1);
-    assert.equal((await shim.api(`${at(id)}/rewind/undo`, { method: "POST" })).status, 200);
-    assert.equal(await from(), 8);
-    assert.equal((await shim.api(`${at(id)}/rewind`, { method: "POST", body: { turn: 10, what: "conversation" } })).status, 200);
-    assert.equal(await from(), 8);
   });
 
   /**
@@ -1347,10 +1345,6 @@ describe("through the app, on Codex", () => {
     assert.equal(made.status, 200, JSON.stringify(done));
     assert.deepEqual([done.compaction.fromTurn, done.compaction.toTurn, done.compaction.detail.pointed], [1, 4, undefined]);
     const firstOf = async () => shown((await preview(id, "five")).current.prompt.messages[0]);
-    assert.ok((await firstOf()).startsWith(`${leadOver(1, 4)}\n`), await firstOf());
-    assert.equal((await shim.api(`${at(id)}/rewind`, { method: "POST", body: { turn: 4, what: "conversation" } })).status, 200);
-    assert.ok((await firstOf()).startsWith("user:[Codex compacted its own context and handed Filament no summary: turns 1–2 are not in this copy."), await firstOf());
-    assert.equal((await shim.api(`${at(id)}/rewind/undo`, { method: "POST" })).status, 200);
     assert.ok((await firstOf()).startsWith(`${leadOver(1, 4)}\n`), await firstOf());
     // Undo takes the summary away: the pointer is the head again.
     assert.equal((await shim.api(`${at(id)}/compactions/${done.compaction.id}/undo`, { method: "POST" })).status, 200);

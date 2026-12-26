@@ -201,7 +201,6 @@ export function createFollow(page) {
     live.steer = run.meta?.steer || null;
     live.pictures = run.meta?.steerImages === true;
     live.interrupts = run.meta?.interrupts === true;
-    live.vetoes = run.meta?.vetoes === true;
     live.weighs = run.meta?.weighs === true;
     live.agent = run.meta?.agent ? String(run.meta.agent) : null;
     live.upstream = run.meta?.upstream ? String(run.meta.upstream) : null;
@@ -233,13 +232,12 @@ export function createFollow(page) {
    * What the composer is told of a live turn's run: none until it is known — or, for a turn followed from elsewhere
    * whose run the server does not hold, that there is none to follow (HarnessV4_Tasks U4). @param {any} live
    */
-  const liveRun = (live) => (live?.runKind ? { kind: live.runKind, steer: live.steer || null, own: live.own || null, interrupts: !!live.interrupts, pictures: !!live.pictures, vetoes: !!live.vetoes, weighs: !!live.weighs } : live?.unfollowed ? { kind: "", unfollowed: true } : null);
+  const liveRun = (live) => (live?.runKind ? { kind: live.runKind, steer: live.steer || null, own: live.own || null, interrupts: !!live.interrupts, pictures: !!live.pictures, weighs: !!live.weighs } : live?.unfollowed ? { kind: "", unfollowed: true } : null);
 
   /**
    * Notes a turn ended before its agent took them — a coding agent's (HarnessV3-ACP AC3-1), and Filament's loop's, whose
    * notes a stop left unread were only marked so and never sent (the owner's of 11-09): they go out as the next message,
-   * in the order sent, and their bubbles say so. A coding agent's veto too, which its hook before a call never carried to
-   * it (k2): the person's words, which the turn's end would otherwise lose. Filament's loop's veto or a compact left
+   * in the order sent, and their bubbles say so. A compact left
    * unread was about the turn that ended, and goes nowhere; nor does a note the person did not type. The tab that writes
    * the session sends them; one that follows it leaves them to that tab.
    * @param {any} chat @param {any} live @param {any} e  the run's `steer-unread`
@@ -249,10 +247,7 @@ export function createFollow(page) {
     const ids = new Set(e.ids || []);
     // Only what the person typed: a note with a sender (`from`: a watcher's guidance, Filament's own word) is none of
     // their messages, and never goes out as one — a watcher's guidance Filament sends on itself (app/watchers/guidance.js).
-    // Filament's note with pictures is the exception: they are the person's own, an objection's whose refusal could not
-    // carry them, promised to the agent (k2, acp-turn.js `objectionHeard`).
-    const theirs = (/** @type {any} */ s) => !s.from || (s.from === "filament" && s.files?.length > 0);
-    const list = live.turn.steers.filter((/** @type {any} */ s) => ids.has(s.id) && (s.kind === "note" || (s.kind === "veto" && live.runKind === "coding-agent")) && !s.next && !s.destination && !s.delivery && theirs(s));
+    const list = live.turn.steers.filter((/** @type {any} */ s) => ids.has(s.id) && s.kind === "note" && !s.next && !s.destination && !s.delivery && !s.from);
     if (!list.length) return;
     for (const s of list) s.next = true;
     transcript.markSteers(live.turn);

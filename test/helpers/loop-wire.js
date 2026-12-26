@@ -144,4 +144,9 @@ export async function upgradeWorker(chat, chainId, workerId) {
 }
 
 /** Each internal request record, including failed attempts. @param {{app: any}} chat */
+/**
+ * The chat's turns from `turn` on out of its conversation, as a version before 12-26 rewound one, and as memory still
+ * marks those a client's own history went back past.
+ */
+export const outFrom = (chat, turn, id = chat.id) => chat.app.app.memory.markRewound(id, { from: turn, by: "harness", what: "conversation" });
 export const ticks = chat => chat.app.app.usage.records.filter(r => r.agentOf && !r.forkFor);

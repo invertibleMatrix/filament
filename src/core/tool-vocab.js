@@ -284,16 +284,6 @@ const BY_NAME = (() => {
 /** Names told from one the table knows by their case alone, each → its kind. */
 const BY_EXACT_NAME = new Map([["Artifact", "claude-artifact"]]);
 
-/** The roles the client bridge asks for by name (one table, D5's last line). */
-export const ROLE_NAMES = {
-  ask: ["AskUserQuestion", "ask_user_question", "ask_user", "askUser"],
-  todo: ["TodoWrite", "todo_write", "update_plan", "TaskCreate"],
-  read: ["Read", "read_file", "ReadFile", "view_file", "cat"],
-  write: ["Write", "write_file", "WriteFile", "create_file"],
-  edit: ["Edit", "edit_file", "str_replace_based_edit_tool", "str_replace_editor"],
-  bash: ["Bash", "bash", "run_command", "execute_command", "shell", "Shell", "run_terminal_cmd"],
-};
-
 /**
  * The kind a tool name speaks, with the memory family resolved by prefix. MCP tools carry their server in the
  * name and are matched by full name only, never by kind. @param {string} name

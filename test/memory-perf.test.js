@@ -18,9 +18,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createConversationScan, reattachBlocks, messageHash, isBlockEligibleUser, stripMessageMemoryBlocks, MEMORY_TAG,
-} from "../src/memory-brain.js";
-import { detectHousekeeping } from "../src/housekeeping.js";
-import { Archive } from "../src/archive.js";
+} from "../src/services/memory/brain.js";
+import { detectHousekeeping } from "../src/app/housekeeping.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 // The pre-optimisation hash, transcribed from commit 964af89: it ALWAYS ran stripMemoryBlocks (which ends in .trim())

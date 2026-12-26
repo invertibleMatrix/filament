@@ -7,7 +7,7 @@
 // column maps from. Pure: a pull checked in words that name its part, the cards a service's answer puts on the board,
 // the guesses the Pull sheet starts from, a move's args. No AI reads or writes any of it.
 import { TOOL_ARGS_BYTES, at } from "./dashboard-sources.js";
-import { COLUMNS, COLUMN_WORDS, isColumn, weekStart } from "./space.js";
+import { COLUMNS, isColumn, weekStart } from "./space.js";
 
 /** The services a pull reads, as the Pull sheet offers them; `other` is any connector, set up by hand. */
 export const PULL_SERVICES = Object.freeze(/** @type {const} */ (["linear", "github", "jira", "other"]));
@@ -433,6 +433,3 @@ export function pullGuess(out, preset = {}) {
  * @param {SpacePull} p @param {string} key @param {string} state
  */
 export const movedWords = (p, key, state) => `You asked ${p.title} to move ${keyWords(p, key)} to ${state}.`;
-
-/** A column as the board heads it. @param {Column} c */
-export const columnWords = (c) => COLUMN_WORDS[c];

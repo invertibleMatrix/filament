@@ -4,7 +4,6 @@
 import { sendJson } from "../../app/pipeline/respond.js";
 import { OP_KIND_KEYS, WIRED_OP_KINDS } from "../../services/oplog.js";
 import { briefOf, localDay } from "../../services/records.js";
-import { compositionReport } from "../../app/sessions/composition.js";
 import { usageBreakdown, usageTools } from "../../app/usage-breakdown.js";
 import { csvName, spanAsked } from "./usage-query.js";
 import { ownTurnChat, stopRuns } from "../../app/sessions/turn-stop.js";
@@ -136,22 +135,6 @@ export function trafficRoutes(a) {
         if (chat) afterStop(chat, "harness");
         if (!own || !stopRuns([id], a.runs, { loops: true }).length) c.abort();
         return sendJson(res, 200, { ok: true });
-      },
-    ],
-    [
-      // "Explain this request" (HarnessV2 §10.5): how the outbound body was composed, read off the record; the archive
-      // names the session's kind.
-      "GET",
-      "/requests/:id/composition",
-      (r) => {
-        const d = usage.detail(r.params.id);
-        if (!d) return sendJson(r.res, 404, { error: "not found" });
-        const archive = memory?.archive || null;
-        let chainKind = null;
-        try {
-          chainKind = d.memory?.chain && archive?.chainHead ? archive.chainHead(d.memory.chain)?.kind || null : null;
-        } catch {}
-        return sendJson(r.res, 200, compositionReport(d, { chainKind }));
       },
     ],
     [

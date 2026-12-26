@@ -2,12 +2,13 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import http from "node:http";
-import { loadKey } from "../src/secrets.js";
+import { loadKey } from "../src/services/config/secrets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig, redactConfig, mergeSecrets, loadConfig, normalizeConfig, validateConfig } from "../src/config.js";
-import { choosePermission, determineCwd } from "../src/acp.js";
+import { choosePermission } from "../src/adapters/agents/turn-bridge.js";
+import { determineCwd } from "../src/adapters/agents/acp/bridge.js";
 import { TurnBridge } from "../src/adapters/agents/turn-bridge.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { FAKE_ACP_AGENT } from "./helpers/app.js";
@@ -179,12 +180,12 @@ test("choosePermission handed a word that is no policy refuses, as reject does",
 
 // (fails before: yes — the bug hunt of 10-30, AGT-3's remainder: a save took a word that is no policy; and the owner's
 // word of 10-30 on it: read as ask, one a file held allowed once what nobody could be asked about, and its reads unasked)
-test("a permission policy that is none of the known words: a save is refused in words that name them; one a config.json holds asks where someone can be asked, a read too, and refuses where nobody can, said once in the log, never allowing unasked", async () => {
+test("a permission policy that is none of the known words: a save is refused in words that name them; one a config.json holds refuses, a read too, said once in the log", async () => {
   const st = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
   const typo = { ...st.config, upstreams: [...st.config.upstreams, { id: "agent", type: "acp", acp: { command: "agent", permissions: "readonly" } }] };
   const put = await fetch(`http://127.0.0.1:${port}/api/config`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(typo) });
   assert.equal(put.status, 400);
-  assert.deepEqual((await put.json()).errors, ['upstreams[1].acp.permissions "readonly" is none of the permission policies: use allow-all, allow-once, ask, read-only or reject']);
+  assert.deepEqual((await put.json()).errors, ['upstreams[1].acp.permissions "readonly" is none of the permission policies: use allow-all, allow-once, read-only or reject']);
   assert.equal(loadConfig(dataDir).config.upstreams.length, 1, "nothing saved");
   for (const word of ["allow-all", "allow-once", "ask", "read-only", "reject"])
     assert.deepEqual(validateConfig(normalizeConfig({ ...typo, upstreams: [{ id: "agent", type: "acp", acp: { command: "agent", permissions: word } }], routes: [] })).errors, [], word);
@@ -193,26 +194,20 @@ test("a permission policy that is none of the known words: a save is refused in 
   const tb = new TurnBridge({ log: (level, msg) => logged.push(`${level} ${msg}`) });
   const agent = { id: "agent", name: "Agent", acp: { permissions: "readonly" } };
   /** @type {any[]} */
-  const asked = [];
-  tb.askClient = async (/** @type {any} */ _turn, /** @type {any} */ a) => (asked.push(a.kind), "allow");
-  /** @type {any[]} */
   const said = [];
-  const turn = (/** @type {boolean} */ ask) => /** @type {any} */ ({ done: false, bridge: "prompts", permits: null, clientTools: { has: (/** @type {string} */ t) => ask && t === "ask", buildAsk: () => ({}), askShown: () => [] }, emit: (/** @type {any} */ e) => said.push(e) });
-  await tb.permitLocal(turn(true), agent, "execute", "npm test");
-  await tb.permitLocal(turn(true), agent, "read", join(dataDir, "notes.txt"));
-  assert.deepEqual(asked, ["permission", "permission"], "asked through the client's question tool, a read too");
-  const refused = { code: -32000, message: 'refused by the permission policy "readonly", which is none of the policies and asks first, with nobody to ask' };
-  await assert.rejects(tb.permitLocal(turn(false), agent, "execute", "npm test"), refused);
-  await assert.rejects(tb.permitLocal(turn(false), agent, "read", join(dataDir, "notes.txt")), refused, "a read too");
+  const turn = /** @type {any} */ ({ done: false, permits: null, emit: (/** @type {any} */ e) => said.push(e) });
+  const refused = { code: -32000, message: 'refused by the permission policy "readonly", which is none of the policies' };
+  await assert.rejects(tb.permitLocal(turn, agent, "execute", "npm test"), refused);
+  await assert.rejects(tb.permitLocal(turn, agent, "read", join(dataDir, "notes.txt")), refused, "a read too");
   await assert.rejects(tb.permitLocal(null, agent, "execute", "npm test"), refused, "and with no turn running");
   assert.deepEqual(said, [], "nothing said as allowed once");
   assert.equal(tb.policyOf(agent.acp, "agent"), "readonly");
-  assert.deepEqual(logged, ['warn [bridge] agent: acp.permissions "readonly" is none of the permission policies (allow-all, allow-once, ask, read-only, reject), so each request asks where someone can be asked and is refused where nobody can, until it is corrected'], "said once");
+  assert.deepEqual(logged, ['warn [bridge] agent: acp.permissions "readonly" is none of the permission policies (allow-all, allow-once, read-only, reject), so each request is refused, until it is corrected'], "said once");
 });
 
 // (fails before: yes — the owner's word on AGT-3, 10-30: a word that is none of the policies, read as ask, answered the
 // agent's own request with its allow-once where nobody could be asked)
-test("a permission policy that is none of the known words: an ACP agent's own request, with nobody to ask, is answered with its reject", async () => {
+test("a permission policy that is none of the known words: an ACP agent's own request is answered with its reject", async () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-sec-typo-"));
   const bridge = new AcpBridge(/** @type {any} */ ({ log: () => {} }));
   try {
@@ -222,7 +217,7 @@ test("a permission policy that is none of the known words: an ACP agent's own re
     await bridge.run({ upstream, modelId: "fake-a", format: "anthropic", body: { model: "m", max_tokens: 50, messages: [{ role: "user", content: "~perm please" }] }, conversationId: "typo", onEvent: (/** @type {any} */ ev) => void (ev?.type === "text" && said.push(String(ev.text))) });
     assert.match(said.join(""), /permission:no /, said.join(""));
     const entry = bridge.permissionLog.at(-1);
-    assert.deepEqual([entry.policy, entry.decision], ['"readonly", none of the policies: nobody to ask, refused', "no"]);
+    assert.deepEqual([entry.policy, entry.decision], ['"readonly", none of the policies: refused', "no"]);
   } finally {
     await bridge.shutdown();
     removeTreeSync(dir);

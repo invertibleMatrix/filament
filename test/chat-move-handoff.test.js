@@ -253,7 +253,7 @@ describe("a coding agent's chat on another machine", () => {
     cold(id);
     await carry([id], "mac11");
     await send(id, "Go on.");
-    await post(`/api/sessions/${id}/rewind`, { turn: 3, what: "conversation" });
+    shim.app.memory.markRewound(id, { from: 3, by: "harness", what: "conversation" });
     await send(id, "Go on another way.");
     assert.equal((await newest(id)).form, "fold");
     assert.ok(!prompts().at(-1)?.includes("Go on.\n"));

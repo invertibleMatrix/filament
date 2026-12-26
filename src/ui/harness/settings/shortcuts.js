@@ -128,7 +128,7 @@ export function renderShortcuts(body) {
         search ? `No command is bound to ${comboLabel(search, mac)}` : "No matching commands"));
     }
     for (const s of rows) {
-      // A composer row with no key (Veto this round while Ctrl+Enter sends): a dash, never an empty key cap.
+      // A composer row with no key (Send at its next step while Ctrl+Enter sends): a dash, never an empty key cap.
       const binding = recording === s.id
         ? h("span", { class: "set-recording" }, "Press new combination…")
         : s.combo ? h("span", { class: "zc-kbd" }, comboLabel(s.combo, mac))

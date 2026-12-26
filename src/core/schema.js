@@ -209,7 +209,7 @@ export const RULES = group(
           "boolean",
           false,
           "Use the backup upstreams listed on a route when the first one fails or is out of quota.",
-          "On: a request that gets 429 / 5xx / unreachable from the first upstream is retried on the next backup in priority order, and upstreams that just failed or report exhausted quota are tried last. Off (the default since 2026-11-09): only the first upstream of a route is ever used; backups are ignored until it is switched on. Switchable from Settings › Providers and the tray card.",
+          "On: a request that gets 429 / 5xx / unreachable from the first upstream is retried on the next backup in priority order, and upstreams that just failed or report exhausted quota are tried last. Off (the default since 2026-11-09): only the first upstream of a route is ever used; backups are ignored until it is switched on.",
         ),
         cooldownBaseSeconds: p(
           "number",
@@ -539,12 +539,6 @@ export const UPSTREAM_TYPES = {
       "authenticate",
       "modeAliases",
       "listModelsArgs",
-      "nativeTools",
-      "steering",
-      "steeringPrompt",
-      "nativePaging",
-      "nativePageLines",
-      "nativePageChars",
       "mcpServers",
     ],
   },
@@ -757,59 +751,9 @@ export const ACP = group(
     permissions: p(
       "enum",
       "allow-all",
-      "How Filament answers the agent's permission prompts (edit file, run command…) in a chat tool's turns.",
-      "`ask` puts the question to you through the chat client's own question tool (Claude Code's AskUserQuestion) and waits for your answer; a client without one gets allow-once. `allow-all` approves everything, like Cursor's Run Everything: each call once where the agent offers that, its 'always' only where it offers no other yes. `read-only` approves reads and searches, rejects edits and commands. `allow-once` approves each call without granting 'always'. `reject` refuses everything (chat only). A word that is none of these is refused when the configuration is saved; one a config.json edited by hand holds asks, as `ask` does, and refuses where nobody can be asked, never allowing anything unasked; the log says so. In the harness this setting is not used: the session's permission switch (Read-only, Edit, Ask, Auto) and its rules judge each request as the loop judges its own calls, with the project's always-allows; only a plan the agent proposes waits for you whatever the switch says.",
-      { options: ["allow-all", "allow-once", "ask", "read-only", "reject"] },
-    ),
-    clientBridge: p(
-      "enum",
-      "prompts",
-      "How much of the agent's work is handed to the chat client's own tools.",
-      "`prompts`: permission questions (with `permissions = ask`) and the agent's plan go to the client as its own AskUserQuestion / TodoWrite tool calls when it has them, so they appear as native cards. `full`: also file reads, file writes and commands the agent delegates (Qoder) run through the client's Read / Write / Bash, under the client's own permission mode; a client without such tools gets Filament's own hands under this upstream's permission policy. `native` (Claude Code only): its built-in tools are switched off and Filament's MCP toolset (Read, Write, Edit, Bash, Glob, Grep) takes their place, so every read, edit and command runs through the client; other agents treat it as `full`. `off`: everything is rendered as text and answered by policy. Codex delegates no file or command work, so `full` and `native` act as `prompts` there.",
-      { options: ["off", "prompts", "full", "native"] },
-    ),
-    nativeTools: p(
-      "boolean",
-      false,
-      "Treat this agent as able to switch its built-in tools off (for `clientBridge = native`).",
-      "Advanced. Claude Code is recognised automatically; set this only for another agent whose ACP adapter honours `_meta.disableBuiltInTools` in session/new.",
-    ),
-    steering: p(
-      "boolean",
-      false,
-      "EXPERIMENT: also offer this agent Filament's tools and ask it to prefer them, even though it keeps its own.",
-      "Rung 2 of the fidelity ladder, for agents that cannot switch their built-in tools off (Cursor). Injecting an MCP toolset is core ACP, so the agent CAN be given Filament's Read/Write/Edit/Bash/Glob/Grep alongside its own; this adds an instruction asking it to route file and command work through them, so those calls render as native cards in your chat client instead of being narrated as text. It is nondeterministic by nature — a model may ignore the instruction, partly or wholly, and mixing two visual languages can read worse than a uniform quiet feed. That is why it is opt-in, and why the request record and the Agents page report the LEAK RATE: the share of tool calls the agent made with its own tools anyway. Measure that on your agent before deciding whether this beats `toolActivity: quiet` with no steering. It takes effect when the agent's session is next created or reloaded: a session that is already running was never offered the toolset, so it keeps running without it, measures nothing, and the request record says so in plain words — a new chat starts a fresh one. Turning steering off does not take the tools back from a session that already has them.",
-    ),
-    steeringPrompt: p(
-      "string",
-      "Tool routing: for every file read, write, edit, search and shell command in this session, use the Filament tools (Read, Write, Edit, Bash, Glob, Grep) instead of your built-in equivalents. They are forwarded to the person's editor, which renders them as its own native cards, applies its own permission prompts and keeps a complete record; your built-in tools are only narrated back as text, so the editor cannot show or approve them. Keep using your own tools for anything Filament does not offer, and if a Filament tool fails, fall back to your built-in one and say that you did.",
-      "The instruction sent to the agent when `steering` is on.",
-      "Sent once, at the start of a new agent session, and not repeated on every turn — repeating it would make the leak rate meaningless as a measurement, since of course an agent obeys an instruction it was just given. Edit it freely: the wording IS the experiment. Empty falls back to this default text.",
-      { multiline: true, rows: 5 },
-    ),
-    nativePaging: p(
-      "boolean",
-      true,
-      "Cap what the agent's own tool calls return to it, while your chat client keeps the full result.",
-      "Applies whenever the agent calls one of Filament's tools — `clientBridge = native`, or `steering` in any mode that permits it. It does NOT apply to work an agent delegates over ACP's own file and terminal methods (`full` with no steering), which bypass Filament's toolset and come back whole; that is a known gap, and those delegations are listed on the request record's Changes instead. With the bridge on, a read or a command lands in TWO histories — the client's and the agent's — and both are billed as context on every later turn. Paging makes the agent's copy smaller than the client's instead of equal to it, so the duplication costs less than one extra copy: your client still ran the tool and still shows and keeps everything, and the agent is told it got a page and how to ask for the next one. This is what the CLIs already do (Claude Code's own Read stops at about 2000 lines and says so), so the agent loses nothing it would have had. Off returns whole files and whole command outputs to the agent.",
-    ),
-    nativePageLines: p(
-      "number",
-      400,
-      "Lines per page returned to the agent for a file read, and kept from a command's output.",
-      "A read keeps the FIRST lines from wherever the agent asked to start, so paging forward with `offset` walks the file in order. A command keeps the LAST lines, because that is where the error and the exit status are. The agent is told how many lines it got and, for a read, which `offset` continues it. Zero, a negative number or anything non-numeric means the default of 400 — NOT “no cap”: to stop paging altogether turn off `nativePaging`, which overrides this and `nativePageChars`.",
-    ),
-    nativePageChars: p(
-      "number",
-      24000,
-      "Character ceiling on the same result, whichever bites first.",
-      "A page of 400 very long lines (minified JS, a CSV, a log with no newlines) is still enormous, so the character cap applies too and the agent is told. About 6,000 tokens at 4 characters each.",
-    ),
-    clientWaitMinutes: p(
-      "number",
-      60,
-      "How long a turn waits for the client to answer a tool call Filament asked for (a permission question, a file, a command).",
-      "When the client never comes back (the chat was closed), the waiting agent action is cancelled after this long and the turn ends; whatever the agent said meanwhile is delivered with the next message.",
+      "How Filament answers the agent's permission prompts (edit file, run command…) in another app's turns.",
+      "Another app that uses the agent as its model shows no questions, so this policy answers them. `allow-all` approves everything, like Cursor's Run Everything: each call once where the agent offers that, its 'always' only where it offers no other yes. `read-only` approves reads and searches, rejects edits and commands. `allow-once` approves each call without granting 'always'. `reject` refuses everything (chat only). A word that is none of these is refused when the configuration is saved; one a config.json edited by hand holds refuses everything, and the log says so. In the harness this setting is not used: the session's permission switch (Read-only, Edit, Ask, Auto) and its rules judge each request as the loop judges its own calls, with the project's always-allows; only a plan the agent proposes waits for you whatever the switch says.",
+      { options: ["allow-all", "allow-once", "read-only", "reject"] },
     ),
     cwdSource: p(
       "enum",
@@ -868,45 +812,6 @@ export const ACP = group(
       "How the agent's reasoning reaches your chat.",
       "Thoughts are buffered into RUNS: contiguous thought chunks are flushed as one block, and a tool call or the start of the answer ends the run. So “one block per thought” means one per run, not per fragment. `auto`: a tool connected in Anthropic format gets one thinking block per run, in the order they happened. A tool connected in OpenAI format gets `reasoning_content` for the runs before the reply's first text, and every later run inline as a quoted paragraph (`> 💭 …`) in the order it happened, because OpenAI-style chat apps keep a single reasoning block and a single text block per reply (a later thinking block would land under all the text). `native-then-inline`: that OpenAI behaviour forced, whatever the format — useful to see exactly what an OpenAI-format client would get. `thinking-block`: always native blocks (Anthropic `thinking`, OpenAI `reasoning_content`), whatever the order. `text`: every run inline as a quoted paragraph. `hide`: dropped. Blocks produced this way carry no signature; Filament strips them from history before forwarding to Anthropic (`thinking.stripUnsignedHistory`).",
       { options: ["auto", "native-then-inline", "thinking-block", "text", "hide"] },
-    ),
-    toolActivity: p(
-      "enum",
-      "quiet",
-      "How the agent's tool usage appears in your chat.",
-      "`quiet` (recommended): one compact line when a call starts (`⚙ Read src/app.js`, or `⚙ run \\`npm test\\`` for a shell command), and a second line only when the outcome says something — an edit's `✓ +12 −3 src/proxy.js` summary, or a failure with its exit code and last few lines. Progress updates in between are merged silently, so a call that streams twenty updates still costs at most two lines, and nothing is dumped into the middle of the agent's prose. `text`: the older behaviour — a fenced ```diff``` block per edit and a fenced block of command output, inline in the reply. `verbose`: the same as `text` with the caps raised, for reading a whole dump in chat. `hide`: only the agent's own words. What quiet leaves out is not copied anywhere else by Filament — the request record keeps the announced tool names, and the AGENT's own session keeps its full history, so ask the agent if you need the detail; choose `text` or `verbose` when you would rather see it inline.",
-      { options: ["quiet", "text", "verbose", "hide"] },
-    ),
-    toolDiffStyle: p(
-      "enum",
-      "",
-      "How edits are shown. Empty = follow `toolActivity` (quiet → summary, text/verbose → fenced).",
-      "`summary`: one line per file, `+12 −3 src/proxy.js`. `fenced`: a ```diff``` block with context lines. `off`: edits are announced but never shown. `quiet` already implies `summary`; use this to override, for example quiet lines plus real diffs.",
-      { options: ["", "summary", "fenced", "off"] },
-    ),
-    toolDiffMaxFiles: p(
-      "number",
-      3,
-      "Files whose diff is shown per tool call. Empty or unset follows the mode (3, or 8 for `verbose`); **0 shows none**.",
-      "A call that rewrites ten files shows the first few and stays quiet about the rest. In `quiet` this caps the `+A −R` summary lines; in `text`/`verbose` it caps the fenced blocks.",
-    ),
-    toolOutput: p(
-      "enum",
-      "",
-      "When command output is shown. Empty = follow `toolActivity` (quiet → failures only, text/verbose → always).",
-      "`failure`: only when the command failed, and only its last few lines — a passing `npm test` needs no transcript in your chat. `always`: every command's output. `never`: no output at all, just the announcement. Note that a command whose stdout *is* the answer (`git log`, `cat config.json`) shows nothing in `failure` mode — set `always` if you want that inline.",
-      { options: ["", "failure", "always", "never"] },
-    ),
-    toolOutputMaxLines: p(
-      "number",
-      0,
-      "Output lines kept per command (0 or empty = the mode's default: 6 for a quiet failure, 30 otherwise, 90 in `verbose`).",
-      "Tail-truncated: the last lines are the ones that matter, because that is where the error and the exit status are. Has no effect while output resolves to `failure` in quiet mode, which is capped at 6 lines.",
-    ),
-    toolIcons: p(
-      "boolean",
-      true,
-      "Prefix tool lines with the ⚙ / ✓ / ✗ glyphs.",
-      "Off replaces them with words (`tool:`, `ok:`, `failed:`) for a client or font that renders those glyphs as boxes, and because Filament's glyph style is exactly what a model starts imitating once it sits in the client's permanent context. Applies to `quiet`, `text` and `verbose`; `hide` shows no tool lines at all.",
     ),
     pacingMs: p(
       "number",
@@ -1437,7 +1342,7 @@ export const OBSERVABILITY = group("What is recorded per request.", {
     "enum",
     "summary",
     "How much of each request to keep (memory and the JSONL log).",
-    "`summary` keeps what matters without the conversation: model in/out, thinking in/out, effort in/out, stream flag, message and tool counts, sizes, the headers sent, and every change applied. `none` keeps metadata and usage only. `shaped` additionally stores the full request body as sent upstream (whole chat, secrets redacted). `full` also stores the inbound body. Long agent sessions are megabytes per request, so use `shaped`/`full` only while debugging; bodies above `maxStoredBodyBytes` are truncated.",
+    "`summary` keeps what matters without the conversation: model in/out, thinking in/out, effort in/out, stream flag, message and tool counts, sizes, and, in developer mode (`ui.developerMode`), the headers sent and every change applied. `none` keeps metadata and usage only. `shaped` additionally stores the full request body as sent upstream (whole chat, secrets redacted). `full` also stores the inbound body. Long agent sessions are megabytes per request, so use `shaped`/`full` only while debugging; bodies above `maxStoredBodyBytes` are truncated.",
     { options: ["none", "summary", "shaped", "full"] },
   ),
   maxStoredBodyBytes: p(
@@ -1524,7 +1429,7 @@ export const OBSERVABILITY = group("What is recorded per request.", {
         "list",
         DEFAULT_OP_KINDS,
         "Which kinds the System tab shows by default.",
-        "Every kind is still **recorded**, including the firehose ones — searches, engine calls, agent tool calls, stream milestones — so nothing is lost; an unlisted kind just needs its chip switched on. Keeping the firehose out of the default view is what stops one busy turn from burying the audit trail.",
+        "Every kind is still **recorded**, including the firehose ones — searches, engine calls, agent tool calls —; an unlisted kind is named with `--kind`. Those, and the calls an agent was allowed, reach the file in developer mode alone (`ui.developerMode`). Keeping the firehose out of the default view is what stops one busy turn from burying the audit trail.",
         { itemType: "enum", options: OP_KIND_KEYS },
       ),
       keepLast: p(
@@ -1880,7 +1785,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
   observability: OBSERVABILITY,
   rules: RULES,
   upstreams: p("list", [], "Upstream definitions.", "Settings › Providers and Settings › Coding agents hold them.", { itemSchema: "UPSTREAM" }),
-  routes: p("list", [], "Routes, evaluated top to bottom.", "A provider's prefix and a model's backups are set in Settings › Providers; any other route in Settings › All settings, as text.", { itemSchema: "ROUTE" }),
+  routes: p("list", [], "Routes, evaluated top to bottom.", "A provider's prefix is set in Settings › Providers; any other route, and a model's backups (`fallbacks`), in Settings › All settings, as text.", { itemSchema: "ROUTE" }),
   sessions: group(
     "Sessions: your defaults for them, a harness turn a restart cut off, an agent idle while its command runs, and Filament's line on the commits its agents make.",
     {
@@ -1987,7 +1892,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "number",
         5,
         "Steps of a chat's agent in a row with no words to you before Filament asks it to say where things stand. 0: never.",
-        "A step is one reply of the agent's model. Words to you — text in a reply, a question it asks you, a picture it draws in the chat — begin a new count, and so do your own words while it works: a message, an objection, a Deny or an answer you type; an Allow does not. Filament asks it once the count is reached, again after as many more steps, and three times at most until it speaks, as Claude Code asks its own model (five steps). The words ride the results of the step that reached the count, so the provider's cache keeps everything before them. A chat's main agent only: a sub-agent reports when it ends. A coding agent's steps are counted from its updates: a call that starts after one of its calls ended begins a step, and calls that run together are one; its question goes with Filament's next words to it, weighed again as it goes.",
+        "A step is one reply of the agent's model. Words to you — text in a reply, a question it asks you, a picture it draws in the chat — begin a new count, and so do your own words while it works: a message, a Deny or an answer you type; an Allow does not. Filament asks it once the count is reached, again after as many more steps, and three times at most until it speaks, as Claude Code asks its own model (five steps). The words ride the results of the step that reached the count, so the provider's cache keeps everything before them. A chat's main agent only: a sub-agent reports when it ends. A coding agent's steps are counted from its updates: a call that starts after one of its calls ended begins a step, and calls that run together are one; its question goes with Filament's next words to it, weighed again as it goes.",
       ),
       learnedPermissions: group("What the loop learns from the permissions you grant.", {
         afterApprovals: p(
@@ -2096,6 +2001,12 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       "What a window of the harness opens on (Settings › Appearance › Windows open on).",
       "`full`: all of Filament. `chat`: the messages and the message box alone, no left bar, header or panes. `/full` and `/chat` in the message box, or the command center, switch the open window alone, which keeps its choice over a reload; `?view=full` or `?view=chat` in the page's address says what that window opens on.",
       { options: ["full", "chat"] },
+    ),
+    developerMode: p(
+      "boolean",
+      false,
+      "Developer mode (Settings › General): the page shows how Filament works inside.",
+      "On: Settings has Requests — every model call with all that was sent —, All settings with the file they are kept in, and the Feature board; a tool call in a chat offers the prompt that made it, and Overview the newest request. Off: the page lists none of them nor finds them in the settings search, and one opened by its address says it shows in developer mode. The logs are kept in brief too: a request without what Filament did on its way, memory's steps and the headers, and no line for a call allowed, a tool run or a search — most of what both logs take on the disk. The command line has the rest either way (`filament requests`, `filament settings`).",
     ),
     welcome: group("The welcome tour has eleven steps. The Coding agents page comes before API keys (optional).", {
       codexWorkersSeen: p("boolean", false, "The Codex worker sign-in notice has been shown.", "Only existing installations upgrading to 0.9.94 or later need this notice. Private worker setup stays available in Coding agents."),
@@ -2233,15 +2144,6 @@ export function defaultsOf(node) {
 export function walk(node, cb, path = []) {
   if (isLeaf(node)) return cb(path.join("."), node);
   for (const [k, v] of Object.entries(node)) if (k !== "_doc") walk(v, cb, [...path, k]);
-}
-
-export function getLeaf(node, path) {
-  let cur = node;
-  for (const k of path.split(".")) {
-    if (!cur || isLeaf(cur)) return null;
-    cur = cur[k];
-  }
-  return isLeaf(cur) ? cur : null;
 }
 
 export const SCHEMAS = { CONFIG: CONFIG_SCHEMA, RULES, UPSTREAM, ROUTE, SERVER, OBSERVABILITY };

@@ -9,8 +9,7 @@ import { ICONS } from "../lib/icons.js";
 import { offerWords } from "../lib/labels.js";
 import { askKey, askWords, cardState, loopWaitWords, whoOf } from "../lib/agent-words.js";
 import { inlineMarks, kids } from "../widgets/kit.js";
-import { ALWAYS_ONLY, inputBlock, permissionBlock, reviewWords } from "./interaction.js";
-import { secondLookView } from "./second-look.js";
+import { ALWAYS_ONLY, inputBlock, permissionBlock } from "./interaction.js";
 import { agentAskBlock } from "./agent-ask.js";
 import { newestOnRecord } from "./history.js";
 
@@ -166,7 +165,7 @@ export function workerAskBlock(mk, o) {
   }
   const paused = {
     tool: asking.tool ? `${name} · ${asking.tool}` : name, command: asking.command, reason: asking.reason, question: asking.question, offer: asking.offer,
-    changes: asking.changes, changesLeft: asking.changesLeft, review: asking.review, look: asking.look, always: asking.always,
+    changes: asking.changes, changesLeft: asking.changesLeft, always: asking.always,
   };
   let busy = false;
   /** The offer Always allow chose, sent with its answer as one request. @type {import("../lib/labels.js").Offer | null} */
@@ -191,10 +190,10 @@ export function workerAskBlock(mk, o) {
 }
 
 /**
- * A worker's waiting call on one line (VW-D10) — a review rule's with its second look under it (SG-D13) —: its glyph, who asks — a click opens its thread on the Agents tab — what it
+ * A worker's waiting call on one line (VW-D10): its glyph, who asks — a click opens its thread on the Agents tab — what it
  * wants to do, and the answers.
  * @param {Mk} mk @param {any} row
- * @param {{ answer: (id: string, a: WorkerAnswer) => Promise<boolean>, always: (id: string, offer: import("../lib/labels.js").Offer, ask: number | null) => Promise<boolean>, reveal: (id: string) => void, place?: Place, look?: typeof secondLookView }} o
+ * @param {{ answer: (id: string, a: WorkerAnswer) => Promise<boolean>, always: (id: string, offer: import("../lib/labels.js").Offer, ask: number | null) => Promise<boolean>, reveal: (id: string) => void, place?: Place }} o
  */
 export function workerLine(mk, row, o) {
   const who = whoOf(row);
@@ -205,17 +204,10 @@ export function workerLine(mk, row, o) {
     mk("button", { class: "ask-who", type: "button", title: `${row.id}: its card on the Agents tab`, onclick: () => o.reveal(row.id) }, who.word),
     askWhat(mk, asking, w.verb),
     w.what ? mk("code", { class: "ask-cmd", title: w.whole }, w.what) : null,
-    answerControls(mk, { id: row.id, who: `the ${who.word.toLowerCase()}`, n: asking.n, offer: asking.review || asking.always ? null : asking.offer || null, answer: o.answer, always: o.always, place: o.place, ...questionOf(asking) }).el);
+    answerControls(mk, { id: row.id, who: `the ${who.word.toLowerCase()}`, n: asking.n, offer: asking.always ? null : asking.offer || null, answer: o.answer, always: o.always, place: o.place, ...questionOf(asking) }).el);
   // One its agent offers only to always allow: what a yes keeps, under the line.
   const always = asking.always ? mk("div", { class: "ix-reason" }, ALWAYS_ONLY) : null;
-  // A review rule asks (HarnessV4_Space_Plan SG-D13): the Reviewer's second look under the line, the rule named.
-  if (!asking.review) return always ? mk("div", { class: "ask-strip-look" }, strip, always) : strip;
-  const r = reviewWords(String(asking.review));
-  return mk("div", { class: "ask-strip-look" },
-    strip,
-    always,
-    mk("div", { class: "ix-rule", title: String(asking.review) }, "rule: review · ", mk("code", {}, r.pattern), r.shipped ? ` · ${r.shipped}` : null),
-    (o.look || secondLookView)(asking.look, { h: mk }).el);
+  return always ? mk("div", { class: "ask-strip-look" }, strip, always) : strip;
 }
 
 /**
@@ -343,7 +335,7 @@ export function createDecisions(io, o = {}) {
   const judgedBlock = (chat, a) => {
     const f = a.form;
     const j = f.judged;
-    const paused = { tool: f.agent ? `${f.agent} · ${j.tool}` : j.tool, command: j.command, reason: j.reason, question: f.title, offer: j.offer, ...(j.keeps ? { keeps: j.keeps } : {}), changes: j.changes, changesLeft: j.changesLeft, ...(j.review ? { review: j.review, look: j.look } : {}), ...(j.always ? { always: true } : {}) };
+    const paused = { tool: f.agent ? `${f.agent} · ${j.tool}` : j.tool, command: j.command, reason: j.reason, question: f.title, offer: j.offer, ...(j.keeps ? { keeps: j.keeps } : {}), changes: j.changes, changesLeft: j.changesLeft, ...(j.always ? { always: true } : {}) };
     return permissionBlock({ paused }, {
       onAnswer: (x) => io.agentPermission(chat, a, x),
       onAlways: (offer) => io.always(chat, offer),

@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { AT_END_PX, alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, cardsApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, machineRowWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { AT_END_PX, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, cardsApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, machineRowWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, apartRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -1025,7 +1025,7 @@ function pausePointer(turn, words, onGo) {
 /**
  * The timeline region. `host` is the conversation frame; callbacks reach the rest of the harness.
  * @param {HTMLElement} host
- * @param {{ onFork: (chat: any, turn: any, opts?: { prefill?: string, precheck?: boolean }) => void, onRetry: (chat: any, turn: any) => unknown, onChanges?: (turn: any, f: { path: string, place: string | null, agent: string }) => void, onCompact?: (chat: any, turn: any, choice: string | null, once: { model?: string } | null, carry: string | null) => unknown,
+ * @param {{ onFork: (chat: any, turn: any, opts?: { prefill?: string }) => void, onRetry: (chat: any, turn: any) => unknown, onChanges?: (turn: any, f: { path: string, place: string | null, agent: string }) => void, onCompact?: (chat: any, turn: any, choice: string | null, once: { model?: string } | null, carry: string | null) => unknown,
  *   onOutputs?: () => void, onOutsideSeen?: () => void,
  *   askOptions?: (chat: any, ask: import("./interaction.js").Ask, once: { model?: string } | null) => Promise<import("./interaction.js").AskOptions | null>,
  *   switchOptions?: (chat: any, ask: import("./interaction.js").Ask) => Promise<import("./interaction.js").SwitchOptions | null>,
@@ -1043,13 +1043,13 @@ function pausePointer(turn, words, onGo) {
  *   onSteerBack?: (turn: any, steer: any, edit: boolean | "copy") => void,
  *   onSwitch?: (chat: any, turn: any, form: string, ask: import("./interaction.js").Ask, o: { sideModel: string | null }) => unknown,
  *   onUndoCompaction?: (chat: any, b: any) => void,
- *   onRewind?: (chat: any, turn: any, o?: { what?: string }) => void, onUndoRewind?: (chat: any) => void,
+ *   onUndoFiles?: (chat: any, turn: any) => void, onRedoFiles?: (chat: any) => void,
  *   onShowRewound?: (chat: any, line: string) => void, onRewindFiles?: (chat: any) => void,
  *   onMoveBack?: (chat: any, b: any) => void,
  *   onPauseChange: () => void, onToDecision: () => void, agentRows?: () => any[], agentRowsKnown?: () => boolean,
  *   agentLogged?: (sub: any) => any,
  *   onRevealAgent?: (id: string) => void,
- *   onExplain?: (chat: any, turn: any) => void, onOpenPlan: () => void,
+ *   onOpenPlan: () => void,
  *   onOpenFork?: (chat: any, fork: any) => void, onCommand?: (chat: any, command: string) => void,
  *   onRunAsFlow?: (chat: any, words: string) => void, sessionRow?: (id: string) => any, onAddLine?: (line: string) => void,
  *   moveOffer?: (chat: any) => import("./move-offer.js").OfferActs | null,
@@ -2166,14 +2166,6 @@ export function createTimeline(host, cb) {
   }
 
   /**
-   * A row drawn as its send went that is on no record after all (`unsent`: the send waits for the chat, or a card stopped
-   * it) has nothing to rewind: its Rewind goes. @param {any} turn @param {any} v
-   */
-  function dropRewind(turn, v) {
-    if (unsent(turn)) v.userEl.querySelector(".u-rewind")?.remove();
-  }
-
-  /**
    * A thread's facts under its brief (`cb.briefFoot`) are one element, worn by the brief's row of the chat shown: a row
    * back from the shelf wore none while another chat's row had it.
    */
@@ -2203,8 +2195,6 @@ export function createTimeline(host, cb) {
     if (turn.goesOn && turn.goesOn.went !== false) return turn.goesOn.went ? goneOnRow() : h("div", { class: "u-awaits" });
     return turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.by === "switch" ? movedOnRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
       onCopy: (e) => void copyText(turn.userText || "", { what: "your message", el: /** @type {Element} */ (e.currentTarget) }),
-      // A message on no record (a waiting row's) has nothing to rewind: it sends itself, or is cancelled.
-      onRewind: unsent(turn) ? undefined : () => cb.onRewind?.(chat, turn),
     });
   }
 
@@ -2542,7 +2532,6 @@ export function createTimeline(host, cb) {
           open: (row) => cb.onOpenFork?.(c, row),
           shown,
           show: () => cb.onShowRewound?.(c, line),
-          undo: c.rewind?.line && c.rewind.line === line ? () => cb.onUndoRewind?.(c) : null,
         }));
       if (!shown) {
         const had = view.get(turn);
@@ -2928,7 +2917,6 @@ export function createTimeline(host, cb) {
       onCopy: (e) => void copyText(texts, { what: "the answer", el: /** @type {Element} */ (e.currentTarget) }),
       onFork: () => cb.onFork(c, turn),
       onRetry: () => cb.onRetry(c, turn),
-      ...(cb.onExplain ? { onExplain: () => cb.onExplain?.(c, turn) } : {}),
       onReviewed: () => toGuidance(turn),
       onReviewAccounts: cb.onReviewAccounts && turn.accountChoice?.agent && !c?.remote?.machine && !c?.pastTeam
         ? () => cb.onReviewAccounts?.(c, turn.accountChoice.agent) : undefined,
@@ -2950,7 +2938,7 @@ export function createTimeline(host, cb) {
   /** @param {any} c @param {any} turn @param {any} v */
   function drawSeam(c, turn, v) {
     const moved = turn.fallbackMove;
-    v.seam.replaceChildren(...(moved && cb.namesOf ? [wentOnRow(turn, cb.namesOf([...(moved.out || []), moved]), turn.requestId && cb.onExplain ? () => cb.onExplain?.(c, turn) : null)] : []));
+    v.seam.replaceChildren(...(moved && cb.namesOf ? [wentOnRow(turn, cb.namesOf([...(moved.out || []), moved]))] : []));
   }
 
   /**
@@ -3252,9 +3240,9 @@ export function createTimeline(host, cb) {
       } finally {
         dividersNow = null;
       }
-      // A rewind of the files alone, while its Undo stands: its line after the newest turn (the Designer's §5).
+      // The files put back, while that can be undone: its line after the newest turn (the Designer's §5).
       if (c.rewind?.what === "files" && Number(c.rewind.files) > 0)
-        rows.push(filesRewoundRow({ turn: Number(c.rewind.turn), files: Number(c.rewind.files) }, { h, undo: () => cb.onUndoRewind?.(c), changes: cb.onRewindFiles ? () => cb.onRewindFiles?.(c) : null }));
+        rows.push(filesRewoundRow({ turn: Number(c.rewind.turn), files: Number(c.rewind.files) }, { h, undo: () => cb.onRedoFiles?.(c), changes: cb.onRewindFiles ? () => cb.onRewindFiles?.(c) : null }));
       placeChildren(inner, rows);
       turnTops = null;
       // Back from the shelf, what its rows follow says what they missed there.
@@ -3458,7 +3446,6 @@ export function createTimeline(host, cb) {
      *  one a reload restored, laid out before it was armed — has it drawn; a row of another status only where it has one. */
     drawFoot(turn) {
       const v = view.get(turn);
-      if (v) dropRewind(turn, v);
       if (!v || !owned(turn) || (turn.status === "error" && !turn.accountRecovery) || !(v.foot || turn.status === "waiting")) return;
       if (turn.accountRecovery && turn.status === "error" && v.shim && !turn.shimDismissed) {
         limitCards.delete(turn);
@@ -3519,7 +3506,6 @@ export function createTimeline(host, cb) {
     rewindEnded(c) {
       if (c !== chat) return;
       for (const el of inner.querySelectorAll(".boundary-row.is-files-rewound")) el.remove();
-      for (const el of inner.querySelectorAll(".boundary-row.is-rewound .is-undo")) el.remove();
     },
 
     /** Scroll to a turn by its number (the overview's "Open it in the chat"): the pages that hide it are revealed
@@ -3675,8 +3661,7 @@ export function createTimeline(host, cb) {
           ? (target) => cb.onConnector?.(owner, target) : undefined) : null;
       }
       turn.segments = (turn.segments || []).filter((s) => s.kind !== "cards" && s.kind !== "files" && s.kind !== "apart" && s.kind !== "visual" && s.kind !== "artifact" && s.kind !== "compacted" && s.kind !== "hold" && s.kind !== "thread");
-      // Undo on the files card: the rewind's confirm at this turn, with the files alone chosen (the Designer's §1).
-      const onUndo = () => cb.onRewind?.(chat, turn, { what: "files" });
+      const onUndo = () => cb.onUndoFiles?.(chat, turn);
       const { byRound, here: receipts } = receiptsIn(turn, al);
       const drawn = [...byRound.entries()].sort((x, y) => x[0] - y[0]).filter(([, cell]) => {
         const readSteers = (cell.steers || []).some((/** @type {any} */ s) => s.read);
@@ -4092,7 +4077,6 @@ export function createTimeline(host, cb) {
       if (!owned(turn)) return; // switched away mid-stream: the data above is kept, the DOM is the other chat's
       for (const t of leftUnanswered) api_.drawFoot(t);
       const v = ensureView(turn);
-      dropRewind(turn, v);
       if ((turn.boundaries || []).some((b) => b.type === "settings")) api_.drawBoundaries(turn);
       v.unused = unusedEl(turn);
       v.offer = offerOf(chat, turn);

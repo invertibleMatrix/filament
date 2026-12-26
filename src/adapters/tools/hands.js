@@ -418,9 +418,6 @@ export const HAND_TOOLS = Object.freeze([
 ]);
 const HAND_NAMES = new Set(HAND_TOOLS.map((t) => t.name));
 export const isHandTool = (name) => HAND_NAMES.has(name);
-/** The shell, in every form: a command now, one in the background, the two that read and stop a background one, and PowerShell. */
-const SHELL_HANDS = new Set(["bash", "bash_background", "bash_output", "bash_kill", "powershell"]);
-export const isShellHand = (name) => SHELL_HANDS.has(name);
 /**
  * The hands that run a command the model wrote: the gate asks for them, and a rule on `bash` speaks for each (TL-D5).
  * @param {string} name

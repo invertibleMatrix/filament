@@ -1,5 +1,5 @@
 // @ts-check
-// The Cursor SDK's own tools on Filament's hands, as a chat without a client's tools gets them (clientBridge "full"):
+// The Cursor SDK's own tools on Filament's hands, as an outside app's chat gets them under a policy that asks:
 // its Edit is the loop's edit hand, and its Bash lets go of its timer with the command (fable51's list).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ const SDK = () => import(pathToFileURL(join(FIXTURES, "fake-cursor-sdk.mjs")).hr
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "filament-cursor-tools-"));
   bridge = new CursorSdkBridge(/** @type {any} */ ({ log: () => {}, loader: SDK }));
-  const upstream = { id: "cur-tools", name: "cur-tools", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "full" } };
+  const upstream = { id: "cur-tools", name: "cur-tools", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-once" } };
   const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] };
   await bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "chat", onEvent: () => {} });
   const [[, chat]] = [...bridge.convs];
@@ -74,7 +74,7 @@ test("Bash: a stop of the turn ends the command Filament's hands run for it, and
   const log = join(dir, "sdk-log.jsonl");
   const pidFile = join(dir, "pid.txt");
   process.env.FAKE_SDK_LOG = log;
-  const upstream = { id: "cur-stop", name: "cur-stop", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "full" } };
+  const upstream = { id: "cur-stop", name: "cur-stop", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-once" } };
   const stop = new AbortController();
   try {
     // The command writes its process's id, then waits past the most its stop may take: nothing but the stop ends it sooner.
@@ -110,7 +110,7 @@ test("Bash: a stop of the turn ends the command Filament's hands run for it, and
  * @param {string} id @param {string} words
  */
 const hangingTurn = async (id, words) => {
-  const upstream = { id: "cur-steer", name: "cur-steer", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "prompts" } };
+  const upstream = { id: "cur-steer", name: "cur-steer", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-once" } };
   /** @type {any} */
   let steer;
   /** @type {string[]} */
@@ -246,7 +246,7 @@ test("Filament's own tools, called in a Cursor turn for a caller that reaches it
     call: async (/** @type {string} */ _name, /** @type {any} */ _args, /** @type {any} */ ctx) => (seen.push(ctx), { text: "ok" }),
   });
   try {
-    const upstream = { id: "cur-confined", name: "cur-confined", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "full" } };
+    const upstream = { id: "cur-confined", name: "cur-confined", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-once" } };
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] };
     /** @param {any} toolsAt */
     const turn = (toolsAt) => bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "confined-chat", toolsAt, onEvent: () => {} });
@@ -283,7 +283,7 @@ test("a call of Filament's own tools stops with its turn: stopped while the call
     },
   });
   try {
-    const upstream = { id: "cur-signal", name: "cur-signal", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "prompts" } };
+    const upstream = { id: "cur-signal", name: "cur-signal", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-once" } };
     const stop = new AbortController();
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "~graph" }] };
     const turn = bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "signal-chat", signal: stop.signal, toolsAt: { chain: "c1", turn: "t1", graph: true }, onEvent: () => {} });
@@ -311,7 +311,7 @@ test("Filament's own tools, called once the agent's session holds no turn, are c
     call: async (/** @type {string} */ _name, /** @type {any} */ _args, /** @type {any} */ ctx) => (seen.push(ctx), { text: "ok" }),
   });
   try {
-    const upstream = { id: "cur-forgotten", name: "cur-forgotten", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "full" } };
+    const upstream = { id: "cur-forgotten", name: "cur-forgotten", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-once" } };
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] };
     /** @param {any} toolsAt */
     const turn = (toolsAt) => bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "forgotten-chat", toolsAt, onEvent: () => {} });
@@ -341,7 +341,7 @@ test("a sub-agent's call of Filament's own tools once its turn ended still names
     call: async (/** @type {string} */ _name, /** @type {any} */ _args, /** @type {any} */ ctx) => (seen.push(ctx), { text: "ok" }),
   });
   try {
-    const upstream = { id: "cur-sub-late", name: "cur-sub-late", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-all", clientBridge: "full" } };
+    const upstream = { id: "cur-sub-late", name: "cur-sub-late", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir, permissions: "allow-once" } };
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] };
     const by = { id: "sa_1", exchange: 1, name: "helper" };
     await bridge.run({ upstream, modelId: "grok-4.6", format: "anthropic", body, conversationId: "sub-late-chat", toolsAt: { chain: "c1", turn: "t1", graph: true, by }, onEvent: () => {} });

@@ -445,34 +445,6 @@ describe("Antigravity's own file tools and commands are judged by the chat's swi
     assert.match(replyOf(await (await turn(auto, "~agymcp github_list_issues")).body), /agymcp: ran mcp_github_list_issues/);
   });
 
-  // (fails before: yes — the objection reached agy's command only at its ask, which ended its turn, carried on by a
-  // prompt of Filament's)
-  test("the person's objection refuses agy's next command at the hook, in their words, its turn going on, agy asking nothing", async () => {
-    const id = await session("auto");
-    const from = lines(logs.prompts).length;
-    const asked = lines(logs.seen).length;
-    const t = await turn(id, "~agyrun ~tick");
-    await until(() => prompts(from).length > 0, "agy's prompt");
-    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "keep the build", from: "chat" } });
-    assert.equal(r.status, 200, await r.clone().text());
-    writeFileSync(join(ticks, "agyrun"), "");
-    assert.match(replyOf(await t.body), /agyrun: refused: tool call denied by pre-tool hook: Not run: the developer objected before it ran — "keep the build"/);
-    assert.deepEqual(answers(asked), [], "agy asked nothing");
-    assert.equal(prompts(from).length, 1, "its model read their words in the call's result: no prompt carries the turn on");
-  });
-
-  // (fails before: yes — a call the hook could not read went on to agy's ask unrefused by it, and to none where agy asks nothing)
-  test("the person's objection refuses agy's call to an MCP server's tool at the hook too", async () => {
-    const id = await session("auto");
-    const from = lines(logs.prompts).length;
-    const t = await turn(id, "~agymcp github_list_issues ~tick");
-    await until(() => prompts(from).length > 0, "agy's prompt");
-    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "not the issues", from: "chat" } });
-    assert.equal(r.status, 200, await r.clone().text());
-    writeFileSync(join(ticks, "agymcp"), "");
-    assert.match(replyOf(await t.body), /agymcp: refused at its hook: tool call denied by pre-tool hook: Not run: the developer objected before it ran — "not the issues"/);
-  });
-
   // (fails before: yes — a Read-only chat refused agy's own plan, kept in its app-data)
   test("agy's own artifacts are its own: a Read-only chat lets it write its plan in the folder its hook names", async () => {
     const id = await session();
@@ -902,24 +874,6 @@ describe("Antigravity's hooks before its model calls and as its turn would end c
     assert.equal(prompts(from).length, 1, "no prompt after its turn");
   });
 
-  // (fails before: yes — TE-02: an objection that came as agy wrote its last reply waited for a next call that never
-  // came, and went as a prompt after its turn)
-  test("the person's objection as agy wrote its last reply goes into its turn while its Stop runs, which agy takes as theirs once that hook lets the turn end", async () => {
-    const from = mark();
-    const t = await turn(await session(), "~agyrun echo renamed ~done");
-    await until(async () => (await runEvents(t.runId)).some((/** @type {any} */ e) => e.type === "tool-end"), "its command's end");
-    await until(() => hooksRan(from, "PreInvocation").length >= 2, "its hook before the model call after its command");
-    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "keep the old name", from: "chat" } });
-    assert.equal(r.status, 200, await r.clone().text());
-    writeFileSync(join(ticks, "agydone"), "");
-    const said = await t.said;
-    assert.match(said, /agyrun: ran echo renamed.*heard:\(objection, arrived after your reply\) keep the old name/s);
-    const sent = lines(logs.seen).slice(from.seen).filter((l) => l.what === "prompt");
-    assert.deepEqual(sent.map((p) => p.running), [false, true], "sent while its turn ran: at its Stop");
-    assert.match(sent[1].text, /^\(objection, arrived after your reply\) keep the old name/);
-    assert.ok((await notesOf(t.runId)).some((n) => /their words went into its turn before its Stop hook let it end/.test(n)));
-  });
-
   // (fails before: no — it guards the bound of `#readUp`: fails with its `readUpMissed` mark off, said at every hook)
   test("an agy that answers Filament's read-up late: its hook is answered after the wait all the same, said once on the record, its later hooks waiting no more", async () => {
     const from = mark();
@@ -984,34 +938,6 @@ describe("Antigravity's hooks before its model calls and as its turn would end c
     const sent = prompts(from);
     assert.equal(sent.length, 2, JSON.stringify(sent));
     assert.match(String(lines(logs.prompts).slice(from.prompts)[1]?.prompt), /\[Filament turn-end hook `[^`]+` → block, exit 0\]\nrun the tests first/);
-  });
-
-  // (fails before: yes — the review sa_fe020f30: whether agy's Stop came was the run's first prompt's to say, so a prompt
-  // that took the turn over at that Stop and ended at a refusal of its own ask was taken to have run it: the person's
-  // turn-end hooks never ran)
-  test("a prompt that took agy's turn over at its Stop and ends at a call refused at its own ask has the person's turn-end hooks by Filament's prompt after it", async () => {
-    const ran = join(root, "overtaken-turn-end-seen.jsonl");
-    const cmd = `${HOOK} record "${ran}" block run the tests first`;
-    const id = await session({ loop: { permissions: "ask" }, hooks: [{ on: "turn-end", command: cmd }] });
-    const from = mark();
-    const t = await turn(id, "~agyrun echo hi ~done");
-    /** The run's `n`th card, answered `chosen`. @param {number} n @param {"allow" | "deny"} chosen */
-    const card = async (n, chosen) => {
-      const ask = await until(async () => (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "ask")[n] || null, `card ${n + 1}`);
-      const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { permission: { chosen: [chosen] } } } });
-      assert.equal(r.status, 200, await r.clone().text());
-    };
-    // Its command reads nothing it may not and writes nothing: Ask runs it unasked, so the one card is the MCP tool's.
-    await until(() => hooksRan(from, "PreInvocation").length >= 2, "its hook before the model call after its command");
-    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "~agymcp github_list_issues", from: "chat" } });
-    assert.equal(r.status, 200, await r.clone().text());
-    writeFileSync(join(ticks, "agydone"), "");
-    await card(0, "deny");
-    const said = await t.said;
-    assert.match(said, /heard:\(objection, arrived after your reply\) ~agymcp github_list_issues.*agymcp: refused at its ask/s);
-    assert.equal(hooksRan(from, "Stop").length, 2, "its first prompt's, none as the refusal ended the prompt that took it over, and Filament's prompt's after it");
-    assert.equal(lines(ran).length, 1, "the person's turn-end hook ran once");
-    assert.match(String(lines(logs.prompts).slice(from.prompts).at(-1)?.prompt), /\[Filament turn-end hook `[^`]+` → block, exit 0\]\nrun the tests first/);
   });
 });
 

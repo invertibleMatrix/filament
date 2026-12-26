@@ -12,8 +12,6 @@ import { VISUAL_LINES_MAX, VISUAL_TITLE_MAX as TITLE_MAX, visualLines as loading
 export const VISUAL_KINDS = Object.freeze(["diagram", "chart", "mockup", "interactive"]);
 export const VISUAL_GUIDE = "visual_guide";
 export const SHOW_VISUAL = "show_visual";
-/** Both, as a toolset lists them. A session switches visuals off by `show_visual`: the guide goes with it. */
-export const VISUAL_TOOL_NAMES = Object.freeze([VISUAL_GUIDE, SHOW_VISUAL]);
 
 /** The hosts as the guide and the tool's description name them. */
 const HOSTS_WORDS = "cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, esm.sh and Google Fonts";

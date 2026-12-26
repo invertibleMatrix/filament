@@ -153,22 +153,6 @@ describe("the calls a stop came before (item 12)", () => {
     assert.deepEqual(live.stubs.find((s) => s.id === "r2"), notRunStub("r2"));
     assert.deepEqual(reloaded.stubs.find((s) => s.id === "r2"), notRunStub("r2"));
   });
-
-  // Found on the way: a vetoed call read Vetoed live but Failed after a reload.
-  test("a vetoed call reads Vetoed after a reload too, never Failed", async () => {
-    /** @type {any[]} */
-    const events = [];
-    let reads = 0;
-    const out = await runAgentTurn(args({
-      call: async () => (reads < 2 ? reply([toolUse("w1", "write", { path: "a.txt", content: "x" })]) : reply([{ type: "text", text: "Fine." }])),
-      mailbox: { read: () => (++reads === 1 ? [{ kind: "veto", text: "not that file" }] : []) },
-      onEvent: (e) => events.push(e),
-    }));
-    const { live, reloaded } = bothWays(events, out);
-    assert.equal(live.stubs[0].state, "vetoed");
-    assert.deepEqual(reloaded.stubs[0], live.stubs[0]);
-    assert.deepEqual(live.tally, reloaded.tally);
-  });
 });
 
 describe("the status capsule's row (item 15; layout contract: the page boots a DOM at import)", () => {

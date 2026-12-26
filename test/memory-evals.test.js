@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { executeMemoryTool } from "../src/memory-tools.js";
+import { executeMemoryTool } from "../src/app/memory-tools.js";
 import { sidecarEnv } from "../src/adapters/sidecar/client.js";
 import { MemoryLearner, LEARN_PROMPT } from "../src/services/memory/learn.js";
 import { MERGE_PROMPT, KEY_PROMPT, DOSSIER_PROMPT } from "../src/services/memory/curator.js";

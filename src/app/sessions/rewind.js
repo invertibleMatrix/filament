@@ -1,8 +1,6 @@
 // @ts-check
-// Rewind in place (the owner's word of 10-27; the Designer's design): a chat goes back to before one of the person's
-// messages — its files, its conversation, or both — as Claude Code's /rewind does, and nothing is lost. The turns stay
-// in the archive, out of every request, folded into one line that opens as a fork (memory's `markRewound`, D11); the
-// files as they stood are a snapshot, and Undo puts both back until the next message is sent.
+// The files card's Undo: a chat's files go back to before one of the person's messages, and the conversation keeps its
+// turns. The files as they stood are a snapshot, and Undo puts them back until the next message is sent.
 //
 // The files: each one the chat's agents changed from that turn on goes back to how it was just before the first of
 // those turns changed it (the round's starting snapshot, turn-tree.js) — what Claude Code's checkpoints keep. A file
@@ -22,9 +20,6 @@ import { OWN_CONFIG, baseEnv, git, gitProgram, snapshotTree } from "../../adapte
 import { execFileOffThread } from "../../adapters/git/spawn-pool.js";
 import { linkInTheWay } from "../../adapters/git/worktree.js";
 import { placeKey } from "../turn-tree.js";
-
-/** What a rewind takes back: the files and the conversation, the conversation alone, or the files alone. */
-export const REWIND_WAYS = Object.freeze(/** @type {const} */ (["both", "conversation", "files"]));
 
 /** The files one git call names at most, under Windows' command-line limit. */
 const PATHS_PER_CALL = 100;
@@ -254,7 +249,7 @@ export async function planFiles(rounds, { alone = null } = {}) {
   const byPlace = new Map();
   for (const f of own.files) {
     if (missing.has(keyOf(f.place, f.path)) || (f.oldPath && missing.has(keyOf(f.place, f.oldPath)))) {
-      plan.cannot.push({ place: f.place, path: f.path, why: "No snapshot from before the write. You can rewind the conversation alone." });
+      plan.cannot.push({ place: f.place, path: f.path, why: "No snapshot from before the write. It stays as it is." });
       continue;
     }
     byPlace.set(f.place, [...(byPlace.get(f.place) || []), f]);
@@ -600,28 +595,17 @@ export async function putForward(spots, places, stage, current) {
   return putAs(spots.map((s) => ({ ...s, commit: pre.get(s.place) || null })), undo, stage, current);
 }
 
-/** The words for each kind, as the confirm and the note say them. @type {Record<RewindKind, string>} */
-export const KIND_WORDS = Object.freeze({ changed: "changed back", deleted: "deleted — new since", restored: "brought back — deleted since", renamed: "renamed back" });
-
 /**
- * The line that rides the chat's next message after a rewind that took one side back and left the other (the
- * Designer's design): the agent's view of the files, or of its own turns, is no longer what stands. Null for a rewind
- * of both when all files went back, or of files where none moved.
- * @param {{ what: string, turn: number, to?: number | null, spots?: readonly Spot[], kept?: readonly string[] }} o
+ * The line that rides the chat's next message after its files went back: the agent's view of them is no longer what
+ * stands. Null where none moved.
+ * @param {{ turn: number, spots?: readonly Spot[], kept?: readonly string[] }} o
  * @returns {string | null}
  */
-export function rewindNote({ what, turn, to = null, spots = [], kept = [] }) {
+export function rewindNote({ turn, spots = [], kept = [] }) {
+  if (!spots.length) return null;
   const names = (/** @type {readonly string[]} */ list) => {
     const u = [...new Set(list)];
     return u.length > 12 ? `${u.slice(0, 12).join(", ")} and ${u.length - 12} more` : u.join(", ");
   };
-  if (what === "both" && kept.length)
-    return `[Filament: the person rewound the conversation to before turn ${turn}. These files stayed as they were: ${names(kept)}. Read them again before relying on them.]`;
-  if (what === "files" && spots.length)
-    return `[Filament: the person put the files back to how they were before their message of turn ${turn}; the conversation still holds those turns, but what they changed in these files is undone: ${names(spots.map((s) => s.path))}.${kept.length ? ` Kept: ${names(kept)}.` : ""} Read a file again before you rely on what you knew of it.]`;
-  if (what === "conversation") {
-    const span = to != null && to !== turn ? `turns ${turn}–${to} are` : `turn ${turn} is`;
-    return `[Filament: the person rewound the conversation to before their message of turn ${turn}: ${span} out of it. The files ${kept.length ? `those turns changed were kept as they are: ${names(kept)}` : "were kept as they are"}. Read a file again before you rely on it.]`;
-  }
-  return null;
+  return `[Filament: the person put the files back to how they were before their message of turn ${turn}; the conversation still holds those turns, but what they changed in these files is undone: ${names(spots.map((s) => s.path))}.${kept.length ? ` Kept: ${names(kept)}.` : ""} Read a file again before you rely on what you knew of it.]`;
 }

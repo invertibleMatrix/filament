@@ -19,7 +19,6 @@ import { readOnlyCommand } from "../src/adapters/tools/read-only-commands.js";
 import { readOnlyPowerShell } from "../src/adapters/tools/read-only-powershell.js";
 import { runHand } from "../src/adapters/tools/hands.js";
 import { agentFileRefusal, agentFolderRefusal } from "../src/http/admin/remote.js";
-import { McpToolServer } from "../src/http/mcp.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { runLsp } from "../src/app/agent/lsp-tool.js";
 import { attachments, readJudge } from "../src/app/agent/attach.js";
@@ -165,25 +164,6 @@ test("the loop's read, grep, glob and lsp in another machine's agents' chat keep
     () => runLsp({ action: "symbols", path: ".grok/auth.json" }, { root, servers: [], pool: /** @type {any} */ (null), theirs: true }),
     (/** @type {any} */ e) => CRED.test(e.message),
   );
-});
-
-// (fails before: yes — Filament's MCP Glob listed .grok's files and its Grep searched .copilot in another machine's
-// agents' chat)
-test("Filament's MCP Glob and Grep in another machine's agents' chat keep an agent's sign-in folder; the person's chats search it", async () => {
-  const srv = new McpToolServer({ bridge: { askClient: async () => "", permitLocal: async () => null, contextForMcpToken: () => null } });
-  /** @param {boolean} theirs */
-  const at = (theirs) => ({ turn: { done: false, clientTools: { has: () => false }, toolsAt: { ...(theirs ? { agentsChat: true } : {}), dirs: [] } }, conv: { opened: theirs ? { fenced: true } : {} }, cwd: root, upstream: { id: "u", acp: {} }, native: true });
-  for (const [name, args] of /** @type {[string, any][]} */ ([
-    ["Glob", { pattern: "*", path: join(root, ".grok") }],
-    ["Grep", { pattern: "token", path: join(root, ".copilot") }],
-  ])) {
-    await assert.rejects(() => srv.call(name, args, at(true), {}), CRED, `${name} ${JSON.stringify(args)}`);
-    const mine = String(await srv.call(name, args, at(false), {}));
-    assert.ok(mine && mine !== "No files found", `the person's ${name}: ${mine}`);
-  }
-  const listed = String(await srv.call("Glob", { pattern: "**/*" }, at(true), {}));
-  assert.ok(listed.includes(join(root, "src", "a.js")), listed);
-  assert.ok(!/auth|config\.json|credentials/.test(listed), listed);
 });
 
 // (fails before: yes — .copilot/config.json and a .grok folder's file outside the chat's folder attached, whoever asked)

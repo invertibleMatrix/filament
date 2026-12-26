@@ -109,28 +109,6 @@ export function configRoutes(a) {
     const atOf = (/** @type {string} */ n) => Object.entries(pasted).find(([k]) => fold(k) === fold(n))?.[1].at ?? null;
     return passedOf().map(({ listed, from }) => ({ name: listed, from, at: atOf(listed), pastes: !pastedNameRefusal(listed) }));
   };
-  const failover = async (r) => {
-    if (r.method === "POST") {
-      const body = (await r.json()) || {};
-      const next = structuredClone(config.get());
-      next.rules.resilience = { ...(next.rules.resilience || {}), failover: body.enabled !== false };
-      config.set(next);
-      config.save();
-      log("info", `failover ${config.get().rules.resilience.failover ? "on" : "off"}`);
-    }
-    const routesWithBackups = (config.get().routes || [])
-      .filter((x) => x.enabled !== false && (x.fallbacks || []).length)
-      .map((x) => ({
-        match: x.match,
-        chain: [x.upstream, ...x.fallbacks.map((f) => f.upstream)],
-        strategy: x.strategy || "in_order",
-      }));
-    return sendJson(r.res, 200, {
-      enabled: config.get().rules.resilience?.failover === true,
-      routesWithBackups,
-      version: config.version(),
-    });
-  };
   /**
    * A whole configuration sent in, weighed: why it is not saved (`no`), else what stands once it is and what moves.
    * @param {any} r  the request @param {any} incoming @param {any} was  the configuration its sender read
@@ -313,8 +291,6 @@ export function configRoutes(a) {
         return sendJson(r.res, 200, dryRun(input));
       },
     ],
-    ["GET", "/failover", failover],
-    ["POST", "/failover", failover],
     // ---- variables passed to commands (`agentLoop.envPass`) ----
     // Each name, where its value comes from now and when one pasted in Filament was — never a value.
     ["GET", "/env-pass", async (r) => sendJson(r.res, 200, { names: await passedNames() })],

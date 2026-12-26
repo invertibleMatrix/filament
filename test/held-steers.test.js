@@ -31,21 +31,21 @@ describe("held steers (decision 2)", () => {
         return { message: { id: `srv-${posted.length}` } };
       },
     });
-    const a = held.hold("note", "first");
-    const b = held.hold("veto", "second");
-    const c = held.hold("note", "late");
+    const a = held.hold("first");
+    const b = held.hold("second");
+    const c = held.hold("late");
     assert.equal(new Set([a.id, b.id, c.id]).size, 3, "each held message has its own id (its bubble's)");
     assert.equal(held.size(), 3);
     const flushing = held.flush("run-1");
     assert.equal(held.size(), 0, "the flush takes them all at once: a release meanwhile finds none");
-    const meanwhile = held.hold("note", "typed during the flush");
+    const meanwhile = held.hold("typed during the flush");
     assert.deepEqual(held.release(), [meanwhile], "a message typed during the flush is the caller's, not lost");
     await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual(posted, ["run-1:note:first"], "the second waits for the first: the order typed holds");
     /** @type {any} */ (release)();
     const out = await flushing;
     assert.equal(most, 1, "never two at once");
-    assert.deepEqual(posted, ["run-1:note:first", "run-1:veto:second", "run-1:note:late"]);
+    assert.deepEqual(posted, ["run-1:note:first", "run-1:note:second", "run-1:note:late"]);
     assert.deepEqual(out.map((r) => [r.held.text, r.out?.message?.id ?? null, r.error ? String(/** @type {any} */ (r.error).status) : null]), [
       ["first", "srv-1", null],
       ["second", "srv-2", null],
@@ -59,8 +59,8 @@ describe("held steers (decision 2)", () => {
   // could not keep it)
   test("what is held can be read where it stays held: the page keeps it as it goes away", () => {
     const held = createHeldSteers({ post: async () => ({}) });
-    held.hold("note", "first");
-    held.hold("veto", "second");
+    held.hold("first");
+    held.hold("second");
     assert.deepEqual(held.texts(), ["first", "second"]);
     assert.equal(held.size(), 2, "still held: the run may yet come");
     held.release();
@@ -108,13 +108,12 @@ describe("the page's wiring", () => {
     assert.match(send, /const agentTurn = !!chat\.live && !chat\.live\.turn\.paused && \(chat\.live\.runKind === "coding-agent" \|\| \(!chat\.live\.runKind && codingAgentModel\(chat\.model\)\)\);\s+(?:\/\/[^\n]*\s+)*const weigh = modifier === "fork";\s+if \(weigh && \(\(agentTurn [^\n]*\s+if \(agentTurn && chat\.live\.runKind && !agentTakesWords\(chat\.live\.steer\)\) \{\s+toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
     const queues = send.indexOf("!agentTakesWords(chat.live.steer)");
     assert.ok(queues > 0 && queues < send.indexOf("if (chat.live && chat.live.runId && !chat.live.turn.paused) {"));
-    // A veto too, where the agent's run says it hears one (k2: its hook before a call carries it).
-    assert.match(send, /const kind = modifier === "veto" && \(!agentTurn \|\| chat\.live\.vetoes === true\) \? "veto" : "note";\s+(?:\/\/[^\n]*\s+|const (?:interrupt|how|images|files|over) = [^\n]*\s+|: [^\n]*\s+|if \(attachments\.length [^\n]*\s+return refuse\([^\n]*\s+)*const source = chat\.live\.turn;\s+try \{\s+const out = await steerPost/, "a coding agent's turn takes notes: Ctrl+Enter is one too");
+    assert.match(send, /const kind = "note";\s+(?:\/\/[^\n]*\s+|const (?:interrupt|how|images|files|over) = [^\n]*\s+|: [^\n]*\s+|if \(attachments\.length [^\n]*\s+return refuse\([^\n]*\s+)*const source = chat\.live\.turn;\s+try \{\s+const out = await steerPost/, "a coding agent's turn takes notes: Ctrl+Enter is one too");
     // (fails before: yes — found by the Bug Hunter, 10-19: a team's result held here was said sent at once, its card's
     // Send gone, though no run had read it yet) It is held with its result and the person's own words, and said sent
     // only once the run takes it.
     // The row it went by (`via`, the owner's of 11-09) goes with it to the run.
-    assert.match(noRun, /const m = chat\.live\.held\.hold\(kind, text, overrules, \{ \.\.\.\(kind === "note" \? \{ use: useTags \} : \{\}\), weigh \}\);\s+(?:\/\/[^\n]*\s+)*if \(via\) Object\.assign\(m, \{ via \}\);\s+transcript\.addSteer\(chat\.live\.turn, \{ id: m\.id, kind, text, held: true, read: false, unread: false, \.\.\.\(overrules\.length \? \{ overrules: overrules\.map\(\(o\) => \(\{ name: o\.name \}\)\) \} : \{\}\) \}\);\s+return;/);
+    assert.match(noRun, /const m = chat\.live\.held\.hold\(text, overrules, \{ use: useTags, weigh \}\);\s+(?:\/\/[^\n]*\s+)*if \(via\) Object\.assign\(m, \{ via \}\);\s+transcript\.addSteer\(chat\.live\.turn, \{ id: m\.id, kind: "note", text, held: true, read: false, unread: false, \.\.\.\(overrules\.length \? \{ overrules: overrules\.map\(\(o\) => \(\{ name: o\.name \}\)\) \} : \{\}\) \}\);\s+return;/);
     assert.doesNotMatch(noRun.slice(0, noRun.indexOf("const ready = away ? readyAway(chat, why) : await readySession(chat, { opens: fresh, why });")), /teamSent\(/);
     assert.match(send, /held: createHeldSteers\(\{ post: steerPost \}\)/, "every turn the page sends has its own");
   });
@@ -171,7 +170,7 @@ describe("the page's wiring", () => {
     assert.match(composer, /unfollowed = on && !runKnown && run\?\.unfollowed === true;/);
     assert.match(composer, /: unfollowed \? "A turn is running — what you send now goes out when it ends"\s+: agentTurn \? "The agent is starting — what you send now is held until it's up"\s+: "The turn is starting — what you send now reaches its run as soon as it starts"/);
     // The hint names the ⌄ menu's row the send key does (the owner's of 11-09).
-    assert.match(composer, /\? holds \|\| agentQueues \|\| unfollowed \? `\$\{key\} sends when it's done\$\{veto\} · the Stop button stops`/, "the hint");
+    assert.match(composer, /\? holds \|\| agentQueues \|\| unfollowed \? `\$\{key\} sends when it's done\$\{now1\} · the Stop button stops`/, "the hint");
     assert.match(composer, /queue\.steers\(!agentQueues && !unfollowed, on\);/);
   });
   // (fails before: yes — the send's own turn painted the face from its run's start whatever chat was shown, and a chat
@@ -180,7 +179,7 @@ describe("the page's wiring", () => {
     const known = app.slice(app.indexOf("function runKnown("), app.indexOf("/**", app.indexOf("function runKnown(")));
     // With what the run says it runs on, the shown chat's composer hearing the window it runs against with its face (the
     // owner's of 12-05; test/switch-readouts.test.js).
-    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.upstream = [^\n]+\s+live\.model = [^\n]+\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) \{\s+composer\.setLive\(true, liveRun\(live\)\);\s+paintStop\(chat\);\s+composer\.setRunWindow\(live\.window \|\| null\);\s+\}/);
+    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.upstream = [^\n]+\s+live\.model = [^\n]+\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) \{\s+composer\.setLive\(true, liveRun\(live\)\);\s+paintStop\(chat\);\s+composer\.setRunWindow\(live\.window \|\| null\);\s+\}/);
     assert.match(send, /if \(e\?\.type === "run-start" && e\.kind\) runKnown\(chat, live, e\);/, "the reply's own events");
     assert.match(send, /runKnown\(chat, live, runInfo\.run\);\s+deliverHeld\(chat, live\);/, "the lookup");
     assert.ok(!/composer\.setLive\(true, (e\.kind|e\b|runInfo|run\b)/.test(app), "no path paints the face around the rule");

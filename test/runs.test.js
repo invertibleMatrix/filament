@@ -385,10 +385,10 @@ describe("run log: the edges the viewer will hit", () => {
     assert.deepEqual(elapsed, []);
     assert.ok(Date.now() - t0 >= 25, "the window ran its course");
     const waiting = box.wait(10_000);
-    setTimeout(() => runs.steer("m", { kind: "veto", text: "not that file" }), 10);
+    setTimeout(() => runs.steer("m", { kind: "note", text: "not that file" }), 10);
     const heard = await waiting;
     assert.equal(heard.length, 1);
-    assert.equal(heard[0].kind, "veto");
+    assert.equal(heard[0].text, "not that file");
     assert.ok(Date.now() - t0 < 5000, "the window closed on the message, not on the clock");
     assert.equal(box.size(), 0);
     assert.equal(runs.steer("m", { kind: "stop" }).ok, true, "a stop needs no text");
@@ -406,7 +406,7 @@ describe("run log: the edges the viewer will hit", () => {
 
   // (fails before: yes — the mailbox took words only: a picture sent while a turn ran had nowhere to go, so the page
   // queued the whole message for the turn's end)
-  test("the mailbox: a run that reads pictures takes them with a note or a veto, its log names them without their bytes, and another run refuses them in words", () => {
+  test("the mailbox: a run that reads pictures takes them with a note, its log names them without their bytes, and another run refuses them in words", () => {
     const dir = scratch();
     const runs = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
     try {
@@ -418,7 +418,7 @@ describe("run log: the edges the viewer will hit", () => {
       /** A picture as the log names it, its ref aside (the test below has the refs). @param {any[]} list */
       const named = (list) => list.map(({ ref, ...p }) => p);
       assert.deepEqual([out.ok, out.ok && named(/** @type {any} */ (out.message).images)], [true, [{ name: "shot.png", mediaType: "image/png", bytes: 8 }]], "the answer names the picture, with its size");
-      assert.equal(runs.steer("p", { kind: "veto", text: "", images: [pic, { mediaType: "image/jpeg", data: PNG }] }).ok, true, "a picture needs no words, and rides a veto too");
+      assert.equal(runs.steer("p", { kind: "note", text: "", images: [pic, { mediaType: "image/jpeg", data: PNG }] }).ok, true, "a picture needs no words, and rides alone");
       const steers = /** @type {any[]} */ ((runs.events("p", { since: 0 })?.events || []).filter((e) => e.type === "steer"));
       assert.deepEqual(steers.map((e) => named(e.images)), [[{ name: "shot.png", mediaType: "image/png", bytes: 8 }], [{ name: "shot.png", mediaType: "image/png", bytes: 8 }, { name: "picture 2", mediaType: "image/jpeg", bytes: 8 }]]);
       assert.ok(!JSON.stringify(runs.events("p", { since: 0 })).includes(PNG) && !JSON.stringify(out).includes(PNG), "neither the log nor the answer carries a picture's bytes");
@@ -500,14 +500,14 @@ describe("run log: the edges the viewer will hit", () => {
     const late = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs({ persist: false }), ops: fakeOps });
     late.startRun({ id: "v", kind: "agent-turn" });
     late.mailbox("v").read();
-    late.steer("v", { kind: "veto", text: "arrived after the loop's last read" });
+    late.steer("v", { kind: "note", text: "arrived after the loop's last read" });
     const ended = late.endRun("v", { status: "done", summary: { rounds: 1 } });
     assert.equal(ended?.summary.unreadSteer, 1, "the summary counts what nobody read");
     assert.equal(ended?.summary.rounds, 1, "the loop's own summary survives");
     const evts = late.events("v", { since: 0 })?.events || [];
     const unread = /** @type {any} */ (evts.find((e) => e.type === "steer-unread"));
     assert.ok(unread, "the timeline says the message was never read");
-    assert.deepEqual(unread.kinds, ["veto"]);
+    assert.deepEqual(unread.kinds, ["note"]);
     assert.ok(evts.findIndex((e) => e.type === "steer-unread") < evts.findIndex((e) => e.type === "run-end"), "before run-end");
     assert.equal(late.mailbox("v").size(), 0);
     late.close();
@@ -520,7 +520,7 @@ describe("run log: the edges the viewer will hit", () => {
     const dir = scratch();
     const runs = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs({ persist: false }), ops: fakeOps });
     runs.startRun({ id: "p", kind: "agent-turn" });
-    runs.steer("p", { kind: "veto", text: "not that file" });
+    runs.steer("p", { kind: "compact" });
     runs.steer("p", { kind: "note", text: "use the other one" });
     const box = runs.mailbox("p");
     const note = box.peek((m) => m.kind === "note");
@@ -529,12 +529,12 @@ describe("run log: the edges the viewer will hit", () => {
     assert.equal(box.peek((m) => m.kind === "stop"), null);
     assert.equal(box.took(/** @type {any} */ (note)), true);
     assert.equal(box.took(/** @type {any} */ (note)), false, "taken once");
-    const veto = box.peek((m) => m.kind === "veto");
+    const compact = box.peek((m) => m.kind === "compact");
     box.read();
-    assert.equal(box.took(/** @type {any} */ (veto)), false, "one the loop read meanwhile is not taken");
+    assert.equal(box.took(/** @type {any} */ (compact)), false, "one the loop read meanwhile is not taken");
     assert.equal(box.size(), 0);
     const reads = (runs.events("p", { since: 0 })?.events || []).filter((e) => e.type === "steer-read").map((e) => /** @type {any} */ (e).kinds);
-    assert.deepEqual(reads, [["note"], ["veto"]], "one read for the note taken, one for the loop's");
+    assert.deepEqual(reads, [["note"], ["compact"]], "one read for the note taken, one for the loop's");
     // (fails before: yes — HarnessV4_Tasks U1: a queued note the agent ran as its next prompt, its turn over, was
     // read on the run like one taken into the turn; the page could not say "runs next")
     runs.steer("p", { kind: "note", text: "and then the tests" });
@@ -559,7 +559,7 @@ describe("run log: the edges the viewer will hit", () => {
     const words = (/** @type {any} */ m) => m.kind === "note" && !m.text.startsWith("/");
     let woken = false;
     const waiting = box.next(words).then(() => (woken = true));
-    runs.steer("n", { kind: "veto", text: "not that file" });
+    runs.steer("n", { kind: "compact" });
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(woken, false, "neither the command queued before it nor a message it doesn't pick ends the wait");
     runs.steer("n", { kind: "note", text: "and the docs" });
@@ -706,13 +706,13 @@ describe("run log: the edges the viewer will hit", () => {
     runs.startRun({ id: "e", kind: "agent-turn" });
     const gone = (/** @type {string} */ error) => ({ ok: false, error, gone: true });
     const a = runs.steer("e", { kind: "note", text: "look at a" });
-    const b = runs.steer("e", { kind: "veto", text: "not that file" });
+    const b = runs.steer("e", { kind: "note", text: "not that file" });
     const stop = runs.steer("e", { kind: "compact" });
     const lead = runs.steer("e", { kind: "note", text: "from the lead", from: "lead" });
     if (!a.ok || !b.ok || !stop.ok || !lead.ok) throw new Error("not queued");
     const edited = runs.editSteer("e", a.message.id, { text: "  look at c instead  " });
     assert.deepEqual(edited.ok && edited.message.text, "look at c instead", "trimmed, as a message is");
-    assert.deepEqual(runs.editSteer("e", b.message.id, { text: "not that one" }).ok, true, "a veto's reason too");
+    assert.deepEqual(runs.editSteer("e", b.message.id, { text: "not that one" }).ok, true, "each by its own id");
     assert.deepEqual(runs.editSteer("e", a.message.id, { text: " " }), { ok: false, error: "a message needs words: Delete takes it back" });
     assert.deepEqual(runs.editSteer("e", stop.message.id, { text: "x" }), { ok: false, error: "a compact has no words to change" });
     assert.deepEqual(runs.dropSteer("e", lead.message.id), { ok: false, error: "only a message you typed can be changed or taken back" });

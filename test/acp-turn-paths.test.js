@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startApp, parseSse, FAKE_ACP_AGENT } from "./helpers/app.js";
-import { LiveTurn, TurnBridge } from "../src/adapters/agents/turn-bridge.js";
 import { NODE } from "./helpers/runtime.js";
 
 /** @type {Awaited<ReturnType<typeof startApp>>} */
@@ -260,125 +259,6 @@ test("an agent that dies before any output is a 502 in the client's format, an e
   );
 });
 
-// ---- 2. the client-tool bridge's drain path ----------------------------------------------------------------------
-
-const ZTOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "AskUserQuestion",
-      parameters: { type: "object", properties: { questions: { type: "array" } } },
-    },
-  },
-];
-
-// (fails before: yes — a turn continued with the client's tool results heard no hang-up: the agent's turn ran on with
-// nobody to read it, and its record waited for it)
-test("a client that hangs up on a turn it continued with its tool results cancels the agent turn too", async () => {
-  const sid = { "x-session-id": "hang-continued" };
-  const ask = [{ role: "user", content: "perm then hang" }];
-  const first = await shim.post("/v1/chat/completions", { model: "hints/fake-a", tools: ZTOOLS, messages: ask }, sid);
-  const call = (await first.json()).choices[0].message.tool_calls[0];
-  const ac = new AbortController();
-  const res = await fetch(`${shim.url}/v1/chat/completions`, {
-    method: "POST",
-    headers: { ...shim.headers, ...sid },
-    body: JSON.stringify({ model: "hints/fake-a", stream: true, tools: ZTOOLS, messages: [...ask, { role: "assistant", content: null, tool_calls: [call] }, { role: "tool", tool_call_id: call.id, content: "Allow" }] }),
-    signal: ac.signal,
-  });
-  // The agent takes the answer and works on; then the client hangs up.
-  const reader = /** @type {ReadableStream<Uint8Array>} */ (res.body).getReader();
-  let seen = "";
-  while (!seen.includes("working")) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    seen += new TextDecoder().decode(value);
-  }
-  assert.match(seen, /permission:allow/);
-  ac.abort();
-  // The cancel reaches the agent's process and its answer comes back before the record is written: under a full
-  // suite's load that took past 8 s (x25); a turn left waiting never finishes at all.
-  const rec = await waitFor(async () => {
-    const r = await shim.record(String(res.headers.get("x-filament-request-id")));
-    return r && r.status !== "pending" ? r : null;
-  }, { ms: 30_000 });
-  assert.ok(rec, "the record finished instead of waiting with the socket gone");
-  assert.deepEqual([rec.stopReason, rec.status, rec.error], ["cancelled", "aborted", "client disconnected"]);
-});
-
-// (fails before: no — a guard the mutation pass asked for: a continuation whose client had hung up before it reached
-// the turn waited for the turn's end, which nobody would read)
-test("a client that hangs up before its continuation reaches the turn cancels the turn at once", async () => {
-  const turn = new LiveTurn();
-  turn.cancel = () => turn.finish({ stopReason: "cancelled" }, null);
-  /** @type {any} */
-  let timer;
-  const waited = /** @type {Promise<any>} */ (new Promise((r) => (timer = setTimeout(() => r({ res: { stopReason: "still waiting" } }), 3000))));
-  const { res } = await Promise.race([new TurnBridge().resume({ turn, onEvent: () => {}, signal: AbortSignal.abort() }), waited]);
-  clearTimeout(timer);
-  assert.equal(res.stopReason, "cancelled");
-});
-
-test("moving on instead of answering drains the previous turn's buffered output first, labelled and set apart by a rule", async () => {
-  // The agent is waiting for the client's permission answer; the user sends a new message instead. The old turn
-  // is cancelled, and the words it produced in the meantime (they are the AGENT's own) are delivered at the top
-  // of the new reply, set apart by a rule, with a label because this upstream has acp.hints on.
-  const sid = { "x-session-id": "drain-1" };
-  const first = await shim.post(
-    "/v1/chat/completions",
-    { model: "hints/fake-a", tools: ZTOOLS, messages: [{ role: "user", content: "perm one" }] },
-    sid,
-  );
-  const j1 = await first.json();
-  assert.equal(j1.choices[0].finish_reason, "tool_calls");
-  const call = j1.choices[0].message.tool_calls[0];
-  assert.equal(call.function.name, "AskUserQuestion");
-  assert.match(call.id, /^filament_act_/);
-  const second = await shim.post(
-    "/v1/chat/completions",
-    {
-      model: "hints/fake-a",
-      tools: ZTOOLS,
-      messages: [
-        { role: "user", content: "perm one" },
-        { role: "assistant", content: "…" },
-        { role: "user", content: "never mind, do something else" },
-      ],
-    },
-    sid,
-  );
-  const j2 = await second.json();
-  const text = j2.choices[0].message.content;
-  assert.match(text, /_filament: from hints's previous turn, while it waited for the client:_/);
-  assert.match(text, /permission:cancelled/, "the cancelled turn's own words are in the reply");
-  assert.match(text, /echo\(1\): perm one/, "so is the answer it managed before it was cancelled");
-  const iLabel = text.indexOf("previous turn");
-  const iRule = text.indexOf("---");
-  const iNew = text.indexOf("echo(2): never mind");
-  assert.ok(
-    iLabel >= 0 && iRule > iLabel && iNew > iRule,
-    `label, rule, then the new turn's answer: ${JSON.stringify(text)}`,
-  );
-  const rec = await shim.record(second.headers.get("x-filament-request-id"));
-  const notes = [...(rec.priorChanges || []), ...(rec.changes || [])];
-  assert.ok(
-    notes.some((c) =>
-      /the previous turn was still waiting for the client \(1 action\(s\)\); it was cancelled because a new message arrived/.test(
-        c,
-      ),
-    ),
-    `the record says why the old turn went away: ${notes.join(" | ")}`,
-  );
-  assert.ok(
-    notes.some((c) => /acp: \d+ buffered event\(s\) from the previous turn delivered first$/.test(c)),
-    `and the record counts what was drained: ${notes.join(" | ")}`,
-  );
-  assert.ok(
-    !notes.some((c) => c.includes("unlabelled")),
-    "with hints on the drain is labelled, so the note drops its unlabelled caveat",
-  );
-});
-
 // ---- 3. the client hangs up mid-turn -----------------------------------------------------------------------------
 
 test("a client that hangs up mid-turn cancels the agent turn; the record is aborted, not a success, and no cooldown follows", async () => {
@@ -466,7 +346,7 @@ test("a streaming agent reply opens with the SSE head: event-stream content type
 
 // ---- 5. an OpenAI non-stream reply that carries rendered tool activity -------------------------------------------
 
-test("a non-streaming OpenAI client gets the agent's tool activity inside message.content and the thought as reasoning_content", async () => {
+test("a non-streaming OpenAI client gets the agent's words alone in message.content and the thought as reasoning_content", async () => {
   const r = await shim.post("/v1/chat/completions", {
     model: "acp/fake-diff",
     stream: false,
@@ -489,15 +369,7 @@ test("a non-streaming OpenAI client gets the agent's tool activity inside messag
     "thinking about it",
     "the thought before the first text stays a reasoning part",
   );
-  // The tool activity is rendered into the text itself, in order, and the answer follows it.
-  const iRead = msg.content.indexOf("⚙ Read");
-  const iEdit = msg.content.indexOf("⚙ Edit src/app.js");
-  const iDiff = msg.content.indexOf("✓ +2 −1");
-  const iAnswer = msg.content.indexOf("echo(1):");
-  assert.ok(
-    iRead >= 0 && iEdit > iRead && iDiff > iEdit && iAnswer > iDiff,
-    `activity then answer, in order: ${JSON.stringify(msg.content)}`,
-  );
+  assert.match(msg.content, /^echo\(1\):/, "no line of its tools");
   // The agent reports no usage, so the counts are estimates — but they move, and the cache detail is honest.
   assert.ok(j.usage.prompt_tokens > 0 && j.usage.completion_tokens > 0, JSON.stringify(j.usage));
   assert.equal(j.usage.total_tokens, j.usage.prompt_tokens + j.usage.completion_tokens);

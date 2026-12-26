@@ -1110,7 +1110,6 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  * @param {{ rules: import("./agent/rules.js").Rule[], modeNow: () => import("./agent/prompt.js").PermissionMode,
  *   learned: Learned | null, confine?: string | null, folder?: string | null, onStray?: ((s: Stray) => void) | null,
  *   grants?: import("./agent/grants.js").Grants | null, reads?: readonly string[], browserAllowed?: ((site: string) => boolean) | null,
- *   look?: { start: (about: import("../core/second-look.js").LookAbout) => import("../core/second-look.js").LookRef, stop: (look: import("../core/second-look.js").LookRef) => void } | null,
  *   acts?: ReadonlySet<string> | null, agentsDevice?: boolean, visitors?: boolean, grantsHold?: (() => boolean) | null,
  *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null, readsAs?: (() => import("./agent/prompt.js").PermissionMode) | null,
  *   launchEnv?: Record<string, string | undefined> | null, ownFiled?: ((path: string) => boolean) | null,
@@ -1125,8 +1124,7 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   OV-D23); `browserAllowed`: the sites the developer let the chat's agents act on in its browser, which a call of
  *   Filament's `browser` tool is judged by (HarnessV4_AgentTools_Plan AT-D7): looking runs, acting asks once per site in
  *   Edit, as the loop's gate (`browserGate`) — its input the call's, and `page`, the page its agent's tab shows;
- *   `look`: a review rule's second look (HarnessV4_Space_Plan S3b), the Reviewer in the chat — none, and the card
- *   says there is none; `acts`: the connections' tools a routine's run calls without asking (A2c, core/routines.js
+ *   `acts`: the connections' tools a routine's run calls without asking (A2c, core/routines.js
  *   `routineActs`) — none outside a run; `agentsDevice`: the chat is one another machine's agents started, for whom
  *   Filament's own command line is no read (tools/read-only-commands.js `NOT_THEIRS`); `visitors`: it is a website's
  *   visitor's, whose file tools keep out of Filament's data folder in every mode; `grantsHold`: whether `grants`
@@ -1143,7 +1141,7 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   call asks in every mode until they answered (tools.js `askedByHook`)
  * @returns {Permits}
  */
-export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, reads = [], browserAllowed = null, look = null, acts = null, agentsDevice = false, visitors = false, grantsHold = null, alwaysRun = null, readsAs = null, launchEnv = null, ownFiled = null, hookAsks = null }) {
+export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, reads = [], browserAllowed = null, acts = null, agentsDevice = false, visitors = false, grantsHold = null, alwaysRun = null, readsAs = null, launchEnv = null, ownFiled = null, hookAsks = null }) {
   /**
    * A read of exactly a part kept as a file for this chat's conversation (`ownFiled`): the one place in Filament's data
    * folder another machine's agents' chat reads — a file named by its bytes' hash, never a folder, a search or a command,
@@ -1342,10 +1340,9 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       const hookAsk = (call && hookAsks?.get(call)) || null;
       const all = calls.map((c, at) => {
         const ruleHit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
-        // A review rule leaves a command that only reads to the gate (SG-D13).
-        const byRules = ruled(gateOf(mode, c, root, reads), ruleHit, c.name, c.input, root, isCommandHand(c.name) ? (cmd) => !!reads(cmd, c.name, c.input, c.shell)?.ok : null);
+        const byRules = ruled(gateOf(mode, c, root, reads), ruleHit, c.name, c.input, root);
         const { v, hit } = askedByHook(byRules, ruleHit, at ? null : hookAsk, c.name, c.input, root);
-        // An ask runs where the worker's brief grants the command — never one an ask or a review rule speaks for, nor a
+        // An ask runs where the worker's brief grants the command — never one an ask rule speaks for, nor a
         // link the guard asks about (agent/link-guard.js) — and, for the chat's own seat, where the chat keeps the
         // command always allowed (d-allow): lifted exactly where a grant lifts.
         const lifts = v.verdict === "ask" && !("links" in v && v.links) && !asksFirst(hit);
@@ -1364,8 +1361,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       });
       // The strictest speaks for them all: one refused refuses the request, one that asks asks.
       const worst = all.reduce((a, b) => (RANK[b.g.verdict] < RANK[a.g.verdict] ? b : a));
-      // Of the calls that ask, a review rule's speaks for the request: it asks with a second look first.
-      const { c, g, hit } = worst.g.verdict === "ask" ? all.find((x) => x.g.verdict === "ask" && x.g.review) || worst : worst;
+      const { c, g, hit } = worst;
       const named = (/** @type {import("./agent/rules.js").Rule} */ r) => `the rule ${describeRule(r)}`;
       // In the words the loop's own model reads for it (the gate's: a deny rule's, read-only's), which a pre-tool hook gives
       // the agent's (k2).
@@ -1382,9 +1378,8 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       if (g.verdict === "ask") {
         const command = shownCommand(c.name, c.input);
         const reason = command ? commandReason(c.name, g.why) : null;
-        // A review rule never offers Always allow (SG-D13), nor does an always of the agent's own.
-        const review = g.review && g.rule ? describeRule(g.rule) : null;
-        const offer = learned && !review && !always && liftable(c) ? learned.offered(c.name, c.input) : null;
+        // An always of the agent's own offers no Always allow.
+        const offer = learned && !always && liftable(c) ? learned.offered(c.name, c.input) : null;
         // One always-row a card (d-allow): where the project offers none for the call, the chat's own — what a press
         // would keep of the command. The card shows one call's command, so only a request whose one call asks has it.
         const mine = !offer && !always && liftable(c) ? chatKept() : null;
@@ -1393,14 +1388,13 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
           verdict: "ask",
           mode,
           notes,
-          how: g.rule ? `asked: ${named(g.rule)} asks ${review ? "with a second look " : ""}first` : `asked (${mode} mode)`,
+          how: g.rule ? `asked: ${named(g.rule)} asks first` : `asked (${mode} mode)`,
           tool: c.name,
           question: always ? `${g.question}${ALWAYS_ASKED}` : g.question,
           ...(command ? { command } : {}),
           ...(reason ? { reason } : {}),
           ...(offer ? { offer } : {}),
           ...(keeps ? { keeps } : {}),
-          ...(review ? { review } : {}),
           ...shown,
           ...(always ? { always: true } : {}),
         };
@@ -1428,7 +1422,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
         : `ran (${mode} mode)`;
       return { verdict: "run", mode, notes, how };
     },
-    // The ask or review rule that speaks for one of the calls, as describeRule says it, or null: a command on another
+    // The ask rule that speaks for one of the calls, as describeRule says it, or null: a command on another
     // machine asks the person here on it first, whatever the mode (the remote-agents plan's c-tools).
     rulesAsk(calls, root) {
       for (const c of calls) {
@@ -1473,9 +1467,6 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       // project's, which could never stop it asking (`judge`'s `always` asks whatever was learned), and the agent keeps
       // the grant itself.
       if (always) return { verdict: "run", mode, notes, how: "ran: the person allowed it, as the agent's always", ...outside };
-      // Nor a yes to a request a review rule asked for (SG-D13): its card offers no Always allow, so its yes counts towards
-      // none — five force-pushes allowed would otherwise offer every `git push`.
-      if (calls.some((c) => ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null)?.verdict === "review")) return { verdict: "run", mode, notes, how: "ran: the person allowed it, with a second look", ...outside };
       // One yes counts once for each shape it covers: five edits of .js files in one request are one approval of
       // editing .js files, not five (the bug report's L11). A yes to a command in a shell that may be any counts towards
       // none: nothing learned lifts one (`liftable`).
@@ -1492,10 +1483,6 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
     onlyReads(calls, root) {
       const read = readsOnly(root);
       return calls.length > 0 && calls.every((c) => (FOREGROUND_SHELLS.has(c.name) ? !!read(String(c.input?.command ?? ""), c.name, c.input, c.shell)?.ok : kindOf(c) === "read"));
-    },
-    look: (about) => (look ? look.start(about) : { error: "this chat runs no agents of Filament's" }),
-    unlook: (l) => {
-      if (l && "agent" in l) look?.stop(l);
     },
   };
 }

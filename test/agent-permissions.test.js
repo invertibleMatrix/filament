@@ -196,7 +196,7 @@ describe("learned permissions in the agent loop", () => {
   const session = (root) => ({ "x-filament-cwd": root, "x-session-id": `perm-${++n}` });
   const ask = (body, headers) => shim.house("/v1/messages", { model: "agent/brain-model", max_tokens: 400, stream: false, ...body }, headers);
   const eventsOf = async (runId) => (await (await shim.api(`/api/runs/${runId}/events?since=0&limit=5000`)).json()).events;
-  const items = async () => (await (await shim.api("/api/memory/items?kind=permission&limit=50")).json()).items;
+  const items = async () => shim.app.memory.archive?.items.list({ kind: "permission", limit: 50 });
 
   /**
    * One turn that runs `command` through bash: the gate asks (edit mode), the developer says yes, the command runs.

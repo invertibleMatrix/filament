@@ -69,7 +69,7 @@ function tuningProblem(request, book, origin, place, source, dest) {
       ? (source?.family.codexSpeed?.default ?? null) !== (offer?.default ?? null)
       : !offer?.supported || (speed === "fast" && !offer.fast))) return "Codex cannot keep that speed.";
   }
-  const scope = ["permissions", "mode", "modeAliases", "cwdSource", "cwdPattern", "cwdDefault", "cwdFromUserMessages", "cwdAllowlist", "clientBridge", "nativeTools"];
+  const scope = ["permissions", "mode", "modeAliases", "cwdSource", "cwdPattern", "cwdDefault", "cwdFromUserMessages", "cwdAllowlist"];
   if (scope.some((key) => JSON.stringify(up.acp?.[key]) !== JSON.stringify(origin.acp?.[key])))
     return "The agent's permissions, folder or mode differ.";
   const name = up.id === origin.id ? request.model : model;

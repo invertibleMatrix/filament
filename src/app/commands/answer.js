@@ -5,7 +5,7 @@ import { localReply } from "../../core/wire/local-reply.js";
 import { clientConversationId } from "../../core/conversation.js";
 import { cardProblem } from "../../core/cards.js";
 import { replyLocally } from "../pipeline/respond.js";
-import { newestUserText } from "../../adapters/agents/client-bridge.js";
+import { newestUserText } from "../../core/messages.js";
 import { createAgentReply } from "../acp-wire.js";
 
 /** @typedef {import("../deps.js").AppDeps} AppDeps */

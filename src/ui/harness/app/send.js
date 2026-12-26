@@ -162,17 +162,15 @@ export function createSend(page) {
       toast(agentQueuesWords(chat.live.own));
       return "queue";
     }
-    // A live run: the composer is the mailbox — Enter a note, Ctrl+Enter a veto. The answer to a PAUSED turn
+    // A live run: the composer is the mailbox — a message is a note. The answer to a PAUSED turn
     // is an ordinary next message (the loop resumes from it), so a pause is not steering.
     if (chat.live && chat.live.runId && !chat.live.turn.paused) {
-      // A veto goes to the loop, and to an agent whose run says it hears one (k2); another agent's turn takes a note.
-      const kind = modifier === "veto" && (!agentTurn || chat.live.vetoes === true) ? "veto" : "note";
+      const kind = "note";
       // An agent that queues what is typed (HarnessV3-FailurePoints §7.2), or takes it only with Filament's next tool
-      // answer to it (`tail`): the bubble says where the note waits, from the first moment — a veto waits in Filament for
-      // the agent's next call. Interrupt and send (FP-D8) is the menu's, and only where the run says it can be interrupted.
+      // answer to it (`tail`): the bubble says where the note waits, from the first moment. Interrupt and send (FP-D8) is the menu's, and only where the run says it can be interrupted.
       const interrupt = modifier === "interrupt" && agentTurn && chat.live.interrupts === true;
-      const how = agentTurn && kind === "note" && chat.live.steer === "queued" ? { queuedAt: chat.live.agent || "the agent", ...(interrupt ? { interrupt: true } : {}) }
-        : agentTurn && kind === "note" && chat.live.steer === "tail" ? { tailAt: chat.live.agent || "the agent" }
+      const how = agentTurn && chat.live.steer === "queued" ? { queuedAt: chat.live.agent || "the agent", ...(interrupt ? { interrupt: true } : {}) }
+        : agentTurn && chat.live.steer === "tail" ? { tailAt: chat.live.agent || "the agent" }
         : {};
       // Pictures go into a run that reads them, with the words (the composer sends them here only then); any other
       // file, or a run that reads none, and the message goes back to the box whole.
@@ -185,7 +183,7 @@ export function createSend(page) {
       const over = overrules.length ? { overrules: overrules.map((o) => ({ name: o.name })) } : {};
       const source = chat.live.turn;
       try {
-        const out = await steerPost(chat.live.runId, { kind, text, ...(interrupt ? { interrupt: true } : {}), ...(images.length ? { images } : {}), ...(overrules.length ? { overrules } : {}), ...(kind === "note" && useTags.length ? { use: useTags } : {}), ...(weigh ? { weigh: true } : {}), ...(via ? { via } : {}) });
+        const out = await steerPost(chat.live.runId, { kind, text, ...(interrupt ? { interrupt: true } : {}), ...(images.length ? { images } : {}), ...(overrules.length ? { overrules } : {}), ...(useTags.length ? { use: useTags } : {}), ...(weigh ? { weigh: true } : {}), ...(via ? { via } : {}) });
         transcript.addSteer(source, { id: out?.message?.id || `local-${Date.now()}`, kind, text, read: false, unread: false, ...(out?.message?.destination ? { destination: out.message.destination } : {}), ...how, ...files, ...over });
         // It named some with an `@` for the turn to use: the turn's end says which it did not (OA-D12).
         if (out?.use?.length) source.useNoted = true;
@@ -203,11 +201,10 @@ export function createSend(page) {
     if (chat.live && !chat.live.turn.paused) {
       // No run to steer yet (HarnessV3-CodebasePass decision 2): the turn is still composing, compacting at its line or
       // reading memory. The message is held, drawn as waiting for the run, and sent the moment the run is known.
-      const kind = modifier === "veto" && !agentTurn ? "veto" : "note";
-      const m = chat.live.held.hold(kind, text, overrules, { ...(kind === "note" ? { use: useTags } : {}), weigh });
+      const m = chat.live.held.hold(text, overrules, { use: useTags, weigh });
       // The row it went by goes with it to the run (`steerPost`).
       if (via) Object.assign(m, { via });
-      transcript.addSteer(chat.live.turn, { id: m.id, kind, text, held: true, read: false, unread: false, ...(overrules.length ? { overrules: overrules.map((o) => ({ name: o.name })) } : {}) });
+      transcript.addSteer(chat.live.turn, { id: m.id, kind: "note", text, held: true, read: false, unread: false, ...(overrules.length ? { overrules: overrules.map((o) => ({ name: o.name })) } : {}) });
       return;
     }
     // A message waits for the chat on its row (`armWaiting`): the chat has one such row. What is typed meanwhile waits in
@@ -587,7 +584,6 @@ export function createSend(page) {
           if (goalAsk && marks.goalRefused) goalRefused = true;
           if (marks.status === 200 && chat.rewind) {
             chat.rewind = null;
-            chat.rewindDraft = null;
             transcript.rewindEnded(chat);
           }
           // A command answer names its card in the headers (Facade D4): the text blocks stay unpainted — the card
@@ -928,7 +924,7 @@ export function createSend(page) {
     paintBrowserLine();
   }
 
-  /** One message into a run's mailbox (the composer's Enter and Ctrl+Enter; `interrupt`: the menu's Interrupt and send, a
+  /** One message into a run's mailbox (the composer's send; `interrupt`: the menu's Interrupt and send, a
    *  note that interrupts its coding agent; `images`: the pictures it carries into a run that reads them).
    *  `overrules`: the saved agents' answers a note overrules (HarnessV4_Tasks E15 step 3) — Filament tells the agent
    *  whose, with the note. `use`: the agents' tags the note's words name with an `@` past their start

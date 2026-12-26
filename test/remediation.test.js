@@ -5,10 +5,10 @@ import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultConfig } from "../src/config.js";
-import { createAnthropicToOpenaiStream } from "../src/translate.js";
-import { forwardRequest } from "../src/proxy.js";
-import { Archive } from "../src/archive.js";
-import { runHand } from "../src/hands.js";
+import { createAnthropicToOpenaiStream } from "../src/core/wire/translate.js";
+import { forwardRequest } from "../src/adapters/providers/http.js";
+import { Archive } from "../src/services/memory/archive.js";
+import { runHand } from "../src/adapters/tools/hands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { mockTimers } from "./helpers/clock.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -213,7 +213,7 @@ test("1.4 the injection id junction is written, indexed and used (no more instr(
 });
 
 test("contextWindowFor: the model's window comes from the upstream's table by longest prefix, then the built-ins", async () => {
-  const { contextWindowFor } = await import("../src/usage.js");
+  const { contextWindowFor } = await import("../src/services/records.js");
   const up = { "claude-opus-5": { input: 1, output: 2, contextTokens: 1000000 }, "glm-5": { input: 1, output: 1 } };
   assert.equal(contextWindowFor("claude-opus-5-xhigh", up), 1000000, "the upstream's own table wins (same model, different provider)");
   assert.equal(contextWindowFor("claude-opus-4-6", up), 200000, "no row says a window: the built-in one");

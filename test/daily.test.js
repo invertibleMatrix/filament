@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DailyUsage, localDay, computeTps, isMemoryRecord } from "../src/daily.js";
+import { DailyUsage, localDay, computeTps, isMemoryRecord } from "../src/services/daily-usage.js";
 import { UsageStore } from "../src/services/records.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 

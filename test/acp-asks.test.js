@@ -161,23 +161,6 @@ describe("an agent's questions to the person (HarnessV3-ACP AC2-4)", () => {
     assert.deepEqual((await ended(s.runId)).map((e) => [e.outcome, e.words]), [["cancelled", ["Cancelled"]]]);
   });
 
-  test("without the page, an outside client's question tool carries all of the agent's questions in one call", async () => {
-    const tools = [{ name: "AskUserQuestion", description: "Ask the user", input_schema: { type: "object", properties: { questions: { type: "array" } } } }];
-    const H = { "x-session-id": "client-asks" };
-    const first = await (await shim.post("/v1/messages", { model: "plain/fake-a", max_tokens: 100, tools, messages: [{ role: "user", content: "~cursorask" }] }, H)).json();
-    const use = first.content.find((/** @type {any} */ b) => b.type === "tool_use");
-    assert.equal(use?.name, "AskUserQuestion");
-    assert.deepEqual(
-      use.input.questions.map((/** @type {any} */ x) => [x.question, x.options.map((/** @type {any} */ o) => o.label), x.multiSelect]),
-      [["Which database?", ["Postgres", "SQLite"], false], ["Which extras?", ["Auth", "Jobs"], true]],
-    );
-    const said = 'User has answered your questions: "Which database?"="SQLite", "Which extras?"="Auth, Jobs".';
-    const messages = [{ role: "user", content: "~cursorask" }, { role: "assistant", content: [use] }, { role: "user", content: [{ type: "tool_result", tool_use_id: use.id, content: said }] }];
-    const second = await (await shim.post("/v1/messages", { model: "plain/fake-a", max_tokens: 100, tools, messages }, H)).json();
-    const text = second.content.map((/** @type {any} */ b) => b.text || "").join("");
-    assert.match(text, /cursor-ask: \{"outcome":"answered","answers":\[\{"questionId":"db","selectedOptionIds":\["lite"\]\},\{"questionId":"extras","selectedOptionIds":\["auth","jobs"\]\}\]\}/);
-  });
-
   // (fails before: no — a guard the mutation pass asked for: no policy refused a call whose permission offered no
   // refusal; no question or form was one the card can't draw)
   test("a call an outside client's policy refused ends refused; what can't be drawn is said", async () => {
@@ -221,29 +204,6 @@ describe("an agent's questions to the person (HarnessV3-ACP AC2-4)", () => {
     assert.equal(done.rec.acp.toolStats.failures, 0);
   });
 
-  // (fails before: no — a guard the mutation pass asked for: no question put to an outside client was withdrawn)
-  test("a question withdrawn from an outside client's question tool: the agent hears it cancelled; the late answer settles nothing", async () => {
-    const tools = [{ name: "AskUserQuestion", description: "Ask the user", input_schema: { type: "object", properties: { questions: { type: "array" } } } }];
-    const H = { "x-session-id": "client-withdraw" };
-    const r1 = await shim.post("/v1/messages", { model: "plain/fake-a", max_tokens: 100, tools, messages: [{ role: "user", content: "~withdraw" }] }, H);
-    const runId = String(r1.headers.get("x-filament-request-id"));
-    const use = (await r1.json()).content.find((/** @type {any} */ b) => b.type === "tool_use");
-    assert.equal(use?.name, "AskUserQuestion");
-    writeFileSync(withdrawGate, "");
-    // The question's end waits in the turn for the client's next request: the turn says it waits on nothing, and is
-    // done.
-    const sid = await until(async () => (await shim.record(runId))?.acp?.sessionId || null, "the agent's session");
-    await until(async () => {
-      const s = await (await shim.api("/api/acp/status")).json();
-      const t = s.turns.find((/** @type {any} */ x) => x.sessionId === sid);
-      return t && t.done && !t.waiting.length ? true : null;
-    }, "the question withdrawn");
-    const late = 'User has answered your questions: "Pick one"="a".';
-    const messages = [{ role: "user", content: "~withdraw" }, { role: "assistant", content: [use] }, { role: "user", content: [{ type: "tool_result", tool_use_id: use.id, content: late }] }];
-    const second = await (await shim.post("/v1/messages", { model: "plain/fake-a", max_tokens: 100, tools, messages }, H)).json();
-    assert.match(second.content.map((/** @type {any} */ b) => b.text || "").join(""), /withdrawn: cancel/);
-  });
-
   // (fails before: yes — Cursor's question went unanswered (-32601), so cursor-agent asked it as a permission, and
   // allow-all answered that with the question's first choice: the agent heard Postgres chosen, by nobody)
   test("with nobody to ask, Cursor's questions are skipped and the record says why, never answered by a first choice", async () => {
@@ -256,7 +216,7 @@ describe("an agent's questions to the person (HarnessV3-ACP AC2-4)", () => {
       return x?.acp?.run ? x : null;
     }, "the record");
     const notes = [...(rec.priorChanges || []), ...(rec.changes || [])];
-    assert.ok(notes.includes("acp: the agent asked “Setup”, but this chat tool declares no question tool; it heard “Skipped”"), notes.join("\n"));
+    assert.ok(notes.includes("acp: the agent asked “Setup”, but the app that sent this message shows no questions of an agent's; it heard “Skipped”"), notes.join("\n"));
     // (fails before: no — a guard the mutation pass asked for: no run's question was settled by nobody)
     assert.deepEqual((await ended(String(r.headers.get("x-filament-request-id")))).map((e) => [e.outcome, e.nobody ?? false]), [["skipped", true]]);
   });

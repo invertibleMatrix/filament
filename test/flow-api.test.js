@@ -616,7 +616,7 @@ describe("Run as a flow, through a throwaway Filament (OA6)", () => {
       memory: true,
       configure: (cfg, { dataDir }) => {
         // A stand-in Claude Code, for the offer over Filament's MCP server.
-        const cli = { id: "cli", name: "cli", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" } };
+        const cli = { id: "cli", name: "cli", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: dataDir, permissions: "allow-all" } };
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"] }, cli];
         cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }, { match: "coder-*", upstream: "cli", upstreamModel: "{model}", enabled: true }];
         cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "auto", roots: [root], readerModel: "" };

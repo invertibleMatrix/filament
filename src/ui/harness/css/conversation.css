@@ -244,19 +244,11 @@
 .boundary-row.is-rewound .boundary-label { color: var(--color-foreground-subtle); }
 .boundary-row.is-rewound .boundary-toggle + .boundary-toggle { margin-left: 2px; }
 .turn.is-rewound { opacity: .55; }
-.turn.is-rewound .u-rewind, .turn.is-rewound .file-undo { display: none; }
+.turn.is-rewound .file-undo { display: none; }
 
-/* The rewind's list and confirm (the Designer's §1–3). */
-.rw-picks { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow: auto; margin: 4px 0; }
-.rw-pick { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: baseline; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: var(--text-ui-sm); cursor: pointer; }
-.rw-pick:hover, .rw-pick:focus-visible { background: var(--color-surface); outline: none; }
-.rw-pick-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The confirm of the files card's Undo. */
 .rw-body { display: flex; flex-direction: column; gap: 10px; font-size: var(--text-ui-sm); }
-.rw-label, .rw-sec-head { font-weight: 600; color: var(--color-foreground); }
-.rw-ways { display: flex; gap: 6px; flex-wrap: wrap; }
-.rw-way { padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.rw-way.on { border-color: var(--color-foreground-subtle); background: var(--color-surface); font-weight: 600; }
-.rw-way[disabled] { opacity: .45; cursor: not-allowed; }
+.rw-sec-head { font-weight: 600; color: var(--color-foreground); }
 .rw-sec { display: flex; flex-direction: column; gap: 4px; }
 .rw-file { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .rw-file-leaf { font-weight: 600; }
@@ -266,7 +258,6 @@
 .rw-left summary { cursor: pointer; }
 .rw-body { overflow-wrap: anywhere; }
 .zc-dialog.rw-dialog .rw-note.rw-stale { color: var(--color-sys-orange-text); }
-.rw-more:empty { display: none; }
 /* A question that waits for its answer, said up front. */
 .rw-ask:empty { display: none; }
 .rw-asking { color: var(--color-sys-orange-text); }
@@ -806,6 +797,8 @@
   font-size: var(--text-ui-sm); padding: 0 2px;
 }
 .tool-prompt:hover { color: var(--color-foreground); }
+/* A call's way to the request that made it: developer mode's (settings/developer.js). */
+:root:not([data-developer]) .tool-prompt { display: none; }
 .tool-chev { display: inline-flex; flex: none; color: var(--color-foreground-subtlest); opacity: 0; transition: opacity 200ms ease-out, transform 200ms ease-out; }
 .tool-chev svg { width: 16px; height: 16px; }
 .tool-row summary:hover .tool-chev, .tool-row[open] .tool-chev { opacity: 1; }

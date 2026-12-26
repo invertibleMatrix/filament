@@ -252,7 +252,7 @@ export function execRoutes(a) {
    * The verdict on `command` in `root`, as the loop's gate gives a chat's bash (loop.js `judge`): the mode it was sent
    * with (`sent`, the chat's that sent it), else this machine's (agentLoop.permissions, or your defaults'
    * loop.permissions), a command read as only reading run in every mode, then the rules — `privacy.bashDeny`,
-   * `loop.rules`, the second look's — over that. No learned permission is asked for one not confirmed: a confirmed one
+   * `loop.rules` — over that. No learned permission is asked for one not confirmed: a confirmed one
    * is a rule. With it, the redaction its output goes out under (privacy.redact). `device`: the id of another machine's
    * agents' device it runs for, for whom Filament's own command line is no read, and Auto is Edit unless their grant
    * `unasked` is on as it stands now, or Full control, which holds it and runs as the person (services/devices.js
@@ -271,7 +271,7 @@ export function execRoutes(a) {
     // (fs-fence.js `keptPast`), as their chats' commands do (the owner's of 12-19).
     const readsOnly = (/** @type {string} */ c) => readOnlyCommand(c, { root, shell: SHELL, env: envOf(ours(device)), agentsDevice: fenced, anywhere: !fenced, past: mode !== "auto" });
     const g = gate(mode, "bash", input, null, undefined, readsOnly, root);
-    return { mode, redact: redactorOf(doc?.privacy?.redact), ...ruled(g, ruleFor(rulesFrom(doc), "bash", input, { root, shell: SHELL.kind }), "bash", input, root, (c) => !!readsOnly(c)?.ok) };
+    return { mode, redact: redactorOf(doc?.privacy?.redact), ...ruled(g, ruleFor(rulesFrom(doc), "bash", input, { root, shell: SHELL.kind }), "bash", input, root) };
   };
 
   /**

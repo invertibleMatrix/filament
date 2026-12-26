@@ -350,23 +350,6 @@ export function commandCatalog(cfg = {}) {
   });
 
   groups.push({
-    id: "rewind",
-    title: "Rewind (/rewind)",
-    where: ["api", "agent"],
-    intro:
-      "In the harness, go back to before one of your messages, in place: the files the chat's agents changed since, the conversation, or both. The turns are kept, folded into one line that opens as a fork; Undo on it puts it all back until your next message.",
-    commands: [
-      {
-        command: "/rewind",
-        forms: ["/rewind"],
-        where: ["api", "agent"],
-        summary:
-          "Go back to an earlier message in this chat: the list of your messages, newest first — Esc twice in an empty box opens it too — then a confirm that says which files go back and how, and which turns leave the conversation. Nothing moves until you press it. Rewind on a message's hover opens the same confirm. Outside the harness the word goes to the model or agent as typed.",
-      },
-    ],
-  });
-
-  groups.push({
     id: "welcome",
     title: "Welcome (/welcome)",
     where: ["api"],
@@ -633,7 +616,7 @@ export function commandsMarkdown(cfg = {}) {
     agent: "agent chats",
   };
   let out =
-    "# Commands you can type into a chat\n\nGenerated from `src/app/commands/registry.js` by `npm run docs`. Filament answers the commands here itself, most with no model, no agent and no tokens, the reply marked local in Settings › Requests; a row says where one calls a model or an agent (setting a goal, a sub-agent, a compaction). `/resume` and `/workflow` give the agent a turn to run, and the harness's own box answers `/compaction`, `/craft` and `/rewind`: nothing goes to the model or agent until you choose. Memory's commands, on unless Settings › Memory switches them off, are answered in every chat memory does not leave out, memory on or off (it leaves out Filament's own calls and the clients, models and folders excluded in Memory settings), and `/goal …` in every chat. The rest are answered in a chat Filament runs, the harness's — with a coding agent, `/status`, `/compact` and `/clear` are passed on to the agent where it publishes its own; in an outside client's chat they go to its model or its coding agent as typed.\n\n";
+    "# Commands you can type into a chat\n\nGenerated from `src/app/commands/registry.js` by `npm run docs`. Filament answers the commands here itself, most with no model, no agent and no tokens, the reply marked local in Settings › Requests; a row says where one calls a model or an agent (setting a goal, a sub-agent, a compaction). `/resume` and `/workflow` give the agent a turn to run, and the harness's own box answers `/compaction` and `/craft`: nothing goes to the model or agent until you choose. Memory's commands, on unless Settings › Memory switches them off, are answered in every chat memory does not leave out, memory on or off (it leaves out Filament's own calls and the clients, models and folders excluded in Memory settings), and `/goal …` in every chat. The rest are answered in a chat Filament runs, the harness's — with a coding agent, `/status`, `/compact` and `/clear` are passed on to the agent where it publishes its own; in an outside client's chat they go to its model or its coding agent as typed.\n\n";
   out +=
     "| where | meaning |\n|---|---|\n" +
     Object.entries(WHERE)

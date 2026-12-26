@@ -317,7 +317,7 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
 
   // (fails before: yes — the review of X4 group A, A2: a rewind of the files went on while the chat's coding agent had
   // agents of its own at work in its folder, which may write there still)
-  test("a rewind of the files waits for the coding agent's own agents at work in its folder, in words, the preview saying so; the conversation alone goes", async () => {
+  test("putting files back waits for the coding agent's own agents at work in its folder, in words, the preview saying so", async () => {
     const dir = join(root, "own-agents-at-work");
     mkdirSync(dir);
     writeFileSync(join(dir, "README.md"), "hello agent\n");
@@ -335,15 +335,10 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
     try {
       const preview = await (await shim.api(`${at}/rewind?turn=1`)).json();
       assert.equal(preview.blocked, "Its coding agent's own agents are still working in this folder: wait for them.");
-      assert.equal(preview.busy, undefined, "the conversation is not held");
-      for (const what of ["files", "both"]) {
-        const r = await shim.api(`${at}/rewind`, { method: "POST", body: { turn: 1, what } });
-        assert.equal(r.status, 409, await r.clone().text());
-        assert.equal((await r.json()).error, preview.blocked, what);
-      }
+      const r = await shim.api(`${at}/rewind`, { method: "POST", body: { turn: 1, what: "files" } });
+      assert.equal(r.status, 409, await r.clone().text());
+      assert.equal((await r.json()).error, preview.blocked);
       assert.equal(readFileSync(readme, "utf8"), "hello agent\na line of the agent's own\n", "nothing moved");
-      const conversation = await shim.api(`${at}/rewind`, { method: "POST", body: { turn: 1, what: "conversation" } });
-      assert.equal(conversation.status, 200, await conversation.clone().text());
     } finally {
       await shim.api(`${at}/agent-tasks/a7f00d/stop`, { method: "POST" });
     }
@@ -1112,14 +1107,14 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
 
   // (fails before: yes — an outside client's turn had no run: no `x-filament-run` head, no run on its record. Its text
   // with the tool lines, and no run events in its reply, are a guard)
-  test("an outside client's reply keeps its text, with the tool lines; no run events ride it", async () => {
+  test("an outside client's reply is the agent's words: no tool lines, and no run events ride it", async () => {
     const res = await shim.post("/v1/messages", { model: "claude/haiku", max_tokens: 400, stream: true, messages: [{ role: "user", content: "~work once more" }] });
     assert.equal(res.status, 200);
     assert.deepEqual([res.headers.get("x-filament-run"), res.headers.get("x-filament-run-events")], ["1", null]);
     const frames = parseSse(await res.text());
     assert.ok(!frames.some((f) => f.event === "filament_run"));
     const text = blocksOf(frames).filter(([type]) => type === "text").map(([, words]) => words).join("");
-    assert.match(text, /⚙ Read .*README\.md/);
+    assert.doesNotMatch(text, /⚙/);
     assert.match(text, /Done: README\.md edited\./);
     const rec = await recordOf(String(res.headers.get("x-filament-request-id")));
     assert.deepEqual([rec.acp.run.status, rec.acp.run.snapshots], ["done", 0], "snapshots are the harness's");

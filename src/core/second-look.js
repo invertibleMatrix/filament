@@ -1,38 +1,7 @@
 // @ts-check
-// A second look (HarnessV4_Space_Plan S3b, SG-D12, SG-D13): the Reviewer, read-only, reads a move before the person
-// answers it — a call a review rule covers, or a dashboard's button that says `secondLook` — and answers in five lines.
-// It informs the answer and never takes it: the card's buttons work from the first moment, and no clock cuts it.
-// Here: the commands the switch "Second look before risky commands" covers (`loop.secondLook`, off by default), and the
-// words the Reviewer is asked in. A command Filament can tell only reads is no risky move, whatever it names.
-
-/**
- * The commands the switch covers (SG-D13), as globs over a command and each of its segments — `*` any run, `?` one
- * character, case aside — judged as review rules on bash, which speak for every spelling of a command (powershell, in
- * the background). After the session's own rules: their deny still refuses.
- */
-export const RISKY = Object.freeze([
-  // Deploys and rollbacks
-  "*wrangler deploy*", "*wrangler rollback*", "*wrangler versions deploy*", "*vercel*--prod*", "*netlify deploy*--prod*",
-  "*fly deploy*", "*flyctl deploy*", "*firebase deploy*", "*serverless deploy*", "*sls deploy*", "*cdk deploy*",
-  "*pulumi up*", "*eb deploy*", "gcloud * deploy*", "*heroku releases:rollback*", "*kubectl rollout*",
-  "*helm install*", "*helm upgrade*", "*helm uninstall*",
-  // Migrations
-  "*migrate deploy*", "*d1 migrations apply*", "*db:migrate*", "*manage.py migrate*", "*alembic upgrade*",
-  "*flyway migrate*", "*liquibase update*", "*knex migrate:latest*", "*supabase db push*", "*prisma db push*",
-  // Infrastructure
-  "*terraform apply*", "*terraform destroy*", "*tofu apply*", "*tofu destroy*", "*kubectl apply*", "*kubectl delete*",
-  // Pushes that rewrite, delete or publish
-  "git push*--force*", "git push* -f", "git push* -f *", "git push*--mirror*", "git push*--delete*", "git push * :*",
-  "git push*--tags*", "git push*refs/tags/*", "git push * v?.*", "git push * v??.*",
-  // Data
-  "*drop table*", "*drop database*", "*drop schema*", "*truncate table*", "*delete from*",
-  // Cloud resources
-  "aws * delete*", "aws * terminate*", "aws s3 rm*", "aws s3 rb*", "gcloud * delete*", "az * delete*", "doctl * delete*",
-  "*wrangler delete*", "*wrangler * delete*", "gh repo delete*", "gh release delete*",
-]);
-
-/** The review rules the switch stands for, as `loop.rules` holds rules: marked `shipped`, so their words say so. */
-export const RISKY_RULES = Object.freeze(RISKY.map((pattern) => Object.freeze({ tool: "bash", pattern, verdict: /** @type {const} */ ("review"), shipped: true })));
+// A second look (HarnessV4_Space_Plan S3b, SG-D12): the Reviewer, read-only, reads what a dashboard's button that says
+// `secondLook` would do before the person presses it, and answers in five lines. It informs the answer and never takes
+// it: the sheet's buttons work from the first moment, and no clock cuts it. Here: the words the Reviewer is asked in.
 
 /** The five lines a second look answers in, in order. */
 export const LOOK_LINES = Object.freeze(["What it does", "Production", "What can go wrong", "Way back", "Verdict"]);

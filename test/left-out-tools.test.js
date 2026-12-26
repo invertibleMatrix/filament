@@ -290,7 +290,7 @@ describe("through the app: a coding agent in a harness chat Memory settings leav
     shim = await startApp({
       memory: true,
       configure: (cfg, { dataDir }) => {
-        const acp = { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: calls, FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "additionalDirectories,resume" }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" };
+        const acp = { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: calls, FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "additionalDirectories,resume" }, cwdDefault: dataDir, permissions: "allow-all" };
         cfg.upstreams = [{ id: "cli", name: "cli", type: "acp", enabled: true, acp }];
         cfg.routes = [{ match: "coder-*", upstream: "cli", upstreamModel: "{model}", enabled: true }];
         cfg.memory.autopilot = { enabled: false };

@@ -17,7 +17,6 @@ import { toolWeight } from "../src/core/tool-budget.js";
 import { DOOR_SERVED, MCP_DOOR } from "../src/core/mcp-door.js";
 import { CORE_TOOLS, createAgentTools, loadsWhole } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
-import { MCP_TOOLS } from "../src/http/mcp.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
 import { DOTTED, LONG_WORDS, LONG_WORDS_TEXT, PLANTED_TOOLS } from "./fixtures/mcp-bulk-server.mjs";
 
@@ -90,7 +89,7 @@ describe("Filament's core set", () => {
       // Each weighed as its program weighs it (core/tool-budget.js), on Filament's server.
       const w = (/** @type {any} */ t) => toolWeight(budget, { name: t.name, declared: `${(limits.names.prefix || "").replace("<server>", "filament")}${t.name}`, description: String(t.description ?? ""), schema: t.inputSchema ?? { type: "object" } });
       const heaviest = Math.max(...Object.values(listed).map((tools) => tools.filter((t) => CORE_TOOLS.includes(t.name)).reduce((n, t) => n + w(t), 0)));
-      const core = heaviest + w(DOOR) + MCP_TOOLS.reduce((n, t) => n + w(t), 0);
+      const core = heaviest + w(DOOR);
       const share = Math.floor(budget.bytes * CORE_SHARE);
       assert.ok(core <= share, `${agent}: Filament's core set takes ${core} bytes of the ${share} it may: move a tool out of CORE_TOOLS (agent-tools.js), or shorten what one says`);
     }

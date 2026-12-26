@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Filament memory sidecar: Mnemosyne behind newline-delimited JSON on stdin/stdout.
 
-Filament spawns this file with the Python of its managed engine (see src/memory-engine.js). One request per line on
+Filament spawns this file with the Python of its managed engine (see src/adapters/sidecar). One request per line on
 stdin, one response per line on stdout, logs on stderr as "level<TAB>message". Quick operations run on the main
 thread, in order; long ones (import, backup, reindex, hygiene clean, export, diagnose) run one at a time on a worker
 thread with their own Mnemosyne instance (SQLite connections are thread-local in Mnemosyne), so a long job never

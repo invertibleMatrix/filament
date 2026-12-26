@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeMatches, findRoute, renderUpstreamModel, upstreamEndpoint } from "../src/upstreams.js";
+import { routeMatches, findRoute, renderUpstreamModel, upstreamEndpoint } from "../src/core/routing.js";
 
 test("glob routes capture wildcard parts", () => {
   assert.deepEqual(routeMatches("claude-*", "claude-opus-5"), ["opus-5"]);

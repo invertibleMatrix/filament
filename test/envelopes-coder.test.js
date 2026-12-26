@@ -315,7 +315,7 @@ describe("through the app", () => {
           name: id,
           type: "acp",
           enabled: true,
-          acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", ...env }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" },
+          acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_STEERING: "1", ...env }, cwdDefault: dataDir, permissions: "allow-all" },
         });
         // `steerer` takes words while it works and Filament's MCP server; `mute` takes the words but no server.
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } }, agent("steerer", { FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_TICK_DIR: join(logs, "ticks") }), agent("mute", { FAKE_ACP_MCP_CAPS: "none" })];

@@ -41,7 +41,6 @@ import { estimateTokens, fittedMaxTokens, replyHeadroom, THINKING_MIN } from "..
  * @property {import("../../core/goal-drive.js").Drive} [drive]  its drive, once accepted (core/goal-drive.js)
  */
 
-export const GOAL_STATUSES = /** @type {const} */ (["proposed", "active", "done", "abandoned"]);
 export const SIZE_CLASSES = /** @type {const} */ (["hours", "days", "weeks", "months", "team-years"]);
 export const GOAL_BLOCK_KIND = "goal";
 

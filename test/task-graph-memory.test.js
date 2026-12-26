@@ -566,7 +566,7 @@ describe("through the app, on a coding agent over the bridge", () => {
       configure: (cfg, { dataDir }) => {
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
-          { id: "coder", name: "coder", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" } },
+          { id: "coder", name: "coder", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: dataDir, permissions: "allow-all" } },
         ];
         cfg.routes = [{ match: "coder-*", upstream: "coder", upstreamModel: "{model}", enabled: true }, { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [folder], readerModel: "" };

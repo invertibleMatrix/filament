@@ -481,8 +481,6 @@ export const modelNamed = (v) => {
   const m = v === null ? "" : typeof v === "string" ? v.trim() : null;
   return m === null || /[\r\n]/.test(m) || m.length > MODEL_MAX ? null : m.replace(/^agent\//, "");
 };
-/** Whether a word has a saved card's tag's shape: 2 to 24 letters, digits and dashes, a letter first. @param {string} t */
-export const tagShaped = (t) => TAG_RE.test(t);
 
 /**
  * A card's models, checked: names on one line each, first choice first, none twice — each a name, or a row that says how

@@ -107,7 +107,7 @@ describe("the list", () => {
     rowFor(root(), "zai").attrs.onclick();
     await flush();
     const rest = every(root(), "prov-rest")[0];
-    assert.match(textOf(rest), /Requests try its backups first until then/);
+    assert.match(textOf(rest), /A route of yours with fallbacks tries those first until then/);
     buttonsOf(rest)[0].attrs.onclick();
     await flush();
     assert.equal(every(root(), "prov-rest").length, 0);

@@ -99,7 +99,7 @@ export function createChatEvents({ file, events, memory, sessionTurns, usage, qu
       if (e.type === "turn" && (pauses.has(e.chainId) || !e.holder)) observe(() => refresh(e.chainId, !!e.holder));
     }));
     stops.push(events.subscribe("compactions", (e) => {
-      if (e?.chainId && (e.type === "question-over" || e.type === "rewind")) observe(() => refresh(e.chainId));
+      if (e?.chainId && e.type === "question-over") observe(() => refresh(e.chainId));
     }));
   }
 

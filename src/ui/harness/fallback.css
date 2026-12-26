@@ -145,6 +145,3 @@
 .went-on-ic { display: inline-flex; flex: none; }
 .went-on-ic svg { width: 12px; height: 12px; }
 .went-on-words { min-width: 0; overflow-wrap: anywhere; }
-.went-on-why { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.went-on-why:hover { color: var(--aq-label); }
-.went-on-why:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: 2px; }

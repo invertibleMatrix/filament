@@ -28,7 +28,7 @@ before(async () => {
   process.env.FAKE_SDK_LOG = logFile;
   shim = await startApp({
     configure: (cfg) => {
-      cfg.upstreams = [{ id: "csdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: root, permissions: "allow-all", hints: false, clientBridge: "prompts" } }];
+      cfg.upstreams = [{ id: "csdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: root, permissions: "allow-all", hints: false } }];
       cfg.routes = [{ match: "csdk/*", upstream: "csdk", upstreamModel: "{1}", format: "auto" }];
     },
     overrides: { cursorSdkLoader: () => import(FAKE) },

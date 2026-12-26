@@ -259,11 +259,7 @@ test("earlier request bytes change only at recorded events through a fold, retry
     } finally { released.resolve(true); }
     await pending;
     assert.equal(chat.archive.lastPrompt(id, "harness").id, before.id);
-    const back = await post("/rewind", { turn: 9, what: "conversation" });
-    assert.equal(back.status, 200, await back.text());
-    const undo = await post("/rewind/undo");
-    assert.equal(undo.status, 200, await undo.text());
-    await send("after undo", "go on");
+    await send("after the stop", "go on");
     const pin = chat.archive.getChain(id).meta.loopPrefix;
     chat.archive.mergeMeta(id, { loopPrefix: { ...pin, build: "old" } });
     const change = await chat.app.api("/api/agents/reviewer", { method: "PUT", body: { may: "read" } });

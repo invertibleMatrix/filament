@@ -891,6 +891,9 @@ describe("end to end: a chat's agent proposes a routine, the person switches it 
     assert.equal((await back.json()).space.runs.routines[0].state, "on");
     // When you press Run: memory's procedures of the project.
     assert.deepEqual(await (await shim.api(`${base}/procedures`)).json(), { procedures: [] });
+    /** @type {any} */ (shim.app).memory.archive.items.add({ projectId, kind: "procedure", origin: "person", status: "confirmed", text: "How to cut a build: 1. Run the checks. 2. Tag it." });
+    const kept = (await (await shim.api(`${base}/procedures`)).json()).procedures;
+    assert.deepEqual(kept.map((/** @type {any} */ p) => [p.goal, p.steps]), [["cut a build", 2]]);
   });
 });
 

@@ -61,7 +61,7 @@ export const SHORTCUTS = [
   { id: "forward", label: "Navigate Forward", combo: "Ctrl+]", scope: "global" },
   { id: "composer-send", label: "Send Message", combo: "Enter", scope: "composer", rebindable: false },
   { id: "composer-newline", label: "Insert Newline in Composer", combo: "Shift+Enter", scope: "composer", rebindable: false },
-  { id: "composer-veto", label: "Veto this round", combo: "Ctrl+Enter", scope: "composer", rebindable: false },
+  { id: "composer-now", label: "Send at its next step", combo: "Ctrl+Enter", scope: "composer", rebindable: false },
 ];
 
 /** A shortcut's default where the page runs: its browser one in a tab, where it has one. @param {(typeof SHORTCUTS)[number]} s */
@@ -102,10 +102,10 @@ function overrides() {
 }
 
 /** The composer's keys for each of General's Send with (HarnessV4_Settings_Plan HS-D70): with Ctrl+Enter, Enter makes
- *  the new line and Veto this round has no key — the ⌄ menu has it (HS-D71). */
+ *  the new line and Send at its next step has no key — the ⌄ menu has it (HS-D71). */
 const COMPOSER_KEYS = Object.freeze({
-  enter: Object.freeze({ "composer-send": "Enter", "composer-newline": "Shift+Enter", "composer-veto": "Ctrl+Enter" }),
-  "ctrl-enter": Object.freeze({ "composer-send": "Ctrl+Enter", "composer-newline": "Enter", "composer-veto": "" }),
+  enter: Object.freeze({ "composer-send": "Enter", "composer-newline": "Shift+Enter", "composer-now": "Ctrl+Enter" }),
+  "ctrl-enter": Object.freeze({ "composer-send": "Ctrl+Enter", "composer-newline": "Enter", "composer-now": "" }),
 });
 
 /** The composer's keys as General's Send with sets them now. @returns {Readonly<Record<string, string>>} */

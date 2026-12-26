@@ -1,6 +1,6 @@
 ---
 name: filament-chats
-description: Load it when the person asks how to start, steer, stop, undo or archive a chat, why the agent asks, what a command does, or how earlier turns are kept. It covers Filament's harness, its chat app: the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, veto, stop, the queue, switching its model or effort), archiving and tidying, where a chat works (Changes, Outputs, the panes, moving to a worktree, rewind), and the context window and compaction.
+description: Load it when the person asks how to start, steer, stop, undo or archive a chat, why the agent asks, what a command does, or how earlier turns are kept. It covers Filament's harness, its chat app: the left bar (Now, Pinned, Projects, the Library), starting a chat (the Start, Works in, worktrees, who runs it), the permission modes and their asks, the composer and every chat command, a running turn (steer, stop, the queue, switching its model or effort), archiving and tidying, where a chat works (Changes, Outputs, the panes, moving to a worktree, Undo), and the context window and compaction.
 ---
 
 # Chats in Filament's harness
@@ -14,7 +14,7 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
 2. Change this chat’s mode via the shield chip, Ctrl+K or `/set loop.permissions <mode>`.
    For defaults use Settings › Permissions › **New chats start in**.
 3. Filament reads Git. Only the person or an agent they ask stages, commits, pushes or merges.
-4. `/rewind` or Esc twice in an empty box restores files, conversation or both.
+4. **Undo** on a turn's files card puts its files back; to go on from an earlier message, **Fork** there.
 5. Past the context line a message waits for room. The card offers ways to make it.
 6. Check the context ring, `/status` and `/cost`.
 
@@ -72,7 +72,7 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
 - Edit automatically edits in its folder and runs read-only commands; other commands and writes outside it ask.
   Ask before changes asks before every edit and command. Full access allows everything, Filament's
   own asks too (`.git` writes, deletes through a link, buttons that send, an agent's allow-always, then taken); only
-  your ask or review rules and **Second look** (`loop.secondLook`, once on) still ask.
+  your ask rules still ask.
 - The ask card: **Allow**, **Always allow in this project**, **Deny** (with a reason the model reads).
 - A coding agent's questions come one at a time (**Back**, **Skip**), choices on number keys or arrows; a choice's
   preview (Claude Code's or Grok Build's mockup or code) shows under them while focused or picked, and Grok Build is
@@ -90,13 +90,12 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
   min*; a question the agent asks waits for the person), **Learn from approvals**
   (`loop.learnedPermissions.enabled`; off, it asks every time), **Offered in Memory after**
   (`loop.learnedPermissions.afterApprovals`), **Folders it may also read** (`loop.addedFolders`, read without asking),
-  **Second look before risky commands** (`loop.secondLook`: deploys, migrations, force pushes, DROP… ask in every mode,
-  with the Reviewer's five lines on the card), **Commands it never runs** (`privacy.bashDeny`), **Text hidden from the
+  **Commands it never runs** (`privacy.bashDeny`), **Text hidden from the
   model** (`privacy.redact`), **Check after each edit** (`loop.verify.afterEdits`). Skill **filament-settings**.
 
 ## While a turn runs
 
-- **Enter** steers at the next step. **Ctrl+Enter** vetoes. **Stop** offers **Force stop** after a few seconds.
+- **Enter** steers at the next step, and so does **Ctrl+Enter** where Enter is set to wait. **Stop** offers **Force stop** after a few seconds.
   Esc never stops a turn. Settings › General › **Send with** and **A message while the agent works** change
   these defaults. *Wait for the turn's end* queues messages.
 - Beside Send, ⌄ offers **Interrupt and send**, **Stop and compact** (Compact alone waits for the turn's end)
@@ -169,7 +168,7 @@ subject and blanks too. **Copy draft** copies one block, **Wrap lines** is displ
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
 - `/set model.meta <tag>`, `/unset model.meta` (skills **filament-orchestrators**, **filament-agents**); `/graph`,
   `/plan [words]`, `/workflow <words>`.
-- `/craft <words>` opens the skill crafter; `/rewind`; `/welcome` (the tour).
+- `/craft <words>` opens the skill crafter; `/welcome` (the tour).
 - Room: `/compact [what to keep]` (and `/clear` in a coding agent's chat), `/autofit [30-95|status]`, `/compaction`.
 - A coding agent's chat: `/sessions`, `/resume <id or words>`, `/new`, `/commands` (the agent's own, which pass
   through), `/autocompact`.
@@ -191,7 +190,7 @@ subject and blanks too. **Copy draft** copies one block, **Wrap lines** is displ
   **Outputs** lists files agents wrote outside Git.
 - **Apply** covers a builder's changes in every repository. **Files** › **Show changed
   files only** lists relative paths and missing checkouts. Without complete snapshots, or for inherited turns,
-  rewind the conversation alone. **Undo** checks for later edits.
+  no file goes back. **Undo** checks for later edits.
 - **Move to a worktree…** takes this chat's uncommitted agent edits along. **Move back** works until a turn runs
   there.
 - Space or project menu › **Folders and worktrees…** shows **Remove worktree…** when safe, plus Filament's footprint
@@ -253,6 +252,6 @@ subject and blanks too. **Copy draft** copies one block, **Wrap lines** is displ
 - Repeated asks: check the mode chip, **Always allow in this project** and New chats start in.
 - Past the line: answer the card. Edits: Changes (Outputs outside git). Filament never commits.
 - Off main: **Move to a worktree…**, or start in one under Works in.
-- Go back: `/rewind` or Esc twice in an empty box. To stop use **Stop**, then **Force stop** if needed.
+- Go back: **Undo** on the files card, or **Fork** at an earlier message. To stop use **Stop**, then **Force stop** if needed.
 - **"My message is stuck over the box"**: the queue paused (a stop, a failure, a question): **Continue**.
 - **"Where did my old chat go?"**: archived (Settings › Archived chats, **Unarchive**).

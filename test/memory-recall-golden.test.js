@@ -30,10 +30,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { world } from "./fixtures/memory-world.mjs";
-import { executeMemoryTool } from "../src/memory-tools.js";
+import { executeMemoryTool } from "../src/app/memory-tools.js";
 import { groundDossier, capPage, PAGE_SECTIONS } from "../src/services/memory/curator.js";
 import { pageSource } from "../src/services/memory/brain.js";
-import { engineState, EMBEDDING_MODEL } from "../src/memory-install.js";
+import { engineState, EMBEDDING_MODEL } from "../src/adapters/sidecar/install.js";
 
 const read = (/** @type {string} */ p) => JSON.parse(readFileSync(new URL(`./fixtures/${p}`, import.meta.url), "utf8"));
 const CORPUS = read("recall-golden/corpus.json");

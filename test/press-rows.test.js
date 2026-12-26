@@ -20,7 +20,6 @@ import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helper
 import { removeDirs,  } from "./helpers/wait.js";
 import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 import { createProviders } from "../src/app/providers.js";
-import { setBackups } from "../src/app/model-routes.js";
 import { memAsksLess } from "../src/app/commands/mem.js";
 import { reachWidens } from "../src/core/space.js";
 import { keysSentTo } from "../src/services/config/secrets.js";
@@ -196,10 +195,10 @@ describe("the rows that answered without a press, on one Filament", () => {
     far.reset();
   });
 
-  // (fails before: yes — the three rows were classed as settings and wrote the configuration past its own weigher: `add`,
-  // `change` and `setBackups` took none, so the weigher handed in below was never asked and each wrote; through the
+  // (fails before: yes — the rows were classed as settings and wrote the configuration past its own weigher: `add`
+  // and `change` took none, so the weigher handed in below was never asked and each wrote; through the
   // row, the kept key typed again for a new provider at another address answered 200)
-  test("the rows that write the configuration a piece at a time — a provider added, one changed, a model's backups — weigh what they would leave as a save of the whole does; what the page and the command line send there needs no key, and no coding agent's program or mode is written through them at all", async () => {
+  test("the rows that write the configuration a piece at a time — a provider added, one changed — weigh what they would leave as a save of the whole does; what the page and the command line send there needs no key, and no coding agent's program or mode is written through them at all", async () => {
     // The writers ask their caller's weigher before anything moves, and say its words as a press.
     const base = { upstreams: [{ id: "zai", name: "Z.AI", type: "openai-compatible", baseUrl: "http://zai.invalid", apiKey: "a-kept-key", enabled: true }], routes: [{ match: "zai/*", upstream: "zai", upstreamModel: "{1}", enabled: true }] };
     const store = memoryStore(structuredClone(base));
@@ -212,14 +211,12 @@ describe("the rows that answered without a press, on one Filament", () => {
       assert.throws(write, (/** @type {any} */ e) => e.status === 403 && e.message === "not without the app" && e.extra?.press === true, what);
     stopped(() => providers.add({ type: "openai-compatible", baseUrl: "http://or.invalid", apiKey: "its-own", prefix: "or" }, { refuse: no }), "a provider added");
     stopped(() => providers.change("zai", { baseUrl: "http://other.invalid" }, null, { refuse: no }), "a provider changed");
-    stopped(() => setBackups(/** @type {any} */ (store), "zai/glm", [{ upstream: "zai", upstreamModel: "glm-air" }], null, { refuse: no }), "a model's backups");
-    assert.deepEqual(weighed, [[1, 2, 2], [1, 1, 1], [1, 1, 2]], "each was asked with the configuration kept and the one it would leave");
+    assert.deepEqual(weighed, [[1, 2, 2], [1, 1, 1]], "each was asked with the configuration kept and the one it would leave");
     assert.deepEqual([store.version(), store.get()], [1, base], "and nothing was written");
     // A weigher that lets it through, and none at all — the page's own tests, the CLI's — write as before.
     providers.add({ type: "openai-compatible", baseUrl: "http://or.invalid", apiKey: "its-own", prefix: "or" }, { refuse: () => null });
     providers.change("zai", { name: "Z" });
-    setBackups(/** @type {any} */ (store), "zai/glm", [{ upstream: "or", upstreamModel: "z/glm" }]);
-    assert.deepEqual([store.get().upstreams.map((/** @type {any} */ u) => u.name), store.get().routes.map((/** @type {any} */ r) => r.match)], [["Z", "or"], ["or/*", "zai/glm", "zai/*"]]);
+    assert.deepEqual([store.get().upstreams.map((/** @type {any} */ u) => u.name), store.get().routes.map((/** @type {any} */ r) => r.match)], [["Z", "or"], ["or/*", "zai/*"]]);
 
     // Through the rows: the configuration's own weigher is the one handed in. The kept key typed again for a new
     // provider at another address is the kept key sent there — the rule is by the key, whoever types it.
@@ -230,7 +227,7 @@ describe("the rows that answered without a press, on one Filament", () => {
     assert.deepEqual({ answered: got, upstreams: (await config()).upstreams.map((/** @type {any} */ u) => u.id) }, { answered: all403(rows), upstreams: ["m", "coder"] });
     refused(await rows[0][1](), rows[0][0]);
     // No coding agent comes in, and none's program or mode moves, by these rows — with a key or with none: each is
-    // refused in its own words, and a coding agent's route takes no backups.
+    // refused in its own words.
     const program = { command: NODE, args: ["-e", "0"] };
     const coder = await keptUpstream("coder");
     for (const headers of [{}, PRESS]) {
@@ -242,11 +239,6 @@ describe("the rows that answered without a press, on one Filament", () => {
         assert.equal(changed.status, 400, changed.text);
         assert.match(changed.json.error, /is a coding agent: its acp is set under Settings › Coding agents/);
       }
-      const first = await call("/api/model-routes", { method: "PUT", headers, body: { name: "coder/sonnet@bypassPermissions", backups: [{ upstream: "m", upstreamModel: "brain-model" }] } });
-      assert.equal(first.status, 409, first.text);
-      const backup = await call("/api/model-routes", { method: "PUT", headers, body: { name: "brain-model", backups: [{ upstream: "coder", upstreamModel: "sonnet@bypassPermissions" }] } });
-      assert.equal(backup.status, 400, backup.text);
-      assert.match(backup.json.error, /is a coding agent: a backup is a provider's API/);
     }
     const kept = await config();
     assert.deepEqual([kept.upstreams.map((/** @type {any} */ u) => u.id), kept.upstreams[1].acp, kept.routes.map((/** @type {any} */ r) => r.match)], [["m", "coder"], coder.acp, ["brain-*", "coder/*"]]);
@@ -264,10 +256,6 @@ describe("the rows that answered without a press, on one Filament", () => {
     }
     assert.equal((await call("/api/upstreams/coder", { method: "PATCH", body: { hiddenModels: ["sonnet"] } })).status, 200, "a coding agent's model lists");
     assert.equal((await call("/api/upstreams/coder", { method: "PATCH", body: { hiddenModels: [] } })).status, 200);
-    const backed = await call("/api/model-routes", { method: "PUT", body: { name: "brain-model", backups: [{ upstream: "or", upstreamModel: "x/brain" }] } });
-    assert.equal(backed.status, 200, `a model's backups, as the Backups sheet saves them: ${backed.text}`);
-    assert.deepEqual((await config()).routes.find((/** @type {any} */ r) => r.match === "brain-model")?.fallbacks, [{ upstream: "or", upstreamModel: "x/brain" }]);
-    assert.equal((await call("/api/model-routes", { method: "PUT", body: { name: "brain-model", backups: [] } })).status, 200, "taken off again");
     assert.equal((await call("/api/upstreams/or", { method: "DELETE" })).status, 200, "removed with no key");
     // With the key, the new provider takes the key it was typed.
     const yes = await call("/api/upstreams", { method: "POST", headers: PRESS, body: twin });

@@ -22,10 +22,8 @@ import { chatLinkEl, chatThereEl, openTaggedChat } from "../lib/chat-open.js";
 import { messageChips, namedChip } from "../lib/message-chips.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
 import { whenShown } from "../lib/when-shown.js";
-import { chipActions } from "./tools/layout.js";
 import { WATCH_PRESS } from "./watch-line.js";
 import { listOf } from "../../lib/lists.js";
-import { state } from "../state.js";
 import { agoWords } from "../lib/your-space.js";
 import { exactWords } from "../lib/thread-letters.js";
 import { GUEST, VISIT } from "../lib/visit.js";
@@ -364,8 +362,7 @@ export function sentPdfs(turn) {
  * The user row: the pictures you sent above your words (V4-D301), any other file named on a chip — a PDF by the name
  * its content gives it, else (a message whose content the page no longer holds) by its attachment's.
  * @param {any} turn
- * @param {{ onCopy: (e: MouseEvent) => void, onRewind?: () => void }} cb  `onRewind`: the rewind's confirm at this message, which
- *   took Edit's place (the Designer's rewind in place of 10-27; a fork with the text filled in is its Fork instead)
+ * @param {{ onCopy: (e: MouseEvent) => void }} cb
  */
 export function userRow(turn, cb) {
   const pics = sentPictures(turn);
@@ -419,11 +416,7 @@ export function userRow(turn, cb) {
     // The actions come first so the window's name keeps the bubble's right edge while they are hidden.
     h("div", { class: "u-meta" },
       h("div", { class: "u-actions" },
-        h("button", { class: "u-act", type: "button", title: "Copy", "aria-label": "Copy", html: ICONS.copy, onclick: cb.onCopy }),
-        // Not on a rewound turn shown under its line: read-only, Copy alone.
-        cb.onRewind && !turn.rewound
-          ? h("button", { class: "u-act u-rewind", type: "button", "data-writes": "", title: "Rewind to this message — change it and send it again; the files can go back too", "aria-label": "Rewind", html: ICONS.undo, onclick: cb.onRewind })
-          : null),
+        h("button", { class: "u-act", type: "button", title: "Copy", "aria-label": "Copy", html: ICONS.copy, onclick: cb.onCopy })),
       overrules,
       use,
       flow,
@@ -484,14 +477,13 @@ export function movedOnRow(turn) {
 
 /**
  * The line where a chat went on with another row of its Fallback order by itself: which, who ran out and how the chat
- * was handed over. Why opens the request's record.
- * @param {any} turn @param {any} names  fallback-words.js `rowNames` @param {(() => void) | null} onWhy
+ * was handed over.
+ * @param {any} turn @param {any} names  fallback-words.js `rowNames`
  */
-export function wentOnRow(turn, names, onWhy) {
+export function wentOnRow(turn, names) {
   return h("div", { class: "went-on", role: "note" },
     h("span", { class: "went-on-ic", "aria-hidden": "true", html: ICONS.cornerUpRight }),
-    h("span", { class: "went-on-words" }, wentOnWords(turn.fallbackMove, names, messageTimeLabel(turn.startedAt)),
-      onWhy ? [" · ", h("button", { type: "button", class: "went-on-why", title: "What this turn was sent, and why it ran here", onclick: onWhy }, "Why")] : null));
+    h("span", { class: "went-on-words" }, wentOnWords(turn.fallbackMove, names, messageTimeLabel(turn.startedAt))));
 }
 
 /**
@@ -1139,7 +1131,7 @@ export function foldActLook(b, look) {
  * beside the actions and never among them, so it shows with no pointer on the turn (`reviewedChip`); so has a turn that
  * made artifacts or pictures its Made chip, before it (made-chip.js).
  * @param {any} turn
- * @param {{ onCopy: (e: MouseEvent) => void, onFork: () => void, onRetry: () => void, onExplain?: () => void, onReviewed?: () => void, onReviewAccounts?: () => void, onFold?: () => void, folded?: () => FoldLook, made?: () => import("./made-chip.js").MadeItem[], onMade?: (item: import("./made-chip.js").MadeItem) => void }} cb
+ * @param {{ onCopy: (e: MouseEvent) => void, onFork: () => void, onRetry: () => void, onReviewed?: () => void, onReviewAccounts?: () => void, onFold?: () => void, folded?: () => FoldLook, made?: () => import("./made-chip.js").MadeItem[], onMade?: (item: import("./made-chip.js").MadeItem) => void }} cb
  *   `onReviewed`: a guided Reviewed chip's press; `onFold`: Collapse's press, which closes the turn's work or opens it,
  *   said as `folded` says the folds stand now (`foldActLook`, which the timeline says again as they move); `made`: what
  *   the turn made now, and `onMade` one of them picked from the Made chip's list
@@ -1151,7 +1143,6 @@ export function footerEl(turn, cb, asked = false) {
   const changes = turn.facts?.changes || turn.rec?.changes || [];
   const running = turn.status === "streaming";
   const when = messageTimeLabel(turn.endedAt || turn.startedAt);
-  const explain = turn.requestId && cb.onExplain ? cb.onExplain : null;
   // The shape this turn takes in later requests (HarnessV2 §6.6): the one a compaction left it in, or the fork it came with.
   // A turn an older fold kept (`rounds`) went on with its newest rounds whole and the earlier folded.
   const shape = turn.history && turn.shape && turn.shape !== "raw" ? { text: `${turn.shape === "fold" ? "folded" : turn.shape === "rounds" ? "earlier rounds folded" : turn.shape} by a compaction` } : null;
@@ -1161,7 +1152,7 @@ export function footerEl(turn, cb, asked = false) {
     h("button", { class: kind ? `a-act ${kind}` : "a-act", type: "button", "data-key": key, ...(writes ? { "data-writes": "" } : {}), title, "aria-label": title, html: ICONS[iconName], onclick, ...(disabled ? { disabled: "" } : {}) });
 
   // What the turn took and what Filament did are whose Filament this is to read, not a website's visitor's.
-  const details = !GUEST && (segments.length || changes.length || shape || explain || turn.runId)
+  const details = !GUEST && (segments.length || changes.length || shape || turn.runId)
     ? act("details", "Details — the turn's numbers and what Filament did", "info", (/** @type {any} */ e) => {
         const items = [
           { type: "node", node: detailsCard(segments, shape) },
@@ -1170,8 +1161,6 @@ export function footerEl(turn, cb, asked = false) {
             { type: "label", label: `What Filament did${turn.facts?.changesMore ? ` (+${turn.facts.changesMore} more)` : ""}` },
             { type: "node", node: h("ul", { class: "turn-changes" }, ...changes.map((c) => h("li", {}, c))) },
           ] : []),
-          ...(explain || turn.runId ? [{ type: "separator" }] : []),
-          ...(explain ? [{ label: "Explain this request", icon: "scrollText", desc: "How it was composed: shapes, memory, the settings in force", onClick: explain }] : []),
         ];
         // On the button pressed, the one that stands: a footer drawn again over the one on the page spent the one made
         // here, and the press holds none of what it made.

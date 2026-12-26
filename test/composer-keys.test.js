@@ -81,18 +81,18 @@ function box(more = {}) {
 }
 
 describe("Send with (HS-D70, HS-D71)", () => {
-  // (fails before: yes — the box knew one key: Enter sent and Ctrl+Enter vetoed, whatever General said)
-  test("Enter sends and Ctrl+Enter vetoes; with Ctrl+Enter, it (or ⌘+Enter) sends, Enter is a new line, and nothing vetoes", () => {
+  // (fails before: yes — the box knew one key: Enter sent, whatever General said)
+  test("Enter sends, and Ctrl+Enter as well; with Ctrl+Enter as the send key, it (or ⌘+Enter) sends and Enter is a new line", () => {
     const b = box();
     assert.equal(b.press("one"), true);
     assert.equal(b.press("two", { ctrlKey: true }), true);
     assert.equal(b.press("three", { shiftKey: true }), false, "Shift+Enter is the box's new line");
-    assert.deepEqual(b.sent.map(([t, m]) => [t, m]), [["one", "normal"], ["two", "veto"]]);
+    assert.deepEqual(b.sent.map(([t, m]) => [t, m]), [["one", "normal"], ["two", "normal"]]);
     prefs.set("sendKey", "ctrl-enter");
     assert.equal(b.press("four"), false, "Enter is left to the box: a new line");
     assert.equal(b.press("five", { ctrlKey: true }), true);
     assert.equal(b.press("six", { metaKey: true }), true);
-    assert.deepEqual(b.sent.slice(2).map(([t, m]) => [t, m]), [["five", "normal"], ["six", "normal"]], "no key vetoes");
+    assert.deepEqual(b.sent.slice(2).map(([t, m]) => [t, m]), [["five", "normal"], ["six", "normal"]]);
   });
 
   // (fails before: yes — HC-117, found reading the code: the Enter that ends an input method's word sent the message)
@@ -112,15 +112,15 @@ describe("Send with (HS-D70, HS-D71)", () => {
     assert.equal(b.hint(), "Enter to send · Shift+Enter for a new line");
     b.c.setLive(true, { kind: "loop" });
     // The ⌄ menu's row the send key does, by its name (the owner's of 11-09).
-    assert.equal(b.hint(), "Enter sends at its next step · Ctrl+Enter vetoes · the Stop button stops");
+    assert.equal(b.hint(), "Enter sends at its next step · the Stop button stops");
     prefs.set("sendKey", "ctrl-enter");
-    assert.equal(b.hint(), "Ctrl+Enter sends at its next step · the Stop button stops", "no veto key: the ⌄ menu has it");
+    assert.equal(b.hint(), "Ctrl+Enter sends at its next step · the Stop button stops");
     b.c.setLive(false);
     assert.equal(b.hint(), "Ctrl+Enter to send · Enter for a new line");
-    assert.deepEqual([comboOf("composer-send"), comboOf("composer-newline"), comboOf("composer-veto")], ["Ctrl+Enter", "Enter", ""]);
+    assert.deepEqual([comboOf("composer-send"), comboOf("composer-newline"), comboOf("composer-now")], ["Ctrl+Enter", "Enter", ""]);
     assert.deepEqual(list().filter((s) => s.scope === "composer").map((s) => s.combo), ["Ctrl+Enter", "Enter", ""]);
     prefs.set("sendKey", "enter");
-    assert.deepEqual([comboOf("composer-send"), comboOf("composer-newline"), comboOf("composer-veto")], ["Enter", "Shift+Enter", "Ctrl+Enter"]);
+    assert.deepEqual([comboOf("composer-send"), comboOf("composer-newline"), comboOf("composer-now")], ["Enter", "Shift+Enter", "Ctrl+Enter"]);
   });
 });
 
@@ -148,7 +148,7 @@ describe("A message while the agent works (HS-D72)", () => {
     prefs.set("whileWorking", "wait");
     const b = box();
     b.c.setLive(true, { kind: "loop" });
-    assert.equal(b.hint(), "Enter sends when it's done · Ctrl+Enter vetoes · the Stop button stops");
+    assert.equal(b.hint(), "Enter sends when it's done · Ctrl+Enter at its next step · the Stop button stops");
     assert.equal(b.sendBtn.title, "Send when it's done", "the ⌄ menu's row the send key does (the owner's of 11-09)");
     assert.equal(b.press("after this"), true);
     assert.equal(b.sent.length, 0, "nothing reaches the running turn");
@@ -201,13 +201,13 @@ describe("A message while the agent works (HS-D72)", () => {
     assert.match(toasts.at(-1) || "", /^A message weighed aside takes words, and pictures where the turn reads them/);
   });
 
-  test("Steer it now, the default, steers; a veto steers in either mode", () => {
+  test("Steer it now, the default, steers; Ctrl+Enter steers in either mode", () => {
     const b = box();
     b.c.setLive(true, { kind: "loop" });
     b.press("now");
     prefs.set("whileWorking", "wait");
     b.press("stop that", { ctrlKey: true });
-    assert.deepEqual(b.sent.map(([t, m]) => [t, m]), [["now", "normal"], ["stop that", "veto"]]);
+    assert.deepEqual(b.sent.map(([t, m]) => [t, m]), [["now", "normal"], ["stop that", "normal"]]);
   });
 
   // (fails before: yes — the review of f50fcf6f9: a refused send set the box to its own words, so of two sends the page

@@ -11,7 +11,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OpLog } from "../src/ops.js";
+import { OpLog } from "../src/services/oplog.js";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { uiSrc } from "./helpers/ui-src.js";

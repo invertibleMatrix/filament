@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runHand, resolveInside, HandError, RESULT_BUDGET_BYTES, guardResult, disposeSpills } from "../src/hands.js";
+import { runHand, resolveInside, HandError, RESULT_BUDGET_BYTES, guardResult, disposeSpills } from "../src/adapters/tools/hands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { takeShellExits, shellNow } from "../src/adapters/tools/hands.js";
 import { inFileTurn } from "../src/adapters/tools/file-turn.js";

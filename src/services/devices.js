@@ -310,7 +310,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       while (codes.some((c) => c.code === code));
       /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true, allowed?: true, member?: string }} */
       const open = { id: randomUUID(), code, scope: scope === "full" ? "full" : "view", expiresAt: now() + CODE_TTL_MS, ...(pressless ? { pressless: /** @type {true} */ (true) } : {}), ...(here ? { here: /** @type {true} */ (true) } : {}), ...(here && allowed && !pressless ? { allowed: /** @type {true} */ (true) } : {}), ...(member ? { member } : {}) };
-      // The oldest of its own kind goes: a link for a browser here (`npm run app`, Open in browser, `filament open`),
+      // The oldest of its own kind goes: a link for a browser here (Open in browser, `filament open`),
       // made at each launch and left unused by a window paired already, never pushes out a code made for another
       // machine, nor such a code one of these (the hunt on x46).
       const kin = codes.filter((c) => !!c.here === here && (c.member ?? "") === member);

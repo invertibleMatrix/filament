@@ -133,7 +133,7 @@ export function keptSetText(cmd) {
 
 /**
  * Whether a `/set` or an `/unset` would let the agent do more unasked (session-settings.js `asksLess`): its mode, its
- * rules, the commands refused, the second look, what Filament starts by itself. A name that matches no one setting, or
+ * rules, the commands refused, what Filament starts by itself. A name that matches no one setting, or
  * a value its setting refuses, writes nothing. @param {{ verb: string, name: string, valueText: string }} cmd
  */
 export function setAsksLess(cmd) {

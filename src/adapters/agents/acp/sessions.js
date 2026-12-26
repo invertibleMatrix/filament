@@ -137,12 +137,8 @@ export function ownedWhole(v) {
 
 /**
  * What the map keeps of a conversation across a restart. `commands` are what the agent published for the session: the
- * composer's menu offers them before the agent republishes them after a restart. `mcpNative` and `steering` are kept
- * because they describe what the AGENT's session was given, and that survives a restart (the session is reopened).
- * Without them a restored conversation fell back to "unknown", and unknown was treated as "toolset offered" — so after
- * any restart the six file tools came back for every bridge mode, including `off`, and a steered session kept the
- * tools but lost its instruction (turns is persisted, so the first-turn injection never fires again): an
- * instruction-less leak measurement.
+ * composer's menu offers them before the agent republishes them after a restart. `mcpNative`: the session was opened by a
+ * version whose agents could be given Filament's file tools beside or in place of their own; it is opened again without.
  * `share`: the key in the file of a value it keeps once (`SHARED`), from the conversation's value; the record names its
  * own by their keys in `shares`. Without it, each value is in its record.
  * @param {any} c @param {((field: string, value: object) => string) | null} [share]
@@ -167,7 +163,6 @@ export function kept(c, share = null) {
     // Its MCP token is not kept: it is the capability of Filament's server's address, and a session opened again after
     // a restart is given a new one (`givenAgain`, or the turn that opens it).
     mcpNative: c.mcpNative === true,
-    steering: c.steering === true,
     title: c.title,
     commands: c.commands,
     // Cursor's to-do list as it keeps it in the session: its next update may name only the items it changes.
@@ -202,11 +197,10 @@ export function kept(c, share = null) {
     ...(typeof c.toolsShape === "string" ? { toolsShape: c.toolsShape } : {}),
     // Whether its chat's project had its Space as it opened (the owner's of 11-08, h3).
     toolsSpace: c.toolsSpace === true,
-    // Whether Filament's checklist was kept from it, Filament's file tools kept from it (k18), and what the person switched
+    // Whether Filament's checklist was kept from it, and what the person switched
     // off that it was opened without, as the agent knows each (k13): a session reopened after a restart lists and names
     // them as it opened.
     ...(c.toolsChecklist === false ? { toolsChecklist: false } : {}),
-    ...(c.toolsHandsOff ? { toolsHandsOff: String(c.toolsHandsOff) } : {}),
     ...(Array.isArray(c.toolsOffNamed) && c.toolsOffNamed.length ? { toolsOffNamed: c.toolsOffNamed.map(String) } : {}),
     toolsMcp: c.opened?.chat?.length ? "" : String(c.toolsMcp || ""),
     toolsDirs: String(c.toolsDirs || ""),
@@ -229,7 +223,6 @@ export function kept(c, share = null) {
     // How it went on past a stale change of its tools with no word of the person's, and under which compaction (the
     // bridge's `toolsWent`): the same change there has no summary tried again, after a restart too.
     ...(c.toolsWent && typeof c.toolsWent === "object" ? { toolsWent: { change: String(c.toolsWent.change ?? ""), head: typeof c.toolsWent.head === "number" ? c.toolsWent.head : null, why: String(c.toolsWent.why ?? ""), tried: c.toolsWent.tried === true } } : {}),
-    steerSaid: c.steerSaid,
     // The chat's mode as the session last heard it, Read-only or none (prompt.js `modeAhead`).
     ...(c.modeSaid ? { modeSaid: c.modeSaid } : {}),
     // What the session has heard of the chat, and whether it is still owed its seed (the bug report's L20, L21): a

@@ -13,7 +13,7 @@ import { shortHash } from "../core/hash.js";
 import { editDistance } from "../core/text.js";
 import { TRIM_DEFAULTS } from "../core/trim.js";
 import { PACK_LAYER } from "../core/pack.js";
-import { DEFAULT_POOL, byCardProblem, poolKept, poolProblem } from "../core/pool.js";
+import { DEFAULT_POOL, byCardProblem, poolProblem } from "../core/pool.js";
 import { CODEX_SPEEDS, SUBAGENT_EFFORTS, isAgentUpstream } from "../core/schema.js";
 import { modelKeepsThinking, modelThinksUnasked } from "../core/routing.js";
 import { sessionWindowFor, windowOptionsFor } from "../core/model-families.js";
@@ -275,9 +275,8 @@ export const KNOBS = {
   // 5.2 loop
   "loop.permissions": K("enum", "edit", 2, "What the agent may do without asking: read-only, edit, ask or auto (agentLoop.permissions says what each runs). A command that only reads runs in every mode.", { options: ["read-only", "edit", "ask", "auto"], scope: "mode", reach: "filament" }),
   "loop.tools": K("json", null, 3, "Per-tool on/off: { read, write, edit, bash, bash_background, bash_output, bash_kill, powershell, grep, ask, plan, agent, delegate_read, glob, lsp, web_fetch, web_search, show_visual, artifact, space } (powershell is offered on Windows only). A tool set false is not offered to the model (the permission mode never leaves a tool out — it is enforced at the gate, so flipping it changes no request bytes). show_visual is the agent's visuals in the chat, with their guide (visual_guide), and its switch reaches a coding agent's visuals too. artifact is the agent's pages kept apart from the chat, in the Artifacts list; its switch reaches a coding agent's too. space is the project's Space — its board, logbook and claimed files — for a chat of a project; its switch reaches a coding agent's too. thread is the main agent's tool that starts a chat of its own linked to this one, briefed by it (never in another machine's agents' chat); its switch reaches a coding agent's too. come_back is a harness chat's own agent coming back to the chat later, by itself, with a note. secret is the same agent asking you for a key or an app's secret on a card that keeps it where it belongs, never shown to a model.", { nullable: true, options: [...LOOP_TOOL_NAMES], prompt: true, scope: "mode", reach: "filament" }),
-  "loop.rules": K("list", [], 5, "Rules judged before the permission gate, first match wins: [{ tool, pattern, verdict: allow|ask|deny|review }]. tool is a hand (bash, powershell, write, edit, read, grep, glob, web_fetch, web_search, browser, an mcp__server__tool name, or mcp__server__* for every tool of that server) or *; a rule on bash covers bash_background and powershell too. pattern is a glob (* any run, ? one character) over the call's subject — bash and powershell: the command and each of its && || ; | & and line-break segments (a deny or an ask on any segment covers the command; an allow must cover every segment, and never one that redirects or substitutes); write/edit/read: the path; grep/glob: the pattern; web_fetch: the URL; web_search: the query; browser: the address of the page it works on, and each it goes to (browser(*bank*) deny keeps it off a site, browser(https://github.com/*) allow lets it act there without asking); any other tool (an mcp__server__tool): the call's input as JSON. allow runs without asking (a learned rule carries learned: true and matches its permission's shape), ask asks even in auto, deny refuses in words, review asks with a second look first — the Reviewer, read-only, reads the move and says five lines on the card — even in auto, with no Always allow, and no allow rule or brief lifts it (a command Filament can tell only reads is left to the gate). Put a deny or an ask before the broad allow it is an exception to. Always allow in this project adds a learned allow; the harness's permission switch lists the rules in force in words, each with Forget.", { scope: "repo", reach: "filament" }),
+  "loop.rules": K("list", [], 5, "Rules judged before the permission gate, first match wins: [{ tool, pattern, verdict: allow|ask|deny }]. tool is a hand (bash, powershell, write, edit, read, grep, glob, web_fetch, web_search, browser, an mcp__server__tool name, or mcp__server__* for every tool of that server) or *; a rule on bash covers bash_background and powershell too. pattern is a glob (* any run, ? one character) over the call's subject — bash and powershell: the command and each of its && || ; | & and line-break segments (a deny or an ask on any segment covers the command; an allow must cover every segment, and never one that redirects or substitutes); write/edit/read: the path; grep/glob: the pattern; web_fetch: the URL; web_search: the query; browser: the address of the page it works on, and each it goes to (browser(*bank*) deny keeps it off a site, browser(https://github.com/*) allow lets it act there without asking); any other tool (an mcp__server__tool): the call's input as JSON. allow runs without asking (a learned rule carries learned: true and matches its permission's shape), ask asks even in auto, deny refuses in words. Put a deny or an ask before the broad allow it is an exception to. Always allow in this project adds a learned allow; the harness's permission switch lists the rules in force in words, each with Forget.", { scope: "repo", reach: "filament" }),
   "loop.addedFolders": K("list", [], 5, "Folders besides the working folder the agent may read without asking: absolute paths, at most 16 in one place. The lists of your defaults, the project and the chat add up by path: a narrower one adds folders, and none takes one away. Each is judged as the working folder is (it exists, and lies under a folder agentLoop.roots lists when it lists any; a folder that does not pass is left out of the turn, said). Filament's agent reads, greps and globs there in every mode, and a command that only reads there passes as reading; a write there asks first in Edit and Ask, as anywhere outside the working folder, and runs without asking in Full access (auto). A coding agent in a harness chat is given them as its session opens where it takes them — Claude Code and Qoder (their added directories), Cursor's SDK way — and treats them as part of its workspace: it may change files there as its mode lets it, outside Filament's undo of the working folder. Codex reads anywhere already; Filament's judge of its commands takes them as readable.", { prompt: true, scope: "repo", reach: "filament" }),
-  "loop.secondLook": K("bool", false, 3, "Second look before risky commands (HarnessV4_Space_Plan SG-D13): deploys, migrations, terraform apply and destroy, kubectl apply and delete, git push --force and tags, DROP/TRUNCATE/DELETE FROM, deleting cloud resources — review rules on bash (core/second-look.js RISKY) after loop.rules, each asking with the Reviewer's five lines first, in every mode, Full access too.", { scope: "repo", reach: "filament" }),
   "loop.steerFork": K("bool", false, 5, "Weigh your messages aside (the owner's forked steer of 11-04; off unless turned on, 11-05): on, a message you type while Filament's own agent works goes first to a fork of its conversation, read from the provider's cache, which sorts it while the agent works on, one message at a time — a correction of the work at hand reaches the agent at the step after the fork sorts it; a question the fork answers under your message; more work it plans as tasks proposed on the agent's graph, none started, with a sealed letter the agent opens when it chooses. A message goes straight in where no fork can weigh it, its bubble saying why: the turn's first request has not come back yet, its cache is cold, the conversation was compacted since that request, or a fork would carry more than half the compaction line. A picture, Ctrl+Enter, a stop and a Compact go straight in. Off, the default: every message goes straight to the agent, but one you send with the ⌄ menu's Weigh aside first, or as /steer-fork <your message>. A coding agent's chat sends them straight either way. Read as each message comes, so a change reaches a running turn.", { scope: "mode", reach: "filament" }),
   "loop.learnedPermissions.enabled": K("bool", true, 3, "Always allow in this project: offered on a call's question from its first ask, and the rules it made let that call shape run without asking (the gate asks every time when off).", { scope: "mode", reach: "filament" }),
   "loop.learnedPermissions.afterApprovals": K("int", 5, 3, "Approvals of the same call shape before memory offers a rule (an inferred permission item on the Memory page, and a line for a client that draws no card); the harness's card offers Always allow from the first ask.", { min: 1, scope: "mode", reach: "filament" }),
@@ -524,8 +523,9 @@ export function forkLayer(layer) {
   return unflatten(flat);
 }
 
-// `review` (HarnessV4_Space_Plan SG-D13): asks with a second look first — the Reviewer's five lines — in every mode.
-export const RULE_VERDICTS = Object.freeze(["allow", "ask", "deny", "review"]);
+export const RULE_VERDICTS = Object.freeze(["allow", "ask", "deny"]);
+/** The verdict of a rule of before 0.9.98 that asked with a second look first: kept where it is saved, and read as an ask (agent/rules.js `rulesFrom`). */
+export const REVIEW = "review";
 export const HOOK_EVENTS = Object.freeze(["pre-tool", "post-tool", "turn-end", "session-start", "prompt-submit", "pre-compact", "subagent-end"]);
 // A hand's name or an mcp__server__tool (which keeps its server's case and may carry dashes), or `*`; an MCP tool's
 // own name too, as its server names it (a dot, a space), which Filament's own loop judges a call by (s6 g-native).
@@ -541,7 +541,7 @@ export function ruleProblem(r) {
   if (!r || typeof r !== "object" || Array.isArray(r)) return "must be { tool, pattern, verdict }";
   if (typeof r.tool !== "string" || !TOOL_NAME_RE.test(r.tool)) return "needs a tool name (a hand, an mcp__server__tool, mcp__server__* for all of a server's, or *)";
   if (typeof r.pattern !== "string" || !r.pattern.trim()) return "needs a pattern (a glob over the call's subject)";
-  if (!RULE_VERDICTS.includes(r.verdict)) return `needs a verdict: ${RULE_VERDICTS.join(", ")}`;
+  if (!RULE_VERDICTS.includes(r.verdict) && r.verdict !== REVIEW) return `needs a verdict: ${RULE_VERDICTS.join(", ")}`;
   if (Object.hasOwn(r, "lead")) return "holds lead, which Filament alone sets: on a rule a thread's lead on another machine keeps it to, never on one written";
   return null;
 }
@@ -923,15 +923,14 @@ export function harnessGlobalLayer(cfg) {
  * — an object written replaces one that may hold an off. Each on by default.
  */
 const REACHING_KNOBS = Object.freeze(["plugins.web.fetch", "plugins.web.search", "plugins.browser", "loop.tools"]);
-/** The knobs that say what a chat's calls run unasked: its mode, its rules, the commands refused, the second look, the folders it works in beside its own, the hands that reach out unasked (`REACHING_KNOBS`). */
-const ASKING_KNOBS = Object.freeze(["loop.permissions", "loop.rules", "privacy.bashDeny", "loop.secondLook", FOLDERS_KNOB, ...REACHING_KNOBS]);
+/** The knobs that say what a chat's calls run unasked: its mode, its rules, the commands refused, the folders it works in beside its own, the hands that reach out unasked (`REACHING_KNOBS`). */
+const ASKING_KNOBS = Object.freeze(["loop.permissions", "loop.rules", "privacy.bashDeny", FOLDERS_KNOB, ...REACHING_KNOBS]);
 /**
- * A value of one of them that asks more whatever it was: a mode that runs nothing but reads unasked, the second look on,
+ * A value of one of them that asks more whatever it was: a mode that runs nothing but reads unasked,
  * a hand that reaches out switched off — of the loop's switches, all three of them. @param {string} k @param {unknown} v
  */
 const asksMore = (k, v) =>
   (k === "loop.permissions" && (v === "read-only" || v === "ask")) ||
-  (k === "loop.secondLook" && v === true) ||
   (k.startsWith("plugins.") && v === false) ||
   (k === "loop.tools" && !!v && typeof v === "object" && ["web_fetch", "web_search", "browser"].every((t) => /** @type {any} */ (v)[t] === false));
 
@@ -1029,7 +1028,7 @@ export const namesMore = (now, was) => {
 /**
  * Whether a write of a settings layer may let the agent do more unasked (the press key's, http/admin/index.js and the
  * chat's `/set`): a mode other than Read-only or Ask, or one taken back to the layer below; the rules, the commands
- * refused, the second look or the added folders written or taken back — a list written replaces one that may hold a
+ * refused or the added folders written or taken back — a list written replaces one that may hold a
  * deny or an ask; a hand that reaches out unasked in every mode — the web hands, the browser, the loop's switches for
  * them — written other than off, or taken back (`REACHING_KNOBS`); a model named with its coding agent's mode
  * (`namesMode`); what Filament starts by itself, named or switched on (`STARTING_KNOBS`) — one of those taken back or
@@ -1184,7 +1183,7 @@ const parallelOn = (cfg) => cfg?.experimental?.parallelizeTasks === true;
 
 /**
  * Whether a configuration lets the agent do more unasked than the one before it (`asksLess`): the mode it says for
- * every chat, or your defaults' mode, rules, commands refused, second look, folders, hands that reach out unasked
+ * every chat, or your defaults' mode, rules, commands refused, folders, hands that reach out unasked
  * (`REACHING_KNOBS`) or model, changed to anything that does not ask more; a coding agent's own mode, the names that
  * mean it or its policy, changed or new (`agentModes`); a folder added to those agents may work under
  * (`agentLoop.roots`), or the list emptied — no folder listed is any folder (turn.js `folderVerdict`). A folder taken
@@ -1329,11 +1328,11 @@ export function spaceLayerOf(archive, projectId) {
 
 /**
  * What a thread's lead on another machine keeps it to (the remote threads plan's D6): the settings that only narrow
- * what a chat may do — its rules that refuse, ask or ask with a second look, the commands it never runs, its second look
- * on, its tools switched off, and what memory may learn and index of it off. An allow rule, a tool switched on, a folder
+ * what a chat may do — its rules that refuse or ask, the commands it never runs,
+ * its tools switched off, and what memory may learn and index of it off. An allow rule, a tool switched on, a folder
  * added, any other setting would widen it, and stays on the lead's machine (`keepsProblem`).
  */
-export const LEAD_KEEPS = Object.freeze(["loop.rules", "privacy.bashDeny", "loop.secondLook", "loop.tools", "privacy.learn", "privacy.index"]);
+export const LEAD_KEEPS = Object.freeze(["loop.rules", "privacy.bashDeny", "loop.tools", "privacy.learn", "privacy.index"]);
 /**
  * What a chat of a website's visitor (services/embed.js) is kept to, over every layer of its settings: Filament's tools
  * that reach past the chat into what is the person's here off — their artifacts, their project's Space, its flows, a
@@ -1347,7 +1346,7 @@ export const visitorKeeps = (memory) => ({
 /** The most rules, and commands refused, a lead keeps its thread to. */
 export const LEAD_KEEPS_MAX = 500;
 /** A rule's verdicts, the strictest first: as `ruleFor` takes the stricter of two lists' verdicts. */
-const STRICTEST = Object.freeze(["deny", "review", "ask", "allow"]);
+const STRICTEST = Object.freeze(["deny", REVIEW, "ask", "allow"]);
 /**
  * The longest pattern of a rule, or command refused, a lead keeps its thread to, in characters: the thread's machine
  * keeps them on the chat and judges every call by them (rt5's second read).
@@ -1363,6 +1362,8 @@ export const LEAD_PATTERN_MAX = 1000;
 export function keepsProblem(keeps) {
   if (!keeps || typeof keeps !== "object" || Array.isArray(keeps)) return "keeps is what its lead keeps the thread to: { loop?, privacy? }";
   for (const [path, v] of Object.entries(flatten(keeps))) {
+    // One a newer Filament has no more is not let go in silence: it narrowed what the thread may do.
+    if (retiredOf(path)) return `keeps holds ${path}, which this Filament has no more: update Filament on its lead's machine`;
     if (!LEAD_KEEPS.includes(path)) return `keeps holds ${LEAD_KEEPS.join(", ")} alone, what narrows what a chat may do; ${path} is more than that`;
     const wrong = valueProblems(path, v)[0];
     if (wrong) return `keeps: ${wrong}`;
@@ -1378,7 +1379,6 @@ export function keepsProblem(keeps) {
     // An older Filament's switch for a tool that is gone (core/legacy-teams.js `RETIRED_TOOLS`) narrows nothing, and is no fault.
     const unknown = path === "loop.tools" ? Object.keys(v).find((t) => !LOOP_TOOL_NAMES.includes(t) && !RETIRED_TOOLS.includes(t)) : null;
     if (unknown) return `keeps: "loop.tools" names a tool of ${LOOP_TOOL_NAMES.join(", ")}; ${unknown} is none`;
-    if (path === "loop.secondLook" && v !== true) return `keeps: "loop.secondLook" is on or not kept: off widens what a chat may do`;
     if ((path === "privacy.learn" || path === "privacy.index") && v !== false) return `keeps: "${path}" is off or not kept: on widens what memory takes of a chat`;
   }
   return null;
@@ -1386,8 +1386,8 @@ export function keepsProblem(keeps) {
 
 /**
  * What a chat keeps a thread it starts on another machine to (`LEAD_KEEPS`, as `keepsProblem` takes it), from its
- * effective settings: its rules that refuse, ask or ask with a second look — its own and those its own lead keeps it
- * to, unmarked, the strictest first where it holds both —, the commands it never runs, its second look where on, its
+ * effective settings: its rules that refuse or ask — its own and those its own lead keeps it
+ * to, unmarked, the strictest first where it holds both —, the commands it never runs, its
  * tools switched off, and memory's learn and index where off. What would widen it stays here, counted
  * for the start's answer (`stays`): its allow rules and the folders added to it. `over`: why it cannot be kept, in
  * words, where it holds more rules or refused commands than LEAD_KEEPS_MAX, or a pattern past LEAD_PATTERN_MAX; null else.
@@ -1414,7 +1414,7 @@ export function threadKeepsOf(effective) {
   const long = [...narrow.map((/** @type {any} */ r) => String(r.pattern)), ...deny].find((p) => p.length > LEAD_PATTERN_MAX);
   if (long) return { keeps: null, stays, over: `this chat holds a pattern of ${long.length} characters, and a thread on another machine is kept to patterns of ${LEAD_PATTERN_MAX} at most` };
   const keeps = {
-    ...(narrow.length || off.length || loop.secondLook === true ? { loop: { ...(narrow.length ? { rules: narrow } : {}), ...(loop.secondLook === true ? { secondLook: true } : {}), ...(off.length ? { tools: Object.fromEntries(off.map((t) => [t, false])) } : {}) } } : {}),
+    ...(narrow.length || off.length ? { loop: { ...(narrow.length ? { rules: narrow } : {}), ...(off.length ? { tools: Object.fromEntries(off.map((t) => [t, false])) } : {}) } } : {}),
     ...(deny.length || privacy.learn === false || privacy.index === false ? { privacy: { ...(deny.length ? { bashDeny: deny } : {}), ...(privacy.learn === false ? { learn: false } : {}), ...(privacy.index === false ? { index: false } : {}) } } : {}),
   };
   return { keeps: Object.keys(keeps).length ? keeps : null, stays, over: null };
@@ -1424,7 +1424,7 @@ export function threadKeepsOf(effective) {
  * The flat document `flat` kept to what its lead keeps it to (`LEAD_KEEPS`, checked as `keepsProblem` checks it), over
  * whatever the layers say: the lead's rules after this machine's, each marked `lead`, a list of their own that the gate
  * judges apart (agent/rules.js `ruleFor`), so neither list's order softens the other's — the one place a rule is
- * marked so; its commands refused beside this machine's; its second look on; its tools off; memory's learn and index
+ * marked so; its commands refused beside this machine's; its tools off; memory's learn and index
  * off. Nothing it holds widens a value. → the knobs it held, whatever the layers had said of them.
  * @param {Record<string, any>} flat @param {Record<string, any>} keeps  flat, as `flatten` gives it
  * @returns {string[]}
@@ -1443,10 +1443,6 @@ function keptTo(flat, keeps) {
   if (deny.length) {
     flat["privacy.bashDeny"] = [...new Set([...list(flat["privacy.bashDeny"]), ...deny])];
     held.push("privacy.bashDeny");
-  }
-  if (keeps["loop.secondLook"] === true) {
-    flat["loop.secondLook"] = true;
-    held.push("loop.secondLook");
   }
   const tools = keeps["loop.tools"];
   const off = tools && typeof tools === "object" ? Object.keys(tools).filter((t) => LOOP_TOOL_NAMES.includes(t)) : [];

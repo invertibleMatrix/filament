@@ -7,7 +7,7 @@
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFacts, openTaskWorktree, releaseTaskWorktree, widenFor } from "../src/adapters/git/worktree.js";
@@ -15,7 +15,6 @@ import { buildCaches, setCowProbe } from "../src/adapters/git/cow.js";
 import { widenedWords } from "../src/adapters/git/sparse.js";
 import { openPatch, promotePatch } from "../src/adapters/git/patch.js";
 import { patchHand } from "../src/adapters/tools/patch-hands.js";
-import { McpToolServer } from "../src/http/mcp.js";
 import { copyMeta } from "./helpers/copies.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
@@ -145,92 +144,6 @@ test("reads side by side outside a sparse copy's cone widen it one at a time: ea
   assert.deepEqual(got.map((w) => (w?.ok ? w.added : w)), [["lib/c"], ["docs/d"], ["tools/e"], null]);
   assert.deepEqual(copyMeta(wt.dest)?.cone, ["docs/d", "lib/c", "pkg/a", "tools/e"]);
   assert.equal(read(join(wt.dest, "tools", "e", "run.js")), "run\n");
-  await releaseTaskWorktree(wt, "parked");
-});
-
-// (fails before: yes — Filament's MCP Write and Edit wrote where the copy's cone does not reach: an Edit found no file)
-test("Filament's MCP Write and Edit bring a sparse copy's folder in before they write, and say so", async () => {
-  const dir = repo();
-  const o = await openTaskWorktree(dir, { id: "sa_widen03", kind: "sparse", paths: ["pkg/a"] });
-  assert.ok(o.ok, !o.ok ? o.error : "");
-  const { wt } = o;
-  assert.ok(!existsSync(join(wt.dest, "tools")));
-  const hands = {
-    writeTextFile: async (/** @type {any} */ p) => writeFileSync(p.path, p.content),
-    editTextFile: async (/** @type {any} */ p) => {
-      writeFileSync(p.path, read(p.path).replace(p.edits[0].old_string, p.edits[0].new_string));
-      return `Edited ${p.path}`;
-    },
-  };
-  const server = new McpToolServer({ bridge: { permitLocal: async () => {} }, hands, cli: "filament" });
-  const edited = await server.call("Edit", { file_path: join(wt.dest, "tools", "e", "run.js"), old_string: "run", new_string: "RUN" }, { cwd: wt.workdir });
-  assert.equal(read(join(wt.dest, "tools", "e", "run.js")), "RUN\n");
-  assert.match(String(edited), /\[Filament: tools\/e\/run\.js lies outside the folders your sparse copy held: it holds tools\/e\/ now too\.\]$/);
-  const wrote = await server.call("Write", { file_path: join(wt.dest, "docs", "d", "guide.md"), content: "new guide\n" }, { cwd: wt.workdir });
-  assert.match(String(wrote), /^Wrote .*guide\.md\n\n\[Filament: docs\/d\/guide\.md lies outside/);
-  assert.deepEqual([read(join(wt.dest, "docs", "d", "guide.md")), read(join(wt.dest, "docs", "d", "more.md"))], ["new guide\n", "more\n"], "its folder came in before the write");
-  assert.deepEqual(copyMeta(wt.dest)?.cone, ["docs/d", "pkg/a", "tools/e"]);
-  assert.equal(await server.call("Write", { file_path: join(wt.dest, "pkg", "a", "new.js"), content: "n\n" }, { cwd: wt.workdir }), `Wrote ${join(wt.dest, "pkg", "a", "new.js")}`, "inside the cone: said as before");
-  await releaseTaskWorktree(wt, "parked");
-});
-
-// (fails before: yes — the review of 4dfe2433c: Filament's MCP Read brought the folder in and said nothing of it, nor
-// of one that could not come in, whose read then failed as a file that is not there)
-test("Filament's MCP Read brings a sparse copy's folder in and says so; one that could not come in is said beside the read's own failure", async () => {
-  const dir = repo();
-  const o = await openTaskWorktree(dir, { id: "sa_widen06", kind: "sparse", paths: ["pkg/a"] });
-  assert.ok(o.ok, !o.ok ? o.error : "");
-  const { wt } = o;
-  const hands = { readTextFile: async (/** @type {any} */ p) => ({ content: read(p.path) }) };
-  const server = new McpToolServer({ bridge: { permitLocal: async () => {} }, hands, cli: "filament" });
-  const got = await server.call("Read", { file_path: join(wt.dest, "lib", "c", "x.js") }, { cwd: wt.workdir });
-  assert.match(String(got), /^ {5}1\tx\n[^]*\n\n\[Filament: lib\/c\/x\.js lies outside the folders your sparse copy held: it holds lib\/c\/ now too\.\]$/);
-  // Its index held by another git: the folder cannot come in, and the read finds no file.
-  const lock = join(git(wt.dest, "rev-parse", "--absolute-git-dir"), "index.lock");
-  writeFileSync(lock, "");
-  try {
-    await assert.rejects(server.call("Read", { file_path: join(wt.dest, "docs", "d", "guide.md") }, { cwd: wt.workdir }), (/** @type {any} */ e) => {
-      assert.match(e.message, /^ENOENT[^]*\n\n\[Filament: docs\/d\/guide\.md lies outside the folders your sparse copy holds, and docs\/d\/ could not be brought in \([^]+\): run `filament workspace widen docs\/d` in your copy\.\]$/);
-      return true;
-    });
-  } finally {
-    rmSync(lock, { force: true });
-  }
-  assert.deepEqual(copyMeta(wt.dest)?.cone, ["lib/c", "pkg/a"]);
-  await releaseTaskWorktree(wt, "parked");
-});
-
-// (fails before: yes — the review of 4dfe2433c: the folder came in before Filament's own permit was asked, so a call
-// it refused had grown the copy's cone all the same)
-test("Filament's MCP Read, Write and Edit its own permit refuses bring no folder in; the client's own tools find the folder there as they ask, and their refusal says it came", async () => {
-  const dir = repo();
-  const o = await openTaskWorktree(dir, { id: "sa_widen07", kind: "sparse", paths: ["pkg/a"] });
-  assert.ok(o.ok, !o.ok ? o.error : "");
-  const { wt } = o;
-  const refuse = async () => {
-    throw new Error("refused by Filament's permission policy (reject)");
-  };
-  const none = async () => assert.fail("Filament's hands ran a refused call");
-  const server = new McpToolServer({ bridge: { permitLocal: refuse }, hands: { readTextFile: none, writeTextFile: none, editTextFile: none }, cli: "filament" });
-  const x = join(wt.dest, "lib", "c", "x.js");
-  for (const [name, args] of /** @type {const} */ ([["Read", { file_path: x }], ["Write", { file_path: x, content: "X\n" }], ["Edit", { file_path: x, old_string: "x", new_string: "X" }]]))
-    await assert.rejects(server.call(name, args, { cwd: wt.workdir }), { message: "refused by Filament's permission policy (reject)" }, name);
-  assert.deepEqual(copyMeta(wt.dest)?.cone, ["pkg/a"]);
-  assert.ok(!existsSync(join(wt.dest, "lib")), "nothing of its folder on disk");
-  // The client writes with its own tools and asks its own way: the folder is there before it is asked.
-  const turn = { done: false, clientTools: { has: (/** @type {string} */ role) => role === "write", buildWrite: (/** @type {any} */ c) => c } };
-  const bridge = {
-    permitLocal: refuse,
-    askClient: async () => {
-      assert.equal(read(join(wt.dest, "lib", "c", "y.js")), "y\n", "the folder came in before the client was asked");
-      throw new Error("the person refused the write");
-    },
-  };
-  const client = new McpToolServer({ bridge, hands: {}, cli: "filament" });
-  await assert.rejects(client.call("Write", { file_path: x, content: "X\n" }, { cwd: wt.workdir, turn }), {
-    message: "the person refused the write\n\n[Filament: lib/c/x.js lies outside the folders your sparse copy held: it holds lib/c/ now too.]",
-  });
-  assert.deepEqual(copyMeta(wt.dest)?.cone, ["lib/c", "pkg/a"]);
   await releaseTaskWorktree(wt, "parked");
 });
 

@@ -410,14 +410,6 @@ describe("fork through the façade and the admin row", () => {
       assert.equal(detail.chain.turns, 2);
       assert.equal(archive.getChain(fork.chainId).meta.tree?.snapshotRef, null);
 
-      // The lineage graph shows both, joined by a `forked` edge that names the turn.
-      const lin = await (await shim.api(`/api/memory/sessions/${fork.chainId}/lineage`)).json();
-      assert.deepEqual(new Set(lin.nodes.map((n) => n.id)), new Set([fork.chainId, srcId]));
-      assert.deepEqual(lin.edges, [{ src: fork.chainId, dst: srcId, type: "forked", atTurn: 2 }]);
-      const linSrc = await (await shim.api(`/api/memory/sessions/${srcId}/lineage`)).json();
-      assert.ok(linSrc.nodes.some((n) => n.id === fork.chainId), "seen from the source, the fork is a descendant");
-      assert.deepEqual(linSrc.edges, [{ src: fork.chainId, dst: srcId, type: "forked", atTurn: 2 }]);
-
       // The source's client goes on in the source; the fork keeps its two turns.
       const r = await ask("convo-source", "a fourth question");
       assert.equal(r.status, 200);

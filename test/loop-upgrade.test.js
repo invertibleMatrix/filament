@@ -318,23 +318,6 @@ test("a pause answer hidden in the joined turn cannot take a later message's not
   assert.match(JSON.stringify(after.messages.at(-3)), /last answer only/);
 }));
 
-test("Undo can recover an opening hidden by a rewind during upgrade", () => wireChat({}, async chat => {
-  await chat.send("first");
-  await chat.send("second");
-  chat.archive.setBlock(chat.id, prefix("second"), "second only", 1, "turn");
-  olderBuild(chat);
-  const post = (path, body) => chat.app.api(chat.api + path, { method: "POST", body });
-  const back = await post("/rewind", { turn: 2, what: "conversation" });
-  assert.equal(back.status, 200, await back.text());
-  const status = await post("/turns", { content: "/status", stream: false });
-  assert.equal(status.status, 200, await status.text());
-  assert.equal(chat.archive.getChain(chat.id).meta.openingUpgrade, true);
-  const undo = await post("/rewind/undo", {});
-  assert.equal(undo.status, 200, await undo.text());
-  const after = await chat.send("new build");
-  assert.match(JSON.stringify(after.messages[2]), /second only/);
-}));
-
 test("the first request after upgrade counts archived tool reasoning hidden by the setting once", () => wireChat({
   strict: true,
   settings: { model: { thinking: { keepInHistory: false } } },

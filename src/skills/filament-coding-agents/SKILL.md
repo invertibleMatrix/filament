@@ -238,12 +238,12 @@ Its request in Settings › Requests names the kind:
 
 Each coding agent is an upstream whose `acp` block Settings › All settings edits, as text; it matters most where another
 app uses a coding agent as its model:
-- `acp.permissions`: how its permission prompts are answered: `allow-all` (the default), `allow-once`, `read-only`,
-  `reject`, or `ask` (its own choices, put to the person).
-- `acp.clientBridge`: `prompts` (the default), `full`, `native` (Claude Code through Filament's toolset), `off`.
+- `acp.permissions`: how its permission prompts are answered: `allow-all` (the default), `allow-once`, `read-only` or
+  `reject`.
 - `acp.cwdDefault`, `acp.cwdAllowlist`, `acp.cwdFromUserMessages`: where the agent works when the client names no folder.
 - `acp.sessionIdleMinutes` (240): when an idle session is let go; `acp.housekeeping` and `acp.housekeepingModel`:
-  title requests answered by Filament; `acp.thoughts`, `acp.toolActivity`: how its thinking and tool calls show.
+  title requests answered by Filament; `acp.thoughts`: how its thinking shows. Its tool calls are
+  not written into another app's reply.
 
 Installing Filament, keys, models and the rest of the command line: skill **filament-setup**. Agents on another
 machine, lent to this one: skill **filament-remote-agents**.

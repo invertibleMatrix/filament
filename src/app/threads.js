@@ -123,7 +123,7 @@ export function createThreads(deps) {
   const wait = deps.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
 
   /**
-   * What a chat may do as it stands, to set on its thread: its mode, rules, commands refused, second look and the
+   * What a chat may do as it stands, to set on its thread: its mode, rules, commands refused and the
    * folders added to its own for reading (`loop.addedFolders`),
    * its tool switches, and what of it memory may learn, index and must redact — each from where its document takes it,
    * so the thread may no more than its starter whatever its own project says. Its rules are its starter's own: those a
@@ -148,7 +148,6 @@ export function createThreads(deps) {
       loop: {
         ...(loop.permissions != null ? { permissions: loop.permissions } : {}),
         ...(rules != null ? { rules } : {}),
-        ...(loop.secondLook != null ? { secondLook: loop.secondLook } : {}),
         // Its starter's layers add up; one layer holds so many, and the thread's own takes the first of them.
         ...(Array.isArray(loop.addedFolders) ? { addedFolders: loop.addedFolders.slice(0, ADDED_FOLDERS_MAX) } : {}),
         ...(tools != null ? { tools } : {}),

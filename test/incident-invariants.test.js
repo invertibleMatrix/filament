@@ -17,8 +17,8 @@ import http from "node:http";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { fakeUpstream, startApp, parseSse, openaiReply } from "./helpers/app.js";
-import { runHand, safeEnv } from "../src/hands.js";
-import { openaiToAnthropicRequest, openaiToAnthropicResponse } from "../src/translate.js";
+import { runHand, safeEnv } from "../src/adapters/tools/hands.js";
+import { openaiToAnthropicRequest, openaiToAnthropicResponse } from "../src/core/wire/translate.js";
 
 /** Set `vars` into process.env for the duration of `fn`, restoring exactly what was there before. */
 async function withEnv(vars, fn) {

@@ -8,7 +8,7 @@ import { existsSync, accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import { loadConfig, validateConfig } from "../services/config/store.js";
 import { detectedAgentSeed } from "../adapters/agents/acp/detect.js";
-import { AcpProcess, clientCapabilitiesFor } from "../adapters/agents/acp/process.js";
+import { AcpProcess } from "../adapters/agents/acp/process.js";
 import { readProfile } from "../adapters/agents/acp/profile.js";
 import { agentEnv, resolveAgentCommand, commandExists } from "../adapters/agents/agent-process.js";
 import { CURSOR_SDK_OFF, KNOWN_AGENTS, agentArgs, agentModeAliases, agentLaunchEnv, cursorSdkOn, installCommand, signInAdvice, viaRegistry } from "../core/catalogues.js";
@@ -104,8 +104,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     }
     if (!commandExists(acp.command || "agent") && !existsSync(spec.file)) { s.items.push(fail(`command not found: ${acp.command}`, "", install)); continue; }
     s.items.push(ok(`command found`, spec.resolved));
-    const full = acp.clientBridge === "full" || acp.clientBridge === "native";
-    const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: agentLaunchEnv(u), envRemove: acp.envRemove, log, clientCapabilities: clientCapabilitiesFor({ full }) }).start();
+    const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: agentLaunchEnv(u), envRemove: acp.envRemove, log }).start();
     const t0 = Date.now();
     try {
       const init = await withTimeout(p.initialize(), 60000, "initialize");
@@ -131,8 +130,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
         if (id && id.kind !== "none") s.items.push(ok(`signed in: ${id.label}${id.email ? ` (${id.email})` : ""}`, id.detail || ""));
         else if (id) s.items.push(fail("not logged in", "the agent says nobody is signed in", signInAdvice(u, process.platform)));
       }
-      const bridge = acp.clientBridge || "prompts"; s.items.push(ok(`permissions ${acp.permissions || "allow-all"} · client bridge ${bridge}`, bridge === "native" && !(acp.nativeTools || known?.nativeTools) ? "native only applies to Claude Code; this agent gets full" : acp.permissions === "ask" && bridge === "off" ? "ask needs the client bridge; with off it behaves as allow-once" : ""));
-      if (acp.permissions === "ask" && bridge === "off") s.items[s.items.length - 1] = warn(`permissions ask with client bridge off`, "prompts fall back to allow-once", "set clientBridge to prompts");
+      s.items.push(ok(`permissions ${acp.permissions || "allow-all"}`));
       for (const e of acp.cwdAllowlist || []) if (!/^([A-Za-z]:[\\/]|\/)/.test(String(e))) s.items.push(fail(`cwdAllowlist entry "${e}" is not a folder path`, "it blocks every folder", "remove it or list full folder paths"));
     } catch (/** @type {any} */ e) { s.items.push(fail("handshake failed", e.message.slice(0, 200), "run the agent's own CLI once by hand to see its error")); }
     finally { try { p.kill(); } catch {} }
@@ -152,7 +150,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
         s.items.push(ok(`${r.models} models`, [r.sample, r.efforts?.length ? `efforts ${r.efforts.join("/")}` : ""].filter(Boolean).join(" · ")));
       }
     } finally { cb.shutdown(); }
-    s.items.push(ok(`permissions ${acp.permissions || "allow-all"} · client bridge ${acp.clientBridge || "prompts"}`, acp.permissions === "allow-all" || !acp.permissions ? "Codex runs without asking, with full access" : "Codex asks Filament before what its sandbox does not allow"));
+    s.items.push(ok(`permissions ${acp.permissions || "allow-all"}`, acp.permissions === "allow-all" || !acp.permissions ? "Codex runs without asking, with full access" : "Codex asks Filament before what its sandbox does not allow"));
   }
 
   // ---- Cursor through the official SDK, where Settings › Experimental's switch for it is on (the owner's of 11-10)
@@ -164,7 +162,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     else { const l = await loadCursorSdk(); s.items.push(l.ok ? ok(`@cursor/sdk ${l.version} loads`, l.path) : fail("@cursor/sdk is installed but does not load", l.error, "reinstall it; Node 22.13 or newer is required")); }
     if (!String(u.apiKey || "").trim()) s.items.push(fail("no Cursor API key", "", `create one at ${SDK_KEY_URL} and paste it in Settings › Coding agents, on ${u.name || u.id}`));
     else if (found) { try { const l = await loadCursorSdk(); if (l.ok) { const me = await withTimeout(l.mod.Cursor.me({ apiKey: u.apiKey }), 20000, "Cursor.me"); s.items.push(ok(`API key works`, `${me.userEmail || ""}${me.apiKeyName ? ` (key “${me.apiKeyName}”)` : ""}`.trim())); const models = await withTimeout(l.mod.Cursor.models.list({ apiKey: u.apiKey }), 20000, "Cursor.models.list"); s.items.push(ok(`${models.length} models`, models.slice(0, 8).map((m) => m.id).join(", "))); } } catch (/** @type {any} */ e) { s.items.push(fail("the API key was refused or Cursor is unreachable", e.message.slice(0, 160), "check the key in the Cursor Dashboard; keys can expire")); } }
-    s.items.push(ok(`permissions ${acp.permissions || "allow-all"} · client bridge ${acp.clientBridge || "prompts"}`, (acp.clientBridge === "full" || acp.clientBridge === "native") ? "Cursor's read/edit/write/shell/delete are replaced by Filament's tools (through the client)" : "Cursor runs its own tools, which the SDK approves itself, in a chat set to Auto; any stricter chat runs them off, Filament's checked tools in their place"));
+    s.items.push(ok(`permissions ${acp.permissions || "allow-all"}`, (acp.permissions || "allow-all") === "allow-all" ? "in another app Cursor runs its own tools, which the SDK approves itself; in a chat of Filament's its files and commands go through Filament's checked tools" : "Cursor's files and commands go through Filament's checked tools"));
     if (!routesFor(u.id).length) s.items.push(warn("no route points at it", "", "switch it off and on again in Settings › Coding agents: its route comes back"));
   }
 

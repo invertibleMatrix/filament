@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { DEFAULT_OUTPUT_TOKENS } from "../src/core/tokens.js";
-import { openaiToAnthropicRequest, anthropicToOpenaiRequest, anthropicToOpenaiResponse, openaiToAnthropicResponse, createAnthropicToOpenaiStream, createOpenaiToAnthropicStream } from "../src/translate.js";
+import { openaiToAnthropicRequest, anthropicToOpenaiRequest, anthropicToOpenaiResponse, openaiToAnthropicResponse, createAnthropicToOpenaiStream, createOpenaiToAnthropicStream } from "../src/core/wire/translate.js";
 import { jsonToSse, sseToJson } from "../src/core/wire/sse.js";
 import { removeDirs } from "./helpers/wait.js";
 

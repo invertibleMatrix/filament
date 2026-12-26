@@ -115,6 +115,12 @@ const RESTORE_SCAN_CAP = MAX_LOG_BYTES + 16 * 1024 * 1024;
 
 /** Heavy request/response fields that can be offloaded to disk once persisted to JSONL and lazy-loaded in `detail()`. */
 const OFFLOAD_FIELDS = ["inboundBody", "shapedBody", "shapedHeaders", "translation"];
+/**
+ * What only one request's details show (Settings › Requests, in developer mode), and nothing else reads once the request
+ * is over: a record's largest part by far. In the log while developer mode is on (`UsageStore.detailed`), else the
+ * record is `brief`.
+ */
+const DETAIL_FIELDS = ["changes", "memoryTrace", "translation", "shapedHeaders"];
 /** Why a record kept in memory with its bodies offloaded has none now (`detail`): its line is in no file of the log. */
 export const BODIES_GONE = `Its bodies are no longer in the request log: the log keeps its newest ${LOG_GENERATIONS + 1} files of ${MAX_LOG_BYTES / 1024 / 1024} MB each and lets the oldest go`;
 /** Why one has none this time: a file of the log that holds it could not be read now (another program holding it). */
@@ -122,11 +128,13 @@ export const BODIES_UNREAD = "Its bodies could not be read from the request log 
 
 /**
  * Strip heavy bodies/headers/translation from a finished record once its exact JSONL byte range is durable on disk.
- * `memoryTrace` stays resident because it is small and read directly by `MemoryService.benchmark()`.
+ * `memoryTrace` stays resident because it is small.
  * @param {any} rec @param {{ path: string, offset: number, bytes: number }} disk
  */
 function offloadRecord(rec, disk) {
   if (!rec || rec.status === "pending" || rec._offloaded) return;
+  // In no file: held no longer than one the log has.
+  if (rec.brief) for (const k of ["translation", "shapedHeaders"]) delete rec[k];
   const any = OFFLOAD_FIELDS.some((k) => rec[k] !== undefined);
   if (!any) return;
   rec._hasBodies = !!(rec.inboundBody || rec.shapedBody || rec._hasBodies);
@@ -401,10 +409,12 @@ export const closedRecord = (rec, ms = 2000) =>
  */
 
 export class UsageStore extends EventEmitter {
-  constructor({ dataDir, options }) {
+  /** @param {{ dataDir: any, options: any, detailed?: () => boolean }} o  `detailed`: whether the log keeps what only a request's details show (`DETAIL_FIELDS`) */
+  constructor({ dataDir, options, detailed = () => true }) {
     super();
     this.dataDir = dataDir;
     this.options = options;
+    this.detailed = detailed;
     this.records = [];
     this.byId = new Map();
     this.setMaxListeners(100);
@@ -1230,7 +1240,8 @@ export class UsageStore extends EventEmitter {
       this.#refused = file;
       return;
     }
-    const buf = Buffer.from(JSON.stringify(stripPrivate(rec)) + "\n", "utf8");
+    if (!this.detailed()) rec.brief = true;
+    const buf = Buffer.from(JSON.stringify(logged(rec)) + "\n", "utf8");
     this.#writes = (this.#writes || Promise.resolve())
       .then(async () => {
         // Once, not per request: mkdir is a syscall and this chain runs for every logged request. Kept inside the chain
@@ -1281,6 +1292,20 @@ export class UsageStore extends EventEmitter {
 // here would close an import cycle (ops → usage → schema → ops). Re-exported so every existing caller is unchanged.
 import { redactSecrets, redactUnterminatedSecretTail } from "../core/redact.js";
 export { redactSecrets, redactUnterminatedSecretTail };
+
+/**
+ * A record as the log keeps it: its changes said once — `priorChanges`, what was said before its last attempt, is in
+ * `changes` as well —, and a brief one without what only its details show, its agent's calls counted, not listed.
+ * @param {any} rec
+ */
+function logged(rec) {
+  const out = stripPrivate(rec);
+  if (out.changes) delete out.priorChanges;
+  if (!rec.brief) return out;
+  for (const k of [...DETAIL_FIELDS, "priorChanges"]) delete out[k];
+  if (out.acp?.tools) out.acp = { ...out.acp, tools: undefined };
+  return out;
+}
 
 // Working fields (timers, progress samples) start with an underscore and never leave the process.
 function stripPrivate(rec) {

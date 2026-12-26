@@ -30,7 +30,7 @@ import { join } from "node:path";
  * @typedef {object} RunMeta
  * @property {string} id
  * @property {string} kind  what kind of loop: "agent-turn" | "subagent" | "coding-agent" (a coding agent's turn,
- *   HarnessV3-ACP AC1-1) | "replay-compare" | "unknown" (events arrived before a start)
+ *   HarnessV3-ACP AC1-1) | "unknown" (events arrived before a start)
  * @property {string | null} title
  * @property {string | null} parentId  the run this one hangs off (a sub-agent's launching turn), when known
  * @property {number} startedAt
@@ -61,7 +61,7 @@ import { join } from "node:path";
  * @typedef {{ id: number, name: string, blocked?: boolean }} SteerTarget
  * @typedef {object} SteerMessage  one steering message from the developer to a running loop (§4.6 of the plan)
  * @property {string} id
- * @property {"note" | "veto" | "stop" | "compact"} kind  advisory text · refuse the round's proposed actions · end the
+ * @property {"note" | "stop" | "compact"} kind  advisory text · end the
  *   turn now · compact the context before the next round
  * @property {string} text
  * @property {string} from  who sent it: "harness" (the page), "chat" (a caller that named none), "lead", "agent",
@@ -72,7 +72,7 @@ import { join } from "node:path";
  * @property {number} at
  * @property {boolean} [interrupt]  a coding agent's note that interrupts its agent instead of waiting for its next step
  *   (HarnessV3-FailurePoints FP-D8), where the run says it can (`interrupts`)
- * @property {SteerImage[]} [images]  the pictures a note or a veto carries, where the run says it reads them
+ * @property {SteerImage[]} [images]  the pictures a note carries, where the run says it reads them
  *   (`steerImages`): the loop hands them to the model with the words. The run's events name them without their bytes
  * @property {{ agentId: string, exchange: number, name: string }[]} [overrules]  the saved agents' answers a note's
  *   words overrule (HarnessV4_Tasks E15 step 3), by agent and name: the note's bubble says whose, live and after a reload
@@ -85,9 +85,9 @@ import { join } from "node:path";
 /**
  * @typedef {object} SteerVia  the row of the page's ⌄ menu a message went by while the turn ran, and how it was pressed:
  *   kept on the `steer` event, so the run log counts the ways people send mid-turn
- * @property {string} row  next-step, interrupt, veto, aside, queue-next-step, unread-note… — a word of lowercase letters
+ * @property {string} row  next-step, interrupt, aside, queue-next-step, unread-note… — a word of lowercase letters
  *   and dashes
- * @property {"key" | "click" | "auto"} by  the send key or the veto key, a click on the button or the row, or no press
+ * @property {"key" | "click" | "auto"} by  the send key, a click on the button or the row, or no press
  *   at all: Filament sent it again by itself (an unread note)
  */
 /**
@@ -325,7 +325,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   snapshot: "round, ref, commit — agent: the working tree after a round in which the hands wrote, on a hidden git ref (refs/filament/snapshots/…); a fork at this turn checks it out (POST /api/sessions/:id/fork { atTurn, worktree })",
   place: "round, id?, place, home — agent: where a chat's own agent works now moved (HarnessV4_Git_Plan §11): the place (a repository's or a worktree's top folder, as git names it) of the folder its call `id` works in — the file or folder it names, or where its command runs (app/now-in.js) — said once per move; home: it is the chat's folder, said only after the agent worked elsewhere. A helper's calls say none",
   hook: "round, on (pre-tool|post-tool|turn-end|pre-compact|subagent-end), tool?, command, ms, exit, verdict (allow|block), note?, rewrote?, timedOut? — agent: a session hook ran (HarnessV2 §5.6); a turn-end block sends the turn back for one more round",
-  steer: "id, kind (note|veto|stop|compact), text, from, at, state (queued), images? ([{ name, mediaType, bytes, ref? }]: the pictures it carries, named, never their bytes; `ref` names one kept beside the run log, GET /api/runs/images/:ref), overrules? ([{ agentId, exchange, name }]: the saved agents' answers a note's words overrule), aside? (true: a fork weighs the note first, and the loop reads it only once its steer-aside passes it), via? ({ row, by }: the row of the page's ⌄ menu it went by — next-step, interrupt, veto, aside — and whether by a key or a click, the owner's of 11-09) — the mailbox, on POST /runs/:id/steer; from lead: a team's lead's message or stop to its worker's run (HarnessV3-AtHome P2). A coding agent's run takes a stop, which cancels the agent's turn, and a note where its run's meta says `steer: live` (HarnessV3-ACP AC3-1: the agent takes words into its running turn)",
+  steer: "id, kind (note|stop|compact, and veto in runs from before 0.9.98), text, from, at, state (queued), images? ([{ name, mediaType, bytes, ref? }]: the pictures it carries, named, never their bytes; `ref` names one kept beside the run log, GET /api/runs/images/:ref), overrules? ([{ agentId, exchange, name }]: the saved agents' answers a note's words overrule), aside? (true: a fork weighs the note first, and the loop reads it only once its steer-aside passes it), via? ({ row, by }: the row of the page's ⌄ menu it went by — next-step, interrupt, aside — and whether by a key or a click, the owner's of 11-09) — the mailbox, on POST /runs/:id/steer; from lead: a team's lead's message or stop to its worker's run (HarnessV3-AtHome P2). A coding agent's run takes a stop, which cancels the agent's turn, and a note where its run's meta says `steer: live` (HarnessV3-ACP AC3-1: the agent takes words into its running turn)",
   "steer-target": "ids, destination { id, name } or null, blocked? — queued messages waiting for a switch or released to the same model",
   "steer-return": "ids, uncertain? — held for the person to recover, never automatically resent. With uncertain the handoff was not acknowledged",
   "steer-read": "ids, kinds — the loop read the mailbox at a decision point (with a stop queued, only the stop is taken); a coding agent's run: the agent took the note into its running turn, or — after: true — ran it as its next prompt, its turn having ended first",
@@ -336,14 +336,12 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   "steer-sent": "ids — a coding agent's run: its turn handed these notes to its agent (HarnessV4_Tasks C34) — a note of the developer's waits in Filament until the agent's next tool call starts, or goes at once to interrupt it; from here it can no longer be changed or taken back, and its steer-read says where the agent took it",
   "steer-edit": "id, text — the developer changed a message that still waited (HarnessV4_Tasks C34, PATCH /runs/:id/steer/:sid): these are its words now; its pictures stay",
   "steer-drop": "ids — the developer took back messages that still waited (HarnessV4_Tasks C34, DELETE /runs/:id/steer/:sid): nothing reads them",
-  vetoed: "round, tasks, text — agent: the round's tool calls (tasks = their count) were refused on the developer's veto before any ran",
+  vetoed: "round, tasks, text — agent, in runs from before 0.9.98: the round's tool calls (tasks = their count) were refused on the developer's veto before any ran",
   stopped: "round, text, finished — agent: the developer stopped the turn (finished = tool calls completed)",
   "agent-notice": "round, severity (info|warning|error, or the agent's own), title, description?, connector? { server, plugin? }, subagent? — agent: a coding agent told the person something beside its answer (HarnessV4_Tasks C21; ACP's session notices, which Filament declares): Claude's adapter says a model fallback, a hook that blocked its turn, Fast mode turned off. Plain text; the page draws it on a line of its own and it is none of the reply's words — a client that draws no card gets it as a line of the reply. round: the round it came in, 0 before the agent's first model call; subagent: one of its sub-agents said it",
   "agent-notice-over": "server, title — agent: a connector an agent-notice of this run said was down (its connector.server) answers its chat again, mostly after the run's end; the page says so on that line",
   notice: "kind (ask|permission|stop|output|compaction|window), text, quoted? — agent: Filament's note the reply is about to end on, for clients that draw no card — text is the note's words exactly, which the reply's last text ends with; quoted: a stop that came with the developer's words, which the note quotes (HarnessV3-Launch LD-D7: the harness leaves the copy out where its card says it)",
   "force-stop": "from — published by the run log: the developer's Force stop; an agent turn ends at once, whatever its loop was waiting on (the stop it had not read)",
-  "replay-turn":
-    "n, of, i, status (ok|error), original { requestId, status, sentTokens, historyTokens, inputTokens, outputTokens, cacheReadTokens, costUsd, ms, strategy }, replay { the same }, error? — replay-compare (HarnessV2 §10.6): one replayed turn of the source session against its copy under another preset; the run's summary carries every row and both totals",
 });
 export const RUN_EVENT_TYPES = Object.freeze({
   lifecycle: Object.freeze(["run-start", "run-end", "handed-on", "turn-state", "budget", "switched", "output-cut", "notice"]),
@@ -352,7 +350,6 @@ export const RUN_EVENT_TYPES = Object.freeze({
   hands: Object.freeze(["tool-start", "tool-output", "tool-end", "tool-errors", "shell-exit", "instructions-told", "plan", "graph", "visual", "visual-writing", "artifact", "routine", "permission-offer", "snapshot", "place", "hook"]),
   subagent: Object.freeze(["subagent-start", "subagent-run", "subagent-tool-start", "subagent-tool-end", "subagent-tool-errors", "subagent-held", "subagent-plan", "subagent-words", "subagent-end", "subagent-report", "subagent-dispatch", "subagent-arrival", "subagent-detached", "subagent-ask", "subagent-ask-end", "waiting", "look", "envelope-sealed", "envelope-opened", "envelope-reminder", "envelope-list"]),
   steering: Object.freeze(["steer", "steer-target", "steer-return", "steer-read", "steer-pictures", "steer-unread", "steer-weighed", "steer-aside", "steer-sent", "steer-edit", "steer-drop", "vetoed", "stopped", "force-stop"]),
-  replay: Object.freeze(["replay-turn"]),
 });
 export const RUN_EVENT_TYPE_LIST = Object.freeze(Object.values(RUN_EVENT_TYPES).flat());
 /**
@@ -374,13 +371,13 @@ const PASSING_SET = new Set(PASSING_TYPES);
  * has every window in sight read the turn's newest events.
  */
 export const RUN_MOVED_MS = 1000;
-/** A chat's own turn, not a sub-agent's run nor a replay. @param {string} kind */
+/** A chat's own turn, not a sub-agent's run. @param {string} kind */
 const isTurnKind = (kind) => kind === "agent-turn" || kind === "coding-agent";
 /** The model a `switched` event says its turn runs on from its round, or null for any other event. @param {any} e */
 const switchedOn = (e) => (e?.type === "switched" && typeof e.model === "string" && e.model && e.model.length < 200 ? e.model : null);
 // `compact` (BUG-21): the developer's Compact during a running agent turn — the loop folds its older rounds at its
 // next step instead of the page refusing until the turn ends.
-const STEER_KINDS = new Set(["note", "veto", "stop", "compact"]);
+const STEER_KINDS = new Set(["note", "stop", "compact"]);
 const MAX_MAILBOX = 50;
 /** …and the characters they hold, their pictures' with them. */
 const MAILBOX_CHARS = 64 * 1024 * 1024;
@@ -439,8 +436,8 @@ export const typedByDeveloper = (m) => m?.from == null || m.from === "" || TYPED
 /** @param {{ queue: SteerMessage[], handed: Set<string> }} entry */
 const sending = (entry) => entry.queue.some((m) => m.kind === "note" && typedByDeveloper(m) && entry.handed.has(m.id));
 /**
- * A message of the developer's that still waits on a run, to change or take back (HarnessV4_Tasks C34): a note or a
- * veto they typed, still queued, that a coding agent's turn has not handed to its agent. Else why not, in words; `gone`
+ * A message of the developer's that still waits on a run, to change or take back (HarnessV4_Tasks C34): a note
+ * they typed, still queued, that a coding agent's turn has not handed to its agent. Else why not, in words; `gone`
  * where nothing waits under that id any more.
  * @param {any} entry  the run's entry, or undefined @param {string} id
  * @returns {{ entry: any, m: SteerMessage } | { ok: false, error: string, gone?: boolean }}
@@ -451,7 +448,7 @@ function waitingOf(entry, id) {
   /** @type {SteerMessage | undefined} */
   const m = entry.queue.find((/** @type {SteerMessage} */ x) => x.id === String(id || ""));
   if (!m) return { ok: false, error: "that message no longer waits: the agent has it, or it was taken back", gone: true };
-  if (m.kind !== "note" && m.kind !== "veto") return { ok: false, error: `a ${m.kind} has no words to change` };
+  if (m.kind !== "note") return { ok: false, error: `a ${m.kind} has no words to change` };
   if (!typedByDeveloper(m)) return { ok: false, error: "only a message you typed can be changed or taken back" };
   if (entry.handed.has(m.id)) return { ok: false, error: `${entry.meta.meta?.agent || "the agent"} has it already: it goes in at its next step`, gone: true };
   return { entry, m };
@@ -2267,12 +2264,10 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // (`"live"`, AC3-1), at its next step (`"next"`, AC-D6) or with Filament's next tool answer to it (`"tail"`, its
       // way in taking none) — and Filament's own, a watcher's among them, where the run says they ride the end of that
       // answer (`tail`) though it takes no others. A note interrupts the
-      // agent only where the run says it can (`interrupts`, FP-D8). A Compact is the loop's, and a veto too but where
-      // the run says the agent hears one (`vetoes`: its hook before a call refuses what it proposed, k2).
-      if (entry.meta.kind === "coding-agent" && k !== "stop" && !(k === "veto" && entry.meta.meta?.vetoes === true)) {
+      // agent only where the run says it can (`interrupts`, FP-D8). A Compact is the loop's.
+      if (entry.meta.kind === "coding-agent" && k !== "stop") {
         const takes = ["queued", "live", "next", "tail"].includes(String(entry.meta.meta?.steer)) || (entry.meta.meta?.tail === true && (from === "filament" || from === "watcher"));
-        const vetoes = entry.meta.meta?.vetoes === true;
-        if (k !== "note") return { ok: false, error: `a coding agent's turn takes ${takes ? (vetoes ? "a note, a veto or a stop" : "a note or a stop") : vetoes ? "a veto or a stop" : "a stop"}; this was a ${k}` };
+        if (k !== "note") return { ok: false, error: `a coding agent's turn takes ${takes ? "a note or a stop" : "a stop"}; this was a ${k}` };
         if (!takes) return { ok: false, error: "this agent takes no words while its turn runs; send them when it ends" };
       }
       if (interrupt === true && !(k === "note" && entry.meta.meta?.interrupts === true))
@@ -2280,13 +2275,13 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // Only the agent loop (a turn's or a sub-agent's) folds its own rounds.
       if (k === "compact" && !["agent-turn", "subagent"].includes(String(entry.meta.kind)))
         return { ok: false, error: `compact is for an agent turn's run; this one is ${entry.meta.kind}` };
-      // A picture rides a note or a veto, into a run that says it reads pictures (`steerImages`: the agent loop's own
+      // A picture rides a note, into a run that says it reads pictures (`steerImages`: the agent loop's own
       // turn, which hands them to its model with the words, and a coding agent's whose agent takes pictures in a
       // prompt — Claude Code, Codex — HarnessV4_Tasks C22). Another run takes words only while it runs: said, so the
       // page keeps the picture for the next message instead of losing it.
       const pics = readImages(images);
       if ("error" in pics) return { ok: false, error: pics.error };
-      if (pics.images.length && !(k === "note" || k === "veto")) return { ok: false, error: `a ${k} carries no picture` };
+      if (pics.images.length && k !== "note") return { ok: false, error: `a ${k} carries no picture` };
       if (pics.images.length && entry.meta.meta?.steerImages !== true) return { ok: false, error: "this run takes words only while it runs; a picture goes with the next message" };
       // The words go whole (HarnessV4_Tasks B3): nothing clips what a person, or a lead, says into a running turn.
       const body = String(text || "").trim();
@@ -2314,7 +2309,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         ...(way ? { via: way } : {}),
       };
       // A note the person typed into a turn that weighs them aside goes to its fork first (the owner's forked steer of
-      // 11-04): held out of the loop's reads until the fork passes it on. A picture, a veto, a stop, a Compact go in as ever.
+      // 11-04): held out of the loop's reads until the fork passes it on. A picture, a stop, a Compact go in as ever.
       // The agent loop's turn weighs a note aside, and a chat's coding agent's whose session a fork weighs it in (k16); a
       // turn that weighs none says why for one the person asked a fork for.
       const asked = k === "note" && weigh === true && (entry.meta.kind === "agent-turn" || entry.meta.kind === "coding-agent");
@@ -2347,8 +2342,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       return { ok: true, message: shown, queued: entry.queue.length };
     },
     /**
-     * The developer's message changed while it waits (HarnessV4_Tasks C34, PATCH /runs/:id/steer/:sid): a note or a
-     * veto still queued — the loop has not read it, a coding agent's turn has not handed it to its agent — takes the
+     * The developer's message changed while it waits (HarnessV4_Tasks C34, PATCH /runs/:id/steer/:sid): a note
+     * still queued — the loop has not read it, a coding agent's turn has not handed it to its agent — takes the
      * new words, said on the run (`steer-edit`), so its bubble, and the turn that reads it, have them. Its pictures
      * stay. `gone`: the run, or the message, no longer waits.
      * @param {string} runId @param {string} id @param {{ text?: string }} change

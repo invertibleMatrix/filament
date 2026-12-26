@@ -118,13 +118,12 @@ function readsOf(item) {
  * @param {any} o.out  the turn's result being built: its text, tools, lines, usage, context, title, model
  * @param {(ev: any) => void} o.onEvent
  * @param {string[]} o.notes  the turn's record notes
- * @param {{ bridgePlan: (entries: any[]) => boolean }} o.turn  the live turn: a plan also goes to the client's task list
  * @param {string} [o.version]  the app-server's version, named where Codex sent something Filament does not draw
  * @param {(model: string) => void} [o.onRerouted]  Codex moved this turn to another model
  * @param {() => void} [o.onCompacted]  the thread compacted its context: what was said ahead of its prompts may be
  *   summarised away (HarnessV3-ACP AC4-1)
  */
-export function createCodexReader({ threadId, out, onEvent, notes, turn, version = "", onCompacted = () => {}, onRerouted }) {
+export function createCodexReader({ threadId, out, onEvent, notes, version = "", onCompacted = () => {}, onRerouted }) {
   /** The turn's id, once Codex has said it (`turn/start`'s answer, or `turn/started`). @type {string | null} */
   let turnId = null;
   /** What each item is, by id: its type, the words that came as deltas, and for a file change its cards and its
@@ -547,8 +546,7 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
           .filter((/** @type {any} */ s) => s && typeof s.step === "string" && s.step.trim())
           .map((/** @type {any} */ s) => ({ content: s.step, status: /** @type {Record<string, string>} */ (STEP_STATUS)[s.status] || "pending", priority: "medium" }));
         if (!entries.length) return;
-        // A sub-agent's plan is its own, never the turn's checklist or the client's.
-        return emit(sub, sub ? { type: "plan", entries } : { type: "plan", entries, bridged: turn.bridgePlan(entries) || undefined });
+        return emit(sub, { type: "plan", entries });
       }
       case "thread/tokenUsage/updated":
         return tokens(p);
@@ -641,10 +639,10 @@ export function createCodexReader({ threadId, out, onEvent, notes, turn, version
     },
     /**
      * A call of the turn's own thread refused at Codex's hook before it — by the turn's own rules (the person's
-     * objection, their pre-tool hooks, the sleep rule) or by the session's switch (bridge.js `#refusedAtHook`): Codex
+     * pre-tool hooks, the sleep rule) or by the session's switch (bridge.js `#refusedAtHook`): Codex
      * starts no item for a call its hook refused, so its cards start and end here, as the call's item would have drawn
-     * them (`hookCalls`: a command, a patch's files, an MCP tool's call), ended as the loop ends a call it refused —
-     * vetoed, or refused saying why —, the words its model read in its place their result.
+     * them (`hookCalls`: a command, a patch's files, an MCP tool's call), ended as the loop ends a call it refused,
+     * saying why, the words its model read in its place their result.
      * @param {string} itemId  the call's id, as the hook names it @param {string} tool  the hook's `tool_name`
      * @param {any} input  the hook's `tool_input` @param {import("../turn-bridge.js").HookRefusal} r
      */

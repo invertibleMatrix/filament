@@ -2219,21 +2219,6 @@ describe("a message that waits for a running turn", () => {
     assert.deepEqual(turns[2].boundariesAfter.map((/** @type {any} */ b) => [b.id, !!b.undoable]), [[7, false], [8, true]], "Compact now's, placed with its Undo");
   });
 
-  // (fails before: yes — the review of 9f0185fbe: a withdrawn row offered Rewind, to the turn of its number, which the
-  // session does not have)
-  test("a withdrawn row is no message a rewind goes back to", () => {
-    /** @type {string[]} */
-    const said = [];
-    const done = { n: 1, status: "done", userText: "first" };
-    const withdrawn = { n: 2, status: "stopped", withdrawn: true, userText: "hello" };
-    const chat = { id: "c1", chainId: "s-c1", turns: [done, withdrawn], live: null, view: { holder: null } };
-    const fns = lift(["rewindConfirm", "rewindRefusal", "rewindable"], { unsent: history.unsent, toast: (/** @type {string} */ m) => void said.push(m) });
-    assert.deepEqual(fns.rewindable(chat), [done], "not listed");
-    assert.equal(fns.rewindRefusal({ chainId: "s-c1", turns: [withdrawn], live: null }), "Nothing to rewind yet: rewind after the chat's first reply", "a chat of no turn on record");
-    fns.rewindConfirm(chat, withdrawn);
-    assert.deepEqual(said, ["This message never went: there is nothing of it to rewind"]);
-  });
-
   // (fails before: yes — the review of dea50ef1f: a row given back once its send was refused came back with the number it
   // had, which the turn that took the chat meanwhile may hold)
   test("a row given back takes the number after the chat's turns as they stand", async () => {
@@ -2829,18 +2814,6 @@ describe("a message a card stopped before it was sent, and the rows on no record
     }
   });
 
-  // (fails before: yes — the 11-01 report: a waiting row offered Rewind, which said "This message never went" — and the
-  // row sends itself moments later)
-  test("a row on no record offers no Rewind", () => {
-    const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /onRewind: unsent\(turn\) \? undefined : \(\) => cb\.onRewind\?\.\(chat, turn\),/);
-    // (fails before: yes — the review of 7884b1c14: a row drawn as its send went, which then waited for the chat or was
-    // stopped by a card, kept its Rewind: its user row is drawn once)
-    assert.match(timeline, /function dropRewind\(turn, v\) \{\s+if \(unsent\(turn\)\) v\.userEl\.querySelector\("\.u-rewind"\)\?\.remove\(\);\s+\}/);
-    assert.match(timeline, /drawFoot\(turn\) \{\s+const v = view\.get\(turn\);\s+if \(v\) dropRewind\(turn, v\);/, "as a waiting row's foot is drawn");
-    assert.match(timeline, /const v = ensureView\(turn\);\s+dropRewind\(turn, v\);/, "as a send a card stopped ends");
-  });
-
   // (fails before: yes — the review of 7884b1c14: a chat's first message a card stopped kept the message sent instead
   // from carrying the chat's load: it counted as the first)
   test("a chat's first message on record carries its load, past a message a card stopped", async () => {
@@ -2876,10 +2849,6 @@ describe("Fork at a turn the server forks at, wherever it is offered", () => {
     });
     await fns.forkSessionRow({ id: "s-1", title: "t", cwd: "H:/w", turns: 2 });
     assert.deepEqual([posts, opened], [[["/sessions/s-1/fork", { atTurn: 3 }]], [3]]);
-  });
-
-  test("Rewind's Fork instead is offered where the turn is one the session forks at", () => {
-    assert.match(APP_SRC, /\.\.\.\(forkable\(turn\) \? \[\{ label: "Fork instead", [^\n]*forkModal\(chat, turn, \{ prefill: turn\.userText \|\| "", precheck: true \}\); \} \}\] : \[\]\),/);
   });
 });
 

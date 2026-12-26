@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";
 import { pinHashOf } from "../src/core/fold.js";
 import { createApp } from "../src/server.js";

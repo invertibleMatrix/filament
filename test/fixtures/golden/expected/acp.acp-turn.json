@@ -38,14 +38,14 @@
           },
           {
             "type": "text",
-            "text": "⚙ Read <dataDir>/README.md\necho(1): hello agent"
+            "text": "echo(1): hello agent"
           }
         ],
         "stop_reason": "end_turn",
         "stop_sequence": null,
         "usage": {
           "input_tokens": 28,
-          "output_tokens": 44,
+          "output_tokens": 10,
           "cache_read_input_tokens": 0,
           "cache_creation_input_tokens": 0
         }
@@ -56,8 +56,6 @@
       {
         "acp": {
           "agent": "node",
-          "bridge": "prompts",
-          "configuredBridge": "prompts",
           "cwd": "<dataDir>",
           "linesAdded": 0,
           "linesRemoved": 0,
@@ -73,13 +71,9 @@
           "seeded": false,
           "sessionId": "sess_<id>",
           "toolStats": {
-            "announced": 1,
-            "builtIn": 1,
             "calls": 1,
             "failures": 0,
-            "leakRate": 100,
-            "routed": 0,
-            "updatesMerged": 0
+            "routed": 0
           },
           "tools": [
             "⚙ Read <dataDir>/README.md"
@@ -242,7 +236,7 @@
               "ms": "<n>",
               "name": "reply archived",
               "note": "the final answer joins the turn in the archive",
-              "outputChars": 158,
+              "outputChars": 20,
               "phase": "after"
             },
             {
@@ -284,13 +278,13 @@
         "status": "ok",
         "stopReason": "end_turn",
         "stream": false,
-        "textChars": 158,
+        "textChars": 20,
         "thinkingChars": 17,
         "tokens": {
           "cacheRead": 0,
           "cacheWrite": 0,
           "input": 28,
-          "output": 44,
+          "output": 10,
           "thinking": 4
         },
         "totalMs": "<n>",
@@ -432,17 +426,6 @@
             "index": 1,
             "delta": {
               "type": "text_delta",
-              "text": "⚙ Read <dataDir>/README.md\n"
-            }
-          }
-        },
-        {
-          "event": "content_block_delta",
-          "data": {
-            "type": "content_block_delta",
-            "index": 1,
-            "delta": {
-              "type": "text_delta",
               "text": "echo(2): "
             }
           }
@@ -475,7 +458,7 @@
             },
             "usage": {
               "input_tokens": 40,
-              "output_tokens": 44,
+              "output_tokens": 9,
               "cache_read_input_tokens": 0,
               "cache_creation_input_tokens": 0
             }
@@ -494,8 +477,6 @@
       {
         "acp": {
           "agent": "node",
-          "bridge": "prompts",
-          "configuredBridge": "prompts",
           "cwd": "<dataDir>",
           "linesAdded": 0,
           "linesRemoved": 0,
@@ -511,13 +492,9 @@
           "seeded": false,
           "sessionId": "sess_<id>",
           "toolStats": {
-            "announced": 1,
-            "builtIn": 1,
             "calls": 1,
             "failures": 0,
-            "leakRate": 100,
-            "routed": 0,
-            "updatesMerged": 0
+            "routed": 0
           },
           "tools": [
             "⚙ Read <dataDir>/README.md"
@@ -680,7 +657,7 @@
               "ms": "<n>",
               "name": "reply archived",
               "note": "the final answer joins the turn in the archive",
-              "outputChars": 156,
+              "outputChars": 18,
               "phase": "after"
             },
             {
@@ -722,13 +699,13 @@
         "status": "ok",
         "stopReason": "end_turn",
         "stream": true,
-        "textChars": 156,
+        "textChars": 18,
         "thinkingChars": 17,
         "tokens": {
           "cacheRead": 0,
           "cacheWrite": 0,
           "input": 40,
-          "output": 44,
+          "output": 9,
           "thinking": 4
         },
         "totalMs": "<n>",
@@ -806,7 +783,7 @@
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": "⚙ Read <dataDir>/README.md\necho(3): /sessions",
+              "content": "echo(3): /sessions",
               "reasoning_content": "thinking about it"
             },
             "finish_reason": "stop"
@@ -814,8 +791,8 @@
         ],
         "usage": {
           "prompt_tokens": 32,
-          "completion_tokens": 44,
-          "total_tokens": 76,
+          "completion_tokens": 9,
+          "total_tokens": 41,
           "prompt_tokens_details": {
             "cached_tokens": 0
           }
@@ -827,8 +804,6 @@
       {
         "acp": {
           "agent": "node",
-          "bridge": "prompts",
-          "configuredBridge": "prompts",
           "cwd": "<dataDir>",
           "linesAdded": 0,
           "linesRemoved": 0,
@@ -844,13 +819,9 @@
           "seeded": false,
           "sessionId": "sess_<id>",
           "toolStats": {
-            "announced": 1,
-            "builtIn": 1,
             "calls": 1,
             "failures": 0,
-            "leakRate": 100,
-            "routed": 0,
-            "updatesMerged": 0
+            "routed": 0
           },
           "tools": [
             "⚙ Read <dataDir>/README.md"
@@ -1014,7 +985,7 @@
               "ms": "<n>",
               "name": "reply archived",
               "note": "the final answer joins the turn in the archive",
-              "outputChars": 156,
+              "outputChars": 18,
               "phase": "after"
             },
             {
@@ -1059,13 +1030,13 @@
         "status": "ok",
         "stopReason": "end_turn",
         "stream": false,
-        "textChars": 156,
+        "textChars": 18,
         "thinkingChars": 17,
         "tokens": {
           "cacheRead": 0,
           "cacheWrite": 0,
           "input": 32,
-          "output": 44,
+          "output": 9,
           "thinking": 4
         },
         "totalMs": "<n>",

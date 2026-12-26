@@ -72,7 +72,7 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  * @property {(id: string) => void} [openView]  one of the chat's views: chat, overview, side, plan
  * @property {(id: string) => void} [openPane]  a pane beside the chat: changes,
  *   next-request (next-request:cuts, at its cuts)
- * @property {(id: string) => void} [openRequest]  one model call whole, in its sheet
+ * @property {((id: string) => void) | undefined} [openRequest]  one model call whole, in its sheet; none while developer mode is off
  * @property {(id: string) => void} [openSetup]  one of the setup sheets (setup-sheet.js): who, may, memory, rules, fork,
  *   history
  * @property {() => void} [stopTurn]  Stop: the running turn stopped, as the box's Stop does

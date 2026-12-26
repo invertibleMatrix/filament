@@ -441,7 +441,6 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
       loop: {
         ...(loop.permissions != null ? { permissions: loop.permissions } : {}),
         ...(rules != null ? { rules } : {}),
-        ...(loop.secondLook != null ? { secondLook: loop.secondLook } : {}),
         ...(Array.isArray(loop.addedFolders) ? { addedFolders: loop.addedFolders.slice(0, ADDED_FOLDERS_MAX) } : {}),
         // A flow box's own orchestrator chat never draws nested flows (and turns off `thread` at max thread depth).
         tools: { ...(loop.tools && typeof loop.tools === "object" ? loop.tools : {}), flow: false, ...(deepest ? { thread: false } : {}) },

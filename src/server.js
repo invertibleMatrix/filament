@@ -103,7 +103,6 @@ import { ownTested } from "./adapters/agents/tested.js";
 import { adapterCli, claudeAdapterPackage, createClaudeCli } from "./adapters/agents/claude-cli.js";
 import { createAgentUpdates } from "./app/agent-updates.js";
 import { createLiveSpeed } from "./app/live-speed.js";
-import { createReplayCompare } from "./app/sessions/replay-compare.js";
 import { createTerminalService } from "./services/terminal.js";
 import { SessionTurns } from "./services/session-turns.js";
 import { SessionWriters } from "./services/session-writers.js";
@@ -168,9 +167,9 @@ import { createSpaceMachines } from "./services/space-machines.js";
 import { NO_PROJECT_ID, normalizeCwd } from "./core/project-id.js";
 import { createAgentCardStore } from "./services/agent-cards.js";
 import { takesHttpMcp } from "./adapters/agents/acp/profile.js";
-import { acpSessionSwitches, relayHere, toolsetMode } from "./adapters/agents/acp/toolset.js";
+import { acpSessionSwitches, relayHere } from "./adapters/agents/acp/toolset.js";
 import { switchesAtStart } from "./adapters/agents/acp/own-agents.js";
-import { cardRunsProblem, checkCommandsProblem } from "./app/agent/grants.js";
+import { cardRunsProblem } from "./app/agent/grants.js";
 import { configAsksLess, resolveChainSettings, sessionMetaOf, withMetaBacking } from "./services/session-settings.js";
 import { sidecar } from "./adapters/sidecar/index.js";
 import { createAgentTools } from "./app/agent-tools.js";
@@ -391,10 +390,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     return !u || ((u.type === "openai" || u.type === "openai-compatible") && u.wireApi !== "chat-completions");
   };
   initTokenCalib(calibFile ? { file: calibFile, log: (l, m) => log(l, m), uncalibrated: agentUpstream, doubtful: mayBeResponses } : {});
-  const usage = new UsageStore({ dataDir, options: config.get().observability });
+  /** The logs keep what only developer mode shows while it is on (Settings › General). */
+  const detailed = () => config.get().ui?.developerMode === true;
+  const usage = new UsageStore({ dataDir, options: config.get().observability, detailed });
   // The operation log: everything that is not a model call. Kept beside the request store because `filament log` shows
   // both in one feed, and because a health cooldown or a config change is exactly the context a request row lacks.
-  const ops = new OpLog({ dataDir, options: config.get().observability, log: (l, m) => log(l, m) });
+  const ops = new OpLog({ dataDir, options: config.get().observability, detailed, log: (l, m) => log(l, m) });
   // A held event loop is an operation (BUG-19, F3 item 17): the server can say when it, not the browser, was the wait.
   const stalls = watchLoopStalls({ ops });
   const startedAt = Date.now();
@@ -1458,8 +1459,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     return ids;
   };
   // Every bridge, not one: the app renders the same `acp` group for all of them, so a hook wired to only some is
-  // a knob that silently does nothing for the rest. That has happened twice (`acp.catchUp`, `acp.steering`), and both
-  // times the schema-presence test passed because the knob did exist.
+  // a knob that silently does nothing for the rest. That has happened (`acp.catchUp`), and the
+  // schema-presence test passed because the knob did exist.
   sdkBridge.archivedTranscript = archivedSeed;
   sdkBridge.onOp = agentOp("cursor-sdk");
   codexBridge.archivedTranscript = archivedSeed;
@@ -2663,7 +2664,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       agentFolderRefusal(cwd, { dataDir, roots: config.get().agentLoop?.roots || [], folders: memory.chatFolders({ person: true }), doing: "work", ...remoteCopies.fenceOf(device || "") }),
     ownAgents: ownDevice,
     ownCopy,
-    secondLook,
     // Parallelize tasks for a chat: its own switch, else Settings › Experimental's (`parallelFor`).
     parallelFor,
     log,
@@ -2974,9 +2974,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // started here, as its program is Claude Code's, the one adapter that does, so a chat's first print weighs its flips
     // too. Cursor's SDK takes Filament's tools with every message: none.
     // One that declared it can open no session again (neither session/load nor session/resume) keeps its session
-    // whatever moved, saying so, and opens none: nothing asks. In native mode its own tools are off but those it keeps,
-    // and where it is given Filament's file tools (native or steering mode, k18) their switches open it again, as the
-    // turn plans them (toolset.js `toolsetMode`); so do those whose flip moves what its process starts with (Copilot
+    // whatever moved, saying so, and opens none: nothing asks. So do those whose flip moves what its process starts with (Copilot
     // CLI's own tools a switch stands for, own-agents.js `switchesAtStart`), its session opened again in another.
     agentReopensOn: (id) => {
       const u = (config.get().upstreams || []).find((x) => x.id === id);
@@ -2984,8 +2982,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       if (u?.type !== "acp") return [];
       const declared = bridge.profiles.all()[id];
       if (declared?.sessions && !declared.sessions.load && !declared.sessions.resume) return [];
-      const { native, hands } = toolsetMode({ acp: u.acp || {}, upstream: u, bridge: u.acp?.clientBridge || "prompts", mcpHttpOk: takesHttpMcp(declared) });
-      return acpSessionSwitches({ holds: declared ? declared.rawMessages === true : agentKey(u) === "claude-code", native, hands, atStart: switchesAtStart(u) });
+      return acpSessionSwitches({ holds: declared ? declared.rawMessages === true : agentKey(u) === "claude-code", atStart: switchesAtStart(u) });
     },
     // What a coding agent declared at its last start: its adapter's version says what of a change of the chat's model or
     // effort its running turn follows, as its bridge reads the same profile at the turn's step.
@@ -3549,7 +3546,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /** What the start's sweep did with the chats it owed a wake: a test waits on it instead of on the clock. */
   let owedWokenAtStart = Promise.resolve(/** @type {{ chainId: string, woke: boolean, why?: string }[]} */ ([]));
   /**
-   * A turn Filament sends a chat of its own accord: the chat's turns route on loopback, as replay-compare sends its
+   * A turn Filament sends a chat of its own accord: the chat's turns route on loopback, as the page sends its
    * copy's — streamed, so the head says at once whether it was taken, and read to its end, so the reply is never hung
    * up on. `turn`: the turn it became in that chat, as its head says it (`x-filament-turn`); null where it says none.
    * @param {string} chainId @param {Record<string, unknown>} body  what the turn is: a resume, a wake, a sync
@@ -4290,12 +4287,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The space tool's way to it: a watcher's woken agent sends its guidance through the routine action.
   space.guidance = guidance;
   const stopGuidanceBus = guidance.listen(events);
-  // A question a turn paused on that ended with no answer's turn — it lapsed, the person rewound past it — lets no lock
+  // A question a turn paused on that ended with no answer's turn — it lapsed — lets no lock
   // go: a run it left under way ends there, and the watchers held back on that chat look again, as at a lock's letting go.
   // The threads its lead waits on follow, as they do a lock's letting go — a thread whose question ended works no more —,
   // and those it waits on itself: a chat whose own question ended waits on its threads again.
   const stopRoutinesAsks = events.subscribe("compactions", (/** @type {any} */ e) => {
-    if (!(e?.type === "question-over" || e?.type === "rewind") || !e.chainId) return;
+    if (e?.type !== "question-over" || !e.chainId) return;
     routines?.released(String(e.chainId));
     guidance?.released(String(e.chainId));
     threadWaitsMoved(String(e.chainId));
@@ -4812,21 +4809,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     }
     return wentOver;
   };
-  // Replay-compare (HarnessV2 §10.6): a session's last turns replayed on a copy under other settings, as a run.
-  const replayCompare = createReplayCompare({
-    sessions,
-    archive: () => {
-      if (!memory.archive) throw new Error(`no archive: native sessions need it. ${memory.archiveWhy()}`);
-      return memory.archive;
-    },
-    usage,
-    runs,
-    events,
-    config,
-    log,
-    selfBase,
-  });
-
   // ----------------------------------------------------------------------------------------------
   // Admin API: one route table over the five areas (http/admin/*), behind the loopback/token and CSRF guards.
   // ----------------------------------------------------------------------------------------------
@@ -5011,7 +4993,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const { listening: at, error } = embed.state();
       return settings.enabled ? { listening: at, error, name: settings.name, sites: settings.sites, feed: settings.feed?.url ?? null, full: settings.full } : null;
     },
-    replayCompare,
     destinationFor,
     environment: deps.environment,
     stopApi: () => api.stop(),

@@ -5,9 +5,7 @@
 // goes to (HarnessV4_Browser_Plan BR-D7), the input as JSON for anything else. `deny` refuses in
 // words, `ask` asks even where the mode would run, `allow` runs without asking — but never above read-only, which is the
 // developer's choice for the whole session. First match wins per subject, so a deny or an ask meant as an exception
-// goes before the broad allow it carves out of. `review` (HarnessV4_Space_Plan SG-D13) asks with a second look first —
-// the Reviewer's five lines on the card — even where the mode would run, and no allow rule or brief lifts it; it stands
-// between deny and ask. `loop.secondLook` adds the shipped review rules (core/second-look.js RISKY) after the session's.
+// goes before the broad allow it carves out of.
 //
 // A bash command is judged by its parts: each `&&`, `||`, `;`, `|`, lone `&` and line-break segment is a subject (the
 // `&` of a descriptor's copy, `2>&1` or `>&2`, cuts nothing: HarnessV3-Views V6-15), and so is the whole command. A
@@ -32,16 +30,15 @@
 // inspector shows what runs without asking and why. Its bash pattern is the SHAPE the permission was learned under
 // (head word plus subcommand — `npm test`) and matches the way the permission does: `npm test -- --grep x` yes,
 // `npm testify` and `npm test > out` no. Withdrawing the permission takes the mirror with it.
-import { RULE_VERDICTS } from "../../services/session-settings.js";
+import { REVIEW, RULE_VERDICTS } from "../../services/session-settings.js";
 import { permissionShape } from "../../services/memory/permissions.js";
 import { isCommandHand } from "../../adapters/tools/hands.js";
 import { BROWSER, ruleUrl, wholeUrl } from "../../core/browser.js";
-import { RISKY_RULES } from "../../core/second-look.js";
 import { isList, listOf } from "../../core/lists.js";
 
 /**
- * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", learned?: boolean, shipped?: boolean, lead?: boolean, hook?: string }} Rule
- *   `shipped`: one of the review rules `loop.secondLook` stands for (core/second-look.js), not written by anyone;
+ * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny", learned?: boolean, lead?: boolean, review?: true, hook?: string }} Rule
+ *   `review`: an ask that was a `review` rule before 0.9.98: a deny of its list that covers the call wins over it, wherever it stands;
  *   `lead`: one the chat on another machine whose agent started this one as its thread keeps it to
  *   (services/session-settings.js `keptTo`), judged apart from the chat's own (`ruleFor`);
  *   `hook`: no rule of the settings: the pre-tool hook that asks for the call, by its label (tools.js `askedByHook`)
@@ -50,7 +47,7 @@ import { isList, listOf } from "../../core/lists.js";
  * What the rules say about one call. `deny`/`ask`/`allow`: the verdict, the rule that gave it (for an allow over a
  * compound command, `rules` lists every rule that covered a segment) and the subject it covered. `gate`: the rules
  * leave the call to the permission gate although an allow rule reaches part of it — `why` says what stopped the allow.
- * @typedef {{ verdict: "deny" | "review" | "ask" | "allow", rule: Rule, index: number, subject: string, rules: Rule[] } | { verdict: "gate", rule: Rule, index: number, subject: string, why: string }} RuleHit
+ * @typedef {{ verdict: "deny" | "ask" | "allow", rule: Rule, index: number, subject: string, rules: Rule[] } | { verdict: "gate", rule: Rule, index: number, subject: string, why: string }} RuleHit
  */
 
 const SEGMENT = /\s*(?:&&|\|\||;|\||(?<![<>])&|[\r\n]+)\s*/;
@@ -607,15 +604,15 @@ export function subjectsOf(name, input) {
 /** The one-line form the inspector and the record use: `bash(rm *) deny`, `write(*.md) allow · learned`. @param {Rule} r */
 export function describeRule(r) {
   if (r.hook) return `of the hook ${r.hook}`;
-  return `${r.tool}(${r.pattern}) ${r.verdict}${r.learned ? " · learned" : ""}${r.shipped ? " · Second look before risky commands" : ""}`;
+  return `${r.tool}(${r.pattern}) ${r.verdict}${r.learned ? " · learned" : ""}`;
 }
 
 /**
- * Whether the rules ask first for a call — an ask rule, or a review rule, which asks with a second look: what Filament
+ * Whether the rules ask first for a call: what Filament
  * runs by itself (a check, a brief's grants, a file brought back) never runs on one.
  * @param {RuleHit | null | undefined} hit
  */
-export const asksFirst = (hit) => hit?.verdict === "ask" || hit?.verdict === "review";
+export const asksFirst = (hit) => hit?.verdict === "ask";
 
 /**
  * The refusal a deny rule speaks, in the loop's words.
@@ -649,7 +646,7 @@ const namesTool = (rule, name, called = null) => {
  */
 export function readRules(rules) {
   const live = listOf(rules).filter((rule) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && namesTool(rule, "read"));
-  return live.some((r) => r.verdict === "deny") ? live.map((r) => ({ source: globToRegExp(r.pattern).source, verdict: r.verdict, ...(r.lead === true ? { lead: true } : {}) })) : null;
+  return live.some((r) => r.verdict === "deny") ? live.map((r) => ({ source: globToRegExp(r.pattern).source, verdict: r.verdict, ...(r.lead === true ? { lead: true } : {}), ...(r.review ? { review: true } : {}) })) : null;
 }
 
 /**
@@ -671,7 +668,7 @@ export function covers(rule, subject) {
 /**
  * What the rules say about the call, or null when none speaks for it. Malformed rules are skipped. A command in a
  * shell that may be any (`at.shell` null, a coding agent's) is PowerShell's too: a `powershell` rule speaks for it, a
- * deny, an ask or a review reads it as PowerShell reads it too, and no allow covers it (`ANY_SHELL_WHY`).
+ * deny or an ask reads it as PowerShell reads it too, and no allow covers it (`ANY_SHELL_WHY`).
  * @param {readonly Rule[]} rules @param {string} name @param {any} input
  * @param {CommandPlace | null} [at]  where a command starts; without it, an allow must cover every segment, and covers
  *   none that any shell reads more into than its words say (`uncoverable`)
@@ -694,7 +691,7 @@ export function ruleFor(rules, name, input, at = null, called = null) {
   };
   /**
    * Whether a rule speaks for a subject. A browser rule's pattern is read as its subjects are (`ruleUrl`):
-   * `https://evil.test./*` names evil.test (the copies hunt of 10-23). A deny, an ask or a review on a command sees its
+   * `https://evil.test./*` names evil.test (the copies hunt of 10-23). A deny or an ask on a command sees its
    * other spellings too; an allow, the words as written.
    * @param {Rule} rule @param {string} subject
    */
@@ -708,9 +705,11 @@ export function ruleFor(rules, name, input, at = null, called = null) {
   // stands before no deny of the chat's own, nor an allow of the chat's own before an ask of the lead's.
   const own = live.filter(({ rule }) => rule.lead !== true);
   const leads = live.filter(({ rule }) => rule.lead === true && rule.verdict !== "allow");
-  /** The first rule of a list in order that speaks for a subject; allow rules only where `allowMay`. @param {typeof live} list */
-  const first = (list, /** @type {string} */ subject, /** @type {boolean} */ allowMay) =>
-    list.find(({ rule }) => (allowMay || rule.verdict !== "allow") && speaks(rule, subject)) || null;
+  /** The first rule of a list in order that speaks for a subject, a deny over an old `review`; allow rules only where `allowMay`. @param {typeof live} list */
+  const first = (list, /** @type {string} */ subject, /** @type {boolean} */ allowMay) => {
+    const hit = list.find(({ rule }) => (allowMay || rule.verdict !== "allow") && speaks(rule, subject)) || null;
+    return (hit?.rule.review && list.find(({ rule }) => rule.verdict === "deny" && speaks(rule, subject))) || hit;
+  };
   const grammar = grammarOf(name, at);
   const judged = segments.map((subject) => {
     const why = !isCommandHand(name) ? null : any ? ANY_SHELL_WHY : uncoverable(subject, grammar);
@@ -722,19 +721,8 @@ export function ruleFor(rules, name, input, at = null, called = null) {
     ...judged.flatMap((j) => [j.hit, j.lead].flatMap((h) => (h ? [{ ...h, subject: j.subject }] : []))),
     ...wholeHits.flatMap((h) => (h ? [{ ...h, subject: whole }] : [])),
   ];
-  /** The first rule of a verdict that covers a subject, whatever came before it. @param {Rule["verdict"]} verdict */
-  const anyOf = (verdict) =>
-    [...segments, ...(parts.length ? [whole] : [])].flatMap((subject) => {
-      const r = live.find(({ rule }) => rule.verdict === verdict && speaks(rule, subject));
-      return r ? [{ ...r, subject }] : [];
-    })[0];
-  // A review rule speaks for what it covers whatever allow or ask came before it (HarnessV4_Space_Plan SG-D13): the
-  // switch's shipped ones come after the session's own rules, and a learned `git push` allow lifts no second look
-  // before a forced push. A deny that covers it refuses, wherever it stands: a refusal never softens to an ask.
-  const reviewed = anyOf("review");
-  const denied = reviewed ? anyOf("deny") : undefined;
-  for (const verdict of /** @type {const} */ (["deny", "review", "ask"])) {
-    const h = hits.find((x) => x.rule.verdict === verdict) || (verdict === "deny" ? denied : verdict === "review" ? reviewed : undefined);
+  for (const verdict of /** @type {const} */ (["deny", "ask"])) {
+    const h = hits.find((x) => x.rule.verdict === verdict);
     if (h) return { verdict, rule: h.rule, index: h.index, subject: h.subject, rules: [h.rule] };
   }
   // An allow covers the segments that take the command somewhere: a cd into its own folder takes it nowhere (G2-14).
@@ -757,8 +745,9 @@ export function ruleFor(rules, name, input, at = null, called = null) {
 
 /**
  * The rules in force for a session, from its effective document: `privacy.bashDeny` first (as bash deny rules), then
- * `loop.rules` as written — a thread's lead's after the chat's own, each marked `lead` —, then — `loop.secondLook` on —
- * the shipped review rules. Anything malformed is left out (the layer validator refuses it on the way in).
+ * `loop.rules` as written — a thread's lead's after the chat's own, each marked `lead`. A rule of before
+ * 0.9.98 that asked for a second look (`review`) asks, ahead of every allow, which never lifted it, and marked, so that
+ * no deny is softened by it. Anything malformed is left out (the layer validator refuses it on the way in).
  * @param {any} doc  the effective settings document
  * @returns {Rule[]}
  */
@@ -768,10 +757,13 @@ export function rulesFrom(doc) {
   for (const p of Array.isArray(doc?.privacy?.bashDeny) ? doc.privacy.bashDeny : [])
     if (typeof p === "string" && p.trim()) out.push({ tool: "bash", pattern: p, verdict: "deny" });
   for (const r of Array.isArray(doc?.loop?.rules) ? doc.loop.rules : [])
-    if (r && typeof r.tool === "string" && typeof r.pattern === "string" && r.pattern.trim() && RULE_VERDICTS.includes(r.verdict))
+    if (r && typeof r.tool === "string" && typeof r.pattern === "string" && r.pattern.trim() && (RULE_VERDICTS.includes(r.verdict) || r.verdict === REVIEW))
       out.push({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, ...(r.learned ? { learned: true } : {}), ...(r.lead === true ? { lead: true } : {}) });
-  if (doc?.loop?.secondLook === true) for (const r of RISKY_RULES) out.push({ ...r });
-  return out;
+  const asks = out.filter((r) => /** @type {string} */ (r.verdict) === REVIEW).map((r) => ({ ...r, verdict: /** @type {const} */ ("ask"), review: /** @type {const} */ (true) }));
+  if (!asks.length) return out;
+  const rest = out.filter((r) => /** @type {string} */ (r.verdict) !== REVIEW);
+  const at = rest.findIndex((r) => r.verdict === "allow");
+  return at < 0 ? [...rest, ...asks] : [...rest.slice(0, at), ...asks, ...rest.slice(at)];
 }
 
 /**

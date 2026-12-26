@@ -3,8 +3,8 @@
 *Build spec for the memory system approved on 2026-09-15. It settles module boundaries, data shapes, protocols and
 the config schema so that pieces can be built independently.*
 
-*A plan of record, kept as written: the modules have since moved into `src/services/memory/` (the paths below still
-work through one-line shims), and the memory guide (`docs/memory-guide.md`) describes the code as it is.*
+*A plan of record, kept as written: the modules have since moved into `src/services/memory/` (the table
+names them where they are now), and the memory guide (`docs/memory-guide.md`) describes the code as it is.*
 
 ## 1. Principles
 
@@ -48,15 +48,15 @@ folder.
 | File | Role |
 |---|---|
 | `sidecar/mnemosyne_sidecar.py` | Python child: Mnemosyne API + `handle_tool_call` over newline JSON on stdio. Shipped in the npm package (`files` gains `sidecar/`). |
-| `src/memory-engine.js` | `MemoryEngine`: spawns the sidecar, request/response over pipes, one call at a time, timeouts, restart with backoff, `hello`/health, writes `config.yaml`, exposes the `MemoryStore` interface. |
-| `src/memory-install.js` | `installEngine` (from the bundle that came with Filament alone), `downloadEngine` (what a bundle is built from), `engineState`, `uninstallEngine`: uv → Python → venv → pinned package → model warmup → diagnose, with progress events. No engine is updated: each release brings its own. |
-| `src/archive.js` | `Archive`: chains, turns, content-addressed messages, compactions, links, FTS over inputs and final answers, learned-item index, injection log, views, session search, encryption. |
-| `src/memory-brain.js` | `MemoryBrain`: situate (the folder a request names asked of the disk only where the folder rules let it — `mayAsk`) → signals → retrieve → budget → place; nothing filed by a message's words (d3); use tracking per memory; the project's dossier; chain end states; the verbs that change what is true (`setItemStatus`, `correct`, `confirm`, `forget`, `remember`, with `resolveRef` for every id a line shows, a session's `s:<chain>` among them) and errata. A refusal says what stands (`#whatStands`, M7-D67). |
-| `src/memory-tools.js` | Tool definitions per wire format, server-side loop (execute `filament_memory_*` calls and re-request), stream merging, and the Filament MCP endpoint for agents. |
-| `src/memory-learn.js` | Boundary learning with memory's model for the chat: typed items with an optional slot, titles, end states; each item filed through `brain.fileLearned` (§9); caps; the curator poked after each run. A sub-agent's report is read on its own line (`findings`, M7-2, §9). The engine is never asked to consolidate (`sleep`). |
-| `src/memory-backup.js` | Consistent backups (archive via `DatabaseSync.backup`, engine via its backup op), manifest, rotation, restore, folder adoption. |
-| `src/memory-import.js` | Importers: Hermes Mnemosyne DB, Claude Code session JSONL → archive chains → learning backfill. Background job with progress. |
-| `src/memory-service.js` | `MemoryService`: the one object `server.js` talks to. Owns the engine, the archive, brain, tools, learner, backups, importer, and the `/api/memory/*` handlers. |
+| `src/adapters/sidecar/client.js` | `MemoryEngine`: spawns the sidecar, request/response over pipes, one call at a time, timeouts, restart with backoff, `hello`/health, writes `config.yaml`, exposes the `MemoryStore` interface. |
+| `src/adapters/sidecar/install.js` | `installEngine` (from the bundle that came with Filament alone), `downloadEngine` (what a bundle is built from), `engineState`, `uninstallEngine`: uv → Python → venv → pinned package → model warmup → diagnose, with progress events. No engine is updated: each release brings its own. |
+| `src/services/memory/archive.js` | `Archive`: chains, turns, content-addressed messages, compactions, links, FTS over inputs and final answers, learned-item index, injection log, views, session search, encryption. |
+| `src/services/memory/brain.js` | `MemoryBrain`: situate (the folder a request names asked of the disk only where the folder rules let it — `mayAsk`) → signals → retrieve → budget → place; nothing filed by a message's words (d3); use tracking per memory; the project's dossier; chain end states; the verbs that change what is true (`setItemStatus`, `correct`, `confirm`, `forget`, `remember`, with `resolveRef` for every id a line shows, a session's `s:<chain>` among them) and errata. A refusal says what stands (`#whatStands`, M7-D67). |
+| `src/app/memory-tools.js` | Tool definitions per wire format, server-side loop (execute `filament_memory_*` calls and re-request), stream merging, and the Filament MCP endpoint for agents. |
+| `src/services/memory/learn.js` | Boundary learning with memory's model for the chat: typed items with an optional slot, titles, end states; each item filed through `brain.fileLearned` (§9); caps; the curator poked after each run. A sub-agent's report is read on its own line (`findings`, M7-2, §9). The engine is never asked to consolidate (`sleep`). |
+| `src/services/memory/backup.js` | Consistent backups (archive via `DatabaseSync.backup`, engine via its backup op), manifest, rotation, restore, folder adoption. |
+| `src/services/memory/import.js` | Importers: other coding agents' chats (Claude Code, Codex, Cursor) → archive chains → learning backfill. Background job with progress. |
+| `src/services/memory/index.js` | `MemoryService`: the one object `server.js` talks to. Owns the engine, the archive, brain, tools, learner, backups, importer, and the `/api/memory/*` handlers. |
 | `src/services/memory/port.js` | The memory port (HarnessV3-Memory M2-4): `memory.scope({ role, project, chain, turn, conversation, client, finder })` returns a handle, and its role (person, owner, model, agent, learner) is the `by` of every write it makes. The brain refuses a write that does not say who asks. A worker that starts without the session's conversation asks its handle for `brief({ purpose, task, tools, budget })` (M7-1, chapter 6). Every consumer outside the memory service goes through a handle; a ratchet keeps the brain, the items, the injections and the engine store inside `services/memory/`. |
 | `src/http/memory-mcp.js` | `/mcp/memory` (M7-6, §7): memory for an agent Filament does not run, over MCP Streamable HTTP. `memoryMcpRefusal` (who may call), `MemoryMcp` (JSON-RPC, sessions kept, adopted after a restart and ended, the folder asked of the client as its roots), `memoryKeys`. |
 | `src/app/memory-mcp.js` | The thirteen tools of `/mcp/memory` (`MEMORY_MCP_TOOLS`), `memoryMcpCall` (a call standing as `agent` in its folder's project and its session's chain, what it was shown logged and its errata said first) and `memoryMcpOpening` (the `initialize` instructions). |
@@ -434,7 +434,7 @@ memory content). The engine records every call (`engine <op>`, rows, cold start,
 store's `_onFinish` hook; the list view only flags `hasMemoryTrace`, the detail carries the steps. Memory's own model
 calls are tagged `rec.memoryFor = { purpose, chain }` (`x-filament-memory-purpose` / `-for` headers from
 `callModel`; the engine's LLM base URL is `/memory-engine/v1`, which the dispatcher serves as `/v1` with the
-opt-out and the `engine` purpose set). `GET /api/memory/benchmark` aggregates the traces on the records in memory.
+opt-out and the `engine` purpose set).
 
 1. **Situate**: `project` from the working directory (system prompt "Working directory:" line, `x-filament-cwd`
    header, or ACP cwd), `client` from user-agent prefix and headers, `chainKey` from `clientConversationId(headers)`
@@ -733,7 +733,7 @@ memory. The model judges, rules choose:
   them; `shows`, every claim its lines carry: memory-mcp.js logs them shown; `idsInView` reads a page result's cites,
   `PAGE_CITES`), `PAGE_SERVED` 2 at most; `#dossierBlock` links the first placed line a
   page's live lines rest on (`#pageLinker`, `→ page:<slug>`, each page once) and `legendOf` explains it. `undoRun`
-  marks a pass's pages undone; `deleteProject` deletes them. `GET /api/memory/pages?project=` (`brain.pagesOf`).
+  marks a pass's pages undone; `deleteProject` deletes them.
 - **Each step's calls** are capped (`STEP_CALLS`: key 2, merge 4, re-verify 4, suspicions 2, ground 2, dossier 1, adopt 2, everywhere 2, page 1), so one step
   never spends another's, and the dossier's call is kept from the steps before it (`#left`, f1) where it will write
   (`#keepsCall`: its basis moved since its last version; read once, where a step would take the last call): that step
@@ -961,18 +961,17 @@ it was, under kind `ability:<name>`, but is recalled nowhere, briefed nowhere an
 ## 11. Admin API
 
 `GET /api/memory/status` (engine, archive counts, folder, backups, install state), `POST /api/memory/install`
-(SSE progress), `POST /api/memory/recall`, `POST /api/memory/remember`,
-`POST /api/memory/forget` (retire), `GET /api/memory/items?status=`, `POST /api/memory/items/:id` (confirm/dismiss/restore, through `brain.setItemStatus` as the owner),
+(SSE progress), `POST /api/memory/remember`,
+`POST /api/memory/forget` (retire), `POST /api/memory/items/:id` (confirm/dismiss/restore, through `brain.setItemStatus` as the owner),
 `GET /api/memory/items/:id/history` (a claim's events, slot and replacements; takes `<n>` or any line id),
-`GET`/`POST`/`DELETE /api/memory/identity` (the user's facts of no project in a user slot: listed and set by name, deleted by id: `brain.identityFacts`, `setIdentity`, `forgetIdentity`), `GET /api/memory/sessions?q=&limit=&offset=&remotes=` (`remotes=1`: each row's repository's remote's `remoteKey`, as another machine's desk merges a repository's chats; null for none, none while unread),
-`GET /api/memory/sessions/:id?view=`, `GET /api/memory/activity`, `GET /api/memory/benchmark` (memory cost per
-request from the traces, learning runs), `GET /api/memory/traffic` (memory's own model calls as request records),
-`GET /api/memory/usage[.csv]?from=&to=` (their per-day totals from `memory-usage.json`, rows split by purpose:
+`GET /api/memory/sessions?q=&limit=&offset=&remotes=` (`remotes=1`: each row's repository's remote's `remoteKey`, as another machine's desk merges a repository's chats; null for none, none while unread),
+`GET /api/memory/sessions/:id?view=`, `GET /api/memory/traffic` (memory's own model calls as request records),
+`GET /api/memory/usage?from=&to=` (their per-day totals from `memory-usage.json`, rows split by purpose:
 learn / engine; `isMemoryRecord` in `daily.js` decides which store a record belongs to, and the general store excludes
 them from the Usage rollups, timeline and upstream stats — but **not** from Traffic, which lists every model call and
 labels each row with its `source`),
-`POST /api/memory/hygiene`, `POST /api/memory/backup`, `POST /api/memory/archive/shrink`, `GET /api/memory/backups`, `POST /api/memory/restore`,
-`POST /api/memory/import` (SSE progress), `GET /api/memory/changes?since=`. All behind the existing origin guard.
+`POST /api/memory/backup`, `POST /api/memory/archive/shrink`, `GET /api/memory/backups`, `POST /api/memory/restore`,
+the imports (`/api/memory/import/…`). All behind the existing origin guard.
 
 The claims, the questions and the curator (HarnessV3-Memory M4, M6), for the app's pages:
 - `GET /api/memory/claims/scopes`: where claims live (everywhere and each project), with counts.
@@ -1008,14 +1007,8 @@ The claims, the questions and the curator (HarnessV3-Memory M4, M6), for the app
 - `GET /api/memory/mcp`: `{ path: "/mcp/memory", keyed }`, where memory's door for other agents is and whether it
   asks an inbound key (M7-D46); never a key.
 - `GET /api/memory/inbox?project=&status=` and `POST /api/memory/inbox/:id { answer: accept|reject }`.
-- `GET /api/memory/dossier?project=`, `GET /api/memory/pages?project=`, `POST /api/memory/curator/run { project }`, `GET /api/memory/curator/runs`,
-  `POST /api/memory/curator/runs/:id/undo`.
+- `GET /api/memory/dossier?project=`, `POST /api/memory/curator/run { project }`.
 - `GET /api/memory/outcomes?project=&days=&kind=` (M7-D52): how models did, `memory.outcomes` over `outcomeTable`.
-- `GET /api/memory/metrics?days=` (the memory plan's b4): what each layer showed over the last `days` (1 to 365, 30
-  by default) and what of it the work used, by day, from the injection log on disk (`injections.rollupRows` →
-  `services/memory/metrics.js` `memoryMetrics`): shown, judged, used and the rate, tokens and tokens a turn, showings a
-  session had been shown already, use by whose memory it is (the person's word, the agent's notes, sub-agents'
-  findings, the learner's), the memories shown then corrected, and how many fade now. Drawn on Memory → Activity.
   `days` is a whole number from 1 to 365 (30 by default), `kind` one of `OUTCOME_KINDS`, `project` one that exists
   (404 otherwise; none is everywhere). 400 for a bad `days` or `kind`, 503 before memory has started.
 

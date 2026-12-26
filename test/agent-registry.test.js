@@ -1774,7 +1774,7 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
       id: "gemini", name: "Gemini CLI (agent via ACP)", type: "acp", baseUrl: "", apiKey: "", authStyle: "auto", enabled: true, discoverModels: true, models: [], rules: {},
       acp: {
         command: "gemini", args: ["--acp"], env: {}, listModelsArgs: [], authenticate: false, modelSelection: "arg", mode: "yolo",
-        modeAliases: { agent: ["yolo", "autoEdit"], plan: ["plan"], ask: ["plan", "default"] }, permissions: "allow-all", thoughts: "auto", toolActivity: "text", cwdSource: "client",
+        modeAliases: { agent: ["yolo", "autoEdit"], plan: ["plan"], ask: ["plan", "default"] }, permissions: "allow-all", thoughts: "auto", cwdSource: "client",
       },
     };
     const route = { match: "gemini/*", upstream: "gemini", upstreamModel: "{1}", format: "auto", fallbacks: [], discoverPrefixes: [], enabled: true, rules: {} };

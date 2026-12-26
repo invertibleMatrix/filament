@@ -13,7 +13,7 @@ import { mkdtempSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryService } from "../src/memory-service.js";
-import { WIRED_OP_KINDS, DEFAULT_OP_KINDS } from "../src/ops.js";
+import { WIRED_OP_KINDS, DEFAULT_OP_KINDS } from "../src/services/oplog.js";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";

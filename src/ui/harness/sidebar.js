@@ -1118,11 +1118,11 @@ export function createSidebar(host, cb, rail = null) {
   tooltip(hideBtn, { title: "Hide sidebar", kbd: () => comboOf("sidebar") });
   const gearBtn = h("button", { class: "ghost icon sess-top-btn", type: "button", "aria-label": "Settings", html: ICONS.settings, onclick: () => cb.onSettings() });
   tooltip(gearBtn, { title: "Settings", kbd: () => comboOf("settings") });
-  // What Filament has to tell, until it is dismissed (alerts.js): Settings › Requests says it.
+  // What Filament has to tell, until it is dismissed (alerts.js): Settings says it.
   const markGear = () => {
     const n = cb.alerts?.list().length || 0;
     gearBtn.classList.toggle("has-mark", n > 0);
-    gearBtn.setAttribute("aria-label", n ? `Settings; ${n === 1 ? "an alert stands" : `${n} alerts stand`} under Requests` : "Settings");
+    gearBtn.setAttribute("aria-label", n ? `Settings; ${n === 1 ? "an alert stands" : `${n} alerts stand`} there` : "Settings");
   };
   cb.alerts?.watch(markGear);
   markGear();
@@ -1701,7 +1701,7 @@ export function createSidebar(host, cb, rail = null) {
     try {
       const r = await api("/runs?limit=50");
       const runs = r.runs || [];
-      // A run names its session in its own meta (agent turns, sub-agents, a replay-compare's fork): read off the
+      // A run names its session in its own meta (agent turns, sub-agents): read off the
       // list this poll already has, never a record per run. Fetching each run's full record every 5 s held the
       // browser's connections (BUG-14/15/19): a steer typed mid-turn reached the server 30–60 s late, a sub-agent
       // window stayed on "Loading…".
@@ -1711,7 +1711,7 @@ export function createSidebar(host, cb, rail = null) {
       for (const run of runs) {
         // One listed before its start said its chat (events that came first) is read again until it does.
         if (state.runChains.get(run.id) != null) continue;
-        state.runChains.set(run.id, run.kind === "replay-compare" ? run.meta?.fork || run.meta?.source || null : run.meta?.chain ? String(run.meta.chain) : null);
+        state.runChains.set(run.id, run.meta?.chain ? String(run.meta.chain) : null);
       }
       const running = new Set();
       const paused = new Set();

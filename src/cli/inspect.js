@@ -63,7 +63,7 @@ export async function requestsRead(client, words, flags, { table }) {
       ["Passed over", (d.failover?.trail || []).map((/** @type {any} */ a) => `${a.upstream}${a.status ? ` ${a.status}` : ""}${a.text || a.reason ? ` (${clip(a.text || a.reason, 80)})` : ""}`).join("; ")],
     ];
     const changes = (d.changes || []).map((/** @type {any} */ c) => `  ${clip(c, 300)}`);
-    return { lines: [...facts.filter(([, v]) => v).map(([k, v]) => `${k.padEnd(12)}${v}`), ...(changes.length ? ["What Filament changed or said on the way:", ...changes] : [])], json: d };
+    return { lines: [...facts.filter(([, v]) => v).map(([k, v]) => `${k.padEnd(12)}${v}`), ...(changes.length ? ["What Filament changed or said on the way:", ...changes] : d.brief ? ["What Filament did on its way was not kept: developer mode was off as it ran (filament settings set ui.developerMode true)."] : [])], json: d };
   }
   if (sub !== "list") throw new CliError(`filament ${REQUESTS_USAGE}`, EXIT.usage);
   const most = lastOf(flags, 20, 500);

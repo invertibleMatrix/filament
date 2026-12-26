@@ -32,17 +32,15 @@ import { switchAnswer } from "./composer/mode.js";
 import { mountWidgets } from "./widgets/host.js";
 import { askChoices, choiceCompaction, sessionKind } from "./widgets/compaction.js";
 import { createModelSelect, machinesOf } from "./composer/model.js";
-import { group, row, tok, usd } from "./widgets/kit.js";
 import { createSidebar } from "./sidebar.js";
 import { createAlerts } from "./alerts.js";
-import { clockOf } from "./panes/changes-data.js";
 import { createPaneHost } from "./panes/pane-host.js";
 import { ARRANGE_WORDS, PANE_KEYS, PLACE_WORDS, createPaneButtons } from "./panes/pane-buttons.js";
 import { ARRANGES, PLACES } from "./panes/tiles.js";
 import { createViews, topOf, viewOf } from "./views/host.js";
 import { createPlanWatch } from "./lib/plan-watch.js";
 import { askOpenAgain, chooseTask, planOf } from "./views/plan.js";
-import { asksYou, ownLast } from "./lib/agent-words.js";
+import { asksYou } from "./lib/agent-words.js";
 import { familyName, locate, prettyModel, priceLine } from "./lib/families.js";
 import { BTW_STOPPED, isGuest, ownGearPaths, rowIcon, taskOf } from "./lib/side.js";
 import { keptOf } from "./lib/release.js";
@@ -85,6 +83,7 @@ import { createCatalogueKeeper } from "./lib/catalogue.js";
 import { placesFirst, spaceForAsk } from "./space/space.js";
 import { WATCH_CHAT_WORDS } from "./lib/space-view.js";
 import { openRequest } from "./settings/request-details.js";
+import { alertsSection, developerOn, followDeveloper } from "./settings/developer.js";
 import { holdJump } from "./settings/search.js";
 import { startHourlySweep } from "./settings/general.js";
 import { openModelPricing } from "./lib/model-rows.js";
@@ -116,7 +115,6 @@ import { store } from "../lib/store.js";
 import { createClosedCards } from "./lib/closed-cards.js";
 import { MAY_ASK_SUB, mayAskOff } from "./widgets/may-ask.js";
 import { createBrowserLine } from "./conversation/browser-line.js";
-import { renderExplain } from "./conversation/explain.js";
 import { createSiteVisit } from "./app/site-visit.js";
 import { createPaneData } from "./app/pane-data.js";
 import { createAgentActs } from "./app/agent-acts.js";
@@ -1181,8 +1179,8 @@ const transcript = createTimeline(shell.convFrame, {
   onFork: (chat, turn, opts) => forkModal(chat, turn, opts),
   // Rewind in place (the Designer's design of 10-27): Rewind on your message's hover and the files card's Undo open
   // the confirm; Undo on the rewind's line takes it back; Show them opens its turns, greyed.
-  onRewind: (chat, turn, o) => rewindConfirm(chat, turn, o || {}),
-  onUndoRewind: (chat) => void undoRewindIn(chat),
+  onUndoFiles: (chat, turn) => undoFiles(chat, turn),
+  onRedoFiles: (chat) => void redoFiles(chat),
   onShowRewound: (chat, line) => {
     const shown = (chat.rewoundShown ||= new Set());
     if (shown.has(line)) shown.delete(line);
@@ -1378,16 +1376,6 @@ const transcript = createTimeline(shell.convFrame, {
   // What a turn wrote outside any repository is Outputs' (HarnessV4_Four_Plan FO-D27, FO-D28).
   onOutputs: () => openOutputs(),
   onOutsideSeen: () => offerOutputs(),
-  // "Explain this request" (HarnessV2 §10.5): the composition report for exactly this reply's request.
-  onExplain: async (chat, turn) => {
-    if (!turn.requestId) return;
-    try {
-      const report = await api(`/requests/${encodeURIComponent(turn.requestId)}/composition`);
-      const d = dialog({ title: `How request ${turn.requestId} was composed`, wide: true, body: renderExplain(report), actions: [{ label: "Close", variant: "default", onClick: () => d.close() }] });
-    } catch (e) {
-      toast(errText(e), "err");
-    }
-  },
   onOpenPlan: () => views.show("plan"),
   // A card button (Facade FB): its command is chat text — the page sends it as the person's next message.
   onCommand: (chat, command) => {
@@ -1739,9 +1727,7 @@ const boxCalls = {
   // `/craft <words>` (the owner's word of 10-27): a crafter chat of its own, in this chat's folder and with its model,
   // opened at once; this chat carries on, a turn running in it or not.
   onCraft: ({ words }) => openCrafter({ words }),
-  // `/rewind` and Esc Esc in an empty box: the list of your messages to go back to (the Designer's §1).
   foldQuestion: () => btwCard.fold(),
-  onRewind: () => void rewindList(),
   // `/welcome` on the chat alone sends nothing either: it says where the tour runs.
   onWelcome: () => (CHAT_ONLY ? toast(TOUR_CHAT_ONLY_WORDS) : openTour()),
   onView: (v) => switchView(v),
@@ -2072,7 +2058,7 @@ const widgetContext = {
   checklist: () => { const c = chatOf(state.currentId); return c ? planOf(c, null).plan : []; },
   openView: (id) => views.show(id),
   openPane: (id) => openPaneAt(id),
-  openRequest: (id) => showRequest(id),
+  get openRequest() { return developerOn() ? showRequest : undefined; },
   openSetup: (id) => openSetup(id),
   stopTurn: () => { void stopCurrent(); },
   chatChanges: () => { const c = sessionChat(); return c ? changesRead.get(String(c.chainId), chatState(c)) : null; },
@@ -2232,8 +2218,9 @@ function openWholeOn(machine, route, name = "That machine") {
 }
 // The app's Add sheet's Set it up over SSH: this page's setup sheet, the host typed there in its field (ssh-setup.js).
 /** @type {any} */ (globalThis).filamentApp?.onSshSetup?.((/** @type {{ alias: string }} */ p) => void openSshSetup({ alias: p.alias }));
+followDeveloper();
 /** What Filament comes to find the person about: said as it comes, and standing in Settings until dismissed. */
-const alertKeeper = createAlerts({ api, bus: onBus, toast, open: (section) => { location.hash = routeFor("settings", { section }); } });
+const alertKeeper = createAlerts({ api, bus: onBus, toast, open: (section) => { location.hash = routeFor("settings", { section: section || alertsSection() }); } });
 const sidebar = createSidebar(shell.sidebarHost, {
   alerts: alertKeeper,
   coming: {
@@ -2642,7 +2629,7 @@ const {
 
 const { stopCurrent, forceStopCurrent, openCrafter, stopAndCompact, goToCrafter } = createStop(page);
 
-const { forkHere, chatTitle, forkModal, rewindConfirm, undoRewindIn, openFork, rewindList } = createRewind(page);
+const { forkHere, chatTitle, forkModal, undoFiles, redoFiles, openFork } = createRewind(page);
 
 // ---------------------------------------------------------------------------------------------------
 // The status panel

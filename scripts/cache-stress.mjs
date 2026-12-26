@@ -24,8 +24,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MemoryService } from "../src/memory-service.js";
-import { MemoryEngine } from "../src/memory-engine.js";
-import { attachMemoryTools } from "../src/memory-tools.js";
+import { MemoryEngine } from "../src/adapters/sidecar/client.js";
+import { attachMemoryTools } from "../src/app/memory-tools.js";
 
 const args = Object.fromEntries(process.argv.slice(2).map((a, i, all) => (a.startsWith("--") ? [a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true] : [])).filter((x) => x.length));
 if (args.help) { console.log("node scripts/cache-stress.mjs [--turns 400] [--msg-kb 4] [--tool-leg-every 25] [--dup-probe] [--quiet] [--model-switch [turn]] [--mute-probe [turn]] [--off-probe [turn]] [--defer-probe]"); process.exit(0); }

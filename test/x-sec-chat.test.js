@@ -519,29 +519,25 @@ describe("a coding agent in another machine's agents' chat", () => {
   // its artifacts and its auto memory, which Filament's own agent there has none of)
   test("Claude Code there is given none of its card's MCP servers and opens without its web, skills, artifacts and auto memory; a chat of the person's keeps them", () => {
     const claude = { id: "claude-code", acp: { command: "claude-agent-acp", mcpServers: [KEYS] } };
-    /** @param {string} bridge @param {any} toolsAt @param {string[]} [notes] */
-    const plan = (bridge, toolsAt, notes = []) =>
-      planToolset({ acp: claude.acp, upstream: claude, proc: { initResult: claudeInit }, profile: readProfile(claudeInit, confirmedOf(claude)), turn: { bridge, toolsAt }, fullBridge: bridge === "native", cwd: "/w", mcpBase: "http://127.0.0.1:1", memoryWanted: false, existingToken: null, notes });
-    const theirs = plan("prompts", THEIRS);
+    /** @param {any} toolsAt @param {string[]} [notes] */
+    const plan = (toolsAt, notes = []) =>
+      planToolset({ acp: claude.acp, upstream: claude, proc: { initResult: claudeInit }, profile: readProfile(claudeInit, confirmedOf(claude)), turn: { toolsAt }, cwd: "/w", mcpBase: "http://127.0.0.1:1", memoryWanted: false, existingToken: null, notes });
+    const theirs = plan(THEIRS);
     assert.deepEqual(theirs.mcpServers.map((/** @type {any} */ s) => s.name), [], "none of the card's");
     assert.ok(theirs.chatWords.some((w) => /own MCP servers \(its upstream's mcpServers\) are not given: the session is another machine's agents' chat$/.test(w)), theirs.chatWords.join("\n"));
     const options = /** @type {any} */ (theirs.sessionMeta)._meta.claudeCode.options;
     for (const tool of ["WebFetch", "WebSearch", "Skill"]) assert.ok(options.disallowedTools?.includes(tool), `${tool}: ${JSON.stringify(options)}`);
     assert.deepEqual([options.env?.CLAUDE_CODE_DISABLE_ARTIFACT, options.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY], ["1", "1"], JSON.stringify(options));
     assert.equal(options.strictMcpConfig, true);
-    const native = plan("native", THEIRS);
-    assert.equal(native.native, true);
-    assert.deepEqual(/** @type {any} */ (native.sessionMeta)._meta.claudeCode.options.tools, ["AskUserQuestion"], "a native session there keeps no Skill, and its question to the person, as the loop's there keeps its ask");
-    const mine = plan("prompts", { chain: "c-mine", turn: "t1", mcp: [] });
+    const mine = plan({ chain: "c-mine", turn: "t1", mcp: [] });
     assert.deepEqual(mine.mcpServers.map((/** @type {any} */ s) => s.name), ["keys"]);
     const own = /** @type {any} */ (mine.sessionMeta)._meta.claudeCode.options;
     assert.deepEqual([own.disallowedTools, own.env, own.strictMcpConfig], [undefined, { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1], [CLAUDE_LIFT.description[0]]: CLAUDE_LIFT.description[1], CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" }, undefined]);
-    assert.deepEqual(/** @type {any} */ (plan("native", { chain: "c-mine", turn: "t1" }).sessionMeta)._meta.claudeCode.options.tools, ["Skill", "AskUserQuestion"]);
     /** @type {string[]} */
     const said = [];
     const other = { id: "gemini", acp: { command: "gemini" } };
     const init = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } }, agentInfo: { name: "gemini-cli", version: "1.0.0" } };
-    planToolset({ acp: other.acp, upstream: other, proc: { initResult: init }, profile: readProfile(init, confirmedOf(other)), turn: { bridge: "prompts", toolsAt: THEIRS }, fullBridge: false, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: said });
+    planToolset({ acp: other.acp, upstream: other, proc: { initResult: init }, profile: readProfile(init, confirmedOf(other)), turn: { toolsAt: THEIRS }, cwd: "/w", mcpBase: null, memoryWanted: false, existingToken: null, notes: said });
     assert.ok(said.some((n) => /takes none of Claude Code's session options, so what its own files give it \(MCP servers, skills, the web\) stays in another machine's agents' chat$/.test(n)), said.join("\n"));
   });
 

@@ -77,12 +77,11 @@ test("a stand-in's thread as its pages show it: archived here or out of reach be
 });
 
 // (fails before: yes — the remote threads plan's rt2a: nothing read what a chat keeps a thread on another machine to)
-test("what a chat keeps its thread on another machine to: its rules that refuse or ask, its refused commands, its second look, its tools off, memory's learn and index off; what widens stays here, counted; that machine's gate takes it", () => {
+test("what a chat keeps its thread on another machine to: its rules that refuse or ask, its refused commands, its tools off, memory's learn and index off; what widens stays here, counted; that machine's gate takes it", () => {
   const effective = {
     loop: {
       rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "bash", pattern: "ls *", verdict: "allow" }, { tool: "bash", pattern: "git push*", verdict: "ask" }, { tool: 7 }],
       tools: { grep: false, thread: true, nonsense: false },
-      secondLook: true,
       addedFolders: ["/a", "/b"],
       permissions: "edit",
     },
@@ -91,7 +90,7 @@ test("what a chat keeps its thread on another machine to: its rules that refuse 
   const kept = threadKeepsOf(effective);
   assert.deepEqual(kept, {
     keeps: {
-      loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "bash", pattern: "git push*", verdict: "ask" }], secondLook: true, tools: { grep: false } },
+      loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "bash", pattern: "git push*", verdict: "ask" }], tools: { grep: false } },
       privacy: { bashDeny: ["curl *"], learn: false },
     },
     stays: { allows: 1, folders: 2 },

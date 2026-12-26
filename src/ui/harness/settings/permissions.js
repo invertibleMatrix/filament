@@ -1,15 +1,13 @@
 // @ts-check
 // Settings › Permissions (HarnessV4_Settings_Plan HS-3; HC-52..57, HC-80..85): what the agent may do in the chats that
 // have not chosen their own — the mode a new chat starts in, when Always allow offers a rule, the folders it may also
-// read, the rules in words with Forget, the switch for a second look before risky commands (HarnessV4_Space_Plan
-// SG-D13), the commands it never runs, the text hidden from the model, and the check run after each edit. "Applies to" picks the place (settings/place-page.js): all chats, or a project, whose chats take
+// read, the rules in words with Forget, the commands it never runs, the text hidden from the model, and the check run after each edit. "Applies to" picks the place (settings/place-page.js): all chats, or a project, whose chats take
 // the project's rows over yours. A project holds no mode, so there the mode rows give way to one line that says its
 // chats take yours (HC-80). Built with an injected `h`, `api` and menu, so it runs on the fake DOM.
 import { ICONS } from "../lib/icons.js";
 import { keptField, segment } from "../lib/fields.js";
 import { browseFolder, pathExample } from "../lib/folder-browse.js";
 import { state } from "../state.js";
-import { AGENTS_PAGE } from "../../lib/agents-page.js";
 import { MODES, ruleWords } from "../composer/mode.js";
 import { mountPlacePage } from "./place-page.js";
 
@@ -28,16 +26,10 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Cards wait for your answer", words: "permission card unanswered away overnight timeout until I answer" },
   { label: "Folders it may also read", words: "added folders" },
   { label: "What it may and may not do", words: "rules always allow forget" },
-  { label: "Second look before risky commands", words: "review skeptic deploy migration push force drop" },
   { label: "Commands it never runs", words: "bash deny" },
   { label: "Text hidden from the model", words: "redact secrets" },
   { label: "Check after each edit", words: "verify test lint" },
 ]);
-
-/**
- * What the switch covers, as its row says it (core/second-look.js RISKY in words): every mode asks, Full access too.
- */
-export const secondLookWords = () => `Deploys and rollbacks, migrations, terraform apply and destroy, kubectl apply and delete, git push --force, tags and deletes, DROP, TRUNCATE and DELETE FROM, and deleting cloud resources ask first in every mode, Full access too — and the Reviewer, Filament's agent that only reads, starts as the card asks, on the model its card in ${AGENTS_PAGE} names, else the chat's, and puts its five lines on the card before you answer. Always allow is never offered for them; a command Filament can tell only reads is not asked about.`;
 
 /** A list as the page reads one. @param {unknown} v @returns {any[]} */
 const listOf = (v) => (Array.isArray(v) ? v : []);
@@ -84,8 +76,6 @@ export function permissionRows(kit, project) {
     foldersRow(),
     head("Rules"),
     rulesRow(),
-    // Off by default (SG-D13): on, it changes how Full access behaves, so it is yours to switch on.
-    kit.switchRow("loop.secondLook", "Second look before risky commands", secondLookWords()),
     linesRow("privacy.bashDeny", "Commands it never runs", "One pattern a line, * for any run of characters. Refused in every mode, ahead of the rules.", "git push --force*"),
     head("What the model sees"),
     linesRow("privacy.redact", "Text hidden from the model", "One regular expression a line. What matches is replaced with [redacted] in what its tools hand back, before any model reads it.", "sk-[A-Za-z0-9]{20,}"),

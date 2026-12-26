@@ -113,20 +113,6 @@ describe("a project's spend is booked on it, and every page names it", () => {
     assert.equal(shim.app.memory.projectNamed(null), null);
     assert.deepEqual(shim.app.memory.projectNamed("ffffffffffff"), { id: "ffffffffffff", name: null, cwd: null });
   });
-
-  // (fails before: yes — an offer carried its project's id alone)
-  test("an always-allow offer names its project", async () => {
-    const cwd = folder("infra");
-    const pid = projectIdOf(cwd);
-    shim.app.memory.archive.ensureProject(cwd);
-    shim.app.memory.archive.items.add({ projectId: pid, kind: "permission", text: "bash: npm test", status: "inferred", importance: 0.8, origin: "learner" });
-    const { items } = await (await shim.api("/api/memory/items?kind=permission&status=inferred")).json();
-    const it = items.find((/** @type {any} */ x) => x.text === "bash: npm test");
-    assert.ok(it, JSON.stringify(items));
-    assert.equal(it.project_id, pid);
-    assert.equal(it.projectName, "infra");
-    assert.equal(projectIdOf(it.projectCwd), pid);
-  });
 });
 
 // (fails before: yes — the summary had no way to name its projects)

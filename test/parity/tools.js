@@ -13,7 +13,6 @@ import { budgetFillOf, modelToolsOf } from "../../src/core/parity/harness.js";
 import { CORE_TOOLS } from "../../src/app/agent-tools.js";
 import { AGENT_MACHINE_FIELDS, COMMAND_MACHINE_FIELDS } from "../../src/app/agent/tools.js";
 import { THREAD_TOOL, THREAD_TOOL_THERE } from "../../src/app/agent/thread-tool.js";
-import { MCP_TOOLS } from "../../src/http/mcp.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { MCP_DOOR } from "../../src/core/mcp-door.js";
 import { modelReads } from "../../src/core/model-tools.js";
@@ -118,7 +117,7 @@ const liftsOf = (seen, servers) => {
 };
 
 /** Filament's core set as its server declares it first: CORE_TOOLS, its door among them, and its hands where a session takes them (http/mcp.js `#fitted`). */
-const CORE = new Set([...CORE_TOOLS, ...MCP_TOOLS.map((t) => t.name)]);
+const CORE = new Set(CORE_TOOLS);
 
 /**
  * The words of Filament's context for the session's door (core/mcp-door.js `doorContext`), as the person's own chat's

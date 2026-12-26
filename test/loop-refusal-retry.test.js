@@ -6,7 +6,7 @@ import { join } from "node:path";
 import * as labels from "../src/ui/harness/lib/labels.js";
 import { bindingRefusal } from "../src/app/agent/bindings.js";
 import { requestHistory } from "../src/app/agent/request-history.js";
-import { callsOn, invalidAt, plain, signed, text, ticks, use, wireChat } from "./helpers/loop-wire.js";
+import { callsOn, invalidAt, outFrom, plain, signed, text, ticks, use, wireChat } from "./helpers/loop-wire.js";
 
 const refusal = (at, why = "") => ({ status: 400, json: { type: "error", error: { type: "invalid_request_error",
   message: `messages.${at}.content.0: Invalid \`signature\` in \`thinking\` block. The block is bound to a different conversation. ${why}` } } });
@@ -230,8 +230,7 @@ test("a rewind explains its new suffix without dropping earlier valid signatures
   answer: step,
 }, async chat => {
   for (const words of ["one", "two", "three"]) await chat.send(words);
-  const rewind = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 3, what: "conversation" } });
-  assert.equal(rewind.status, 200, await rewind.text());
+  outFrom(chat, 3);
   const after = await chat.send("a new third turn");
   const check = ticks(chat).at(-2).promptChecks.at(-1);
   assert.ok(check.changes.some(c => c.event === "rewind"), JSON.stringify(check.changes));
@@ -508,8 +507,7 @@ for (const results of ["status", "pointer", "line", "dedupe-to-tail"]) test("com
   await chat.send("two");
   await chat.send("three");
   if (results === "dedupe-to-tail") {
-    const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-    assert.equal(back.status, 200);
+    outFrom(chat, 2);
     await chat.send("after rewind");
   }
   for (const b of chat.rounds) assert.equal(invalidAt(b), -1);
@@ -569,8 +567,7 @@ for (const wire of ["openai", "responses"]) {
     await chat.send("two");
     await chat.send("three");
     if (results === "dedupe-to-tail") {
-      const back = await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } });
-      assert.equal(back.status, 200);
+      outFrom(chat, 2);
       await chat.send("after rewind");
     }
     const checks = ticks(chat).flatMap(r => r.promptChecks);

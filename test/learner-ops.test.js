@@ -14,8 +14,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Archive } from "../src/archive.js";
-import { MemoryLearner } from "../src/memory-learn.js";
+import { Archive } from "../src/services/memory/archive.js";
+import { MemoryLearner } from "../src/services/memory/learn.js";
 import { MemoryBrain } from "../src/services/memory/brain.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 

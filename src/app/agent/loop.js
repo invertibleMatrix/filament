@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { redactSecrets } from "../../core/redact.js";
 import { whileDoing } from "../../core/doing.js";
 import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
-import { ASK_TOOL, askedByHook, gate, keptPastIn, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
+import { ASK_TOOL, askedByHook, gate, keptPastIn, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS, textOf } from "./checkpoint.js";
 import { modeHeardIn, modeToSay, READ_ONLY_LIFTED_TEXT, READ_ONLY_TEXT } from "../../core/mode-words.js";
@@ -56,7 +56,7 @@ import { canClearResult, clearResults, stripThinking } from "../sessions/shapes.
 import { foldLines } from "../../core/fold.js";
 import { KEEP_ROUNDS } from "../../services/session-settings.js";
 import { ruleFor, describeRule, denialText, asItRuns, asksFirst } from "./rules.js";
-import { declinedWords, objectedWords } from "../../core/refusal-words.js";
+import { declinedWords } from "../../core/refusal-words.js";
 import { AGENT_HEAD, FILAMENT, FILAMENT_HEAD, STEERING_HEAD, relayedWords, whoseStop } from "../../core/relay-words.js";
 import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, READ_ONLY_THERE, onMachine, thereForm, thereReply } from "./remote-commands.js";
 import { ANSWERED_THERE } from "./remote-agents.js";
@@ -158,8 +158,6 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   (`loop.verify.readBackBeforeDone`)
  * @property {string[]} [changed]  the files its writes and edits changed before it paused, the first two: the resumed
  *   turn counts on from them, and says `UNPLANNED_LINE` once a turn, a pause between
- * @property {string} [review]  a review rule asked (HarnessV4_Space_Plan SG-D13), as `describeRule` says it
- * @property {import("../second-look.js").LookRef} [look]  its second look: the Reviewer's run, or why there is none
  * @property {import("../../services/memory/outcomes.js").Spent | null} [spent]  what the turn spent before it paused
  *   (M7-D48): its resume's outcome adds it in
  * @property {import("../turn-tree.js").Parked | null} [treeFrom]  where each place the turn snapshotted stood when it paused, by
@@ -408,9 +406,6 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   so a call the gate or a rule would ask about is refused in words instead of pausing — unless `asker` can answer
  * @property {boolean} [task]  a sub-agent's run, which a stop of another's ends as a task (relay-words.js `whoseStop`),
  *   never a chat's turn
- * @property {{ start: (about: import("../../core/second-look.js").LookAbout) => import("../second-look.js").LookRef, stop: (look: import("../second-look.js").LookRef) => void } | null} [secondLook]
- *   a review rule's second look (HarnessV4_Space_Plan S3b): the Reviewer starts on the call that asks, in this chat, and
- *   stops once it is answered
  * @property {((q: AskedCall, signal: AbortSignal) => Promise<AskAnswer | null>) | null} [asker]
  *   a sub-agent in a session whose page can answer (HarnessV3-AtHome P2): a call the gate or a rule would ask about
  *   waits in place for the developer's answer, which this resolves with — null when the wait ended unanswered (its
@@ -1035,7 +1030,7 @@ async function loopTurn(a, ctl) {
     if (unbound) notes.push(`agent: the earlier turns were compacted since the failed try was sent — ${unboundWords(unbound)} of its replies left out`);
   }
   /**
-   * The newest round's results so far (`runTools` fills it, a veto's round is set it whole): what a Force stop keeps of
+   * The newest round's results so far (`runTools` fills it): what a Force stop keeps of
    * the round. Its text blocks are Filament's words at a call (`runOne`), said after the results.
    * @type {any[]}
    */
@@ -1069,7 +1064,7 @@ async function loopTurn(a, ctl) {
    * @param {typeof readsOnly} [reads]
    */
   const judge = (g, hit, name, input, reads = readsOnly) => {
-    const v = ruled(g, hit, name, input, root, isCommandHand(name) ? (c) => !!reads(c, name)?.ok : null);
+    const v = ruled(g, hit, name, input, root);
     if (v.note) notes.push(`agent: ${v.note}`);
     return v;
   };
@@ -1105,7 +1100,7 @@ async function loopTurn(a, ctl) {
    */
   const heldReads = () => (a.readsAs ? { mode: a.readsAs(), reads: (/** @type {string} */ command, /** @type {string} */ name) => readerOf(command, name, true, false) } : null);
   /**
-   * `readsOnly` for one call's judgement, each command read once: its gate and a review rule each ask it of the same
+   * `readsOnly` for one call's judgement, each command read once: its gate and a rule each ask it of the same
    * command, and a reading looks at the disk (each path it names, PowerShell's folders walked). `here`: `readsHere`'s,
    * for its fence.
    */
@@ -1333,13 +1328,11 @@ async function loopTurn(a, ctl) {
    * pause for the developer (`pause`), a wait in place for their answer (`ask`: a sub-agent's call), or cleared
    * to run (`run`: true when it runs on a learned permission).
    * @param {any} u
-   * @param {import("../second-look.js").LookRef | null} [kept]  the second look that already reads this call (a switch
-   *   judged it again while it waited): a review rule asks with it, and starts none
    * @param {string | null} [unstartable]  a thread call's: why its start is refused whatever the developer answers
    *   (thread-tool.js `refusal`) — it runs to that refusal, and nobody is asked for its folder
-   * @returns {{ result: any } | { pause: { kind: PausedTurn["kind"], question: string, offer?: Offer, keeps?: import("./chat-always.js").Keeps, reason?: string, review?: string, look?: import("../second-look.js").LookRef } } | { ask: Shown & { question: string, review?: string, look?: import("../second-look.js").LookRef } } | { run: boolean }}
+   * @returns {{ result: any } | { pause: { kind: PausedTurn["kind"], question: string, offer?: Offer, keeps?: import("./chat-always.js").Keeps, reason?: string } } | { ask: Shown & { question: string } } | { run: boolean }}
    */
-  const admit = (u, kept = null, unstartable = null) => {
+  const admit = (u, unstartable = null) => {
     // A call of memory's own tools the round's model call did not run (`toldAnswers` answers those it ran): none of them
     // was offered, said in the words the request says it in where the tick carried the recall tool alone.
     if (!isLoopTool(u.name)) return { result: errResult(u.id, isMemoryTool(u.name) ? MEMORY_TOOLS_OFF : "That tool is not available here; use the tools you were given or answer in text.") };
@@ -1442,23 +1435,20 @@ async function loopTurn(a, ctl) {
       return { run: false };
     }
     if (g.verdict === "ask") {
-      // A review rule (HarnessV4_Space_Plan SG-D13) asks with a second look first, and offers no Always allow.
-      const review = g.review && g.rule ? describeRule(g.rule) : null;
-      if (asker) return { ask: { question: g.question, ...shownOf(u, g), ...(review ? { review, look: kept || lookAt(u, g) } : {}) } };
+      if (asker) return { ask: { question: g.question, ...shownOf(u, g) } };
       if (unattended) {
         notes.push(`agent: ${u.name} refused — it needs approval, and ${NOBODY_ANSWERS[unattended]}`);
         return { result: refusedCall(u, unattendedAsk(s.press ? (s.input?.press?.tool ? "running an app's tool" : "pressing a dashboard's button") : u.name, g.why, unattended), g.rule ? describeRule(g.rule) : null) };
       }
-      const offer = review ? null : offerFor(u);
+      const offer = offerFor(u);
       const shown = shownOf(u, g);
       // One always-row a card (d-allow): where the project offers none for the call's shape, the chat's own — what a
       // press would keep of the command, for the chat's own seat.
-      const mine = !offer && !review && a.alwaysRun ? a.alwaysRun() : null;
+      const mine = !offer && a.alwaysRun ? a.alwaysRun() : null;
       const keeps = mine ? keepsFor(s, g, hit, { kept: mine, shown: shown.command ?? null, at: here, readsOnly: (part) => reads(part, s.name) }) : null;
-      const look = review ? kept || lookAt(u, g) : null;
-      emit({ type: "ask", round, kind: "permission", tool: u.name, call: String(u.id), question: g.question, ...shown, ...(offer ? { offer } : {}), ...(keeps ? { keeps } : {}), ...(review ? { review } : {}), ...(look ? { look } : {}) });
-      notes.push(`agent: paused for permission to ${u.name}${review ? `, with a second look (the rule ${review})` : ""}`);
-      return { pause: { kind: "permission", question: g.question, ...(shown.reason ? { reason: shown.reason } : {}), ...(offer ? { offer } : {}), ...(keeps ? { keeps } : {}), ...(review ? { review } : {}), ...(look ? { look } : {}) } };
+      emit({ type: "ask", round, kind: "permission", tool: u.name, call: String(u.id), question: g.question, ...shown, ...(offer ? { offer } : {}), ...(keeps ? { keeps } : {}) });
+      notes.push(`agent: paused for permission to ${u.name}`);
+      return { pause: { kind: "permission", question: g.question, ...(shown.reason ? { reason: shown.reason } : {}), ...(offer ? { offer } : {}), ...(keeps ? { keeps } : {}) } };
     }
     if (u.name === "ask") {
       // The harness draws the question and its choices apart (TL-D11); the reply lists the choices for any client.
@@ -1505,14 +1495,12 @@ async function loopTurn(a, ctl) {
    * the question waited, the session gone read-only, or the tool switched off since, wins over the yes, and the result
    * says so, so the model does not read it as a whim. Anything else answers it "Not run", in their words. A yes counts
    * towards the learned permission; its offer becomes a closing line of the reply where the developer reads the reply
-   * (`offerLine`) — a sub-agent's reply is the agent's to read, so its offer is the page's alone. Nor does
-   * a yes to a review rule's ask (`review`, HarnessV4_Space_Plan SG-D13): its card offers no Always allow, so its yes
-   * counts towards none — five force-pushes allowed would otherwise offer every `git push`.
+   * (`offerLine`) — a sub-agent's reply is the agent's to read, so its offer is the page's alone.
    * A dashboard's button pressed (SA-D4) is judged as its command again, and runs only where what it runs now is what
    * was asked (`asked`, the question): a row read again while the question waited may fill it otherwise.
-   * @param {any} p @param {string} answer @param {{ allow: boolean, offerLine: boolean, review?: boolean, asked?: string }} o
+   * @param {any} p @param {string} answer @param {{ allow: boolean, offerLine: boolean, asked?: string }} o
    */
-  const answered = async (p, answer, { allow, offerLine, review = false, asked = "" }) => {
+  const answered = async (p, answer, { allow, offerLine, asked = "" }) => {
     const who = "the developer";
     if (!allow) {
       notes.push(`agent: ${who} declined ${p.name}`);
@@ -1573,10 +1561,6 @@ async function loopTurn(a, ctl) {
       notes.push(`agent: ${who} allowed ${p.name === "write" || p.name === "edit" ? "a write outside this chat's folder" : "a read of what a read past this chat's folder keeps"}, this once`);
       return runOne(p);
     }
-    if (review) {
-      notes.push(`agent: a yes to a review rule's ask counts towards no always-allow`);
-      return runOne(p);
-    }
     const learned = permissions ? permissions.recordAllow(s.name, s.input) : null;
     if (learned?.offered) {
       emit({ type: "permission-offer", round, tool: s.name, shape: learned.shape.shape, count: learned.count, itemId: learned.offered.id });
@@ -1584,23 +1568,6 @@ async function loopTurn(a, ctl) {
       if (offerLine) closing.push(`(Filament: ${offerText(learned.shape, learned.count)})`);
     }
     return runOne(p);
-  };
-  /**
-   * A review rule's second look at a call (HarnessV4_Space_Plan S3b): the Reviewer starts on it in this chat, told the
-   * command whole and why it asks; where it cannot, why, which the card says.
-   * @param {any} u @param {{ rule?: import("./rules.js").Rule, why?: string }} g
-   * @returns {import("../second-look.js").LookRef}
-   */
-  const lookAt = (u, g) => {
-    if (!a.secondLook) return { error: "this chat runs no agents of Filament's" };
-    // A press's look reads the button's command (SA-D4).
-    const c = judgedAs(u);
-    const command = shownCommand(c.name, c.input) || `${c.name} ${argSummary(c.name, c.input)}`;
-    return a.secondLook.start({ command, folder: root, why: `the rule ${g.rule ? describeRule(g.rule) : "review"} asks for a second look${g.why ? `, and ${g.why}` : ""}` });
-  };
-  /** A second look that may still read, stopped: its call is answered. @param {import("../second-look.js").LookRef | null | undefined} look */
-  const endLook = (look) => {
-    if (look && "agent" in look) a.secondLook?.stop(look);
   };
   /**
    * The always-allow still waiting for a call's shape (HarnessV3-Views V3): its question carries it. None for a
@@ -1633,28 +1600,25 @@ async function loopTurn(a, ctl) {
    * switch answers it as it answers the session's own waiting call (AH-F1): the call is judged again under the mode
    * now in force. A worker asks no questions and gives no orders, so it is answered, asks again, or runs. A command is
    * shown whole, and as it runs: a worker's cd into its own worktree first takes it nowhere (HarnessV3-Views V6-9).
-   * @param {any} u @param {Shown & { question: string, review?: string, look?: import("../second-look.js").LookRef }} ask
+   * @param {any} u @param {Shown & { question: string }} ask
    * @returns {Promise<any>}
    */
-  const askInPlace = async (u, { question, command, reason, changes, review, look }) => {
+  const askInPlace = async (u, { question, command, reason, changes }) => {
     const args = argSummary(u.name, u.input);
-    // A review rule asks with its second look, and never offers Always allow (SG-D13).
-    const offer = review ? null : offerFor(u);
+    const offer = offerFor(u);
     const runs = command ? asItRuns(command, u.name, here) : "";
-    const shown = { ...(command ? { command } : {}), ...(runs && runs !== command ? { runs } : {}), ...(reason ? { reason } : {}), ...(changes?.length ? { changes } : {}), ...(review ? { review } : {}), ...(look ? { look } : {}) };
+    const shown = { ...(command ? { command } : {}), ...(runs && runs !== command ? { runs } : {}), ...(reason ? { reason } : {}), ...(changes?.length ? { changes } : {}) };
     emit({ type: "ask", round, kind: "permission", tool: u.name, question, ...shown, waits: true, ...(offer ? { offer } : {}) });
     notes.push(`agent: ${u.name} waited for the developer's answer`);
     const was = state;
     go("waiting", `the developer's answer — may it run ${u.name} \`${args}\`?`);
     const answer = await /** @type {NonNullable<typeof asker>} */ (asker)({ tool: u.name, args, question, ...shown, ...(offer ? { offer } : {}) }, cut || new AbortController().signal);
     go(was, answer == null ? "no answer: the wait was cut" : answer.modeSwitch ? "the developer switched the mode" : answer.lapsed ? `Filament said no: ${unansweredWhy(answer.lapsed)}` : "the developer answered");
-    if (!answer?.modeSwitch) endLook(look);
     if (answer == null) return notRun([u])[0];
     if (answer.by === "filament") return refusedCall(u, answer.text, null);
-    if (!answer.modeSwitch) return answered(u, answer.text, { allow: answer.allow === true, offerLine: false, review: !!review, asked: question });
+    if (!answer.modeSwitch) return answered(u, answer.text, { allow: answer.allow === true, offerLine: false, asked: question });
     notes.push(`agent: the developer switched the mode to ${modeNow()} while ${u.name} waited — judged again under it`);
-    const v = admit(u, look || null);
-    if (!("ask" in v)) endLook(look);
+    const v = admit(u);
     return "result" in v ? v.result : "ask" in v ? askInPlace(u, v.ask) : runOne(u, "run" in v && v.run);
   };
   /**
@@ -1712,7 +1676,7 @@ async function loopTurn(a, ctl) {
     notes.push(`agent: ${u.name} asked for ${form.secret?.label || "a secret"} — ${answer ? answer.outcome : "no answer, the wait was cut"}`);
     return answer;
   };
-  /** This chat's ask or review rule that speaks for a command on another machine, as describeRule says it, or null. @param {any} u */
+  /** This chat's ask rule that speaks for a command on another machine, as describeRule says it, or null. @param {any} u */
   const thereRule = (u) => {
     const hit = ruleOn(u, subjectOf(u), here);
     return asksFirst(hit) ? describeRule(/** @type {any} */ (hit).rule) : u.hookAsks ? `of the hook ${u.hookAsks.by}` : null;
@@ -1813,7 +1777,7 @@ async function loopTurn(a, ctl) {
         // Why a thread's start is refused whatever the developer answers (its limit, its model, a thread's own),
         // read before `admit` would ask them for its folder: one that cannot be read leaves the asking to `admit`.
         const unstartable = u.name === THREAD && a.thread?.refusal && !asksGuide(u.name, u.input) ? await a.thread.refusal(u.input).catch(() => null) : null;
-        const v = admit(u, null, unstartable);
+        const v = admit(u, unstartable);
         if ("pause" in v) {
           paused = { at: k, call: u, ...v.pause };
           cut = k + 1;
@@ -1859,7 +1823,7 @@ async function loopTurn(a, ctl) {
   // `workFrom` points at the reply that is waiting: its tool results land after the answer, so that reply and what
   // follows belong to the resumed turn. A message the developer typed while the round's tools ran is taken now and
   // parked with the notes heard before them, to ride with the answer's results: left in the mailbox, the run's end
-  // would mark it unread and the model would never see it. A stop, a veto or a Compact stays there, and is said unread.
+  // would mark it unread and the model would never see it. A stop or a Compact stays there, and is said unread.
   // A note a fork still weighs aside goes with them unweighed: the fork ends with the turn.
   const parked = (kind, pending, remaining, results) => {
     mailbox?.unweigh?.("the turn paused for your answer before its fork weighed it");
@@ -1869,12 +1833,12 @@ async function loopTurn(a, ctl) {
   /** What the turn holds of its own now, as a pause parks it and a failure keeps it (`TurnKept`). @returns {TurnKept} */
   const keptNow = () => ({ plan, subagentWrote: [...subagentWrote], wrote: wroteThisTurn, unread: unreadWrites(), changed: [...changedFiles], quiet: quiet.state(), drift: driftKept(drift) });
   /**
-   * The pause `admit` asked for, parked: a permission's always-allow (HarnessV3-Views V3) or the chat's own (d-allow),
-   * the reason it asks (V6-9), and a review rule's second look (HarnessV4_Space_Plan S3b) ride it.
-   * @param {{ kind: PausedTurn["kind"], offer?: Offer, keeps?: import("./chat-always.js").Keeps, reason?: string, review?: string, look?: import("../second-look.js").LookRef }} pause @param {any} pending @param {any[]} remaining @param {any[]} results
+   * The pause `admit` asked for, parked: a permission's always-allow (HarnessV3-Views V3) or the chat's own (d-allow)
+   * and the reason it asks (V6-9) ride it.
+   * @param {{ kind: PausedTurn["kind"], offer?: Offer, keeps?: import("./chat-always.js").Keeps, reason?: string }} pause @param {any} pending @param {any[]} remaining @param {any[]} results
    * @returns {PausedTurn}
    */
-  const parkedFor = (pause, pending, remaining, results) => ({ ...parked(pause.kind, pending, remaining, results), ...(pause.offer ? { offer: pause.offer } : {}), ...(pause.keeps ? { keeps: pause.keeps } : {}), ...(pause.reason ? { reason: pause.reason } : {}), ...(pause.review ? { review: pause.review } : {}), ...(pause.look ? { look: pause.look } : {}) });
+  const parkedFor = (pause, pending, remaining, results) => ({ ...parked(pause.kind, pending, remaining, results), ...(pause.offer ? { offer: pause.offer } : {}), ...(pause.keeps ? { keeps: pause.keeps } : {}), ...(pause.reason ? { reason: pause.reason } : {}) });
   /** Steering notes read at a decision point and owed to the model at the next boundary — parked with a pause. @type {any[]} */
   let heard = [];
   /**
@@ -1885,7 +1849,7 @@ async function loopTurn(a, ctl) {
   const toldMemory = new Map();
   /**
    * The reply's calls split: memory's calls its model call ran, each answered with what it returned — they ran, whatever
-   * a stop or a veto says of the rest, so none is said not run — and the rest, which the round goes on with. A memory
+   * a stop says of the rest, so none is said not run — and the rest, which the round goes on with. A memory
    * call it was told nothing of goes on with the rest, answered that memory's tools were not offered (`admit`). What a
    * call returned goes whole, under no hand's budget: memory's tools size it to what the model asked for (a recall's
    * part, which ends on the call that reads the next; a load's budget).
@@ -3314,31 +3278,16 @@ async function loopTurn(a, ctl) {
     return { type: "tool_result", tool_use_id: u.id, content: media.length ? [{ type: "text", text: out }, ...media] : out, ...(ok ? {} : { is_error: true }) };
   };
   /**
-   * Before a reply's tools run: what the developer typed while the model was deciding. A stop ends the turn here, a
-   * veto refuses this round's tool calls before any runs — the mailbox's contract, "refuse what the loop just
-   * proposed" — and notes wait for the boundary, where they ride with the results.
-   * @returns {{ stop: any, veto: any, notes: any[] }}
+   * Before a reply's tools run: what the developer typed while the model was deciding. A stop ends the turn here, and
+   * notes wait for the boundary, where they ride with the results.
+   * @returns {{ stop: any, notes: any[] }}
    */
   const preflight = () => {
     const heard = sieve(readMail());
     return {
       stop: heard.find((m) => m.kind === "stop") || null,
-      veto: heard.find((m) => m.kind === "veto") || null,
       notes: heard.filter((m) => m.kind === "note"),
     };
-  };
-  /** The round's tool calls refused on a veto: each gets the objection as its result, none runs. @param {any[]} uses @param {any} veto */
-  const vetoRound = (uses, veto) => {
-    const text = String(veto.text || "").slice(0, 1500);
-    // The person's objection is words of their own: a new stretch (`quiet`), whenever it came.
-    quiet.heard();
-    emit({ type: "vetoed", round, tasks: uses.length, text });
-    notes.push(`agent: the developer vetoed round ${round}'s ${uses.length} tool call${uses.length === 1 ? "" : "s"} before any ran`);
-    return uses.map((u) => {
-      emit({ type: "tool-start", round, name: u.name, args: argSummary(u.name, u.input), id: u.id, input: u.input });
-      emit({ type: "tool-end", round, name: u.name, ok: false, ms: 0, id: u.id, chars: 0, vetoed: true });
-      return errResult(u.id, objectedWords(text));
-    });
   };
   /** The round whose landings the line of the task they came during followed (E41 P1 case 7): once a round. */
   let onTaskRound = -1;
@@ -3363,10 +3312,9 @@ async function loopTurn(a, ctl) {
   };
   /**
    * After the tools: what the developer said meanwhile (and any notes heard before them) rides with the results, or
-   * stops the turn. A veto arriving now is an objection to work already done, said as such.
-   * @param {any[]} results @param {any[]} earlier @param {string} [after]  what a veto heard now came after: the tools, or a reply with none
+   * stops the turn. @param {any[]} results @param {any[]} earlier
    */
-  const boundary = async (results, earlier = [], after = "the tools had run") => {
+  const boundary = async (results, earlier = []) => {
     const heard = sieve([...earlier, ...readMail()]);
     const stop = heard.find((m) => m.kind === "stop");
     if (stop) {
@@ -3394,11 +3342,11 @@ async function loopTurn(a, ctl) {
       notes.push(`agent: ${[folders.told.length ? `${folders.told.map((t) => `${t.file} (as it ${t.how === "read" ? "read" : t.how === "edit" ? "edited" : "wrote"} ${t.as})`).join(", ")} told at the round boundary` : "", folders.left.length ? `${folders.left.join(", ")} named, past the room for them` : ""].filter(Boolean).join("; ")}`);
       if (folders.told.length) emit({ type: "instructions-told", round, files: folders.told.map(({ file, as, how, chars, truncated, text }) => ({ file, as, how, chars, ...(truncated ? { truncated } : {}), text })) });
     }
-    relayNotes(results, heard, after);
+    relayNotes(results, heard);
     return { stop: null };
   };
-  /** @param {any[]} results @param {any[]} heard @param {string} after */
-  const relayNotes = (results, heard, after) => {
+  /** @param {any[]} results @param {any[]} heard */
+  const relayNotes = (results, heard) => {
     if (heard.length) {
       // The session's agent's messages to a sub-agent — of its task graph, or a letter — are said apart from the
       // developer's, and so are Filament's own (TG2-D59).
@@ -3423,7 +3371,7 @@ async function loopTurn(a, ctl) {
         return `${m.text || "(no words)"} [with ${m.images.length === 1 ? "a picture" : `${m.images.length} pictures`}, ${where}]`;
       };
       for (const [head, list] of /** @type {const} */ ([[STEERING_HEAD, developer], [AGENT_HEAD, planner], [FILAMENT_HEAD, shim]]))
-        if (list.length) results.push({ type: "text", text: relayedWords(head, list.map((m) => (m.kind === "veto" ? `(objection, arrived after ${after}) ${withPictures(m)}` : withPictures(m)))) });
+        if (list.length) results.push({ type: "text", text: relayedWords(head, list.map(withPictures)) });
       for (const text of guideBlocks(guided)) results.push({ type: "text", text });
       for (const p of pictures) results.push({ type: "image", source: { type: "base64", media_type: p.mediaType, data: p.data } });
       if (carried.length && imagesRefused) emit({ type: "steer-pictures", round, ids: carried.map((m) => m.id), refused: refusedSaid });
@@ -3868,20 +3816,17 @@ async function loopTurn(a, ctl) {
       // mode now in force, as a call asked for now is — it runs, is refused in the gate's words, or asks again.
       const p = paused.pending;
       notes.push(`agent: the developer switched the mode to ${modeNow()} while ${p.name} waited — judged again under it`);
-      const v = admit(p, paused.look || null);
-      if (!("pause" in v)) endLook(paused.look);
+      const v = admit(p);
       if ("pause" in v) return pauseWith(parkedFor(v.pause, p, paused.remaining, results), v.pause.question);
       results.push("result" in v ? v.result : "ask" in v ? await askInPlace(p, v.ask) : await runOne(p, v.run));
     } else if (lapsed) {
       // Nobody answered its card in its wait (core/card-wait.js, the owner's of 11-30): Filament said no for the person,
       // in its own words, and the turn goes on past it. Said as the card's end, which the run's end counts.
-      endLook(paused.look);
       notes.push(`agent: ${paused.pending.name} refused — ${unansweredWhy(lapsed)}, so Filament said no for the developer`);
       results.push(refusedCall(paused.pending, unansweredText(lapsed), null));
       emit({ type: "ask-end", round, call: String(paused.pending.id), kind: "permission", tool: paused.pending.name, outcome: "answered", words: [`Not answered in ${waitedWords(lapsed)}: Filament said no for you, and the agent went on without it`], lapsed });
     } else {
-      endLook(paused.look);
-      results.push(await answered(paused.pending, answer, { allow, offerLine: true, review: !!paused.review, asked: paused.question || "" }));
+      results.push(await answered(paused.pending, answer, { allow, offerLine: true, asked: paused.question || "" }));
     }
     const pre = preflight();
     if (pre.stop) {
@@ -3891,9 +3836,7 @@ async function loopTurn(a, ctl) {
       return stopped(pre.stop);
     }
     heard = [...heard, ...pre.notes];
-    const rest = pre.veto
-      ? { results: [...results, ...vetoRound(toRun, pre.veto)], pause: null, question: "", stop: false }
-      : await runTools(toRun, results, 0);
+    const rest = await runTools(toRun, results, 0);
     roundResults = rest.results;
     if (rest.stop) {
       await snapshotRound(rest.results, { final: true });
@@ -4113,7 +4056,7 @@ async function loopTurn(a, ctl) {
       const last = convo.at(-1);
       const into = convo.length > workFrom && last?.role === "user" && Array.isArray(last.content) ? last.content : null;
       const parts = into || [];
-      relayNotes(parts, switchingNotes, "the switch");
+      relayNotes(parts, switchingNotes);
       if (!into) convo.push({ role: "user", content: parts });
     }
     // What this round is sent with, as the turn's profile stands now: a switch the turn took reaches this round whole,
@@ -4805,12 +4748,12 @@ async function loopTurn(a, ctl) {
         const ended = await waitOut(weighingLate, "weighing your message aside", { reports: false });
         if (ended) return ended;
       }
-      const late = [...heard, ...(mailbox ? sieve(mailbox.read((m) => m.kind === "note" || m.kind === "veto")) : [])];
+      const late = [...heard, ...(mailbox ? sieve(mailbox.read((m) => m.kind === "note")) : [])];
       heard = [];
       if (late.length) {
         /** @type {any[]} */
         const content = [];
-        const b = await boundary(content, late, "your reply");
+        const b = await boundary(content, late);
         if (b.stop) return stopped(b.stop);
         convo.push({ role: "assistant", content: keptReply(j.content) });
         closingReply = [];
@@ -4918,9 +4861,7 @@ async function loopTurn(a, ctl) {
       return stopped(pre.stop);
     }
     heard = [...heard, ...pre.notes];
-    const ran = pre.veto ? { results: [...told.answers, ...vetoRound(told.rest, pre.veto)], pause: null, question: "", stop: false } : await runTools(told.rest, told.answers, 0);
-    // A veto's round runs no tools: it is the newest round all the same, or a Force stop would answer this reply's calls
-    // from the round before and say that round's words again.
+    const ran = await runTools(told.rest, told.answers, 0);
     roundResults = ran.results;
     if (ran.stop) {
       await snapshotRound(ran.results, { final: true });

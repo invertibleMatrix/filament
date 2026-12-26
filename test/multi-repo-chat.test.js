@@ -82,7 +82,7 @@ async function fixture(t, { agent = false, restricted = false, tools = false, ho
       if (agent) {
         const common = { cwdDefault: home, cwdAllowlist: [restricted ? home : base], permissions: "allow-all", hints: false };
         cfg.upstreams.push({ id: "fixture", name: "fixture", ...(agent === "cursor-sdk"
-          ? { type: agent, apiKey: "ck-test", acp: { ...common, clientBridge: "prompts" } }
+          ? { type: agent, apiKey: "ck-test", acp: { ...common } }
           : agent === "codex"
           ? { type: agent, acp: { ...common, home: base, command: NODE, args: [join(import.meta.dirname, "fixtures", "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: seen } } }
           : { type: "acp", acp: {
@@ -222,15 +222,12 @@ test("inventory changes stay together across four repositories, a pinned submodu
   const released = await workers.forget(launch.id, chat.id);
   if (!released.ok) assert.fail(released.error);
   const rewind = "/api/sessions/" + chat.id + "/rewind";
-  const rolled = await reopened.post(rewind, { turn: 1, what: "both" });
+  const rolled = await reopened.post(rewind, { turn: 1, what: "files" });
   assert.equal(rolled.status, 200, await rolled.clone().text());
   assert.deepEqual(inventory(), dirs.map(() => false));
-  assert.ok(archive.getTurns(chat.id)[0].meta?.rewound?.line);
   let next = await f.restart();
   const undo = await next.post(rewind + "/undo", {});
   assert.equal(undo.status, 200, await undo.clone().text());
-  assert.ok(next.app.memory.archive);
-  assert.equal(next.app.memory.archive.getTurns(chat.id)[0].meta?.rewound, undefined);
   const sets = "/api/git/worktree-sets";
   const manage = async (/** @type {string} */ action) => {
     const [set] = (await (await next.api(sets + "?chain=" + chat.id + "&details=1")).json()).sets;
@@ -885,20 +882,6 @@ test("graph checks and command lanes see the edited set in detached copies", { s
   assert.equal(f.archive.worktreeSets().length, 1);
 });
 
-test("a replay from the first turn keeps the original project and set", { skip: !hasGit }, async (t) => {
-  const f = await fixture(t);
-  const chat = await (await f.create()).json();
-  const turn = await f.send(chat.id);
-  assert.equal(turn.status, 200, await turn.clone().text());
-  const r = await f.shim.post("/api/sessions/" + chat.id + "/replay-compare", { turns: 1 });
-  assert.equal(r.status, 202, await r.clone().text());
-  const { forkId } = await r.json();
-  await until(() => f.archive.getTurns(forkId).at(-1)?.ended_at, "replay finished");
-  assert.equal(f.archive.worktreeSetOf(forkId), chat.worktree.setId);
-  assert.equal(f.archive.getChain(forkId)?.project_id, chat.projectId);
-  assert.equal(f.archive.projects().length, 1);
-});
-
 test("a historical file fork checks out both snapshots, including a member untouched by the agent", { skip: !hasGit }, async (t) => {
   const f = await fixture(t, { tools: true });
   const chat = await (await f.create()).json();
@@ -952,9 +935,9 @@ test("a historical fork keeps the actual commit even when it has the previous sn
   const other = join(fork.tree.worktree, "tools");
   assert.equal(git(other, "rev-parse", "HEAD"), commit);
   assert.equal(git(other, "status", "--porcelain"), "");
-  const rewound = await f.shim.post("/api/sessions/" + fork.chainId + "/rewind", { turn: 1, what: "both" });
+  const rewound = await f.shim.post("/api/sessions/" + fork.chainId + "/rewind", { turn: 1, what: "files" });
   assert.equal(rewound.status, 409, await rewound.clone().text());
-  assert.match((await rewound.json()).error, /inherited/);
+  assert.match((await rewound.json()).error, /came with the fork/);
   assert.equal(readFileSync(join(other, "new.txt"), "utf8"), "made");
 });
 
@@ -972,7 +955,7 @@ test("a failed final snapshot save blocks a stale fork and a partial set rewind"
   const url = "/api/sessions/" + chat.id;
   const fork = await f.shim.post(url + "/fork", { atTurn: 1, worktree: true });
   assert.equal(fork.status, 409, await fork.clone().text());
-  const rewind = await f.shim.post(url + "/rewind", { turn: 1, what: "both" });
+  const rewind = await f.shim.post(url + "/rewind", { turn: 1, what: "files" });
   assert.equal(rewind.status, 409, await rewind.clone().text());
   assert.match((await rewind.json()).error, /snapshot/);
   assert.equal(f.archive.getTurns(chat.id)[0].meta?.rewound, undefined);
@@ -997,7 +980,7 @@ test("a conversation fork keeps the same set and an unavailable historical check
   const files = await f.shim.post(path, { atTurn: 1, worktree: true });
   assert.equal(files.status, 409, await files.clone().text());
   assert.match((await files.json()).error, /snapshot/i);
-  const rewind = await f.shim.post("/api/sessions/" + chat.id + "/rewind", { turn: 1, what: "both" });
+  const rewind = await f.shim.post("/api/sessions/" + chat.id + "/rewind", { turn: 1, what: "files" });
   assert.equal(rewind.status, 409, await rewind.clone().text());
   assert.match((await rewind.json()).error, /snapshot/i);
   assert.equal(f.archive.getTurns(chat.id)[0].meta?.rewound, undefined);
@@ -1323,7 +1306,7 @@ test("a set rewind refuses a missing repository before moving files or marking t
   const { shim, copies, path, chat, archive, read } = await turnAcrossCopies(t);
   const away = join(chat.cwd, "away");
   renameSync(copies[1], away);
-  const result = await shim.post(path, { turn: 1, what: "both" });
+  const result = await shim.post(path, { turn: 1, what: "files" });
   renameSync(away, copies[1]);
   assert.equal(result.status, 409, await result.clone().text());
   assert.deepEqual(read(), ["changed", "changed"]);
@@ -1336,7 +1319,7 @@ test("set rewind leaves every copy and the conversation intact after a newer edi
   // (fails before: yes — the review of ea5e73420, finding 10.4: the preview listed a file to go back and the page
   // offered Rewind, which the server refused whole; the preview now says why, in the refusal's own words)
   const preview = await (await shim.api(path + "?turn=1")).json();
-  const result = await shim.post(path, { turn: 1, what: "both" });
+  const result = await shim.post(path, { turn: 1, what: "files" });
   assert.equal(result.status, 409, await result.clone().text());
   const refused = (await result.json()).error;
   assert.match(refused, /another chat|newer|changed/);
@@ -1360,7 +1343,7 @@ for (const [what, make, words] of /** @type {const} */ ([
     const f = await turnAcrossCopies(t);
     await make(f);
     const preview = await (await f.shim.api(f.path + "?turn=1")).json();
-    const result = await f.shim.post(f.path, { turn: 1, what: "both" });
+    const result = await f.shim.post(f.path, { turn: 1, what: "files" });
     assert.equal(result.status, 409, await result.clone().text());
     const refused = (await result.json()).error;
     assert.match(refused, words);
@@ -1401,7 +1384,7 @@ test("set rewind clears the execute bit where git's mode has none, as a folder's
   const keep = archive.keepWorktreeEdits.bind(archive);
   archive.keepWorktreeEdits = (/** @type {any} */ id, /** @type {any[]} */ originals) => (kept.push(...originals), keep(id, originals));
   try {
-    const result = await shim.post(path, { turn: 1, what: "both" });
+    const result = await shim.post(path, { turn: 1, what: "files" });
     assert.equal(result.status, 200, await result.clone().text());
   } finally {
     /** @type {any} */ (fs).lstatSync = lstat;
@@ -1419,7 +1402,7 @@ test("set rewind restores both files and the conversation if recording it fails"
     if (patch.rewind) throw new Error("cannot record rewind");
     return merge(id, patch);
   };
-  const result = await shim.post(path, { turn: 1, what: "both" });
+  const result = await shim.post(path, { turn: 1, what: "files" });
   assert.equal(result.status, 409, await result.clone().text());
   assert.match((await result.json()).error, /cannot record rewind/);
   assert.deepEqual(read(), ["changed", "changed"]);
@@ -1436,7 +1419,7 @@ test("set rewind put back whole after its commit failed leaves no snapshot of it
     if (patch.rewind) throw new Error("cannot record rewind");
     return merge(id, patch);
   };
-  const result = await shim.post(path, { turn: 1, what: "both" });
+  const result = await shim.post(path, { turn: 1, what: "files" });
   assert.equal(result.status, 409, await result.clone().text());
   assert.deepEqual(read(), ["changed", "changed"]);
   assert.deepEqual(copies.map((cwd) => git(cwd, "for-each-ref", `refs/filament/snapshots/${chat.id}/rewind-*`)), ["", ""]);
@@ -1463,7 +1446,7 @@ test("set rewind whose roll-back could not finish keeps each copy's snapshot fro
   /** @type {any} */
   let result;
   try {
-    result = await shim.post(path, { turn: 1, what: "both" });
+    result = await shim.post(path, { turn: 1, what: "files" });
   } finally {
     /** @type {any} */ (fs).writeFileSync = write;
     syncBuiltinESMExports();
@@ -1506,7 +1489,7 @@ test("set rewind refuses an ignored file that Undo could not recover", { skip: !
   git(copies[1], "add", ".gitignore");
   git(copies[1], "commit", "-qm", "Ignore versions");
   writeFileSync(join(copies[1], "version.txt"), "my ignored version");
-  const r = await shim.post(path, { turn: 1, what: "both" });
+  const r = await shim.post(path, { turn: 1, what: "files" });
   assert.equal(r.status, 409, await r.clone().text());
   assert.match((await r.json()).error, /snapshot|undo/i);
   assert.deepEqual(read(), ["changed", "my ignored version"]);
@@ -1514,7 +1497,7 @@ test("set rewind refuses an ignored file that Undo could not recover", { skip: !
 
 test("set rewind and undo survive restart and never replace an intervening edit", { skip: !hasGit }, async (t) => {
   const { shim, copies, path, read, restart } = await turnAcrossCopies(t);
-  const result = await shim.post(path, { turn: 1, what: "both" });
+  const result = await shim.post(path, { turn: 1, what: "files" });
   assert.equal(result.status, 200, await result.clone().text());
   assert.deepEqual(read(), ["base-0", "base-1"]);
   const next = await restart();
@@ -1545,7 +1528,7 @@ test("a set rewind names back a file its command renamed by case alone, and Undo
   await tree.take(1, { command: true });
   const names = () => readdirSync(copy).filter((n) => n.toLowerCase() === "version.txt");
   const path = "/api/sessions/" + chat.id + "/rewind";
-  const back = await f.shim.post(path, { turn: 1, what: "both" });
+  const back = await f.shim.post(path, { turn: 1, what: "files" });
   assert.equal(back.status, 200, await back.clone().text());
   assert.deepEqual([names(), readFileSync(join(copy, "version.txt"), "utf8")], [["version.txt"], "base-0"]);
   const undo = await f.shim.post(path + "/undo", {});

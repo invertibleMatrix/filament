@@ -4,7 +4,7 @@
 // open), the saved model lists, the token calibration and the installed memory engine — and wipes everything else:
 // every other setting returns to its default, and memory goes — wherever memory.folder points, with the backups
 // Filament wrote of it — as do the runs, the usage, every generation of the logs, the agents' session state, and the
-// browser profiles of the desktop app (desktop) and of the app window `npm run app` opens (app-profile), their sign-ins
+// browser profiles of the desktop app (desktop) and of the app window `npm run app` opened (app-profile), their sign-ins
 // and the desktop app's window places with them. What it wipes, the old config.json included, moves into
 // <dataDir>/reset-backups/<stamp>/ — the data folder's entries under data/, so copying them back restores it.
 // --no-backup deletes instead, --backup-dir puts the copy elsewhere, and the newest few copies are kept
@@ -94,7 +94,7 @@ const PROFILES = {
   },
   "app-profile": {
     words: "the app window's browser profile (app-profile/: its sign-ins and cookies)",
-    says: "the browser profile of the app window `npm run app` opens",
+    says: "the browser profile of the app window `npm run app` opened",
     held: "the window holds it while it is open — close it",
   },
 };

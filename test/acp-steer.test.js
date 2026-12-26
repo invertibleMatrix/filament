@@ -23,7 +23,6 @@ import { createNextStep } from "../src/adapters/agents/acp/next-step.js";
 import { BACKGROUND_COMMAND } from "../src/app/agent/commands.js";
 import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 import { STEERING_HEAD, carryOnParts, carryOnPrompt, relayedWords } from "../src/core/relay-words.js";
-import { LATE_OBJECTION, objectedWords } from "../src/core/refusal-words.js";
 import { NODE } from "./helpers/runtime.js";
 import { appSource } from "./helpers/page-source.js";
 
@@ -671,7 +670,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
 
   // (fails before: yes — k2: a veto was the loop's alone; Claude's turn, its hook before a call given, now takes one;
   // s4r-ask: an agent that asks before its calls took none; s4r-mt18: a note to an agent with no way in was refused)
-  test("an agent with no way into its turn: its run says a note rides Filament's next tool answer, and one whose turn ends first goes as the next message; a veto waits for its next ask in the mode in which it asks, none taken in one in which it asks nobody", async () => {
+  test("an agent with no way into its turn: its run says a note rides Filament's next tool answer, and one whose turn ends first goes as the next message", async () => {
     const id = await session("plainacp/fake");
     const res = await turn(id, "hang on");
     const runId = String(res.headers.get("x-filament-request-id"));
@@ -679,35 +678,10 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     await until(async () => (await runEvents(runId)).some((e) => e.type === "run-start"), "the run");
     assert.equal((await runOf(runId)).meta.steer, "tail");
     const waiting = await note(runId, "also this");
-    // In its `agent` mode it asks before it changes anything: no hook of Filament's before its calls, but its asks.
-    assert.equal((await runOf(runId)).meta.vetoes, true);
-    const waits = await steer(runId, { kind: "veto", text: "not that", from: "harness" });
-    assert.equal(waits.status, 200, await waits.clone().text());
     assert.equal((await steer(runId, { kind: "stop", text: "", from: "harness" })).status, 200);
     await body;
     // Its turn made no call of Filament's tools: nothing carried the note, which goes as the next message.
     assert.ok((await runEvents(runId)).some((e) => e.type === "steer-unread" && e.ids.includes(waiting)), "left for the next message");
-    const askless = await session("plainacp/fake@ask");
-    const quiet = await turn(askless, "hang on");
-    const quietRun = String(quiet.headers.get("x-filament-request-id"));
-    const quietBody = quiet.text();
-    await until(async () => (await runEvents(quietRun)).some((e) => e.type === "run-start"), "the run");
-    const unheard = await steer(quietRun, { kind: "veto", text: "not that", from: "harness" });
-    assert.deepEqual([unheard.status, (await unheard.json()).error], [400, "a coding agent's turn takes a note or a stop; this was a veto"], "nothing would carry it");
-    assert.equal((await steer(quietRun, { kind: "stop", text: "", from: "harness" })).status, 200);
-    await quietBody;
-    const steerId = await session("steers/haiku");
-    const live = await turn(steerId, "~steerable");
-    const liveRun = String(live.headers.get("x-filament-request-id"));
-    const liveBody = live.text();
-    await working(liveRun);
-    // Claude, given Filament's hooks: its hook before its next call carries the objection (k2, app/acp-turn.js `preToolOwn`).
-    assert.equal((await runOf(liveRun)).meta.vetoes, true);
-    const veto = await steer(liveRun, { kind: "veto", text: "not that", from: "harness" });
-    assert.equal(veto.status, 200, await veto.clone().text());
-    await note(liveRun, "that's all");
-    await tick();
-    await liveBody;
   });
 
   /** A call of Filament's tasks tool, as a fake's prompt names one. */
@@ -755,57 +729,6 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
 
   /** What the plain agent was prompted with from `from` on. @param {number} from */
   const plainPrompts = (from) => lines(logs.plain).slice(from).map((l) => String(l.text));
-
-  // (fails before: yes — s4r-ask: an agent with no hook of Filament's before its calls took no objection, and the
-  // turn's rules met the asks of Antigravity's alone)
-  test("an ACP agent with no hooks: the person's objection refuses the next command it asks to run, its turn going on with Filament's words for it, the objection read once they reached it", async () => {
-    rmSync(mcpGate, { force: true });
-    const id = await session("plainacp/fake");
-    const from = lines(logs.plain).length;
-    const res = await turn(id, `~askbash rm -rf build ~mcpgate ${SHOW_TASKS}`);
-    const runId = String(res.headers.get("x-filament-request-id"));
-    const body = res.text();
-    await until(async () => (await runEvents(runId)).some((e) => e.type === "run-start"), "the run");
-    const veto = await steer(runId, { kind: "veto", text: "keep the build", from: "harness" });
-    assert.equal(veto.status, 200, await veto.clone().text());
-    writeFileSync(mcpGate, "");
-    assert.match(wordsOf(parseSse(await body)), /askbash: reject-once/);
-    const said = plainPrompts(from);
-    assert.equal(said.length, 2, said.join("\n----\n"));
-    // Its own program went on past the refusal: the words say nothing of a turn that ended at it.
-    assert.ok(said[1].startsWith("[Filament: a call of yours was not run. Your tool said only that the user denied it; Filament's words for it:\n"), said[1]);
-    assert.ok(said[1].includes(`: ${objectedWords("keep the build")}\n`), said[1]);
-    const evs = await runEvents(runId);
-    assert.ok(evs.some((e) => e.type === "steer-read" && e.kinds?.includes("veto")), "read once the prompt that carried its turn on took it");
-    assert.deepEqual(evs.filter((e) => e.type === "tool-end" && (e.vetoed || e.refused)).map((e) => [e.ok, !!e.vetoed]), [[false, true]], "its card vetoed, as the loop's");
-    const rec = await recordOf(runId);
-    assert.ok(rec.changes.includes("acp: plainacp's turn ended past a call kept from running, its model told none of Filament's words for it: the turn went on with them"), rec.changes.join("\n"));
-  });
-
-  // (fails before: yes — s4r-ask: an objection to an agent with no Stop hook of Filament's reached nothing as its turn
-  // ended, and went as the person's next message)
-  test("an ACP agent with no hooks: an objection no ask of its took goes in the prompt its turn's end sends, as one that came after its reply, read once that prompt reached it", async () => {
-    rmSync(mcpGate, { force: true });
-    const id = await session("plainacp/fake");
-    const from = lines(logs.plain).length;
-    const res = await turn(id, `~mcpgate ${SHOW_TASKS}`);
-    const runId = String(res.headers.get("x-filament-request-id"));
-    const body = res.text();
-    await until(async () => (await runEvents(runId)).some((e) => e.type === "run-start"), "the run");
-    const veto = await steer(runId, { kind: "veto", text: "keep the old name", from: "harness" });
-    assert.equal(veto.status, 200, await veto.clone().text());
-    const vetoId = String((await veto.json()).message.id);
-    writeFileSync(mcpGate, "");
-    await body;
-    const said = plainPrompts(from);
-    const evs = await runEvents(runId);
-    const rec = await recordOf(runId);
-    assert.equal(said.length, 2, [...said, JSON.stringify(evs.filter((e) => /^steer|^run-end/.test(e.type))), ...rec.changes].join("\n----\n"));
-    assert.equal(said[1], `${LATE_OBJECTION} keep the old name`);
-    assert.ok(evs.some((e) => e.type === "steer-read" && e.ids.includes(vetoId)), "read once its prompt reached it");
-    assert.ok(!evs.some((e) => e.type === "steer-unread" && e.ids.includes(vetoId)), "never left for the next message");
-    assert.ok(rec.changes.includes("acp: the developer objected as plainacp wrote its last reply — their words went with Filament's prompt as its turn ended, which it goes on with"), rec.changes.join("\n"));
-  });
 
   // (fails before: yes — s4r-tail: Filament's own words to Cursor's CLI went only at its next step, its turn cancelled
   // for a prompt its model reads as the person's, though its next call was one of Filament's tools)
@@ -1297,15 +1220,13 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
   test("the run's start says what a note does: the composer's face and its menu follow it", () => {
     const known = app.slice(app.indexOf("function runKnown("), app.indexOf("function agentUnheard("));
     assert.match(known, /live\.steer = run\.meta\?\.steer \|\| null;/);
-    assert.match(known, /const liveRun = \(live\) => \(live\?\.runKind \? \{ kind: live\.runKind, steer: live\.steer \|\| null, own: live\.own \|\| null, interrupts: !!live\.interrupts, pictures: !!live\.pictures, vetoes: !!live\.vetoes, weighs: !!live\.weighs \} : live\?\.unfollowed \? \{ kind: "", unfollowed: true \} : null\);/, "none until the run is known");
+    assert.match(known, /const liveRun = \(live\) => \(live\?\.runKind \? \{ kind: live\.runKind, steer: live\.steer \|\| null, own: live\.own \|\| null, interrupts: !!live\.interrupts, pictures: !!live\.pictures, weighs: !!live\.weighs \} : live\?\.unfollowed \? \{ kind: "", unfollowed: true \} : null\);/, "none until the run is known");
     assert.match(composer, /agentQueues = agentTurn && runKnown && !agentTakesWords\(run\?\.steer\);\s+agentQueued = agentTurn && runKnown && run\?\.steer === "queued";/);
     // The send button names the row of the ⌄ menu the send key does (the owner's of 11-09): one name for what the four
     // agents' runs do with a note, the menu's rows on the stub document in send-rows.test.js.
     assert.match(composer, /\? agentQueues \|\| unfollowed \|\| holds \? "Send when it's done" : agentTurn && !runKnown \? "Send at its next step — held until the agent is up" : "Send at its next step"/);
-    // The hint names the same rows (the owner's of 11-09): a veto for an agent only where its run says it hears one (k2),
-    // and held until it is up where its run is not known yet.
-    assert.match(composer, /\? holds \|\| agentQueues \|\| unfollowed \? `\$\{key\} sends when it's done\$\{veto\} · the Stop button stops`\s+: steerable \? `\$\{key\} sends at its next step\$\{veto\} · the Stop button stops`\s+: agentTurn \? \(!runKnown \? `\$\{key\} sends at its next step, held until the agent is up · the Stop button stops` : `\$\{key\} sends at its next step\$\{veto\} · the Stop button stops`\)/, "no steer promised before its run says");
-    assert.match(composer, /const veto = on && !visitor && \(!agentTurn \|\| agentVetoes\) && !unfollowed && keys\["composer-veto"\]/, "no veto for an agent whose run hears none");
+    // The hint names the same rows (the owner's of 11-09), held until it is up where its run is not known yet.
+    assert.match(composer, /\? holds \|\| agentQueues \|\| unfollowed \? `\$\{key\} sends when it's done\$\{now1\} · the Stop button stops`\s+: steerable \? `\$\{key\} sends at its next step · the Stop button stops`\s+: agentTurn \? \(!runKnown \? `\$\{key\} sends at its next step, held until the agent is up · the Stop button stops` : `\$\{key\} sends at its next step · the Stop button stops`\)/, "no steer promised before its run says");
     const menu = composer.slice(composer.indexOf("const openMenu = (more) => {"), composer.indexOf("modBtn.onclick = (e) => {"));
     assert.match(menu, /const takesNone = agentQueues \|\| unfollowed;/, "a turn that takes no message mid-turn: Send when it's done and Stop and send");
     assert.match(menu, /\.\.\.\(takesNone \? \[whenDone, stopAndSend\] : \[nextStep, agentInterrupts \? interrupt : stopAndSend, whenDone\]\),/);
@@ -1318,27 +1239,26 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
     assert.match(menu, /const interrupt = \{ label: "Interrupt and send", desc: "Cuts short what it's doing and gives it this now, in the same turn\.", onClick: \(\) => send\("interrupt"\) \};/);
     assert.ok(!/kbd: [^}]*send\("interrupt"\)/.test(menu), "never what a key does: the menu's alone");
     assert.match(composer, /: agentTurn && runKnown \? "The agent is working — what you send now is read at its next step"/, "the send key's row in the box, whatever the run does with a note");
-    assert.match(known, /live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;/);
+    assert.match(known, /live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;/);
     const send = app.slice(app.indexOf("if (chat.live && chat.live.runId && !chat.live.turn.paused) {"), app.indexOf("if (chat.live && !chat.live.turn.paused) {"));
     assert.match(send, /const interrupt = modifier === "interrupt" && agentTurn && chat\.live\.interrupts === true;/, "only where the run says its agent can be interrupted");
     // A note waits at the agent where its run queues them, in Filament for its next tool answer where it rides that
-    // (s4r-mt18); a veto waits in Filament for the agent's next call (k2).
-    assert.match(send, /const how = agentTurn && kind === "note" && chat\.live\.steer === "queued" \? \{ queuedAt: chat\.live\.agent \|\| "the agent", \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\) \}\s+: agentTurn && kind === "note" && chat\.live\.steer === "tail" \? \{ tailAt: chat\.live\.agent \|\| "the agent" \}\s+: \{\};/);
-    assert.match(send, /const source = chat\.live\.turn;\s+try \{\s+const out = await steerPost\(chat\.live\.runId, \{ kind, text, \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\), \.\.\.\(images\.length \? \{ images \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(kind === "note" && useTags\.length \? \{ use: useTags \} : \{\}\), \.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);\s+transcript\.addSteer\(source, \{ id: out\?\.message\?\.id \|\| `local-\$\{Date\.now\(\)\}`, kind, text, read: false, unread: false, \.\.\.\(out\?\.message\?\.destination \? \{ destination: out\.message\.destination \} : \{\}\), \.\.\.how, \.\.\.files, \.\.\.over \}\);/);
+    // (s4r-mt18).
+    assert.match(send, /const how = agentTurn && chat\.live\.steer === "queued" \? \{ queuedAt: chat\.live\.agent \|\| "the agent", \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\) \}\s+: agentTurn && chat\.live\.steer === "tail" \? \{ tailAt: chat\.live\.agent \|\| "the agent" \}\s+: \{\};/);
+    assert.match(send, /const source = chat\.live\.turn;\s+try \{\s+const out = await steerPost\(chat\.live\.runId, \{ kind, text, \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\), \.\.\.\(images\.length \? \{ images \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(useTags\.length \? \{ use: useTags \} : \{\}\), \.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);\s+transcript\.addSteer\(source, \{ id: out\?\.message\?\.id \|\| `local-\$\{Date\.now\(\)\}`, kind, text, read: false, unread: false, \.\.\.\(out\?\.message\?\.destination \? \{ destination: out\.message\.destination \} : \{\}\), \.\.\.how, \.\.\.files, \.\.\.over \}\);/);
     assert.match(app, /body: \{ kind: m\.kind, text: m\.text, from: "harness", \.\.\.\(m\.interrupt \? \{ interrupt: true \} : \{\}\), \.\.\.\(m\.images\?\.length \? \{ images: m\.images \} : \{\}\), \.\.\.\(m\.overrules\?\.length \? \{ overrules: overrulesSent\(m\.overrules\) \} : \{\}\), \.\.\.\(m\.use\?\.length \? \{ use: m\.use \} : \{\}\), \.\.\.\(m\.weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(m\.via \? \{ via: m\.via \} : \{\}\) \} \}\);/);
     // A run that takes words — now, at its next step, or with Filament's next tool answer — steers; one that doesn't
     // queues them.
     assert.deepEqual(["live", "next", "tail", "queue", null].map(agentTakesWords), [true, true, true, false, false]);
     assert.match(app, /if \(agentTurn && chat\.live\.runKind && !agentTakesWords\(chat\.live\.steer\)\) \{\s+toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
     assert.match(app, /if \(live\.runKind === "coding-agent" && !agentTakesWords\(live\.steer\)\) return requeueHeld\(/);
-    assert.equal((menu.match(/Veto this round/g) || []).length, 1, "the loop's alone");
   });
 
   test("a note the agent's turn ended before taking goes out next, from the tab that writes the session, its bubble saying so", () => {
     const unheard = app.slice(app.indexOf("function agentUnheard("), app.indexOf("\n}\n", app.indexOf("function agentUnheard(")));
     // Filament's loop's too, since the owner's of 11-09 (send-rows.test.js runs it).
     assert.match(unheard, /if \(e\?\.type !== "steer-unread" \|\| \(live\.runKind !== "coding-agent" && live\.runKind !== "agent-turn"\) \|\| \(writing\.chainId === chat\.chainId && !writing\.you\)\) return;/);
-    assert.match(unheard, /ids\.has\(s\.id\) && \(s\.kind === "note" \|\| \(s\.kind === "veto" && live\.runKind === "coding-agent"\)\) && !s\.next && !s\.destination && !s\.delivery/, "a note, or a coding agent's veto (k2), once, outside a switch");
+    assert.match(unheard, /ids\.has\(s\.id\) && s\.kind === "note" && !s\.next && !s\.destination && !s\.delivery/, "a note, once, outside a switch");
     assert.match(unheard, /for \(const s of list\) s\.next = true;\s+transcript\.markSteers\(live\.turn\);[\s\S]*?return unheardNext\(chat, list\.map/);
     // (fails before: yes — its pictures were left behind, HarnessV4_Tasks C22)
     assert.match(unheard, /Promise\.all\(list\.map\(steerFiles\)\)\.then\(\(files\) => unheardNext\(chat, list\.map\(\(\/\*\* @type \{any\} \*\/ s, i\) => \(\{ text: s\.text, files: files\[i\], via: via\(s\) \}\)\), said\)\)/, "its pictures go with it");

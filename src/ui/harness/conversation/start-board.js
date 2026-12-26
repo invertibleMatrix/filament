@@ -9,7 +9,6 @@
 // the chat until the first send (NT-D7), and a row it changed has a dot and ↺, which puts back what the start gives (the
 // answer's `base`). The board draws and holds — its host (empty.js) asks the server, and the cards never fetch.
 import { h } from "../../lib/dom.js";
-import { WORDS } from "../lib/words.js";
 import { menu } from "../lib/ui.js";
 import { head, hero, group, row, section, note, link, segmented, slider, switchRow, stackBar, tok, kids, icon } from "../widgets/kit.js";
 import { MODES } from "../composer/mode.js";
@@ -722,9 +721,7 @@ export function createStartBoard(io, o = {}) {
       const reach = kids(reaches.map((n) => chip(n, new Set(t.adds || []))));
       // Its own to do: the loop's other tools, by family. Its agent tool is Filament's, and comes with every chat.
       const itsOwn = groups.map((g) => ({ label: g.label, names: g.names.filter((n) => !AGENT_REACHES.includes(n) && !NOT_ITS_OWN.includes(n)) })).filter((g) => g.names.length);
-      const hands = t.hands === "native"
-        ? `Files and commands: Filament's Read, Write, Edit, Bash, Glob and Grep, in place of ${whoIn()}'s own (its client bridge is native); the web's fetch and search, questions and plans: its own. The loop's switches for these don't reach it.`
-        : `Files, commands, the web's fetch and search, questions and plans: ${whoIn()}'s own tools, so the loop's switches for these don't reach it.`;
+      const hands = `Files, commands, the web's fetch and search, questions and plans: ${whoIn()}'s own tools, so the loop's switches for these don't reach it.`;
       toolsCard.replaceChildren(...kids([
         head(mk, { icon: "wrench", title: "Tools", sub: `${cap(whoIn())}'s own, and what Filament adds`, trailing: tag("tools") }),
         permission,

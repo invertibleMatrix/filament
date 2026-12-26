@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KEY_PROMPT, MERGE_PROMPT, EVERYWHERE_PROMPT } from "../src/services/memory/curator.js";
-import { slotOf } from "../src/services/memory/slots.js";
+import { slotNorm, slotOf, USER_SLOT } from "../src/services/memory/slots.js";
 import { memoryCommand } from "../src/app/commands/mem.js";
 import { questionWords } from "../src/ui/lib/claims.js";
 import { world } from "./fixtures/memory-world.mjs";
@@ -46,6 +46,19 @@ const learned = async (w, id, cwd, text, value, attribute = "background", multi 
   await w.settle();
   return { ...s, id: Number(r.id), filed: r.filed };
 };
+/**
+ * The person's own words, held in every project under `name` (as an accepted question leaves them): beside the others
+ * where the slot holds one already.
+ */
+const everywhere = async (w, name, body) => {
+  const { archive, brain } = w.svc;
+  const slot = `${USER_SLOT}${slotNorm(name)}`;
+  const multi = archive.items.inSlot(null, slot).length > 0;
+  const { itemId } = await brain.remember(body, { kind: "fact", projectId: null, by: "owner" });
+  archive.items.setSlot(itemId, { slot, value: null, multi });
+};
+/** What holds in every project of the user under a name, by its words. */
+const heldOf = (w, name) => w.svc.archive.items.inSlot(null, `${USER_SLOT}${slotNorm(name)}`);
 /** What holds in every project, as a briefing heads it, in a pattern. */
 const EVERYWHERE = "What holds in every project \\(the user's own word\\):";
 /** Words in a pattern. @param {string} s */
@@ -112,23 +125,6 @@ test("none picked is not put again until a further project learns the slot; a va
   });
 });
 
-// (fails before: yes — the briefing read the engine's canonical facts; the user's word of no project had no place in it)
-test("a fact about the user set on the Memory page joins every briefing; setting its name again corrects it, and deleting it retires it", () =>
-  world({ models: { summarizer: "judge" } }, async (w) => {
-    const set = await w.svc.identitySet({ name: "editor", body: "The user edits in Neovim." });
-    assert.equal(set.ok, true, JSON.stringify(set));
-    assert.deepEqual(w.svc.identity().map((/** @type {any} */ f) => [f.name, f.body, f.trust]), [["editor", "The user edits in Neovim.", "user said"]]);
-    const first = await w.session("a", { cwd: "C:\\work\\game" }).send("hello");
-    assert.match(first.seen, new RegExp(`${EVERYWHERE}\\n- \\[i\\d+ fact · user said[^\\]]*\\] The user edits in Neovim\\.`), first.seen);
-    await w.svc.identitySet({ name: "Editor", body: "The user edits in Helix now." });
-    assert.deepEqual(w.svc.identity().map((/** @type {any} */ f) => f.body), ["The user edits in Helix now."], "the same name: its memory corrected");
-    const gone = await w.svc.identityForget({ name: "editor" });
-    assert.equal(gone.ok, true, JSON.stringify(gone));
-    assert.deepEqual(w.svc.identity(), []);
-    const later = await w.session("b", { cwd: "C:\\work\\site" }).send("hello");
-    assert.doesNotMatch(later.seen, /What holds in every project/);
-  }));
-
 // (fails before: yes — the review of f5: the question named its pick nowhere archive `inbox.about` reads, so a pick
 // corrected meanwhile left it open, and accepting it kept the words the user had corrected in every project)
 test("a pick corrected before the question is answered withdraws it", () => {
@@ -181,14 +177,14 @@ test("accepted, a question replaces only what the model said says the same; a mu
     // was held by its whole words, so the same language learned in two projects was asked about all the same)
     await learned(w, "a4", "C:\\work\\game", "The user writes Zig.", "Zig", "languages", true);
     await learned(w, "b4", "C:\\work\\site", "The user writes Zig for tools.", "Zig", "languages", true);
-    // The Memory page: a second language, and deleting it by its id leaves the first.
-    await w.svc.identitySet({ name: "languages", body: "The user writes Zig on weekends." });
+    // The person's own words: a second language, and forgetting it by its id leaves the first.
+    await everywhere(w, "languages", "The user writes Zig on weekends.");
     await w.svc.curator.run(python.prep.project);
-    assert.equal(model.asked.filter((u) => u.includes("· languages")).length, 2, "Zig, kept everywhere on the Memory page, is not put");
-    const langs = w.svc.identity().filter((/** @type {any} */ f) => f.name === "languages");
-    assert.deepEqual(langs.map((/** @type {any} */ f) => f.body), ["The user writes Rust.", "The user writes Zig on weekends."], "beside the other value, not in its place");
-    assert.equal((await w.svc.identityForget({ id: langs[1].id })).ok, true);
-    assert.deepEqual(w.svc.identity().filter((/** @type {any} */ f) => f.name === "languages").map((/** @type {any} */ f) => f.body), ["The user writes Rust."], "the one asked, by its id");
+    assert.equal(model.asked.filter((u) => u.includes("· languages")).length, 2, "Zig, kept everywhere in the person's words, is not put");
+    const langs = heldOf(w, "languages");
+    assert.deepEqual(langs.map((/** @type {any} */ f) => f.text), ["The user writes Rust.", "The user writes Zig on weekends."], "beside the other value, not in its place");
+    assert.equal((await w.svc.brain.forget(`i${langs[1].id}`, { by: "owner", reason: "not so" })).ok, true);
+    assert.deepEqual(heldOf(w, "languages").map((/** @type {any} */ f) => f.text), ["The user writes Rust."], "the one asked, by its id");
   });
 });
 
@@ -204,11 +200,11 @@ test("a slot an open question asks about is not put again, and accepted where th
     await w.svc.curator.run(c.prep.project);
     assert.equal(model.asked.length, 1, "asked about already: not put again");
     assert.equal(w.svc.brain.questions(a.prep.project).length, 1);
-    // Set on the Memory page meanwhile, then the question accepted: one value everywhere, in the question's words.
-    await w.svc.identitySet({ name: "background", body: "The user is a game developer." });
+    // Said by the person meanwhile, then the question accepted: one value everywhere, in the question's words.
+    await everywhere(w, "background", "The user is a game developer.");
     const [q] = w.svc.brain.questions(a.prep.project);
     assert.equal((await w.svc.brain.decide(q.id, "accept", { by: "person" })).ok, true);
-    assert.deepEqual(w.svc.identity().map((/** @type {any} */ f) => [f.name, f.body]), [["background", UNITY]]);
+    assert.deepEqual(heldOf(w, "background").map((/** @type {any} */ f) => f.text), [UNITY]);
   });
 });
 
@@ -253,7 +249,7 @@ test("a handle kept to its project neither sees nor answers a question that woul
 test("the user's value in every project said again in a project retires the project's older learned value", () =>
   world({ models: { summarizer: "judge" } }, async (w) => {
     const old = await learned(w, "a", "C:\\work\\api", "The user edits in VS Code.", "VS Code", "editor");
-    await w.svc.identitySet({ name: "editor", body: "The user edits in Neovim." });
+    await everywhere(w, "editor", "The user edits in Neovim.");
     const kept = w.svc.archive.items.list({}).find((/** @type {any} */ it) => it.project_id == null);
     const again = await learned(w, "b", "C:\\work\\api", "The user edits in Neovim now.", "Neovim", "editor");
     assert.deepEqual([again.id, again.filed], [kept.id, "evidence"]);
@@ -264,7 +260,7 @@ test("the user's value in every project said again in a project retires the proj
 // one, so "said otherwise later" stood on the user's line with nothing saying what it means)
 test("a line of what holds in every project a later session said otherwise is flagged, and the legend says what that means", () =>
   world({ models: { summarizer: "judge" } }, async (w) => {
-    await w.svc.identitySet({ name: "background", body: "The user is a game developer." });
+    await everywhere(w, "background", "The user is a game developer.");
     const kept = w.svc.archive.items.list({}).find((/** @type {any} */ it) => it.project_id == null);
     w.svc.archive.db.prepare("UPDATE items SET created_at = created_at - 60000 WHERE id = ?").run(kept.id);
     const other = await learned(w, "a", "C:\\work\\api", "The user is a web developer.", "web developer");

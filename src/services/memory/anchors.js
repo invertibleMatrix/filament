@@ -160,65 +160,6 @@ export function anchorsFor(text, root, { saidAt = null } = {}) {
   return out;
 }
 
-/** Async equivalent of `gitHead` so anchor creation can avoid blocking the event loop. @param {string} root */
-export async function gitHeadAsync(root) {
-  try {
-    let git = join(root, ".git");
-    const st = await statAhead(git);
-    if (!st) return null;
-    if (st.isFile()) {
-      const m = /^gitdir:\s*(.+)$/m.exec(await readFileAsync(git, "utf8"));
-      if (!m) return null;
-      git = resolve(root, m[1].trim());
-    }
-    const head = (await readFileAsync(join(git, "HEAD"), "utf8")).trim();
-    const ref = /^ref:\s*(.+)$/.exec(head)?.[1];
-    if (!ref) return /^[0-9a-f]{40}$/.test(head) ? head : null;
-    const loose = await readFileAsync(join(git, ref), "utf8").then((s) => s.trim(), () => null);
-    if (loose) return loose;
-    const packed = await readFileAsync(join(git, "packed-refs"), "utf8").catch(() => "");
-    return new RegExp(`^([0-9a-f]{40}) ${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").exec(packed)?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Async equivalent of `anchorsFor`: stats and hashes anchored files off the event loop. @param {string} text @param {string} root @param {{ saidAt?: number | null }} [o] @returns {Promise<Anchor[]>} */
-export async function anchorsForAsync(text, root, { saidAt = null } = {}) {
-  if (!root) return [];
-  const symbols = namedSymbols(text);
-  /** @type {Anchor[]} */
-  const out = [];
-  /** @type {string | null | undefined} */
-  let head;
-  for (const name of namedPaths(text)) {
-    if (out.length >= MAX_ANCHORS) break;
-    const path = isAbsolute(name) ? resolve(name) : resolve(root, name.replace(/[\\/]+/g, "/"));
-    if (!withinFolder(path, root) || sameFolder(path, root) || out.some((a) => a.path === path)) continue;
-    const st = await statAhead(path);
-    if (!st || !(st.isFile() || st.isDirectory())) continue;
-    if (head === undefined) head = await gitHeadAsync(root);
-    if (st.isDirectory()) {
-      out.push({ path, name, kind: /** @type {const} */ ("folder"), hash: null, size: null, mtime: null, head, symbols: [], state: /** @type {AnchorState} */ ("ok") });
-      continue;
-    }
-    const after = saidAt != null && st.mtimeMs > saidAt + SAME_MOMENT_MS;
-    const body = st.size <= HASH_LIMIT ? await readFileAsync(path).catch(() => null) : null;
-    const content = body ? body.toString("utf8") : "";
-    out.push({
-      path,
-      name,
-      kind: /** @type {const} */ ("file"),
-      hash: body && !after ? sha1(body) : null,
-      size: after ? null : st.size,
-      mtime: after ? null : Math.round(st.mtimeMs),
-      head,
-      symbols: body ? symbols.filter((s) => holdsSymbol(content, s)) : [],
-      state: /** @type {AnchorState} */ (after ? "changed" : "ok"),
-    });
-  }
-  return out;
-}
 
 /**
  * Checks anchors against the files, one `stat` per path per check run and a re-hash only when the size or mtime moved;

@@ -1,14 +1,13 @@
 // @ts-check
-// What Filament offers an agent session: the client-bridge mode actually in force, the MCP servers the session is
-// handed (the upstream's own, the chat's, Filament's toolset), the folders it may read besides its own and the
-// steering experiment — decided before the session is opened, and explained on the record after it, so the notes
-// claim only what the agent was really given.
+// What Filament offers an agent session: the MCP servers the session is handed (the upstream's own, the chat's,
+// Filament's toolset) and the folders it may read besides its own — decided before the session is opened, and explained
+// on the record after it, so the notes claim only what the agent was really given.
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentArgs, agentKey, agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
+import { agentArgs, agentKey, agentTitle } from "../../../core/catalogues.js";
 import { agentSkills } from "./agent-skills.js";
 import { grokOffNamed, refusesAtCall } from "./held-calls.js";
 import { heldAtStart, heldWanted } from "./own-agents.js";
@@ -20,7 +19,6 @@ import { CLAUDE_HOOK_EVENTS, atDoor, hookAddress, hookTimeoutS, mcpAddress, with
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { limitsKey, withLifts } from "../../../core/tool-limits.js";
 import { HOOKS_FROM } from "./profile.js";
-import { FILAMENT_HANDS, handsOffOf } from "../../../core/tools-off.js";
 import { RUNTIME } from "../../../core/runtime.js";
 
 /** Filament's MCP relay over stdio (mcp-relay.js), for an agent that takes no MCP server over HTTP. */
@@ -194,20 +192,17 @@ export const CLAUDE_HELD_FOR = Object.freeze({
  * prompt cache written anew (k13; the print asks first, agent/prefix.js): Filament's own tools its server lists to it
  * (app/acp-turn.js `toolsAt` — the checklist with the graph, the visuals, the artifact tool, the project's Space, the
  * team, flow and thread tools), and, where its adapter holds its own back (`holds`: Claude's, `rawMessages`), those
- * `CLAUDE_HELD_FOR` names — in native mode (`native`) only those of a built-in it keeps (`CLAUDE_KEPT_IN_NATIVE`), the
- * rest being off already. `bash_background` moves none: Filament's agent tool or a sub-agent's run, one of
+ * `CLAUDE_HELD_FOR` names. `bash_background` moves none: Filament's agent tool or a sub-agent's run, one of
  * which every harness chat's agent is given, keeps its background shells off already (`CLAUDE_OFF.background`). And
  * what of Filament's the session is given whose coming or going opens it again (k19, prefix.js `AGENT_GIVES`): the
- * browser, memory's tools and the skill tool (the bridge's `switched`); Filament's file tools where it is given them
- * (`hands`: native or steering mode, k18, core/tools-off.js `FILAMENT_HANDS`); and those whose flip moves what its
+ * browser, memory's tools and the skill tool (the bridge's `switched`); and those whose flip moves what its
  * agent's process starts with (`atStart`: own-agents.js `switchesAtStart`), its session opened again in another.
- * @param {{ holds?: boolean, native?: boolean, hands?: boolean, atStart?: readonly string[] }} [o] @returns {readonly string[]}
+ * @param {{ holds?: boolean, atStart?: readonly string[] }} [o] @returns {readonly string[]}
  */
-export const acpSessionSwitches = ({ holds = false, native = false, hands = native, atStart = [] } = {}) => [
+export const acpSessionSwitches = ({ holds = false, atStart = [] } = {}) => [
   ...new Set([
     ...ACP_SWITCHES,
-    ...(holds ? Object.entries(CLAUDE_HELD_FOR).filter(([, tools]) => !native || tools.some((t) => CLAUDE_KEPT_IN_NATIVE.includes(t))).map(([n]) => n) : []),
-    ...(hands ? Object.keys(FILAMENT_HANDS) : []),
+    ...(holds ? Object.keys(CLAUDE_HELD_FOR) : []),
     ...atStart,
   ]),
 ];
@@ -256,14 +251,6 @@ export const CLAUDE_IDLE_OFF = Object.freeze({ idleCompaction: false });
  * after every compaction, which no setting of Claude Code's stops.
  */
 export const CLAUDE_BY_NAME = Object.freeze({ "claude-api": "name-only" });
-/**
- * The built-ins a native session of Claude Code keeps: its Skill, which loads the skills of its own folders and plugins
- * and those built into it (HarnessV4_Skills_Plan S1-4, k4), and its AskUserQuestion, its question to the person, which
- * Filament puts on the page as its ask (k4: no hand of Filament's asks) — each less where the session holds it back.
- * Claude's adapter takes the session's `tools` before `disableBuiltInTools`.
- */
-export const CLAUDE_KEPT_IN_NATIVE = Object.freeze(["Skill", "AskUserQuestion"]);
-
 /**
  * Claude Code's variable of the headers it sends with every model call, `Name: value` a line (read in claude-agent-acp
  * 0.93.0): Filament's ask to add nothing rides it (proxy-twice, core/conversation.js `addsNothing`), so a model call that comes back
@@ -758,8 +745,7 @@ export const configuredMcpServers = (acp) => acpServers(serversFor(acp, [], { ti
 /**
  * Whether an agent takes an MCP server over HTTP, as its answer to `initialize` declares
  * (`agentCapabilities.mcpCapabilities.http`). The URL used to be pushed regardless, so on an agent without HTTP MCP
- * support `native` and `steering` silently never connected — and the leak rate then "measured" a session that was never
- * offered tools. An agent that omits the mcpCapabilities object altogether predates the field and keeps the old
+ * support Filament's tools silently never connected. An agent that omits the mcpCapabilities object altogether predates the field and keeps the old
  * behaviour: unknown is not "no".
  * @param {any} initResult @returns {boolean}
  */
@@ -769,42 +755,8 @@ export const httpMcpOf = (initResult) => {
 };
 
 /**
- * The mode Filament's toolset is offered an agent's session in, one reading for the turn's plan (`planToolset`), the
- * bridge's flips and the chat's print (server.js `agentReopensOn`, k18). `hands`: whether it is given Filament's file
- * tools, in either mode.
- * - One that takes no MCP server over HTTP (`mcpHttpOk`) takes Filament's over stdio, as ACP asks every agent to:
- *   through the relay, where the install holds it (`relay`, the review of 11-10).
- * - `native` switches the agent's built-in tools OFF, so it is never in force unless Filament's replacements can reach
- *   it: an agent that cannot take the MCP server would be left with no tools at all.
- * - Rung 2 (P6): with `steering` on, Filament's toolset is offered though the agent keeps its own built-ins, and the
- *   prompt asks it to prefer Filament's. `native` still means the built-ins are actually off — steering only that the
- *   tools are available and asked for — and the two are kept apart everywhere, as the leak rate means something only
- *   where the agent had a choice. `off` wins: it promises the agent never involves the chat client, but a call to a
- *   Filament tool is routed to the client by McpToolServer (which checks the client's tools, not the bridge), so
- *   steering under `off` would break that promise; both knobs sit in the same form, which makes the pair easy to set by
- *   accident (`steeringWanted` says it was).
- * @param {{ acp: any, upstream: any, bridge: string | undefined, mcpHttpOk: boolean, mcpBase?: unknown, relay?: boolean }} o
- */
-export function toolsetMode({ acp, upstream, bridge, mcpHttpOk, mcpBase = true, relay = relayHere() }) {
-  const nativeCapable = canGoNative(acp, upstream);
-  const relayed = !mcpHttpOk && relay;
-  const mcpOk = mcpHttpOk || relayed;
-  const native = bridge === "native" && nativeCapable && !!mcpBase && mcpOk;
-  const steeringWanted = acp?.steering === true && !native;
-  const steering = steeringWanted && bridge !== "off" && mcpOk;
-  return { nativeCapable, relayed, mcpOk, native, steeringWanted, steering, hands: native || steering };
-}
-
-/**
- * Whether a session was opened in native mode, its built-in tools off, as the record of its open says (the bridge's
- * `conv.opened`, kept across a restart): the mode a session goes on in until it is opened again.
- * @param {any} opened
- */
-export const openedNative = (opened) => opened?.sessionMeta?._meta?.disableBuiltInTools === true;
-
-/**
- * Decide what this turn offers the agent. Pure apart from the token: the caller applies `bridgeEffective` to the
- * turn and `pending` to its MCP-token map. `profile`: the agent's, with what drives saw of it (`readProfile`).
+ * Decide what this turn offers the agent. Pure apart from the token: the caller applies `pending` to its
+ * MCP-token map. `profile`: the agent's, with what drives saw of it (`readProfile`).
  * `line`: the chat's compaction line in tokens, where its turn names one (HarnessV4_Tasks A3) — a side agent's own
  * where `side` (its run names the default share of its window, acp-turn.js); `modelConfig`: the
  * agent's environment sets `CLAUDE_MODEL_CONFIG`; `gitEnv`: what git and gh are told for the chat's folder
@@ -827,7 +779,6 @@ export function planToolset({
   proc,
   profile,
   turn,
-  fullBridge,
   cwd,
   mcpBase,
   memoryWanted,
@@ -862,13 +813,10 @@ export function planToolset({
 }) {
   let pending = null;
   const mcpHttpOk = httpMcpOf(proc.initResult);
-  const { nativeCapable, relayed, mcpOk, native, steeringWanted, steering, hands: toolsetOffered } = toolsetMode({ acp, upstream, bridge: turn.bridge, mcpHttpOk, mcpBase, relay });
-  // What is actually in force, as opposed to what was configured. `native` only happens when the agent can switch
-  // its built-in tools off AND Filament has an MCP base to hand it, so a configured `native` on an agent that cannot
-  // honour it is really `full` — and `full`/`native` with a client that declares no tools falls back to Filament's
-  // own hands. The app shows this because the configured value alone would claim a guarantee the turn did
-  // not get, which is the one thing a "which mode am I in" display must not do.
-  const bridgeEffective = native ? "native" : fullBridge ? "full" : turn.bridge === "off" ? "off" : "prompts";
+  // One that takes no MCP server over HTTP takes Filament's over stdio, as ACP asks every agent to: through the relay,
+  // where the install holds it (the review of 11-10).
+  const relayed = !mcpHttpOk && relay;
+  const mcpOk = mcpHttpOk || relayed;
   // The upstream's own servers and the chat's (HarnessV4_Overnight_Plan OV-D15, OV-D16): ACP carries no server's
   // folder — the chat's start at Filament's MCP door, in the session's — and an address only to an agent that takes MCP
   // over HTTP: one that takes it over stdio alone reaches the chat's through Filament's relay, as it does Filament's own.
@@ -876,7 +824,7 @@ export function planToolset({
   // Another machine's agents' chat (acp-turn.js `fenced`): none of this machine's servers, and Claude Code's own tools
   // that reach past the folder off.
   const fenced = turn.toolsAt?.agentsChat === true;
-  // Hands for the toolset, memory's tools whenever memory is on in a chat it works in (`memoryWanted`; the pending
+  // Memory's tools whenever memory is on in a chat it works in (`memoryWanted`; the pending
   // context keeps `leftOut` for a chat Memory settings leave out, D4 of 11-01, and `confined`, whether the turn's caller
   // reaches its own project's sessions alone), the task graph's for the session's own agent, a
   // graph task's report for a sub-agent on one,
@@ -887,7 +835,7 @@ export function planToolset({
   // project has its Space (the owner's of 11-08, h3), and the background command for a sub-agent (h1, the owner's of
   // 11-08), whatever else it goes without.
   const subWanted = !!turn.toolsAt?.by;
-  const wantMcp = mcpOk && (toolsetOffered || memoryWanted || graphWanted || reportWanted || launchWanted || visualsWanted || artifactsWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted);
+  const wantMcp = mcpOk && (memoryWanted || graphWanted || reportWanted || launchWanted || visualsWanted || artifactsWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted);
   // What the session's tools are shaped for: its program's probed limits, less the cuts the variables it is opened with
   // lift where it takes variables of its own (`CLAUDE_LIFT`, laid in its `env` below), so the shapes and the session
   // say one thing. A cut whose variable the person's own settings set is theirs (`ownLifts`): Claude Code lays it over
@@ -915,21 +863,10 @@ export function planToolset({
     chatWords.push(`acp: ${title} takes no added folders (sessionCapabilities.additionalDirectories), so the chat's are named in its context instead (SS-02): it reads them only as its own rules let it`);
 
   const mcpToken = existingToken || randomBytes(12).toString("hex");
-  // Steering under `off` is refused (`toolsetMode`), and the record says why, rather than quietly doing something the
-  // setting says it will not.
-  if (steeringWanted && !steering && turn.bridge === "off")
-    notes.push(
-      `acp: steering is on but clientBridge is "off", which promises the chat client is never involved — steering was skipped. Use prompts or full to steer.`,
-    );
-  // One note for everything the missing capability cost this turn, so the record explains a `full` where `native`
-  // was configured, a steering setting with nothing to measure, and memory tools that never arrived — and does not
-  // claim any of them. Written only when something was actually wanted; an agent nobody asked for MCP loses nothing.
-  if (!mcpOk && (turn.bridge === "native" || acp.steering === true || memoryWanted || graphWanted || reportWanted || launchWanted || visualsWanted || artifactsWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted)) {
+  // One note for everything the missing capability cost this turn. Written only when something was actually wanted; an
+  // agent nobody asked for MCP loses nothing.
+  if (!mcpOk && (memoryWanted || graphWanted || reportWanted || launchWanted || visualsWanted || artifactsWanted || threadWanted || flowWanted || browserWanted || skillsWanted || askWanted || spaceWanted || subWanted)) {
     const lost = [
-      turn.bridge === "native" && nativeCapable
-        ? "the native toolset (built-in tools left on; behaving as full)"
-        : null,
-      acp.steering === true ? "steering (nothing offered, so no leak rate)" : null,
       memoryWanted ? "the memory tools" : null,
       graphWanted ? "the task graph's tool" : null,
       reportWanted ? "the task's report tool" : null,
@@ -948,12 +885,8 @@ export function planToolset({
       `acp: this agent declares no HTTP MCP support (mcpCapabilities.http), and Filament's relay over stdio ${relayAway()}, so Filament's MCP server was not offered: ${lost.join(", ")}`,
     );
   }
-  // `native` on the pending context means "list the file tools", not "the built-ins are off" — steering needs the
-  // former without the latter.
-  // The person's switches off (`loop.tools`), and Filament's file tools they stand for, where the session is given them
-  // (k18): kept from its list, refused when called, and named in its standing context (`offNamed`).
+  // The person's switches off (`loop.tools`), named in its standing context as the agent knows each (`offNamed`).
   const switchedOff = new Set(Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : []);
-  const handsOff = toolsetOffered ? handsOffOf(switchedOff) : [];
   // An agent that keeps only so much of its servers' tools (`budgetOf`: Antigravity, past its budget the heaviest go
   // unseen), given Filament's server: the bridge splits that budget as the session opens (http/mcp.js `splitFor`, s6
   // g-agy) — Filament's core set first, then the lightest of every server's —, the rest at Filament's door.
@@ -979,7 +912,6 @@ export function planToolset({
       cwd,
       upstream: { id: upstream.id, name: upstream.name || upstream.id, acp },
       at: Date.now(),
-      native: toolsetOffered,
       graph: graphWanted,
       report: reportWanted,
       launch: launchWanted,
@@ -1001,8 +933,6 @@ export function planToolset({
       ...(turn.toolsAt?.space === false ? { space: false } : {}),
       // Filament's checklist kept from it where the person switched the loop's plan off (k13).
       ...(Array.isArray(turn.toolsAt?.off) && turn.toolsAt.off.includes("plan") ? { checklist: false } : {}),
-      // Filament's file tools kept from its list and refused where the person switched them off (k18).
-      ...(handsOff.length ? { handsOff } : {}),
       // What of its agent's budget for its servers' tools its program spends besides, its skills, which the session's
       // split leaves it (s6 g-agy); the split itself the bridge adds as it makes it.
       ...(budget ? { reserve } : {}),
@@ -1044,18 +974,9 @@ export function planToolset({
   // without its own way to start many agents at once (`CLAUDE_OWN_FLOWS`).
   // And a chat whose person switched a tool off goes without Claude Code's own that the switch stands for
   // (`CLAUDE_HELD_FOR`, k13): only an adapter that takes Filament's session options holds them (`rawMessages`).
-  // In native mode its built-in tools are off but those it keeps (`CLAUDE_KEPT_IN_NATIVE`): a switch of one already off
-  // holds nothing back, and moves no option of its session (k18). Filament's hands a switch stands for are kept from its
-  // list instead, where it is given them (`handsOff`).
-  const heldOff = profile.rawMessages ? Object.entries(CLAUDE_HELD_FOR).filter(([n, tools]) => switchedOff.has(n) && (!native || tools.some((t) => CLAUDE_KEPT_IN_NATIVE.includes(t)))) : [];
+  const heldOff = profile.rawMessages ? Object.entries(CLAUDE_HELD_FOR).filter(([n]) => switchedOff.has(n)) : [];
   const blocked = [...new Set([...(subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...((launchWanted || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? [...CLAUDE_OWN_ASK, ...CLAUDE_OWN_FLOWS] : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : []), ...heldOff.flatMap(([, tools]) => tools)])];
   const ownAgents = blocked.length ? { disallowedTools: blocked } : {};
-  // Native mode keeps Claude Code's own Skill and its question to the person (`CLAUDE_KEPT_IN_NATIVE`): its adapter makes
-  // `disableBuiltInTools` an empty tool list, which turns off every built-in, and takes an explicit list first — its file
-  // tools stay Filament's. Less what the session holds back: another machine's agents' chat its Skill, a sub-agent its
-  // question; one that keeps neither is given no list.
-  const keeps = native ? CLAUDE_KEPT_IN_NATIVE.filter((t) => !blocked.includes(t)) : [];
-  const kept = keeps.length ? { tools: keeps } : {};
   // Another machine's agents' chat (acp-turn.js `fenced`, the owner's xd-grants): its Claude Code takes the MCP servers
   // Filament hands it alone (`--strict-mcp-config`) — none of the person's user-level ones, nor the project's own file's —
   // and reads its settings from the project and its local file, never the person's own.
@@ -1079,7 +1000,7 @@ export function planToolset({
   if (instructionsOff && !profile.sessionEnv && agentKey(upstream) === "claude-code")
     notes.push(`acp: ${title} reads its CLAUDE.md files still: its adapter takes no variables of a session's own (before 0.93.0), so the chat's instruction files being off reaches Filament's alone`);
   // What the session is opened without of what the person switched off, as the agent knows each (k13, SS-28): Claude
-  // Code's own held back and Filament's hands kept from its list (k18) — one name where they share it —, Grok Build's
+  // Code's own held back, Grok Build's
   // own that Filament refuses at their call (held-calls.js `grokOffNamed`), those its process started without for this
   // turn's switches (own-agents.js `heldAtStart`: Copilot CLI's) — read from the turn, as a tool its process holds for
   // another reason too, Copilot's `sql` for the task graph's checklist, is the person's switch's only where it is off —,
@@ -1088,7 +1009,7 @@ export function planToolset({
   const checklistOff = switchedOff.has("plan") && wantMcp && graphWanted && !subWanted && !reportWanted;
   const startedWithout = heldAtStart(upstream, heldWanted(turn.toolsAt)).switched.filter((n) => (proc.heldNames || []).includes(n));
   const offNamed = [
-    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null, profile.toolNames ?? null) : []), ...startedWithout, ...handsOff]),
+    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null, profile.toolNames ?? null) : []), ...startedWithout]),
     ...(backgroundOff && profile.sessionEnv && !switchedOff.has("bash") ? ["Bash's run_in_background (its background shells)"] : []),
     ...(checklistOff ? ["Filament's checklist"] : []),
   ];
@@ -1128,8 +1049,7 @@ export function planToolset({
   const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...idle, ...accountToolsOff, ...skills, ...hooks, ...headers } : null;
   if (accountToolsOff.disableClaudeAiConnectors && !settings)
     notes.push(`acp: ${title} may bring its claude.ai account's connectors, skills and plugins into this chat, which has them off: its session takes no settings of Filament's here`);
-  // Where the person's own settings may keep them from Claude Code: what their hook before a call would carry — the
-  // person's objection — is not offered (bridge.js, the steer's `vetoes`).
+  // Where the person's own settings may keep them from Claude Code.
   const hooksOut = hookAt && settings ? (hooksRefused?.(hookAddress(hookAt, CLAUDE_HOOK_EVENTS[0])) ?? null) : null;
   // Where they cannot go, the record says so; where the person's own settings may keep them from Claude Code, so too.
   if (wantMcp && profile.rawMessages && !profile.hooks)
@@ -1159,19 +1079,13 @@ export function planToolset({
   const brief = side || subWanted || turn.sessionPurpose === "worker" || turn.sessionPurpose === "job";
   const cache = profile.sessionEnv ? claudeCacheEnv(turn.cacheTtl ?? (brief ? "5m" : "1h"), ownTtl, prior) : {};
   const env = { ...offs, ...(quietOff ? { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] } : {}), ...lifting, ...cache, ...gitEnv };
-  const options = { ...(turn.sessionPurpose === "job" ? { persistSession: false } : {}), ...thinking, ...ownAgents, ...kept, ...theirs, ...(Object.keys(env).length ? { env } : {}), ...(settings ? { settings } : {}) };
+  const options = { ...(turn.sessionPurpose === "job" ? { persistSession: false } : {}), ...thinking, ...ownAgents, ...theirs, ...(Object.keys(env).length ? { env } : {}), ...(settings ? { settings } : {}) };
   const meta = {
-    ...(native ? { disableBuiltInTools: true } : {}),
     ...(profile.rawMessages ? { claudeCode: { emitRawSDKMessages: RAW_SDK_MESSAGES, ...(Object.keys(options).length ? { options } : {}) } } : {}),
   };
   const sessionMeta = Object.keys(meta).length ? { _meta: meta } : {};
   return {
-    nativeCapable,
-    fullBridge,
     mcpOk,
-    native,
-    steering,
-    toolsetOffered,
     wantMcp,
     mcpServers,
     mcpToken,
@@ -1186,72 +1100,32 @@ export function planToolset({
     sessionMeta,
     dirs,
     chatWords,
-    bridgeEffective,
     pending,
     line: handed,
     compactWindow: given?.window ?? null,
     lineWords: given?.words ?? null,
     hooksOut,
     offNamed,
-    handsOff,
   };
 }
 
 // After the session is established: what was actually offered, on the conversation and on the record.
 export function noteToolset({ plan, conv, turn, offeredNow, memoryWanted, pendingMcp, notes }) {
-  const { wantMcp, mcpToken, toolsetOffered, steering, native, nativeCapable, mcpOk, fullBridge } = plan;
+  const { wantMcp, mcpToken } = plan;
   // What the session opened with of the chat's servers and folders: said where it opened, with it.
   if (offeredNow) notes.push(...plan.chatWords);
   if (wantMcp) {
     conv.mcpToken = mcpToken;
-    // Set only when THIS turn actually handed the agent its MCP servers. Setting them on a plain reuse would make
-    // `tools/list` serve file tools to an agent that was never given the URL, and would let the record claim an
-    // offer that never happened — which is how a 100% leak rate gets read as evidence about a session that was
-    // never offered anything at all.
-    if (offeredNow) {
-      conv.mcpNative = toolsetOffered;
-      conv.steering = steering;
-    }
+    // Whether the session holds the file tools of Filament's that older versions gave some: one opened now has none.
+    if (offeredNow) conv.mcpNative = false;
     pendingMcp.delete(mcpToken);
-    // Say what was actually offered. The old note claimed memory tools whenever the MCP server was attached and the
-    // bridge was not native — which steering now makes false, since it attaches the server for the FILE tools. A
-    // session goes on with what it opened with: one opened without memory's tools that could not be opened again since
+    // A session goes on with what it opened with: one opened without memory's tools that could not be opened again since
     // has none.
     if (memoryWanted && (offeredNow || conv.toolsMemory === true))
-      notes.push(
-        toolsetOffered
-          ? "memory: Filament's memory tools (search, sessions, load, remember, forget) are available through the same MCP server as its file tools"
-          : "memory: the agent can use Filament's memory tools (search, sessions, load, remember, forget) through Filament's MCP server",
-      );
+      notes.push("memory: the agent can use Filament's memory tools (search, sessions, load, remember, forget) through Filament's MCP server");
   } else if (offeredNow) {
     // Opened with none of Filament's servers (its tools went — a chat Memory settings came to leave out, whose only ones
     // they were): the agent holds no address of Filament's, and the one it had finds the session no more.
     conv.mcpToken = null;
   }
-  if (native) {
-    notes.push(
-      `acp: native toolset: the agent's built-in tools are off; Filament's MCP tools (Read, Write, Edit, Bash, Glob, Grep) run through the client (${turn.clientTools.summary().join(", ") || "no client tools: Filament's own hands"})`,
-    );
-  }
-  // `conv.steering` is the SESSION's truth (set only when the toolset was actually handed over); `steering` is what
-  // the config asks for now. They differ exactly when steering was switched on mid-conversation, and the record has
-  // to say which is which rather than claim an offer that never reached the agent.
-  else if (conv.steering)
-    notes.push(
-      `acp: steering (Rung 2 experiment): Filament's tools were offered ALONGSIDE the agent's own built-ins, with an instruction to prefer them. The agent may ignore it — the leak rate on this request says how often it did. Executed by ${turn.clientTools.summary().join(", ") || "no client tools: Filament's own hands"}`,
-    );
-  else if (steering)
-    notes.push(
-      `acp: steering is switched on, but this agent session was started before it, so it was never offered Filament's tools or the instruction — there is nothing to measure yet. It takes effect on the next new session (a new chat starts one).`,
-    );
-  // A capable agent that cannot take the MCP server was already explained by the mcpCapabilities note above; the
-  // "only for agents that can switch their built-in tools off" reason would be the wrong one for it.
-  else if (turn.bridge === "native" && !(nativeCapable && !mcpOk))
-    notes.push(
-      `acp: clientBridge native is only for agents that can switch their built-in tools off (Claude Code); behaving as full`,
-    );
-  else if (fullBridge)
-    notes.push(
-      `acp: client bridge full (${turn.clientTools.summary().join(", ") || "client has no tools; Filament's own hands"})`,
-    );
 }

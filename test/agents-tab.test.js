@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Archive } from "../src/services/memory/archive.js";
-import { MemoryBrain } from "../src/memory-brain.js";
+import { MemoryBrain } from "../src/services/memory/brain.js";
 import { SIDE_ROWS_MOST, sideChatsUnder } from "../src/ui/harness/lib/labels.js";
 import { localDay } from "../src/services/daily-usage.js";
 import { agentsBadge, mineAtWork, sideGroups, withTeams } from "../src/ui/harness/lib/side.js";

@@ -283,8 +283,8 @@ describe("a coding agent's own tools under the chat's redaction", () => {
         cfg.upstreams = [
           { id: "cc", name: "cc", type: "acp", enabled: true, acp: acp({ FAKE_ACP_CLAUDE: "1" }) },
           { id: "ac", name: "ac", type: "acp", enabled: true, acp: acp({}) },
-          // Given Filament's own hands over its MCP server, in its own tools' place.
-          { id: "nt", name: "nt", type: "acp", enabled: true, acp: { ...acp({}), clientBridge: "native", nativeTools: true, nativePageChars: 200 } },
+          // Asks Filament's services for its files and terminals although none is declared.
+          { id: "nt", name: "nt", type: "acp", enabled: true, acp: acp({ FAKE_ACP_ANYWAY: "1" }) },
         ];
         cfg.routes = [
           { match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true },
@@ -360,22 +360,6 @@ describe("a coding agent's own tools under the chat's redaction", () => {
     const [none] = lines(calls).slice(from).filter((c) => c.method === "hook" && c.event === "PostToolUse");
     assert.equal(JSON.parse(none.answer).hookSpecificOutput?.updatedToolOutput, undefined, "nothing to take out: no rewrite to race another hook's");
     assert.deepEqual(lines(seen).slice(at).filter((x) => x.what === "result").map((x) => x.rewritten), [false]);
-  });
-
-  // (fails before: yes — the hands' answers left Filament's MCP door as they were)
-  test("Filament's own hands, where a session is given them: what one reads reaches the agent with the hidden text taken out", async () => {
-    // Its commands run unasked (Auto), so the command below needs no card.
-    const id = await chat("nt/fake-a", { ...redacting, loop: { permissions: "auto" } });
-    const { said } = await turn(id, `~mcpcall Read ${JSON.stringify({ file_path: "a.env" })}`);
-    assert.match(said, /mcp:.*key=\[redacted\]/s, said);
-    assert.ok(!said.includes(SECRET), said);
-    // A command's output past the page ceiling (200 here), kept by its tail: cut as it stood, the cut would fall inside
-    // the secret and keep its end, which no pattern finds alone.
-    const command = `node -e "process.stdout.write('key=${SECRET} '+'.'.repeat(195))"`;
-    // The call's answer alone: the fake says the prompt back after it, the command whole.
-    const ran = (await turn(id, `~mcpcall Bash ${JSON.stringify({ command })}`)).said.split(" echo(")[0];
-    assert.match(ran, /mcp:…[a-z]*\] \.\.\./, ran);
-    assert.ok(!ran.includes("9q "), ran);
   });
 
   // (fails before: yes — p19: what an ACP agent read through its client's file and terminal services reached it as it was)

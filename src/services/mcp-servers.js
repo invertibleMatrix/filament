@@ -205,9 +205,6 @@ export function maskEntry(e) {
   return out;
 }
 
-/** A list with every entry's credentials as the placeholder; anything else as it is. @param {unknown} list */
-export const maskList = (list) => (Array.isArray(list) ? list.map(maskEntry) : list);
-
 /**
  * A list masked entry by entry with `mask` (`maskEntry`, an MCP server's), or the list itself where no entry holds a
  * credential. @param {unknown} list @param {(e: unknown) => unknown} [mask]

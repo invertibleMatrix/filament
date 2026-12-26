@@ -1,8 +1,8 @@
 // Generates docs/PARAMETERS.md from the schema, and docs/COMMANDS.md from
 // the chat commands' registry.
 import { writeFileSync, mkdirSync } from "node:fs";
-import { CONFIG_SCHEMA, RULES, UPSTREAM, ROUTE, isLeaf } from "../src/schema.js";
-import { commandsMarkdown } from "../src/commands.js";
+import { CONFIG_SCHEMA, RULES, UPSTREAM, ROUTE, isLeaf } from "../src/core/schema.js";
+import { commandsMarkdown } from "../src/app/commands/registry.js";
 
 const code = (v) => "`" + (typeof v === "string" ? v : JSON.stringify(v)) + "`";
 // A table cell's words: a `|` in them, as in `@mem off|on`, would end the cell.

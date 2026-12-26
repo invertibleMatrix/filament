@@ -188,7 +188,7 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.ok(notesOf(rec).some((n) => n.startsWith("codex: Filament's hooks trusted in the thread")), notesOf(rec).join("\n"));
     assert.deepEqual(hooksSaid(from), [], "nothing said, and no answer Codex failed");
     const meta = (await runOf(t.runId)).meta;
-    assert.deepEqual([meta.steer, meta.vetoes], ["live", true], "the composer offers an objection");
+    assert.equal(meta.steer, "live");
   });
 
   // (fails before: yes — Filament's note went into the running turn by turn/steer, which Codex's model reads as the
@@ -284,73 +284,6 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.deepEqual((await recordOf(t.runId)).acp?.hooks, { PreToolUse: 1, PostToolUse: 1, Stop: 2 });
   });
 
-  // (fails before: yes — an objection was no kind a Codex run took: the composer sent it as a note)
-  test("the person's objection refuses Codex's next call in the loop's words, and is read once that refusal reached it", async () => {
-    fresh();
-    const id = await session();
-    const from = lines(logs.seen).length;
-    const t = await turn(id, "~hooked");
-    await ran(t.runId);
-    const veto = await steer(t.runId, { kind: "veto", text: "not on main", from: "harness" });
-    await tick();
-    done();
-    await words(t.res);
-    assert.deepEqual(
-      hooksSaid(from).map((s) => [s.event, s.text]),
-      [["PreToolUse", 'Not run: the developer objected before it ran — "not on main". Weigh that before proposing it again.']],
-    );
-    assert.ok(says(await runEvents(t.runId), "steer-read", veto));
-  });
-
-  // (fails before: yes — an objection that came after Codex's last call waited for a call that never came, and went as
-  // the person's next message once its turn had ended)
-  test("the person's objection after Codex's last call goes into its turn as its Stop hook lets it end: theirs, marked as come after its reply, and its turn goes on with it", async () => {
-    fresh();
-    const id = await session();
-    const from = { seen: lines(logs.seen).length, calls: lines(logs.calls).length };
-    const t = await turn(id, "~hooked");
-    await ran(t.runId);
-    const vetoes = [await steer(t.runId, { kind: "veto", text: "no, keep the old name", from: "harness" }), await steer(t.runId, { kind: "veto", text: "and leave the tests be", from: "harness" })];
-    done();
-    assert.match(await words(t.res), /^ran.*heard:no, keep the old name.*heard:and leave the tests be/s);
-    const delivered = lines(logs.calls).slice(from.calls).filter(c => c.method === "turn/steer" || c.method === "thread/inject_items");
-    const steered = delivered.filter(c => c.method === "turn/steer");
-    assert.deepEqual(steered.map(c => c.params.input[0].text), ["no, keep the old name", "and leave the tests be"]);
-    for (const c of steered) {
-      const frame = delivered[delivered.indexOf(c) - 1];
-      assert.equal(frame.method, "thread/inject_items");
-      assert.equal(frame.params.threadId, c.params.threadId);
-      assert.equal(frame.params.items[0].role, "developer");
-      assert.match(frame.params.items[0].content[0].text, /\(objection, arrived after your reply\)/);
-      assert.doesNotMatch(frame.params.items[0].content[0].text, /keep the old name|leave the tests be/);
-    }
-    assert.deepEqual(hooksSaid(from.seen).filter((s) => /keep the old name|leave the tests be/.test(s.text)), [], "never in a hook's words, which its model reads as Filament's");
-    const evs = await runEvents(t.runId);
-    for (const veto of vetoes) {
-      assert.ok(says(evs, "steer-read", veto), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
-      assert.ok(!says(evs, "steer-unread", veto));
-    }
-    const rec = await recordOf(t.runId);
-    assert.equal(rec.acp?.hooks?.Stop, 2, "its Stop hook ran again once its model answered them");
-    assert.ok(notesOf(rec).some((n) => /objected as Codex wrote its last reply — their words went into its turn before its Stop hook let it end/.test(n)), notesOf(rec).join("\n"));
-  });
-
-  test("an objection Codex refuses as its Stop hook runs goes as the person's next message, and its turn ends as it would", async () => {
-    fresh();
-    const id = await session();
-    const t = await turn(id, "~hooked ~stoprefuses");
-    await ran(t.runId);
-    const veto = await steer(t.runId, { kind: "veto", text: "no, keep the old name", from: "harness" });
-    done();
-    assert.equal(await words(t.res), "ran");
-    const evs = await runEvents(t.runId);
-    assert.ok(!says(evs, "steer-read", veto));
-    assert.ok(says(evs, "steer-unread", veto), JSON.stringify(evs.filter((e) => String(e.type).startsWith("steer"))));
-    const notes = notesOf(await recordOf(t.runId));
-    assert.ok(notes.some((n) => /Codex handed back a message sent while it ran; it goes as the next message/.test(n)), notes.join("\n"));
-    assert.ok(!notes.some((n) => n.includes("wrote its last reply")), notes.join("\n"));
-  });
-
   // (fails before: yes — TL-17: the switch refused a Read-only chat's command at Codex's approval alone, whose decline
   // its model reads as "Rejected by user", none of Filament's words)
   test("a Read-only chat's command that changes something is refused at Codex's hook in the loop's words: no approval is asked, and its card says why", async () => {
@@ -399,29 +332,6 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     const cmd = hook("block not on main");
     const t = await turn(await session(undefined, { hooks: [{ on: "pre-tool", tool: "bash", command: cmd }] }), "~hooked echo hi");
     assert.equal(await words(t.res), `refused:Not run: the pre-tool hook \`${cmd}\` blocked Bash — not on main. Take that into account before proposing it again.`);
-  });
-
-  // (fails before: yes — t-codex-hook-cards: Codex starts no item for a call its hook refused, so a command the turn's
-  // own rules refused there left no card on the page; the switch's alone drew one)
-  test("a command the person's objection refuses at Codex's hook leaves its card, vetoed as the loop's, its result the words its model read", async () => {
-    fresh();
-    const id = await session();
-    const t = await turn(id, "~hooked");
-    await ran(t.runId);
-    await steer(t.runId, { kind: "veto", text: "not on main", from: "harness" });
-    await tick();
-    done();
-    await words(t.res);
-    const evs = await runEvents(t.runId);
-    const start = evs.find((e) => e.type === "tool-start" && e.id === "tick_1");
-    assert.ok(start, JSON.stringify(evs.filter((e) => String(e.type).startsWith("tool"))));
-    const end = evs.find((e) => e.type === "tool-end" && e.id === "tick_1");
-    assert.deepEqual([end?.ok, end?.vetoed, end?.refused], [false, true, undefined], JSON.stringify(end));
-    // Filament's copy of the turn answers the call in the words its model read.
-    const work = (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript?work=1`)).json()).turns.at(-1).work;
-    const result = work.flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : [])).find((/** @type {any} */ b) => b?.type === "tool_result" && b.tool_use_id === "tick_1");
-    const text = typeof result?.content === "string" ? result.content : (result?.content || []).map((/** @type {any} */ c) => c.text || "").join("");
-    assert.equal(text, 'Not run: the developer objected before it ran — "not on main". Weigh that before proposing it again.', JSON.stringify(work));
   });
 
   test("a command the person's pre-tool hook blocks at Codex's hook leaves its card, refused by that hook", async () => {

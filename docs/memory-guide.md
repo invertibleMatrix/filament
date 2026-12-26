@@ -5,9 +5,8 @@ every mechanism explained. Written for a reader who is comfortable with algorith
 worked with language models; every model term is defined the first time it matters. The last chapter maps each
 number in the app back to the mechanism that produced it.*
 
-This guide describes the code in `src/services/memory/` (the older `src/memory-*.js` and `src/archive.js` paths it
-names are one-line shims to it), `sidecar/mnemosyne_sidecar.py` and the app's Library › Memory
-(`src/ui/pages/memory.js`). The harness shows the same memory in its Memory instrument and inspector tab. Where a number is a default you can change, the configuration key is named in brackets, for
+This guide describes the code in `src/services/memory/`, `sidecar/mnemosyne_sidecar.py` and the app's Library › Memory
+(`src/ui/harness/library/memory.js`). The harness shows the same memory in its Memory instrument and inspector tab. Where a number is a default you can change, the configuration key is named in brackets, for
 example [`memory.autopilot.turnTokens`]; the full key list is in chapter 13.
 
 ---
@@ -323,7 +322,7 @@ Three stores hold different things:
 |---|---|---|---|
 | **Archive** | What happened: every message of every session, compaction summaries, links between sessions, learned items, the injection log, a search index of your inputs | `node:sqlite`, WAL mode, AES-256-GCM bodies, FTS5 | `<memory folder>/archive.db` |
 | **Engine** | What was learned, recallable by meaning: memories with embeddings, canonical facts, episodic summaries, the knowledge graph | Mnemosyne 3.15.1 in a private Python 3.12, SQLite with `sqlite-vec` and FTS5, `fastembed` | `<memory folder>/mnemosyne/` |
-| **Brain** | Nothing durable: the decisions on each request | JavaScript inside Filament | `src/memory-brain.js` |
+| **Brain** | Nothing durable: the decisions on each request | JavaScript inside Filament | `src/services/memory/brain.js` |
 
 Two processes: Filament (Node) and the engine sidecar (Python), which Filament starts on demand and supervises. They
 talk over the sidecar's stdin and stdout with one JSON object per line: `{"id": 7, "op": "recall", "args": {...}}`
@@ -505,7 +504,7 @@ path: the client waits for it. In practice the whole chapter costs a few millise
 (chapter 18 shows the measured numbers per request); the first request after an engine start pays the engine's start
 time, about a second, once.
 
-Each step names the **trace step** Settings › Requests shows for it (chapter 18).
+Each step names the **trace step** Settings › Requests, in developer mode, shows for it (chapter 18).
 
 ### 5.1 Arrival and routing
 
@@ -676,8 +675,7 @@ short task ("fix lint") has its words, and is recalled for. The blocks are assem
    said, corrected or confirmed, one a line with its id like any memory: six at most, in a tenth of the budget, one in
    a slot about you first (e1, f5).
    - **Where they come from:** a fact a project learned about you that you chose to keep everywhere (chapter 9.3,
-     step 12), one set as an identity fact (chapter 19.5), or one you said outside any project (the
-     Library's *Remember something*, everywhere).
+     step 12), or one you said outside any project (the Library's *Remember something*, everywhere).
    - **Not here:** your rules, preferences and conventions of no project, which are among your rules (step 2); the
      engine's canonical facts, which Filament no longer reads.
 4. **Project**: `Project: <name> (<path>).`
@@ -1244,13 +1242,6 @@ briefing's showing, once a session. When each memory was last used is kept too (
 reads it (chapter 9.3, step 10): every use sets it, a session's later uses of its briefing's memory each as it comes,
 and a fork's, whose briefing is its parent's and has no showing of its own to credit.
 
-**Metrics.** What memory showed, and what the work used, is `GET /api/memory/metrics?days=`
-(7, 30 or 90 days on the page; 1 to 365 through the API): per layer — briefing, turn block, pitfalls and open threads on
-a tool call, corrections, a sub-agent's brief — what was shown, how much was judged and used, the tokens and tokens a
-turn, and the showings of a memory the session had been shown already; then the use rate by whose memory it is (your
-word, the agent's notes, sub-agents' findings, what was learned from sessions), how many memories shown were later
-corrected, and how many fade now. It reads the injection log on disk, so its figures outlive a restart.
-
 **Fading.** For each memory id, Filament counts how many of its showings in a row (newest first, skipping unjudged
 ones) were not used. In `conservative` mode [`memory.autopilot.mode`], a memory with three or more consecutive unused
 showings is dropped from autopilot retrieval, and every unused showing lowers its score by 0.05. Only facts, plain
@@ -1656,9 +1647,7 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
 5. **The cursor.** Each pass that lands moves `learnedThrough` to its last turn, never back. The daily cap
    [`memory.capture.dailyCap`] (200 items) stops item storage: a capped pass does not move the cursor, and the run
    stops there, so those turns are read again on the next run. A backfill is not capped.
-6. The project's curator pass is queued (9.3), and the chain's `meta.lastLearn` and the learner's run list are
-   updated: `GET /api/memory/activity`
-   reads that list.
+6. The project's curator pass is queued (9.3), and the chain's `meta.lastLearn` is updated.
 
 Cost: one call per pass, two with a retry; a session read at its first compaction is usually a few passes. The prompt
 is the session text, which is new each time, so prompt caching does not help here.
@@ -2017,20 +2006,18 @@ rewriting, goal estimates, compaction summaries and their slices alike.
    - **Linked from the dossier:** the first dossier line placed that a page's lines rest on ends with
      `→ page:<name>`, each page once, and a line under the briefing says a search for it gives the page.
    - **Never learned from:** a page is read, never made into memories.
-   - **Reading them:** `GET /api/memory/pages?project=<id>`.
 
    Measured on the golden recall eval's corpus (test/memory-recall-golden.test.js): a question five memories of one topic answer — payments, sales
    tax, discount codes and invoices at checkout — got two of them from a search of memories (87 tokens); with the
    page, all five (153 tokens), where the five memories served as search results take 212.
 
-**Undo.** Every action is a history event of its pass (`r<n>`). `@mem undo r<n>` (or `POST
-/api/memory/curator/runs/<n>/undo`) takes a pass back, newest action first:
+**Undo.** Every action is a history event of its pass (`r<n>`). `@mem undo r<n>` takes a pass back, newest action first:
 - statuses, slots and counts go back to what they were;
 - its dossier and topic pages are set aside (the versions before them are read again), and its questions are
   withdrawn;
 - an action whose memory changed after it is left as it is, and the reply says which.
 
-Nothing is deleted: the undone events stay, marked. `GET /api/memory/curator/runs` lists the passes.
+Nothing is deleted: the undone events stay, marked. `filament log curator` lists the passes.
 
 **Memory's questions.** What would retire or change your own word is asked, never done:
 - two values you said for one thing;
@@ -2440,15 +2427,13 @@ chain }` on memory's own model calls. `rec.changes` holds the `memory: …` note
 Chats you had in other coding agents come in as ordinary archived sessions: listed in the harness's sidebar and on
 Sessions, loadable with `@mem load`, and a source for learning. The harness's **Settings › Import** is the place for
 it (GUIDE, *Imports*): it lists each agent's chats with how they stand, brings what is new or has grown at **Sync
-now** from the agents you switched on (none is until you do), and one chat or a project's from **Browse**. `POST /api/memory/import` is the
-older door: every chat of Claude Code at once, and an existing Mnemosyne database.
+now** from the agents you switched on (none is until you do), and one chat or a project's from **Browse**.
 
 | Source | Found at | Becomes |
 |---|---|---|
 | **Claude Code** | `~/.claude/projects/<slug>/<id>.jsonl` | One chain per file, key `cc:<file name>`, project from the chat's cwd. A command Claude Code answered itself is a command turn; work it began with no message of the person's is the agent's own turn. A chat resumed from another carries `meta.resumedFrom` and, when that chat is in the archive, a `continues` link to it. Claude Code's own compaction summaries become compactions of method `own`. |
 | **Codex** | `~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<id>.jsonl` | One chain per chat, key `cx:<session id>`. A chat Filament started (`originator: Filament`) is a session already and is passed over. A fork is a fork of its source's chain when that one is in the archive. Codex's compactions become compactions, with no summary where Codex sealed it. |
 | **Cursor** | `~/.cursor/projects/<folder name>/agent-transcripts/<id>/<id>.jsonl` | One chain per chat, key `cu:<chat id>`. Cursor keeps no result of a call, no model and no token count: none is written. |
-| **Mnemosyne database** | `~/.hermes/mnemosyne/mnemosyne.db`, also inside WSL distributions (`\\wsl.localhost\<distro>\home\<user>\.hermes\…`) | Copied into the engine's database with SQLite's online backup (inside the distro through `python3` when the file lives in WSL, because a WSL file cannot be locked from Windows), merged or, with *replace*, put in place of the current one; then re-embedded (reindex). |
 
 A chain is found again by its key, and a turn by its place and its message's hash, so importing the same source twice
 adds nothing and a chat that grew gains only its new turns. An imported chain names no model: each turn keeps the
@@ -2533,15 +2518,10 @@ Step catalogue, in the order they usually appear:
 Every `engine <op>` step carries `ms`, `ok`, `rows` for list results, `started` when the engine had to start first
 (a cold start), and `error` on failure. At most 200 steps are kept per request.
 
-### 18.2 The benchmark (*Memory cost per request*)
+### 18.2 What it costs a request
 
-`GET /api/memory/benchmark` and `GET /api/memory/activity`. What Filament did besides is in `filament log`, and
-memory's model calls are in Settings › Requests.
-
-Over the recent traced requests: requests with memory versus without; median, 95th percentile and worst blocking
-time; blocking share of total request time; engine calls and average time per call; average tokens added; tool rounds
-and their time; how many judged replies used the added memory. The per-request table links each row to its timeline.
-Commands and requests where memory stayed out are listed but excluded from the statistics.
+A request's details in Settings › Requests hold its trace. What Filament did besides is in `filament log`, and memory's
+model calls are in Settings › Requests too.
 
 ### 18.3 Memory's own model usage
 
@@ -2708,13 +2688,7 @@ Settings › Usage stats keeps memory's own calls apart from yours, so "your spe
 
 ### 19.5 By the admin API alone
 
-Some of what memory knows has no page, and is read by its route: a session whole with its lineage and its turns
-(`GET /api/memory/sessions/<id>`, `/api/memory/lineage/<id>`, `/api/memory/turns/<id>`), what memory cost each request
-and what was placed in it (chapter 18.2, `GET /api/memory/benchmark`, `/api/memory/activity`), the identity facts
-(`GET`/`POST`/`DELETE /api/memory/identity`: each a memory of yours of no project in a slot about you, six at most in
-every briefing, chapter 5.7, step 3), and the upkeep of the engine's database: `POST /api/memory/hygiene` lists stale or
-noisy rows without changing anything, `/api/memory/diagnose` checks it, `/api/memory/reindex` rebuilds the embeddings
-after their setting changed.
+A session whole is read by its route: `GET /api/memory/sessions/<id>`.
 
 ---
 

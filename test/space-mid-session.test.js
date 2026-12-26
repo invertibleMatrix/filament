@@ -59,7 +59,7 @@ describe("Claude Code over ACP, through the app", () => {
       configure: (cfg, { dataDir }) => {
         // `cli` as Claude's adapter is: it takes MCP over HTTP and opens a session again (session/resume).
         const env = { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_SESSION_CAPS: "resume,close" };
-        cfg.upstreams = [{ id: "cli", name: "cli", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" } }];
+        cfg.upstreams = [{ id: "cli", name: "cli", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env, cwdDefault: dataDir, permissions: "allow-all" } }];
         cfg.routes = [{ match: "coder-*", upstream: "cli", upstreamModel: "{model}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [folder], readerModel: "" };
         cfg.memory.autopilot = { enabled: false };

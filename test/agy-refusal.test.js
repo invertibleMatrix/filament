@@ -6,7 +6,7 @@
 // with Filament's words for the call as its next prompt (acp/bridge.js, refusal-words.js `refusedPrompt`), as the
 // loop's model reads them in the call's result (TL-17): each refusal once a turn. agy asks before every command it runs
 // (the traits `permission.asksSleep`, `permission.asksRead`), and its session runs no hook of Filament's before its
-// calls: the turn's own rules before a call — the person's objection (MT-19), their pre-tool hooks (k8), the sleep rule
+// calls: the turn's own rules before a call — the person's pre-tool hooks (k8), the sleep rule
 // (MT-15) — answer at its ask (app/acp-turn.js `toolsAt.askAnswer`), carried on the same way. The fake plays agy through
 // a program named agy (fixtures/fake-acp-agent.mjs under FAKE_ACP_AGY_STEER, `~agyrun`).
 import { test, describe, before, after } from "node:test";
@@ -159,31 +159,6 @@ describe("Antigravity's turn goes on past a call Filament refused, with Filament
     await deny(bare.runId);
     await bare.body;
     assert.equal(prompts(from).length, 1, "nothing to add to agy's own words for a no");
-  });
-
-  // (fails before: yes — the run took no objection for Antigravity's turn, its asks reaching none of the turn's rules)
-  test("the person's objection refuses the next command agy asks to run, in their words, read once the prompt that carried its turn on took them", async () => {
-    const id = await session("auto");
-    const from = lines(logs.prompts).length;
-    const asked = lines(logs.seen).length;
-    const t = await turn(id, "~agyrun ~tick");
-    await until(() => prompts(from).length > 0, "agy's prompt");
-    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "veto", text: "keep the build", from: "chat" } });
-    assert.equal(r.status, 200, await r.clone().text());
-    writeFileSync(join(ticks, "agyrun"), "");
-    await t.body;
-    const said = prompts(from);
-    assert.equal(said.length, 2, said.join("\n----\n"));
-    assert.ok(said[1].includes('\n- run `rm -rf build`: Not run: the developer objected before it ran — "keep the build". Weigh that before proposing it again.\n'), said[1]);
-    // Refused by the objection, never put to the switch, which in Full access would have run it.
-    assert.deepEqual(answers(asked).map((a) => a.outcome?.optionId), ["deny"]);
-    const events = await runEvents(t.runId);
-    assert.ok(events.some((/** @type {any} */ e) => e.type === "steer-read" && e.kinds?.includes("veto")), "the objection read, its words having reached agy's model");
-    // (fails before: yes — the review of t-codex-hook-cards, sa_05cc015a: its card ended refused, not vetoed as the loop's)
-    const ends = events.filter((/** @type {any} */ e) => e.type === "tool-end" && (e.vetoed || e.refused));
-    assert.deepEqual(ends.map((/** @type {any} */ e) => [e.ok, !!e.vetoed, !!e.refused]), [[false, true, false]], "its card vetoed, as the loop's");
-    const notes = await notesOf(t.runId);
-    assert.ok(notes.some((n) => n.includes("the developer objected to Antigravity's calls before they ran")), notes.join("\n"));
   });
 
   // (fails before: yes — the person's hooks before a call ran on none of agy's)

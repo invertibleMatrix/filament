@@ -16,6 +16,7 @@ import { startApp, parseSse } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { NOBODY_AT_PAGE } from "../src/app/acp-turn.js";
 import { createTurnCollector } from "../src/app/acp-collect.js";
+import { TurnCalls } from "../src/app/acp-render.js";
 import { NODE } from "./helpers/runtime.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -210,7 +211,7 @@ describe("a harness chat's turn sent without its page, on a coding agent (C24)",
   });
 
   // (fails before: yes — the page following the turn read the call's line meant for its sender, beside the call's card)
-  test("the page following such a turn reads it in its own shape: no call's line beside the cards; the sender's reply keeps its lines", async () => {
+  test("the page following such a turn, and its sender's reply, read the agent's words alone: no call's line beside the cards", async () => {
     const t = await turn(await session("coder/fake-a", "ask"), "~permbash");
     await asked(t.runId);
     const page = shim.app.liveWords;
@@ -221,7 +222,8 @@ describe("a harness chat's turn sent without its page, on a coding agent (C24)",
     await permit(t.runId, "deny");
     const said = await words(t.res);
     off();
-    assert.match(said, /⚙ run `Run it`\n✗ Run it — Not run: the developer declined it\.\npermbash: reject/, "the sender's reply says the call in its lines, then the agent's words");
+    assert.match(said, /permbash: reject/, "the agent's words");
+    assert.doesNotMatch(said, /⚙|✗/, "no line of its calls");
     const read = [...sofar.map((/** @type {any} */ b) => b.text), ...pieces.map((p) => p.text || "")].join("");
     assert.doesNotMatch(read, /⚙|✗|Run it/, "the page draws the call as its card alone");
     assert.match(read, /permbash: reject/, "the agent's words reach the page");
@@ -245,10 +247,10 @@ test("a chat's turn its page did not send: the live words and the rounds' anchor
   const page = [];
   const c = createTurnCollector({
     rec: {},
+    calls: new TurnCalls(),
     stream: true,
     wire: /** @type {any} */ ({ streamText: (/** @type {string} */ t) => wire.push(`text:${t}`), streamThought: (/** @type {string} */ t) => wire.push(`thinking:${t}`), breakBlock: () => wire.push("break") }),
     thoughtsMode: "text",
-    renderer: { handle: () => "⚙ run ls" },
     log: () => {},
     progress: () => {},
     harness: false,
@@ -257,7 +259,7 @@ test("a chat's turn its page did not send: the live words and the rounds' anchor
   });
   assert.equal(c.breakBlock(), 0, "the first round: nothing before its cards");
   c.onEvent({ type: "text", text: "Looking." });
-  c.onEvent({ type: "tool", toolCallId: "t1" });
+  c.onEvent({ type: "tool", toolCallId: "t1", phase: "call", title: "ls", kind: "execute" });
   assert.equal(c.breakBlock(), 1, "the second round's cards go after the first round's block");
   c.onEvent({ type: "thought", text: "Hmm." });
   c.onEvent({ type: "text", text: "Found it." });
@@ -266,6 +268,6 @@ test("a chat's turn its page did not send: the live words and the rounds' anchor
   assert.equal(page.filter((p) => p === "end").length, 2, "a block per round, and Filament's line its own");
   assert.ok(!wire.includes("break"), "the sender's reply is not broken");
   const sent = wire.filter((w) => w.startsWith("text:")).map((w) => w.slice(5)).join("");
-  assert.match(sent, /^Looking\.\n⚙ run ls[\s\S]*💭[\s\S]*Hmm\.[\s\S]*Found it\.\n\n_filament: a note_$/, "the call's line, the thought woven in, the note set apart");
+  assert.match(sent, /^Looking\.[\s\S]*💭[\s\S]*Hmm\.[\s\S]*Found it\.\n\n_filament: a note_$/, "the thought woven in, the note set apart");
   assert.equal(c.col.text, sent, "the record keeps what the sender got");
 });

@@ -149,7 +149,7 @@ const OPEN_FRESH_MS = 2500;
  * @returns {import("../router.js").RouteRow[]}
  */
 export function sessionRoutes(a) {
-  const { memory, usage, ops, sessions, replayCompare = null, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, wakesAgain = null, afterStop = () => {}, isDraining = () => false, log = () => {} } = a;
+  const { memory, usage, sessions, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, wakesAgain = null, afterStop = () => {}, isDraining = () => false, log = () => {} } = a;
   /**
    * Whether the chat's turn waits on a question it asked (its park's kind `ask`, run out of time not yet): a message
    * answers it. @param {string} id
@@ -2285,11 +2285,9 @@ export function sessionRoutes(a) {
       "/sessions/:id/compactions/:cid/undo",
       guard(writes(async (r) => sendJson(r.res, 200, await native().undoCompaction(r.params.id, r.params.cid)))),
     ],
-    // Rewind in place (app/sessions/rewind.js): `GET ?turn=N` says what a rewind to before the person's message of turn
-    // N would do — the turns that leave the conversation, each file that goes back and how, and a question that waits
-    // (`asking`, the turn that asked) — nothing moved; `POST`
-    // `{ turn, what: "both" | "conversation" | "files" }` does it; `POST …/rewind/undo` takes back the one that stands,
-    // until the next message.
+    // The files card's Undo (app/sessions/rewind.js): `GET ?turn=N` says which files would go back to before the
+    // person's message of turn N, and how, nothing moved; `POST { turn, what: "files" }` puts them back; `POST
+    // …/rewind/undo` takes that back, until the next message.
     [
       "GET",
       "/sessions/:id/rewind",
@@ -2300,7 +2298,7 @@ export function sessionRoutes(a) {
       "/sessions/:id/rewind",
       guard(writes(async (r) => {
         const b = (await r.json()) || {};
-        return sendJson(r.res, 200, await native().rewindTo(r.params.id, { turn: b.turn, what: b.what ?? "both", hash: b.hash }));
+        return sendJson(r.res, 200, await native().rewindTo(r.params.id, { turn: b.turn, what: b.what, hash: b.hash }));
       })),
     ],
     [
@@ -2357,22 +2355,6 @@ export function sessionRoutes(a) {
         const b = (await r.json()) || {};
         return sendJson(r.res, 200, await native().moveBack(r.params.id, String(b.id || "")));
       })),
-    ],
-    [
-      // Replay-compare (HarnessV2 §10.6): the copy is made and the run opened before the answer; the turns replay behind
-      // it, one `replay-turn` event each, the table on `run-end`.
-      "POST",
-      "/sessions/:id/replay-compare",
-      guard(async (r) => {
-        const b = (await r.json()) || {};
-        if (!replayCompare) throw new Error("no archive: replay-compare is not wired");
-        try {
-          return sendJson(r.res, 202, await replayCompare.start(r.params.id, { settings: b.settings ?? null, defaults: b.defaults === true, turns: b.turns ?? 3, strategy: b.strategy ?? null }));
-        } catch (/** @type {any} */ e) {
-          if (e?.status) return sendJson(r.res, e.status, { error: e.message, ...(e.detail ? { detail: e.detail } : {}) });
-          throw e;
-        }
-      }),
     ],
     [
       "POST",

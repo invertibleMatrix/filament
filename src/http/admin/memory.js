@@ -1,7 +1,6 @@
 // @ts-check
-// The admin API's memory area: the whole `/api/memory/*` surface — engine lifecycle, recall/remember/forget, items,
-// sessions, projects, turns, activity and benchmark, memory's own traffic and per-day usage, identity facts, backup
-// and restore, learning, hygiene, sources and imports. Every route is wrapped in one guard: a local failure (archive,
+// The admin API's memory area: the whole `/api/memory/*` surface — engine lifecycle, remember/forget, items, sessions,
+// projects, claims, memory's own traffic and per-day usage, backup and restore, learning and imports. Every route is wrapped in one guard: a local failure (archive,
 // engine, config) is a 500 — 502 means an upstream failed. Every answer shows an MCP server's credentials as the
 // placeholder (HarnessV4_Settings_Plan HS-D8), and a session's row is sent without its settings layer (`chainShown`).
 import { createHash } from "node:crypto";
@@ -13,13 +12,12 @@ import { mirrorLearnedRule } from "../../app/agent/rules.js";
 import { folderVerdict, networkShare, outsideRootsWords } from "../../app/agent/turn.js";
 import { guard } from "./guard.js";
 import { localDay } from "../../services/records.js";
-import { csvName, spanAsked } from "./usage-query.js";
+import { spanAsked } from "./usage-query.js";
 import { LISTED_KINDS, CLAIM_STATES, CLAIM_FILTER_KEYS, isKindRefusal, isLengthRefusal } from "../../services/memory/brain.js";
 import { isRetired } from "../../services/memory/archive.js";
 import { allowsAlways } from "../../services/memory/permissions.js";
 import { isProcedureRefusal } from "../../services/memory/procedures.js";
 import { OUTCOME_DAYS, OUTCOME_KINDS } from "../../services/memory/outcomes.js";
-import { METRIC_DAYS, METRIC_DAYS_MAX } from "../../services/memory/metrics.js";
 import { WALK_VERSION, onlyGone, ownChangesOf, turnsChanged, walkOf } from "../../adapters/git/changes.js";
 import { remoteKeys } from "../../adapters/git/inspect.js";
 import { folderThere } from "../../adapters/git/folder-there.js";
@@ -325,16 +323,12 @@ export function memoryRoutes(a) {
       const { remoteThread: rt, ...rest } = row;
       return { ...rest, there: a.remoteThreads?.standIn(String(row.id), { rt, archived: !!row.archived }) ?? null };
     });
-  /** Memory's own per-day usage (JSON or CSV), shared by the two paths below. */
+  /** Memory's own per-day usage. */
   const memUsage = async (r) => {
-    const { url, path, res } = r;
+    const { url, res } = r;
     const q = spanAsked(url.searchParams);
     if (q.error) return sendJson(res, 400, { error: q.error });
     const { store, span, whole } = await usage.over("memory", q);
-    if (path.endsWith(".csv")) {
-      res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": csvName("filament-memory-usage", q) });
-      return res.end(store.csv(span));
-    }
     return sendJson(res, 200, {
       today: localDay(),
       days: store.list({ ...span, limit: Number(url.searchParams.get("limit")) || 0 }),
@@ -401,17 +395,6 @@ export function memoryRoutes(a) {
     ],
     [
       "POST",
-      "/memory/recall",
-      guard(async (r) => {
-        const b = await r.json();
-        if (!b?.query) return sendJson(r.res, 400, { error: "query is required" });
-        return sendJson(r.res, 200, {
-          results: await memory.scope({ role: "owner", project: b.project || null }).search(String(b.query), { limit: Number(b.limit) || 10, everywhere: !b.project }),
-        });
-      }),
-    ],
-    [
-      "POST",
       "/memory/remember",
       guard(
         async (r) => {
@@ -440,21 +423,6 @@ export function memoryRoutes(a) {
         if (session && !memory.archive?.hasChain(session)) return sendJson(r.res, 404, { error: "no such session" });
         return sendJson(r.res, 200, await memory.scope({ role: "owner", chain: session }).forget(String(b.id), { reason: b.reason ? String(b.reason) : "forgotten by hand" }));
       }),
-    ],
-    [
-      "GET",
-      "/memory/items",
-      guard((r) =>
-        sendJson(r.res, 200, {
-          items: memory.items({
-            status: r.url.searchParams.get("status") || undefined,
-            kind: r.url.searchParams.get("kind") || undefined,
-            projectId: r.url.searchParams.get("project") || undefined,
-            // At least one: SQLite reads a negative LIMIT as none, which would hand back every item.
-            limit: Math.max(1, Number(r.url.searchParams.get("limit")) || 200),
-          }),
-        }),
-      ),
     ],
     [
       "POST",
@@ -564,14 +532,6 @@ export function memoryRoutes(a) {
         if (!memory.isOpen()) return sendJson(r.res, 503, { error: memory.archiveWhy() });
         const d = memory.turnMemory(r.params.id, n);
         return d ? sendJson(r.res, 200, d) : sendJson(r.res, 404, { error: "no such turn" });
-      }),
-    ],
-    [
-      "GET",
-      "/memory/sessions/:id/lineage",
-      guard((r) => {
-        const l = memory.lineage ? memory.lineage(r.params.id) : null;
-        return l ? sendJson(r.res, 200, l) : sendJson(r.res, 404, { error: "no such session" });
       }),
     ],
     // The turns that changed files, newest first (`?scope=turns`, the Changes pane's History): each one's count of
@@ -824,43 +784,6 @@ export function memoryRoutes(a) {
         return sendJson(r.res, 200, out);
       }),
     ],
-    [
-      "GET",
-      "/memory/turns/:id",
-      guard((r) => {
-        const d = memory.turnDetail(r.params.id);
-        return d ? sendJson(r.res, 200, d) : sendJson(r.res, 404, { error: "no such turn" });
-      }),
-    ],
-    [
-      "POST",
-      "/memory/injection-items",
-      guard(async (r) => {
-        const b = await r.json();
-        if (!Array.isArray(b?.ids)) return sendJson(r.res, 400, { error: "ids (an array) is required" });
-        return sendJson(r.res, 200, { items: await memory.injectionItems(b.ids) });
-      }),
-    ],
-    [
-      "GET",
-      "/memory/activity",
-      guard((r) =>
-        sendJson(r.res, 200, {
-          activity: memory.activity({ limit: Number(r.url.searchParams.get("limit")) || 50 }),
-        }),
-      ),
-    ],
-    [
-      "GET",
-      "/memory/benchmark",
-      guard((r) =>
-        sendJson(
-          r.res,
-          200,
-          memory.benchmark(usage.records, { limit: Number(r.url.searchParams.get("limit")) || 100 }),
-        ),
-      ),
-    ],
     // Memory's own model calls (learning, the engine): the same records and per-day totals the Traffic and Usage pages
     // show for client traffic, kept apart so neither page pollutes the other.
     [
@@ -871,30 +794,6 @@ export function memoryRoutes(a) {
       ),
     ],
     ["GET", "/memory/usage", guard(memUsage)],
-    ["GET", "/memory/usage.csv", guard(memUsage)],
-    // Identity facts (the memory plan's f5): the user's facts that hold in every project, each a claim of no project in a
-    // slot about them: set by its name, deleted by its id (a slot may hold several).
-    ["GET", "/memory/identity", guard(async (r) => sendJson(r.res, 200, { identity: memory.identity() }))],
-    [
-      "POST",
-      "/memory/identity",
-      guard(async (r) => {
-        const b = await r.json();
-        if (typeof b?.name !== "string" || !b.name.trim() || typeof b?.body !== "string" || !b.body.trim()) return sendJson(r.res, 400, { error: "name and body are required" });
-        return sendJson(r.res, 200, await memory.identitySet({ name: b.name.trim(), body: b.body.trim() }));
-      }),
-    ],
-    [
-      "DELETE",
-      "/memory/identity",
-      guard(async (r) => {
-        const b = (await r.json()) || {};
-        const id = typeof b.id === "string" && /^i\d+$/.test(b.id.trim()) ? b.id.trim() : "";
-        const name = typeof b.name === "string" ? b.name.trim() : "";
-        if (!id && !name) return sendJson(r.res, 400, { error: "id or name is required" });
-        return sendJson(r.res, 200, await memory.identityForget(id ? { id } : { name }));
-      }),
-    ],
     ["POST", "/memory/backup", guard(async (r) => sendJson(r.res, 200, await memory.backup()))],
     [
       "GET",
@@ -939,20 +838,6 @@ export function memoryRoutes(a) {
       guard(async (r) => {
         const b = (await r.json()) || {};
         return sendJson(r.res, 200, await memory.scope({ role: "owner", project: b.project || null }).curate());
-      }),
-    ],
-    [
-      "GET",
-      "/memory/curator/runs",
-      guard((r) => {
-        const q = r.url.searchParams;
-        if (!memory.archive) return sendJson(r.res, 503, { error: memory.archiveWhy() });
-        const project = q.get("project");
-        return sendJson(r.res, 200, {
-          runs: memory.archive.curator.list({ ...(project != null ? { projectId: project || null } : {}), limit: Math.min(200, Number(q.get("limit")) || 30) }),
-          model: memory.curatorModel(project || null) || null,
-          queued: memory.curator?.queued() || [],
-        });
       }),
     ],
     // Memory's model (HarnessV3-Memory M6-3, the memory plan's m1): as set, its effort, whether the curator uses it, and
@@ -1060,18 +945,6 @@ export function memoryRoutes(a) {
         return d ? sendJson(r.res, 200, d) : sendJson(r.res, 404, { error: "no such project" });
       }),
     ],
-    // A project's topic pages as a search serves them now (the memory plan's f7).
-    [
-      "GET",
-      "/memory/pages",
-      guard((r) => {
-        const project = r.url.searchParams.get("project");
-        if (!project) return sendJson(r.res, 400, { error: "project is required" });
-        if (!memory.isOpen()) return sendJson(r.res, 503, { error: memory.archiveWhy() });
-        const p = memory.pages(project);
-        return p ? sendJson(r.res, 200, p) : sendJson(r.res, 404, { error: "no such project" });
-      }),
-    ],
     // How models did (M7-D52): the outcomes of the last `days` (30 unless named; up to the year they are kept), in a
     // project or everywhere, of one kind or all, by model and kind. A record the owner reads: nothing routes by it
     // (M7-D54).
@@ -1090,37 +963,6 @@ export function memoryRoutes(a) {
         return sendJson(r.res, 200, memory.outcomes({ project, days, kind }));
       }),
     ],
-    // Memory's metrics (the memory plan's b4): what each layer showed over the last `days` (30 unless named) and what of
-    // it the work used, by day, from the injection log on disk. A record the owner reads: nothing ranks by it.
-    [
-      "GET",
-      "/memory/metrics",
-      guard((r) => {
-        const days = Number(r.url.searchParams.get("days") || METRIC_DAYS);
-        if (!Number.isInteger(days) || days < 1 || days > METRIC_DAYS_MAX) return sendJson(r.res, 400, { error: `days is a whole number from 1 to ${METRIC_DAYS_MAX}` });
-        if (!memory.isOpen()) return sendJson(r.res, 503, { error: memory.archiveWhy() });
-        return sendJson(r.res, 200, memory.metrics({ days }));
-      }),
-    ],
-    [
-      "POST",
-      "/memory/curator/runs/:id/undo",
-      guard(async (r) => {
-        const out = await memory.scope({ role: "owner" }).undo(String(r.params.id));
-        return sendJson(r.res, out.ok ? 200 : 404, out);
-      }),
-    ],
-    [
-      "POST",
-      "/memory/hygiene",
-      guard(async (r) => {
-        const b = (await r.json()) || {};
-        return sendJson(r.res, 200, await memory.hygiene(b));
-      }),
-    ],
-    ["POST", "/memory/diagnose", guard(async (r) => sendJson(r.res, 200, await memory.diagnose()))],
-    ["POST", "/memory/reindex", guard(async (r) => sendJson(r.res, 200, await memory.reindex()))],
-    ["GET", "/memory/sources", guard((r) => sendJson(r.res, 200, memory.sources()))],
     // The harness's Import section (HarnessV4_Import_Plan): the agents with their chats' states, one agent's chats,
     // the person's choices, the chats named brought in, and Sync. A request it cannot take is a 400 in words. The
     // overview names the chats a Sync would bring where it is asked to (`?list=1`, the welcome tour's Your chats), and
@@ -1130,17 +972,6 @@ export function memoryRoutes(a) {
     ["PUT", "/memory/import/prefs", guard(async (r) => { const b = (await r.json()) || {}; return asked(r.res, () => memory.importPrefs(b)); })],
     ["POST", "/memory/import/chosen", guard(async (r) => { const b = (await r.json()) || {}; return asked(r.res, async () => ({ job: await memory.importChosen(b) })); })],
     ["POST", "/memory/import/sync", guard((r) => asked(r.res, async () => ({ job: await memory.importSync() })))],
-    [
-      "POST",
-      "/memory/import",
-      guard(async (r) => {
-        const b = (await r.json()) || {};
-        if (!b.source)
-          return sendJson(r.res, 400, { error: "source is required: claude-code or mnemosyne" });
-        return asked(r.res, () => ({ job: memory.import(b) }));
-      }),
-    ],
-    ["POST", "/memory/mirror", guard(async (r) => sendJson(r.res, 200, { job: memory.mirror() }))],
     [
       "POST",
       "/memory/backfill",

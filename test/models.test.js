@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
-import { invertRoute } from "../src/upstreams.js";
+import { invertRoute } from "../src/core/routing.js";
 import { resolveModelDisplay } from "../src/core/routing.js";
 import { fetchUpstreamModels } from "../src/adapters/providers/http.js";
-import { mergeRules, shapeAnthropic, shapeOpenAI, parseModelSuffix } from "../src/rules.js";
+import { mergeRules, shapeAnthropic, shapeOpenAI, parseModelSuffix } from "../src/core/shaping.js";
 
 test("invertRoute maps upstream names back to agent-facing names", () => {
   assert.equal(invertRoute({ match: "claude-*", upstreamModel: "{model}" }, "claude-opus-5"), "claude-opus-5");

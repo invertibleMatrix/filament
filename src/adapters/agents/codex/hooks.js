@@ -18,7 +18,7 @@ export const FILAMENT_SERVER = "filament";
 /**
  * The events Filament's hooks are given at, each with the fields of Codex's input to it that the hook hands on, by
  * name: a whole value of `${field}` keeps its JSON type (`tool_input` an object, `stop_hook_active` a boolean). Before
- * a call: the person's objection and their own pre-tool hooks refuse it, or their hooks rewrite it, which Codex runs as
+ * a call: the person's own pre-tool hooks refuse it, or rewrite it, which Codex runs as
  * rewritten (app/acp-turn.js `preToolOwn`). After one and
  * as the turn would end: what the turn owes the agent (`hookSaid`). Before a compaction: the person's own pre-compact
  * hooks (k8). Not as the person's message goes in, where Filament has nothing to say.

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AcpBridge } from "../src/acp.js";
+import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { applySessionSettings } from "../src/adapters/agents/acp/configure.js";
 import * as negotiate from "../src/adapters/agents/acp/negotiate.js";
 import { selectCodexModel } from "../src/adapters/agents/codex/bridge.js";

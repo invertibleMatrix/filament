@@ -27,7 +27,7 @@ import { buildAgentTools } from "../src/app/agent-tools.js";
 import { ASK_OWN_TOOL, coderAgentToolFor } from "../src/app/agent/tools.js";
 import { SECRET_OWN_TOOL } from "../src/app/agent/secret-tool.js";
 import { DOOR_SERVED, DOOR_ALONE_SERVED } from "../src/core/mcp-door.js";
-import { MCP_TOOLS, serverInstructions } from "../src/http/mcp.js";
+import { serverInstructions } from "../src/http/mcp.js";
 import { SHIPPED_CARDS } from "../src/services/agent-cards.js";
 import { ESTIMATE_PROMPT } from "../src/services/memory/goal.js";
 
@@ -57,7 +57,7 @@ test("the loop prompt, every offered tool, built-in skills and memory instructio
 });
 
 test("coding-agent MCP tools, standing instructions, briefings and preset cards omit requests for private reasoning", () => {
-  for (const tool of [...MCP_TOOLS, ...buildAgentTools(), DOOR_SERVED, DOOR_ALONE_SERVED, ASK_OWN_TOOL, SECRET_OWN_TOOL])
+  for (const tool of [...buildAgentTools(), DOOR_SERVED, DOOR_ALONE_SERVED, ASK_OWN_TOOL, SECRET_OWN_TOOL])
     assert.doesNotMatch(JSON.stringify(tool), asksForReasoning, tool.name);
   for (const [tag, card] of Object.entries(SHIPPED_CARDS))
     assert.doesNotMatch(JSON.stringify(card), asksForReasoning, tag);

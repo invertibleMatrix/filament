@@ -65,8 +65,11 @@ test("each item names words in the code that produce it today, or the plan's tas
   for (const item of CONTRACT) for (const t of item.by || []) assert.ok(PLAN.has(t), `${item.id}: task ${t} is not the plan's`);
 });
 
-test("every row of the hand score is an item, or folded into the items' rules", () => {
-  const covered = new Set([...CONTRACT.flatMap((i) => i.was || []), ...Object.keys(FOLDED)]);
+/** Rows of the hand score whose feature is gone (12-26): no item asks for them any more. */
+const GONE = Object.freeze(["TE2", "SP2"]);
+
+test("every row of the hand score is an item, folded into the items' rules, or a feature's that is gone", () => {
+  const covered = new Set([...CONTRACT.flatMap((i) => i.was || []), ...Object.keys(FOLDED), ...GONE]);
   assert.deepEqual(HAND.filter((r) => !covered.has(r)), []);
   for (const r of covered) assert.ok(HAND.includes(r), `${r} is no row of the hand score`);
 });

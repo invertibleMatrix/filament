@@ -6,8 +6,7 @@
 // wrote one; Always allow appears where the ask carries the always-allow for its call's shape (`paused.offer`,
 // HarnessV3-Views V3) — from the first ask of a shape (HarnessV4_Tasks E3) — and makes that rule; where the project
 // offers none for a command, Always allow in this chat appears with what it keeps (`paused.keeps`, d-allow): exactly
-// that command, in this chat. One always-row a card. A review rule's ask
-// (HarnessV4_Space_Plan SG-D13) names the rule and has the Reviewer's second look on top, and never Always allow. A
+// that command, in this chat. One always-row a card. A
 // question with choices (HarnessV3-Tools TL-D11) sends the chosen label, or the developer's own words under Other….
 import { h } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
@@ -24,7 +23,6 @@ import { askPick, carryPick, switchPick, transferFits, transferTokens } from "..
 import { LEVELS, prettyModel, codexSpeedName } from "../lib/families.js";
 import { carryStep } from "../widgets/carry.js";
 import { compactingRow } from "./compacting.js";
-import { secondLookView } from "./second-look.js";
 import { unsent } from "./history.js";
 
 /** Why a request whose agent offers only to always allow it asks, under its command or its changes. */
@@ -184,15 +182,13 @@ function changeBlock(mk, c) {
  * @param {any} turn
  * @param {{ onAnswer: (a: PermissionAnswer) => void, onAlways?: (offer: import("../lib/labels.js").Offer) => void,
  *   onAlwaysInChat?: (keeps: import("../lib/labels.js").Keeps) => void }} cb
- * @param {{ h?: typeof h, look?: typeof secondLookView, writes?: boolean }} [o]  the element maker (a test's fake DOM);
- *   `look`: how a second look is drawn (a test's stand-in); `writes`: its answers carry `data-writes`, so a view-only
+ * @param {{ h?: typeof h, writes?: boolean }} [o]  the element maker (a test's fake DOM);
+ *   `writes`: its answers carry `data-writes`, so a view-only
  *   device's page reads the ask and offers none of them (harness.css), as an agent's thread asks
  */
-export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView, writes = false } = {}) {
+export function permissionBlock(turn, cb, { h: mk = h, writes = false } = {}) {
   const p = turn.paused || {};
   const answers = writes ? { "data-writes": "", "data-visitor": "approves" } : {};
-  // A review rule asks (SG-D13): the rule, and the Reviewer's lines on top; no Always allow.
-  const review = typeof p.review === "string" && p.review ? reviewWords(p.review) : null;
   /** @type {Change[]} */
   const changes = Array.isArray(p.changes) ? p.changes : [];
   const left = Number(p.changesLeft) || 0;
@@ -202,14 +198,14 @@ export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView, wr
   const list = choiceList(mk, feedback);
   // The chat's own always-row (d-allow), where the project's does not stand and the card can keep: what it keeps, in
   // the row's words.
-  const keeps = cb.onAlwaysInChat && p.keeps?.commands?.length && !p.offer?.shape && !review && !p.always ? /** @type {import("../lib/labels.js").Keeps} */ (p.keeps) : null;
+  const keeps = cb.onAlwaysInChat && p.keeps?.commands?.length && !p.offer?.shape && !p.always ? /** @type {import("../lib/labels.js").Keeps} */ (p.keeps) : null;
   const kept = keeps ? keepsWords(keeps, p.command) : null;
   // An agent that offers only to always allow it (`always`): Allow grants that, for the rest of its session.
   const options = mk("div", { class: "ix-options", role: "listbox", "aria-label": "Your answer", ...answers },
     p.always
       ? list.option("Allow always", "it runs calls like it without asking again this session", () => cb.onAnswer({ allow: true, words: "" }))
       : list.option("Allow", "only this time", () => cb.onAnswer({ allow: true, words: "" })),
-    p.offer?.shape && !review && !p.always
+    p.offer?.shape && !p.always
       ? list.option("Always allow in this project", offerWords(p.offer), () => {
           cb.onAlways?.(p.offer);
           cb.onAnswer({ allow: true, words: "" });
@@ -221,13 +217,11 @@ export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView, wr
           }, { title: kept.title })
         : null,
     list.option("Deny", "reject it for now", () => cb.onAnswer({ allow: false, words: feedback.value.trim() }), { words: true }));
-  return list.arm(mk("div", { class: `ix-block perm${review ? " is-review" : ""}` },
+  return list.arm(mk("div", { class: "ix-block perm" },
     mk("div", { class: "ix-head" },
       mk("span", { class: "ix-head-ic", html: ICONS.shieldAlert }),
       "Permission required",
-      p.tool ? mk("span", { class: "ix-origin" }, p.tool) : null,
-      review ? mk("span", { class: "ix-rule", title: p.review }, "rule: review · ", mk("code", {}, review.pattern), review.shipped ? ` · ${review.shipped}` : null) : null),
-    review ? look(p.look, { h: mk }).el : null,
+      p.tool ? mk("span", { class: "ix-origin" }, p.tool) : null),
     p.command ? mk("pre", { class: "ix-preview" }, p.command) : null,
     ...changes.map((c) => changeBlock(mk, c)),
     left ? mk("div", { class: "ix-change-more" }, `${left} more file${left === 1 ? "" : "s"} in this change`) : null,
@@ -238,16 +232,6 @@ export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView, wr
     mk("div", { class: "ix-foot", ...answers },
       mk("span", { class: "ix-hint" }, "↑↓ to choose · Enter to confirm"),
       list.confirm)));
-}
-
-/**
- * A review rule as its card names it, from `describeRule`'s words — `bash(git push*--force*) review · Second look
- * before risky commands` —: its pattern, and the switch it is one of, where it is.
- * @param {string} said
- */
-export function reviewWords(said) {
-  const m = /^[^(]*\((.*)\) review(?: · (.+))?$/.exec(said);
-  return m ? { pattern: m[1], shipped: m[2] || "" } : { pattern: said, shipped: "" };
 }
 
 /**

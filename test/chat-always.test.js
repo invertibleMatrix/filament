@@ -229,7 +229,6 @@ describe("the chat's offer on a coding agent's request (d-allow §3)", () => {
     const secret = `node deploy.js --token sk-${"x".repeat(24)}`;
     assert.deepEqual(offered(permits().judge(bash(secret), root)), ["ask", null], "a command its card redacts");
     assert.deepEqual(offered(permits().judge(bash(`node say.js ${"x".repeat(20_500)}`), root)), ["ask", null], "a command its card cuts");
-    assert.deepEqual(offered(permits({ rules: [{ tool: "bash", pattern: "node *", verdict: "review" }] }).judge(bash(A), root)), ["ask", null], "a review rule's ask");
     assert.deepEqual(offered(permits({ rules: [{ tool: "bash", pattern: "node *", verdict: "ask" }] }).judge(bash(A), root)), ["ask", null], "an ask rule's ask");
     assert.deepEqual(offered(permits().judge(bash(A), root, { always: true })), ["ask", null], "an agent's only-always request");
     assert.deepEqual(offered(permits({ modeNow: () => "ask" }).judge([{ name: "write", input: { path: "notes.md", content: "x" } }], root)), ["ask", null], "a change to a file");
@@ -273,7 +272,7 @@ describe("the chat's offer on a coding agent's request (d-allow §3)", () => {
     assert.equal(p.judge([{ name: "powershell", input: { command: A } }], root).verdict, "ask", "the other hand's family");
     // A rule still speaks first, and a refusal is never lifted.
     assert.equal(permits({ rules: [{ tool: "bash", pattern: "node *", verdict: "ask" }] }).judge(bash(A), root).verdict, "ask", "an ask rule speaks for it");
-    assert.equal(permits({ rules: [{ tool: "bash", pattern: "node *", verdict: "review" }] }).judge(bash(A), root).verdict, "ask");
+    assert.equal(permits({ rules: [{ tool: "bash", pattern: "node *", verdict: "ask" }] }).judge(bash(A), root).verdict, "ask");
     assert.equal(permits({ rules: [{ tool: "bash", pattern: "node *", verdict: "deny" }] }).judge(bash(A), root).verdict, "refuse");
     assert.deepEqual([permits({ modeNow: () => "read-only" }).judge(bash(A), root).verdict, permits({ modeNow: () => "read-only" }).judge(bash(A), root).how], ["refuse", "refused (read-only mode)"]);
     assert.equal(permits({ modeNow: () => "auto" }).judge(bash(A), root).how, "ran (auto mode)", "Full access asks nothing: nothing to lift");
@@ -746,11 +745,11 @@ describe("the page: the card's row, its toast, and Remembered rules (d-allow §6
     assert.deepEqual([textOf(rows(wide)[1]), rows(wide)[1].attrs.title], ["Always allow in this chat|don't ask again to run exactly this command", long]);
     const two = /** @type {any} */ (permissionBlock({ paused: { ...paused, keeps: { ...keeps, commands: ["node a.js", "node b.js"] } } }, cb, { h: fakeH }));
     assert.equal(textOf(rows(two)[1]), "Always allow in this chat|don't ask again to run exactly |node a.js| and |node b.js");
-    // One always-row a card: the project's stands alone; a review rule's ask and an agent's only-always have none.
+    // One always-row a card: the project's stands alone; an agent's only-always has none.
     const both = /** @type {any} */ (permissionBlock({ paused: { ...paused, offer: { itemId: null, tool: "bash", shape: "npm test" } } }, cb, { h: fakeH }));
     assert.deepEqual(rows(both).map((r) => textOf(r).split("|")[0]), ["Allow", "Always allow in this project", "Deny"]);
-    for (const more of [{ review: "bash(node *) review" }, { always: true }, { keeps: { ...keeps, commands: [] } }, { keeps: undefined }]) {
-      const none = /** @type {any} */ (permissionBlock({ paused: { ...paused, ...more } }, cb, { h: fakeH, look: /** @type {any} */ (() => ({ el: fakeH("div") })) }));
+    for (const more of [{ always: true }, { keeps: { ...keeps, commands: [] } }, { keeps: undefined }]) {
+      const none = /** @type {any} */ (permissionBlock({ paused: { ...paused, ...more } }, cb, { h: fakeH }));
       assert.equal(rows(none).some((r) => textOf(r).startsWith("Always allow in this chat")), false, JSON.stringify(more));
     }
   });

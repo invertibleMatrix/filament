@@ -13,9 +13,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { AcpBridge } from "../src/acp.js";
+import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { applySessionSettings } from "../src/adapters/agents/acp/configure.js";
-import { selectSdkModel } from "../src/cursor-sdk.js";
+import { selectSdkModel } from "../src/adapters/agents/cursor-sdk.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { disposeTokenCalib, initTokenCalib, observeCountedModel } from "../src/services/token-calib.js";
 import { factsLine, shimLineOf } from "../src/ui/harness/lib/labels.js";

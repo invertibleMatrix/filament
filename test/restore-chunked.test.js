@@ -6,7 +6,7 @@ import fs, { mkdtempSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readLastJsonlRecords, UsageStore } from "../src/usage.js";
+import { readLastJsonlRecords, UsageStore } from "../src/services/records.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const rec = (id, extra = {}) => JSON.stringify({ id, ts: `2026-09-18T00:00:${String(id).padStart(2, "0")}.000Z`, status: "ok", model: "m", ...extra });

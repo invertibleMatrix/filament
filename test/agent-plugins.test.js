@@ -357,7 +357,7 @@ test("Filament's reviewer opens its Claude session without the claude.ai account
   const command = fakeClaude(fresh("reviewer-bin"));
   const shim = await startApp({
     configure: (cfg) => {
-      cfg.upstreams = [{ id: "cc", name: "Claude Code", type: "acp", acp: { command, env: { FAKE_ACP_CALLS: calls, FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", CLAUDE_CONFIG_DIR: home }, cwdDefault: work, permissions: "allow-all", clientBridge: "full" } }];
+      cfg.upstreams = [{ id: "cc", name: "Claude Code", type: "acp", acp: { command, env: { FAKE_ACP_CALLS: calls, FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", CLAUDE_CONFIG_DIR: home }, cwdDefault: work, permissions: "allow-all" } }];
       cfg.routes = [{ match: "coder-*", upstream: "cc", upstreamModel: "{model}", enabled: true }];
       cfg.agentLoop = { enabled: true, permissions: "edit", roots: [work], readerModel: "" };
     },

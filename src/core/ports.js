@@ -356,8 +356,7 @@
  * goes through the chat's redaction (k15), read as its settings stand, else the turn's. `weighs`: the address is a
  * fork's that weighs the person's note beside the running turn (k16): bound to no turn, its calls refused but reading,
  * its hooks answered by its own handle. `ownHooks`: a fork that only reads, bound to no turn — that one, or one writing
- * Filament's summary (AC5-4) —, whose hooks its own handle answers (a fault where it has none). `handsOff`: Filament's hands the person switched off (k18, core/tools-off.js
- * `FILAMENT_HANDS`), kept from the session's list as it opened (or as the turn opening it plans) and refused when called.
+ * Filament's summary (AC5-4) —, whose hooks its own handle answers (a fault where it has none).
  * `results`: the conversation's key at Filament's MCP door (its turn's `toolsAt.door`), the one Filament keeps the
  * session's answers whole under (app/result-store.js, s6 g-results); none where no door holds the chat's servers.
  * `doorAlone`: the session is given Filament's own tools another way (Cursor's SDK, as its custom tools), and its
@@ -366,7 +365,7 @@
  * they went out, which its bridge keeps with the session's token; `asOpened`: at the address of a fork of the session,
  * what was kept so (`McpOpened`), which the fork is answered in place of what the settings would give now — its
  * prompt is the session's, which the provider's cache holds; none where nothing was kept.
- * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, handsOff?: string[], results?: string | null, doorAlone?: boolean,
+ * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, results?: string | null, doorAlone?: boolean,
  *   opened?: ((part: "initialize" | "tools", answer: any) => void) | null, asOpened?: McpOpened | null,
  *   turnId: string | null, graph: boolean, holdsRules?: boolean, report?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean }>) | null,

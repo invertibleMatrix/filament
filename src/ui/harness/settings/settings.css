@@ -1634,33 +1634,6 @@ button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; te
   .prov-tiles > .prov-ptile.is-wide { grid-column: span 3; }
 }
 
-/* A model's backups on its provider's page (lib/model-backups.js, the owner's settings cleanup of 11-09): a row's
-   backups under its name; the backups sheet's numbered rows, each a provider, the name there and its buttons. */
-.mdl-chain { font-size: var(--text-ui-xs); line-height: 1.4; color: var(--aq-label-3); overflow-wrap: anywhere; }
-.mdl-chain.has { color: var(--aq-label-2); }
-.mdl-sheet { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.mdl-brows { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); overflow: hidden; }
-.mdl-brows > .prov-quiet { padding: 12px 14px; }
-.mdl-brow { display: grid; grid-template-columns: 20px minmax(0, 0.8fr) minmax(0, 1.2fr) auto; align-items: center; column-gap: 8px; row-gap: 2px; padding: 8px 10px 8px 12px; }
-.mdl-brow + .mdl-brow { border-top: 1px solid var(--aq-hairline); }
-.mdl-bn {
-  display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--aq-control-hover);
-  font-size: var(--text-ui-2xs); font-weight: 650; color: var(--aq-label-2);
-}
-.mdl-bpick, .mdl-bname { width: 100%; height: 28px; font-size: var(--text-ui-sm); }
-.mdl-bname { font-family: var(--mono); }
-.mdl-bacts { display: flex; gap: 2px; }
-.mdl-bacts .zc-btn { width: 26px; height: 26px; padding: 0; }
-.mdl-bnote-row { grid-column: 2 / -1; }
-.mdl-bnote { font-size: var(--text-ui-xs); line-height: 1.4; color: var(--aq-label-3); }
-.mdl-bnote:empty, .mdl-bnote-row:has(.mdl-bnote:empty) { display: none; }
-.mdl-sentence { margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--aq-label); overflow-wrap: anywhere; }
-@media (max-width: 720px) {
-  .mdl-brow { grid-template-columns: 20px minmax(0, 1fr) auto; }
-  .mdl-bname { grid-column: 2 / -1; grid-row: 2; }
-  .mdl-bnote-row { grid-row: 3; }
-}
-
 /* What a model can do (ui/lib/model-caps.js): a chip per part, styled by who said it — set here (blue), the provider's
    own list (green), your rules (dotted), Filament's built-ins (gray), the model's ids themselves (dashed). */
 .mrows .cap-chip, .tune-sheet .cap-chip {

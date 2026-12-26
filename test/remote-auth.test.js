@@ -420,7 +420,6 @@ test("a pairing's links: the network's listener's https addresses — none of lo
 
 test("the view-only list: reads alone, by the row that answers, each a GET row the admin API has, none that acts", () => {
   assert.equal(viewReads("GET", "/sessions/:id/transcript"), true);
-  assert.equal(viewReads("GET", "/requests/:id/composition"), true);
   assert.equal(viewReads("POST", "/sessions/:id/turns"), false);
   assert.equal(viewReads("POST", "/remote/sign-out"), true, "its own sign-out, the one write");
   assert.equal(viewReads("GET", undefined), false, "no row answers: nothing");

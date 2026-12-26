@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { mirrorArgs } from "../src/services/memory/outbox.js";
 import { survivorOrder } from "../src/services/memory/curator.js";
 import { userBacked } from "../src/services/memory/brain.js";

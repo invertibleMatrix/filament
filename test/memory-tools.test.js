@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryHandle } from "../src/services/memory/port.js";
-import { memoryToolDefs, attachMemoryTools, detachMemoryTools, isMemoryTool, parseReply, ourCalls, otherCalls, mergeJsonRounds, stripOurTools, appendFollowUp, createMemoryToolStream, genericFromStream, executeMemoryTool, sumUsage, clientUsageOf, totalUsageOf, applyCueJson, createCueStream } from "../src/memory-tools.js";
+import { memoryToolDefs, attachMemoryTools, detachMemoryTools, isMemoryTool, parseReply, ourCalls, otherCalls, mergeJsonRounds, stripOurTools, appendFollowUp, createMemoryToolStream, genericFromStream, executeMemoryTool, sumUsage, clientUsageOf, totalUsageOf, applyCueJson, createCueStream } from "../src/app/memory-tools.js";
 
 const sse = (obj, event) => `${event ? `event: ${event}\n` : ""}data: ${JSON.stringify(obj)}\n\n`;
 const events = (text) => text.split("\n\n").filter(Boolean).map((b) => { const d = b.split("\n").find((l) => l.startsWith("data:")).slice(5).trim(); return d === "[DONE]" ? "[DONE]" : JSON.parse(d); });

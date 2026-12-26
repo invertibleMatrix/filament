@@ -11,9 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MemoryService } from "../src/memory-service.js";
-import { MemoryEngine } from "../src/memory-engine.js";
+import { MemoryEngine } from "../src/adapters/sidecar/client.js";
 import { ownWords, PASTED_CHARS } from "../src/services/memory/brain.js";
-import { executeMemoryTool } from "../src/memory-tools.js";
+import { executeMemoryTool } from "../src/app/memory-tools.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeDirs } from "./helpers/wait.js";
 

@@ -220,7 +220,6 @@ export const profiles = {
             env: {},
             cwdDefault: dataDir,
             thoughts: "thinking-block",
-            toolActivity: "text",
             permissions: "allow-all",
             hints: false,
           },

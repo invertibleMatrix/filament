@@ -28,9 +28,9 @@ import { overruleMark } from "./overrule-line.js";
 
 /**
  * The way a message went while a turn ran (the owner's of 11-09): the row of the ⌄ menu — `next-step`, `interrupt`,
- * `stop-and-send`, `when-done`, `veto`, `aside` —, the queue panel's own send on a row (`queue-next-step`), or a note
+ * `stop-and-send`, `when-done`, `aside` —, the queue panel's own send on a row (`queue-next-step`), or a note
  * the turn ended before reading, which Filament sends again as the next message (`unread-note`); and whether the person
- * pressed a key (the send key, the veto key), clicked (the button, the row), or pressed nothing for this send (`auto`:
+ * pressed a key (the send key), clicked (the button, the row), or pressed nothing for this send (`auto`:
  * the unread note, whose first send said its own). The steer says it to the run, which keeps it on its `steer` event;
  * the turn a queued or stopped-and-sent message starts says it in its request's head (api.js `postTurn`).
  * `send`: the name an unread note's send goes by, the same in every window (api.js `noteSendId`).

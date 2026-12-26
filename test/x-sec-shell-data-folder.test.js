@@ -16,7 +16,6 @@ import { FILAMENT_FOLDER_WORDS, createAgentPermits, filamentFolderNamed } from "
 import { readOnlyCommand } from "../src/adapters/tools/read-only-commands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { runHand, safeEnv } from "../src/adapters/tools/hands.js";
-import { McpToolServer } from "../src/http/mcp.js";
 import { execRoutes } from "../src/http/admin/exec.js";
 import { createRouter } from "../src/http/router.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
@@ -287,20 +286,6 @@ test("the loop's own read, grep and glob in their chat under Auto: nothing of th
   }
   assert.ok(!String(await runHand("glob", { pattern: "**/*.key", path: top }, theirs)).includes("owner.key"));
   assert.match(String(await runHand("glob", { pattern: "**/*.key", path: top }, mine)), /owner\.key/);
-});
-
-// (fails before: yes — under Auto Filament's MCP Glob and Grep had no fence in their chat: a search of a folder that holds it listed the owner key)
-test("Filament's MCP Glob and Grep in their chat under Auto: nothing of the data folder; the person's chat finds it", async () => {
-  const srv = new McpToolServer({ bridge: { askClient: async () => "", permitLocal: async () => null, contextForMcpToken: () => null } });
-  const turn = (/** @type {boolean} */ theirs) => ({ done: false, clientTools: { has: () => false }, toolsAt: { ...(theirs ? { agentsChat: true } : {}), dirs: [] } });
-  const theirs = { turn: turn(true), conv: { opened: { fenced: true } }, cwd: proj, upstream: { id: "u", acp: {} }, native: true, modeNow: () => "auto" };
-  const mine = { ...theirs, turn: turn(false), conv: { opened: {} } };
-  assert.ok(!String(await srv.call("Grep", { pattern: "fok_", path: top }, theirs, {})).includes("owner.key"));
-  assert.ok(!String(await srv.call("Glob", { pattern: "**/*.key", path: top }, theirs, {})).includes("owner.key"));
-  await assert.rejects(() => srv.call("Glob", { pattern: "*", path: data }, theirs, {}), /never read Filament's data folder/);
-  await assert.rejects(() => srv.call("Grep", { pattern: "fok_", path: data }, theirs, {}), /never read Filament's data folder/);
-  assert.match(String(await srv.call("Grep", { pattern: "fok_", path: top }, mine, {})), /owner\.key/);
-  assert.match(String(await srv.call("Glob", { pattern: "**/*.key", path: top }, mine, {})), /owner\.key/);
 });
 
 // (fails before: yes — the exec route judged their command by its mode alone: with their grant to run without asking, it ran)

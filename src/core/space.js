@@ -212,8 +212,6 @@ export const spaceFileName = (name) =>
 export const ASK_WHATS = Object.freeze(/** @type {const} */ (["keep", "on", "resume", "tell"]));
 /** How long an ask's reason may be, and a Tell's words; how many chats one Tell names. */
 export const ASK_LIMITS = Object.freeze({ why: 300, words: 1000, chats: 20 });
-/** Its ends that were the person's press: no Bring back, its way back is the thing's own (the Designer). */
-export const ASK_PRESSED = Object.freeze(["kept", "switched on", "resumed", "told"]);
 
 /**
  * Words with the chats they name kept apart: each part its words, or a chat by its chain and its name as the words were

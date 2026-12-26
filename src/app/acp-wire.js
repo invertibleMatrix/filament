@@ -7,7 +7,6 @@ import { sendJson, sseHead } from "./pipeline/respond.js";
 
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
 /** @typedef {{ text: string, nativeThought: string }} Collected  what the turn gathered: the reply text and the thoughts sent as thinking blocks */
-/** @typedef {{ id: string, name: string, args: string, input: any }} ActionCall  a client tool call the agent asked for */
 
 /**
  * @param {object} args
@@ -233,14 +232,6 @@ export function createAgentReply({
     );
     write("data: [DONE]\n\n");
   };
-  /** @param {ActionCall[]} calls */
-  const toolCalls = (calls, withIndex) =>
-    calls.map((c, i) => ({
-      ...(withIndex ? { index: i } : {}),
-      id: c.id,
-      type: "function",
-      function: { name: c.name, arguments: c.args },
-    }));
 
   return {
     extra,
@@ -339,82 +330,6 @@ export function createAgentReply({
       if (format === "anthropic") aev("error", { error: { type: invalid ? "invalid_request_error" : "api_error", message, ...more } });
       else write(`data: ${JSON.stringify({ error: { message, type: invalid ? "invalid_request_error" : "server_error", ...more } })}\n\ndata: [DONE]\n\n`);
       res.end();
-    },
-    /**
-     * The stream ends with the tool calls the agent asked the client to run.
-     * @param {ActionCall[]} calls @param {Record<string, unknown>} usageObj
-     */
-    endWithActions(calls, usageObj) {
-      ensureStart();
-      onFirstByte();
-      if (format === "anthropic") {
-        closeBlock();
-        for (const c of calls) {
-          blockIndex++;
-          aev("content_block_start", {
-            index: blockIndex,
-            content_block: { type: "tool_use", id: c.id, name: c.name, input: {} },
-          });
-          aev("content_block_delta", {
-            index: blockIndex,
-            delta: { type: "input_json_delta", partial_json: c.args },
-          });
-          aev("content_block_stop", { index: blockIndex });
-        }
-        blockType = null;
-        aev("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: usageObj });
-        aev("message_stop", {});
-      } else {
-        oev({ tool_calls: toolCalls(calls, true) });
-        oev({}, "tool_calls");
-        endOpenaiStream(usageObj);
-      }
-      res.end();
-    },
-    /**
-     * The whole reply as JSON, ending with the tool calls the agent asked the client to run.
-     * @param {Collected} col @param {ActionCall[]} calls @param {Record<string, unknown>} usageObj
-     */
-    sendActions(col, calls, usageObj) {
-      onFirstByte();
-      if (format === "anthropic") {
-        const content = [];
-        if (col.nativeThought) content.push({ type: "thinking", thinking: col.nativeThought });
-        if (col.text) content.push({ type: "text", text: col.text });
-        for (const c of calls) content.push({ type: "tool_use", id: c.id, name: c.name, input: c.input });
-        sendJson(
-          res,
-          200,
-          {
-            id: msgId,
-            type: "message",
-            role: "assistant",
-            model,
-            content,
-            stop_reason: "tool_use",
-            stop_sequence: null,
-            usage: usageObj,
-          },
-          extra,
-        );
-      } else {
-        /** @type {Record<string, unknown>} */
-        const message = { role: "assistant", content: col.text || null, tool_calls: toolCalls(calls, false) };
-        if (col.nativeThought) message.reasoning_content = col.nativeThought;
-        sendJson(
-          res,
-          200,
-          {
-            id: msgId,
-            object: "chat.completion",
-            created,
-            model,
-            choices: [{ index: 0, message, finish_reason: "tool_calls" }],
-            usage: usageObj,
-          },
-          extra,
-        );
-      }
     },
     /**
      * The stream ends normally. @param {string} stopReason  already mapped to the wire format

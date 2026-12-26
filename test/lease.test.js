@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { defaultConfig } from "../src/config.js";
 import { fenceWrites, mayWrite } from "../src/files/write-fence.js";
 import { replaceFile, replaceFileSync } from "../src/files/replace-file.js";

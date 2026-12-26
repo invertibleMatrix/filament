@@ -2,8 +2,7 @@
 // A provider's models, as its page in Settings › Providers shows them (HarnessV4_Settings_Plan HS-2, HS-D13): one row
 // per model as the picker shows it — its variants folded in, ▸ for its ids — with a tick for "in the picker", what it
 // can do (a chip per part, styled by who said it), its window, its list price, 30 days' use, how many agents run on it at
-// once across your chats — empty, no limit; a provider's lower hold said under it — Tune ›, its backups under its name
-// and Backups › (lib/model-backups.js, the owner's settings cleanup of 11-09). Under the rows: add a model by name,
+// once across your chats — empty, no limit; a provider's lower hold said under it —, Tune ›. Under the rows: add a model by name,
 // Refresh list, and the models that are not for chat. Each change is kept at once (HS-D4) through the providers' state
 // (lib/providers-state.js), which names the version the page read; what a model's row does is lib/model-acts.js's, shared
 // with a coding agent account's list (lib/account-models.js). Built with an injected `h`, `api` and dialogs, so it runs
@@ -14,7 +13,6 @@ import { openTune } from "../../lib/model-tune.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { providersState, refusedWords } from "./providers-state.js";
-import { chainWords } from "./model-backups.js";
 import { PING_SAYS, btn, familyUse, heldWords, modelActs, pingWords, tuneKit, useWords } from "./model-acts.js";
 
 /** @param {unknown} s */
@@ -74,10 +72,8 @@ export async function openModelPricing(o) {
 /**
  * One provider's models.
  * @param {{ state: ReturnType<typeof import("./providers-state.js").providersState>, id: string,
- *   onToast?: (msg: string, kind?: string) => void, subscribe?: (fn: (msg: any) => void) => () => void, now?: () => number,
- *   backups?: ReturnType<typeof import("./model-backups.js").modelBackups> }} o
- *   `subscribe`: the events stream, for a provider's list found by a save's discovery (`models-discovered`); `backups`:
- *   every model's backups
+ *   onToast?: (msg: string, kind?: string) => void, subscribe?: (fn: (msg: any) => void) => () => void, now?: () => number }} o
+ *   `subscribe`: the events stream, for a provider's list found by a save's discovery (`models-discovered`)
  * @param {import("./model-acts.js").ModelIO} [io]
  * @returns {{ el: HTMLElement, paint: () => void, reopen: () => void }}
  */
@@ -86,7 +82,7 @@ export function createModelRows(o, io = {}) {
   const toast = o.onToast || (() => {});
   const now = o.now || Date.now;
   const acts = modelActs({ state: o.state, id: o.id, paint: () => paint(), toast, now }, io);
-  const { keep, name, pings } = acts;
+  const { keep, pings } = acts;
   const el = m("div", { class: "mrows", "data-upstream": o.id });
   let filter = "";
   // A tick changes its mark in place. Re-rank on open, filter or discovery, before limiting the list.
@@ -124,7 +120,7 @@ export function createModelRows(o, io = {}) {
       el.replaceChildren(m("p", { class: "mrows-quiet" }, o.state.failed() || "Reading its models…"));
       return;
     }
-    void Promise.all([acts.read(u), o.backups?.ready]).then(([[mm, use, cr, held]]) => {
+    void acts.read(u).then(([mm, use, cr, held]) => {
       if (my === seq) draw(u, mm, use, cr, held);
     });
   }
@@ -206,17 +202,9 @@ export function createModelRows(o, io = {}) {
       return m("span", { class: `mrow-fig${set ? "" : " is-none"}`, "data-k": "At once", title: "Each id has its own limit: ▸ shows them" }, set ? `${set} of ${members.length} set` : "no limit");
     };
 
-    /** A model's backups as the view has them, where a route takes it. @param {any} f */
-    const routeOf = (f) => (o.backups ? o.backups.rowOf(u.id, f) : null);
-    /** Its backups under its name, where it has some. @param {any} r */
-    const chainLine = (r) => (r?.backups.length ? m("div", { class: "mdl-chain has" }, chainWords(r)) : null);
-    /** Backups ›, where its backups are set here. @param {any} r @param {string} label */
-    const backupsBtn = (r, label) => (r?.can && o.backups ? btn(m, "Backups ›", "ghost", () => o.backups?.open(r), { label: `Backups for ${label}`, title: `Where ${label} goes when ${who} fails`, class: "mrow-backups" }) : null);
-
     /** @param {any} f */
     const famRows = (f) => {
       const entry = cr.byId.get(f.lead);
-      const route = routeOf(f);
       const lead = f.members.find((/** @type {any} */ x) => x.id === f.lead) || f.members[0];
       const many = f.members.length > 1;
       const open = opened.has(f.id);
@@ -242,7 +230,6 @@ export function createModelRows(o, io = {}) {
             m("div", { class: "mrow-caps" }, ...chips),
             // HC-46: a model in the picker with no list price says what that means, and offers to set one
             price == null && !allOff ? m("div", { class: "mrow-noprice" }, "No price: spend shows tokens only · ", m("button", { type: "button", class: "mrow-link", onclick: () => acts.tune(u, f, cr) }, "Set price")) : null,
-            chainLine(route),
             many ? null : pingLine(lead.id),
             many ? null : heldLine(lead)),
           m("div", { class: "mrow-figs" },
@@ -250,7 +237,7 @@ export function createModelRows(o, io = {}) {
             m("span", { class: `mrow-fig${price == null ? " is-none" : ""}`, "data-k": "Price", title: price == null ? "No list price known: Tune › gives it one; only the cost figures read it" : "List price per million tokens, in / out: Tune › changes it" }, price ?? "–"),
             anyUse ? m("span", { class: "mrow-fig", "data-k": "30 days", title: "Its tokens and spend through this provider in the last 30 days, its ids added up" }, useWords(familyUse(use, u.id, f.members))) : null,
             many ? famLimit(f.members) : limitFig(lead)),
-          m("span", { class: "mrow-acts" }, many ? null : pingBtn(lead.id), btn(m, "Tune ›", "ghost", () => acts.tune(u, f, cr), { title: `What ${f.name} can do here, and its list price`, label: `Tune ${f.name}`, class: "mrow-tune" }), backupsBtn(route, f.name))),
+          m("span", { class: "mrow-acts" }, many ? null : pingBtn(lead.id), btn(m, "Tune ›", "ghost", () => acts.tune(u, f, cr), { title: `What ${f.name} can do here, and its list price`, label: `Tune ${f.name}`, class: "mrow-tune" }))),
         ...(many && open ? f.members.map((/** @type {any} */ x) =>
           m("div", { class: `mrow is-member${isHidden(x) ? " is-off" : ""}`, "data-member": x.id },
             tick(`In the picker: ${x.id}`, x.name, !isHidden(x), !hidable(x), [x.name], hidable(x) ? (isHidden(x) ? "Out of the picker: tick to offer it" : "In the picker: untick to take just this id out") : "A route names it, so it is always offered"),
@@ -358,11 +345,6 @@ export function createModelRows(o, io = {}) {
       acts.stale();
       paint();
     }));
-    if (o.backups)
-      offs.push(o.backups.listen(() => {
-        if (el.isConnected === false) return stop();
-        paint();
-      }));
     if (o.subscribe)
       offs.push(o.subscribe((msg) => {
         if (msg?.type !== "models-discovered") return;

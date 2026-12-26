@@ -71,9 +71,8 @@ export function ruleWords(r) {
     : r.tool === "*" && p === "*" ? ["Runs", "running", "any tool"]
     : ["Runs", "running", `${r.tool}(${p})`];
   if (r.verdict === "deny") return `Never ${does.toLowerCase()} ${what}`;
-  if (r.verdict === "ask") return `Asks before ${doing} ${what}`;
-  // A review rule (HarnessV4_Space_Plan SG-D13): it asks with the Reviewer's five lines first.
-  if (r.verdict === "review") return `Asks with a second look before ${doing} ${what}`;
+  // `review`: a rule of before 0.9.98, which asks now (agent/rules.js `rulesFrom`).
+  if (r.verdict === "ask" || r.verdict === "review") return `Asks before ${doing} ${what}`;
   return `${does} ${what} without asking`;
 }
 

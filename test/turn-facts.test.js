@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { billedByChildren, booksOnSession, foldTurnFacts, lineageParentOf, ownAgentCall } from "../src/core/turn-facts.js";
 import { MemoryService } from "../src/memory-service.js";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, gate } from "./helpers/wait.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";

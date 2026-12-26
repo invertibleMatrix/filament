@@ -240,9 +240,6 @@ test("every engine has every card (D8): what it does not read is greyed under th
   assert.deepEqual([dimOf("tools").length, dimOf("tools")[0].attrs.inert, dimOf("tools")[0].attrs["aria-disabled"]], [1, "", "true"]);
   assert.match(textOf(dimOf("tools")[0]), /^Files\|Read\|Find files\|Search text\|Language servers\|Write\|Edit\|Shell\|.*\|Agents\|Ask you\|Plan\|Reader\|Web\|Fetch a page\|Web search$/, "its own to do, by family; nothing it is handed");
   assert.equal(allWith(dimOf("tools")[0], "inst-seg").length, 0, "the permission mode is not greyed: it reaches the agent");
-  // Its client bridge native: Filament's six hands do its files and commands, and the card says so.
-  board.paint(answer({ engine: { kind: "agent", model: "agent/claude" }, tools: { offered: [], off: [], adds: [], hands: "native", memory: 0, recall: false, mcp: [] } }));
-  assert.match(textOf(card("tools")), /Files and commands: Filament's Read, Write, Edit, Bash, Glob and Grep, in place of Claude Code's own \(its client bridge is native\)/);
   // Skills reach it through Filament's skill tool (HarnessV4_Skills_Plan S1-1), and the instruction files and the box
   // in its context (the parity plan's k5): nothing greyed; the files it reads itself named so.
   // (fails before: yes — the instruction files were greyed and the box off, said to ride the loop's prompt alone)

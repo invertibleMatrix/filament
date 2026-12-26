@@ -581,8 +581,7 @@ export function foldHeader(turn, folded) {
  * A turn's pause as the dock draws it, made one way from the run's live `ask` and from the transcript's `paused` after
  * a reload: its kind and words, the tool that asks, a question's choices (TL-D11), the always-allow waiting for a
  * call's shape (HarnessV3-Views V3) or what the chat's own would keep (d-allow), a command whole with the reason it asks (V6-9), the
- * files a change makes, each as its diff (HarnessV3-ACP, AC3's drive D5), and a review rule with its second look
- * (HarnessV4_Space_Plan SG-D13), and the call a permission waits on, which a press on its card names; and whether it is
+ * files a change makes, each as its diff (HarnessV3-ACP, AC3's drive D5), and the call a permission waits on, which a press on its card names; and whether it is
  * a coding agent's question a stop left open (`cut`), which any engine's next turn answers — nothing else of either.
  * @param {any} p
  */
@@ -599,7 +598,6 @@ export function pauseOf(p) {
     ...(p.reason ? { reason: p.reason } : {}),
     ...(Array.isArray(p.changes) && p.changes.length ? { changes: p.changes } : {}),
     ...(p.changesLeft ? { changesLeft: p.changesLeft } : {}),
-    ...(p.review ? { review: String(p.review), look: p.look || null } : {}),
     ...(p.cut ? { cut: true } : {}),
   };
 }
@@ -1027,7 +1025,6 @@ export function settingChangeWords(path, to, from) {
     case "privacy.redact": return reset ? "Text hidden from the model: inherits again" : `Text hidden from the model: ${countWords(to, "pattern")}`;
     case "loop.verify.afterEdits": return reset ? "Check after each edit: none" : `Check after each edit: ${to}`;
     case "loop.learnedPermissions.enabled": return reset ? "Learning from approvals: the default" : to ? "Learns from approvals" : "Asks every time";
-    case "loop.secondLook": return reset ? "Second look before risky commands: inherits again" : to ? "Second look before risky commands: on" : "Second look before risky commands: off";
     // The forked steer's switch (the owner's of 11-04), by its row's name.
     case "loop.steerFork": return reset ? "Sends your messages straight to the agent: the default" : to ? "Weighs your messages aside" : "Sends your messages straight to the agent";
     case "loop.learnedPermissions.afterApprovals": return reset ? "Offered in Memory after: the default" : `Memory offers a rule after ${Number(to).toLocaleString()} approvals`;

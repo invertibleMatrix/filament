@@ -78,22 +78,11 @@ describe("a coding agent's print", () => {
     const plan = doc({ loop: { tools: { plan: false, agent: false, bash_output: false, bash_background: false } } });
     assert.deepEqual(agentPrint(plan, claude).opens, ["plan"]);
     assert.deepEqual(agentPrint(plan, { reopens: acpSessionSwitches() }).opens, ["plan"]);
-    // (fails before: yes — k18) In native mode Claude's own tools are off but its Skill and its question to the person: a
-    // switch of one already off moves nothing of its own, and Filament's file tools it is given in their place open it
-    // again instead; in steering mode it keeps its own and is given Filament's beside them.
     const off = doc({ loop: { tools: { bash: false, grep: false, web_fetch: false, ask: false } } });
-    const native = { reopens: acpSessionSwitches({ holds: true, native: true }) };
-    assert.deepEqual(agentPrint(off, native).opens, ["ask", "bash", "grep"]);
-    assert.deepEqual(agentPrint(doc({ loop: { tools: { web_fetch: false } } }), native).opens, [], "its WebFetch is off already: nothing opens again");
-    assert.deepEqual(agentPrint(off, { reopens: acpSessionSwitches({ holds: true, hands: true }) }).opens, ["ask", "bash", "grep", "web_fetch"]);
-    assert.deepEqual(agentPrint(off, { reopens: acpSessionSwitches({ hands: true }) }).opens, ["bash", "grep"], "an agent that holds none of its own back: Filament's hands alone");
-    // Its mode moving is no flip of the person's: a switch weighed in one mode and not the other asks nothing; one weighed
-    // in both does. A print kept before k18 weighs none: brought up to date without a card.
-    assert.deepEqual(printChanges(agentPrint(off, claude), agentPrint(off, native)), [], "web_fetch no longer weighed, ask and the hands still off");
-    assert.deepEqual(printChanges(agentPrint(off, claude), agentPrint(doc({ loop: { tools: { grep: false, web_fetch: false, ask: false } } }), native)), ["tools switched on: bash"]);
+    // A print kept before k18 weighs none: brought up to date without a card.
     const before = /** @type {any} */ ({ ...agentPrint(off, claude) });
     delete before.weighs;
-    assert.deepEqual(printChanges(before, agentPrint(off, native)), []);
+    assert.deepEqual(printChanges(before, agentPrint(off, claude)), []);
     // Codex keeps its checklist and its own hands, and its thread opens again for Filament's other tools; Cursor's SDK
     // takes Filament's tools with every message, and nothing opens again.
     const many = doc({ loop: { tools: { plan: false, bash: false, space: false, show_visual: false } } });

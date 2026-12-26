@@ -147,10 +147,6 @@ test("the trace says why memory stayed out; the engine's own model calls come in
   d = app.usage.detail(app.usage.memoryList(1)[0].id); assert.deepEqual(d.memoryFor, { purpose: "engine" }); assert.ok(!app.usage.list(5).some((r) => r.memoryFor), "memory's own calls stay out of the general list"); assert.equal(d.memory, undefined, "never captured");
   const learnLike = await chat({ model: "gpt-x", messages: [{ role: "user", content: "extract" }] }, { authorization: `Bearer ${houseKey()}`, "user-agent": "filament-memory/0.1", "x-filament-memory": "off", "x-filament-memory-purpose": "learn", "x-filament-memory-for": "chain-42" }); assert.equal(learnLike.status, 200);
   d = app.usage.detail(app.usage.memoryList(1)[0].id); assert.deepEqual(d.memoryFor, { purpose: "learn", chain: "chain-42" });
-  const bench = await (await fetch(`http://127.0.0.1:${port}/api/memory/benchmark`)).json();
-  assert.ok(bench.stats.requests >= 3 && bench.stats.withMemory >= 1, JSON.stringify(bench.stats)); assert.ok(bench.rows.some((x) => x.stayedOut) && bench.rows.some((x) => typeof x.blockingMs === "number" && x.engineCalls >= 1));
-  assert.ok(bench.modelCalls.some((x) => x.purpose === "engine") && bench.modelCalls.some((x) => x.purpose === "learn" && x.chain === "chain-42")); assert.ok(bench.learning && Array.isArray(bench.learning.runs));
-  assert.ok(!JSON.stringify(bench).includes("TypeScript with tabs"));
 });
 
 test("@mem commands are answered by Filament without calling the upstream", async () => {
@@ -732,22 +728,6 @@ test("a coding agent's turn carries what memory placed for it, outside the perso
   assert.ok(rec.changes.some((c) => /^acp: Filament's context — /.test(c)), rec.changes.join(" | "));
 });
 
-// (fails before: no — a guard the mutation pass asked for: no agent's tool leg came back with memory's autopilot on)
-test("what answers a coding agent's question to the client, a tool leg, is archived only: memory places nothing on it (HarnessV3-ACP AC4-2)", async () => {
-  const ASK = [{ type: "function", function: { name: "AskUserQuestion", parameters: { type: "object", properties: { questions: { type: "array" } } } } }];
-  const first = [{ role: "system", content: `Working directory: ${dataDir}` }, { role: "user", content: "need perm to indent the TypeScript with tabs" }];
-  const r1 = await chat({ model: "ask/fake-a", tools: ASK, messages: first }, { "x-session-id": "ac4-leg" });
-  const j1 = await r1.json();
-  assert.equal(j1.choices[0].finish_reason, "tool_calls", JSON.stringify(j1).slice(0, 300));
-  const asked = app.usage.list(1)[0];
-  const call = j1.choices[0].message.tool_calls[0];
-  const r2 = await chat({ model: "ask/fake-a", tools: ASK, messages: [...first, { role: "assistant", content: null, tool_calls: [call] }, { role: "tool", tool_call_id: call.id, content: "Allow" }] }, { "x-session-id": "ac4-leg" });
-  assert.match((await r2.json()).choices[0].message.content, /permission:allow/);
-  const leg = app.usage.list(1)[0];
-  assert.deepEqual([asked.memory.position, asked.memory.tools, asked.memory.briefing > 0], ["first", true, true], "the person's leg: memory's whole pass");
-  assert.deepEqual([leg.memory.position, leg.memory.tools, leg.memory.briefing, leg.memory.injected], ["toolLeg", false, 0, 0]);
-});
-
 test("dashboard endpoints: status, sessions, recall, remember reaches the engine, items, activity; mutating calls need JSON", async () => {
   const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
   const saved = await fetch(`http://127.0.0.1:${port}/api/config`, { method: "PUT", headers: H, body: JSON.stringify(state.config) }); assert.equal(saved.status, 200, await saved.text());
@@ -756,11 +736,11 @@ test("dashboard endpoints: status, sessions, recall, remember reaches the engine
   // An untitled row carries its first user text as `preview` (the sidebar's label until a title exists); a titled row carries none.
   const untitled = ss.sessions.find((s) => !s.title); if (untitled) assert.ok(typeof untitled.preview === "string" && untitled.preview.length > 0, JSON.stringify(untitled));
   const titled = ss.sessions.find((s) => s.title); if (titled) assert.equal(titled.preview, null);
-  const rc = await (await fetch(`http://127.0.0.1:${port}/api/memory/recall`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query: "tabs", limit: 3 }) })).json(); const tabs = rc.results.find((x) => /tabs/.test(x.text)); assert.match(String(tabs?.id), /^i\d+$/, "an engine row no item stood behind answers as the claim adopted for it (M2-3)"); assert.equal(tabs.trust, "imported");
+  const scoped = app.memory.scope({ role: "owner" }); const tabs = (await scoped.search("tabs", { limit: 3 })).find((x) => /tabs/.test(x.text)); assert.match(String(tabs?.id), /^i\d+$/, "an engine row no item stood behind answers as the claim adopted for it (M2-3)"); assert.equal(tabs.trust, "imported");
   const rm = await (await fetch(`http://127.0.0.1:${port}/api/memory/remember`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "dashboard note about deploys", kind: "fact" }) })).json(); assert.match(String(rm.id), /^i\d+$/, JSON.stringify(rm)); assert.equal(rm.id, `i${rm.itemId}`);
   // The engine's copy goes by the outbox, off the request path (M2-2): the test waits for it to land, not for the reply.
   await until(() => ops().some((o) => o.op === "remember" && o.args.content === "dashboard note about deploys" && o.args.metadata?.kind === "fact"), "the engine to receive the remember");
-  const items = await (await fetch(`http://127.0.0.1:${port}/api/memory/items`)).json(); assert.ok(items.items.length >= 1);
+  assert.ok(app.memory.archive.items.list({}).length >= 1);
   // A claim's history (M2-4), by the dashboard's number or by the id a line shows; the owner's remember is the first event.
   const hist = await (await fetch(`http://127.0.0.1:${port}/api/memory/items/${rm.itemId}/history`)).json();
   assert.equal(hist.id, rm.id); assert.deepEqual(hist.events.map((e) => [e.action, e.by]), [["created", "owner"]]);
@@ -768,27 +748,7 @@ test("dashboard endpoints: status, sessions, recall, remember reaches the engine
   const none = await fetch(`http://127.0.0.1:${port}/api/memory/items/999999/history`); assert.equal(none.status, 404); assert.match((await none.json()).error, /no memory i999999/);
   const filed = await (await fetch(`http://127.0.0.1:${port}/api/memory/remember`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "the pq project deploys on fridays", project: "pq" }) })).json();
   assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/memory/items/${filed.itemId}/history`)).json()).project, "pq", "filed in the project the dashboard named");
-  // Searched once the engine holds it, as the first: its copy goes by the outbox.
-  await until(() => ops().some((o) => o.op === "remember" && o.args.content === "the pq project deploys on fridays"), "the engine to receive the project's remember");
-  const scoreOf = async (body) => (await (await fetch(`http://127.0.0.1:${port}/api/memory/recall`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json()).results.find((x) => x.id === filed.id)?.score;
-  const everywhere = await scoreOf({ query: "pq project deploys fridays" });
-  const inPq = await scoreOf({ query: "pq project deploys fridays", project: "pq" });
-  assert.ok(inPq > everywhere, `a search in the project ranks its own claims first (${inPq} vs ${everywhere})`);
-  const act = await (await fetch(`http://127.0.0.1:${port}/api/memory/activity`)).json(); assert.ok(act.activity.length >= 1); assert.ok(!JSON.stringify(act).includes("TypeScript with tabs"));
   const bad = await fetch(`http://127.0.0.1:${port}/api/memory/remember`, { method: "POST", headers: { "content-type": "text/plain", origin: "http://evil.example" }, body: "x" }); assert.ok(bad.status >= 400);
-});
-
-// (fails before: yes — the bug hunt of 10-30, a Low: a negative limit reached SQLite as a LIMIT of none, and every item
-// came back)
-test("the items list gives at least one and no more than it is asked: a negative limit is not every item", async () => {
-  for (const text of ["the build runs on the night shift", "the night shift reads the build's log"])
-    await fetch(`http://127.0.0.1:${port}/api/memory/remember`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, kind: "fact" }) });
-  const count = async (/** @type {string} */ limit) => (await (await fetch(`http://127.0.0.1:${port}/api/memory/items?limit=${limit}`)).json()).items.length;
-  const all = await count("1000");
-  assert.ok(all >= 2, "two items at least, so a cap shows");
-  assert.equal(await count("-1"), 1);
-  assert.equal(await count("1"), 1);
-  assert.equal(await count("0"), Math.min(all, 200), "none named: the 200 it gives by default, as before");
 });
 
 // HarnessV3-AtHome AH-D1: memory is on for everyone, so Filament's own line in front of a reply must never land where it

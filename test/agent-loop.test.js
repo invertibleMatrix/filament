@@ -1416,7 +1416,7 @@ describe("the agent loop", () => {
     assert.ok(types.indexOf("steer") < types.indexOf("tool-start") && types.indexOf("steer-read") < types.indexOf("tool-start"), types.join(","));
   });
 
-  test("veto and stop typed while the model decides act before the tools run: a veto refuses the round's calls in words, a stop ends the turn", async () => {
+  test("a stop typed while the model decides acts before the tools run: the turn ends, none of the round's calls run", async () => {
     let round = 0;
     const steerLive = async (kind, textMsg) => {
       const { runs } = await (await shim.api("/api/runs?kind=agent-turn")).json();
@@ -1425,30 +1425,19 @@ describe("the agent loop", () => {
       const s = await shim.api(`/api/runs/${live.id}/steer`, { method: "POST", body: { kind, text: textMsg, from: "chat" } });
       assert.equal(s.status, 200);
     };
-    brain = async (call) => {
+    brain = async () => {
       round++;
-      if (round === 1) {
-        await steerLive("veto", "not the notes, look at src");
-        return reply([toolUse("v1", "write", { path: "notes/x.txt", content: "NEVER-WRITTEN" }), toolUse("v2", "read", { path: "notes/a.txt" })], "tool_use");
-      }
-      const last = call.body.messages.at(-1);
-      assert.equal(last.content.length, 2, "both refusals, no steering block: the veto is the results");
-      assert.equal(last.content[0].is_error, true);
-      assert.match(last.content[0].content, /Not run: the developer objected before it ran — "not the notes, look at src"/);
-      assert.equal(last.content[1].tool_use_id, "v2");
+      if (round === 1) return reply([toolUse("v1", "read", { path: "notes/a.txt" })], "tool_use");
       await steerLive("stop", "enough");
-      return reply([toolUse("v3", "read", { path: "notes/a.txt" })], "tool_use");
+      return reply([toolUse("v2", "write", { path: "notes/x.txt", content: "NEVER-WRITTEN" })], "tool_use");
     };
     up.reset();
     const r = await ask({ messages: [{ role: "user", content: "go" }] });
     const j = await r.json();
-    assert.match(text(j.content), /the developer stopped this turn after 0 tool calls — "enough"/);
-    assert.ok(!existsSync(join(root, "notes", "x.txt")), "nothing vetoed ran");
+    assert.match(text(j.content), /the developer stopped this turn after 1 tool call — "enough"/);
+    assert.ok(!existsSync(join(root, "notes", "x.txt")), "nothing ran past the stop");
     const evts = await eventsOf(r.headers.get("x-filament-request-id"));
-    const vetoed = evts.find((e) => e.type === "vetoed");
-    assert.deepEqual({ round: vetoed.round, tasks: vetoed.tasks, text: vetoed.text }, { round: 1, tasks: 2, text: "not the notes, look at src" });
-    assert.equal(evts.filter((e) => e.type === "tool-end" && e.vetoed).length, 2);
-    assert.ok(!evts.some((e) => e.type === "tool-start" && e.id === "v3"), "the stop landed before round 2's tool ran");
+    assert.ok(!evts.some((e) => e.type === "tool-start" && e.id === "v2"), "the stop landed before round 2's tool ran");
     assert.equal(evts.at(-1).summary.rounds, 2);
     assert.equal(evts.at(-1).status, "stopped");
   });
@@ -1470,7 +1459,7 @@ describe("the agent loop", () => {
       round++;
       if (round === 1) {
         await steerLive("note", "also mention the tests");
-        await steerLive("veto", "not in bullet points");
+        await steerLive("note", "not in bullet points");
         return reply([{ type: "text", text: "All done: the file is written." }]);
       }
       second = call.body;
@@ -1486,9 +1475,9 @@ describe("the agent loop", () => {
     const said = msgs.at(-1).content.at(-1).text;
     assert.match(said, /Message from the developer, relayed by Filament \(2 messages\)/);
     assert.match(said, /- also mention the tests/);
-    assert.match(said, /- \(objection, arrived after your reply\) not in bullet points/, "a veto after a reply with no tool calls objects to the reply");
+    assert.match(said, /- not in bullet points/);
     const evts = await eventsOf(r.headers.get("x-filament-request-id"));
-    assert.deepEqual(evts.filter((e) => e.type === "steer-read").flatMap((e) => e.kinds), ["note", "veto"], "both read");
+    assert.deepEqual(evts.filter((e) => e.type === "steer-read").flatMap((e) => e.kinds), ["note", "note"], "both read");
     assert.ok(!evts.some((e) => e.type === "steer-unread"), "nothing left unread");
     assert.equal(evts.at(-1).status, "done");
     assert.equal(evts.at(-1).summary.rounds, 2);

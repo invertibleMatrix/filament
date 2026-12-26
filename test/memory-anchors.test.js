@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, unlinkSync, utimesSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { namedPaths, namedSymbols, holdsSymbol, anchorsFor, AnchorCheck, gitHead, worstOf, HASH_LIMIT } from "../src/services/memory/anchors.js";
-import { executeMemoryTool } from "../src/memory-tools.js";
+import { executeMemoryTool } from "../src/app/memory-tools.js";
 import { world, memoryLines, lineWith } from "./fixtures/memory-world.mjs";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 

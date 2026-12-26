@@ -85,9 +85,6 @@ const SLOT_CLASS = Object.freeze({
   port: "port",
 });
 
-/** The classes, in the order they are read. */
-export const VALUE_CLASSES = Object.freeze(["package manager", "working folder", "file tools", "platform", "region", "port"]);
-
 /**
  * A value as its class compares it, or null when it is no value of the class (a slot's "bun (via bun.lock)").
  * @param {string} cls @param {unknown} v @returns {string | null}

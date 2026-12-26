@@ -5,8 +5,8 @@
 // names its kind (`turnBy`, `by`); the turn's row keeps it (`meta.by`, absent for the person's); one reader reads it
 // back (`byOfTurn`).
 //
-// `unattended` is a fact of its own beside who begins the turn: nobody is at the page to answer (Filament's replay of a
-// session's turns in a copy, replay-compare.js). A person's turn sent so asks no question and stamps no "the person
+// `unattended` is a fact of its own beside who begins the turn: nobody is at the page to answer (a program's
+// turn, sent with `unattended`). A person's turn sent so asks no question and stamps no "the person
 // wrote" (`personAt`), yet takes the room made for their message and is heard by letters as theirs; Filament's own turns
 // ask nothing whether it is set or not. Another machine's agents' message (the turn's `commands: false`) is a person's
 // kind too — their own words in their chat —, read as the person's by none of what marks the person's writing.

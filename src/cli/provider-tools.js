@@ -1,6 +1,6 @@
 // @ts-check
-// `filament keys show|set` and `filament routes` (x81e): one provider's fields, and each model's backups, read and
-// changed through the routes Settings › Providers writes with (PATCH /upstreams/:id, PUT /model-routes), each weighed as
+// `filament keys show|set` and `filament routes` (x81e): one provider's fields, read and changed through the route
+// Settings › Providers writes with (PATCH /upstreams/:id), and where each model goes. A change is weighed as
 // a save of the whole configuration is (http/admin/config.js `pressNeeded`): a provider's address moved while its key is
 // kept is the person's press while the desktop app runs. A key comes typed as stars or piped in, and a header's value on
 // stdin: never as a word a process list shows; none is said back, nor a key's masked part off the person's terminal.
@@ -10,7 +10,7 @@ import { named } from "./flows.js";
 import { bodyIn, listOf, need, table } from "./library.js";
 
 export const KEYS_SET_USAGE = "keys set <id> <field> <value> | keys set <id> key | keys set <id> headers --json-stdin";
-export const ROUTES_USAGE = "routes [list | show <model> | try <model> | backups <model> <provider>=<model there> … | backups <model> --none]";
+export const ROUTES_USAGE = "routes [list | show <model> | try <model>]";
 
 const enc = encodeURIComponent;
 
@@ -193,10 +193,7 @@ export async function runKeySet(client, r, words) {
   };
 }
 
-// ── Routes: each model's backups ──────────────────────────────────────────────────────────────────────────────────
-
-/** A backup, or where a model goes first, in a few words. @param {any} b */
-const goesTo = (b) => `${b.name} as ${b.sent}`;
+// ── Routes: where each model goes ─────────────────────────────────────────────────────────────────────────────────
 
 /** The model a word names in the view: by its picker name, its lead's, or one of its family's. @param {any} view @param {string} word */
 const modelIn = (view, word) =>
@@ -204,78 +201,39 @@ const modelIn = (view, word) =>
   (view.models || []).find((/** @type {any} */ m) => named(word, m.id, m.lead) || (m.members || []).some((/** @type {any} */ x) => named(word, x.id))) ||
   null;
 
-/** A model's backups said in a line. @param {any} m */
-const backupsWords = (m) => (m.backups.length ? m.backups.map(goesTo).join(", then ") : "none");
-
-/** Whether a word names a variant of the family its lead's backups do not cover. @param {any} m @param {string} word */
-const aloneIn = (m, word) => (m.alone || []).some((/** @type {string} */ id) => named(word, id));
-
 /**
- * `filament routes …`: where each model goes first and its backups in order, as Settings › Providers' model pages say
- * them, and a model's backups set through the one write those pages make (PUT /model-routes). The routes set
- * by hand are listed; they are changed in Settings › All settings, as text, and a provider's prefix moves with `keys set <id> prefix`.
+ * `filament routes …`: the routes written by hand, and where a model goes. They are changed in Settings › All settings,
+ * as text, and a provider's prefix moves with `keys set <id> prefix`.
  * @param {any} client @param {any} r  the command's run, its words after `routes`
  * @returns {Promise<{ lines: string[], json: any }>}
  */
 export async function runRoutes(client, r) {
-  const [sub = "list", name, ...rest] = r.words;
+  const [sub = "list", name] = r.words;
   /** @type {any} */
   const view = await client.get("/model-routes");
   if (sub === "list") {
     /** @type {any[]} */
-    const backed = (view.models || []).filter((/** @type {any} */ m) => m.backups.length);
-    /** @type {any[]} */
     const byHand = view.routes || [];
     return {
       lines: [
-        `Failover: ${view.failover ? "on: a request a provider fails goes to the model's next backup" : "off (filament settings set rules.resilience.failover true turns it on)"}`,
-        ...(backed.length ? ["Models with backups:", table([["MODEL", "GOES FIRST TO", "THEN"], ...backed.map((m) => [m.lead, goesTo({ ...m.upstream, sent: m.sent }), backupsWords(m)])])] : ["No model has backups: filament routes backups <model> <provider>=<model there> gives one some."]),
-        ...(byHand.length ? ["Routes set by hand (changed in Settings › All settings, as text):", table([["MATCH", "TO", "ON"], ...byHand.map((x) => [x.match, x.words || x.upstream, x.enabled ? "on" : "off"])])] : []),
+        `A route's fallbacks: ${view.failover ? "tried in order when its first provider fails" : "not tried (filament settings set rules.resilience.failover true turns them on)"}`,
+        ...(byHand.length ? ["Routes set by hand (changed in Settings › All settings, as text):", table([["MATCH", "TO", "ON"], ...byHand.map((x) => [x.match, x.words || x.upstream, x.enabled ? "on" : "off"])])] : ["No route set by hand: each model goes to the provider that lists it."]),
       ],
       json: view,
     };
   }
-  const word = need(name, ROUTES_USAGE);
-  const m = modelIn(view, word);
   if (sub === "show") {
+    const word = need(name, ROUTES_USAGE);
+    const m = modelIn(view, word);
     if (!m) throw new CliError(`no model "${word}" in the pickers: filament models lists them`, EXIT.usage);
-    if (aloneIn(m, word))
-      return {
-        lines: [`${word} (a variant of ${m.lead}, whose backups do not cover it)`, `  its backups are its own, which this list does not say: filament routes backups ${word} <provider>=<model there> sets them`],
-        json: { id: word, lead: m.lead, alone: true },
-      };
     return {
       lines: [
         `${m.lead}${m.label ? ` (${m.label})` : ""}`,
-        `  goes first to: ${goesTo({ ...m.upstream, sent: m.sent })}${m.upstream.enabled ? "" : " (switched off)"}`,
-        `  backups: ${backupsWords(m)}`,
-        ...(m.route ? [`  route: ${m.route.match}${m.route.exact ? " (its own)" : ""}`] : []),
-        ...(m.can ? [] : [`  its backups are not set here: ${m.why}`]),
+        `  goes to: ${m.upstream.name} as ${m.sent}${m.upstream.enabled ? "" : " (switched off)"}`,
+        ...(m.route ? [`  route: ${m.route.match}${m.route.exact ? " (its own)" : ""}: ${m.route.words}`] : []),
       ],
       json: m,
     };
-  }
-  if (sub === "backups") {
-    const none = r.flags.none === true;
-    if (none === !!rest.length) throw new CliError(`say its backups in order, each a provider and the model's name there (filament routes backups ${word} openrouter=anthropic/claude-sonnet-5-5), or --none for none`, EXIT.usage);
-    /** @type {any[]} */
-    const providers = view.providers || [];
-    const rows = rest.map((w) => {
-      const at = w.indexOf("=");
-      if (at < 1 || at === w.length - 1) throw new CliError(`a backup is <provider>=<model there>: not ${w}`, EXIT.usage);
-      const who = w.slice(0, at);
-      const p = providerIn({ upstreams: providers }, who);
-      return { upstream: p.id, upstreamModel: w.slice(at + 1) };
-    });
-    // A variant its lead's backups do not cover (`alone`) keeps its own: the route that catches it takes them.
-    const own = !m || aloneIn(m, word);
-    const target = own ? word : m.lead;
-    /** @type {any} */
-    const done = await client.put("/model-routes", { name: target, backups: rows, base: view.version ?? null });
-    const nameOf = (/** @type {string} */ id) => providers.find((x) => x.id === id)?.name || id;
-    const given = rows.length ? rows.map((x) => `${nameOf(x.upstream)} as ${x.upstreamModel}`).join(", then ") : "none";
-    const now = own ? null : modelIn(done, target);
-    return { lines: [now ? `${now.lead}'s backups: ${backupsWords(now)}.` : `${target}'s backups: ${given}.`], json: now || done };
   }
   throw new CliError(`no routes command "${sub}" — filament help routes`, EXIT.usage);
 }

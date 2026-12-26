@@ -23,7 +23,7 @@ import { craftAtOf } from "./craft-tool.js";
 import { COME_BACK } from "./come-back.js";
 import { RUN_CHECK } from "./run-check.js";
 import { PROMPT_VERSION } from "./prompt.js";
-import { SYSTEM_LAYOUT, laidOut, loopSystem, systemText, withHead } from "./system.js";
+import { SYSTEM_LAYOUT, laidOut, loopSystem, withHead } from "./system.js";
 import { personaPrint, warmPrefix } from "./warm-prefix.js";
 import { cacheLifetime, ttlMsOf } from "../sessions/cache-clock.js";
 import { applyPrefix, fixedOf, forkBaseOf, profileFor } from "./profile.js";
@@ -74,7 +74,7 @@ import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
 import { earlierPictures, openingPictures, readJudge } from "./attach.js";
 import { createLoopHooks, describeHook, hookContext, hookRefusal, hooksFor, recordHookRuns, startSaidOf, startedMeta } from "./hooks.js";
-import { newestUserText as newestText } from "../../adapters/agents/client-bridge.js";
+import { newestUserText as newestText } from "../../core/messages.js";
 import { stripMemoryBlocks } from "../../services/memory/brain.js";
 import { createLearnedPermissions } from "../../services/memory/permissions.js";
 import { loopbackHost } from "../../services/config/store.js";
@@ -109,7 +109,6 @@ import { unwatchedClock } from "../../core/call-clock.js";
 import { cacheSaid, reportedCacheTtlMs } from "../../core/cache-facts.js";
 import { estimateCost } from "../../core/pricing.js";
 import { addSpent, callSpend, callsOf, countCalls, endedOf, pricedSum } from "../../services/memory/outcomes.js";
-import { lookIn } from "../second-look.js";
 import { steerGate, weighAside } from "./steer-fork.js";
 import { routineActs } from "../../core/routines.js";
 import { AGENTS_CHAT_HEADER, UNREAD_DEVICE, fullControl, heldGrant } from "../../services/devices.js";
@@ -200,21 +199,12 @@ export const PAUSE_KINDS = Object.freeze(["ask", "permission"]);
 export const AGENTS_CHAT_OFF = Object.freeze([ARTIFACT, SPACE, FLOW_NAME, COME_BACK, SECRET, BROWSER, SKILL_TOOL_NAME, "web_fetch", "web_search"]);
 
 /**
- * The paused turns kept in this process, each by its session, for `PAUSE_TTL_MS`. One let go unanswered — its time
- * out at a sweep, found out of time as the next message comes, or its question ended with no answer's turn (`letGo`) —
- * stops the second look its card waited with
- * (HarnessV4_Space_Plan S3b), as an answer would; else the Reviewer read on with no one to read it.
- * @param {{ stopLook: (look: { chain: string, agent: string }) => void, now?: () => number }} o
+ * The paused turns kept in this process, each by its session, for `PAUSE_TTL_MS`.
+ * @param {{ now?: () => number }} [o]
  */
-export function createParks({ stopLook, now = () => Date.now() }) {
+export function createParks({ now = () => Date.now() } = {}) {
   /** @type {Map<string, { paused: PausedTurn, soFar: import("./subagents.js").TurnSoFar | null, requestId: string | null, pictures: import("./attach.js").TurnPicture[], knowsPictures: boolean, opened: import("./attach.js").TurnPicture[] | null, at: number, expires: number }>} */
   const pending = new Map();
-  /** @param {string} k */
-  const drop = (k) => {
-    const look = pending.get(k)?.paused.look;
-    pending.delete(k);
-    if (look && "agent" in look) stopLook(look);
-  };
   return {
     /**
      * @param {string} k @param {PausedTurn} paused @param {import("./subagents.js").TurnSoFar | null} soFar
@@ -241,20 +231,20 @@ export function createParks({ stopLook, now = () => Date.now() }) {
         pending.delete(k);
         return p;
       }
-      drop(k);
+      pending.delete(k);
       return null;
     },
     /**
-     * A session's paused turn let go: its question ended with no answer's turn — left for a coding agent, taken away by
-     * a rewind, out of time — and its in-process work ends with it, its second look stopped. @param {string} k
+     * A session's paused turn let go: its question ended with no answer's turn — left for a coding agent, or
+     * out of time — and its in-process work ends with it. @param {string} k
      */
     letGo(k) {
-      if (pending.has(k)) drop(k);
+      pending.delete(k);
     },
     /** The paused turns out of time, let go. */
     sweep() {
       const cutoff = now() - PAUSE_TTL_MS;
-      for (const [k, v] of pending) if (v.at < cutoff) drop(k);
+      for (const [k, v] of pending) if (v.at < cutoff) pending.delete(k);
     },
   };
 }
@@ -702,7 +692,7 @@ export async function worktreeReadsOf(cfg, root, o = {}) {
  */
 export function createAgentLoopTurn(deps) {
   const { config, log, usage, ops, events, memory, finish, destination, runs, liveWords, agentHeartbeatMs } = deps;
-  const parks = createParks({ stopLook: (look) => void deps.secondLook?.stop(look.chain, look.agent) });
+  const parks = createParks();
   setInterval(() => parks.sweep(), 600_000).unref?.();
   const internalCall = createInternalCall({ config, log, ...(deps.selfBase ? { selfBase: deps.selfBase } : {}) });
   // The sessions' Environment sections (HarnessV3-SystemPrompt SP-D2), each captured once and then the same bytes every
@@ -833,7 +823,6 @@ export function createAgentLoopTurn(deps) {
     // Host mode: the registry launched this request as a sub-agent's run and says what the run is. The header is
     // house-only, so a client cannot claim it.
     const registry = deps.subagents || null;
-    const looks = deps.secondLook || null;
     const saId = String(inboundHeaders["x-filament-subagent"] || "");
     const host = saId ? registry?.hostOf(saId) || null : null;
     if (host) counts = deps.providerCounts?.() ?? null;
@@ -926,7 +915,7 @@ export function createAgentLoopTurn(deps) {
         if (!resumeAhead && history.at(-1)?.role === "assistant") history.pop();
         const convo = [...history, stored.dangling];
         resume = {
-          paused: { kind: stored.kind, convo, results: stored.results || [], pending: stored.pending, remaining: stored.remaining || [], round: stored.round || 0, plan: stored.plan || null, root: stored.root, readerModel: stored.readerModel || "", heard: stored.heard || [], subagentWrote: stored.subagentWrote || [], wrote: stored.wrote === true, unread: stored.unread || [], changed: stored.changed || [], spent: stored.spent || null, treeFrom: stored.treeFrom || null, treeWaiting: stored.treeWaiting || null, ...(stored.review ? { review: stored.review } : {}), ...(stored.look ? { look: stored.look } : {}), ...(stored.model ? { model: String(stored.model), upstream: stored.upstream == null ? null : String(stored.upstream) } : {}), baseLen: convo.length - 1, workFrom: convo.length - 1 },
+          paused: { kind: stored.kind, convo, results: stored.results || [], pending: stored.pending, remaining: stored.remaining || [], round: stored.round || 0, plan: stored.plan || null, root: stored.root, readerModel: stored.readerModel || "", heard: stored.heard || [], subagentWrote: stored.subagentWrote || [], wrote: stored.wrote === true, unread: stored.unread || [], changed: stored.changed || [], spent: stored.spent || null, treeFrom: stored.treeFrom || null, treeWaiting: stored.treeWaiting || null, ...(stored.model ? { model: String(stored.model), upstream: stored.upstream == null ? null : String(stored.upstream) } : {}), baseLen: convo.length - 1, workFrom: convo.length - 1 },
           answer: newestUserText(format, body),
           allow: allowOf(newestUserText(format, body)),
           modeSwitch,
@@ -3415,9 +3404,6 @@ export function createAgentLoopTurn(deps) {
         // A question an MCP server asks in the middle of a call waits on the call's card in the chat's own run, which its
         // page answers (g-asks); a sub-agent's run, whose cards its session answers otherwise, asks nobody yet.
         answerCard: !host && runs ? (id, o) => runs.awaitAnswer(rec.id, id, o) : null,
-        // A review rule's second look (HarnessV4_Space_Plan S3b): the Reviewer, read-only, in this chat — a worker's in
-        // its session's — on the call that asks, stopped once it is answered.
-        secondLook: looks && chainRef ? lookIn(looks, chainRef) : null,
         // A graph task's sub-agent's report names its check in checked (HarnessV3-TaskGraph-v2 TG2-D63): the registry
         // vets the commands as the call is read, by its session's rules and folder.
         checkedVet: host?.task && registry && chainRef ? (c) => registry.checkedProblem(chainRef, c) : null,
@@ -3654,7 +3640,7 @@ export function createAgentLoopTurn(deps) {
         const p = out.pause;
         archiveOf.mergeMeta(sessionChain, {
           paused: p
-            ? { kind: p.kind, question: p.question || null, ...(p.offer ? { offer: p.offer } : {}), ...(p.keeps ? { keeps: p.keeps } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.review ? { review: p.review } : {}), ...(p.look ? { look: p.look } : {}), dangling: p.convo.at(-1), results: p.results, pending: p.pending, remaining: p.remaining, round: p.round, plan: p.plan, root: p.root, readerModel: p.readerModel, heard: p.heard || [], subagentWrote: p.subagentWrote || [], ...(p.wrote ? { wrote: true } : {}), unread: p.unread || [], changed: p.changed || [], spent: p.spent, ...(p.treeFrom ? { treeFrom: p.treeFrom } : {}), ...(p.treeWaiting ? { treeWaiting: p.treeWaiting } : {}), ...(p.model ? { model: p.model, upstream: p.upstream ?? null } : {}), requestId: rec.id, at: Date.now(), expires: Date.now() + (visitorOf(archiveOf, sessionChain) === null ? PAUSE_TTL_MS : VISITOR_PAUSE_MS) }
+            ? { kind: p.kind, question: p.question || null, ...(p.offer ? { offer: p.offer } : {}), ...(p.keeps ? { keeps: p.keeps } : {}), ...(p.reason ? { reason: p.reason } : {}), dangling: p.convo.at(-1), results: p.results, pending: p.pending, remaining: p.remaining, round: p.round, plan: p.plan, root: p.root, readerModel: p.readerModel, heard: p.heard || [], subagentWrote: p.subagentWrote || [], ...(p.wrote ? { wrote: true } : {}), unread: p.unread || [], changed: p.changed || [], spent: p.spent, ...(p.treeFrom ? { treeFrom: p.treeFrom } : {}), ...(p.treeWaiting ? { treeWaiting: p.treeWaiting } : {}), ...(p.model ? { model: p.model, upstream: p.upstream ?? null } : {}), requestId: rec.id, at: Date.now(), expires: Date.now() + (visitorOf(archiveOf, sessionChain) === null ? PAUSE_TTL_MS : VISITOR_PAUSE_MS) }
             : undefined,
           // The MCP servers' mark: a turn that failed or was cut off leaves it for the next turn's note.
           ...(mcpTrack && JSON.stringify(mcpSeen) !== JSON.stringify(mcpNow) && out.status !== "failed" && out.status !== "aborted" ? { mcpSeen: mcpNow } : {}),

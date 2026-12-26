@@ -146,7 +146,7 @@ describe("what each engine's usage carries, read where it is read", () => {
     const reading = () => {
       /** @type {any[]} */
       const events = [];
-      const reader = createCodexReader({ threadId: "T", out: { text: "", tools: [], linesAdded: 0, linesRemoved: 0, title: null, agentModel: null, error: null }, onEvent: (/** @type {any} */ ev) => events.push(ev), notes: [], turn: { bridgePlan: () => false }, version: "0.154.0" });
+      const reader = createCodexReader({ threadId: "T", out: { text: "", tools: [], linesAdded: 0, linesRemoved: 0, title: null, agentModel: null, error: null }, onEvent: (/** @type {any} */ ev) => events.push(ev), notes: [], version: "0.154.0" });
       return { reader, events };
     };
     const a = reading();

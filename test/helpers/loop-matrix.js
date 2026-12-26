@@ -16,7 +16,7 @@ const states = ["idle", "ask", "permission", "stopped", "failed", "worker-ok", "
 const formats = ["anthropic", "openai", "responses"];
 const knobs = Object.keys(KNOBS).filter(path => KNOBS[path].prompt);
 const actions = [
-  "send", "retype", "answer", "stop", "rewind", "undo-rewind", "fork", "line", "fold", "summary", "undo-summary", "late-undo",
+  "send", "retype", "answer", "stop", "rewind", "fork", "line", "fold", "summary", "undo-summary", "late-undo",
   "effort", "step-window", "room", "overflow", "rules", "model", "upstream", "launch", "follow", "stop-worker",
   ...["set", "same", "unset"].flatMap(mode => knobs.map(path => mode + " " + path)),
 ];
@@ -324,16 +324,15 @@ function run(seed, state, action, model, verify) {
         if (chain().meta.paused) await send("", "no");
         await stopRead();
         break;
-      case "rewind": case "undo-rewind": case "line": {
+      case "rewind": case "line": {
         let cut = target;
         if (action === "line" && paused.includes(state)) {
           await send("", "no");
           cut = chat.archive.getTurns(id).at(-1).n;
           assert.ok(cut > target);
         }
-        await post("/rewind", { turn: cut, what: "conversation" });
+        chat.app.app.memory.markRewound(id, { from: cut, by: "harness", what: "conversation" });
         await restart();
-        if (action === "undo-rewind") await post("/rewind/undo");
         if (action === "line") {
           const line = chat.archive.getTurns(id).find(t => t.n === cut)?.meta?.rewound?.line;
           assert.ok(line);

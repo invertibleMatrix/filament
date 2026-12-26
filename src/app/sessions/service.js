@@ -15,7 +15,7 @@ import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
 import { agentTurnModel, codingAgentOf, agentModeOf, agentSessionOf, harnessRunsLoop, upstreamsOffProblem } from "../engine.js";
 import { CACHE_COLD_HEADER, COMPACTION_HEADER, EARLIER_TRY_HEADER, LINE_HEADER, SEEN_HEADER, STANDS_ON_HEADER, marksSure, standsOn, standsOnHeader } from "../../adapters/agents/compactions.js";
 import { agentHeld, agentLine, agentSpent, agentWay, endedAtOf, hadSession, heldWords, namedWindow, ownShareOf, seedRoom, seenBy, sessionsSince, startsFromOurs, upstreamOf } from "./agent-line.js";
-import { REWIND_WAYS, letGo, planFiles, putBack, putForward, rewindNote, roundsFrom } from "./rewind.js";
+import { letGo, planFiles, putBack, putForward, rewindNote, roundsFrom } from "./rewind.js";
 import { resolveRange } from "../hunt-range.js";
 import { isRangeBlock } from "../../core/hunt-range.js";
 import { ownRangeWords, sealedWords } from "../../core/pointer.js";
@@ -86,7 +86,7 @@ import { teamsSpendOf, usageOf } from "../../services/spend.js";
 import { withSavings } from "../spend-savings.js";
 import { compactedShapeOf, conversationProblem, cutOffBefore, modelTurnsOf, personBlocksOf, rawMessages, refusedTurn, sharedLoopTurn, statusResults } from "./shapes.js";
 import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
-import { LEAD_WORDS_CHARS, compactionWords, leadNow, newestCompaction, runningWork } from "../../core/run-work.js";
+import { compactionWords, newestCompaction, runningWork } from "../../core/run-work.js";
 import { eventsOf } from "./cut-turns.js";
 import { DIES_AGAIN, NOTHING_TO_RESUME, RESUME_LINE, askedNote, isResumeMessage } from "./resume-cut.js";
 import { changesView } from "./changes-view.js";
@@ -99,7 +99,7 @@ import { agentOwnPlugins, ownPluginsOf, readsOwnPlugins, withoutPlugins } from "
 const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).map((/** @type {any} */ s) => String(s?.name));
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
-import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, unflatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
+import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, REVIEW, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, unflatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
 import { PACK_LAYER, lockProblem, opensOnPack } from "../../core/pack.js";
 import { visitorOf } from "../../services/embed.js";
 import { cardCacheOf, cardHold, cardWriters, heldToOf, metaPatchProblem, onlyWorkers, personaOf } from "../../core/meta-words.js";
@@ -143,8 +143,6 @@ const calibFactorFor = (cfg, model) => {
   return calibFactor(up.id, parseModelSuffix(wire, cfg.rules).base);
 };
 
-/** The document's top-level sections (`model`, `loop`, `context`, …): what a project row's `settings_json` holds beside its display flags. */
-const SECTIONS = new Set(Object.keys(KNOBS).map((p) => p.split(".")[0]));
 /** What a fork's transcript strategy makes of the inherited turns (§6.7). */
 const FORK_TRANSCRIPTS = Object.freeze(["ditto", "folds", "brief"]);
 const FORK_RESULTS = Object.freeze(["keep", "line", "dedupe-to-tail", "pointer"]);
@@ -244,8 +242,7 @@ const seatOf = (t) => ({ ...(t.seat ? { seat: String(t.seat) } : {}), ...(t.mode
 /**
  * A turn's composed stamp as the transcript says it: all of it but `shapes`, each earlier turn's shape as the turn's
  * request went out, which the turns kept before it stopped being stored still carry. That is a copy of every turn
- * before it, which made the answer grow with the square of the chat, and no page reads it there: the request's
- * composition report says the shapes (`GET /api/requests/:id/composition`).
+ * before it, which made the answer grow with the square of the chat, and no page reads it there.
  * @param {any} stamp  the turn's `meta.composed`
  */
 function composedSaid(stamp) {
@@ -560,7 +557,7 @@ export function settingsChangeOfLine(line) {
  * or `lead` for one the chat on another machine whose agent started this one as its thread keeps it to
  * (session-settings.js `keptTo`), which stays while the chat is that chat's thread; `on`, that chat's machine by name
  * ("" where none is kept).
- * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", from: "session" | "project" | "learned" | "chat" | "lead", on?: string }} RuleInForce
+ * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny", from: "session" | "project" | "learned" | "chat" | "lead", on?: string }} RuleInForce
  */
 
 /**
@@ -938,11 +935,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   const lapses = /** @type {Map<string, { at: number, timer: ReturnType<typeof setTimeout> }>} */ (new Map());
   /**
    * The question a turn of the session paused on ended with no answer's turn — left for a coding agent (`unanswered`),
-   * taken away by a rewind (`rewound`), out of time (`lapsed`), or a coding agent's a stop left open, answered in a turn
+   * out of time (`lapsed`), or a coding agent's a stop left open, answered in a turn
    * of its own (`answered`): that turn is over, and what waited on its question
    * goes — what the registry held for the turn's end (`pauseLetGo`), the loop's park with its in-process work
    * (`parks.letGo`), and the asker of a coding agent's own turn, told on the feed (`question-over`).
-   * @param {string} chainId @param {"unanswered" | "rewound" | "lapsed" | "answered"} why
+   * @param {string} chainId @param {"unanswered" | "lapsed" | "answered"} why
    */
   const questionOver = (chainId, why) => {
     clearTimeout(lapses.get(chainId)?.timer);
@@ -3340,8 +3337,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * then what Always allow remembered — the project's confirmed permissions, each once (its mirror on the project's
    * list is the same rule). Before them the chat's own (d-allow): the commands it keeps always allowed for the folder
    * it works in now — one kept for another folder runs nothing here, and is listed when the chat is back there.
-   * `privacy.bashDeny` is a privacy setting, not a remembered rule, and stays on its knob; the
-   * review rules `loop.secondLook` stands for are its switch's, which Settings › Permissions says (SG-D13).
+   * `privacy.bashDeny` is a privacy setting, not a remembered rule, and stays on its knob.
    * @param {any} chain @param {import("../../services/session-settings.js").Resolved} resolved
    * @returns {RuleInForce[]}
    */
@@ -3352,7 +3348,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {RuleInForce[]} */
     const out = [
       ...kept.filter((k) => here?.(k.folder)).map((k) => ({ tool: k.hand, pattern: k.command, verdict: /** @type {const} */ ("allow"), from: /** @type {const} */ ("chat") })),
-      ...rulesFrom({ loop: resolved.effective.loop }).filter((r) => !r.shipped).map((r) => (r.lead ? { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: /** @type {const} */ ("lead"), on: typeof chain.meta?.agentFrom === "string" ? chain.meta.agentFrom : "" } : { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.learned ? /** @type {const} */ ("learned") : layer })),
+      ...rulesFrom({ loop: resolved.effective.loop }).map((r) => (r.lead ? { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: /** @type {const} */ ("lead"), on: typeof chain.meta?.agentFrom === "string" ? chain.meta.agentFrom : "" } : { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.learned ? /** @type {const} */ ("learned") : layer })),
     ];
     const listed = (/** @type {string} */ tool, /** @type {string} */ pattern) => out.some((r) => r.from === "learned" && r.tool === tool && r.pattern === pattern);
     const confirmed = chain.project_id ? archive().items.list({ projectId: chain.project_id, kind: "permission", status: "confirmed", limit: 500 }) : [];
@@ -3376,7 +3372,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const chain = chainOf(id);
     if (verdict != null && !RULE_VERDICTS.includes(verdict)) throw refusal(400, `verdict is ${RULE_VERDICTS.join(", ")}, not "${verdict}"`);
     if (from != null && !["session", "project", "learned", "chat", "lead"].includes(from)) throw refusal(400, `from is session, project or learned, chat for a command the chat keeps always allowed, or lead for a rule its lead keeps it to, not "${from}"`);
-    const named = (/** @type {any} */ r) => r && r.tool === tool && r.pattern === pattern && (verdict == null || r.verdict === verdict);
+    const named = (/** @type {any} */ r) => r && r.tool === tool && r.pattern === pattern && (verdict == null || r.verdict === verdict || (verdict === "ask" && r.verdict === REVIEW));
     const listed = settingsOf(chain.id).rulesInForce.filter((r) => named(r) && (from == null || r.from === from));
     // A rule the chat on another machine whose agent started this one keeps it to is that chat's (`keptTo`): it stays.
     const hits = listed.filter((r) => r.from !== "lead");
@@ -3521,8 +3517,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   async function forgetProjectRule(projectId, { tool, pattern, verdict = null }) {
     const project = archive().getProject(String(projectId || ""));
     if (!project) throw refusal(404, "no such project");
-    if (verdict != null && !RULE_VERDICTS.includes(verdict)) throw refusal(400, `verdict is ${RULE_VERDICTS.join(", ")}, not "${verdict}"`);
-    const named = (/** @type {any} */ r) => r && r.tool === tool && r.pattern === pattern && (verdict == null || r.verdict === verdict);
+    if (verdict != null && !RULE_VERDICTS.includes(verdict) && verdict !== REVIEW) throw refusal(400, `verdict is ${RULE_VERDICTS.join(", ")}, not "${verdict}"`);
+    const named = (/** @type {any} */ r) => r && r.tool === tool && r.pattern === pattern && (verdict == null || r.verdict === verdict || (verdict === "ask" && r.verdict === REVIEW));
     const list = (() => {
       const rules = archive().projectSettings(project.id)?.loop?.rules;
       return Array.isArray(rules) ? rules : [];
@@ -5416,8 +5412,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // Filament's no for them to a card nobody answered is a Deny, never theirs (`lapsed`).
       const press = !!parked && !leaves ? (lapsing ? false : typeof input?.allow === "boolean" ? input.allow : commands ? null : false) : null;
       const answering = (!!parked && !leaves) || modeSwitch;
-      // A turn nobody is at the page for (`unattended`: Filament's replay of a session's turns in a copy,
-      // replay-compare.js) has no one to answer a question: it asks none, and makes room by the session's method.
+      // A turn nobody is at the page for (`unattended`: a program's) has no one to answer a question: it asks none, and makes room by the session's method.
       const unattended = input?.unattended === true;
       // Retry of a turn of the loop's own that failed after doing work (the owner's of 11-26: Retry sent the message again,
       // after Filament's line on the failure, where the turn should go on): the page names the turn it sends again
@@ -10013,7 +10008,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             ...(chain.meta.paused.cut ? { cut: true } : {}),
             ...(chain.meta.paused.kind === "ask"
               ? askOf(chain.meta.paused.pending?.input)
-              : { question: chain.meta.paused.question || null, tool: chain.meta.paused.pending?.name || null, ...(chain.meta.paused.pending?.id ? { call: String(chain.meta.paused.pending.id) } : {}), ...(chain.meta.paused.offer ? { offer: chain.meta.paused.offer } : {}), ...(chain.meta.paused.keeps ? { keeps: chain.meta.paused.keeps } : {}), ...(chain.meta.paused.review ? { review: chain.meta.paused.review } : {}), ...(chain.meta.paused.look ? { look: chain.meta.paused.look } : {}), ...shownPause(chain.meta.paused) }),
+              : { question: chain.meta.paused.question || null, tool: chain.meta.paused.pending?.name || null, ...(chain.meta.paused.pending?.id ? { call: String(chain.meta.paused.pending.id) } : {}), ...(chain.meta.paused.offer ? { offer: chain.meta.paused.offer } : {}), ...(chain.meta.paused.keeps ? { keeps: chain.meta.paused.keeps } : {}), ...shownPause(chain.meta.paused) }),
             ...(work ? pausedReply(chain.meta.paused.dangling) : {}),
           }
         : null,
@@ -10583,9 +10578,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const plan = await planFiles(rounds, { alone });
     if (chain.meta?.worktreeSet) {
       // Inherited turns keep the conversation, but the parent's file attribution belongs to its checkouts.
-      if (n <= chain.meta.fork?.atTurn) plan.errors.push({ place: cwdOf(chain), error: "Cannot rewind files from inherited turns. Rewind the conversation alone." });
+      if (n <= chain.meta.fork?.atTurn) plan.errors.push({ place: cwdOf(chain), error: "These turns came with the fork: their files are the other chat's to put back." });
       const missed = missingSnapshot(archive().worktreeSets(chain.meta.worktreeSet)[0], turns, n);
-      if (plan.left.length) plan.errors.push({ place: plan.left[0].place, error: "Some files may include newer edits or another chat’s work. Rewind the conversation alone." });
+      if (plan.left.length) plan.errors.push({ place: plan.left[0].place, error: "Some files may include newer edits or another chat’s work." });
       if (missed) plan.errors.push({ place: cwdOf(chain), error: "No complete repository snapshot for turn " + missed.n + "." });
     }
     // A writer in a different chat can record a conflicting change while Git reads the files: why they may not move now.
@@ -10611,7 +10606,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   const standingRewind = (chain, turns) => {
     const r = rewindOf(chain);
-    if (!r) return null;
+    // One that took turns out of the conversation is from before 0.9.98: it has no Undo, only its note to carry.
+    if (r?.what !== "files") return null;
     const since = (turns || archive().turnOutline(chain.id)).some((t) => !t.command && (Number(t.startedAt) || 0) >= (Number(r.at) || 0));
     return since ? null : r;
   };
@@ -10653,10 +10649,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   });
 
   /**
-   * What a rewind to before the person's message of `turn` would do (the Designer's confirm): the turns that leave the
-   * conversation, and each file that goes back, with how — read now, nothing moved. While a question a turn paused on
-   * waits, `asking` says so, with the turn that asked, which the conversation's rewind takes away with its question
-   * (none where it does not reach it): the files alone are refused then (`rewindTo`).
+   * What the files card's Undo of the person's message of `turn` would do (the page's confirm): each file that goes
+   * back, with how — read now, nothing moved. While a question a turn paused on waits, `asking` says so: it is refused
+   * then (`rewindTo`).
    * @param {string} id @param {number | string} turn
    */
   async function rewindPreview(id, turn) {
@@ -10665,52 +10660,43 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const plan = await rewindFiles(chain, n, turns);
     const busy = heldByOther(chain) ? "a turn is running in this session; rewind when it ends" : compacting.has(chain.id) ? "a compaction is being written for this session; wait for it" : null;
     const waits = askingNow(chain.id);
-    const asked = waits ? live.find((/** @type {any} */ t) => (t.requestIds || []).map(String).includes(String(waits.requestId))) : null;
     // The chat's folder as git spells its place, so the page tells its own files from another place's.
     const cwd = cwdOf(chain);
     const folder = cwd ? (await placeOf(cwd)).place : null;
     const blocked = filesBlocked(chain, plan);
-    return { hash: previewHash(live, plan, chain), turn: n, conversation: { from: n, to: live.at(-1)?.n ?? n, turns: live.length }, ...plannedFiles(plan), folder, ...(blocked ? { blocked } : {}), ...(waits ? { asking: { turn: asked ? Number(asked.n) : null } } : {}), ...(busy ? { busy } : {}) };
+    return { hash: previewHash(live, plan, chain), turn: n, ...plannedFiles(plan), folder, ...(blocked ? { blocked } : {}), ...(waits ? { asking: true } : {}), ...(busy ? { busy } : {}) };
   }
 
   /**
-   * Rewind in place (rewind.js): to before the person's message of `turn`, taking back `what` — the files and the
-   * conversation, the conversation alone, or the files alone. The files are snapshotted first; the turns are kept,
-   * marked as a rewound line. Undo takes it back until the next message (`undoRewind`). A rewind that took one side
-   * back tells the agent of it with the next message (`rewindNote`); a coding agent's session that held the turns
-   * starts fresh from Filament's copy then. Refused while a turn runs or a compaction is being written, its files while
-   * a helper of the chat works where they lie (`helpersIn`); while a question a turn paused on waits, the turn that
-   * asked goes with the conversation, its question with it, and a rewind of the files alone is refused.
-   * @param {string} id @param {{ turn: number | string, what?: string, hash?: string }} o
+   * The files card's Undo (rewind.js): the files the chat changed since the person's message of `turn` go back to how
+   * they were before it, snapshotted first. The conversation keeps its turns, and the next message tells the agent
+   * what went back (`rewindNote`). It can be undone itself until then (`undoRewind`). Refused while a turn runs, a
+   * compaction is being written, a question a turn paused on waits — the turn that goes on from the answer would find
+   * its files rewritten under it —, or a helper of the chat works where the files lie (`helpersIn`).
+   * @param {string} id @param {{ turn: number | string, what: string, hash?: string }} o  `what`: "files", all it takes back; an older page or
+   *   phone that asks for the conversation too is refused
    */
-  async function rewindTo(id, { turn, what = "both", hash }) {
+  async function rewindTo(id, { turn, what, hash }) {
     const chain = chainOf(id);
-    if (!chain.meta?.native) throw clientSessionRefusal(chain, "the harness rewinds a fork of it");
-    if (!REWIND_WAYS.includes(/** @type {any} */ (what))) throw refusal(400, `what is one of ${REWIND_WAYS.join(", ")}`);
+    if (what !== "files") throw refusal(400, "a conversation is no longer rewound: fork the chat from that message instead");
+    if (!chain.meta?.native) throw clientSessionRefusal(chain, "the harness changes a fork of it");
     if (heldByOther(chain)) throw refusal(409, "a turn is running in this session; rewind when it ends");
     if (compacting.has(chain.id)) throw refusal(409, "a compaction is being written for this session; wait for it");
     const { n, live, turns } = rewindTarget(chain, turn);
-    if (what !== "files" && !live.length) throw refusal(409, `nothing to rewind: turn ${n} has no turn of the conversation from it on`);
-    // A question a turn paused on waits: a rewind of the conversation takes the turns from the newest back, the turn
-    // that asked among them, and its question goes with it (`paused`, kept for Undo). One that would keep that turn
-    // while it rewrote under it — the files alone, put back under the turn that goes on from them with the answer — is
-    // refused, as a compaction is.
-    const asking = askingNow(chain.id);
-    const takesAsking = !!asking && what !== "files" && live.some((/** @type {any} */ t) => (t.requestIds || []).map(String).includes(String(asking.requestId)));
-    if (asking && !takesAsking) throw refusal(409, "a question waits for your answer: answer it first, then rewind");
-    // The rewind's time is when it begins, before its first wait: a turn that starts from then on — while its files are
-    // worked out or put back, a coding agent's own (`ownTurn`, which nothing here holds off), or in the same millisecond
-    // — is after it, and ends its Undo (`standingRewind`).
+    if (askingNow(chain.id)) throw refusal(409, "a question waits for your answer: answer it first, then rewind");
+    // Its time is when it begins, before its first wait: a turn that starts from then on — while its files are worked
+    // out or put back, a coding agent's own (`ownTurn`, which nothing here holds off), or in the same millisecond — is
+    // after it, and ends its Undo (`standingRewind`).
     const at = now();
-    const edit = what === "conversation" ? null : await rewindSet(chain);
+    const edit = await rewindSet(chain);
     const plan = await rewindFiles(chain, n, turns);
     const stale = async () => refusal(409, "The rewind changed. Review the updated list before confirming again.", { plan: await rewindPreview(id, n) });
     if (hash !== undefined && hash !== previewHash(live, plan, chain)) throw await stale();
-    const blocked = what === "conversation" ? null : filesBlocked(chain, plan);
+    const blocked = filesBlocked(chain, plan);
     if (blocked) throw refusal(409, blocked);
     /** @type {{ places: { place: string, pre: string }[], spots: import("./rewind.js").Spot[], kept: import("./rewind.js").Kept[] }} */
     let moved = { places: [], spots: [], kept: [] };
-    if (what !== "conversation" && plan.files.length) {
+    if (plan.files.length) {
       const r = await putBack(plan, { name: `${chain.id}/rewind-${n}-${now().toString(36)}`, stage: edit?.stage, current: plan.current });
       if (!r.ok) {
         if (hash !== undefined) {
@@ -10721,49 +10707,42 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
       moved = r;
     }
-    if (what === "files" && !moved.spots.length)
+    if (!moved.spots.length)
       throw refusal(409, plan.left.length ? "Nothing moved. The remaining edits may belong to you or another chat." : `nothing to put back: ${plan.cannot.length || plan.outside.length ? `the files this chat changed from turn ${n} on cannot be put back` : `the files are as they were before turn ${n}`}`);
-    // putBack checked ownership just before its synchronous writes. A staged set checks at commit.
-    if (!moved.spots.length && !isDeepStrictEqual(rewindTurns(turns), rewindTurns(archive().getTurns(chain.id)))) throw await stale();
-    const restored = what === "conversation" ? [] : plannedFiles(plan).files;
-    const left = [...(what === "conversation" ? plannedFiles(plan).files : []), ...plan.left, ...plan.cannot, ...plan.outside.map(path => ({ path, place: "", why: "Outside Git" }))];
+    const restored = plannedFiles(plan).files;
+    const left = [...plan.left, ...plan.cannot, ...plan.outside.map(path => ({ path, place: "", why: "Outside Git" }))];
     const recordRewind = () => {
       const changed = edit ? plan.current() : null;
       if (changed) throw refusal(409, changed);
-      const line = what === "files" ? null : memory.markRewound(chain.id, { from: n, by: "harness", what, kept: what === "both" ? left.length : 0 });
-      const kept = left.flatMap(f => "oldPath" in f && f.oldPath ? [f.oldPath, f.path] : [f.path]);
-      const note = rewindNote({ what, turn: n, to: line?.to ?? null, spots: moved.spots, kept });
-      // A rewind whose note no message has carried yet hands its note on, oldest first.
+      const kept = left.flatMap(f => "oldPath" in f && typeof f.oldPath === "string" ? [f.oldPath, f.path] : [f.path]);
+      const note = rewindNote({ turn: n, spots: moved.spots, kept });
+      // One whose note no message has carried yet hands its note on, oldest first.
       const owed = [rewindOf(chainOf(chain.id))?.note, note].filter(Boolean).join("\n");
-      // A rewind that still stands is kept inside this one: Undo takes this back, then that.
+      // One that still stands is kept inside this one: Undo takes this back, then that.
       const earlier = standingRewind(chainOf(chain.id));
-      const record = { at, turn: n, what, line: line?.line || null, from: n, to: line?.to ?? null, places: moved.places, spots: moved.spots, files: restored.length, ...(left.length ? { left } : {}), ...(owed ? { note: owed } : {}), ...(takesAsking ? { paused: asking } : {}), ...(earlier ? { earlier } : {}) };
-      archive().mergeMeta(chain.id, { rewind: record, ...(takesAsking ? { paused: undefined } : {}) });
-      return { line, record };
+      const record = { at, turn: n, what, places: moved.places, spots: moved.spots, files: restored.length, ...(left.length ? { left } : {}), ...(owed ? { note: owed } : {}), ...(earlier ? { earlier } : {}) };
+      archive().mergeMeta(chain.id, { rewind: record });
     };
     /** A set's commit that failed and put its files back has moved nothing: the snapshots from before go with it. @param {any} e */
     const notCommitted = async (e) => {
       if (!e?.moved) await letGo(moved.kept);
       return rewindFailed(e);
     };
-    const { line, record } = edit ? await edit.commit(recordRewind).catch(notCommitted) : recordRewind();
-    // The turn that asked went with its question: it is over, and what waited on its question goes.
-    if (takesAsking) questionOver(chain.id, "rewound");
-    const span = line ? (line.to !== n ? `turns ${n}–${line.to}` : `turn ${n}`) : null;
-    const files = restored.length ? `${restored.length} file(s)` : null;
-    ops.record("archive", `session ${chain.id}: rewound to before turn ${n}${span ? ` (${span} out of the conversation)` : ""}${files ? `, ${files} put back` : ""}`, {
+    if (edit) await edit.commit(recordRewind).catch(notCommitted);
+    else recordRewind();
+    const files = `${restored.length} file(s)`;
+    ops.record("archive", `session ${chain.id}: files put back to before turn ${n}, ${files}`, {
       sub: "rewind",
-      detail: { chainId: chain.id, turn: n, what, line: record.line, to: record.to, files: restored.length, places: moved.places.map((p) => p.place) },
+      detail: { chainId: chain.id, turn: n, files: restored.length, places: moved.places.map((p) => p.place) },
       ref: { chainId: chain.id },
     });
-    publish?.(chain.id, { type: "rewind", turn: n, what, line: record.line });
-    return { ok: true, turn: n, what, line: record.line, from: n, to: record.to, files: restored.length, moved: restored, left, errors: plan.errors, undoable: true, note: `rewound to before turn ${n}${span ? `: ${span} out of the conversation` : ""}${files ? `${span ? "," : ":"} ${files} put back` : ""}` };
+    publish?.(chain.id, { type: "rewind", turn: n, what });
+    return { ok: true, turn: n, what, files: restored.length, moved: restored, left, errors: plan.errors, undoable: true, note: `files put back to before turn ${n}: ${files}` };
   }
 
   /**
    * Undo the rewind that stands (`rewindTo`), until the next message: its files as the snapshot taken before it holds
-   * them, and its turns back in the conversation — a question one of them asked waiting again. One made before it with
-   * no message between stands again then (`standing`), to undo next. Refused while a turn
+   * them. One made before it with no message between stands again then (`standing`), to undo next. Refused while a turn
    * runs or a helper of the chat works where its files lie, and once a message was sent since.
    * @param {string} id
    */
@@ -10771,7 +10750,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const chain = chainOf(id);
     if (heldByOther(chain)) throw refusal(409, "a turn is running in this session; undo when it ends");
     const r = standingRewind(chain);
-    if (!r) throw refusal(409, "no rewind to undo here: Undo lasts until the next message, and the rewound turns open as a fork after it");
+    if (!r) throw refusal(409, "nothing to undo here: Undo lasts until the next message");
     const places = Array.isArray(r.places) ? r.places : [];
     const held = r.spots?.length ? helpersIn(chain, places.map((/** @type {any} */ p) => p.place)) : null;
     if (held) throw refusal(409, held);
@@ -10783,16 +10762,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     const recordUndo = () => {
       if (edit && (heldByOther(chain) || standingRewind(chainOf(chain.id))?.at !== r.at)) throw refusal(409, "The chat changed during Undo.");
-      if (r.line) for (const t of archive().getTurns(chain.id)) if (t.meta?.rewound?.line === r.line) archive().mergeTurnMeta(t.id, { rewound: undefined });
-      // The question the rewind took away with its turn waits again with it.
-      archive().mergeMeta(chain.id, { rewind: r.earlier || undefined, ...(r.paused ? { paused: r.paused } : {}) });
+      archive().mergeMeta(chain.id, { rewind: r.earlier || undefined });
     };
     if (edit) await edit.commit(recordUndo).catch(rewindFailed);
     else recordUndo();
-    ops.record("archive", `session ${chain.id}: the rewind to before turn ${r.turn} undone`, { sub: "rewind-undo", detail: { chainId: chain.id, turn: r.turn, what: r.what, line: r.line, files: r.files ?? (r.spots || []).length }, ref: { chainId: chain.id } });
-    publish?.(chain.id, { type: "rewind-undone", turn: r.turn, line: r.line });
-    const { turn, what, line, from, to, files } = r.earlier || {};
-    return { ok: true, turn: r.turn, what: r.what, files: r.files ?? (r.spots || []).length, ...(r.earlier ? { standing: { turn, what, line, from, to, files } } : {}), note: `the rewind to before turn ${r.turn} undone` };
+    ops.record("archive", `session ${chain.id}: the rewind to before turn ${r.turn} undone`, { sub: "rewind-undo", detail: { chainId: chain.id, turn: r.turn, files: r.files ?? (r.spots || []).length }, ref: { chainId: chain.id } });
+    publish?.(chain.id, { type: "rewind-undone", turn: r.turn });
+    const { turn, what, files } = r.earlier?.what === "files" ? r.earlier : {};
+    return { ok: true, turn: r.turn, what: r.what, files: r.files ?? (r.spots || []).length, ...(what ? { standing: { turn, what, files } } : {}), note: `the rewind to before turn ${r.turn} undone` };
   }
 
   /**

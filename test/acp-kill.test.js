@@ -13,7 +13,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AcpProcess } from "../src/acp.js";
+import { AcpProcess } from "../src/adapters/agents/acp/process.js";
 import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";

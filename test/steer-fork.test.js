@@ -131,12 +131,11 @@ test("a wait for a message is released by the run's end and its Force stop, neve
   }
 });
 
-test("only a note the person typed is weighed: a veto, a stop, a picture, a lead's note go straight in", () => {
+test("only a note the person typed is weighed: a stop, a picture, a lead's note go straight in", () => {
   const r = runOf();
   /** @type {string[]} */
   const asked = [];
   r.mb.aside({ take: (m) => (asked.push(m.text), true), changed: () => {} });
-  r.say("veto this", { kind: "veto" });
   r.say("see this", { images: [{ name: "a.png", mediaType: "image/png", data: "aGk=" }] });
   r.say("from the lead", { from: "lead" });
   // (fails before: yes — the review of 11-04: the steer route told the agent to use the agents a note named, or that it
@@ -144,7 +143,7 @@ test("only a note the person typed is weighed: a veto, a stop, a picture, a lead
   r.say("ask @reviewer about it", { straight: "it names agents for the agent to use" });
   r.say("", { kind: "stop" });
   assert.deepEqual(asked, []);
-  assert.equal(r.mb.read((x) => x.kind !== "stop").length, 4);
+  assert.equal(r.mb.read((x) => x.kind !== "stop").length, 3);
   r.done();
 });
 
@@ -776,18 +775,16 @@ test("a note asked a fork for that none can take goes in at once, saying why: pi
 
 test("the ⌄ menu's Weigh aside first and /steer-fork send the note with weigh; none runs, a coding agent's turn that weighs none, a paused one refuse it", () => {
   const composer = readFileSync(new URL("../src/ui/harness/composer/composer.js", import.meta.url), "utf8");
-  // Under More ways… on the loop's face, beside its veto (the owner's of 11-09; the rows on the stub document in
-  // send-rows.test.js); an agent's turn has its veto where its run hears one (k2), and Weigh aside first where its run
-  // weighs a note (k16).
-  assert.match(composer, /const veto = \{ label: "Veto this round", [^\n]*\n/);
+  // Under More ways… on the loop's face (the owner's of 11-09; the rows on the stub document in send-rows.test.js), and
+  // where an agent's run weighs a note (k16).
   assert.match(composer, /const weighAside = \{ label: "Weigh aside first", desc: "[^"]+", onClick: \(\) => send\("fork"\) \};/);
-  assert.match(composer, /const agentWeigh = agentWeighs \? \[weighAside\] : \[\];\s+const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend, \.\.\.agentVeto, \.\.\.agentWeigh\] : agentTurn \? \[\.\.\.agentVeto, \.\.\.agentWeigh\] : \[veto, weighAside\];/);
+  assert.match(composer, /const agentWeigh = agentWeighs \? \[weighAside\] : \[\];\s+const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend, \.\.\.agentWeigh\] : agentTurn \? agentWeigh : \[weighAside\];/);
   const app = appSource();
   // (and /plan's and /goal's words, which go before it)
   assert.match(app, /const forkAsk = flowAsk == null && planAsk == null && !goalAsk && !plain \? steerForkOf\(text\) : null;/);
   assert.match(app, /if \(weigh && \(\(agentTurn && chat\.live\.runKind && !chat\.live\.weighs\) \|\| !chat\.live \|\| chat\.live\.turn\.paused\)\) return refuse\(steerForkRefusal\(agentTurn \? "agent" : chat\.live \? "paused" : "idle"\), !away, false\);/);
   assert.match(app, /\.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/, "posted with the note");
-  assert.match(app, /chat\.live\.held\.hold\(kind, text, overrules, \{ \.\.\.\(kind === "note" \? \{ use: useTags \} : \{\}\), weigh \}\);/, "held with it, for a run not known yet");
+  assert.match(app, /chat\.live\.held\.hold\(text, overrules, \{ use: useTags, weigh \}\);/, "held with it, for a run not known yet");
   assert.match(app, /\.\.\.\(m\.weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(m\.via \? \{ via: m\.via \} : \{\}\) \} \}\);/, "steerPost sends it");
   const route = readFileSync(new URL("../src/http/admin/runs.js", import.meta.url), "utf8");
   assert.match(route, /overrules: whose, weigh: b\?\.weigh === true, straight, via: b\?\.via \}\);/);
@@ -806,9 +803,8 @@ test("/steer-fork: the message after the word, the word alone, and no /steer-for
   /** @type {any[]} */
   const posted = [];
   const held = createHeldSteers({ post: async (_runId, m) => void posted.push(m) });
-  held.hold("note", "weigh me", [], { weigh: true });
-  held.hold("veto", "never weighed", [], { weigh: true });
-  held.hold("note", "plain");
+  held.hold("weigh me", [], { weigh: true });
+  held.hold("plain");
   await held.flush("t-1");
-  assert.deepEqual(posted.map((m) => [m.text, m.weigh ?? null]), [["weigh me", true], ["never weighed", null], ["plain", null]]);
+  assert.deepEqual(posted.map((m) => [m.text, m.weigh ?? null]), [["weigh me", true], ["plain", null]]);
 });

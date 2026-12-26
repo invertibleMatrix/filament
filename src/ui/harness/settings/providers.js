@@ -1,12 +1,10 @@
 // @ts-check
 // Settings › Providers (HarnessV4_Settings_Plan HS-2, HS-D12 to HS-D15): where models come from when you hold a key or
 // an account. The coding agents are Settings › Coding agents' (one line here points there).
-// - *The list:* the backups switch at its head (failover-card.js, since the owner's settings cleanup of 11-09), a row
-//   per provider — its health dot, its name, its plan and how many of its models are in the picker (or its last test's
+// - *The list:* a row per provider — its health dot, its name, its plan and how many of its models are in the picker (or its last test's
 //   failure, in red), today's spend — then Add a provider.
 // - *A provider's page* takes the list's place: its head (Test, the switch), Connection (the key, sealed, with Replace;
-//   how it bills; its plan), Models (lib/model-rows.js, with each model's
-//   backups here: lib/model-backups.js), Advanced (its id, name, prefix — Add fills it in, so it waits here since the
+//   how it bills; its plan), Models (lib/model-rows.js), Advanced (its id, name, prefix — Add fills it in, so it waits here since the
 //   cleanup of 11-09 —, kind, auth style, wire API, models path, address, extra headers, the request rules of its
 //   own), and Remove, which first says what goes with it. Qoder cloud signs in with the browser instead of a key.
 // - *Add a provider:* one sheet, top to bottom — which one, its plan, the key, the prefix (filled for you), the test
@@ -24,12 +22,10 @@ import { createModelRows } from "../lib/model-rows.js";
 import { dayBefore, usdWords } from "../lib/model-acts.js";
 import { tookWords } from "../lib/usage-view.js";
 import { fmt } from "../../lib/format.js";
-import { modelBackups } from "../lib/model-backups.js";
 import { providersState, refusedWords } from "../lib/providers-state.js";
 import { routeFor } from "../lib/router.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { agoWords } from "../lib/mcp-list.js";
-import { failoverCard } from "./failover-card.js";
 import { holdJump } from "./search.js";
 
 /** @param {unknown} e */
@@ -137,18 +133,15 @@ export function renderProviders(body, cb = {}, io = {}) {
   const pages = new Map();
   /** A test on its way, by provider. @type {Set<string>} */
   const testing = new Set();
-  /** Every model's backups, read the first time a provider's page opens. @type {ReturnType<typeof modelBackups> | null} */
-  let backups = null;
 
   const root = m("div", { class: "prov-page" });
   body.replaceChildren(root);
-  const alive = () => root.isConnected !== false;
 
   const views = () => (state.all() || []).filter((u) => !u.agent);
   /** @param {any} u */
   const nameOf = (u) => String(u?.name || u?.id || "");
 
-  /** How each provider's requests go: one that failed over and over rests, its backups tried first. @type {Record<string, any>} */
+  /** How each provider's requests go: one that failed over and over rests. @type {Record<string, any>} */
   let health = {};
   const readHealth = async () => {
     health = (await call("/usage/upstreams?hours=1").catch(() => null))?.health || health;
@@ -156,8 +149,8 @@ export function renderProviders(body, cb = {}, io = {}) {
   /** Why requests pass a provider over for now, or null. @param {any} u */
   function restWords(u) {
     const x = health[u.id];
-    if (x?.coolingDown) return `Resting for ${tookWords(x.cooldownLeftMs)} after ${x.failures === 1 ? "a failure" : `${x.failures} failures in a row`}${x.lastError?.message ? `: ${fmt.errorGist(x.lastError.message).replace(/\.$/, "")}` : ""}. Requests try its backups first until then.`;
-    if (x?.wall) return `It said it cannot serve this account now${x.wall.leftMs != null ? `, for ${tookWords(x.wall.leftMs)} more` : ""}. Requests try its backups first until it can.`;
+    if (x?.coolingDown) return `Resting for ${tookWords(x.cooldownLeftMs)} after ${x.failures === 1 ? "a failure" : `${x.failures} failures in a row`}${x.lastError?.message ? `: ${fmt.errorGist(x.lastError.message).replace(/\.$/, "")}` : ""}. A route of yours with fallbacks tries those first until then.`;
+    if (x?.wall) return `It said it cannot serve this account now${x.wall.leftMs != null ? `, for ${tookWords(x.wall.leftMs)} more` : ""}. A route of yours with fallbacks tries those first until it can.`;
     return null;
   }
   /** @param {any} u */
@@ -224,8 +217,6 @@ export function renderProviders(body, cb = {}, io = {}) {
     fillRows();
   };
   const rowsBox = m("div", { class: "prov-list" });
-  // The backups switch heads the list (the owner's settings cleanup of 11-09).
-  const failover = failoverCard({ onToast: toast, alive }, { h: m, api: call, subscribe });
   const listActs = m("div", { class: "prov-acts" }, btn(m, "Add a provider", "default", () => void addSheet(), { html: ICONS.plus }));
   const listFoot = m("p", { class: "prov-foot" }, AGENTS_LINE, " ", m("a", { href: routeFor("settings", { section: "agents" }) }, "Open Coding agents"));
 
@@ -242,7 +233,7 @@ export function renderProviders(body, cb = {}, io = {}) {
   /** HC-44: a long list is searched. */
   function list() {
     fillRows();
-    return [failover.el, views().length > 8 ? search : null, rowsBox, listActs, listFoot];
+    return [views().length > 8 ? search : null, rowsBox, listActs, listFoot];
   }
 
   /** The way to what only the settings as text hold: routes, a provider's own rules. @param {string} words */
@@ -574,8 +565,7 @@ export function renderProviders(body, cb = {}, io = {}) {
 
   /** @param {any} u */
   function providerPage(u) {
-    backups ||= modelBackups({ onToast: toast, alive }, { h: m, api: call, dialog: openDialog, confirm: ask, subscribe });
-    if (!pages.has(u.id)) pages.set(u.id, { rows: createModelRows({ state, id: u.id, onToast: toast, subscribe, now, backups }, { h: m, api: call, dialog: openDialog, confirm: ask }) });
+    if (!pages.has(u.id)) pages.set(u.id, { rows: createModelRows({ state, id: u.id, onToast: toast, subscribe, now }, { h: m, api: call, dialog: openDialog, confirm: ask }) });
     const part = pages.get(u.id);
     const t = testWords(u.test, now());
     const s30 = spend30?.get(u.id);

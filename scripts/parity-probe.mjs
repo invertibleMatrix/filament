@@ -8225,7 +8225,7 @@ async function lifetimeProbe() {
       const meta = direct ? { claudeCode: { options: { env: which === "unset" ? {} : { [key]: which } } } }
         : planToolset({
           acp: upstream.acp, upstream, proc: { initResult }, profile: readProfile(initResult),
-          turn: { bridge: "prompts", sessionPurpose: which }, fullBridge: false, cwd,
+          turn: { bridge: "prompts", sessionPurpose: which }, cwd,
           mcpBase: null, memoryWanted: false, existingToken: null, notes: [], ...defaults,
         }).sessionMeta._meta;
       session = await open(agent, { cwd, ...opts, meta, promptMs: 45_000 });

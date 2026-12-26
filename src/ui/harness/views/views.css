@@ -862,9 +862,8 @@ button.tg-fold:hover { background: var(--inst-track); }
 .ask-acts.is-question .inst-btn { max-width: 100%; height: auto; min-height: 26px; white-space: normal; overflow-wrap: anywhere; }
 .ask-strip .ask-acts.is-question .inst-btn { min-height: 28px; }
 @container composer (max-width: 640px) { .ask-what:not(.is-question) { display: none; } }
-/* A review rule's ask (HarnessV4_Space_Plan SG-D13): the line, the rule it asks by, the Reviewer's second look. */
+/* A worker's line with what a yes keeps under it. */
 .ask-strip-look { display: flex; flex-direction: column; gap: 6px; }
-.ask-strip-look > .ix-rule { align-self: flex-end; margin: 0 10px 0 0; }
 /* A worker's answers, on its line in the dock: Allow is the one blue button. */
 .ask-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .ask-why {

@@ -112,8 +112,7 @@ function settingsForMove(a, cfg, chain, project, previous) {
       if (value === "auto") delete flat[path];
       else if (value === "edit" && next[path] !== "auto") delete flat[path];
       else if (next[path] === "read-only") flat[path] = "read-only";
-    } else if (path === "loop.secondLook" && value === true) continue;
-    else if (scopeOf(path) === "repo" || asksLess({ patch: { [path]: value } }) ||
+    } else if (scopeOf(path) === "repo" || asksLess({ patch: { [path]: value } }) ||
         path === "instructions.userFiles" || path === "subagents.workspace" || path === "subagents.worktree" ||
         (path === "loop.learnedPermissions.enabled" && value === true)) delete flat[path];
   }

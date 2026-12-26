@@ -689,25 +689,21 @@ describe("Cursor's fresh SDK agent", () => {
 
   // (fails before: no — a guard the mutation pass asked for: Cursor's session map kept neither the steering said nor
   // whether an agent was still owed its seed: after a restart the agent was steered again, or went on without the chat)
-  test("after a restart, an agent steered once is not steered again, and one still owed its seed gets it", async () => {
+  test("after a restart, an agent still owed its seed gets it", async () => {
     const stateFile = join(dir, "sdk-restart.json");
-    const steered = { ...up, acp: { ...up.acp, steering: true } };
+    const cursor = { ...up, acp: { ...up.acp } };
     const loader = () => import(pathToFileURL(join(FIXTURES, "fake-cursor-sdk.mjs")).href);
     /** @param {CursorSdkBridge} b @param {string} chat @param {string} text @param {any[]} history @param {AbortController | null} [stop] */
     const ask = (b, chat, text, history, stop = null) =>
-      b.run({ upstream: steered, modelId: "grok-4.6", format: "anthropic", body: bodyOf(text, history), conversationId: chat, headers: naming(0), signal: stop?.signal ?? null, onEvent: stop ? stopAtSession(stop) : () => {} });
+      b.run({ upstream: cursor, modelId: "grok-4.6", format: "anthropic", body: bodyOf(text, history), conversationId: chat, headers: naming(0), signal: stop?.signal ?? null, onEvent: stop ? stopAtSession(stop) : () => {} });
     const first = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, stateFile, loader }));
     try {
-      await ask(first, "steered", "three", CHAT);
-      assert.ok(sent().at(-1).prompt.startsWith("Tool routing:"), "steered with its first message");
       assert.equal((await ask(first, "owed", "three", CHAT, new AbortController())).stopReason, "cancelled");
     } finally {
       await first.shutdown();
     }
     const again = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, stateFile, loader }));
     try {
-      await ask(again, "steered", "four", [...CHAT, { role: "user", content: "three" }, { role: "assistant", content: "Echo: three" }]);
-      assert.ok(!sent().at(-1).prompt.includes("Tool routing:"), "not steered again");
       await ask(again, "owed", "four", [...CHAT, { role: "user", content: "three" }]);
       const p = sent().at(-1).prompt;
       assert.ok(p.endsWith(`${EARLIER_WORDS}:\n\n${SEEN}\n\n### User\nthree\n\n---\nLatest user message:\n\nfour`), p);

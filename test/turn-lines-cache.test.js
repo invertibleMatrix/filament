@@ -269,8 +269,7 @@ describe("the lines a turn's start adds ride its message in every later turn", (
     await send(path, "Read the notes");
     writeFileSync(join(root, "notes.txt"), "three\n");
     await send(path, "Go on, A");
-    const back = await shim.api(`${path}/rewind`, { method: "POST", body: { turn: 2, what: "conversation" } });
-    assert.equal(back.status, 200, await back.clone().text());
+    shim.app.memory.markRewound(decodeURIComponent(String(path.split("/").at(-1))), { from: 2, by: "harness", what: "conversation" });
     await send(path, "Go on, A");
     await send(path, "Sixth, now");
     const [gone, again] = firsts("Go on, A");

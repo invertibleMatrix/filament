@@ -146,12 +146,12 @@ describe("a chat's list of what was made and looked at", () => {
     const runs = join(shim.dataDir, "runs");
     const logs = readdirSync(runs).filter((f) => f.endsWith(".jsonl") && readFileSync(join(runs, f), "utf8").includes('"images":[{"ref"'));
     for (const f of logs) renameSync(join(runs, f), join(runs, `${f}.away`));
-    const { hash } = await (await shim.api(`/api/sessions/${id}/rewind?turn=2`)).json();
-    assert.equal((await shim.api(`/api/sessions/${id}/rewind`, { method: "POST", body: { turn: 2, what: "conversation", hash } })).status, 200);
+    /** @type {any} */ (shim.app.memory).markRewound(id, { from: 2, by: "harness", what: "conversation" });
     assert.deepEqual(await list(id), { made: [], looked: [] });
     await mark(id, { seen: 1 });
     for (const f of logs) renameSync(join(runs, `${f}.away`), join(runs, f));
-    assert.equal((await shim.api(`/api/sessions/${id}/rewind/undo`, { method: "POST", body: {} })).status, 200);
+    // The turn is on the chat's line again, as a rewind an older version took back left it.
+    for (const t of /** @type {any} */ (shim.app.memory).archive.getTurns(id)) /** @type {any} */ (shim.app.memory).archive.mergeTurnMeta(t.id, { rewound: undefined });
     const back = await list(id);
     assert.deepEqual([titles(back.made).map((t) => t.replace(" new", "")), back.looked.map((/** @type {any} */ g) => g.closed)], [["curve closed"], [true]]);
     // One whose artifact is deleted leaves no mark behind.

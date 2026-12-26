@@ -966,13 +966,12 @@ export const COMMANDS = [
   {
     name: "routes",
     usage: ROUTES_USAGE,
-    summary: "Where each model goes first and its backups in order, and a model's backups set, as Settings › Providers does",
+    summary: "Where each model goes, and the routes set by hand",
     more: [
-      "filament routes                  failover on or off, the models with backups, and the routes set by hand",
-      "filament routes show <model>     where it goes first, its backups, the route that takes it",
+      "filament routes                  the routes set by hand, and whether their fallbacks are tried",
+      "filament routes show <model>     where it goes, and the route that takes it",
       "filament routes try <model>      where a request for it goes, as what, and what Filament changes: nothing is sent",
-      "filament routes backups <model> <provider>=<model there> …   its backups in order (--none: none)",
-      "a backup is a provider's API: a coding agent is none. Failover: filament settings set rules.resilience.failover true.",
+      "A route's fallbacks are tried once filament settings set rules.resilience.failover true turns them on.",
       "A route set by hand is changed in Settings › All settings, as text; a provider's prefix moves with filament keys set <id> prefix <name>.",
     ].join("\n"),
     async run(r) {
@@ -1848,7 +1847,7 @@ export const COMMANDS = [
       "                                                    a setting it did not set is refused, for the chat's card.",
       "filament settings show --defaults | --chat <id> | --project <p>  what holds there, each with where it comes from",
       "A value is typed as /set takes it: on or off, a number, a word, JSON for a list. A change that lets agents do more",
-      "unasked (a looser mode, fewer commands refused, the second look off) is refused here while the desktop app runs:",
+      "unasked (a looser mode, fewer commands refused) is refused here while the desktop app runs:",
       "it is the person's press there.",
     ].join("\n"),
     async run(r) {

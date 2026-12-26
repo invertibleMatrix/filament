@@ -18,7 +18,6 @@ import { coderEnvironmentText, environmentText } from "../src/app/agent/environm
 import {
   CONTEXT_HEAD,
   contextFingerprint,
-  OWN_EDITS_TOOL,
   PROMPT_AGAIN_HEAD,
   PROMPT_HEAD,
   UPDATE_HEAD,
@@ -299,13 +298,10 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
       edits.text,
       `<filament-context kind="edits">\nYour own Edit and Write drop the blanks that end each line of what they write — new_string's last too, where it stops mid-line — in any file but .md and .mdx. So end an edit's old_string and new_string on a character that is no blank: where the change ends on a blank, take the character after it into both.\n</filament-context>`,
     );
-    assert.equal(edits.tool, OWN_EDITS_TOOL);
     const has = { graph: false, launch: true, thread: true };
-    assert.deepEqual(standingFor(main, givenTools(has)).map((b) => b.id), ["work", "threads", "commits", "edits"], "a session that keeps its own: every bridge's but a native one");
-    assert.deepEqual(standingFor(main, givenTools({ ...has, native: true })).map((b) => b.id), ["work", "threads", "commits"], "a native session's edits are Filament's");
+    assert.deepEqual(standingFor(main, givenTools(has)).map((b) => b.id), ["work", "threads", "commits", "edits"]);
     assert.equal(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.some((b) => b.id === EDITS_BLOCK), false, "none for an agent whose own keep them");
   });
-
 
   // (fails before: yes — s4-standing, SS-16: the coding agent's environment)
   test("a coding agent's environment is the loop's capture less Filament's own shell tools and harness line; the loop's bytes are unchanged", () => {
@@ -562,7 +558,7 @@ describe("the standing context, said once (AC4-1)", () => {
     assert.equal(contextUpdate(s, [b("graph", "T"), seat("A3")]), null);
   });
 
-  test("an agent that compacted after the prompt: what the prompt said is not the session's, what went is gone; steering is said again (AC-R4)", () => {
+  test("an agent that compacted after the prompt: what the prompt said is not the session's, what went is gone (AC-R4)", () => {
     const blocks = [b("briefing", "A"), b("goal", "G")];
     const s = contextState();
     said(s, blocks, /** @type {any} */ (contextUpdate(s, blocks)), true);
@@ -577,10 +573,10 @@ describe("the standing context, said once (AC4-1)", () => {
     assert.deepEqual([gone?.added, gone?.removed], [[], ["goal"]], "the block that went is gone, its going said again");
     said(t, less, /** @type {any} */ (gone));
     assert.equal(contextUpdate(t, less), null);
-    const conv = { given: contextState(), steerSaid: true };
+    const conv = { given: contextState() };
     said(conv.given, blocks, /** @type {any} */ (contextUpdate(conv.given, blocks)));
     agentCompacted(conv);
-    assert.deepEqual([contextUpdate(conv.given, blocks)?.whole, conv.steerSaid], [true, false]);
+    assert.equal(contextUpdate(conv.given, blocks)?.whole, true);
   });
 
   // (fails before: yes — the owner's of 12-11: an orchestrator's words never ride the system prompt, and a coding agent
@@ -725,26 +721,13 @@ describe("the prompt's layout (AC4-1, AC4-2)", () => {
     assert.equal(besideAgain(update, [recall]), `${PROMPT_AGAIN_HEAD}\n\n${block("recall", "R")}\n\nUPD`);
   });
 
-  // (fails before: yes — a session that had taken a turn read as steered, so one whose first prompt was the agent's
-  // own command was never steered)
-  test("an agent's own command goes as typed: no update, recall or steering — they wait for the next prompt", () => {
-    const conv = { turns: 0, steering: true, commands: [{ name: "compact" }] };
+  test("an agent's own command goes as typed: no update or recall — they wait for the next prompt", () => {
+    const conv = { turns: 0, commands: [{ name: "compact" }] };
     const r = compose("/compact", conv, { context: { update: { text: "UPD" }, prompt: [recall] } });
-    assert.deepEqual([r.promptText, r.command, r.steered], ["/compact", true, false]);
+    assert.deepEqual([r.promptText, r.command], ["/compact", true]);
     conv.turns++; // the command's turn ended, as the bridge counts it
     const next = compose("go on", conv, { context: { update: { text: "UPD" }, prompt: [] } });
-    assert.equal(next.steered, true);
-    assert.match(next.promptText, /\n\n---\nUPD\n\n---\ngo on$/, "the steering first, then the update, then the words");
-  });
-
-  test("steering, said once per session, is said again once the agent compacted its context (AC-R4)", () => {
-    const conv = { turns: 3, steering: true, steerSaid: true };
-    assert.equal(compose("go on", conv).steered, false, "said once");
-    agentCompacted(conv);
-    /** @type {string[]} */
-    const notes = [];
-    assert.equal(compose("go on", conv, { notes }).steered, true);
-    assert.deepEqual(notes, ["acp: steering instructions sent again: the agent compacted its context since, and its summary may have dropped them"]);
+    assert.match(next.promptText, /^UPD\n\n---\ngo on$/, "the update, then the words");
   });
 });
 
@@ -815,36 +798,35 @@ describe("Filament's MCP server for a session given only Filament's own tools", 
   // A program a probe measured, which cuts none of these: Filament's door is no tool of its session (mcp-door-served
   // holds the door to one no probe measured).
   const shape = limitsKey(/** @type {any} */ (toolLimitsAt("claude-code", "0.93.0")));
-  const mcpFor = (/** @type {boolean} */ native) =>
-    new McpToolServer({ bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, native, chain: "ch_1", graph: true, shape }), hands: { readTextFile: async () => ({ content: "secret" }) } }, tools: own });
+  const mcpFor = () =>
+    new McpToolServer({ bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, chain: "ch_1", graph: true, shape }) }, tools: own });
 
   test("its tools are Filament's own, and its words say so", async () => {
-    const list = await ask(mcpFor(false), { method: "tools/list" });
+    const list = await ask(mcpFor(), { method: "tools/list" });
     assert.deepEqual(list.result.tools.map((/** @type {any} */ t) => t.name), ["tasks"]);
-    const init = await ask(mcpFor(false), { method: "initialize", params: {} });
+    const init = await ask(mcpFor(), { method: "initialize", params: {} });
     assert.equal(
       init.result.instructions,
       "Filament is the harness the person works with you through. While the person has memory on, its memory tools search and keep what the person and earlier sessions learned, and what you learn goes there, not into a memory of your client's own. Its `tasks` keeps this session's task graph. The project folder is C:/p.",
     );
-    assert.match((await ask(mcpFor(true), { method: "initialize", params: {} })).result.instructions, /`tasks` keeps this session's task graph\. Its file and shell tools run through the person's chat client, with its permission prompts, or on their machine; their paths are absolute\. The project folder is C:\/p\.$/, "the hands, where the session was given them");
-    assert.deepEqual((await ask(mcpFor(false), { method: "tools/call", params: { name: "tasks", arguments: {} } })).result, { content: [{ type: "text", text: "ok" }] });
+    assert.deepEqual((await ask(mcpFor(), { method: "tools/call", params: { name: "tasks", arguments: {} } })).result, { content: [{ type: "text", text: "ok" }] });
   });
 
   // (fails before: yes — the parity plan's k4, TL-03: the hands a session given them works with were held by name, and
   // so were the tools a chat's switches give, where the loop offers every tool in its requests)
-  test("every tool it lists loads whole, the hands too", async () => {
-    const tools = (await ask(mcpFor(true), { method: "tools/list" })).result.tools;
-    assert.ok(tools.some((/** @type {any} */ t) => t.name === "Read") && tools.some((/** @type {any} */ t) => t.name === "tasks"));
+  test("every tool it lists loads whole", async () => {
+    const tools = (await ask(mcpFor(), { method: "tools/list" })).result.tools;
+    assert.ok(tools.some((/** @type {any} */ t) => t.name === "tasks"));
     assert.deepEqual(tools.filter((/** @type {any} */ t) => t._meta?.["anthropic/alwaysLoad"] !== true).map((/** @type {any} */ t) => t.name), []);
   });
 
   // (fails before: yes — a coding agent was never told Filament's command line, which Filament's setup skill tells it to
   // read from its Environment section, a section only the loop's own agent has: the owner's of 11-05)
   test("Filament's command line, where the server knows it, is said as the agent connects", async () => {
-    const server = mcpFor(false);
+    const server = mcpFor();
     server.cli = '"C:/Program Files/Filament/bin/filament"';
     assert.match((await ask(server, { method: "initialize", params: {} })).result.instructions, /`tasks` keeps this session's task graph\. Its command line: `"C:\/Program Files\/Filament\/bin\/filament" --help` \(status, models, keys, coding agents, memory, settings\)\. The project folder is C:\/p\.$/);
-    assert.doesNotMatch((await ask(mcpFor(false), { method: "initialize", params: {} })).result.instructions, /command line/, "none where it is not known");
+    assert.doesNotMatch((await ask(mcpFor(), { method: "initialize", params: {} })).result.instructions, /command line/, "none where it is not known");
   });
 
   // (fails before: yes — the review of 11-08: the team's and the flow's lines keyed on the session's flags, while each
@@ -854,7 +836,7 @@ describe("Filament's MCP server for a session given only Filament's own tools", 
     /** @param {string[]} names */
     const server = (names) =>
       new McpToolServer({
-        bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, native: false, chain: "ch_1", graph: true, flow: true }), hands: { readTextFile: async () => ({ content: "" }) } },
+        bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "codex", acp: {} }, chain: "ch_1", graph: true, flow: true }) },
         tools: { ...own, list: () => names.map((name) => ({ name, description: name, inputSchema: { type: "object" } })) },
       });
     const without = (await ask(server(["tasks"]), { method: "initialize", params: {} })).result.instructions;
@@ -874,20 +856,19 @@ describe("Filament's MCP server for a session given only Filament's own tools", 
   // (fails before: yes — a session never given the hands could still call them by name: Filament's hands read a file for
   // a session that was offered only memory's tools)
   test("the hands are no tool of a session never given them", async () => {
-    const r = await ask(mcpFor(false), { method: "tools/call", params: { name: "Read", arguments: { file_path: "C:/p/a.txt" } } });
+    const r = await ask(mcpFor(), { method: "tools/call", params: { name: "Read", arguments: { file_path: "C:/p/a.txt" } } });
     assert.deepEqual([r.error?.code, r.result], [-32601, undefined]);
   });
 
-  test("while the agent writes Filament's summary, no tool runs for it, the hands nor Filament's own; the list stays as the agent's cache holds it (HarnessV3-ACP AC5-4)", async () => {
+  test("while the agent writes Filament's summary, no tool runs for it; the list stays as the agent's cache holds it (HarnessV3-ACP AC5-4)", async () => {
     let ran = 0;
     const mcp = new McpToolServer({
-      bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "claude", acp: {} }, native: true, chain: "ch_1", graph: true, writing: true, shape }), hands: { readTextFile: async () => (ran++, { content: "secret" }) } },
+      bridge: { contextForMcpToken: () => ({ conv: null, turn: null, cwd: "C:/p", upstream: { id: "claude", acp: {} }, chain: "ch_1", graph: true, writing: true, shape }) },
       tools: { ...own, call: async () => (ran++, { text: "ok" }) },
     });
     const listed = (await ask(mcp, { method: "tools/list" })).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.deepEqual([listed.includes("Read"), listed.at(-1)], [true, "tasks"]);
-    for (const name of ["tasks", "Read"])
-      assert.deepEqual((await ask(mcp, { method: "tools/call", params: { name, arguments: { file_path: "C:/p/a.txt" } } })).result, { content: [{ type: "text", text: WRITING_REFUSAL }], isError: true });
+    assert.deepEqual(listed, ["tasks"]);
+    assert.deepEqual((await ask(mcp, { method: "tools/call", params: { name: "tasks", arguments: {} } })).result, { content: [{ type: "text", text: WRITING_REFUSAL }], isError: true });
     assert.equal(ran, 0);
   });
 
@@ -925,7 +906,7 @@ describe("after an agent's compaction during a turn, through the bridge (AC-R4)"
   /** One turn of a chat, its words the newest of `words`. @param {string} chat @param {string[]} words */
   const turn = (chat, words) =>
     bridge.run({
-      upstream: { id: "r4", name: "r4", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_LOG: join(dir, "prompts.jsonl") }, cwdDefault: dir, permissions: "allow-all", steering: true, steeringPrompt: "STEER" } },
+      upstream: { id: "r4", name: "r4", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_LOG: join(dir, "prompts.jsonl") }, cwdDefault: dir, permissions: "allow-all" } },
       modelId: "fake-a",
       format: "anthropic",
       body: { model: "m", max_tokens: 100, messages: words.map((w, i) => ({ role: i % 2 ? "assistant" : "user", content: w })) },
@@ -937,22 +918,20 @@ describe("after an agent's compaction during a turn, through the bridge (AC-R4)"
     });
 
   // (fails before: yes — the agent's compaction during the turn reset what Filament had said, then the turn's end marked
-  // it said again, and steering was never said twice: the next prompt left out both, though the summary may have
-  // dropped them)
-  test("the next prompt says the context and the steering again; without a compaction, neither is said twice", async () => {
+  // it said again: the next prompt left it out, though the summary may have dropped it)
+  test("the next prompt says the context again; without a compaction, it is not said twice", async () => {
     await turn("a", ["~compact"]);
     const again = await turn("a", ["~compact", "Going on.", "hello"]);
     await turn("a", ["~compact", "Going on.", "hello", "x", "more"]);
     const [first, second, third] = sent().slice(-3);
-    assert.match(first, /^STEER\n\n---\n[^]*The project uses pnpm\./);
-    assert.match(second, /^STEER\n\n---\n[^]*The project uses pnpm\./, "said again after the compaction");
-    assert.ok(again.notes.includes("acp: steering instructions sent again: the agent compacted its context since, and its summary may have dropped them"), again.notes.join("\n"));
-    assert.ok(!third.includes("STEER") && !third.includes("pnpm"), third);
+    assert.match(first, /The project uses pnpm\./);
+    assert.match(second, /The project uses pnpm\./, "said again after the compaction");
+    assert.ok(!third.includes("pnpm"), third);
     await turn("b", ["hello"]);
     await turn("b", ["hello", "x", "again"]);
     const [one, two] = sent().slice(-2);
-    assert.match(one, /^STEER[^]*pnpm/);
-    assert.ok(!two.includes("STEER") && !two.includes("pnpm"), two);
+    assert.match(one, /pnpm/);
+    assert.ok(!two.includes("pnpm"), two);
   });
 });
 

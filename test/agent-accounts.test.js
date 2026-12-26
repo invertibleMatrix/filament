@@ -1014,7 +1014,7 @@ describe("the accounts through the app: Check now, a plan's windows and its end,
           // An agent that doesn't say who it runs as (Cursor's ACP server, say).
           { id: "plain", name: "Plain", type: "acp", acp: { ...claude({}), env: {} } },
           // Its turns on Filament's client bridge: an agent process of their own.
-          { id: "full", name: "Full", type: "acp", acp: { ...claude({ FAKE_ACP_AUTH: "max" }), clientBridge: "full" } },
+          { id: "full", name: "Full", type: "acp", acp: { ...claude({ FAKE_ACP_AUTH: "max" }) } },
           { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [FAKE_CODEX], env: { FAKE_CODEX_SPENT: "1" }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: cursor },
           { id: "cursorslow", name: "Cursor (ops)", type: "cursor-sdk", apiKey: "ck-slow-me", acp: cursor },

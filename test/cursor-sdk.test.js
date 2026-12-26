@@ -1,5 +1,5 @@
 import "./helpers/clean-env.js";
-import { test, before, after, mock } from "node:test";
+import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,10 +7,9 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { defaultConfig } from "../src/config.js";
 import { createApp } from "../src/server.js";
-import { expandModelNames, selectSdkModel, describeSdkTool, loadCursorSdk, sdkStatus } from "../src/cursor-sdk.js";
+import { expandModelNames, selectSdkModel, describeSdkTool, loadCursorSdk, sdkStatus } from "../src/adapters/agents/cursor-sdk.js";
 import { CursorSdkBridge, mcpToolOf } from "../src/adapters/agents/cursor-sdk.js";
 import { until, removeDirs } from "./helpers/wait.js";
-import { mockTimers } from "./helpers/clock.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = pathToFileURL(join(here, "fixtures", "fake-cursor-sdk.mjs")).href;
@@ -24,18 +23,14 @@ before(async () => {
   const cfg = defaultConfig(); cfg.server.port = 0; cfg.server.loopbackTrust = "legacy"; cfg.server.inboundKeys = ["k"]; cfg.observability.logFile = "";
   cfg.experimental.cursorSdk = true; // Cursor through its SDK, behind Settings › Experimental (off by default)
   cfg.upstreams = [
-    // `toolActivity: "text"` is pinned here because the rendering test below asserts fenced diff and output blocks —
-    // that is what text mode means now that `quiet` is the default. `csdkquiet` leaves it unset, so it exercises the
-    // new default end to end through the real SDK path.
     // `timeoutMs`: the silence limit it had until no clock ended an agent's turn (HarnessV3-FailurePoints §4 B), kept
     // as the condition the quiet run's test below failed under; nothing reads it now.
-    { id: "csdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", timeoutMs: 2500, acp: { cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "prompts", toolActivity: "text" } },
-    { id: "csdkquiet", name: "Cursor SDK quiet", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "prompts" } },
-    { id: "csdkfull", name: "Cursor SDK full", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false, clientBridge: "full" } },
+    { id: "csdk", name: "Cursor SDK", type: "cursor-sdk", apiKey: "ck-test", timeoutMs: 2500, acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
+    { id: "csdkfull", name: "Cursor SDK on Filament's hands", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-once", hints: false } },
     { id: "csdknokey", name: "Cursor SDK no key", type: "cursor-sdk", apiKey: "", acp: { cwdDefault: projDir, hints: false } },
     { id: "csdkbadkey", name: "Cursor SDK bad key", type: "cursor-sdk", apiKey: "wrong", acp: { cwdDefault: projDir, hints: false } },
   ];
-  cfg.routes = [{ match: "csdk/*", upstream: "csdk", upstreamModel: "{1}", format: "auto" }, { match: "quiet/*", upstream: "csdkquiet", upstreamModel: "{1}", format: "auto" }, { match: "full/*", upstream: "csdkfull", upstreamModel: "{1}", format: "auto" }, { match: "nokey/*", upstream: "csdknokey", upstreamModel: "{1}", format: "auto" }, { match: "badkey/*", upstream: "csdkbadkey", upstreamModel: "{1}", format: "auto" }];
+  cfg.routes = [{ match: "csdk/*", upstream: "csdk", upstreamModel: "{1}", format: "auto" }, { match: "full/*", upstream: "csdkfull", upstreamModel: "{1}", format: "auto" }, { match: "nokey/*", upstream: "csdknokey", upstreamModel: "{1}", format: "auto" }, { match: "badkey/*", upstream: "csdkbadkey", upstreamModel: "{1}", format: "auto" }];
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg));
   app = createApp({ dataDir, overrides: { port: 0, cursorSdkLoader: () => import(FAKE) } }); port = (await app.start()).port;
 });
@@ -84,12 +79,11 @@ test("a turn through the SDK: streams thinking and text, resumes the same agent,
   assert.equal((await r3.json()).usage.prompt_tokens, 4042, "Cursor's compaction keeps a fifth of what the earlier turns appended: 4000 + 12 + 30");
 });
 
-test("tool calls render as lines, diff blocks and command output; sub-agent work is nested; @plan selects plan mode", async () => {
+test("an outside client is sent the agent's words, its calls and sub-agents on the record alone; @plan selects plan mode", async () => {
   const r = await chat("csdk/composer-2.5@plan", [{ role: "system", content: sys() }, { role: "user", content: "~shell ~edit ~task please" }]);
   const t = (await r.json()).choices[0].message.content;
-  assert.ok(t.includes("⚙ run `npm test`") && t.includes("```text") && t.includes("3 passing"), t);
-  assert.ok(t.includes("⚙ Edit src/app.js") && t.includes("```diff") && t.includes("-a\n+b"), t);
-  assert.ok(t.includes("⚙ sub-agent explore the repo started: Find where the app starts") && t.includes("↳ ⚙ Read src/index.js") && t.includes("✓ sub-agent explore the repo finished"), t);
+  assert.match(t, /echo\(/, t);
+  assert.doesNotMatch(t, /⚙|```|↳/, t);
   const sent = events().filter((e) => e.event === "send").at(-1); assert.equal(sent.mode, "plan"); assert.equal(sent.model.id, "composer-2.5");
   // two model calls in this run (the shell step, then the answer): the wire shows the last call's context, the record the billed sum
   const rec = app.usage.list(1)[0]; assert.equal(rec.tokens.input, 200, "billed input: the run's sum, cache excluded by the SDK itself"); assert.equal(rec.tokens.cacheRead, 160); assert.equal(rec.tokens.output, 40); assert.equal(rec.contextUsed, 5030, "base 4000 + 1000 (tool result) + 30 (output)");
@@ -251,14 +245,13 @@ test("@ask runs in Cursor's plan mode, never its agent; a mode it has none of ru
 
 // (fails before: yes — a summary the SDK said failed was drawn as a compaction, the meter cut to a fifth and the turn
 // noted as compacted)
-test("a summary Cursor says failed compacts nothing: the meter stands and the turn says it could not", async () => {
+test("a summary Cursor says failed compacts nothing: the meter stands, and nothing says it compacted", async () => {
   const sess = "s-sdk-compactfail";
   const first = [{ role: "system", content: sys() }, { role: "user", content: "hello there" }];
   await (await chat("csdk/composer-2.5", first, {}, { "x-session-id": sess })).json();
   const r = await chat("csdk/composer-2.5", [...first, { role: "assistant", content: "echo(1): hello there" }, { role: "user", content: "~compactfail then finish" }], { stream: true }, { "x-session-id": sess });
   const s = await r.text();
-  assert.ok(s.includes("could not compact its context"), s.slice(-600));
-  assert.ok(!s.includes("compacted its context"), "never said compacted");
+  assert.doesNotMatch(s, /compact(ed)? its context/, s.slice(-600));
   const rec = app.usage.list(1)[0];
   assert.equal(rec.contextUsed, 4060, "the meter stands: base 4000 + 30 appended per turn");
   assert.ok(!rec.changes.some((x) => /Cursor compacted its own context/.test(x)), rec.changes.join(" | "));
@@ -293,55 +286,13 @@ test("Cursor's lint read is titled with the files it reads", () => {
   assert.deepEqual(describeSdkTool({ type: "readLints", args: { paths: ["src/a.js", "src/b.js"] } }), { title: "Lints src/a.js, src/b.js", kind: "read" });
 });
 
-const ZTOOLS = [
-  { type: "function", function: { name: "TodoWrite", parameters: { type: "object", properties: { todos: { type: "array" } }, required: ["todos"] } } },
-  { type: "function", function: { name: "Read", parameters: { type: "object", properties: { file_path: { type: "string" }, offset: { type: "number" }, limit: { type: "number" } }, required: ["file_path"] } } },
-  { type: "function", function: { name: "Bash", parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } } },
-];
-async function toolLoop(model, text, runTool, sessionId) {
-  const messages = [{ role: "system", content: sys() }, { role: "user", content: text }]; const calls = []; let out = "";
-  for (let i = 0; i < 6; i++) {
-    const r = await chat(model, messages, { tools: ZTOOLS, tool_choice: "auto" }, { "x-session-id": sessionId }); assert.equal(r.status, 200); const j = await r.json(); const m = j.choices[0].message; out += m.content || "";
-    if (j.choices[0].finish_reason !== "tool_calls") return { text: out, calls };
-    messages.push({ role: "assistant", content: m.content, tool_calls: m.tool_calls });
-    for (const tc of m.tool_calls) { const input = JSON.parse(tc.function.arguments); calls.push({ name: tc.function.name, input }); messages.push({ role: "tool", tool_call_id: tc.id, content: await runTool(tc.function.name, input) }); }
-  }
-  throw new Error("loop did not end");
-}
-
-test("quiet is the default end to end: the same agent run produces compact lines and no fenced dumps", async () => {
-  // The same `~shell ~edit ~task` fixture as the text-mode test above, through an upstream that does not set
-  // toolActivity — so this pins the DEFAULT a fresh install gets, through the real SDK path rather than the
-  // renderer in isolation.
-  const r = await chat("quiet/composer-2.5", [{ role: "system", content: sys() }, { role: "user", content: "~shell ~edit ~task please" }]);
-  assert.equal(r.status, 200);
-  const t = (await r.json()).choices[0].message.content;
-  assert.ok(t.includes("⚙ run `npm test`"), `the command is still announced: ${t}`);
-  assert.ok(t.includes("⚙ Edit src/app.js"), "and so is the edit");
-  assert.ok(t.includes("⚙ sub-agent explore the repo started") && t.includes("✓ sub-agent explore the repo finished"), "and the sub-agent, nested work included");
-  // The whole point of quiet: none of the bulk that used to land in the middle of the agent's prose.
-  assert.ok(!t.includes("```diff"), `no fenced diff block: ${t}`);
-  assert.ok(!t.includes("```text"), "no fenced command output");
-  assert.ok(!t.includes("-a\n+b"), "and no raw diff lines");
-  assert.ok(t.includes("✓ +1 −1 src/app.js"), `the edit is a one-line summary instead: ${t}`);
-  // A passing command's transcript never reaches the chat, so "3 passing" is gone with the fence
-  assert.ok(!t.includes("3 passing"), "a passing command's output is not dumped");
-  const text = (await (await chat("csdk/composer-2.5", [{ role: "system", content: sys() }, { role: "user", content: "~shell ~edit ~task please" }])).json()).choices[0].message.content;
-  assert.ok(text.includes("```diff") && text.includes("3 passing"), "while the pinned text-mode upstream still fences everything — the modes really differ");
-  assert.ok(t.length < text.length, `quiet is materially shorter (${t.length} vs ${text.length} chars)`);
-});
-
-test("plans become the client's TodoWrite; with clientBridge=full Cursor's read runs through the client's Read", async () => {
-  const r = await toolLoop("csdk/grok-4.6", "~plan then finish", async (name, input) => { assert.equal(name, "TodoWrite"); assert.equal(input.todos.length, 2); return "ok"; }, "s-sdk-plan");
-  assert.ok(r.calls.length >= 1 && r.calls.every((c) => c.name === "TodoWrite"), JSON.stringify(r.calls)); assert.ok(r.text.includes("echo(") && !r.text.includes("**Plan**"), r.text);
-  assert.equal(r.calls.at(-1).input.todos[0].status, "completed");
+test("under a policy that asks, Cursor's own hands are off and Filament's stand in for them", async () => {
   writeFileSync(join(projDir, "README.md"), "hello readme\n");
-  const f = await toolLoop("full/grok-4.6", "~custom read please", async (name, input) => { assert.equal(name, "Read"); assert.ok(String(input.file_path).endsWith("README.md")); return "     1\thello readme\n"; }, "s-sdk-full");
-  assert.deepEqual(f.calls.map((c) => c.name), ["Read"]); assert.ok(f.text.includes("custom-read:hello readme"), f.text);
-  const created = events().filter((e) => e.event === "create").at(-1); assert.deepEqual(created.disallowedTools, ["shell", "read", "edit", "delete", "askQuestion"]); assert.deepEqual(created.customTools.slice(0, 5), ["Read", "Write", "Edit", "Bash", "Delete"]); assert.ok(created.customTools.slice(5).every((n) => n.startsWith("filament_") || n === "space"), `then Filament's own (AC4-2), the project's Space among them (team_v2_plan TV2-D7): ${created.customTools}`);
-  // without client tools the custom Read uses Filament's own hands
   const n = await chat("full/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "~custom again" }], {}, { "x-session-id": "s-sdk-full-2" });
   assert.match((await n.json()).choices[0].message.content, /custom-read:hello readme/);
+  const created = events().filter((e) => e.event === "create").at(-1);
+  assert.deepEqual(created.disallowedTools, ["shell", "read", "edit", "delete", "askQuestion"]);
+  assert.deepEqual(created.customTools.slice(0, 5), ["Read", "Write", "Edit", "Bash", "Delete"]);
 });
 
 // (fails before: yes — the review of b1f4c556b: the record kept the newest model call's count alone (400 input, 300 cache
@@ -414,17 +365,6 @@ test("the upstream test reports the key owner and the model count, and the catal
   const acp = await (await fetch(`http://127.0.0.1:${port}/api/acp/status`, { headers: { "x-filament-ui": "1" } })).json(); assert.ok(acp.conversations.some((c) => c.upstreamId === "csdk")); assert.ok("sdk" in acp);
 });
 
-test("a new message while the SDK agent waits for the client interrupts that turn instead of queueing behind it", async () => {
-  const sess = "s-sdk-int"; writeFileSync(join(projDir, "README.md"), "hello readme\n");
-  const first = await chat("full/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "~custom read" }], { tools: ZTOOLS }, { "x-session-id": sess });
-  const j1 = await first.json(); assert.equal(j1.choices[0].finish_reason, "tool_calls", JSON.stringify(j1).slice(0, 200));
-  const t0 = Date.now();
-  const second = await chat("full/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "~custom read" }, { role: "assistant", content: "…" }, { role: "user", content: "never mind, just say hi" }], { tools: ZTOOLS }, { "x-session-id": sess });
-  const j2 = await second.json(); const t = j2.choices[0].message.content;
-  assert.ok(Date.now() - t0 < 20000, "answered promptly"); assert.ok(t.includes("echo(") && /previous turn|waiting for the client/.test(t) || t.includes("echo("), t);
-  const rec = app.usage.list(1)[0]; assert.ok(rec.changes.some((c) => /previous turn was still waiting for the client/.test(c)), rec.changes.join(" | "));
-});
-
 test("an agent left with an active run (Filament restarted mid-turn) is recovered with a forced follow-up", async () => {
   const r = await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "~busy hello" }], {}, { "x-session-id": "s-sdk-busy" });
   assert.equal(r.status, 200); const j = await r.json(); assert.match(j.choices[0].message.content, /echo\(1\): ~busy hello/);
@@ -458,7 +398,7 @@ test("a tool's result in the history is no turn of the person's: the chat goes o
   assert.match(sent, /away with claude[\s\S]*apples[\s\S]*away again/, "from the first turn it missed");
 });
 
-test("P4: acp.catchUp is honoured by the SDK bridge too, and SDK turns report the bridge in force", async () => {
+test("P4: acp.catchUp is honoured by the SDK bridge too", async () => {
   // THE P1 THIS PINS. The catch-up preamble existed as TWO copies of the same block — one in src/acp.js, one in
   // src/cursor-sdk.js — and the new `acp.catchUp` gate was added to only one of them. The dashboard renders the same
   // `acp` schema group for both upstream types, so unticking the box on a Cursor upstream changed nothing while
@@ -479,8 +419,6 @@ test("P4: acp.catchUp is honoured by the SDK bridge too, and SDK turns report th
   assert.match(sentOn.text, /Meanwhile, this conversation continued/, "the SDK bridge catches up by default");
   assert.match(sentOn.text, /apples/, "with the turns it actually missed");
   const recOn = app.usage.list(1)[0];
-  assert.equal(recOn.acp.configuredBridge, "prompts", "this upstream is configured for prompts");
-  assert.equal(recOn.acp.bridge, "prompts", "and that is what the turn got — the SDK record used to carry no bridge at all");
   assert.ok(recOn.acp.toolStats && typeof recOn.acp.toolStats.calls === "number", `tool stats are on the record: ${JSON.stringify(recOn.acp.toolStats)}`);
   // Off: no preamble, only the newest message.
   up.acp.catchUp = false;
@@ -491,15 +429,10 @@ test("P4: acp.catchUp is honoured by the SDK bridge too, and SDK turns report th
     assert.ok(!sentOff.text.includes("Meanwhile"), "and there is no preamble");
     assert.ok(!app.usage.list(1)[0].changes.some((c) => /handled elsewhere/.test(c)), "the record does not claim a catch-up that did not happen");
   } finally { up.acp.catchUp = true; }
-  // The live surface merges both bridges into ONE table, so an SDK conversation without these fields rendered as an
-  // empty cell beside real ACP ones — and the tooltip then asserted no turn had ever run, which was false.
   const s = await (await fetch(`http://127.0.0.1:${port}/api/acp/status`, { headers: { "x-filament-ui": "1" } })).json();
   const cv = s.conversations.find((c) => c.sessionId === recOn.acp.sessionId);
   assert.ok(cv, `the SDK conversation is on the shared status surface: ${JSON.stringify(s.conversations.map((c) => c.upstreamId))}`);
   assert.equal(cv.upstreamId, "csdk");
-  assert.equal(cv.bridge, "prompts", "it reports the mode in force");
-  assert.equal(cv.bridgeConfigured, "prompts", "and what was configured");
-  assert.ok(Array.isArray(cv.clientTools), `plus the tools this client declared: ${JSON.stringify(cv.clientTools)}`);
 });
 
 // (fails before: yes — a message that only answers tool calls counted as a turn of the person's: after a turn with
@@ -519,42 +452,6 @@ test("tool results in the history are no turn of the person's: the SDK agent is 
   assert.ok(!app.usage.list(1)[0].changes.some((c) => /handled elsewhere/.test(c)), "no catch-up claimed");
 });
 
-test("P6: steering works on the SDK bridge too, and `off` still wins there", async () => {
-  // The knob is rendered for SDK upstreams exactly as for ACP ones, so it has to DO something there — this is the
-  // failure the P4 review found in the catch-up gate, where a dashboard control silently applied to one bridge only.
-  const sess = `s-${Math.random().toString(36).slice(2, 8)}`;
-  const up = app.config.upstreams.find((u) => u.id === "csdk");
-  const wasB = up.acp.clientBridge;
-  up.acp.steering = true;
-  try {
-    await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "steer me" }], {}, { "x-session-id": sess });
-    const sent = events().filter((e) => e.event === "send").at(-1);
-    // `prompts` mode passes no custom tools at all without steering, so their presence is the whole change.
-    assert.ok(sent.customTools?.length > 0, `Filament's tools were offered even in prompts mode: ${JSON.stringify(sent.customTools)}`);
-    assert.ok(sent.customTools.includes("Read") && sent.customTools.includes("Bash"), "including the file and command tools");
-    assert.ok(sent.text.startsWith("Tool routing:"), `and the instruction leads the prompt: ${JSON.stringify(sent.text.slice(0, 70))}`);
-    const rec = app.usage.list(1)[0];
-    assert.equal(rec.acp.steering, true, "the record says steering was in force");
-    assert.equal(rec.acp.bridge, "prompts", "while the bridge in force is still prompts — steering does not change the mode");
-    assert.ok(rec.changes.some((c) => /steering \(Rung 2 experiment\)/.test(c)), `with the caveat that the agent may ignore it: ${rec.changes.join(" | ").slice(-200)}`);
-    // Not repeated on the next turn of the same agent.
-    await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "steer me" }, { role: "assistant", content: "echo(1): steer me" }, { role: "user", content: "again" }], {}, { "x-session-id": sess });
-    assert.ok(!events().filter((e) => e.event === "send").at(-1).text.includes("Tool routing:"), "sent once per agent, not every turn");
-  } finally { up.acp.steering = false; }
-  // `off` promises the client is never involved, and a custom-tool call is routed straight to the client.
-  up.acp.clientBridge = "off"; up.acp.steering = true;
-  try {
-    const s2 = `s-${Math.random().toString(36).slice(2, 8)}`;
-    await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "off mode" }], {}, { "x-session-id": s2 });
-    const sent = events().filter((e) => e.event === "send").at(-1);
-    assert.ok(!sent.text.includes("Tool Routing:"), "no instruction under off");
-    assert.deepEqual((sent.customTools || []).filter((n) => !n.startsWith("filament_") && n !== "space"), [], `and no file tools offered — memory's and the Space's are Filament's own, and never reach the client: ${JSON.stringify(sent.customTools)}`);
-    const rec = app.usage.list(1)[0];
-    assert.ok(!rec.acp.steering, "the record does not claim steering");
-    assert.ok(rec.changes.some((c) => /steering is on but clientBridge is "off"/.test(c)), `and says why: ${rec.changes.join(" | ").slice(-220)}`);
-  } finally { up.acp.clientBridge = wasB; up.acp.steering = false; }
-});
-
 // (fails before: no — a guard the mutation pass asked for: Check now was never pressed twice within the hour, and none
 // failed)
 test("Check now asks Cursor afresh each time; one that fails answers with the account's row as it stands", async () => {
@@ -567,26 +464,14 @@ test("Check now asks Cursor afresh each time; one that fails answers with the ac
   assert.deepEqual([bad.status, (await bad.json()).agent?.upstream], [502, "csdkbadkey"]);
 });
 
-test("P4: an SDK upstream configured for the client bridge really does disable Cursor's own tools", async () => {
-  // `full`/`native` on the SDK bridge pass disallowedTools for shell/read/edit/delete and hand over Filament's own
-  // tool set, which is what makes "native" the honest label for the mode in force rather than "full".
-  const sess = `s-${Math.random().toString(36).slice(2, 8)}`;
-  await chat("full/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "~shell please" }], {}, { "x-session-id": sess });
-  const rec = app.usage.list(1)[0];
-  assert.equal(rec.acp.configuredBridge, "full");
-  assert.equal(rec.acp.bridge, "native", `built-ins really are off, so the turn got native semantics: ${JSON.stringify(rec.acp)}`);
-  const sent = events().filter((e) => e.event === "send").at(-1);
-  assert.ok(sent.customTools?.length > 0, `Filament's tools were handed over: ${JSON.stringify(sent.customTools)}`);
-});
-
 test("a warm Cursor agent is loaded again when its tool ban changes", async () => {
   const sess = `s-ban-${Math.random().toString(36).slice(2, 8)}`;
   const up = app.config.upstreams.find((u) => u.id === "csdk");
-  const was = up.acp.clientBridge;
+  const was = up.acp.permissions;
   try {
     await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "ban first" }], {}, { "x-session-id": sess });
     const opened = events().filter((e) => e.event === "send" && e.text === "ban first").at(-1);
-    up.acp.clientBridge = "full";
+    up.acp.permissions = "allow-once";
     await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "ban first" }, { role: "assistant", content: "echo" }, { role: "user", content: "ban second" }], {}, { "x-session-id": sess });
     const resumes = () => events().filter((e) => e.event === "resume" && e.agentId === opened.agentId);
     assert.equal(resumes().length, 1);
@@ -597,7 +482,7 @@ test("a warm Cursor agent is loaded again when its tool ban changes", async () =
     await chat("csdk/grok-4.6", [{ role: "system", content: sys() }, { role: "user", content: "ban first" }, { role: "assistant", content: "echo" }, { role: "user", content: "ban second" }, { role: "assistant", content: "echo" }, { role: "user", content: "ban third" }], {}, { "x-session-id": sess });
     assert.equal(resumes().length, 1, "the same ban is kept on the handle");
   } finally {
-    up.acp.clientBridge = was;
+    up.acp.permissions = was;
   }
 });
 

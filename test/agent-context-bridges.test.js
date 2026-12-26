@@ -300,7 +300,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.equal(sent().at(-1), `plan it\n\n${RECALL}`);
     const token = String(reopened.mcpUrl).split("/").pop();
     const ctx = bridge.contextForMcpToken(token);
-    assert.deepEqual([ctx?.chain, ctx?.graph, ctx?.native], ["ch_1", true, false]);
+    assert.deepEqual([ctx?.chain, ctx?.graph], ["ch_1", true]);
     assert.equal(bridge.contextForMcpToken(String(open.mcpUrl).split("/").pop()), null, "the old address stands for nothing");
 
     await turn(up, "set a goal", { briefing: "B2", graph: true, goal: "Ship v2" }, true);
@@ -1703,7 +1703,7 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.ok(first.out.notes.some((/** @type {string} */ n) => /^codex: Filament's context — briefing in a developer item ahead of the prompt/.test(n)), first.out.notes.join("\n"));
     assert.deepEqual([first.out.given.system, first.out.given.said?.added], [undefined, ["briefing"]]);
     const ctx = bridge.contextForMcpToken(url.split("/").pop());
-    assert.deepEqual([ctx?.native, ctx?.chain, ctx?.graph, ctx?.cwd], [false, "ch_2", false, first.out.cwd], "Filament's own tools, never the file tools");
+    assert.deepEqual([ctx?.chain, ctx?.graph, ctx?.cwd], ["ch_2", false, first.out.cwd]);
 
     await turn(up, "again", { briefing: "B2" });
     assert.deepEqual([said("cx"), beside("cx")], ["again", BESIDE], "one briefing per window");

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sidecarEnv } from "../src/adapters/sidecar/client.js";
-import { engineState, EMBEDDING_MODEL } from "../src/memory-install.js";
+import { engineState, EMBEDDING_MODEL } from "../src/adapters/sidecar/install.js";
 import { world } from "./fixtures/memory-world.mjs";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";

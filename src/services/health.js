@@ -461,8 +461,6 @@ export class HealthBoard {
   }
 }
 
-export const isRetryableStatus = (status) => RETRYABLE.has(status);
-
 /**
  * A lane's ceiling now — null for none — and when it lifts by itself (null: it does not).
  * @typedef {() => { cap: number | null, liftsAt: number | null }} LaneCeiling

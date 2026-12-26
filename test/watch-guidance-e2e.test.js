@@ -208,9 +208,8 @@ describe("a watcher's guidance on a real Filament: a chat on Filament's loop", (
     const routine = `/api/space/${encodeURIComponent(project)}/routines/${encodeURIComponent(w)}`;
     const paused = await shim.api(`${routine}/pause`, { method: "POST", body: { paused: true } });
     assert.equal(paused.status, 200, await paused.clone().text());
-    // The person rewinds past the question: the chat lets go, and the paused watcher's guidance stays.
-    const tr = await transcript(x);
-    const r = await shim.api(`${at(x)}/rewind`, { method: "POST", body: { turn: tr.turns.at(-1).n, what: "conversation" } });
+    // The person answers: the chat lets go, and the paused watcher's guidance stays.
+    const r = await shim.api(`${at(x)}/turns`, { method: "POST", body: { stream: false, content: "no" } });
     assert.equal(r.status, 200, await r.clone().text());
     await new Promise((done) => setTimeout(done, scaledMs(900)));
     assert.deepEqual([kept(x), (await transcript(x)).turns.some((/** @type {any} */ t) => t.guided)], [[[DRIFT, "waiting", null]], false]);

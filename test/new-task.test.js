@@ -339,17 +339,13 @@ describe("startAnatomy, unit by unit", () => {
 
   // (fails before: yes — the owner's look of 10-24: the board said none of Filament's switches reach a coding agent,
   // while the browser, pictures, artifacts, the Space and flows ride its MCP server on the chat's own switches)
-  test("a coding agent's draft: what Filament hands it on the chat's own switches, and whose hands do its files", () => {
+  test("a coding agent's draft: what Filament hands it on the chat's own switches", () => {
     const coder = (/** @type {any} */ eff, cfg = cfgOf(), projectId = "p1") => startAnatomy({ cfg, eff: { model: { name: "coder-one" }, ...eff }, cwd, projectId, memory: null }).tools;
     const all = coder({ plugins: { browser: true } });
-    assert.deepEqual([all.adds, all.hands], [["browser", "show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"], "own"]);
+    assert.deepEqual(all.adds, ["browser", "show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"]);
     assert.deepEqual(coder({ plugins: { browser: true }, loop: { tools: { show_visual: false, browser: false, secret: false } } }).adds, ["artifact", "space", "flow", "thread", "come_back"], "each on its own switch");
     assert.deepEqual(coder({}).adds, ["show_visual", "artifact", "space", "flow", "thread", "come_back", "secret"], "the browser on its plugin's switch");
     assert.deepEqual(coder({}, cfgOf(), "none").adds, ["show_visual", "artifact", "flow", "thread", "come_back", "secret"], "no project, no Space");
-    const native = cfgOf((c) => { c.upstreams[1] = { ...c.upstreams[1], id: "claude-code", acp: { command: "claude-agent-acp", clientBridge: "native" } }; c.routes[1].upstream = "claude-code"; });
-    assert.equal(coder({}, native).hands, "native", "Claude Code switches its own off for Filament's");
-    const cannot = cfgOf((c) => { c.upstreams[1] = { ...c.upstreams[1], acp: { clientBridge: "native" } }; });
-    assert.equal(coder({}, cannot).hands, "own", "an agent that cannot keeps its own: native behaves as full");
     assert.equal(startAnatomy({ cfg: cfgOf(), eff: { model: { name: "brain-model" } }, cwd, projectId: "p1", memory: null }).tools.adds, undefined, "the loop's tools are its own switches");
   });
 

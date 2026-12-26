@@ -580,7 +580,7 @@ describe("end to end: a coding agent's offer, then a letter wakes its chat", () 
     shim = await startApp({
       memory: true,
       configure: (cfg, { dataDir }) => {
-        cfg.upstreams = [{ id: "coder", name: "coder", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" } }];
+        cfg.upstreams = [{ id: "coder", name: "coder", type: "acp", enabled: true, acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: dataDir, permissions: "allow-all" } }];
         cfg.routes = [{ match: "coder-*", upstream: "coder", upstreamModel: "{model}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
         cfg.memory.autopilot = { enabled: false };

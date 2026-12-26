@@ -11,7 +11,7 @@ import { failureLine, keptRounds, saidOf, NETWORK_WORDS } from "../src/core/fail
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { modelTurnsOf, failedLine, refusedLine, CUT_OFF_LINE, REFUSED_USER } from "../src/app/sessions/shapes.js";
-import { UsageStore } from "../src/usage.js";
+import { UsageStore } from "../src/services/records.js";
 
 test("saidOf: a network code anywhere in an error's causes, in plain words; Filament's own time limit as such; else the message", () => {
   const fetchFailed = new TypeError("fetch failed", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });

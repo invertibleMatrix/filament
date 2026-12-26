@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { loadKey, seal, open, sealConfig, openConfig, isSealed } from "../src/secrets.js";
+import { loadKey, seal, open, sealConfig, openConfig, isSealed } from "../src/services/config/secrets.js";
 import { defaultConfig, saveConfig, loadConfig, redactConfig, mergeSecrets, normalizeConfig, validateConfig } from "../src/config.js";
 import { withQoder } from "../src/services/config/qoder-upstream.js";
 import { configuredMcpServers } from "../src/adapters/agents/acp/toolset.js";

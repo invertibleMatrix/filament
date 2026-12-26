@@ -421,7 +421,7 @@ describe("the prompt a session is sent (AC2-3)", () => {
     ];
     // The session heard the failed try (2 turns seen): the message again is the same turn, sent as typed.
     const again = sent("anthropic", retried, 2, {}, 1);
-    assert.deepEqual(again, { promptText: "fix the parser", userTurns: 2, command: false, steered: false, skipped: false, carried: false, held: [], notes: [] });
+    assert.deepEqual(again, { promptText: "fix the parser", userTurns: 2, command: false, skipped: false, carried: false, held: [], notes: [] });
     assert.equal(sent("anthropic", retried, 2).userTurns, 3, "unsaid, the history's count stands");
     // The chat from then on holds the turn once. A turn elsewhere, and back:
     const later = [...retried.slice(0, 3), { role: "assistant", content: "Fixed." }, { role: "user", content: "a turn elsewhere" }, { role: "assistant", content: "its answer" }, { role: "user", content: "back here" }];
@@ -448,7 +448,7 @@ describe("the prompt a session is sent (AC2-3)", () => {
       { role: "user", content: "and again" },
     ];
     for (const [format, messages] of /** @type {const} */ ([["anthropic", anthropic], ["openai", openai]]))
-      assert.deepEqual(sent(format, messages, 1), { promptText: "and again", userTurns: 2, command: false, steered: false, skipped: false, carried: false, held: [], notes: [] }, format);
+      assert.deepEqual(sent(format, messages, 1), { promptText: "and again", userTurns: 2, command: false, skipped: false, carried: false, held: [], notes: [] }, format);
     // A turn of the person's that another model answered is still handed over.
     const missed = sent("anthropic", [...anthropic.slice(0, 4), { role: "user", content: "a turn elsewhere" }, { role: "assistant", content: "its answer" }, { role: "user", content: "back here" }], 1);
     assert.equal(missed.userTurns, 3);
@@ -483,7 +483,6 @@ describe("the prompt a session is sent (AC2-3)", () => {
       promptText: "thanks",
       userTurns: 5,
       command: false,
-      steered: false,
       skipped: false,
       carried: false,
       held: [],

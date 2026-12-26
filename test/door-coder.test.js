@@ -15,7 +15,6 @@ import { FAKE_ACP_AGENT, copyFakeAcp, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { readOnlyRefusal } from "../src/app/agent/tools.js";
 import { CORE_TOOLS } from "../src/app/agent-tools.js";
-import { MCP_TOOLS } from "../src/http/mcp.js";
 import { NODE } from "./helpers/runtime.js";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
@@ -263,7 +262,7 @@ describe("Antigravity at Filament's door, end to end: its door calls, and its ow
     const opened = linesOf(seen).filter((l) => l.what === "open" && l.sessionId === prompted.sessionId).at(-1);
     const served = linesOf(seen).filter((l) => l.what === "served" && l.sessionId === prompted.sessionId).at(-1);
     const listed = (/** @type {any[]} */ (served?.servers || []).find((s) => s.name === "filament")?.tools || []).map((t) => String(t.name));
-    const core = new Set([...CORE_TOOLS, ...MCP_TOOLS.map((t) => t.name)]);
+    const core = new Set(CORE_TOOLS);
     assert.ok(listed.includes("mcp") && listed.some((n) => !core.has(n)), `its share, past the core set: ${listed.join(", ")}`);
     // Each of Filament's tools it was not given is named in the door's words it opened with.
     const words = /<filament-context kind="mcp">\n([\s\S]*?)\n<\/filament-context>/.exec(String(opened?.system ?? ""))?.[1] ?? "";

@@ -280,6 +280,20 @@ export function ownTurnText(agent, tasks) {
   return [`${tasks.length} background tasks ended:`, ...tasks.map((t) => `- (${t.status || "ended"}) ${t.summary || "(no summary)"}`)].join("\n");
 }
 
+/**
+ * The person's words in a request's newest message: none where it is not theirs, or holds tool results alone.
+ * @param {string} format @param {any} body @returns {string}
+ */
+export function newestUserText(format, body) {
+  const last = Array.isArray(body?.messages) ? body.messages.at(-1) : null;
+  if (last?.role !== "user") return "";
+  if (typeof last.content === "string") return last.content;
+  return (last.content || [])
+    .filter((/** @type {any} */ b) => b?.type === "text")
+    .map((/** @type {any} */ b) => b.text)
+    .join("\n");
+}
+
 // Visible text of a message in any wire shape: string content, Anthropic blocks (text, and the text inside
 // tool_result blocks), OpenAI string content or content parts, Responses items. Images, thinking and tool inputs
 // contribute nothing; a truncation marker (see putMessage) contributes nothing either.

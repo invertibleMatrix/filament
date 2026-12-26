@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Archive } from "../src/archive.js";
-import { Sink, importClaudeCode, chatStates, claudeCodeSource } from "../src/memory-import.js";
+import { Archive } from "../src/services/memory/archive.js";
+import { Sink, importClaudeCode, chatStates, claudeCodeSource } from "../src/services/memory/import.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const dir = mkdtempSync(join(tmpdir(), "filament-import-sync-"));

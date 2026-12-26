@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Archive } from "../src/archive.js";
+import { Archive } from "../src/services/memory/archive.js";
 import {
   REACH_DAYS,
   chatStates,
@@ -22,7 +22,7 @@ import {
   readLines,
   setImportPrefs,
   unreadByMemory,
-} from "../src/memory-import.js";
+} from "../src/services/memory/import.js";
 import * as sink from "../src/services/memory/import/sink.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { commandAnswer } from "../src/ui/harness/conversation/turn.js";
@@ -654,8 +654,6 @@ test("the Import section's routes: overview, Sync, one at a time, the chats, a d
     assert.equal(job.stoppable, true);
     await assert.rejects(memory.importSync(), (e) => e.refused === true && /an import is running/.test(e.message));
     await assert.rejects(memory.importChosen({ source: "claude-code", chats: [`${SLUG_A}/${S1}`] }), (e) => e.refused === true);
-    // (fails before: yes — the console's Import started beside a Sync, two writers to the same sessions)
-    assert.throws(() => memory.import({ source: "claude-code", root: h.root }), (e) => e.refused === true && /an import is running/.test(e.message), "the console's claude-code import is an import too");
     assert.deepEqual((await memory.importOverview()).job, { id: job.id, kind: "import-sync" }, "the section is told an import is under way");
     const done = await finished(job.id);
     assert.equal(done.status, "done");
@@ -992,7 +990,6 @@ test("the chats chosen of several agents come in as one run, agent by agent on o
     memory.backfillLearning = async () => ({ learned: ++read });
     const running = await memory.importChosen({ picks: [{ source: "claude-code", chats: [A2] }], learn: true });
     await assert.rejects(memory.importChosen({ picks: [{ source: "codex", chats: [X2] }] }), (e) => e.refused === true && /an import is running/.test(e.message));
-    assert.throws(() => memory.import({ source: "claude-code", root: h.root }), (e) => e.refused === true && /an import is running/.test(e.message));
     assert.equal((await running.done).newChats, 1);
     assert.equal(read, 1);
 

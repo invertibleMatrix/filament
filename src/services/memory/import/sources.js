@@ -8,14 +8,11 @@
 // { id, key, agentSession, cwd, project?, preview, startedAt, lastAt, bytes, about?, mark, own? },
 // `project` the name of a project whose folder is not on this computer, `about` where `bytes` is an estimate —
 // and `run` writes the chats named by `only` (all when null). A new agent is one more file and one more line here.
-import { readdirSync, statSync, statfsSync } from "node:fs";
-import { join } from "node:path";
+import { statfsSync } from "node:fs";
 import { homedir } from "node:os";
-import { execFileSync } from "node:child_process";
-import { claudeCodeSource, listClaudeCodeFiles } from "./claude-code.js";
+import { claudeCodeSource } from "./claude-code.js";
 import { codexSource } from "./codex.js";
 import { cursorSource } from "./cursor.js";
-import { isFile } from "./sink.js";
 import { PASS_TURNS } from "../learn.js";
 
 export const SOURCES = Object.freeze([claudeCodeSource, codexSource, cursorSource]);
@@ -266,73 +263,4 @@ export function unreadByMemory(archive) {
   const deferred = archive?.deferredLearning?.() || new Map();
   const chats = unreadChats(archive, deferred);
   return { chats: chats.length, passes: chats.reduce((n, c) => n + Math.ceil((Math.max(0, unreadTurns(c)) + (deferred.get(c.id) || 0)) / PASS_TURNS), 0) };
-}
-
-// ---- what the app's Import panel asks ---------------------------------------------------------------------
-const HERMES_DB = [".hermes", "mnemosyne", "data", "mnemosyne.db"];
-// WSL distributions: the \\wsl.localhost\ share when it lists (WSL running), else `wsl.exe -l -q` (UTF-16 output).
-function wslDistros() {
-  try {
-    const names = readdirSync("\\\\wsl.localhost\\");
-    if (names.length) return names;
-  } catch {}
-  try {
-    const buf = execFileSync("wsl.exe", ["-l", "-q"], {
-      timeout: 5000,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    const text = buf.length > 1 && buf[1] === 0 ? buf.toString("utf16le") : buf.toString("utf8");
-    return text
-      .replace(/\0/g, "")
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-// → { claudeCode: { root, exists, files, sessions, projects }, hermes: { candidates } }.
-// `wsl`: false skips WSL, an array names the distributions to look in, true (the default on Windows) enumerates them.
-/** @param {{ home?: string, claudeRoot?: string | null, wsl?: boolean | string[] }} [o] */
-export function detectSources({
-  home = homedir(),
-  claudeRoot = null,
-  wsl = process.platform === "win32",
-} = {}) {
-  /** @type {{ claudeCode: { root: string, exists: boolean, files: number, sessions: number, projects: number }, hermes: { candidates: string[] } }} */
-  const out = {
-    claudeCode: {
-      root: claudeRoot || join(home, ".claude", "projects"),
-      exists: false,
-      files: 0,
-      sessions: 0,
-      projects: 0,
-    },
-    hermes: { candidates: [] },
-  };
-  try {
-    out.claudeCode.exists = statSync(out.claudeCode.root).isDirectory();
-  } catch {}
-  if (out.claudeCode.exists) {
-    const files = listClaudeCodeFiles(out.claudeCode.root);
-    out.claudeCode.files = files.length;
-    out.claudeCode.sessions = new Set(files.map((f) => f.stem)).size;
-    out.claudeCode.projects = new Set(files.map((f) => f.slug)).size;
-  }
-  const local = join(home, ...HERMES_DB);
-  if (isFile(local)) out.hermes.candidates.push(local);
-  if (wsl)
-    for (const distro of Array.isArray(wsl) ? wsl : wslDistros()) {
-      const homes = [`\\\\wsl.localhost\\${distro}\\root`];
-      try {
-        for (const u of readdirSync(`\\\\wsl.localhost\\${distro}\\home`))
-          homes.push(`\\\\wsl.localhost\\${distro}\\home\\${u}`);
-      } catch {}
-      for (const h of homes) {
-        const p = `${h}\\${HERMES_DB.join("\\")}`;
-        if (isFile(p)) out.hermes.candidates.push(p);
-      }
-    }
-  return out;
 }

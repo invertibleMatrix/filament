@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MemoryService } from "../src/memory-service.js";
-import { MemoryEngine } from "../src/memory-engine.js";
+import { MemoryEngine } from "../src/adapters/sidecar/client.js";
 import * as brain from "../src/services/memory/brain.js";
 import { SessionTurns } from "../src/services/session-turns.js";
 import { memoryPrepare } from "../src/app/pipeline/stages/memory-prepare.js";

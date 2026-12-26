@@ -10,7 +10,7 @@
 // reading the sessions service makes of a harness turn.
 import { findRoute, findUpstream } from "../../../core/routing.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
-import { newestUserText } from "../../../adapters/agents/client-bridge.js";
+import { newestUserText } from "../../../core/messages.js";
 import { chatCommandOf } from "../../commands/recognize.js";
 import { parseGoalCommand } from "../../commands/parse.js";
 import { answerMemCommand, answerMemHead, answerMemLeftOut } from "../../commands/mem.js";

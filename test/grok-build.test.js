@@ -1251,7 +1251,7 @@ describe("a chat on Grok Build", () => {
       return x?.acp?.run ? x : null;
     }, "the record");
     const notes = [...(rec.priorChanges || []), ...(rec.changes || [])];
-    assert.ok(notes.includes("acp: the agent asked “Which one?”, but this chat tool declares no question tool; it heard “Failed: nobody could be asked here”"), notes.join("\n"));
+    assert.ok(notes.includes("acp: the agent asked “Which one?”, but the app that sent this message shows no questions of an agent's; it heard “Failed: nobody could be asked here”"), notes.join("\n"));
   });
 
   // (fails before: no — written for t-grok-hooks: guards that the plugin goes to Grok Build alone)

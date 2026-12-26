@@ -179,7 +179,7 @@ test("a first request sent again after a size refusal keeps memory's reading on 
     if (after === "fork") id = (await (await chat.app.api(chat.api + "/fork", { method: "POST", body: { atTurn: 2 } })).json()).chainId;
     if (after === "rewind") {
       await chat.send("to rewind");
-      assert.equal((await chat.app.api(chat.api + "/rewind", { method: "POST", body: { turn: 3, what: "conversation" } })).status, 200);
+      chat.app.app.memory.markRewound(id, { from: 3, by: "harness", what: "conversation" });
     }
     if (after === "project move") {
       const folder = join(chat.root, "moved");

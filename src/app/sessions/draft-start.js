@@ -11,7 +11,7 @@ import { parseModelSuffix } from "../../core/shaping.js";
 import { modelCapsFor } from "../../core/model-caps.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { findRoute, findUpstream, maxInputForModel } from "../../core/routing.js";
-import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, nativeCapable } from "../../core/catalogues.js";
+import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes } from "../../core/catalogues.js";
 import { agentEnv } from "../../adapters/agents/agent-process.js";
 import { BRIEFING_TOKENS, briefingLimit, isAgentUpstream } from "../../core/schema.js";
 import { metaContextText, personaOf } from "../../core/meta-words.js";
@@ -56,16 +56,6 @@ export function draftEngine(cfg, name) {
   if (!route) return { kind: "none", model: n, why: `no route matches "${n}": pick another model, or connect its provider in Settings › Providers` };
   if (isAgentUpstream(findUpstream(cfg, route.upstream))) return { kind: "agent", model: n };
   return harnessRunsLoop(cfg, n, base) ? { kind: "loop", model: n } : { kind: "model", model: n };
-}
-
-/**
- * Whether a coding agent's turns work with Filament's hands — its Read, Write, Edit, Bash, Glob and Grep in place of
- * the agent's own: its upstream's client bridge is native, and the agent can switch its own off (toolset.js).
- * @param {any} cfg @param {string | null | undefined} name
- */
-function nativeHands(cfg, name) {
-  const up = upstreamOf(cfg, name);
-  return !!up && up.acp?.clientBridge === "native" && nativeCapable(up.acp, up);
 }
 
 /** The upstream a model name's route reaches, or null. @param {any} cfg @param {string | null | undefined} name */
@@ -265,7 +255,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
     tools: {
       offered: own.map((t) => String(t.name)),
       off,
-      ...(agent ? { adds: agentAdds, hands: nativeHands(cfg, engine.model) ? "native" : "own" } : {}),
+      ...(agent ? { adds: agentAdds } : {}),
       memory: memTools.length,
       recall: recall.length > 0,
       mcp,

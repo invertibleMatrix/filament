@@ -80,17 +80,15 @@ test("nothing named is nothing attached; what is no list, or an empty item, is r
   assert.equal(await refusal(["  "], f), "attach: an empty item — each is a path or picture N");
 });
 
-test("the session's read rules: a deny refuses in the rule's words, and an ask or a review too — an attachment asks nobody", async () => {
-  const root = folder({ "private/a.txt": "p", "drafts/b.txt": "d", "review/c.txt": "r", "open.txt": "o" });
+test("the session's read rules: a deny refuses in the rule's words, and an ask too — an attachment asks nobody", async () => {
+  const root = folder({ "private/a.txt": "p", "drafts/b.txt": "d", "open.txt": "o" });
   const rules = [
     { tool: "read", pattern: "private/*", verdict: "deny" },
     { tool: "read", pattern: "drafts/*", verdict: "ask" },
-    { tool: "read", pattern: "review/*", verdict: "review" },
   ];
   const f = from(root, { rules });
   assert.equal(await refusal(["open.txt", "private/a.txt"], f), "attach: private/a.txt: this session's rules refuse reading it (rule read(private/*) deny)");
   assert.equal(await refusal(["drafts/b.txt"], f), "attach: drafts/b.txt: this session's rules ask before it is read (rule read(drafts/*) ask), and an attachment asks nobody");
-  assert.equal(await refusal(["review/c.txt"], f), "attach: review/c.txt: this session's rules ask before it is read (rule read(review/*) review), and an attachment asks nobody");
   // Its whole path is judged too, in either separator: a rule written for it refuses it however the call names it.
   const whole = join(root, "open.txt");
   for (const pattern of [whole, whole.split("\\").join("/")])

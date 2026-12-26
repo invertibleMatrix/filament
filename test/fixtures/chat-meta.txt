@@ -100,7 +100,6 @@ chat projectNotice: names folders
 chat ranOn: as it is
 chat readOnlyMeta: as it is
 chat remoteThread: as it is
-chat replayOf: as it is
 chat reset: as it is
 chat rewind: names folders
 chat routine: as it is

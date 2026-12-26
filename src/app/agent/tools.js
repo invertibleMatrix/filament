@@ -16,7 +16,7 @@ import { isMcpTool } from "../../adapters/tools/mcp-client.js";
 import { MCP_DOOR } from "../../core/mcp-door.js";
 import { SKILL_TOOL_NAME } from "./skills.js";
 import { recallToolDef } from "../memory-tools.js";
-import { clip, durationWords, squash } from "../../core/text.js";
+import { clip, squash } from "../../core/text.js";
 import { COMMAND, MAX_ITEMS, PLAN_DEPTHS, REPORT_STATUSES, TASK_ACTIONS, TASK_BY, asMeant } from "../../core/task-graph.js";
 import { redactAndCap, redactSecrets } from "../../core/redact.js";
 import { SUBAGENT_VIEWS } from "../../services/session-settings.js";
@@ -1069,26 +1069,18 @@ export const sendsAlways = (input) => input?.press?.effect === "sends" && input.
 /**
  * The gate's verdict under the rules that cover the call (§5.2): deny refuses whatever the mode says; a read-only
  * refusal stands whatever the rule says; allow turns an ask into a run; ask turns a run into an ask; a `gate` hit (an
- * allow that reaches only part of a command) leaves the gate's verdict, and `note` says why. `review`
- * (HarnessV4_Space_Plan SG-D13) asks as ask does, in every mode, an ask of the gate's too, and says so (`review`): the
- * card asks with a second look first. A command `reads` tells only reads is no risky move: the gate decides it. The
+ * allow that reaches only part of a command) leaves the gate's verdict, and `note` says why. The
  * loop judges its calls by it, and a harness session's coding agent's requests (HarnessV3-ACP AC3-2).
  * @param {ReturnType<typeof gate>} g @param {import("./rules.js").RuleHit | null} hit @param {string} name @param {any} input
  * @param {string} [root]  the folder the call works in, as the gate read it
- * @param {((command: string) => boolean) | null} [reads]  whether a command only reads, read as its hand runs it
- * @returns {ReturnType<typeof gate> & { rule?: import("./rules.js").Rule, rules?: import("./rules.js").Rule[], note?: string, review?: true }}
+ * @returns {ReturnType<typeof gate> & { rule?: import("./rules.js").Rule, rules?: import("./rules.js").Rule[], note?: string }}
  */
-export function ruled(g, hit, name, input, root = "", reads = null) {
+export function ruled(g, hit, name, input, root = "") {
   if (!hit) return g;
   const { rule, subject } = hit;
   if (hit.verdict === "gate") return g.verdict === "refuse" ? g : { ...g, note: `the rule ${describeRule(rule)} does not run \`${subject}\` — ${hit.why}; the gate decides` };
   if (hit.verdict === "deny") return { verdict: "refuse", rule, text: denialText(name, rule, subject) };
   if (g.verdict === "refuse") return g;
-  if (hit.verdict === "review") {
-    if (isCommandHand(name) && !input?.press && reads?.(String(input?.command ?? ""))) return { ...g, note: `the rule ${describeRule(rule)} leaves \`${subject}\` to the gate — it only reads` };
-    const question = g.verdict === "ask" ? g.question : mayRun(name, input, root);
-    return { verdict: "ask", rule, review: true, question: `${question} A rule of this session asks for a second look first.`, ...(g.verdict === "ask" && g.why ? { why: g.why } : {}) };
-  }
   // A button that sends asks whatever a rule allows: only the person's tick on that button lets an agent press it unasked.
   // So does a link made into the folder, or a deep delete through one (agent/link-guard.js).
   if (hit.verdict === "allow") return g.verdict === "ask" && !("sends" in g && g.sends) && !("links" in g && g.links) ? { verdict: "run", rule, rules: hit.rules } : g;

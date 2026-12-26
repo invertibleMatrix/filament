@@ -468,7 +468,7 @@ describe("the page's wiring", () => {
     assert.ok(queued > 0 && queued < send.indexOf("steerPost(chat.live.runId"), "queued before any steer");
     assert.match(send.slice(queued), /^[^\n]*\) \{\s+toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
     assert.equal(agentQueuesWords(null), "Queued — this agent can't take a message mid-turn; it goes out when this turn ends");
-    assert.match(composer, /agentTurn = on && \(runKind === "coding-agent" \|\| \(!runKind && modelIsAgent\)\);\s+agentQueues = agentTurn && runKnown && !agentTakesWords\(run\?\.steer\);\s+agentQueued = agentTurn && runKnown && run\?\.steer === "queued";\s+agentInterrupts = agentTurn && runKnown && run\?\.interrupts === true;\s+agentVetoes = agentTurn && runKnown && run\?\.vetoes === true;\s+agentWeighs = agentTurn && runKnown && run\?\.weighs === true;\s+ownAgent = agentQueues \? run\?\.own \|\| null : null;\s+steerable = on && runKnown && !agentTurn;/);
+    assert.match(composer, /agentTurn = on && \(runKind === "coding-agent" \|\| \(!runKind && modelIsAgent\)\);\s+agentQueues = agentTurn && runKnown && !agentTakesWords\(run\?\.steer\);\s+agentQueued = agentTurn && runKnown && run\?\.steer === "queued";\s+agentInterrupts = agentTurn && runKnown && run\?\.interrupts === true;\s+agentWeighs = agentTurn && runKnown && run\?\.weighs === true;\s+ownAgent = agentQueues \? run\?\.own \|\| null : null;\s+steerable = on && runKnown && !agentTurn;/);
     assert.match(composer, /queue\.steers\(!agentQueues && !unfollowed, on\);/, "the rows can't steer it either");
     const compact = app.slice(app.indexOf("async function compactMidTurn("), app.indexOf("async function compactSession("));
     // The run's own engine once it is known: the chat's model may have moved since the turn started (the owner's of
@@ -482,7 +482,7 @@ describe("the page's wiring", () => {
   test("while a turn runs a message with files is queued whole, Add to queue and Send now take the files, the drain loses none", () => {
     const send = composer.slice(composer.indexOf('const send = (modifier, asWritten = false, own = false, by = "click", fallback = null) => {'), composer.indexOf('ta.addEventListener("input"'));
     // (fails before: yes — found by hand in the browser: with a turn running, the hint under a draft to PM read "Enter
-    // steers · Ctrl+Enter vetoes", and Enter asked PM)
+    // steers", and Enter asked PM)
     assert.match(composer, /hintEl\.textContent = on && asking \? `\$\{key\} asks · the running turn goes on · the Stop button stops`\n\s+(\/\/[^\n]*\n\s*)*: overruling\(\)\.length && !asking \? [^\n]*\n\s+: on\n/, "the hint says what Enter does to a draft that is the agents' — first");
     assert.match(composer, /sendBtn\.title = asking \? "Ask — the main agent hears nothing"\n\s+: on\n/, "and so does the send button");
     assert.match(composer, /asking = on;\n\s+\/\/[^\n]+\n\s+if \(on && overruling\(\)\.length\) setOverruling\(\[\]\);\n\s+\/\/[^\n]+\n\s+if \(!stopBtn\.disabled\) paintSendWords\(\);/, "both follow the draft as it becomes the agents', and a stop on its way keeps its words");
@@ -511,7 +511,7 @@ describe("the page's wiring", () => {
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
     assert.match(send, /if \(attachments\.length && !\(chat\.live\.pictures && attachments\.every\(\(a\) => a\.kind === "image"\)\)\)\s+return refuse\("This turn takes words only while it runs — your message is back in the box with its files"\);/, "what the composer's rule lets through by mistake goes back to the box, whole");
     assert.match(send, /const images = attachments\.map\(\(a\) => \(\{ name: String\(a\.name \|\| "picture"\), mediaType: String\(a\.type \|\| "image\/png"\), data: a\.data \}\)\);/);
-    assert.match(send, /await steerPost\(chat\.live\.runId, \{ kind, text, \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\), \.\.\.\(images\.length \? \{ images \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(kind === "note" && useTags\.length \? \{ use: useTags \} : \{\}\), \.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/);
+    assert.match(send, /await steerPost\(chat\.live\.runId, \{ kind, text, \.\.\.\(interrupt \? \{ interrupt: true \} : \{\}\), \.\.\.\(images\.length \? \{ images \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(useTags\.length \? \{ use: useTags \} : \{\}\), \.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/);
     assert.match(app, /const steerPost = \(runId, m\) =>\s+api\([^\n]*\.\.\.\(m\.images\?\.length \? \{ images: m\.images \} : \{\}\), \.\.\.\(m\.overrules\?\.length \? \{ overrules: overrulesSent\(m\.overrules\) \} : \{\}\), \.\.\.\(m\.use\?\.length \? \{ use: m\.use \} : \{\}\), \.\.\.\(m\.weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(m\.via \? \{ via: m\.via \} : \{\}\) \} \}\);/, "the pictures ride the same POST as the words");
     assert.match(send, /const source = chat\.live\.turn;\s+try \{\s+const out = await steerPost/, "the turn that sent it, even when the reply comes late");
     assert.equal((send.match(/transcript\.addSteer\(source, \{[^\n]*\.\.\.files(, \.\.\.over)? \}\);/g) || []).length, 2, "the bubble names them, delivered or not");

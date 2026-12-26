@@ -22,16 +22,15 @@ export const CLIENT_INFO = Object.freeze({
   })(),
 });
 
-// What Filament tells an agent it can do. File and terminal services are advertised only for upstreams whose
-// clientBridge is "full": the agent then delegates reads, writes and commands, which Filament hands to the chat
-// client's own tools (or does itself when the client has none). terminal_output asks the Claude Code adapter to
+// What Filament tells an agent it can do. No file or terminal services: an agent reads, writes and runs commands with its
+// own tools. terminal_output asks the Claude Code adapter to
 // stream command output; parameterizedModelPicker asks Cursor for per-parameter model options.
 // `subagents` (HarnessV3-ACP AC1-2): an agent that runs sub-agents sends each as a session of its own, which the
 // bridge routes to the turn that launched it — the sub-agent's words and calls reach its card, which the flattened
 // form kept for clients that do not declare it never carried. Claude's adapter speaks ACP's sub-agents RFD for it from
 // 0.93 (`subagent_update`), and lets Filament cancel each sub-agent's session alone (HarnessV4_Tasks E6).
-// `elicitation` (AC2-4): the agent's questions — a form, or a link to open — reach the person: the page, the outside
-// client's question tool, or nobody, said at once. Claude's adapter turns its AskUserQuestion off for a client that
+// `elicitation` (AC2-4): the agent's questions — a form, or a link to open — reach the person on the page, or
+// nobody, said at once. Claude's adapter turns its AskUserQuestion off for a client that
 // declares no form.
 // `auth.terminal` (AC3-7): Filament runs an agent's own sign-in program in a terminal (the harness's Terminal pane),
 // so the agent names its ways to sign in there — Claude's adapter offers its two only to a client that says so; and
@@ -42,18 +41,15 @@ export const CLIENT_INFO = Object.freeze({
 // `session.notices` (HarnessV4_Tasks C21): what the agent tells the person that is no part of its answer — Claude's
 // adapter's model fallback, a hook that blocked its turn, Fast mode turned off — comes as ACP's `notice` updates, which
 // Filament draws on a line of their own; to a client that does not declare them it writes them into its answer.
-/** @param {{ full?: boolean }} [o] */
-export function clientCapabilitiesFor({ full = false } = {}) {
-  return {
-    fs: { readTextFile: !!full, writeTextFile: !!full },
-    terminal: !!full,
-    session: { compaction: {}, notices: {} },
-    subagents: {},
-    elicitation: { form: {}, url: {} },
-    auth: { terminal: true },
-    _meta: { parameterizedModelPicker: true, terminal_output: true, "terminal-auth": true },
-  };
-}
+export const CLIENT_CAPABILITIES = Object.freeze({
+  fs: { readTextFile: false, writeTextFile: false },
+  terminal: false,
+  session: { compaction: {}, notices: {} },
+  subagents: {},
+  elicitation: { form: {}, url: {} },
+  auth: { terminal: true },
+  _meta: { parameterizedModelPicker: true, terminal_output: true, "terminal-auth": true },
+});
 
 /**
  * The handshake's answer with the version its program printed (`programVersion`) as its agent's, where the answer names
@@ -71,7 +67,7 @@ export class AcpProcess extends RpcProcess {
   /** @param {import("../agent-process.js").RpcOptions & { clientCapabilities?: Record<string, unknown> | null }} o */
   constructor({ clientCapabilities = null, ...rest }) {
     super({ ...rest, name: "ACP" });
-    this.clientCapabilities = clientCapabilities || clientCapabilitiesFor();
+    this.clientCapabilities = clientCapabilities || CLIENT_CAPABILITIES;
     /** terminalId -> { output, exit, promise, child } @type {Map<string, any>} */
     this.terminals = new Map();
     /** The command it started as, and what its program prints its version with, where the catalogue names that (`versionArgsOf`). */
