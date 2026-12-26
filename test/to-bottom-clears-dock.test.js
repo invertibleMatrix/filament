@@ -5,8 +5,8 @@
 // transcript ends, read again whenever the transcript's box changes.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
@@ -72,7 +72,7 @@ test("the pill stands just above where the transcript ends, however tall the doc
   // On the pill alone: set on the frame, each line of a draft restyled the whole transcript under it (the review of 10-31).
   assert.equal(host.style["--tail-gap"], undefined);
   // The stylesheet stands the pill on it, 12px up; without it, where it stood before.
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   const rule = /\n\.to-bottom \{([^}]*)\}/.exec(css)?.[1] || "";
   assert.match(rule, /bottom: calc\(var\(--tail-gap, 136px\) \+ 12px\)/);
 });

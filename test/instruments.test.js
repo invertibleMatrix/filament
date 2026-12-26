@@ -9,6 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tok, usd, pct, clock, ago, ringSvg, kids, stackBar, barStrip, row, actions, segStep, segmented, switchRow, slider } from "../src/ui/harness/widgets/kit.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const mk = /** @type {any} */ (fakeH);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -16,7 +17,7 @@ const read = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
 
 test("every custom property instruments.css reads is defined in a harness sheet or set inline by the kit — a var() that resolves to nothing voids its whole declaration (the popover's entrance once played no animation at all)", () => {
   const css = read("src/ui/harness/instruments.css");
-  const sheets = [css, read("src/ui/harness.css"), read("src/ui/harness/zc.css")].join("\n");
+  const sheets = [css, harnessCss(), read("src/ui/harness/zc.css")].join("\n");
   // Set in a style attribute by the builders: the ring's circumference, the slider's fill, the bar strip's column
   // index and count, the preset face's color.
   const inline = new Set(["--c", "--fill", "--i", "--n", "--preset-color"]);

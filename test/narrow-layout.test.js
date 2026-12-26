@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { widthClassOf, touchPage, COMPACT_MAX, MEDIUM_MAX } from "../src/ui/harness/lib/layout.js";
 import { createNarrowNav, showsChat } from "../src/ui/harness/lib/narrow-nav.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
 
@@ -164,7 +164,7 @@ describe("compact's chats page and what is asked from it", () => {
 // (fails before: yes — `.hdr-back, .hdr-more { display: none; }` lost to the header's `.c-bar .ghost.icon { display:
 // grid }`, later in the file and as specific: ← and ⋮ stood in the desktop app's header, and Help stayed on a narrow one)
 test("← and ⋮ hidden on a wide page and the wide header's buttons on a narrow one, by selectors that outrank the header's own", () => {
-  const css = src("harness.css");
+  const css = harnessCss();
   assert.match(css, /\n\.c-bar \.ghost\.icon \{ [^}]*display: grid;/, "the header's own rule these must outrank");
   assert.match(css, /\n\.c-bar \.ghost\.icon:is\(\.hdr-back, \.hdr-more\) \{ display: none; \}\n/);
   assert.match(css, /\n\.app-shell:is\(\.w-compact, \.w-medium\) \.c-bar \.hdr-more \{ display: grid; \}\n/);

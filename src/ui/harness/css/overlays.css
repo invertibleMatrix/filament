@@ -1,0 +1,431 @@
+/* What lies over the page: Settings, the command center, find, the control room, dialogs — and the parts they are made
+   of: menus, popovers, pills, switches, buttons and fields. */
+
+/* --- the shapes' swatches ------------------------------------------------------------------------------------ */
+.ctx-map-swatch.shape-raw { background: var(--color-context-breakdown-1); }
+.ctx-map-swatch.shape-rounds { background: var(--color-context-breakdown-2); }
+.ctx-map-swatch.shape-fold { background: var(--color-context-breakdown-4); }
+.ctx-map-swatch.shape-compacted { background: var(--color-tag); }
+.ctx-map-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--color-border); }
+.plan-list { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; }
+.plan-card {
+  border-radius: 12px; background: var(--color-surface); padding: 8px 12px; margin: 6px 0;
+}
+.plan-card-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 6px;
+  font: inherit; text-align: left;
+}
+.plan-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtlest); }
+.plan-card-count { font-family: var(--mono); font-size: var(--text-ui-base); color: var(--color-foreground-subtlest); flex: none; }
+.plan-card-body { display: flex; flex-direction: column; gap: 4px; }
+.plan-item { display: flex; gap: 8px; align-items: center; font-size: var(--text-ui-base); padding: 4px 0; color: var(--color-foreground-subtle); }
+.plan-item.doing { color: var(--color-foreground); }
+.plan-item.done { color: var(--color-foreground-subtlest); text-decoration: line-through; }
+.plan-item.blocked { color: var(--color-destructive); }
+/* A task graph call's task, by its id (E40 TG3): the id as the graph names it. */
+.tg-row-id { flex: none; min-width: 3ch; font-family: var(--mono); color: var(--color-foreground-subtlest); }
+.plan-ic {
+  width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtlest);
+}
+.plan-ic svg { width: 14px; height: 14px; }
+.plan-ic.doing { color: var(--color-sys-blue-text); }
+/* The step in progress spins while its turn runs (the owner's of 11-10), still where Animations are Reduced, as the
+   Plan's own marks (views.css). */
+.plan-ic.doing.is-live { animation: spin 1s steps(30) infinite; }
+[data-motion="reduced"] .plan-ic.doing.is-live { animation: none; }
+@media (prefers-reduced-motion: reduce) { .plan-ic.doing.is-live { animation: none; } }
+.plan-ic.done { color: var(--color-success); }
+.plan-ic.blocked { color: var(--color-destructive); }
+.plan-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-border); flex: none; }
+.plan-dot.doing { background: var(--color-icon-blue); }
+.plan-dot.done { background: var(--color-success); }
+.plan-dot.blocked { background: var(--color-destructive); }
+
+/* settings, command center, find */
+.settings { container: settings / inline-size; position: absolute; inset: 0; z-index: 15; display: flex; background: var(--color-background); }
+.settings-nav { width: 224px; flex: none; padding: 8px; border-right: 1px solid var(--color-border); overflow-y: auto; }
+.settings-group { padding: 12px 10px 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.settings-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--text-ui-base); color: var(--color-foreground-subtle); }
+.settings-item:hover { background: var(--color-hover); color: var(--color-foreground); }
+.settings-item.on { background: var(--color-selected); color: var(--color-foreground); }
+.settings-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.settings-top { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--color-border); }
+.settings-crumb { font-size: var(--text-ui-base); color: var(--color-foreground-subtle); }
+.settings-nav-top, .settings-back { display: none; }
+@container settings (width < 600px) {
+  .app-shell .settings.list-up .settings-main, .app-shell .settings:not(.list-up) .settings-nav { display: none; }
+  .app-shell .settings .settings-nav { width: auto; flex: 1; border-right: 0; }
+  .app-shell .settings .settings-nav-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px 10px; }
+  .app-shell .settings .settings-nav-title { font-size: var(--text-ui-lg); font-weight: 650; color: var(--color-foreground); }
+  .app-shell .settings.list-up .settings-item.on:not(:hover) { background: transparent; color: inherit; }
+  .app-shell .settings .settings-top { justify-content: flex-start; gap: 6px; padding: 8px 12px; }
+  .app-shell .settings .settings-top > .settings-crumb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-shell .settings .settings-back { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; flex: none; }
+  .app-shell .settings .settings-back svg { width: 16px; height: 16px; }
+  .app-shell .settings .settings-body { padding: 8px 14px 20px; }
+  .app-shell .settings .settings-row > .shrink-0 { flex-shrink: 1; min-width: 0; max-width: 100%; }
+  .app-shell .settings .feature-cells { grid-template-columns: 1fr; flex-basis: 100%; }
+  .app-shell .settings .set-search-row { flex-wrap: wrap; }
+  .app-shell .settings .set-search-row .zc-input { flex: 1 1 100%; width: auto; }
+  .app-shell .settings .settings-row-text { min-width: min(200px, 100%); overflow-wrap: anywhere; }
+}
+.settings-body { flex: 1; overflow-y: auto; max-width: 768px; padding: 8px 24px 24px; }
+.settings-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); flex-wrap: wrap; }
+/* The words keep a readable column; a wide control (the roots list) drops under them instead of squeezing them. */
+.settings-row-text { flex: 1 1 220px; min-width: 200px; }
+.settings-row-label { font-size: var(--text-ui-base); font-weight: 500; }
+.settings-row-desc { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.settings-disabled { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.settings-seg { display: flex; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
+.settings-seg-btn { border: 0; background: none; color: var(--color-foreground-subtle); cursor: pointer; padding: 4px 12px; font-size: var(--text-ui-sm); }
+.settings-seg-btn.on { background: var(--color-selected); color: var(--color-foreground); }
+.settings-num { width: 72px; height: 28px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-background); color: inherit; padding: 0 8px; }
+.settings-models { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; }
+.settings-model-row { display: flex; align-items: center; padding: 4px 0; font-size: var(--text-ui-base); }
+.cc { display: flex; flex-direction: column; gap: 8px; }
+.cc-input { height: 40px; }
+.cc-list { display: flex; flex-direction: column; gap: 2px; max-height: 20rem; overflow-y: auto; }
+.cc-label { padding: 6px 8px 2px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.cc-row { text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 6px 8px; border-radius: 6px; font-size: var(--text-ui-base); min-height: 32px; }
+.cc-row.on, .cc-row:hover { background: var(--color-surface-hover); }
+.cc-empty { padding: 12px 8px; color: var(--color-foreground-subtlest); font-size: var(--text-ui-base); }
+.find-bar { position: absolute; top: 12px; right: 12px; z-index: 12; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); padding: 4px; box-shadow: 0 4px 12px color-mix(in srgb, var(--color-foreground) 16%, transparent); }
+.find-bar.hidden { display: none; }
+.find-input { border: 0; background: none; color: inherit; padding: 2px 6px; font-size: var(--text-ui-base); outline: none; width: 180px; }
+.find-count { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+.find-hit { background: var(--color-find-highlight, color-mix(in srgb, var(--color-warning) 40%, transparent)); color: inherit; border-radius: 2px; }
+.find-hit.active { background: var(--color-find-highlight-active, var(--color-warning)); }
+
+/* the control room */
+.run-spine { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; overflow-y: auto; height: 100%; }
+.run-metrics { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.run-metric { display: flex; flex-direction: column; gap: 1px; }
+.run-metric-label { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.run-metric-value { font-family: var(--mono); font-size: var(--text-ui-lg); }
+.run-stations { display: flex; flex-direction: column; gap: 8px; }
+.run-station { position: relative; padding-left: 16px; }
+.run-rail { position: absolute; left: 4px; top: 0; bottom: -8px; width: 1px; background: var(--color-workflow-trace, var(--color-border)); }
+.run-rail.passed { background: var(--color-workflow-trace-strong, var(--color-foreground-subtle)); }
+.run-rail.live { background: repeating-linear-gradient(to bottom, var(--color-warning) 0 4px, transparent 4px 8px); animation: wf-march 1s steps(8) infinite; }
+.run-station:last-child .run-rail { bottom: 0; }
+.run-station-head { display: flex; align-items: center; gap: 8px; height: 32px; }
+.run-lamp { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1.5px solid var(--color-foreground-subtlest); }
+.run-lamp.running { background: var(--color-warning); border-color: var(--color-warning); animation: wf-beat 1.6s steps(6) infinite; }
+[data-motion="reduced"] :is(.run-rail.live, .run-lamp.running) { animation: none; }
+.run-lamp.done { background: var(--color-success); border-color: var(--color-success); }
+.run-lamp.failed { background: var(--color-destructive); border-color: var(--color-destructive); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-destructive) 30%, transparent); }
+@keyframes wf-beat { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.7; } 37.5%, 62.5% { opacity: 0.48; } 50% { opacity: 0.4; } }
+.run-station-title { font-size: var(--text-ui-base); font-weight: 500; }
+.run-thought { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); padding: 0 0 4px 18px; }
+.run-body { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); padding: 0 0 4px 18px; white-space: pre-wrap; }
+.run-body.ask { color: var(--color-warning); }
+.run-body.budget { color: var(--color-warning); }
+.run-body.compaction { color: var(--color-primary); }
+.run-body.folding { color: var(--color-primary); font-style: italic; }
+.run-scrub-row { display: flex; align-items: center; gap: 8px; height: 32px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.run-scrub { flex: 1; appearance: none; height: 2px; border-radius: 1px; background: var(--color-workflow-trace, var(--color-border)); outline: none; }
+.run-scrub::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; border-radius: 50%; background: var(--color-warning); cursor: pointer; }
+.app-shell.control-room-open .side-frame,
+.app-shell.control-room-open .collapsed-rail,
+.app-shell.control-room-open .side-gutter { display: none; }
+.control-room { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; background: var(--color-background); }
+.cr-bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-bottom: 1px solid var(--color-border); flex: none; }
+.cr-title { font-weight: 500; }
+.cr-status { height: 40px; line-height: 40px; padding: 0 16px; border-bottom: 1px solid var(--color-border); color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.cr-spine { flex: 1; min-height: 0; overflow-y: auto; }
+.cr-composer.hidden, .pane-note.hidden { display: none; }
+.cr-composer { display: flex; gap: 8px; align-items: flex-end; padding: 8px 12px; border-top: 1px solid var(--color-border); flex: none; }
+.cr-mail { flex: 1; resize: none; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-background); color: inherit; padding: 6px 8px; font: inherit; font-size: var(--text-ui-base); }
+@keyframes wf-march { to { background-position: 0 8px; } }
+/* One gate for every animation in this sheet: a user who asked for less motion gets the end state immediately. A
+   transition stops outright: a short one on every element hands a script that sets a style and measures at once the
+   old value — the chat's own mermaid laid three boxes out 4,287 px wide. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* The fork dialog's body (the dialog card itself is ui.js's zc-dialog). */
+.fork-body { display: flex; flex-direction: column; gap: 10px; }
+.fork-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fork-carry { display: flex; flex-direction: column; gap: 10px; }
+.fork-miss { color: var(--color-sys-orange-text); }
+.fork-select { font-size: var(--text-ui-sm); padding: 4px 6px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: inherit; max-width: 100%; }
+
+.toast {
+  position: fixed; bottom: 18px; right: 18px; left: auto; transform: translateY(4px) scale(0.98);
+  background: var(--color-toast-bg); color: inherit;
+  border: 1px solid var(--color-border); border-radius: 16px;
+  padding: 12px; font-size: var(--text-ui-base); opacity: 0;
+  /* Faded, it is not there: it takes no click meant for what stands under it, and is read by nobody. */
+  pointer-events: none; visibility: hidden;
+  transition: transform 200ms cubic-bezier(0.77, 0, 0.175, 1), opacity 200ms cubic-bezier(0.77, 0, 0.175, 1), visibility 200ms; z-index: 70;
+  box-shadow: var(--shadow-toast);
+  backdrop-filter: blur(24px); max-width: min(560px, 92vw);
+}
+.toast.show { opacity: 1; transform: none; pointer-events: auto; visibility: visible; }
+.toast.err { border-color: var(--color-destructive); }
+
+@media (max-width: 900px) {
+  .pane-frame { position: absolute; right: 4px; top: 4px; bottom: 4px; z-index: 20; }
+}
+
+/* --- primitives: the component half the utility sheet cannot express — overlays, their
+   motion, the pill indicator, the collapsible height animation, the resize-handle indicator. --- */
+
+.zc-menu, .zc-popover {
+  position: fixed; z-index: 60;
+  animation: zc-overlay-in 100ms ease-out;
+}
+.zc-menu {
+  min-width: 128px; max-height: calc(100vh - 16px); overflow-y: auto;
+  border: 1px solid var(--color-popover-border); border-radius: 8px;
+  background: var(--color-menu); padding: 4px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1);
+  display: flex; flex-direction: column; gap: 2px; user-select: none;
+}
+.zc-popover {
+  width: 288px; border: 1px solid var(--color-border); border-radius: 12px;
+  background: var(--color-popover); color: var(--color-popover-foreground);
+  padding: 10px; font-size: var(--text-ui-base);
+  display: flex; flex-direction: column; gap: 16px; overflow: hidden;
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1);
+}
+@keyframes zc-overlay-in { from { opacity: 0; transform: translateY(-8px) scale(0.95); } to { opacity: 1; transform: none; } }
+.zc-menu-item {
+  position: relative;
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 28px; padding: 4px 8px; border: 0; border-radius: 6px;
+  background: none; color: var(--color-foreground); font-size: var(--text-ui-base); line-height: 1.625;
+  text-align: left; cursor: default; user-select: none;
+}
+.zc-menu-item[data-highlighted] { background: var(--color-menu-hover); }
+.zc-menu-item:disabled { color: var(--color-foreground-subtlest); pointer-events: none; }
+.zc-menu-item.destructive { color: var(--color-destructive); }
+.zc-menu-item.destructive[data-highlighted] { background: var(--color-destructive); color: var(--color-destructive-foreground); }
+.zc-menu-item.destructive[data-highlighted] .zc-menu-ic { color: var(--color-destructive-foreground); }
+/* A destructive item it cannot do reads greyed, not red: red says the click would act. */
+.zc-menu-item.destructive:disabled { color: var(--color-foreground-subtlest); }
+.zc-menu-item.has-check { padding: 6px 32px 6px 8px; }
+/* A switch row: the setting's words, its track on the right. */
+.zc-menu-item.has-switch { padding-right: 48px; }
+.zc-menu-switch { position: absolute; right: 8px; width: 28px; height: 17px; border-radius: 999px; background: var(--color-switch-off); transition: background-color 200ms var(--ease); }
+.zc-menu-switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--color-switch-thumb); transition: transform 200ms var(--ease); }
+.zc-menu-switch.on { background: var(--color-sys-blue); }
+.zc-menu-switch.on::before { transform: translateX(11px); }
+.zc-menu-item[data-inset] { padding-left: 30px; }
+.zc-menu-item .zc-menu-check { position: absolute; right: 8px; display: inline-flex; color: var(--color-foreground-subtle); }
+.zc-menu-item .zc-menu-check svg { width: 16px; height: 16px; }
+.zc-menu-item .zc-menu-ic { display: inline-flex; flex: none; color: var(--color-foreground-subtle); }
+.zc-menu-item .zc-menu-ic svg { width: 16px; height: 16px; }
+.zc-menu-item .zc-menu-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row with a line under its label: `has-desc` is the row's own (ui.js menu). */
+.zc-menu-item.has-desc { min-height: 52px; align-items: flex-start; gap: 12px; padding-top: 8px; padding-bottom: 8px; }
+.zc-menu-item.has-desc .zc-menu-ic svg { width: 18px; height: 18px; }
+.zc-menu-item.has-desc .zc-menu-text { display: flex; flex-direction: column; white-space: normal; line-height: 1.3; }
+.zc-menu-label-line { font-weight: 500; }
+.zc-menu-desc { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.zc-menu-item .zc-menu-note { margin-left: auto; padding-left: 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.zc-menu-item .zc-menu-note + .zc-menu-kbd { margin-left: 8px; }
+.zc-menu-item .zc-menu-kbd { margin-left: auto; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); letter-spacing: .05em; }
+.zc-menu-item[data-highlighted] .zc-menu-kbd { color: var(--color-foreground-subtle); }
+.zc-menu-item .zc-menu-sub { display: inline-flex; color: var(--color-foreground-subtlest); }
+.zc-menu-item .zc-menu-sub svg { width: 14px; height: 14px; }
+.zc-menu-sep { height: 1px; margin: 4px -4px; background: var(--color-border); }
+.zc-menu-label { padding: 6px 8px; font-size: var(--text-ui-base); font-weight: 500; color: var(--color-foreground-subtlest); }
+
+/* Over a sheet (55): a sheet closes every overlay as it opens, so a dialog open with one was opened from it — a Space's
+   Connectors' Add a connector — and stood behind it. On the menus' and popovers' layer (60), each drawn in the order it
+   opened: a confirm asked from inside a popover — a command's Stop in the status popover — stands over it, dimming it,
+   and a menu opened from the dialog stands over the dialog (the owner's of 10-28, the Designer's B). */
+.zc-dialog-overlay {
+  position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / .6);
+  animation: zc-fade-in 100ms ease-out;
+  display: flex; align-items: center; justify-content: center;
+}
+@supports (backdrop-filter: blur(4px)) { .zc-dialog-overlay { backdrop-filter: blur(4px); } }
+.zc-dialog {
+  width: 100%; max-width: min(calc(100% - 2rem), 448px);
+  border: 1px solid var(--color-popover-border); border-radius: 16px;
+  background: var(--color-popover); color: var(--color-popover-foreground);
+  padding: 16px; display: flex; flex-direction: column; gap: 16px;
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1);
+  animation: zc-dialog-in 100ms ease-out;
+  font-size: var(--text-ui-base); line-height: 1.625;
+}
+/* A report's own width (Explain, the dry-run) is wider than a form dialog; without this the body's min-width
+   overflowed the 448px card and clipped its right edge. */
+.zc-dialog.wide { max-width: min(calc(100% - 2rem), 672px); }
+/* No taller than its overlay (the window under the app's bar): the body shrinks and scrolls, the title and the actions
+   stay in sight (the owner's Clean up of 11-09 stood 5,800px tall, its buttons out of reach). The body's 4px inset keeps
+   a focus ring at its edge in view; held at no weight, so a body's own margin, padding or overflow wins, and those that
+   paint, bleed to the card's edges or scroll on their own — a well, the editors' sheet, the rewind's list — keep their
+   own box. */
+.zc-dialog { max-height: calc(100% - 48px); }
+:where(.zc-dialog-body) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: -4px; padding: 4px; }
+.zc-dialog > .inst-group { margin: 0; }
+.zc-dialog > :is(.inst-group, .ed-sheet, .rw-picks) { padding: 0; }
+@keyframes zc-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes zc-dialog-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
+.zc-dialog-title { font-size: var(--text-ui-base); font-weight: 500; margin: 0; }
+.zc-dialog-desc { color: var(--color-foreground-subtle); margin: 0; }
+/* Archiving a chat with threads: a line for each folder that stays, under the dialog's words (archive-chat.js). */
+.archive-kept { display: flex; flex-direction: column; gap: 4px; }
+.zc-dialog-foot { display: flex; flex-direction: column-reverse; gap: 8px; }
+@media (min-width: 640px) { .zc-dialog-foot { flex-direction: row; justify-content: flex-end; } }
+
+.zc-tooltip {
+  position: fixed; z-index: 60; max-width: 320px;
+  display: flex; align-items: center; gap: 6px;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-tooltip); color: var(--color-tooltip-foreground);
+  padding: 6px 12px; font-size: var(--text-ui-sm);
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1);
+  animation: zc-fade-in 100ms ease-out;
+  pointer-events: none;
+}
+.zc-tooltip .zc-tooltip-title { font-weight: 500; }
+.zc-tooltip .zc-kbd {
+  height: 16px; min-width: 16px; padding: 0 6px; border-radius: 6px;
+  background: var(--color-tooltip-tag); color: var(--color-tooltip-tag-foreground);
+  font-size: var(--text-ui-xs); font-weight: 500; font-family: var(--mono);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+.zc-pills { position: relative; display: flex; align-items: center; height: 28px; padding: 2px; border-radius: 9999px; background: var(--color-surface); width: fit-content; overflow: hidden; }
+.zc-pill-ind { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 9999px; background: var(--color-background); transition: transform 200ms ease-out, width 200ms ease-out, opacity 200ms ease-out; pointer-events: none; }
+.zc-pill { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; border: 0; background: none; border-radius: 9999px; font-size: var(--text-ui-sm); font-weight: 500; color: var(--color-foreground-subtle); cursor: pointer; }
+.zc-pill.on { color: var(--color-foreground); }
+.zc-pill svg { width: 12px; height: 12px; }
+
+.zc-collapsible > .zc-collapsible-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 300ms ease-in-out; }
+.zc-collapsible.open > .zc-collapsible-body { grid-template-rows: 1fr; }
+.zc-collapsible > .zc-collapsible-body > .zc-collapsible-inner { min-height: 0; overflow: hidden; transition: opacity 300ms ease-in-out; opacity: 0; }
+.zc-collapsible.open > .zc-collapsible-body > .zc-collapsible-inner { opacity: 1; }
+.zc-collapsible .zc-chev { display: inline-flex; color: var(--color-foreground-subtlest); opacity: 0; transition: opacity 200ms ease-out, transform 200ms ease-out; }
+.zc-collapsible:hover .zc-chev, .zc-collapsible.open .zc-chev { opacity: 1; }
+.zc-collapsible.open .zc-chev { transform: rotate(90deg); }
+.zc-collapsible .zc-chev svg { width: 16px; height: 16px; }
+
+.zc-resize { position: relative; flex: none; }
+.zc-resize.x { width: 4px; cursor: ew-resize; }
+.zc-resize.y { height: 4px; cursor: ns-resize; }
+.zc-resize::after {
+  content: ""; position: absolute; background: transparent;
+  transition: background-color 150ms;
+}
+.zc-resize.x::after {
+  top: 24px; bottom: 24px; left: 1px; width: 1px;
+  mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 82%, transparent 100%);
+}
+.zc-resize.y::after {
+  left: 24px; right: 24px; top: 1px; height: 1px;
+  mask-image: linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%);
+}
+.zc-resize:hover::after, .zc-resize.drag::after, .zc-resize:focus-visible::after {
+  background: color-mix(in oklab, var(--color-border-hover) 60%, transparent);
+}
+
+.zc-badge.success { background: color-mix(in oklab, var(--color-success) 14%, transparent); color: var(--color-success); }
+.zc-badge.warn { background: color-mix(in oklab, var(--color-warning) 16%, transparent); color: var(--color-warning); }
+
+.zc-diff { display: inline-flex; gap: 4px; font-family: var(--mono); line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zc-diff.flip { animation: zc-diff-flip 160ms ease-out; }
+@keyframes zc-diff-flip { from { opacity: 0.35; } to { opacity: 1; } }
+.zc-diff .zc-diff-add { color: var(--color-diff-added); }
+.zc-diff .zc-diff-del { color: var(--color-diff-removed); }
+
+.zc-toast-stack { position: fixed; right: 18px; bottom: 18px; z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.zc-toast {
+  border: 1px solid var(--color-border); border-radius: 16px;
+  background: color-mix(in oklab, var(--color-toast) 60%, transparent);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1);
+  padding: 12px; font-size: var(--text-ui-base); max-width: min(560px, 92vw);
+  transition: opacity 200ms cubic-bezier(0.77, 0, 0.175, 1), transform 200ms cubic-bezier(0.77, 0, 0.175, 1);
+  opacity: 0; transform: translateY(4px) scale(0.98);
+}
+.zc-toast.show { opacity: 1; transform: none; }
+.zc-toast.err { border-color: var(--color-destructive); }
+.zc-toast.has-action { display: flex; align-items: center; gap: 10px; }
+.zc-toast-act { flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .zc-menu, .zc-popover, .zc-dialog, .zc-dialog-overlay, .zc-tooltip, .zc-toast, .zc-pill-ind,
+  .zc-collapsible > .zc-collapsible-body, .zc-collapsible > .zc-collapsible-body > .zc-collapsible-inner,
+  .zc-chev, .animated-gradient-text,
+  .toast, .c-bar, .app-shell, .side-frame, .pane-frame, .collapsed-rail, .work-chev, .tool-chev, .file-chev, .own-task-chev, .a-actions, .u-actions,
+  .zc-resize::after, .zc-diff.flip { animation: none !important; transition: none !important; }
+}
+
+/* Button geometry: variants on tokens, sizes from the control ladder. */
+.zc-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border: 1px solid transparent; border-radius: 6px; background: none;
+  color: var(--color-foreground); font-size: var(--text-ui-base); line-height: 1.625;
+  white-space: nowrap; user-select: none; cursor: pointer;
+  transition: color 150ms, background-color 150ms, border-color 150ms;
+}
+.zc-btn:disabled { opacity: 0.5; pointer-events: none; }
+.zc-btn .zc-btn-ic { display: inline-flex; flex: none; }
+.zc-btn .zc-btn-kbd { margin-left: auto; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); font-weight: 400; }
+.zc-btn-s-default { height: 28px; padding: 0 8px; }
+.zc-btn-s-default .zc-btn-ic svg { width: 14px; height: 14px; }
+.zc-btn-s-xs { height: 20px; padding: 0 8px; border-radius: 4px; }
+.zc-btn-s-xs .zc-btn-ic svg { width: 10px; height: 10px; }
+.zc-btn-s-sm { height: 24px; padding: 0 8px; }
+.zc-btn-s-sm .zc-btn-ic svg { width: 12px; height: 12px; }
+.zc-btn-s-lg { height: 32px; padding: 0 10px; border-radius: 8px; }
+.zc-btn-s-lg .zc-btn-ic svg { width: 16px; height: 16px; }
+.zc-btn-s-icon { width: 28px; height: 28px; padding: 0; }
+.zc-btn-s-icon .zc-btn-ic svg { width: 16px; height: 16px; }
+.zc-btn-s-icon-xs { width: 20px; height: 20px; padding: 0; border-radius: 4px; }
+.zc-btn-s-icon-xs .zc-btn-ic svg { width: 10px; height: 10px; }
+.zc-btn-s-icon-sm { width: 24px; height: 24px; padding: 0; }
+.zc-btn-s-icon-sm .zc-btn-ic svg { width: 12px; height: 12px; }
+.zc-btn-s-icon-md { width: 28px; height: 28px; padding: 0; border-radius: 8px; }
+.zc-btn-s-icon-md .zc-btn-ic svg { width: 16px; height: 16px; }
+.zc-btn-s-icon-lg { width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.zc-btn-s-icon-lg .zc-btn-ic svg { width: 16px; height: 16px; }
+.zc-btn-v-default { background: var(--color-primary); color: var(--color-primary-foreground); }
+.zc-btn-v-default:hover { background: color-mix(in oklab, var(--color-primary) 80%, transparent); }
+.zc-btn-v-outline { border-color: var(--color-border); }
+.zc-btn-v-outline:hover { border-color: var(--color-border-hover); background: color-mix(in oklab, var(--color-input) 50%, transparent); }
+.zc-btn-v-secondary { background: var(--color-secondary); }
+.zc-btn-v-secondary:hover { background: color-mix(in oklab, var(--color-secondary) 80%, transparent); }
+.zc-btn-v-ghost:hover, .zc-btn-v-ghost[aria-expanded="true"] { background: var(--color-hover); }
+.zc-btn-v-destructive { background: var(--color-destructive); color: var(--color-destructive-foreground); }
+.zc-btn-v-destructive:hover { background: color-mix(in oklab, var(--color-destructive) 90%, transparent); }
+.zc-btn-v-warning { background: var(--color-warning); color: var(--color-warning-foreground); }
+.zc-btn-v-warning:hover { background: color-mix(in oklab, var(--color-warning) 90%, transparent); }
+.zc-btn-v-link { color: var(--color-primary); text-underline-offset: 4px; }
+.zc-btn-v-link:hover { text-decoration: underline; }
+
+.zc-ic { display: inline-flex; flex: none; }
+.zc-ic svg { width: 16px; height: 16px; }
+
+.zc-filechip {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  color: var(--color-foreground-subtle); font-size: var(--text-ui-base);
+}
+.zc-filechip svg { width: 16px; height: 16px; flex: none; }
+.zc-filechip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zc-filechip-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtlest); font-size: var(--text-ui-sm); }
+.zc-filechip.link { cursor: pointer; }
+.zc-filechip.link:hover .zc-filechip-name { text-decoration: underline; }
+
+.zc-collapsible-trigger {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+  border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0;
+}
+
+.zc-input {
+  height: 28px; padding: 2px 8px; border-radius: 6px;
+  border: 1px solid var(--color-input-border); background: var(--color-input);
+  color: var(--color-foreground); font-size: var(--text-ui-base); font-family: inherit;
+}
+.zc-input::placeholder { color: var(--color-foreground-subtlest); }
+.zc-input:hover { border-color: var(--color-input-border-hover); }
+.zc-input:focus { border-color: var(--color-input-border-focused); background: var(--color-input-focused); }
+textarea.zc-input { height: auto; padding: 8px; }

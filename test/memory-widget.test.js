@@ -41,6 +41,7 @@ function ctxOf(view, engine = null) {
     write: () => {},
     command: () => {},
     openPage: (/** @type {string} */ page) => calls.push(["openPage", page]),
+    openSettings: (/** @type {string} */ section) => calls.push(["openSettings", section]),
     memoryEngine: () => engine,
     toast: (/** @type {string} */ msg, /** @type {string} */ kind) => calls.push(["toast", msg, kind]),
     memory: { confirm: door("confirm"), correct: door("correct"), forget: door("forget"), answer: door("answer") },
@@ -165,17 +166,17 @@ test("memory getting ready (HarnessV3-AtHome AH-D2): the install's percent is th
 });
 
 // (fails before: yes — a missing engine was said nowhere in the harness)
-test("memory with no engine says so (AH-D2): what memory does without it, and the Memory page installs it", () => {
+test("memory with no engine says so (AH-D2): what memory does without it, and Settings › Memory installs it", () => {
   const { spec, body, calls } = open({ settings: ON, memory: TURN }, { state: "missing", error: null });
   assert.equal(spec.state(), "3", "the turn's count as ever");
   assert.equal(spec.title?.(), "Memory: 3 in the last turn · 2 reminders at its calls · 4 questions for you · its engine isn't installed");
   const text = textOf(body());
   assert.ok(text.includes("On · its engine isn't installed"), text);
   assert.ok(text.includes("Its engine isn't installed, so memory recalls by matching words only, not by meaning; sessions are recorded and learned from as usual."), text);
-  const install = buttonsOf(body()).find((b) => textOf(b) === "Install it on the Memory page");
+  const install = buttonsOf(body()).find((b) => textOf(b) === "Install it in Settings › Memory");
   assert.ok(install, "a way to install it");
   install.dispatch("click");
-  assert.deepEqual(calls, [["openPage", "memory"]]);
+  assert.deepEqual(calls, [["openSettings", "memory"]]);
   // An install that failed says why.
   const failed = open({ settings: ON, memory: TURN }, { state: "missing", error: "memory engine uv: download failed: getaddrinfo ENOTFOUND github.com" });
   assert.equal(failed.spec.title?.(), "Memory: 3 in the last turn · 2 reminders at its calls · 4 questions for you · its engine didn't install");

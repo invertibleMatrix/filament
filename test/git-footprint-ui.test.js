@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The addresses the page asked for, in order. @type {string[]} */
@@ -467,7 +468,7 @@ describe("the footprint at the foot of the places", () => {
   // left out)
   test("no dialog stands taller than its overlay, its body the part that scrolls; the sheets that held themselves one by one no longer do", () => {
     const css = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
-    const harness = css("harness.css");
+    const harness = harnessCss();
     assert.match(harness, /\n\.zc-dialog \{ max-height: calc\(100% - 48px\); \}/);
     assert.match(harness, /\n:where\(\.zc-dialog-body\) \{ min-height: 0; overflow-y: auto;/);
     assert.match(harness, /html\.app-frame :is\(\.zc-dialog-overlay, \.zc-sheet-overlay, \.picture-view\) \{ top: var\(--bar-h\); \}/, "the overlay starts under the app's bar");

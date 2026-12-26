@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { GUEST_COVERS, PLACE_MS, chainOfHash, createDeskGuest } from "../src/ui/harness/lib/desk-guest.js";
 import { DESK_KEYS } from "../src/ui/harness/lib/chat-only.js";
 import { SHORTCUTS } from "../src/ui/harness/shortcuts.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const COL = { left: 280, top: 0, width: 1160, height: 920 };
 const STUDIO = { id: "m-studio", name: "Studio", flags: ["remote-key", "chat-only"] };
@@ -418,7 +418,7 @@ test("app.js: the desk's guest made on This computer's own page alone, over the 
   // In sight, the column under it inert; standing at all, this computer's chat's crumb in the bar's row off.
   for (const said of ['root.classList.toggle("guest-up", !!s);', 'contentCol.inert = s === "in";', "if (crumbSlot) crumbSlot.inert = crumbOff();", 'return root.classList.contains("screen-up") || root.classList.contains("guest-up");'])
     assert.ok(shell.includes(said), said);
-  assert.ok(readFileSync("src/ui/harness.css", "utf8").includes(".app-shell.screen-up .sess-top-crumb, .app-shell.guest-up .sess-top-crumb { visibility: hidden; }"));
+  assert.ok(harnessCss().includes(".app-shell.screen-up .sess-top-crumb, .app-shell.guest-up .sess-top-crumb { visibility: hidden; }"));
 });
 
 test("sidebar.js: its rows of another machine's open through the page's guest; the chat shown in place is the one row marked", () => {

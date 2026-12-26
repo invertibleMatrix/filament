@@ -25,6 +25,7 @@ import { guidedRow } from "../src/ui/harness/conversation/turn.js";
 import { GUIDED_WORDS, STEER_FROM_WORDS, alignEvents, canTakeBack, steerFromWords, steerWords } from "../src/ui/harness/lib/labels.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { removeDirs } from "./helpers/wait.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 /** @type {string[]} */
 const made = [];
@@ -775,7 +776,7 @@ describe("a watcher's guidance in the chat's page", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.ok(timeline.includes('${s.from ? ` steer-from-${s.from}` : ""}') && timeline.includes('s.from ? h("div", { class: "steer-from" }, steerFromWords(s)) : null,'));
     assert.ok(timeline.includes("class: `steer steer-guide ${w.tone} steer-from-watcher`"));
-    assert.ok(readFileSync("src/ui/harness.css", "utf8").includes("\n.steer.steer-from-filament .steer-text { border-style: dashed; }"));
+    assert.ok(harnessCss().includes("\n.steer.steer-from-filament .steer-text { border-style: dashed; }"));
   });
 
   test("its turn is Filament's in the transcript: its capsule in the message's place, what the agent read folded under it; never the person's message", () => {

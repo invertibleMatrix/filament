@@ -3,13 +3,12 @@
 // out by each on the stub document. app.js's wiring is read from its source.
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { chooseView, chosenView, openingView, settledView, viewCommandOf, viewInAddress } from "../src/ui/harness/lib/page-view.js";
 import { createNarrowNav } from "../src/ui/harness/lib/narrow-nav.js";
 import { commandCatalog } from "../src/app/commands/registry.js";
 import { CONFIG_SCHEMA, defaultsOf } from "../src/core/schema.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** @type {ReturnType<typeof stubDocument>} */
@@ -133,7 +132,7 @@ test("a pane opened in the chat view has a way back to the chat, beside no heade
   assert.equal(back, 1);
   nav.back();
   assert.equal(rail.shown, false);
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\.app-shell\.chat-view > :is\(\.side-frame, \.side-gutter, \.collapsed-rail\), \.app-shell\.chat-view :is\(\.c-bar, \.drag-strip\) \{ display: none; \}/);
 });
 

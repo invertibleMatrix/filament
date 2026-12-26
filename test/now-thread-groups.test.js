@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { createNow } from "../src/ui/harness/now-list.js";
 import { nowKey, nowRows, stayRow, thereFact, withThreads } from "../src/ui/harness/lib/now.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -387,7 +388,7 @@ test("drawn, a thread's own threads stand in a second step's group right after i
 // (fails before: yes — the screens' pass of 12-02: under "2 finished" a thread's "Thread of Pairing sheet UI" took its 40 %
 // whole and cut the thread's own name to "Pairing: ic…"; the name took what was left, as `flex: 1` from nothing)
 test("a line's 'Thread of …' is cut before its name is, down to its mark", () => {
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\.now-under > \.now-of \{ flex: 1 1 0; max-width: 40%; min-width: 11px; overflow: hidden; margin-right: auto; \}/, "what follows it, its age or what it asks, keeps the line's end");
   assert.match(css, /\.now-under\.has-of > \.now-under-name \{ flex: 0 1 auto; \}/, "the name keeps its own width first");
   assert.match(readFileSync("src/ui/harness/now-list.js", "utf8"), /\$\{t\.ofWords \? " has-of" : ""\}/, "the line that carries it says so");

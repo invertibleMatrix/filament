@@ -21,7 +21,7 @@ import { personTextAt } from "../src/services/memory/brain.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { threadRow, threadWhere } from "../src/ui/harness/conversation/tools/render.js";
 import { startedWords } from "../src/app/agent/thread-tool.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const ids = (/** @type {any[]} */ rows) => rows.map((r) => r.id);
 
@@ -96,7 +96,7 @@ describe("the sidebar's threads, as labels.js places them", () => {
     // (fails before: yes — the review of th4: a nested row had no name of what it is, and a deep thread's row ran off the
     // bar) Its steps stand in a group named for whose threads they are, two steps at most (thread-fold.test.js).
     assert.match(bar, /class: `row-threads\$\{step \? " is-step2" : ""\}`, "data-key": `threads:\$\{id\}`, role: "group", "aria-label": `Threads of \$\{s\.machine \? s\.title : labelOf\(s, chatFor\(s\)\)\}`/);
-    assert.match(readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8"), /\.row-threads\.is-step2 > \.sess-row\.is-thread \{ padding-left: 54px; \}/);
+    assert.match(harnessCss(), /\.row-threads\.is-step2 > \.sess-row\.is-thread \{ padding-left: 54px; \}/);
   });
 });
 

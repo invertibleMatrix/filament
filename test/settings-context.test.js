@@ -72,7 +72,7 @@ test("mounted: the document is read once, the section drawn over it; a change go
   assert.ok(!text().includes("Tool results"), "Tool results waits under Advanced");
   assert.ok(!text().includes("Earlier turns"), "no Earlier turns row: every turn goes whole until a compaction");
   buttonsOf(host).find((b) => textOf(b).startsWith("Advanced")).dispatch("click");
-  for (const bit of ["Every turn", "Tool results", "From the dashboard's rules", "In a coding agent's chat"]) assert.ok(text().includes(bit), `${bit} in ${text()}`);
+  for (const bit of ["Every turn", "Tool results", "From Settings › All settings", "In a coding agent's chat"]) assert.ok(text().includes(bit), `${bit} in ${text()}`);
   assert.ok(!text().includes("Earlier turns"), "nor under Advanced");
   // A pick writes your default; the row is drawn from the answer, Advanced still open.
   buttonsOf(host).find((b) => String(b.attrs.class).includes("inst-seg-btn") && textOf(b) === "One line").dispatch("click");

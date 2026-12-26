@@ -5,6 +5,7 @@
 // its numbers come from. Built on the stub document over a scripted admin API.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { mockTimers } from "./helpers/clock.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { renderUsage } from "../src/ui/harness/settings/usage.js";
 import { DESCRIPTIONS, SECTIONS } from "../src/ui/harness/settings/page.js";
@@ -537,7 +538,7 @@ test("Custom: a range typed in words, read back as it is typed, its two ends as 
 // (fails before: yes — the review of the ranges, 12-26: the panel kept the clock it was opened with, so "last hour"
 // chosen at three on a page opened at ten was six hours; and before the first answer it threw)
 test("Custom reads the words by the server's clock as it runs on, and waits for its first answer", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  mockTimers(t.mock.timers, { apis: ["Date"], now: 1_000_000 });
   const s = server({ week: { ...WEEK, ...CLOCK } });
   /** @type {(v?: any) => void} */
   let answer = () => {};

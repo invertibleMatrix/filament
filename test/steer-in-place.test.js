@@ -8,8 +8,8 @@
 // is drawn here, on the stub document.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 /** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
 const shownIn = (host) => host.querySelector(".transcript");
@@ -178,7 +178,7 @@ test("each message stands between the folds where the agent read it, shown while
   assert.deepEqual(shown(), [false, false], "all open: no copy");
   toggle(own, false);
   assert.deepEqual(shown(), [true, false], "the work's own fold closed again: its copy is back, whatever the folds after it do");
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\.assistant-turn > \.a-final \.steer\.is-inline:not\(\.is-shown\), \.assistant-turn > \.steers\.is-heard \.steer:not\(\.is-shown\) \{ display: none; \}/);
   assert.doesNotMatch(css, /work-fold:not\(\[open\]\) ~ \.a-final \.steer\.is-inline/, "no rule shows a copy by any fold before it");
 });

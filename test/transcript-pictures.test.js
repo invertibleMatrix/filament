@@ -22,7 +22,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { removeDirs } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 // A PNG's signature and the start of its IHDR chunk; the filler's byte tells two pictures apart.
 const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
@@ -380,7 +380,7 @@ describe("drawn on the call's card", () => {
     const swept = /** @type {any} */ (roundRows(round())[0]).querySelector("img.tool-shot");
     swept.dispatch("error");
     assert.deepEqual([swept.classList.contains("loading"), swept.classList.contains("gone")], [false, true], "swept: no place held");
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.tool-shots:not\(\.many\) \.tool-shot\.loading \{ width: 330px; height: 220px; \}/, "one alone: a screenshot's shape at the card's height");
   });
 
@@ -429,7 +429,7 @@ describe("drawn on the call's card", () => {
     assert.ok(one.querySelector(".tool-shots") && !one.querySelector(".tool-shots.many"));
     const two = /** @type {any} */ (roundRows(round({ images: [PIC, { ...PIC, ref: `${"b".repeat(32)}.png` }] }))[0]);
     assert.equal(two.querySelectorAll(".tool-shots.many img.tool-shot").length, 2);
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.tool-shots\.many \.tool-shot \{ width: 160px; height: 100px; object-fit: contain;/, "each whole in its tile");
     assert.match(css, /\.work-shots \.tool-shot \{ width: 128px; height: 80px; object-fit: contain;/);
   });
@@ -524,7 +524,7 @@ describe("under a turn's closed fold", () => {
     assert.match(timeline, /v\.final\.parentNode\?\.insertBefore\(v\.shots, v\.final\);\s+shotsToNewest\(v\.shots\);/);
     assert.match(timeline, /const watch = new ResizeObserver\(\(\) => \{\s+if \(strip\.isConnected && !strip\.scrollWidth\) return;\s+if \(strip\.isConnected\) strip\.scrollLeft = strip\.scrollWidth;\s+watch\.disconnect\(\);/, "the newest in view, once, the first time it shows: hidden under open folds or the Plan, as it shows");
     assert.match(timeline, /v\.group\?\.classList\.toggle\("folds-open", folds\.length > 0 && folds\.every\(\(f\) => f\.open\)\)/, "every fold open: its cards show them");
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.assistant-turn\.folds-open > \.work-shots, \.work-fold\.hidden \+ \.work-shots, \.work-fold\.bare \+ \.work-shots \{ display: none; \}/, "nor while a running turn's cards stand in view under a fold that holds none of them");
     assert.match(css, /\.work-shots \{ display: flex; flex-wrap: nowrap;[^}]*overflow-x: auto;/, "one row, scrolled sideways");
     assert.doesNotMatch(css, /\.work-fold\[open\] \+ \.work-shots/, "no longer by the fold right before it alone: a split turn's strip followed its last fold");
@@ -626,7 +626,7 @@ describe("the pictures you send (V4-D301)", () => {
     assert.match(app, /attachments: attachments\.map\(\(a\) => \(\{ name: a\.name, size: a\.size, kind: a\.kind \}\)\),/);
     const view = readFileSync(new URL("../src/ui/harness/lib/picture-view.js", import.meta.url), "utf8");
     assert.match(view, /src\.startsWith\("data:"\)/, "a data: address opens as a file of its own: Chrome opens none in a new tab");
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.u-shots \{ display: flex; justify-content: flex-end;/);
   });
 });

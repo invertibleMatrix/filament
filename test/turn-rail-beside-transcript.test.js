@@ -6,8 +6,8 @@
 // the current turn's tick in sight.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
@@ -76,7 +76,7 @@ test("the rail stands from the transcript's top to where it ends, however tall t
   watching.cb([]);
   assert.equal(rail.style["--tail-gap"], "290px");
   // The stylesheet stands the rail on them; without them, the frame's height as before.
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   const rule = /\n\.turn-nav \{([^}]*)\}/.exec(css)?.[1] || "";
   assert.match(rule, /top: var\(--head-gap, 0px\);/);
   assert.match(rule, /bottom: var\(--tail-gap, 0px\);/);
@@ -166,7 +166,7 @@ test("a long chat's rail shows twenty dots at most, each its own room, and fades
   assert.ok(dots[79].classList.contains("current"));
   assert.equal(dots[78].style.transform, "scale(1.35)");
   assert.equal(dots[0].style.transform, "scale(1)");
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   const rule = (/** @type {string} */ sel) => new RegExp(`\\n${sel.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css)?.[1] || "";
   assert.match(rule(".nav-tick"), /flex: none; height: 10px;/, "a tick never shrinks");
   assert.match(rule(".nav-ticks"), /max-height: min\(calc\(100% - 96px\), 200px\);/, "twenty ticks of 10px at most");

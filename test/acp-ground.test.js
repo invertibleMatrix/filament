@@ -19,6 +19,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 const VERSION = String.raw`ACP schema (\d+\.\d+\.\d+)`;
@@ -146,7 +147,7 @@ test("the page draws each notice once, on a line of its own under the answer and
   const tl = src("src/ui/harness/conversation/timeline.js");
   assert.match(tl, /lastText \? lastText\.el : null, \.\.\.workLaid\(turn, v, v\.laid\.at\(-1\)\), v\.notices, v\.orders,/, "under the answer's words, outside the fold: live and settled alike");
   assert.match(tl, /if \(noticesKey !== v\.noticesKey\) \{/, "rebuilt only when what they say changes");
-  const css = src("src/ui/harness.css");
+  const css = harnessCss();
   assert.match(css, /\.agent-notice\.is-warn \{[^}]*var\(--color-warning\)/);
   assert.match(css, /\.agent-notice\.is-err \{[^}]*var\(--color-destructive\)/);
 });

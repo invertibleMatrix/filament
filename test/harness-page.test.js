@@ -20,7 +20,7 @@ import { statusLetter, attemptsOf, heldSeries, forecastNext, promptTagOf, isMain
 import { richPainter } from "../src/ui/harness/lib/diff-render.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 test("the SSE parser: whole events across chunk boundaries, multi-line data, ids, comments, the tail", () => {
   const p = createSseParser();
@@ -112,7 +112,7 @@ test("md-stream: an image from another host waits behind a chip that names the h
   showImage("/api/x.png");
   assert.ok(!inline("![b](https://evil.example/third.png)").includes("<img"), "only another host's address is ever asked for");
   // The chip's look, in a reply and in a skill's file the Library draws (lib/md.js `imageHtml`).
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /:is\(\.a-md, \.skl-md\) \.md-img-held \{/);
   assert.match(css, /:is\(\.a-md, \.skl-md\) \.md-img-load \{/);
 });
@@ -264,7 +264,7 @@ test("md-stream: a closed mermaid fence is a diagram placeholder with its source
 // property, so a style mermaid set read back as its old value as it measured: in a browser, a three-box ```mermaid
 // diagram laid out 4,287 px wide, its boxes specks; 445 px with the setting off. E16 step 2's look found it)
 test("reduce motion stops every transition outright, so the chat's mermaid measures what it set", () => {
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const css = harnessCss().replace(/\/\*[\s\S]*?\*\//g, "");
   const gate = /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{([^}]*)\}/.exec(css)?.[1] || "";
   assert.match(gate, /transition: none !important/);
   assert.match(gate, /animation-duration: 0\.01ms !important/, "an animation still ends, so a wait for its end is answered");
@@ -429,7 +429,7 @@ test("a rich diff is drawn in both themes at once, and the page's color-scheme p
   assert.match(String(r.themeStyles), /--diffs-light:[^;]+;/);
   assert.match(String(r.themeStyles), /--diffs-dark:[^;]+;/);
   assert.doesNotMatch(String(r.themeStyles), /(^|;)\s*(color|background-color):/, "the wrapper sets no color of its own: the CSS picks");
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\.pierre-diff span \{ color: light-dark\(var\(--diffs-token-light\), var\(--diffs-token-dark\)\); \}/);
   assert.match(css, /html \{ color-scheme: dark; \}\nhtml\.theme-zai-light \{ color-scheme: light; \}/, "the page's theme sets its color-scheme");
   // (fails before: no — a guard the mutation pass asked for: the diff above is drawn with pierre itself, so a page that
@@ -966,7 +966,7 @@ test("the hash router: a part that holds no escape the URI reader takes is read 
 });
 
 test("ux-0 token sheets: every colour lives in a token declaration, both themes complete", () => {
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   const dark = css.match(/\.theme-zai-dark \{([\s\S]*?)\n\}/);
   const light = css.match(/\.theme-zai-light \{([\s\S]*?)\n\}/);
   assert.ok(dark && light, "both theme sheets exist");
@@ -1007,7 +1007,7 @@ test("ux-0 token sheets: every colour lives in a token declaration, both themes 
 test("every custom property settings.css reads is defined in a harness sheet, or set inline by its page — a var() that resolves to nothing voids its whole declaration", () => {
   const read = (/** @type {string} */ rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
   const css = read("../src/ui/harness/settings/settings.css").replace(/\/\*[\s\S]*?\*\//g, "");
-  const sheets = [css, ...["harness.css", "harness/zc.css", "harness/instruments.css", "harness/aqua.css"].map((f) => read(`../src/ui/${f}`))].join("\n");
+  const sheets = [css, harnessCss(), ...["harness/zc.css", "harness/instruments.css", "harness/aqua.css"].map((f) => read(`../src/ui/${f}`))].join("\n");
   // Set in a style attribute: the Memory section's kind tile (HarnessV3-Memory M6-5) and a git account's hue; by
   // theme.js: the code size.
   const inline = new Set(["--tile", "--ava", "--code-font-size"]);
@@ -1018,10 +1018,10 @@ test("every custom property settings.css reads is defined in a harness sheet, or
 test("ux-0 typography: no font-size literal outside the token sheet (AgentPlanUX §11 item 7)", () => {
   // The scale lives in --text-ui-* / --ui-font-size; a pixel size in a rule is a value the settings cannot move.
   // The greeting's 20–30px fit (§5.3.1) is the one sanctioned literal.
-  const sheets = ["../src/ui/harness.css", "../src/ui/harness/zc.css", "../src/ui/harness/settings/settings.css", "../src/ui/harness/panes/panes.css", "../src/ui/harness/views/views.css"];
+  const sheets = ["", "../src/ui/harness/zc.css", "../src/ui/harness/settings/settings.css", "../src/ui/harness/panes/panes.css", "../src/ui/harness/views/views.css"];
   const offenders = [];
   for (const rel of sheets) {
-    const css = readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = (rel ? readFileSync(new URL(rel, import.meta.url), "utf8") : harnessCss()).replace(/\/\*[\s\S]*?\*\//g, "");
     for (const l of css.split("\n")) {
       const s = l.trim();
       if (!/font-size:\s*\d/.test(s)) continue;
@@ -2066,7 +2066,7 @@ test("a local answer with a drawn card paints the card, never the text; without 
 // (fails before: yes — found by hand on HarnessV4_Tasks E15 step 2: a toast that had faded stayed in the corner at
 // opacity 0 and took the click meant for Settings' Save under it)
 test("a toast that has faded takes no click and is read by nobody; shown, it is there", () => {
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   const rule = (/** @type {string} */ sel) => (new RegExp(`\\n${sel.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css) || [])[1] || "";
   assert.match(rule(".toast"), /opacity: 0;[\s\S]*pointer-events: none; visibility: hidden;/);
   assert.match(rule(".toast.show"), /opacity: 1;[^}]*pointer-events: auto; visibility: visible;/);

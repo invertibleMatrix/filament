@@ -31,7 +31,7 @@ import { createSideView } from "../src/ui/harness/views/side.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
 import { OWN_WORKERS, createAgentCardStore } from "../src/services/agent-cards.js";
 import { saveOwnCards } from "./helpers/flow-cards.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const source = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8");
 const store = createAgentCardStore({ dataDir: null });
@@ -314,7 +314,7 @@ describe("a message that overrules says so", () => {
     const { steers } = alignEvents([{ type: "steer", id: "s1", kind: "note", text: "Queue it.", at: 5, state: "queued", overrules: [{ agentId: "sa_1", exchange: 0, name: "PM" }] }, { type: "steer", id: "s2", kind: "note", text: "carry on", at: 6, state: "queued" }]);
     assert.deepEqual([steers.get("s1").overrules, steers.get("s2").overrules], [[{ name: "PM" }], undefined]);
     assert.equal(/** @type {any} */ (steerEl(steers.get("s1"))).querySelector(".steer-overrules").textContent, "overrules PM's answer");
-    assert.ok(source("../harness.css").includes(".u-overrules, .steer-state.steer-overrules, .queue-overrules { color: var(--color-sys-orange-text); }"), "the mark keeps its colour under the note's own state style");
+    assert.ok(harnessCss().includes(".u-overrules, .steer-state.steer-overrules, .queue-overrules { color: var(--color-sys-orange-text); }"), "the mark keeps its colour under the note's own state style");
   });
 
   test("waiting: a queued message keeps what it overrules, shows it on its row, and brings it back to the box; a held one sends it with the words", async () => {

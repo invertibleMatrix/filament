@@ -15,7 +15,7 @@ import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskLed, deskListKey, deskRou
 import { followLeads, kinOf, mergeKey, NO_KIN } from "../src/ui/rules/family.js";
 import { deskProjects, ownKeysOf } from "../src/ui/rules/lists.js";
 import { deskGroups, deskMarks } from "../src/ui/rules/now.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -581,6 +581,6 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     const group = bar.slice(bar.indexOf("function deskGroupEl(dg"), bar.indexOf("function deskChatRow(c)"));
     assert.ok(group.includes("backCount(dg.chats),"), "a project of the other machines' alone");
     assert.match(bar, /mark,\n\s+backCount\(theirs\),\n\s+own \? null : h\("span", \{ class: "proj-count"/, "a project here, for its repository's chats there");
-    assert.ok(readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8").includes(".sess-group[open] > summary .desk-back-count { display: none; }"), "open, its rows' pills say it");
+    assert.ok(harnessCss().includes(".sess-group[open] > summary .desk-back-count { display: none; }"), "open, its rows' pills say it");
   });
 });

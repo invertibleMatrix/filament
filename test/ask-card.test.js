@@ -18,7 +18,7 @@ import { spanWords } from "../src/ui/harness/widgets/kit.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
 import { choiceCompaction } from "../src/ui/harness/widgets/compaction.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const QUESTION = "This session has been idle 2 h 10 m, and Claude Code holds ≈180,000 tokens of its 200,000-token window: a coding agent's cache lasts 1 h at the most, so going on pays for all of it again at the full price. Send it as it is, or make room first?";
 const COLD = Object.freeze({ kind: "cold", reads: { kind: "agent", name: "Claude Code", from: "session" }, cache: { state: "cold", idleMs: 7_800_000, ttlMs: 3_600_000, leftMs: 0 }, tokens: 180_000, estimated: true, usable: 170_000, window: 200_000 });
@@ -651,7 +651,7 @@ describe("the card that asks before a message is sent", () => {
     assert.match(timeline, /const flagOf = \(turn, ask\) => \(ask && ask\.kind !== "refused" \? \(turn\.cardKept\?\.ask\?\.work \? "waits for room" : askFlag\(ask\)\) : false\);/);
     const turn = readFileSync("src/ui/harness/conversation/turn.js", "utf8");
     assert.match(turn, /failed \? h\("span", \{ class: `a-flag \$\{asked \? "ask" : "err"\}`/);
-    assert.match(readFileSync("src/ui/harness.css", "utf8"), /\.a-flag\.ask \{ color: var\(--color-sys-teal-text\); \}/);
+    assert.match(harnessCss(), /\.a-flag\.ask \{ color: var\(--color-sys-teal-text\); \}/);
   });
 
   test("the page draws it on every turn the server stopped to ask, hands it the session's ways, the compaction under way and its own work, and takes the way chosen with its side model", () => {
@@ -1493,7 +1493,7 @@ describe("the card a lost session asks with", () => {
     const app = appSource();
     assert.match(app, /carryOptions: async \(chat, ask\) => \{\s+if \(sessionChat\(\) !== chat \|\| !chat\.chainId \|\| ask\.kind !== "lost"\) return null;\s+if \(ask\.forms\) return carryChoices\(null, ask\);\s+return composePreview\(\)\.then\(\(pv\) => carryChoices\(pv, ask\)/);
     assert.match(app, /onSendAsIs: \(chat, turn, carry\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+return sendAsked\(chat, turn, \{ sendAsIs: true, carry \}\);/);
-    assert.match(readFileSync("src/ui/harness.css", "utf8"), /\.ix-ask\.is-running \.ix-ask-carry \{ display: none; \}/);
+    assert.match(harnessCss(), /\.ix-ask\.is-running \.ix-ask-carry \{ display: none; \}/);
   });
 });
 

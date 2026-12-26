@@ -1,0 +1,771 @@
+/* The window: the header with its chips, buttons and ⋯, the left bar with Now, the app's own title bar, the frames and
+   the handles between them, and the sheet that lies over them. */
+
+/* The frame's header (proposal_ux §3.3), one row the sidebar's height: the crumb, the place, the last turn's count
+   and the tabs over the chat; the status, the pane buttons, Layout, the editor and Help over the panes — as wide as
+   they are while they dock beside the chat, so its hairline runs on with theirs. The design pass's row of the
+   title's own went on the owner's look of 10-24: it left empty room over the tabs. */
+.c-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--hdr-r, auto);
+  height: var(--bar-h);
+  flex: none;
+  background: var(--color-background);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+}
+.app-shell.panes-docked .c-bar { --hdr-r: var(--pane-w, auto); }
+.c-left { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px 0 10px; overflow: hidden; }
+.c-right { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 10px; overflow: hidden; }
+.app-shell.panes-docked .c-right { border-left: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); }
+.c-sp { flex: 1 1 auto; }
+.c-div { flex: none; width: 1px; height: 18px; background: color-mix(in srgb, var(--color-border) 70%, transparent); }
+/* project › chat ⌄: the folder chip, then the chat's name — a press opens its menu, a double-click renames it. */
+.c-crumb { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
+.c-sep { flex: none; color: var(--color-foreground-subtlest); }
+.c-title-btn {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 6px 0 8px;
+  border-radius: 8px; cursor: pointer; transition: background-color var(--t-fast) var(--ease);
+}
+.c-title-btn:hover { background: var(--color-hover); }
+.c-title-btn:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: 1px; }
+.c-title {
+  font-size: var(--text-ui-base);
+  font-weight: 600;
+  min-width: 0;
+  max-width: 720px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.c-title-chev { display: inline-flex; flex: none; color: var(--color-foreground-subtlest); }
+.c-title-chev svg { width: 12px; height: 12px; }
+/* A chat another machine's agents started here: whose, after its name. */
+.c-from { flex: none; display: inline-flex; align-items: center; padding: 0 4px; color: var(--color-foreground-subtlest); }
+.c-from svg { width: 13px; height: 13px; }
+/* A chat's linked chats (core/threads.js), after its views: a pill in a thread's indigo — "Thread of …", "2 threads" —
+   its menu the way to each; a long name cut with an ellipsis. Short of room it gives up its width long before the title
+   does, then its words, its glyph and chevron left (its name says them). */
+.c-thread { flex: 0 1000 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 28px; padding: 0 9px 0 10px; border: 0; border-radius: 999px; background: color-mix(in oklab, var(--color-sys-indigo) 12%, transparent); color: var(--color-sys-indigo-text); font-size: var(--text-ui-sm); font-weight: 500; cursor: pointer; }
+.c-thread:hover { background: color-mix(in oklab, var(--color-sys-indigo) 20%, transparent); }
+.c-thread:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-indigo) 70%, transparent); outline-offset: 1px; }
+.c-thread-ic, .c-thread-chev { flex: none; display: inline-flex; }
+.c-thread-ic svg { width: 14px; height: 14px; }
+.c-thread-chev { opacity: 0.7; }
+.c-thread-chev svg { width: 12px; height: 12px; }
+.c-thread-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A thread's tag after its name (lib/thread-head.js; the owner's design of 12-01, screen 7), in a thread's indigo. */
+.c-thread-tag { flex: none; margin-left: 4px; padding: 0 6px; border-radius: 5px; line-height: 18px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--color-sys-indigo-text); background: color-mix(in oklab, var(--color-sys-indigo) 16%, transparent); }
+.c-mid { flex: 1 1 auto; display: flex; justify-content: center; min-width: max-content; }
+@media (max-width: 480px) {
+  .c-bar:not(.crumb-away) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; height: auto; min-height: var(--bar-h); padding: 4px 8px; }
+  .c-bar:not(.crumb-away) .c-left { display: contents; }
+  .c-bar:not(.crumb-away) .c-crumb { flex: 1 1 0; }
+  .c-bar:not(.crumb-away) .c-right { order: 1; flex: none; padding: 0; }
+  .c-bar:not(.crumb-away) .c-mid { order: 2; flex: 1 0 100%; min-width: 0; justify-content: safe center; overflow-x: auto; }
+  .c-bar .ws-chip { max-width: 45%; }
+}
+@media (max-width: 360px) { .c-bar:not(.crumb-away) .c-crumb > :is(.ws-chip, .c-sep) { display: none; } }
+/* The pane buttons: a pane's glyph and name, lit while it shows in front; Layout names how the panes arrange. */
+.hdr-panes, .hdr-layout, .pbtns { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.pbtn {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 9px;
+  border: 0; border-radius: 7px; background: none; color: var(--color-foreground-subtle);
+  font: inherit; font-size: var(--text-ui-caption); font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.pbtn:hover { background: var(--color-hover); color: var(--color-foreground); }
+.pbtn.on { background: var(--color-selected); color: var(--color-foreground); }
+.pbtn:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: 1px; }
+.pbtn.hidden { display: none; }
+.pbtn-ic { display: inline-flex; }
+/* How many a pane holds, after its name (Threads). */
+.pbtn-n { font-size: var(--text-ui-xs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
+.pbtn-n:empty { display: none; }
+/* Something in its pane waits for you (the agents band's work to apply, a question): a dot after its name. */
+.pbtn .pbtn-dot { margin-left: -2px; }
+/* Work goes on in its pane out of sight — the plan's tasks, the agent in the browser (the owner's of 11-10): a blue dot
+   breathing after its name, as the Chat tab's while the agent works; the button out of ⋯ for it gives its name first. */
+.pbtn-works { flex: none; width: 7px; height: 7px; margin-left: -2px; border-radius: 50%; background: var(--color-sys-blue); animation: view-dot-breathe 1.6s steps(6) infinite; }
+[data-motion="off"] .pbtn-works { animation: none; }
+[data-motion="reduced"] .pbtn-works { animation: none; }
+@media (prefers-reduced-motion: reduce) { .pbtn-works { animation: none; } }
+.pbtn-ic svg { width: 15px; height: 15px; }
+.pbtn-chev { display: inline-flex; color: var(--color-foreground-subtlest); }
+.pbtn-chev svg { width: 12px; height: 12px; }
+
+/* The machine chip (lib/machine-chip.js, the owner's of 11-08): the machine this page is, left of Changes, once another
+   is kept beside it — its state's dot, its name, and how many chats wait on you on the others; a press opens the app's
+   popover of machines under it. */
+.hdr-machine { gap: 7px; max-width: 200px; }
+.hdr-machine .mc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-foreground); }
+.mc-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-foreground-subtlest); }
+.mc-dot.s-online { background: var(--color-sys-green); }
+.mc-dot.s-reconnecting { background: var(--color-sys-orange); }
+.mc-dot.s-offline { background: var(--color-sys-red); }
+/* The machine's icon in its colour (desktop/lib/machines.js colorOf, iconOf), right of its state's dot. */
+.mc-ic { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin-left: -2px; color: var(--color-foreground-subtle); }
+.mc-ic[hidden] { display: none; }
+.mc-ic svg { width: 14px; height: 14px; }
+.mc-ic.c-blue { color: var(--color-sys-blue-text); }
+.mc-ic.c-orange { color: var(--color-sys-orange-text); }
+.mc-ic.c-green { color: var(--color-sys-green-text); }
+.mc-ic.c-purple { color: var(--color-sys-purple-text); }
+.mc-ic.c-teal { color: var(--color-sys-teal-text); }
+.mc-ic.c-pink { color: var(--color-sys-pink-text); }
+.mc-ic.c-indigo { color: var(--color-sys-indigo-text); }
+.mc-ic.c-yellow { color: var(--color-sys-yellow-text); }
+.hdr-machine .pbtn-chev { margin-left: -3px; }
+.mc-count { flex: none; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; display: grid; place-items: center;
+  font-size: var(--text-ui-xs); font-weight: 700; color: var(--color-on-accent); background: var(--color-sys-orange-text); }
+.mc-count[hidden] { display: none; }
+@container composer (max-width: 640px) { .place-ahead { display: none; } }
+/* The bar short of room gives way in its order (header-fit.js), by what fits: Help, Open in and Layout go into ⋯; then the words
+   whose glyph stays, their tooltip saying them — the tabs' in views/views.css —, and the title is cut last. */
+.c-bar.fold-help .ghost.hdr-help, .c-bar.fold-editor .ghost.hdr-editor { display: none; }
+.c-bar.fold-layout :is(.c-div, .hdr-layout), .c-bar.fold-editor .c-div:has(+ .hdr-layout > .hidden) { display: none; }
+.c-bar.fold-linked .c-thread-words { display: none; }
+.c-bar.fold-linked .c-thread { flex: none; padding: 0 7px 0 8px; }
+/* A button out of ⋯ for its pane's work gives its name before the others do. */
+.c-bar.fold-out .pbtn.is-out .pbtn-label, .c-bar.fold-names .hdr-panes .pbtn-label { display: none; }
+.c-bar.fold-out .pbtn.is-out, .c-bar.fold-names .hdr-panes .pbtn { padding: 0 7px; }
+/* The last to go: a pane's button while nothing goes on in it, nothing waits there and it is not in front; ⋯ has it. */
+.c-bar.fold-rest .hdr-panes .pbtn:not(.on, .is-out, :has(.pbtn-dot)) { display: none; }
+:is(.c-bar, .c-crumb).fold-project .ws-leaf { display: none; }
+:is(.c-bar, .c-crumb).fold-project .ws-chip { flex: none; }
+.c-bar.fold-machine .hdr-machine .mc-name { display: none; }
+.c-bar.fold-machine .hdr-machine { padding: 0 7px; }
+/* The folder breadcrumb: the leaf name in the row, with the path and place in its hover card. */
+.ws-chip {
+  position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; height: 28px;
+  padding: 0 8px; border-radius: 6px; color: var(--color-foreground-subtle);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.ws-chip:hover { background: var(--color-hover); }
+.ws-chip-ic { display: flex; flex: none; }
+.ws-chip-ic svg { width: 16px; height: 16px; }
+.ws-leaf { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-caption); }
+
+/* --- the window: sidebar · conversation · side pane, 4px gaps carrying the handles,
+   frames framed (12px + border) only while the side pane is open --- */
+/* `clip`: the closed floating pane waits off-canvas to the right, and without it the page grew 370px wide — a
+   sideways scroll (a trackpad, a focus scrolled into view) slid the whole window left, the sidebar half gone. */
+.app-shell { height: 100dvh; display: flex; min-width: 0; min-height: 0; overflow: clip; }
+
+.side-frame {
+  flex: none;
+  background: var(--color-sidebar);
+  overflow: hidden; min-width: 0; min-height: 0;
+  color: var(--color-foreground);
+  display: flex; flex-direction: column;
+  transition: width 200ms var(--ease-out), opacity 200ms var(--ease-out);
+}
+.app-shell.sidebar-off .side-frame, .app-shell.auto-side-off .side-frame {
+  opacity: 0;
+  pointer-events: none;
+}
+.side-gutter { flex: none; width: 4px; display: flex; }
+.side-gutter .zc-resize { flex: 1; }
+.side-frame:has(+ .side-gutter .will-fold) { opacity: .5; }
+
+.collapsed-rail {
+  flex: none; width: 0; overflow: hidden;
+  display: flex; flex-direction: column; align-items: stretch;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-background-alt);
+  transition: width 200ms var(--ease-out);
+}
+/* The rail's strip and the sidebar's top bar share the conversation header's height, so the hide and show buttons
+   sit on one line with it whichever is on screen. */
+.collapsed-strip {
+  height: var(--bar-h); flex: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.collapsed-mark, .sess-top-btn {
+  width: 28px; height: 28px; padding: 0;
+  border: 0; background: transparent; border-radius: 8px;
+  display: grid; place-items: center;
+  color: var(--color-foreground-subtle);
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.collapsed-mark:hover, .sess-top-btn:hover { color: var(--color-foreground); background: var(--color-surface-hover); }
+.collapsed-mark svg, .sess-top-btn svg { width: 16px; height: 16px; }
+.app-shell:not(.sidebar-off):not(.auto-side-off) .collapsed-rail { border-right-width: 0; visibility: hidden; }
+/* The chat alone, as another machine's desk shows it beside its own left bar (lib/chat-only.js): no sidebar, its
+   gutter nor its rail — the desk's bar is the one. */
+.app-shell.chat-only > :is(.side-frame, .side-gutter, .collapsed-rail) { display: none; }
+.sess-top { height: var(--bar-h); flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; }
+/* The chat view (lib/page-view.js): the messages and the message box alone. What is opened from the chat lies over it as
+   on a narrow page, and its bar stands in the header's place while there is a way back — and always where the window
+   draws its controls over the page, which it keeps clear and is dragged by. */
+.app-shell.chat-view > :is(.side-frame, .side-gutter, .collapsed-rail), .app-shell.chat-view :is(.c-bar, .drag-strip) { display: none; }
+.app-shell.chat-view .content-col { padding: 0; }
+.app-shell.chat-view .main-frame { border-width: 0; border-radius: 0; }
+.view-bar { display: none; flex: none; align-items: center; height: var(--bar-h); padding: 0 10px; }
+.view-bar > button { visibility: hidden; }
+.app-shell.chat-view.can-back .view-bar, html.app-frame .app-shell.chat-view .view-bar { display: flex; }
+.app-shell.chat-view.can-back .view-bar > button { visibility: visible; }
+html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
+/* The chat's crumb in the sidebar's top row while the sidebar shows (the owner's of 11-01): the room between Hide and
+   Settings, cut as it needs; the header's tabs then stand at its left, clear of a MacBook's notch at the screen's top
+   centre. Under a full-frame screen it is unseen, as the header is. */
+.sess-top-crumb { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+/* A thread's tag after its name only where the row has room for both: at the bar's usual width it would cut the name to a
+   letter, and the header's chip says "Thread of …" all the same. */
+.sess-top-crumb { container: top-crumb / inline-size; }
+.sess-top-crumb .c-crumb { flex: 1 1 auto; }
+@container top-crumb (max-width: 320px) { .c-thread-tag { display: none; } }
+/* The project's name keeps its width, up to near half the row; the chat's name takes the rest, cut first. */
+.sess-top-crumb .ws-chip { flex-shrink: 0; max-width: 45%; }
+.app-shell.screen-up .sess-top-crumb, .app-shell.guest-up .sess-top-crumb { visibility: hidden; }
+.c-bar.crumb-away .c-mid { justify-content: flex-start; }
+.sess-head {
+  padding: 8px 8px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+}
+/* New task and Search: quiet 32px rows — the icon, the words, the shortcut on the
+   right — tinted only under the pointer. */
+.sess-new, .sess-search-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 32px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: none; cursor: pointer; text-align: left; font: inherit;
+  font-size: var(--text-ui-base); color: var(--color-foreground);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.sess-new:hover, .sess-search-row:hover { background: var(--color-surface-hover); }
+.sess-new-ic, .sess-search-ic { display: flex; flex: none; }
+.sess-new-ic svg, .sess-search-ic svg { width: 16px; height: 16px; }
+.sess-new-label, .sess-search { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess-search { color: var(--color-foreground-subtle); }
+.sess-new-hint { margin-left: auto; flex: none; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
+.open-chats { padding: 0 8px 4px; flex: none; }
+/* Now, the toolbar and the list ride together: one scroll region under the open chats, the fade only once it moves. */
+.sess-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  scrollbar-width: thin; scrollbar-color: var(--color-border) transparent;
+  mask-image: linear-gradient(to bottom, black 0, black calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(100% - 24px), transparent 100%);
+}
+.sess-scroll.scrolled {
+  mask-image: linear-gradient(to bottom, transparent 0, black 32px, black calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 32px, black calc(100% - 24px), transparent 100%);
+}
+.sess-list { padding: 0 8px 12px; flex: none; }
+.projects-head {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: center; gap: 2px;
+  height: 28px; padding: 0 6px 0 10px; margin: 0 0 2px;
+  font-size: var(--text-ui-base); font-weight: 500;
+  color: var(--color-foreground-subtlest);
+  background: var(--color-sidebar);
+}
+.projects-head .projects-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sess-group-label {
+  font-size: var(--text-ui-base); letter-spacing: 0;
+  color: var(--color-foreground-subtlest); padding: 4px 10px; font-weight: 500;
+  height: 28px; display: flex; align-items: center;
+}
+.sess-group { border: 0; }
+.sess-group-body { padding-left: 4px; }
+.sess-group summary {
+  padding: 6px 10px; cursor: pointer; font-size: var(--text-ui-base); font-weight: 500;
+  display: flex; gap: 8px; align-items: center; color: var(--color-foreground-subtle);
+  list-style: none; height: 32px; border-radius: 8px;
+}
+.sess-group summary:hover { background: var(--color-surface-hover); color: var(--color-foreground); }
+.sess-group summary .proj-ic { display: flex; color: var(--color-foreground-subtle); }
+.sess-group summary::-webkit-details-marker { display: none; }
+.sess-group summary .proj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess-group summary .muted { display: none; }
+.sess-row {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 4px 4px 4px 10px; border: 0; background: none; color: inherit;
+  font-size: var(--text-ui-base); text-align: left; cursor: pointer; border-radius: 8px;
+  contain: style;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.sess-row:hover { background: var(--color-surface-hover); }
+.sess-row.current { background: var(--color-selected); }
+.sess-main {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  background: none; border: 0; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; padding: 0;
+}
+.sess-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground); }
+/* A name the side model gave (Settings › Experimental): it writes itself in, left to right, as a pen would — sidebar.js
+   NAMED_MS long, a draw meanwhile patching the row in place as it writes; the chat's header too. */
+.sess-title.is-named, .now-title.is-named, .c-title.is-named { animation: title-named 900ms cubic-bezier(0.25, 0.8, 0.3, 1) both; }
+@keyframes title-named {
+  from { clip-path: inset(0 100% 0 0); opacity: 0.35; filter: blur(2px); }
+  60% { opacity: 1; filter: blur(0); }
+  to { clip-path: inset(0 0 0 0); opacity: 1; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) { .sess-title.is-named, .now-title.is-named, .c-title.is-named { animation: none; } }
+.sess-age { color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; flex: none; }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-border); flex: none; }
+.sess-row:not(.desk-row):hover .sess-age { display: none; }
+
+/* The left bar's sections (proposal_ux §3.2, §4.1): Now, Projects and the Library under one small capitalised name. */
+.lb-sec { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 6px 0 10px; border: 0; background: none; font: inherit; color: var(--color-foreground-subtlest); text-align: left; }
+.lb-sec-name { flex: none; text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--text-ui-xs); font-weight: 600; }
+.lb-act-btn { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; flex: none; }
+.lb-act-btn svg { width: 14px; height: 14px; }
+.projects-head .lb-act-btn:first-of-type { margin-left: auto; }
+.pinned-head { height: 28px; margin-top: 4px; }
+
+/* Now: its head (a count of what needs you, a chevron), its groups, its rows. */
+.now { padding: 0 8px 4px; }
+.now-head { height: 28px; margin-top: 2px; border-radius: 7px; cursor: pointer; }
+.now-head:hover:not(:disabled) { background: var(--color-surface-hover); }
+.now-head:disabled { cursor: default; }
+.now-count { min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; display: inline-grid; place-items: center; font-size: var(--text-ui-xs); font-weight: 700; color: var(--color-on-accent); background: var(--color-sys-orange-text); }
+.now-quiet { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.now-chev { display: flex; flex: none; margin-left: auto; }
+.now-chev svg { width: 13px; height: 13px; }
+.now-group { display: flex; align-items: center; gap: 6px; padding: 6px 10px 2px; font-size: var(--text-ui-xs); font-weight: 600; color: var(--color-foreground-subtlest); }
+.now-gdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.now-gdot.needs { background: var(--color-sys-orange); }
+.now-gdot.done { background: var(--color-sys-green); }
+.now-gspin { display: flex; flex: none; color: var(--color-foreground-subtle); animation: spin 1s steps(30) infinite; }
+.now-gspin svg { width: 10px; height: 10px; }
+.now-clear { margin-left: auto; padding: 0 4px; border: 0; background: none; font: inherit; font-weight: 500; color: var(--color-foreground-subtle); cursor: pointer; border-radius: 4px; }
+.now-clear:hover { color: var(--color-foreground); }
+.now-row { display: flex; align-items: flex-start; gap: 9px; padding: 6px 8px 6px 10px; border-radius: 8px; cursor: pointer; min-width: 0; }
+.now-row:hover { background: var(--color-surface-hover); }
+.now-row.is-current { background: var(--color-selected); }
+.now-row:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: -2px; }
+.now-tile { width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; display: grid; place-items: center; flex: none; color: var(--color-on-accent); background: var(--tile, var(--color-sys-blue)); }
+.now-tile svg { width: 11px; height: 11px; }
+/* Its maker's (lib/makers.js `makerTile`): the mark in white on the maker's hue, or its letter. */
+.now-tile.ltr { font-size: var(--text-ui-sm); font-weight: 700; line-height: 1; }
+.now-tile.t-needs { background: var(--color-sys-orange); }
+.now-tile.t-agent { background: var(--color-sys-blue); }
+.now-tile.t-lead { background: var(--color-sys-indigo); }
+.now-tile.t-done { background: var(--color-sys-gray); }
+.now-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.now-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground); font-size: var(--text-ui-base); }
+.now-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.now-proj { --chip: var(--color-sys-blue); --chip-text: var(--color-sys-blue-text); flex: none; max-width: 50%; height: 16px; padding: 0 6px; border-radius: 5px; display: inline-flex; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-xs); font-weight: 600; color: var(--chip-text); background: color-mix(in oklab, var(--chip) 18%, var(--aq-chip-base)); }
+.now-proj.c-orange { --chip: var(--color-sys-orange); --chip-text: var(--color-sys-orange-text); }
+.now-proj.c-green { --chip: var(--color-sys-green); --chip-text: var(--color-sys-green-text); }
+.now-proj.c-purple { --chip: var(--color-sys-purple); --chip-text: var(--color-sys-purple-text); }
+.now-proj.c-teal { --chip: var(--color-sys-teal); --chip-text: var(--color-sys-teal-text); }
+.now-proj.c-pink { --chip: var(--color-sys-pink); --chip-text: var(--color-sys-pink-text); }
+.now-proj.c-indigo { --chip: var(--color-sys-indigo); --chip-text: var(--color-sys-indigo-text); }
+.now-proj.c-yellow { --chip: var(--color-sys-yellow); --chip-text: var(--color-sys-yellow-text); }
+/* A row's title, and the machine its chat runs on where that is another (`.row-on`). Another machine's row is greyed
+   while that machine does not answer, its rows as they last stood (the remote desk of 11-22). */
+.now-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.now-title-line > .now-title { flex: 0 1 auto; }
+.now-title-line > .row-on { margin-right: -3px; }
+.now-under.has-machine > .now-under-name { flex: 0 1 auto; }
+.now-under > .row-on { margin-inline: -2px; }
+.now-row.is-away > .now-tile, .now-row.is-away > .now-text, .now-thread.is-away > *, .now-under.is-away > * { opacity: 0.55; }
+/* Where a chat works, on a line of its own under its project's chip: a worktree's branch, quiet, cut before its mark. */
+.now-where { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 3px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.now-where-ic { display: flex; flex: none; }
+.now-where-ic svg { width: 11px; height: 11px; }
+.now-where-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A chat's place holds work not on main yet (commits, files not committed): a small amber pill, whole, beside the
+   branch — in Now, and on a row's second line under Projects in either width of the bar. */
+.now-apart, .row-apart { flex: none; height: 16px; padding: 0 6px; border-radius: 5px; display: inline-flex; align-items: center; white-space: nowrap; font-size: var(--text-ui-xs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-sys-yellow-text); background: color-mix(in oklab, var(--color-sys-yellow) 18%, var(--aq-chip-base)); }
+.row-where .row-apart { margin-left: 2px; }
+.row-two .row-apart { height: 15px; margin: 0 4px; vertical-align: 1px; }
+.now-fact { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.now-fact.asks { color: color-mix(in oklab, var(--color-sys-orange-text) 82%, var(--color-foreground)); }
+.now-fact.error { color: color-mix(in oklab, var(--color-sys-red-text) 85%, var(--color-foreground)); }
+.now-age { margin-left: auto; padding-top: 1px; flex: none; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
+.now-under { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px 0 37px; border-radius: 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); cursor: pointer; }
+.now-under:hover { background: var(--color-surface-hover); }
+.now-under:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: -2px; }
+.now-under-spin { display: flex; flex: none; color: var(--color-sys-purple-text); animation: spin 1s steps(30) infinite; }
+.now-under-spin svg { width: 10px; height: 10px; }
+.now-under-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An agent you started, among the lines under its chat: the Projects list's "side" tag, in its word. */
+.now-under-tag { flex: none; padding: 0 5px; border-radius: 4px; font-size: var(--text-ui-2xs); font-weight: 600; line-height: 16px;
+  background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); color: color-mix(in oklab, var(--color-sys-blue-text) 72%, var(--color-foreground)); }
+/* What a line under a row asks or where it failed, in place of its age: cut before the name is. */
+.now-under > .now-fact { flex: none; max-width: 45%; }
+/* A lead's threads in its group (the owner's design of 11-30, screen 8): one step in under its row, a thread's own a
+   second step in and never deeper, the chat open marked; a thread's agents one step further than it. A line runs down
+   each step from the row above to its last thread's, a short one into each thread's mark — at the second step from its
+   thread's mark, as the project tree's (`.row-threads.is-step2`). */
+.now-threads { position: relative; }
+.now-threads > * { position: relative; --now-col: 19px; }
+.now-threads.is-step2 > * { --now-col: 44px; }
+.now-threads > :is(.now-thread, .now-done)::before, .now-threads > :not(.now-thread, .now-done):has(~ :is(.now-thread, .now-done))::before {
+  content: ""; position: absolute; left: var(--now-col); top: 0; bottom: 0; border-left: 1px solid var(--color-border-hover);
+}
+.now-threads > :is(.now-thread, .now-done):first-child::before { top: -2px; }
+.now-threads > :is(.now-thread, .now-done):not(:has(~ :is(.now-thread, .now-done)))::before { bottom: 50%; }
+.now-threads > :is(.now-thread, .now-done)::after { content: ""; position: absolute; left: var(--now-col); top: 50%; width: 12px; border-top: 1px solid var(--color-border-hover); }
+.now-under.now-thread { font-size: var(--text-ui-caption); color: var(--color-foreground); }
+.now-threads.is-step2 > .now-under.now-thread { padding-left: 62px; }
+/* Whose thread it is, where it stands further down than it is drawn or under another chat than its own: cut before its
+   name is, down to its mark (its title says it whole): it takes only the room the name leaves, never a sliver of the
+   name's, as a weighted shrink would. */
+.now-under > .now-of { flex: 1 1 0; max-width: 40%; min-width: 11px; overflow: hidden; margin-right: auto; }
+.now-under.has-of > .now-under-name { flex: 0 1 auto; }
+/* A lead's finished line in its group (now-list.js `finishedEl`; the owner's of 12-02): its threads finished and seen as
+   one quiet line after the rest, joined as a thread's line is, a check in a mark's place, its chevron at its end. */
+.now-under.now-done { position: relative; }
+.now-done-ic { width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtlest); }
+.now-done-ic svg { width: 12px; height: 12px; }
+.now-done-fold { width: 20px; height: 20px; padding: 3px; flex: none; display: grid; place-items: center; border: 0; background: none; border-radius: 6px; color: var(--color-foreground-subtlest); cursor: pointer; }
+.now-done-fold svg { width: 12px; height: 12px; }
+.now-done-fold:hover { color: var(--color-foreground); background: var(--color-surface-hover); }
+.now-under.is-current { background: var(--color-selected); }
+.now-under.is-current .mk { color: var(--color-foreground); }
+.now-under.is-sub { height: 24px; padding-left: 60px; }
+.now-threads.is-step2 > .now-under.is-sub { padding-left: 85px; }
+.now-cards { display: grid; }
+.now-cards > .desk-back { margin-left: 60px; }
+.now-threads.is-step2 > .now-cards > .desk-back { margin-left: 85px; }
+/* Bring back (desk-work.js): a Run on chat's changes that wait on its machine — a card under its row in Now, a pill on its row under its project, and its dialog. */
+.desk-back { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-width: 0; margin: 0 8px 6px 37px; padding: 8px 9px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
+.desk-back.is-busy { opacity: .65; }
+.desk-back-q { font-size: var(--text-ui-sm); color: var(--color-foreground); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.desk-back-btn { height: 24px; max-width: 100%; padding: 0 9px; border: 1px solid transparent; border-radius: 6px; background: var(--color-sys-blue); font: inherit; font-size: var(--text-ui-xs); color: var(--color-on-accent); white-space: nowrap; cursor: pointer; }
+.desk-back-btn:hover:not([aria-disabled="true"]) { background: color-mix(in oklab, var(--color-sys-blue) 88%, var(--color-foreground)); }
+.desk-back-btn:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 1px; }
+.desk-back-btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+.desk-back-pill { flex: none; height: 18px; margin-right: 4px; padding: 0 6px; border: 1px solid color-mix(in oklab, var(--color-sys-blue) 45%, var(--color-border)); border-radius: 9px; background: color-mix(in oklab, var(--color-sys-blue) 10%, transparent); font: inherit; font-size: var(--text-ui-xs); color: var(--color-sys-blue-text); cursor: pointer; white-space: nowrap; }
+.desk-back-pill:hover { background: color-mix(in oklab, var(--color-sys-blue) 18%, transparent); }
+.desk-back-pill:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 1px; }
+/* A folded project's head: how many of its chats on other machines wait to be brought back (sidebar.js `backCount`); open, its rows say it. */
+.desk-back-count { flex: none; margin-right: 4px; font-size: var(--text-ui-xs); color: var(--color-sys-blue-text); white-space: nowrap; }
+.sess-group[open] > summary .desk-back-count { display: none; }
+.desk-work-files, .desk-work-stops { display: grid; gap: 2px; max-height: 14em; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: var(--text-ui-sm); }
+.desk-work-files li { display: grid; grid-template-columns: 1.5em minmax(0, 1fr) auto; gap: 6px; align-items: baseline; }
+.desk-work-st { font-family: var(--mono); color: var(--color-foreground-subtle); }
+.desk-work-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-work-n, .desk-work-more, .desk-work-left { color: var(--color-foreground-subtle); font-size: var(--text-ui-xs); }
+.desk-work-stop { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.desk-work-pick { height: 26px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-input); font: inherit; font-size: var(--text-ui-xs); color: var(--color-foreground); }
+.desk-work-said:empty { display: none; }
+.desk-work-said { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.now-earlier { display: block; margin: 2px 0 0 37px; padding: 2px 4px; border: 0; background: none; font: inherit; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); cursor: pointer; border-radius: 4px; }
+.now-earlier:hover { color: var(--color-foreground); }
+[data-motion="reduced"] :is(.now-gspin, .now-under-spin) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .now-gspin, .now-under-spin { animation: none; } }
+/* Now over the projects in the bar's one scroll region — under them while "Now on top" is off (the owner's of 11-01: a
+   slot of its own, at most 45% of the bar, filled with a chat's dozen agents at work, left the projects a strip). */
+.now-slot { flex: none; }
+.now-slot:empty { display: none; }
+/* Under the projects, Now ends the region: the room the list leaves at its foot, under the region's fade. */
+.now-slot.is-foot { padding: 4px 0 12px; border-top: 1px solid var(--color-border); }
+/* Done holds both what finished since you looked, its dot by the age, and a chat that stays a while, seen. */
+.now-row .now-age { display: inline-flex; align-items: center; gap: 5px; }
+.now-unread { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--color-sys-blue); }
+/* Each project's folder in its chip's colour: the chip on a row in Now names the folder it goes back to. */
+.sess-group summary .proj-ic.c-blue { color: var(--color-sys-blue-text); }
+.sess-group summary .proj-ic.c-orange { color: var(--color-sys-orange-text); }
+.sess-group summary .proj-ic.c-green { color: var(--color-sys-green-text); }
+.sess-group summary .proj-ic.c-purple { color: var(--color-sys-purple-text); }
+.sess-group summary .proj-ic.c-teal { color: var(--color-sys-teal-text); }
+.sess-group summary .proj-ic.c-pink { color: var(--color-sys-pink-text); }
+.sess-group summary .proj-ic.c-indigo { color: var(--color-sys-indigo-text); }
+.sess-group summary .proj-ic.c-yellow { color: var(--color-sys-yellow-text); }
+/* A folded project with chats of its that wait for you or work standing home (Now folded): its head carries their
+   makers' marks as their rows wear them — those that wait first, three at most, then how many more — folded only.
+   Side by side, so a badge stands clear of the next mark on whatever ground the head has (the bar's, its hover's). */
+.sess-group summary .proj-live { margin-left: auto; flex: none; }
+.sess-group summary .proj-stack { display: inline-flex; align-items: center; gap: 6px; padding: 0 2px; }
+.proj-stack-more { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+.sess-group[open] > summary .proj-live { display: none; }
+.sess-group:not([open]) > summary .proj-live + .proj-count { margin-left: 8px; }
+/* The bar's moves (bar-flight.js): the layer its lifted rows fly on, over both lists; a row set down rings once; a
+   folded project's count ticks as a chat drops in or rises out. */
+.side-frame { position: relative; }
+.lb-fly { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.lb-ghost { position: absolute; margin: 0; border-radius: 8px; background: var(--color-sidebar); box-shadow: 0 0 0 1px var(--color-border), 0 10px 24px -12px rgba(0, 0, 0, 0.5); will-change: transform, opacity; }
+.lb-ghost > * { width: 100%; height: 100%; margin: 0; }
+@keyframes lb-land { from { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-sys-blue) 70%, transparent); } to { box-shadow: inset 0 0 0 1.5px transparent; } }
+.lb-landed { animation: lb-land 450ms var(--ease-out); }
+@keyframes lb-bump { 50% { transform: scale(1.35); } }
+.lb-bump { display: inline-block; animation: lb-bump 380ms var(--ease-out); }
+
+/* Now beside the rail: the same rows in a card. */
+.now-pop { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 2px; }
+.now-pop-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px 6px; font-weight: 600; }
+.now-pop-ic { display: flex; flex: none; }
+.now-pop-ic svg { width: 15px; height: 15px; }
+.now-pop-note { font-size: var(--text-ui-xs); font-weight: 500; color: var(--color-foreground-subtlest); }
+.now-pop-body { padding: 0; }
+.now-pop-empty { padding: 6px 10px 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+
+/* A chat that waits for you: Now's orange dot on its row. */
+.row-dot.needs { background: var(--color-sys-orange); }
+/* Wide (§3.2): every row's second line, where it works and what it does, in place of the narrow bar's place line. */
+.row-two { display: none; min-width: 0; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.row-two.needs { color: color-mix(in oklab, var(--color-sys-orange-text) 82%, var(--color-foreground)); }
+.side-frame.wide .row-two { display: block; }
+.side-frame.wide .sess-row.where .row-where { display: none; }
+.side-frame.wide .sess-row.has-two { align-items: flex-start; padding-top: 5px; padding-bottom: 5px; }
+.side-frame.wide .sess-row.has-two > .row-lead, .side-frame.wide .sess-row.has-two > .sess-age { margin-top: 4px; }
+
+/* The desktop app's update, above the Library (lib/update-notice.js, the owner's of 11-07): a small card — a newer
+   Filament out, its download with its bar, ready to restart into, or failed — its button and Later under its words. */
+.upd-notice { flex: none; display: flex; gap: 10px; margin: 0 8px 8px; padding: 10px 10px 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: color-mix(in srgb, var(--color-icon-blue) 8%, transparent); }
+.upd-notice[hidden] { display: none; }
+.upd-notice.is-failed { background: color-mix(in srgb, var(--color-foreground) 4%, transparent); }
+.upd-ic { flex: none; display: inline-flex; width: 16px; height: 16px; margin-top: 1px; color: var(--color-icon-blue); }
+.upd-ic svg { width: 16px; height: 16px; }
+.upd-notice.is-failed .upd-ic { color: var(--color-foreground-subtle); }
+.upd-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.upd-title { font-size: var(--text-ui-base); font-weight: 600; color: var(--color-foreground); }
+.upd-sub { font-size: var(--text-ui-xs); line-height: 1.4; color: var(--color-foreground-subtle); overflow-wrap: anywhere; }
+.upd-bar { height: 4px; margin-top: 4px; border-radius: 2px; background: color-mix(in srgb, var(--color-foreground) 12%, transparent); overflow: hidden; }
+.upd-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--color-icon-blue); transition: width 200ms ease; }
+/* A card's buttons never break their words: two that cannot stand side by side wrap, one under the other. */
+.upd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
+.upd-acts > button { white-space: nowrap; }
+.upd-acts .upd-later { margin-left: auto; }
+/* A machine overloaded (lib/overload-card.js): each chat that takes the most of it on a line, with its Move…. */
+.upd-notice.is-overload { background: color-mix(in srgb, var(--color-sys-orange) 9%, transparent); }
+.upd-notice.is-overload .upd-ic { color: var(--color-sys-orange-text); }
+.ovl-chat { display: flex; align-items: center; gap: 6px; font-size: var(--text-ui-xs); }
+.ovl-chat > button { flex: none; white-space: nowrap; }
+.ovl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground); }
+.ovl-takes { flex: none; color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
+
+/* The Library at the foot (V4): its six, each with its count, under a head that folds them as Now's does; folded, the
+   head carries the mark of the Library page open. */
+.lb-foot { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 6px 8px 8px; border-top: 1px solid var(--color-border); }
+.lib-head { margin-top: 0; }
+.lib-head.on { background: var(--color-surface-hover); color: var(--color-foreground); }
+.lib-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: var(--text-ui-base); color: var(--color-foreground); cursor: pointer; text-align: left; }
+.lib-row:hover { background: var(--color-surface-hover); }
+.lib-ic { display: flex; flex: none; color: var(--color-foreground-subtle); }
+.lib-ic svg { width: 15px; height: 15px; }
+.lib-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-count { flex: none; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+/* Accounts & limits' row (ui-limits): a bar per account, filled to its fullest window, and how many can run now;
+   the count amber where every one that can run is near its limit, red where none can. */
+.lib-limits { display: inline-flex; align-items: center; gap: 5px; }
+.lib-limits.is-warn { color: var(--color-sys-orange-text); }
+.lib-limits.is-error { color: var(--color-sys-red-text); }
+.lib-bars { display: inline-flex; }
+.lib-bars svg { display: block; }
+
+/* The empty bar: no project yet. */
+.lb-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 10px; }
+.lb-empty-title { color: var(--color-foreground-subtle); }
+/* A view-only device's empty bar (p4-view-ui): what it is, in place of the buttons that would start something. */
+.lb-empty-line { font-size: var(--text-ui-sm, 12px); line-height: 1.45; color: var(--color-foreground-subtlest); }
+.lb-empty-btn { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid var(--color-border); border-radius: 8px; background: none; font: inherit; color: var(--color-foreground); cursor: pointer; }
+.lb-empty-btn:hover { background: var(--color-surface-hover); }
+
+/* The rail (§3.2): New chat, Search, Now with its count, Projects, the Library's four, Settings. */
+.rail-btns { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0 10px; }
+.rail-btns .grow { flex: 1; }
+.rail-now { position: relative; }
+.rail-now.has-needs { color: var(--color-sys-orange-text); }
+.rail-badge { position: absolute; top: -3px; right: -5px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center; font-size: var(--text-ui-xs); font-weight: 700; color: var(--color-on-accent); background: var(--color-sys-orange-text); }
+.rail-badge.is-dot { min-width: 7px; width: 7px; height: 7px; padding: 0; top: 2px; right: 2px; background: var(--color-sys-blue); }
+.rail-badge.hidden { display: none; }
+
+.content-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 4px 4px 0; }
+.drag-strip { height: 4px; flex: none; }
+/* --- the desktop app's own title bar (the owner's of 10-28, after Claude's and Codex's desktop apps) ---
+   Where the window draws Windows' minimize, maximize and close over the page (html.app-frame, lib/app-frame.js), the
+   top row is the window's title bar: the sidebar's top row and the chat's header — out of the frame, over it — on the
+   chrome's colour, which the controls wear too. Their empty parts drag the window (a double-click maximizes, a
+   right-click opens the window's menu); every control in them stays a control. The controls' room at the right end
+   (the overlay's titlebar-area) is kept clear, and what covers the window — a dialog, a sheet, a picture — starts under
+   the bar, which stays the window's. */
+html.app-frame {
+  --wco-r: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  /* A Mac's buttons' room at the left end. Another machine's page in the window is lent both (lib/app-frame.js
+     startLentFrame), on html's own style: no overlay of the window's reaches it. */
+  --wco-l: env(titlebar-area-x, 0px);
+}
+/* A Mac's close, minimize and zoom stand at the row's left end (html.app-frame-left): the sidebar's top row starts past
+   them, the chat's crumb staying in the header (shell.js); the sidebar hidden, its rail's button sits under them, the
+   rail's hairline starts under the bar rather than through them, and the header's crumb starts past them. */
+html.app-frame-left .sess-top { padding-left: calc(var(--wco-l) + 6px); }
+html.app-frame-left .collapsed-strip { height: calc(var(--bar-h) * 2); align-items: flex-end; padding-bottom: 10px; box-sizing: border-box; }
+html.app-frame-left .collapsed-rail { position: relative; border-right-color: transparent; }
+html.app-frame-left .collapsed-rail::after { content: ""; position: absolute; top: var(--bar-h); bottom: 0; right: 0; width: 1px; background: var(--color-border); pointer-events: none; }
+html.app-frame-left .app-shell:is(.sidebar-off, .auto-side-off) .c-left { padding-left: max(10px, calc(var(--wco-l) - 48px + 10px)); }
+/* The chat alone has no rail under them, whatever sidebar this machine's pages keep: its crumb starts past them. */
+html.app-frame-left .app-shell.chat-only .c-left { padding-left: calc(var(--wco-l) + 10px); }
+html.app-frame .app-shell { background: var(--app-chrome, var(--color-sidebar)); }
+html.app-frame .c-bar { background: transparent; border-bottom: 0; }
+html.app-frame .c-right { padding-right: calc(var(--wco-r) + 4px); }
+html.app-frame .app-shell.panes-docked .c-right { border-left-color: transparent; }
+html.app-frame .app-shell.screen-up .c-bar > * { visibility: hidden; }
+html.app-frame :is(.c-bar, .sess-top, .collapsed-strip, .view-bar) { -webkit-app-region: drag; }
+html.app-frame :is(.c-bar, .sess-top, .collapsed-strip, .view-bar) :is(button, a, input, select, textarea, label, summary, [role], [tabindex], [contenteditable="true"], [draggable="true"]) {
+  -webkit-app-region: no-drag;
+}
+/* What floats over the bar takes its own presses: a region marked drag would take them from it. */
+html.app-frame :is(.zc-menu, .zc-popover, .zc-tooltip, .zc-toast-stack) { -webkit-app-region: no-drag; }
+html.app-frame :is(.zc-dialog-overlay, .zc-sheet-overlay, .picture-view) { top: var(--bar-h); }
+html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
+/* The one frame (proposal_ux §3.1): the header over the chat and the panes, 12px corners and a border; a full-frame
+   screen (Settings, the Context page, a control room, the artifacts) lies over all of it, and what it covers waits
+   unseen — never under the pointer or the Tab key — as it was. */
+.main-frame {
+  position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--color-background); border: 1px solid var(--color-border); border-radius: 12px;
+}
+.split-row { flex: 1; min-height: 0; display: flex; position: relative; }
+.frame { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--color-background); }
+.conv-frame { flex: 1; min-width: 0; }
+/* The panes docked: a well beside the chat, its tiles cards in it; its width from the chat's. */
+.pane-frame {
+  position: relative; flex: none; width: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+  background: var(--color-background-alt);
+  border-left: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+  transition: width 200ms var(--ease-out);
+}
+.app-shell.pane-off:not(.pane-float) .pane-frame { border-left-width: 0; }
+/* Floating (no column docks, or put Over the chat): one card over the chat — the renderer's width never changes — that
+   slides on the GPU: transform and visibility only, width stays inline and un-transitioned so a drag is 1:1 with the
+   pointer. */
+.app-shell.pane-float .pane-frame {
+  position: absolute; right: 8px; top: 8px; bottom: 8px; z-index: 24; flex: none;
+  border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-background);
+  box-shadow: 0 16px 48px -16px rgb(0 0 0 / .38), 0 2px 10px -2px rgb(0 0 0 / .22);
+  transform: translateX(calc(100% + 22px));
+  visibility: hidden;
+  transition: transform 280ms var(--ease-out), visibility 0s 280ms;
+  will-change: transform;
+}
+.app-shell.pane-float.pane-float-open .pane-frame {
+  transform: none;
+  visibility: visible;
+  transition: transform 280ms var(--ease-out);
+}
+/* Under a full-frame screen what it covers waits unseen, laid out as it was — the floating pane too, which the rule
+   above makes visible: after it, so it wins. */
+.main-frame.screen-on > :is(.c-bar, .split-row), .main-frame.screen-on > .split-row > .pane-frame { visibility: hidden; }
+/* The panes' edge: a hover strip on their left that sizes them all. Flex, so the handle inside stretches the strip's
+   full height (a plain block left it 0px tall and dead). */
+.panes-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 6; display: flex; }
+.app-shell.pane-off .panes-edge { display: none; }
+.panes-edge .zc-resize { flex: 1; }
+/* The line drawn over the handle takes no press: one on it — where a drag is aimed — reached the edge, not the handle,
+   and sized nothing (the owner's of 11-08). */
+.panes-edge::after { content: ""; position: absolute; left: 2px; top: 12%; bottom: 12%; width: 2px; border-radius: 2px; background: transparent; transition: background 140ms var(--ease-out); pointer-events: none; }
+.panes-edge:hover::after { background: color-mix(in srgb, var(--color-foreground) 22%, transparent); }
+.app-shell:is(.dragging, .refit) :is(.side-frame, .pane-frame, .collapsed-rail) { transition: none; }
+/* While anything drags, nothing under the pointer is selected as it passes. */
+.app-shell.dragging { user-select: none; }
+/* While anything drags, a page in a frame (an artifact's) never takes the pointer from it. */
+.app-shell.dragging iframe { pointer-events: none; }
+/* Interface motion (Settings → Appearance → Animations): Off kills every transition and animation; Reduced
+   halves the travel. Transforms/opacity only, so the compositor carries them. */
+[data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after { transition: none !important; animation: none !important; }
+/* Out of sight (lib/page-shown.js `stillWhileHidden`), no animation or transition starts: a hidden page draws no
+   frames, and its timeline held each animation it started, a cancelled one with its element, until the next — a hidden
+   window following a long turn kept every row it drew with a shimmer or a fade (the lab of 11-17). */
+[data-out-of-sight] *, [data-out-of-sight] *::before, [data-out-of-sight] *::after { animation: none !important; transition: none !important; }
+/* Reduced means reduced: short fades and small travel, not the full slide — the same deal the system-level
+   reduced-motion preference gets, but chosen in the app. What moves forever stops under it, as it does under that
+   preference: each loop has a [data-motion="reduced"] rule of its own selector, beside it or beside its system rule. */
+[data-motion="reduced"] .app-shell.pane-float .pane-frame { transform: translateX(20px); opacity: 0; transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out), visibility 0s 140ms; }
+[data-motion="reduced"] .app-shell.pane-float.pane-float-open .pane-frame { transform: none; opacity: 1; transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out); }
+[data-motion="reduced"] .arrive { animation-duration: 100ms !important; }
+[data-motion="reduced"] .toast { animation-duration: 100ms !important; }
+.dock { flex: none; margin-bottom: 24px; display: grid; }
+.dock > * { grid-area: 1 / 1; min-width: 0; }
+/* The floating pane overlays the row; the composer politely steps left so the send button is never buried — an
+   inset, never a squish of the renderer, and never past a phone's width of chat, which the pane then covers. The header
+   is above the row, clear of it. */
+.app-shell.pane-float-open { --pane-step: min(calc(var(--pane-w, 0px) + 16px), max(0px, 100% - 320px)); }
+.app-shell.pane-float-open .dock { padding-right: var(--pane-step); transition: padding-right 280ms var(--ease-out); }
+[data-motion="off"] .app-shell.pane-float-open .dock { transition: none; }
+
+/* A narrow page (shell.js width class: only where a host asks for it, the JetBrains panel). Compact shows one page at a
+   time: the chats (the sidebar, the whole width) or the chat; a full-frame screen (Settings, the Library) opened from
+   the chats shows over them. Both narrow classes have the panes cover the chat as a page — no card, no slide, the chat
+   not stepping aside — and the header slims to ← (while there is a page to go back to), the chat's name and ⋮, which
+   holds the views and panes the wide header shows as tabs and buttons. */
+.app-shell.w-compact .side-frame { transition: none; }
+.app-shell.w-compact.list-up:not(.screen-up) .content-col { display: none; }
+.app-shell.w-compact.list-up.screen-up .side-frame { display: none; }
+.app-shell.w-compact :is(.collapsed-rail, .drag-strip) { display: none; }
+.app-shell.w-compact .content-col { padding: 0; }
+.app-shell.w-compact .main-frame { border-width: 0; border-radius: 0; }
+.app-shell:is(.w-compact, .w-medium).pane-float .pane-frame {
+  inset: 0; width: auto !important; border: 0; border-radius: 0; box-shadow: none; transform: none; transition: none;
+  background: var(--color-background); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.app-shell:is(.w-compact, .w-medium):not(.screen-up).pane-float.pane-float-open .pane-frame { visibility: visible; }
+.app-shell:is(.w-compact, .w-medium).pane-float-open .dock { padding-right: 0; }
+.app-shell:is(.w-compact, .w-medium) .panes-edge { display: none; }
+/* Each above the header's own `.c-bar .ghost.icon` by what it names, not by where it stands in the file. */
+.c-bar .ghost.icon:is(.hdr-back, .hdr-more) { display: none; }
+.app-shell:is(.w-compact, .w-medium) .c-bar .hdr-more { display: grid; }
+.app-shell:is(.w-compact, .w-medium).can-back .c-bar .hdr-back { display: grid; }
+.app-shell:is(.w-compact, .w-medium) .c-left { gap: 4px; padding-left: 6px; }
+.app-shell:is(.w-compact, .w-medium) .c-bar :is(.view-tabs-slot, .c-mid, .c-thread, .hdr-machine, .hdr-panes, .hdr-layout, .hdr-editor, .hdr-help, .c-div) { display: none; }
+.app-shell:is(.w-compact, .w-medium) .c-crumb > :is(.ws-chip, .c-sep) { display: none; }
+.transcript {
+  flex: 1; overflow-y: auto; min-height: 0; scroll-behavior: auto; scrollbar-gutter: stable;
+}
+.transcript-inner {
+  max-width: 896px; margin: 0 auto; padding: 16px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+.transcript-inner.draft { max-width: 1024px; }
+@media (min-width: 768px) { .transcript-inner { padding: 24px; } }
+/* After the last turn, in the transcript's column, close under its last row: the live line (proposal_ux §4.3), the
+   Compacting row's place (U3-5), the waiting line and the threads the chat waits on; gone while none shows. */
+.transcript-tail { max-width: 896px; margin: -8px auto 0; padding: 0 16px 16px; }
+.transcript-tail:has(> .turn-live.hidden):has(> .transcript-compacting:empty):has(> .transcript-waiting:empty):has(> .transcript-threads-wait:empty) { display: none; }
+@media (min-width: 768px) { .transcript-tail { margin-top: -12px; padding: 0 24px 24px; } }
+/* The compaction card `/compaction` brought up (10-18), in the same column, over the Compacting row's place. */
+.transcript-summoned { max-width: 896px; margin: -8px auto 0; padding: 0 16px 16px; }
+.transcript-summoned:empty { display: none; }
+.transcript-switch { max-width: 896px; margin: 0 auto; padding: 0 16px 16px; }
+.transcript-switch:empty { display: none; }
+@media (min-width: 768px) { .transcript-switch { padding: 0 24px 24px; } }
+@media (min-width: 768px) { .transcript-summoned { margin-top: -12px; padding: 0 24px 24px; } }
+/* The live line under the running turn (proposal_ux §4.3): its state, round and time, and when it reached its coding
+   agent; orange while it waits for you. */
+.turn-live { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; min-width: 0; padding: 2px 0 6px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
+.turn-live.hidden { display: none; }
+.turn-live-spin { display: grid; place-items: center; flex: none; width: 14px; height: 14px; margin-right: 4px; color: var(--color-sys-blue-text); animation: spin 1s steps(30) infinite; }
+.turn-live-spin svg { width: 14px; height: 14px; }
+[data-motion="reduced"] .turn-live-spin { animation: none; }
+@media (prefers-reduced-motion: reduce) { .turn-live-spin { animation: none; } }
+.turn-live-lead { font-weight: 600; color: var(--color-foreground); }
+.turn-live-reached { color: var(--color-foreground-subtlest); }
+.turn-live.is-asks .turn-live-spin, .turn-live.is-asks .turn-live-lead { color: var(--color-sys-orange-text); }
+.turn-live.is-asks .turn-live-spin { animation: none; }
+/* The turn is over and its work goes on (the owner's of 10-29): drawn as the live line is, what runs and that the chat
+   goes on by itself after it — never read as done. */
+.waiting-on-row { display: flex; align-items: center; gap: 0 4px; min-width: 0; padding: 2px 0 6px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
+.waiting-on-row .waiting-on-label { flex: 1; min-width: 0; }
+.waiting-on-row .waiting-on-what { color: var(--color-foreground); }
+.waiting-on-row .waiting-on-stop { flex: none; color: var(--color-foreground); text-decoration: none; font-weight: 600; }
+.compacting-row { display: flex; align-items: baseline; gap: 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.compacting-row .compacting-label { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.compacting-row .compacting-stop { flex: none; color: var(--color-foreground); text-decoration: none; font-weight: 600; }
+.compacting-row .compacting-stop:disabled { opacity: 0.5; cursor: default; }
+/* The card's progress (proposal_ux §4.12): a bar under the words, filled to the server's percent, else moving. */
+.compacting-row.has-bar { flex-wrap: wrap; }
+.compacting-bar { position: relative; flex-basis: 100%; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--color-sys-teal) 18%, transparent); }
+.compacting-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 2px; background: var(--color-sys-teal); transition: width 400ms ease; }
+.compacting-bar.is-busy .compacting-fill { width: 30%; animation: compacting-busy 1.4s steps(10) infinite; }
+[data-motion="reduced"] .compacting-bar.is-busy .compacting-fill { animation: none; }
+@keyframes compacting-busy { 0% { left: -30%; } 25% { left: -13.2%; } 50% { left: 35%; } 75% { left: 83.2%; } 100% { left: 100%; } }
+
+/* How earlier turns are kept (proposal_ux §4.12 step 4): the sheet's head, its level control, the level's line, then the
+   section; the Context pane's row that opens it. */
+.how-sheet-head { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.how-sheet-ic { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: var(--color-sys-teal); color: var(--color-on-accent); }
+.how-sheet-ic svg { width: 15px; height: 15px; }
+.how-sheet-title { flex: 1; min-width: 0; margin: 0; font-size: var(--text-ui-lg); font-weight: 650; line-height: 1.2; }
+.zc-sheet.how-sheet { width: min(560px, calc(100vw - 20px)); }
+.how-sheet-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 20px; }
+.how-sheet-levels { display: flex; flex: none; }
+/* The sheet's title says what the section is: its own title stays in Settings. */
+.how-sheet .inst-how-title { display: none; }
+.how-sheet-say { margin: 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }

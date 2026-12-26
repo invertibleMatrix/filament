@@ -16,6 +16,7 @@ import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { NODE } from "./helpers/runtime.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const MIN = 60_000;
 const settle = async () => {
@@ -24,7 +25,7 @@ const settle = async () => {
 
 /** A machine whose clock is moved a look at a time. @param {import("node:test").TestContext} t @param {{ mode?: "power" | "always" | "off" }} [o] */
 function machine(t, { mode = "power" } = {}) {
-  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1e12 });
+  mockTimers(t.mock.timers, { apis: ["setInterval", "Date"], now: 1e12 });
   const w = {
     mode, power: /** @type {import("../src/core/ports.js").Power} */ ({ plugged: true, battery: null }),
     holds: /** @type {import("../src/core/running-state.js").Hold[]} */ ([]), next: /** @type {import("../src/core/running-state.js").Timer | null} */ (null),

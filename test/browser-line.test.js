@@ -6,7 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
@@ -100,7 +100,7 @@ test("the Browser pane in sight beside the chat: the line keeps its words, its b
 // (fails before: yes — the owner's word of 11-02: "the Watch Live button when browser is being used moves when text line
 // changes": the words took their own width, and the button stood after them)
 test("the button stands at the line's end: the words take the room between, cut short where they run long", () => {
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\n\.browser-line-words \{ flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
   assert.match(css, /\n\.browser-line-go \{ flex: none;/, "the button keeps its own width");
 });

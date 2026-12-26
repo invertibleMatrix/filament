@@ -1,0 +1,201 @@
+/* The message box with what is attached and picked in it, the strip under it, the right side's tabs and a pane's body. */
+
+/* --- the composer: the box — attachments, the message box, one typing row — and the session strip under
+   it. Every control on the row is a 28px ghost; the row shrinks with its column (the side pane can leave the frame
+   500px wide) and never widens it. --- */
+.composer { flex: none; padding: 0 20px; container: composer / inline-size; }
+.composer > :is(.composer-asks, .account-stop, .composer-shell, .composer-strip) { width: 100%; }
+.composer-shell {
+  position: relative; min-width: 0; max-width: 896px; margin: 0 auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 10px 12px;
+  border: 1px solid var(--color-input-border); border-radius: var(--composer-r);
+  background: var(--color-input);
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.composer-shell:hover { border-color: var(--color-input-border-hover); }
+.composer-shell:focus-within { border-color: var(--color-input-border-focused); background: var(--color-input-focused); }
+/* The box you type in (composer/rich-box.js): its words as typed, line breaks and spaces kept, and each chat tagged in
+   it the chat's link — one piece; its words for what to type while it is empty. */
+.composer-shell .composer-input {
+  width: 100%; min-height: 44px; max-height: 220px; padding: 0 2px; outline: none; overflow-y: auto; cursor: text;
+  border: 0; background: transparent; color: inherit; font-size: var(--text-ui-base); line-height: 1.5;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/* Its words for what to type, by the box's own mark (`is-empty`: the browser leaves a line break in a box it empties):
+   floated with no height, so the caret stands at the line's start beside them. */
+.composer-shell .composer-input.is-empty::before {
+  content: attr(data-placeholder); float: left; height: 0; color: var(--color-foreground-subtlest); pointer-events: none;
+}
+.composer-input .ref-chip.is-chat { cursor: pointer; user-select: none; }
+/* A file tagged in the box: one piece, which no press opens there. */
+.composer-input .ref-chip.is-file { cursor: default; user-select: none; text-decoration: none; }
+.composer-bar { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.composer-bar > * { min-width: 0; }
+.composer-bar .attach, .mode-chip, .model-chip, .effort-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; flex: none;
+  border: 0; border-radius: 6px; background: none; cursor: pointer; white-space: nowrap;
+  font-size: var(--text-ui-caption); color: var(--color-foreground-subtle);
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.composer-bar .attach:hover, .mode-chip:hover, .model-chip:hover, .effort-btn:hover {
+  background: var(--color-hover); color: var(--color-foreground);
+}
+.composer-bar .attach { width: 28px; padding: 0; justify-content: center; }
+.composer-bar .attach svg, .mode-ic svg { width: 16px; height: 16px; }
+.mode-ic, .mode-caret, .effort-glyph, .effort-caret-ic { display: inline-flex; flex: none; }
+.mode-caret svg, .effort-caret-ic svg { width: 14px; height: 14px; color: var(--color-foreground-subtlest); }
+.mode-chip.warn, .mode-chip.warn:hover { color: var(--color-warning); }
+.model-chip { flex: 0 1 auto; max-width: 16rem; }
+.model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.effort { display: inline-flex; align-items: center; min-width: 0; }
+/* block: an inline svg keeps a text baseline and sits low next to the label */
+.effort-glyph svg { display: block; }
+/* The Context widget's face (Step 4 D9): a thin bar over the held figure against the window (the numbers carry the
+   state at 0%). The bar takes the widget's tone — amber at the window's edge, red over it. */
+.widget-face { display: inline-flex; align-items: center; gap: 8px; }
+.meter-track { display: block; width: 32px; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--color-foreground) 16%, transparent); }
+.meter-fill { display: block; height: 100%; width: 0%; border-radius: 2px; background: var(--color-foreground-subtle); transition: width 160ms var(--ease-out); }
+.meter-text { font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; }
+.widget-context.warn .meter-fill { background: var(--color-warning); }
+.widget-context.error .meter-fill { background: var(--color-destructive); }
+/* No known window: the bar says nothing, the number carries an "est" mark. */
+.widget-context.hollow .meter-track { display: none; }
+/* Send and stop: the send is the one bright square; while a run is live it steps back (Enter steers),
+   and the stop is a quiet square beside the follow-up caret. */
+.composer-shell .send, .composer-shell .stop {
+  width: 28px; height: 28px; flex: none; margin-left: 4px; padding: 0; border: 0; border-radius: 8px;
+  display: grid; place-items: center; cursor: pointer;
+  transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.composer-shell .send svg { width: 16px; height: 16px; }
+.composer-shell .send { background: var(--color-brand); color: var(--color-foreground-inverse); }
+.composer-shell .send:hover { background: color-mix(in oklab, var(--color-brand) 80%, transparent); }
+.composer-shell .send.idle { opacity: .5; }
+.composer-shell .send.live, .composer-shell .stop { background: var(--color-secondary); color: var(--color-foreground); }
+.composer-shell .stop:hover { background: color-mix(in oklab, var(--color-secondary) 80%, var(--color-foreground)); }
+.composer-shell .stop svg { width: 14px; height: 14px; fill: currentColor; }
+.composer-shell .send-mod {
+  width: 20px; height: 28px; flex: none; margin-left: -2px; padding: 0; border: 0; border-radius: 6px;
+  display: grid; place-items: center; background: none; color: var(--color-foreground-subtle); cursor: pointer;
+}
+.composer-shell .send-mod:hover { background: var(--color-hover); color: var(--color-foreground); }
+.composer-shell .send-mod svg { width: 14px; height: 14px; }
+/* The session strip: Session and the widgets as quiet words, each opening its popover; the queue and the key
+   hint on the right. */
+.composer-strip { max-width: 896px; min-width: 0; margin: 4px auto 0; min-height: 28px; padding: 0 4px; display: flex; align-items: center; gap: 8px; }
+.session-extras { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.strip-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; flex: none;
+  border: 0; border-radius: 6px; background: none; cursor: pointer; white-space: nowrap;
+  font-size: var(--text-ui-sm); color: var(--color-foreground-subtle);
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.strip-btn:hover { background: var(--color-hover); color: var(--color-foreground); }
+.strip-ic { display: inline-flex; }
+.strip-ic svg { width: 14px; height: 14px; }
+.composer-hint, .queue-pill { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); white-space: nowrap; }
+.composer-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer-hint:empty { display: none; }
+.queue-pill { flex: none; }
+/* Narrow columns give up words: the strip's labels go first, then the meter's bar (its figure stays). The typing
+   row's chips fold by the room they find, not the column's width (aqua.css, composer/bar-fit.js). */
+@container composer (max-width: 640px) {
+  .composer-hint, .composer-strip .widget-label { display: none; }
+}
+@container composer (max-width: 520px) {
+  .meter-track { display: none; }
+}
+
+.model-menu { display: flex; flex-direction: column; max-height: 20rem; }
+.model-search { border: 0; border-bottom: 1px solid var(--color-border); background: none; color: inherit; padding: 6px 8px; font-size: var(--text-ui-base); outline: none; }
+/* a tab per upstream: the bar itself scrolls horizontally when there are more tabs than width */
+.model-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--color-border); padding: 0 4px; flex: none; }
+.model-tabs::-webkit-scrollbar { display: none; }
+.model-tab { border: 0; background: none; color: var(--color-foreground-subtle); cursor: pointer; padding: 5px 8px 4px; font-size: var(--text-ui-sm); white-space: nowrap; border-radius: 0; border-bottom: 2px solid transparent; }
+.model-tab:hover { color: var(--color-foreground); }
+.model-tab.on { color: var(--color-foreground); border-bottom-color: var(--color-primary); }
+.model-list { overflow: auto; }
+.model-group { padding: 6px 8px 2px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.model-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: var(--text-ui-base); }
+.model-row-desc { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); line-height: 1.35; }
+.model-row:hover, .model-row.on { background: var(--color-surface-hover); }
+.drop-overlay {
+  position: absolute; inset: 0; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--color-accent, var(--color-icon-blue)) 55%, transparent);
+  color: var(--color-foreground); font-size: var(--text-ui-base);
+}
+.drop-overlay.hidden { display: none; }
+.queue.hidden { display: none; }
+.queue-head { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); padding: 2px 0 4px; }
+.queue-row { display: flex; align-items: center; gap: 4px; min-height: 40px; }
+.queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-base); }
+.slash-panel {
+  position: absolute; bottom: 100%; left: 0; width: 320px; max-height: 18rem; overflow: auto;
+  border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-foreground) 16%, transparent); padding: 4px; margin-bottom: 4px;
+}
+.slash-panel.hidden { display: none; }
+.slash-head { padding: 6px 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.slash-row { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 4px 8px; border-radius: 6px; min-height: 28px; font-size: var(--text-ui-base); }
+.slash-row.on, .slash-row:hover { background: var(--color-surface-hover); }
+.slash-label { font-family: var(--mono); }
+.slash-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.slash-empty { padding: 8px; font-size: var(--text-ui-base); color: var(--color-foreground-subtlest); }
+.c-bar .ghost.icon { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; }
+.c-bar .ghost.icon svg { width: 16px; height: 16px; }
+.atts { display: flex; gap: 8px; flex-wrap: wrap; }
+.att {
+  font-size: var(--text-ui-sm); background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: 8px; padding: 3px 8px; display: inline-flex; gap: 6px; align-items: center;
+}
+.att .x { border: 0; background: none; color: var(--color-foreground-subtle); cursor: pointer; font-size: var(--text-ui-sm); }
+
+.rail { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.rail-head { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; height: 48px; border-bottom: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); }
+.rail-tabs { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; min-width: 0; }
+.rail-tab {
+  border: 0; background: none; font-size: var(--text-ui-base); font-weight: 500; height: 28px;
+  padding: 0 8px 0 6px; border-radius: 8px; cursor: pointer; color: var(--color-foreground-subtle);
+  display: inline-flex; align-items: center; gap: 6px;
+  flex: 1 1 156px; min-width: 60px; max-width: 156px;
+  transition: background-color 200ms ease-out, color 200ms ease-out;
+}
+.rail-tab-ic { display: flex; }
+.rail-tab-ic svg { width: 14px; height: 14px; }
+.rail-tab.on { background: var(--color-selected); color: var(--color-foreground); font-weight: 500; }
+.rail-body { flex: 1; overflow-y: auto; min-height: 0; }
+
+/* a pane's body (its tile's: panes/panes.css) */
+.pane-body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.pane-scroll { flex: 1; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.pane-toolbar { display: flex; align-items: center; gap: 8px; height: 36px; font-size: var(--text-ui-base); font-weight: 500; color: var(--color-foreground-subtle); }
+.pane-count { margin-left: auto; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.pane-empty { padding: 24px 8px; text-align: center; color: var(--color-foreground-subtle); font-size: var(--text-ui-base); }
+.pane-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); margin: 4px 0; }
+.pane-sub { font-size: var(--text-ui-base); margin: 12px 0 4px; }
+.pane-changes { margin: 0; padding-left: 18px; font-size: var(--text-ui-sm); }
+.pane-table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; }
+.pane-table th, .pane-table td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--color-border); }
+.pane-table th:first-child, .pane-table td:first-child { text-align: left; }
+.pane-table th { color: var(--color-foreground-subtlest); font-weight: 500; }
+.prompt-card { border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
+.prompt-card summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; list-style: none; font-size: var(--text-ui-sm); }
+.prompt-card summary::-webkit-details-marker { display: none; }
+.prompt-tag { border: 1px solid var(--color-border); border-radius: 4px; padding: 1px 6px; font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); flex: none; }
+.prompt-model { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-usage { margin-left: auto; font-family: var(--mono); color: var(--color-foreground-subtlest); flex: none; }
+.prompt-detail { padding: 8px 12px; border-top: 1px solid var(--color-border); }
+.prompt-msg { margin-bottom: 8px; }
+.prompt-msg pre { margin: 2px 0 0; white-space: pre-wrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.pane-overview-label { padding: 6px 4px 2px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.pane-overview-row { text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: var(--text-ui-base); }
+.pane-overview-row:hover { background: var(--color-surface-hover); }
+
+.ctl-row { margin: 6px 0; }
+.ctl { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-caption); flex-wrap: wrap; }
+.ctl-label { color: var(--color-foreground-subtle); min-width: 110px; }
+.ctl input[type="number"], .ctl select {
+  width: auto; font-size: var(--text-ui-sm); padding: 3px 6px;
+  border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: inherit;
+}
+.ctl input[type="number"] { width: 64px; }

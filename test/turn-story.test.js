@@ -11,7 +11,7 @@ import { tallyOf } from "../src/ui/harness/conversation/turn.js";
 import { turnsRead, cardsOf } from "./helpers/held-transcript.js";
 import { archivedStubs } from "../src/ui/harness/conversation/tools/render.js";
 import { factsOf, statusOf } from "../src/ui/harness/conversation/tools/layout.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 describe("a stopped turn's header (item 11)", () => {
   // (fails before: yes — a reloaded stopped turn read "Worked for 9s", with "Stopped from the harness" in the footer)
@@ -181,7 +181,7 @@ describe("the status capsule's row (item 15; layout contract: the page boots a D
     assert.match(rule, /flex: none;/, "a row of the frame's column");
     assert.match(rule, /min-height: 42px;/, "the row keeps its height while the card is open");
     assert.doesNotMatch(rule, /top:/);
-    assert.doesNotMatch(css + readFileSync("src/ui/harness.css", "utf8"), /\.status-panel:not\(\.hidden\)\) \.transcript-inner \{ padding-top/, "no padding trick under a floating capsule");
+    assert.doesNotMatch(css + harnessCss(), /\.status-panel:not\(\.hidden\)\) \.transcript-inner \{ padding-top/, "no padding trick under a floating capsule");
     assert.match(/\.status-panel\.expanded \.sp-body \{([^}]*)\}/.exec(css)?.[1] || "", /position: absolute; top: 8px;/, "the card is a popover from its row");
     const aqua = readFileSync("src/ui/harness/aqua.css", "utf8");
     // On the panel itself, not under a `:has()` before a combinator (E37: each change restyled the whole page).

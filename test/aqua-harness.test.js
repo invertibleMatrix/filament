@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { prettyModel, vendorOf, windowWords, fitLevel, needsThinking, locate, tuningOf, memberFor, planWrite, planReset, tuningFace, fastWords, priceLine, windowAgainst, TUNING_PATHS } from "../src/ui/harness/lib/families.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
 import { lastTuning, LEVELS, splitEffortLane } from "../src/ui/harness/composer/effort.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
@@ -244,7 +245,7 @@ test("the create call carries the held tuning — never over the board's changes
 
 test("aqua.css reads only custom properties a harness sheet defines (or the builders set inline), and adds no keyframes twice", () => {
   const aqua = read("src/ui/harness/aqua.css");
-  const sheets = [aqua, read("src/ui/harness.css"), read("src/ui/harness/zc.css"), read("src/ui/harness/instruments.css")].join("\n");
+  const sheets = [aqua, harnessCss(), read("src/ui/harness/zc.css"), read("src/ui/harness/instruments.css")].join("\n");
   // `--card-tone`: an agent card's colour, set on its row by conversation/agent-card.js (E37).
   const inline = new Set(["--tone", "--tile", "--k", "--n", "--pane-w", "--card-tone"]);
   const used = [...new Set([...aqua.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))];
@@ -262,7 +263,7 @@ test("aqua.css reads only custom properties a harness sheet defines (or the buil
 test("a select's list reads in both themes: each option on the theme's solid colour, not a control's fill", () => {
   // (fails before: yes — the move sheet's list drew its options white on white in the dark theme: the system's pop-up
   // painted them on the select's see-through fill, under the page's light text)
-  const css = read("src/ui/harness.css");
+  const css = harnessCss();
   const rule = css.match(/select option, select optgroup \{([^}]*)\}/)?.[1] || "";
   assert.match(rule, /background-color: var\(--color-popover\)/);
   assert.match(rule, /color: var\(--color-popover-foreground\)/);

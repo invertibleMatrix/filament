@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { onceAFrame } from "../src/ui/harness/lib/once-a-frame.js";
 import { createFencePainter, folded, KEPT_CHARS, KEPT_FENCES, SLICE_MS } from "../src/ui/harness/lib/highlighter.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
 
@@ -231,7 +232,7 @@ test("the timeline lays the page out once a frame as it draws, and a turn off th
   assert.doesNotMatch(view, /scrollHeight/);
   assert.match(tl, /\.map\(\(p\) => \[p, outputTops\.get\(p\) \|\| 0\]\)/, "an output's place is the one kept as it scrolled");
   assert.match(tl, /if \(t !== scroller && t\?\.classList\?\.contains\("term-out"\)\) outputTops\.set\(t, Number\(t\.scrollTop\) \|\| 0\);/);
-  assert.match(src("harness.css"), /\.transcript-inner > \.turn \{ content-visibility: auto; contain-intrinsic-size: auto 480px;/);
+  assert.match(harnessCss(), /\.transcript-inner > \.turn \{ content-visibility: auto; contain-intrinsic-size: auto 480px;/);
 });
 
 // (fails before: yes — a running agent's thread read every output's place at each frame, and laid out every round)
@@ -239,5 +240,5 @@ test("an agent's thread reads no output's place as it draws, and a round off the
   const sv = src("harness/subagent-viewer.js");
   assert.match(sv, /\.map\(\(p\) => \[\/\*\* @type \{HTMLElement\} \*\/ \(p\), outputTops\.get\(p\) \|\| 0\]\)/, "an output's place is the one kept as it scrolled");
   assert.match(sv, /if \(t\?\.classList\?\.contains\("term-out"\)\) outputTops\.set\(t, Number\(t\.scrollTop\) \|\| 0\);/);
-  assert.match(src("harness.css"), /\.sav-rounds > \.sav-round \{ content-visibility: auto; contain-intrinsic-size: auto 100px;/);
+  assert.match(harnessCss(), /\.sav-rounds > \.sav-round \{ content-visibility: auto; contain-intrinsic-size: auto 100px;/);
 });

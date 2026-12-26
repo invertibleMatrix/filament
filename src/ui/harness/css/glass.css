@@ -1,0 +1,715 @@
+/* The glass cards: the widgets', the agents' and a sub-agent's own window. */
+
+/* --- Glass (HarnessV3 §15 item 86): the widget revamp's style, first worn by the Agents widget and the sub-agent
+   viewer. macOS vibrancy — a translucent card over a saturated blur, a hairline border with a lit top edge and a soft
+   deep shadow — with system blue as the control accent, grouped inset cards, segmented controls, switches that spring,
+   and tabular figures wherever numbers tick. --- */
+.glass {
+  background: var(--color-glass-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(28px); backdrop-filter: saturate(180%) blur(28px);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: inset 0 1px 0 var(--color-glass-edge), var(--shadow-glass);
+}
+@keyframes glass-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sys-blue) 55%, transparent); }
+  12.5%, 87.5% { box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--color-sys-blue) 48%, transparent); }
+  25%, 75% { box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-sys-blue) 27.5%, transparent); }
+  37.5%, 62.5% { box-shadow: 0 0 0 3.5px color-mix(in oklab, var(--color-sys-blue) 7%, transparent); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
+@keyframes glass-sheet-in { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes glass-pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.97); } to { opacity: 1; transform: none; } }
+.sav-working .gradient, .sav-loading.gradient {
+  background: linear-gradient(90deg, var(--animated-gradient-text-soft) 0%, var(--animated-gradient-text-soft) 34%, var(--animated-gradient-text-strong) 50%, var(--animated-gradient-text-soft) 66%, var(--animated-gradient-text-soft) 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: gradient-flow 4s steps(60) infinite;
+}
+
+/* A status dot: blue and breathing while it runs, green done, orange stopped short, red failed. */
+.sav-dot, .sp-sub-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--color-foreground-subtlest); }
+.tone-running > .sav-dot, .tone-running > .sp-sub-dot { background: var(--color-sys-blue); animation: glass-pulse 1.8s steps(6) infinite; }
+.tone-ok > .sav-dot, .tone-ok > .sp-sub-dot { background: var(--color-sys-green); }
+.tone-warn > .sav-dot, .tone-warn > .sp-sub-dot { background: var(--color-sys-orange); }
+.tone-error > .sav-dot, .tone-error > .sp-sub-dot { background: var(--color-sys-red); }
+
+/* The switch: a 32×19 track, a thumb that springs across. */
+.ios-switch {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; margin: 0;
+  width: 32px; height: 19px; border-radius: 999px; background: var(--color-switch-off); cursor: pointer;
+  transition: background-color 200ms var(--ease);
+}
+.ios-switch::before {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--color-switch-thumb); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.ios-switch:checked { background: var(--color-sys-blue); }
+.ios-switch:checked::before { transform: translateX(13px); }
+.ios-switch:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 2px; }
+
+/* A widget that draws its own panel sits in the glass card. */
+.zc-popover:has(> .widget-panel) {
+  padding: 0; gap: 0; border-radius: 14px; max-height: calc(100vh - 16px); overflow-y: auto; color: var(--color-foreground);
+  background: var(--color-glass-bg); -webkit-backdrop-filter: saturate(180%) blur(28px); backdrop-filter: saturate(180%) blur(28px);
+  border: 1px solid var(--color-glass-border); box-shadow: inset 0 1px 0 var(--color-glass-edge), var(--shadow-glass);
+  animation: glass-pop-in 180ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* An agent's mark in its thread's head: its role's glyph on a tile (HarnessV4_Tasks U12-D4), its state in the tile's
+   corner as its row in the Agents tab wears it (views/side.css `.sd-badge`; the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh). */
+.sav-avatar {
+  position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 44px; box-sizing: border-box;
+  border: 1px solid var(--color-border); border-radius: 11px; background: var(--color-card); color: var(--inst-label-2);
+}
+.sav-avatar-ic { display: grid; place-items: center; }
+.sav-avatar-ic > svg { width: 21px; height: 21px; }
+.sav-avatar > .sd-badge { width: 17px; height: 17px; }
+.sav-avatar > .sd-badge > svg { width: 10px; height: 10px; }
+.sav-avatar > .sd-badge.is-run::before { width: 10px; height: 10px; }
+/* A copy of the main agent runs on its model: the chip shows it, and nobody changes it here. */
+.model-chip.is-locked { cursor: default; }
+.model-chip.is-locked:hover { background: none; }
+.model-chip.is-locked .mode-caret { display: none; }
+/* "Carry earlier turns as" (widgets/carry.js; U3-7, UX-12): one control in the fork dialog and an agent's Context
+   section. Up to four capsules stand in one row; six stand in two even rows — six across would clip
+   the names in a panel's width (--carry-cols is the control's own count). */
+.carry { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.carry-label { font-size: var(--text-ui-caption); color: var(--color-foreground); }
+.carry-line { font-size: var(--text-ui-sm); line-height: 1.35; color: var(--color-foreground-subtle); }
+.carry-segs {
+  display: grid; grid-template-columns: repeat(var(--carry-cols, 3), minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 8px;
+  background: color-mix(in oklab, var(--color-foreground) 8%, transparent);
+}
+.carry-seg {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; padding: 5px 2px; border: 0; border-radius: 6px;
+  background: none; cursor: pointer; color: var(--color-foreground-subtle); font: 500 var(--text-ui-sm) var(--font);
+  transition: background-color 180ms var(--ease), color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+.carry-seg:hover:not(:disabled) { color: var(--color-foreground); }
+.carry-seg:disabled { opacity: 0.4; cursor: default; }
+.carry-seg:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 1px; }
+.carry-seg.is-on { background: var(--color-glass-seg-on); color: var(--color-foreground); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.06); }
+/* A name may take two lines ("Folded, newest 2 whole"): the names are the ones said everywhere (U3, UX-4). */
+.carry-seg-name { max-width: 100%; text-align: center; line-height: 1.2; overflow-wrap: anywhere; }
+.carry-seg-fig { font-size: var(--text-ui-xs); font-weight: 400; color: var(--color-foreground-subtlest); }
+.carry-seg-fig:empty { display: none; }
+/* A switch that does not apply now. */
+.ios-switch:disabled { opacity: 0.4; cursor: default; }
+
+/* The sheet: a panel from the right edge over a dimmed page; its text reads on a near-solid glass. */
+.zc-sheet-overlay {
+  position: fixed; inset: 0; z-index: 55; display: flex; justify-content: flex-end;
+  background: rgb(0 0 0 / 0.28); animation: zc-fade-in 160ms ease-out;
+}
+.zc-sheet {
+  position: relative; display: flex; flex-direction: column; overflow: hidden;
+  width: min(780px, calc(100vw - 20px)); height: calc(100dvh - 20px); margin: 10px; border-radius: 14px;
+  color: var(--color-foreground); animation: glass-sheet-in 340ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.zc-sheet.glass { background: var(--color-glass-solid); }
+.zc-sheet-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--color-glass-sep); }
+.zc-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.zc-sheet-foot { padding: 10px 14px 14px; border-top: 1px solid var(--color-glass-sep); }
+
+/* The task sheets (HarnessV3-ACP AC3-7, AC3-8): signing in, installing an agent. A short task, so it stands in the
+   window's middle at its content's height, as a dialog does, its words in the reading scale. A program runs in a
+   framed box on the terminal's own colors; the same task as a line for a terminal of your own is folded away under
+   the sheet's way. How it ended is a round tile: green, or red. The sign-in sheet's ways are radio cards; a page's
+   wait has its page as the one blue button and its code large enough to read across a room. */
+.zc-sheet-overlay:has(> .tk-sheet) { align-items: center; justify-content: center; }
+.tk-sheet { width: min(620px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 48px); margin: 0; animation: zc-dialog-in 140ms ease-out; }
+.tk-head { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.tk-tile { width: 30px; height: 30px; border-radius: 8px; }
+.tk-tile svg { width: 17px; height: 17px; }
+.si-tile { --tile: var(--color-sys-cyan); }
+.tk-head-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tk-title { font-size: var(--text-ui-lg); font-weight: 650; letter-spacing: -0.01em; color: var(--aq-label); }
+.tk-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.tk-body { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
+.tk-lead { margin: 0; font-size: var(--text-ui-base); line-height: 1.5; color: var(--aq-label); }
+.tk-note, .tk-error { margin: -4px 0 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
+.tk-error { color: var(--color-sys-red-text); }
+.si-ways { display: flex; flex-direction: column; gap: 8px; }
+.si-way {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--aq-hairline); border-radius: 12px;
+  background: var(--aq-card); color: var(--aq-label); cursor: pointer; font: inherit; text-align: left;
+}
+.si-way:hover { background: var(--aq-control-hover); }
+.si-way.is-on { border-color: var(--aq-accent); box-shadow: inset 0 0 0 1px var(--aq-accent); }
+.si-way:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: 1px; }
+.si-way-dot { flex: none; width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--aq-label-3); border-radius: 50%; }
+.si-way.is-on .si-way-dot { border: 4px solid var(--aq-accent); }
+.si-way-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.si-way-text b { font-weight: 600; }
+.si-way-text span { font-size: var(--text-ui-sm); line-height: 1.4; color: var(--aq-label-2); }
+.si-key { display: flex; flex-direction: column; gap: 6px; }
+.si-key-label { font-size: var(--text-ui-sm); font-weight: 600; color: var(--aq-label); }
+.si-held { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.si-held-lead { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
+.tk-term { height: 340px; padding: 6px 0 6px 8px; overflow: hidden; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--color-terminal-bg); }
+.tk-term .xterm { height: 100%; }
+.tk-line, .si-code { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--aq-hairline); border-radius: 8px; background: var(--aq-code-chip); }
+.tk-copy-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--aq-label); }
+.si-code { align-self: flex-start; padding: 10px 12px 10px 16px; }
+.si-code .tk-copy-text { flex: none; font-size: calc(var(--text-ui-xl) + 6px); font-weight: 600; letter-spacing: 0.08em; }
+.tk-copy {
+  display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--aq-label-2); cursor: pointer;
+}
+.tk-copy:hover { background: var(--aq-control-hover); color: var(--aq-label); }
+.tk-copy svg { width: 14px; height: 14px; }
+.si-page { display: flex; flex-wrap: wrap; gap: 8px; }
+.tk-wait { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.tk-spin { display: inline-flex; color: var(--aq-accent); animation: spin 1s steps(30) infinite; }
+[data-motion="reduced"] .tk-spin { animation: none; }
+.tk-spin svg { width: 14px; height: 14px; }
+.tk-alt { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.tk-alt summary { width: fit-content; cursor: pointer; }
+.tk-alt summary:hover { color: var(--aq-label); }
+.tk-alt[open] summary { margin-bottom: 6px; }
+.si-now { margin: 0; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.tk-outcome { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); }
+.tk-outcome-tile { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; color: var(--color-on-accent); }
+.tk-outcome-tile.is-ok { background: var(--color-sys-green); }
+.tk-outcome-tile.is-stop { background: var(--color-sys-red); }
+.tk-outcome-tile svg { width: 16px; height: 16px; stroke-width: 2.6; }
+.tk-outcome-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
+.tk-outcome-text b { font-size: var(--text-ui-base); font-weight: 650; color: var(--aq-label); }
+.si-who { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--aq-label); }
+.si-email { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: var(--aq-label-2); }
+.si-email:hover { color: var(--aq-label); }
+.tk-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.tk-foot-note { flex: 1; min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label-3); }
+.tk-foot .zc-btn { flex: none; min-width: 84px; height: 30px; padding: 0 14px; border-radius: 8px; font-weight: 550; }
+
+/* Set up a machine over SSH (ssh-setup.js): the host and its button, each step with its mark, the lines only you run. */
+.ssh-ask { display: flex; gap: 8px; }
+.ssh-ask .zc-input { flex: 1; min-width: 0; }
+.ssh-ask .zc-btn { flex: none; height: 32px; padding: 0 14px; border-radius: 8px; font-weight: 550; }
+.ssh-steps { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ssh-step { display: flex; align-items: flex-start; gap: 10px; }
+.ssh-mark { display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--aq-label-3); }
+.ssh-mark svg { width: 15px; height: 15px; }
+.ssh-step.is-done .ssh-mark { color: var(--color-sys-green-text); }
+.ssh-step.is-failed .ssh-mark { color: var(--color-sys-red-text); }
+.ssh-step.is-running .ssh-mark { color: var(--aq-accent); }
+.ssh-step.is-running .ssh-mark { animation: spin 1s steps(30) infinite; }
+.ssh-step-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--aq-label-2); }
+.ssh-step-text b { font-size: var(--text-ui-base); font-weight: 600; color: var(--aq-label); }
+.ssh-step.is-pending .ssh-step-text b { color: var(--aq-label-2); }
+.ssh-step-said { font-weight: 400; color: var(--aq-label-3); }
+.ssh-line { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-card); }
+.ssh-acts { display: flex; gap: 8px; }
+.ssh-acts .zc-btn { height: 28px; padding: 0 12px; border-radius: 8px; font-weight: 550; }
+.ssh-term { display: flex; flex-direction: column; gap: 8px; }
+[data-motion="reduced"] .ssh-step.is-running .ssh-mark { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ssh-step.is-running .ssh-mark { animation: none; } }
+
+/* The sub-agent viewer. Its head (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its tile, its task
+   with its facts under it, chips first, and what can be done with it at the right; its state and its context's gauge on
+   the line under, set in by the tile. */
+.sav-head { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; }
+.sav-head-top { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.sav-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sav-head-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+/* Clipped at its own edge (its indent a margin, outside the clip), so the rule before a part that wraps to a line's
+   start falls outside it: rules stand only between two parts on one line. */
+.sav-head-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; margin-left: 58px; overflow: hidden; }
+.sav-head-line:not(:has(> :not(.hidden, .sav-figs:empty))) { display: none; }
+/* Folded to one line until its chevron opens it (subagent-viewer.js `foldHead`): a smaller tile, its task, its state with
+   its time, then its buttons; its facts, its gauge and its figures wait for the chevron. */
+.sav-head.is-folded { flex-direction: row; align-items: center; gap: 10px; }
+.sav-head.is-folded > .sav-head-top { display: contents; }
+.sav-head.is-folded .sav-head-text { justify-content: center; }
+.sav-head.is-folded .sav-meta, .sav-head.is-folded .sav-ctx, .sav-head.is-folded .sav-figs { display: none; }
+.sav-head.is-folded .sav-title { font-size: var(--text-ui-lg); }
+.sav-head.is-folded .sav-avatar { width: 30px; height: 30px; border-radius: 8px; }
+.sav-head.is-folded .sav-avatar-ic > svg { width: 16px; height: 16px; }
+.sav-head.is-folded .sav-avatar > .sd-badge { width: 14px; height: 14px; }
+.sav-head.is-folded > .sav-head-line { order: 1; flex: none; flex-wrap: nowrap; margin-left: 0; }
+.sav-head.is-folded .sav-head-acts { order: 2; }
+.sav-fold .zc-btn-ic svg { transition: transform 150ms ease; }
+.sav-fold[aria-expanded="true"] .zc-btn-ic svg { transform: rotate(180deg); }
+[data-motion="reduced"] .sav-fold .zc-btn-ic svg { transition: none; }
+.sav-title { font-size: var(--text-ui-xl); font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sav-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-fact { min-width: 0; }
+.sav-fact.is-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 24px; padding: 0 9px; box-sizing: border-box;
+  border-radius: 7px; background: var(--inst-well); color: var(--inst-label-2);
+}
+.sav-fact-ic { display: inline-flex; flex: none; color: var(--inst-label-3); }
+.sav-fact-ic > svg { width: 13px; height: 13px; }
+.sav-fact-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The quiet facts after the chips, a dot between each two. */
+.sav-fact.is-chip + .sav-fact:not(.is-chip) { margin-left: 4px; }
+.sav-fact:not(.is-chip) + .sav-fact:not(.is-chip)::before { content: "·"; margin-right: 6px; color: var(--inst-label-3); }
+.sav-fact.is-warn { color: var(--color-sys-orange-text); }
+/* Its state with its time, tinted in its state's colour: blue at work, orange waiting for you or stopped, green done,
+   red failed; then its context's gauge and its figures, a rule between each two after the state. */
+.sav-status {
+  display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px 0 9px; flex: none; border-radius: 12px;
+  font-size: var(--text-ui-sm); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--inst-label-2); background: var(--inst-well);
+}
+.sav-status.tone-running { color: var(--color-sys-blue-text); background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); }
+.sav-status.tone-asks, .sav-status.tone-warn { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 16%, transparent); }
+.sav-status.tone-ok { color: var(--color-sys-green-text); background: color-mix(in oklab, var(--color-sys-green) 15%, transparent); }
+.sav-status.tone-error { color: var(--color-sys-red-text); background: color-mix(in oklab, var(--color-sys-red) 15%, transparent); }
+.sav-status > .sav-dot { background: currentColor; }
+.sav-elapsed { font-weight: 600; color: inherit; }
+.sav-figs { display: contents; }
+.sav-ctx, .sav-fig { position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-ui-sm); color: var(--inst-label-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sav-fig b { font-weight: 600; color: var(--inst-label); }
+.sav-fig-add { color: var(--color-sys-green-text); }
+.sav-fig-del { color: var(--color-sys-red-text); }
+.sav-fig + .sav-fig::before, .sav-ctx:not(.hidden) + .sav-figs > .sav-fig:first-child::before {
+  content: ""; position: absolute; left: -8px; top: 50%; width: 1px; height: 14px; margin-top: -7px; background: var(--inst-border);
+}
+/* A running agent's context, beside its state: a ring of the share of its window held with the line where it compacts
+   marked on it, the label, that share, then its count and where it compacts — orange nearing the line, red past it.
+   In a narrow head the count gives way first. */
+.sav-ctx { flex: 0 1 auto; min-width: 0; }
+.sav-ctx-label { color: var(--inst-label-3); }
+.sav-ctx-ring { display: inline-flex; flex: none; }
+.sav-ctx-ring svg { display: block; overflow: visible; }
+.sav-ctx-ring .inst-track { stroke: var(--inst-track); }
+.sav-ctx-ring .inst-notch { stroke: var(--color-foreground-subtle); }
+.sav-ctx-share { flex: none; font-weight: 600; color: var(--inst-label); }
+.sav-ctx-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sav-ctx.is-warn .sav-ctx-share, .sav-ctx.is-warn .sav-ctx-more { color: var(--color-sys-orange-text); }
+.sav-ctx.is-error .sav-ctx-share, .sav-ctx.is-error .sav-ctx-more { color: var(--color-sys-red-text); }
+.sav-body { display: flex; flex-direction: column; gap: 28px; max-width: 720px; margin: 0 auto; padding: 22px 26px 36px; }
+.sav-loading, .sav-empty { padding: 48px 0; text-align: center; color: var(--color-foreground-subtle); }
+.sav-ex { display: flex; flex-direction: column; gap: 12px; }
+.sav-ex + .sav-ex { padding-top: 24px; border-top: 1px solid var(--color-glass-sep); }
+.sav-label { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-ui-sm); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-foreground-subtlest); }
+.sav-time { font-weight: 400; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.sav-bubble {
+  max-height: 40vh; overflow: auto; padding: 12px 14px; border-radius: 12px;
+  background: color-mix(in oklab, var(--color-sys-blue) 10%, var(--color-glass-card)); border: 1px solid color-mix(in oklab, var(--color-sys-blue) 24%, transparent);
+  font-size: var(--text-ui-base); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.sav-opening { display: flex; flex-direction: column; gap: 6px; }
+.sav-context { border-radius: 10px; background: var(--color-glass-card); border: 1px solid var(--color-glass-sep); }
+.sav-context > summary, .sav-context-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: var(--text-ui-caption); }
+.sav-context > summary { cursor: pointer; list-style: none; }
+.sav-context > summary::-webkit-details-marker { display: none; }
+.sav-context-ic { display: inline-flex; color: var(--color-foreground-subtle); }
+.sav-context-ic svg { width: 14px; height: 14px; }
+.sav-context-size { margin-left: auto; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
+.sav-context-text { margin: 0; padding: 0 12px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-ui-sm)/1.5 var(--mono); color: var(--color-foreground-subtle); }
+.sav-rounds { display: flex; flex-direction: column; gap: 14px; }
+.sav-round { display: flex; flex-direction: column; gap: 6px; }
+/* A round off the screen is neither laid out nor painted, as a chat's turn is not (`.transcript-inner > .turn`): a
+   running agent's thread of a hundred rounds costs only the few in view, when it opens and on each frame its newest
+   round changes. One never drawn holds a round's usual height, one drawn before its own. */
+.sav-rounds > .sav-round { content-visibility: auto; contain-intrinsic-size: auto 100px; overflow-clip-margin: 8px; }
+.sav-tools:empty, .sav-notes:empty { display: none; }
+.sav-note { padding-left: 10px; border-left: 2px solid var(--color-glass-sep); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+/* A message into a worker's run (U7): whose, its words, and its receipt, a check once it was read. */
+.sav-steer { margin: 6px 0 6px auto; max-width: 85%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.sav-steer-from { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-weight: 500; }
+.sav-steer-text { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--color-border); background: var(--color-surface-raised, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sav-steer-state { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.sav-steer-ic { display: none; }
+.sav-steer-ic svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.sav-steer-state.is-read .sav-steer-ic { display: inline-flex; color: var(--color-sys-green-text); }
+/* Filament's note into a worker's run (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 6): a card
+   of one line beside its shield, on the thread's 20px tile in gray; who it is from, What it was told, and its receipt
+   under it. A line with more words is cut where the card ends: they are all under What it was told. */
+.sav-told { display: flex; gap: 10px; margin: 6px 0; padding: 8px 12px 8px 8px; border: 1px solid var(--inst-sep); border-radius: 10px; background: var(--inst-card); }
+.sav-told-ic { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; color: var(--color-sys-gray-text); background: color-mix(in oklab, var(--color-sys-gray) 16%, transparent); }
+.sav-told-ic svg { width: 12px; height: 12px; stroke-width: 2.3; }
+.sav-told-body { flex: 1; min-width: 0; }
+.sav-told-line { font-size: var(--text-ui-base); font-weight: 500; line-height: 20px; color: var(--inst-label); overflow-wrap: anywhere; }
+.sav-told.has-more .sav-told-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sav-told-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-told-foot .sav-steer-state { margin-left: auto; }
+.sav-told-more { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
+.sav-told-more:hover { text-decoration: underline; }
+.sav-told-chev { display: flex; transition: transform var(--t-think) ease-in-out; }
+.sav-told-chev svg { width: 12px; height: 12px; }
+.sav-told-more[aria-expanded="true"] .sav-told-chev { transform: rotate(90deg); }
+.sav-told-text { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--inst-sep); font-size: var(--text-ui-sm); line-height: 1.5; color: var(--inst-label-2); overflow-wrap: anywhere; }
+.sav-told code { padding: 1px 5px; border-radius: 5px; background: var(--aq-code-chip); box-shadow: inset 0 0 0 0.5px var(--aq-hairline); color: var(--inst-label); font-family: var(--mono); font-size: var(--text-ui-sm); }
+/* A worker's waiting call in its thread, over its box (decisions.js `workerAskBlock`; the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh, screen 2): the chat's own permission card, edged and tinted in the orange of what needs you. */
+.ix-block.is-worker { border-color: color-mix(in oklab, var(--color-sys-orange) 50%, transparent); background: color-mix(in oklab, var(--color-sys-orange) 6%, var(--inst-card)); }
+/* Its answer on its way: one at a time, the answers given back where it was refused. */
+.ix-block.is-busy > .ix-options, .ix-block.is-busy > .ix-feedback, .ix-block.is-busy > .ix-foot { opacity: 0.6; pointer-events: none; }
+.sav-working { font-size: var(--text-ui-base); font-weight: 500; }
+.sav-end { display: flex; flex-direction: column; gap: 8px; }
+.sav-acts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.sav-acts-note { flex: 1 1 auto; min-width: 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+/* An answer you overruled: your words' first line, cut where the buttons begin. */
+.sav-acts-note.is-overruled { flex: 1 1 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-sys-orange-text); }
+.sav-acts-line {
+  flex: 1 1 220px; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; outline: 0;
+  background: var(--color-glass-card); border: 1px solid var(--color-glass-sep); color: var(--color-foreground); font: var(--text-ui-sm)/1 var(--font);
+}
+.sav-acts-line:focus { border-color: color-mix(in oklab, var(--color-sys-blue) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-blue) 22%, transparent); }
+.sav-caret { display: inline-flex; margin-left: 4px; opacity: 0.7; }
+.sav-caret > svg { width: 12px; height: 12px; }
+.sav-outcome { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
+.sav-outcome b { font-weight: 600; color: var(--color-foreground); }
+/* An exchange that ended with its answer (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 3): the
+   answer a card first, its head saying when it came and the ways on with it; how it ended a row over its work, which
+   stands folded until Its work opens it. Its last words, the answer's, are not said twice. */
+.sav-answer { border: 1px solid var(--inst-sep); border-radius: 12px; background: var(--inst-card); overflow: hidden; }
+.sav-answer-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 44px; padding: 7px 10px 7px 14px; box-sizing: border-box; border-bottom: 1px solid var(--inst-sep); font-size: var(--text-ui-base); }
+.sav-answer-head > b { font-weight: 600; color: var(--inst-label); }
+.sav-answer-head > .sav-time { font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-answer-ic { display: inline-flex; color: var(--inst-label-2); }
+.sav-answer-ic svg { width: 14px; height: 14px; }
+.sav-answer-head > .sav-acts { flex: 1 1 auto; }
+.sav-answer-text { padding: 12px 16px 14px; }
+.sav-answer > .sav-notices { padding: 0 16px 14px; }
+.sav-answer > .sav-notices:empty { display: none; }
+.sav-ex.is-answered > .sav-end .sav-outcome { padding: 9px 12px; border: 1px solid var(--inst-sep); border-radius: 10px; }
+.sav-ex.is-folded > .sav-rounds { display: none; }
+.sav-ex.is-answered .sav-text.is-answer { display: none; }
+.sav-steps-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; white-space: nowrap; }
+.sav-steps-btn:hover { text-decoration: underline; }
+.sav-steps-chev { display: flex; transition: transform var(--t-think) ease-in-out; }
+.sav-steps-chev svg { width: 12px; height: 12px; }
+.sav-steps-btn[aria-expanded="true"] .sav-steps-chev { transform: rotate(90deg); }
+/* Catch me up (HarnessV4_Tasks E15 step 7): a quiet line over the box — words, one button, a way to drop it. */
+.catch-up { display: flex; align-items: center; gap: 10px; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.catch-up-go { padding: 2px 10px; border: 1px solid var(--color-glass-sep); border-radius: 999px; background: transparent; color: var(--color-foreground); font: inherit; cursor: pointer; }
+.catch-up-go:hover:not(:disabled) { background: var(--color-glass-hover, var(--color-glass-sep)); }
+.catch-up-go:disabled { opacity: 0.6; cursor: default; }
+.catch-up-x { display: inline-flex; padding: 2px; border: 0; border-radius: 6px; background: transparent; color: var(--color-foreground-subtlest); cursor: pointer; }
+.catch-up-x:hover { color: var(--color-foreground); }
+.catch-up-x svg { width: 13px; height: 13px; }
+.mcp-recovery:empty { display: none; }
+.mcp-recovery { max-height: 25vh; overflow: auto; }
+.mcp-recovery-row { flex-wrap: wrap; gap: 6px; }
+.mcp-recovery-row > span { flex: 1 1 190px; overflow-wrap: anywhere; }
+.mcp-recovery-row strong { color: var(--color-foreground); }
+.mcp-recovery-row button:first-of-type { color: var(--color-sys-blue-text); }
+/* A chat's move to another machine, over the box (conversation/move-card.js): its steps, how much is there, what it does. */
+.move-card { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 10px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.move-card.hidden { display: none; }
+.move-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.move-card-head b { font-weight: 600; color: var(--color-foreground); }
+.move-card-ic { display: inline-flex; flex: none; }
+.move-card-ic svg { width: 15px; height: 15px; }
+.move-card-steps { display: flex; flex: 1; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--color-foreground-subtlest); }
+.move-card-steps li { display: inline-flex; align-items: center; gap: 4px; }
+.move-card-steps .is-now { color: var(--color-foreground); }
+.move-card-done { display: inline-flex; color: var(--color-success); }
+.move-card-done svg { width: 12px; height: 12px; }
+.move-card-acts { display: inline-flex; flex: none; gap: 6px; }
+.move-card-bar { height: 4px; border-radius: 999px; background: var(--color-glass-sep); overflow: hidden; }
+.move-card-bar[hidden] { display: none; }
+.move-card-bar span { display: block; height: 100%; border-radius: inherit; background: var(--aq-accent); }
+.move-card-words { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.move-card.is-err .move-card-words { color: var(--color-sys-red-text); }
+/* The crafter's line over the box (crafter-line.js): quiet as Catch me up's, its buttons open chats. */
+.crafter-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.crafter-line-go { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.crafter-line-btn { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 10px; border: 1px solid var(--color-glass-sep); border-radius: 999px; background: transparent; color: var(--color-foreground); font: inherit; cursor: pointer; }
+.crafter-line-btn:hover { background: var(--color-glass-hover, var(--color-glass-sep)); }
+/* The browser's line (conversation/browser-line.js): who drives the chat's browser and what it does, its button the
+   Browser pane at the line's end, where the words do not move it. Its dot breathes while it stands. Not over the
+   Browser on top of the chat (views/host.js `view-browser`): the page it would open is the one shown. */
+.browser-line { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.conv-frame.view-browser > .dock .browser-line { display: none; }
+.browser-line-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-blue); animation: browser-line-breathe 1.6s steps(6) infinite; }
+.browser-line-words { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-line-who { color: var(--color-foreground); }
+.browser-line-go { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--color-glass-sep); border-radius: 999px; background: transparent; color: var(--color-foreground); font: inherit; cursor: pointer; }
+.browser-line-go:hover { background: var(--color-glass-hover, var(--color-glass-sep)); }
+.browser-line-icon { display: inline-flex; }
+.browser-line-icon svg { width: 13px; height: 13px; }
+@keyframes browser-line-breathe { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.68; } 37.5%, 62.5% { opacity: 0.43; } 50% { opacity: 0.35; } }
+/* The envelopes' line (conversation/envelope-line.js): how many results wait sealed for the chat's agent, whose the
+   oldest; each one's sender and subject on hover. */
+.envelope-line { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.envelope-line-icon { flex: none; display: inline-flex; color: var(--color-sys-orange-text); }
+.envelope-line-icon svg { width: 13px; height: 13px; }
+.envelope-line-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The watchers' lines (conversation/watch-line.js): who watches the chat, and what the chat is woken by — quiet as the
+   browser's line, the eye the watchers' teal, the one name in the text's own colour, its press at the line's end,
+   where the words do not move it. One that is paused has its eye faint. Not over the Browser on top of the chat,
+   where the browser's line is not either. */
+.watch-line { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.conv-frame.view-browser > .dock .watch-line { display: none; }
+.watch-line-icon { flex: none; display: inline-flex; color: var(--color-sys-teal-text); }
+.watch-line-icon svg { width: 13px; height: 13px; }
+.watch-line.is-paused .watch-line-icon { color: var(--color-foreground-subtlest); }
+.watch-line-words { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-line-name { color: var(--color-foreground); }
+.watch-line-go { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--color-glass-sep); border-radius: 999px; background: transparent; color: var(--color-foreground); font: inherit; cursor: pointer; }
+.watch-line-go:hover { background: var(--color-glass-hover, var(--color-glass-sep)); }
+[data-motion="off"] .browser-line-dot { animation: none; }
+[data-motion="reduced"] .browser-line-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .browser-line-dot { animation: none; } }
+/* One Filament started itself (HarnessV4_Tasks E15 step 7): what Filament told it stands folded. */
+.sav-why { overflow-wrap: anywhere; }
+.sav-self-told > summary { cursor: pointer; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.sav-self-told > .sav-bubble { margin-top: 6px; }
+.sav-error { font-size: var(--text-ui-sm); color: var(--color-sys-red-text); overflow-wrap: anywhere; }
+/* Its own worktree's changes, once it is idle, under its answer (the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh, screen 3): a card, its head saying what waits with How Apply works beside it, the dry run's
+   verdict, each file, and Apply in its foot, each part on a line of its own. Waiting for Apply, it is edged in green
+   (HarnessV4_Tasks U12-D8). */
+.sav-work { display: flex; flex-direction: column; border: 1px solid var(--inst-sep); border-radius: 12px; background: var(--inst-card); overflow: hidden; }
+.sav-work > * { margin: 0; padding: 9px 14px; }
+.sav-work > * + * { border-top: 1px solid var(--inst-sep); }
+.sav-work.is-ready { border-color: color-mix(in oklab, var(--color-sys-green) 38%, var(--inst-sep)); }
+.sav-work-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; box-sizing: border-box; font-size: var(--text-ui-base); }
+.sav-work-ic { display: inline-flex; color: var(--inst-label-2); }
+.sav-work-ic svg { width: 14px; height: 14px; }
+.sav-work.is-ready .sav-work-ic { color: var(--color-sys-green-text); }
+.sav-work-title { font-weight: 600; color: var(--inst-label); }
+.sav-work-count { font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-work-n, .sav-file-n { font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sav-work .is-add { color: var(--color-sys-green-text); }
+.sav-work .is-del { color: var(--color-sys-red-text); }
+.sav-work-note { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-3); }
+.sav-files { display: flex; flex-direction: column; }
+.sav-work > .sav-files { padding: 0; }
+.sav-files > * + * { border-top: 1px solid var(--inst-sep); }
+.sav-files > .sav-work-note { padding: 7px 14px; }
+/* A file's folder gives way where the pane is narrow, never its name: its whole path is its hover. */
+.sav-file { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 14px; box-sizing: border-box; font-size: var(--text-ui-sm); }
+.sav-file-status { flex: none; width: 14px; text-align: center; font: 700 var(--text-ui-xs)/1 var(--mono); color: var(--inst-label-3); }
+.sav-file-status.s-A { color: var(--color-sys-green-text); }
+.sav-file-status.s-M { color: var(--color-sys-blue-text); }
+.sav-file-status.s-D { color: var(--color-sys-red-text); }
+.sav-file-status.s-T { color: var(--color-sys-orange-text); }
+.sav-file-path { flex: 1; min-width: 0; display: flex; white-space: nowrap; font: var(--text-ui-sm)/1.4 var(--mono); color: var(--inst-label); }
+.sav-file-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--inst-label-3); }
+.sav-file-leaf { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sav-file-n { flex: none; text-align: right; }
+.sav-work-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.sav-work-actions > .sav-work-note { flex: 1 1 180px; min-width: 0; }
+/* Its Apply in the band's words (the Designer's of 10-27): what it would do beside its sign, what stops it, how it
+   works. */
+.sav-work-effect { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-2); }
+.sav-work-effect-ic { flex: none; display: inline-flex; padding-top: 1px; color: var(--inst-label-3); }
+.sav-work-effect-ic svg { width: 14px; height: 14px; }
+.sav-work-effect.is-ok { background: color-mix(in oklab, var(--color-sys-green) 7%, transparent); }
+.sav-work-effect.is-ok .sav-work-effect-ic { color: var(--color-sys-green-text); }
+.sav-work-effect.is-stuck { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 7%, transparent); }
+.sav-work-effect.is-stuck .sav-work-effect-ic { color: var(--color-sys-orange-text); }
+.sav-work-last { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-sys-orange-text); }
+.sav-conflicts { font-size: var(--text-ui-sm); color: var(--inst-label-2); }
+.sav-work > .sav-conflicts, .sav-work > .sav-how { padding-left: 32px; }
+.sav-conflicts b { font-weight: 600; color: var(--inst-label); }
+.sav-cpath { display: block; font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--inst-label-3); }
+.sav-how-btn { margin-left: auto; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: var(--text-ui-sm); color: var(--color-sys-blue-text); white-space: nowrap; }
+.sav-how-btn:hover { text-decoration: underline; }
+.sav-how { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-2); }
+.sav-how li + li { margin-top: 3px; }
+.sav-work > .sav-diff { padding: 10px 0; border: 0; border-radius: 0; }
+.sav-diff {
+  margin: 0; max-height: 420px; overflow: auto; padding: 10px 0; border-radius: 10px;
+  background: var(--color-glass-card); border: 1px solid var(--color-glass-sep);
+  font: var(--text-ui-sm)/1.5 var(--mono); white-space: pre; color: var(--color-foreground-subtle);
+}
+/* block: each line is its own box, so a tint spans the line and a copy gets one newline per line */
+.sav-diff > span { display: block; min-width: max-content; min-height: 1.5em; padding: 0 12px; }
+.sav-diff > .d-file { color: var(--color-foreground); font-weight: 600; }
+.sav-diff > .d-hunk { color: var(--color-sys-blue-text); }
+.sav-diff > .d-add { color: var(--color-sys-green-text); background: color-mix(in oklab, var(--color-sys-green) 10%, transparent); }
+.sav-diff > .d-del { color: var(--color-sys-red-text); background: color-mix(in oklab, var(--color-sys-red) 10%, transparent); }
+.sav-foot {
+  display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px;
+  background: var(--color-glass-card); border: 1px solid var(--color-glass-sep);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.sav-foot:focus-within { border-color: color-mix(in oklab, var(--color-sys-blue) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-blue) 22%, transparent); }
+.sav-input { flex: 1; min-height: 24px; max-height: 160px; resize: none; border: 0; outline: 0; background: none; padding: 4px 0; color: var(--color-foreground); font: var(--text-ui-base)/1.45 var(--font); }
+.sav-input:disabled { opacity: 0.6; }
+.sav-send.zc-btn { flex: none; border-radius: 50%; background: var(--aq-accent); color: var(--color-on-accent); }
+.sav-send.zc-btn:disabled { opacity: 0.35; }
+
+/* The transcript card's link to its sub-agent. */
+.subagent-open { margin-left: auto; flex: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
+.subagent-open:hover { text-decoration: underline; }
+
+[data-motion="reduced"] :is(.sav-working .gradient, .sav-loading.gradient, .tone-running > .sav-dot, .tone-running > .sp-sub-dot) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .zc-sheet, .zc-popover:has(> .widget-panel), .sav-working .gradient, .sav-loading.gradient, .tone-running > .sav-dot, .tone-running > .sp-sub-dot { animation: none; }
+  .ios-switch::before { transition: none; }
+}
+.tool-note.sub-report { display: flex; align-items: baseline; gap: 8px; }
+.tool-note.sub-report .subagent-open { margin-left: 0; }
+/* What Filament did between the messages: a worker started, a check it ran and its output. */
+.sub-note { margin: 4px 0 14px; }
+.sub-note-ic { flex: none; width: 14px; text-align: center; }
+.sub-note-ic svg { width: 13px; height: 13px; vertical-align: -2px; }
+.check-result.is-ok .sub-note-ic { color: var(--aq-green-text); }
+.check-result.is-warn .sub-note-ic { color: var(--aq-needs-text); }
+.check-result.is-bad .sub-note-ic { color: var(--aq-red-text); }
+.check-result.is-bad { border-color: color-mix(in oklab, var(--color-sys-red) 40%, transparent); }
+details.check-result { display: block; }
+.check-result summary { display: flex; align-items: flex-start; gap: 8px; list-style: none; cursor: pointer; }
+.check-result summary::-webkit-details-marker { display: none; }
+.check-output { flex: none; font-size: var(--text-ui-sm); text-decoration: underline; text-underline-offset: 2px; }
+.check-result summary:hover .check-output { color: var(--aq-label); }
+.check-result pre { max-height: 40vh; margin: 8px 0 2px; overflow: auto; font-size: calc(var(--ui-font-size) - 2.5px); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The developer's own sub-agents in the transcript: sent off (↗), and back (✓, or ! when it did not finish). */
+.tool-note.sub-mark { display: flex; align-items: baseline; gap: 8px; }
+.sub-mark-ic { flex: none; width: 12px; text-align: center; color: var(--color-sys-blue-text); }
+.sub-mark.tone-ok .sub-mark-ic { color: var(--color-sys-green-text); }
+.sub-mark.tone-warn .sub-mark-ic { color: var(--color-sys-orange-text); }
+.sub-mark.tone-error .sub-mark-ic { color: var(--color-sys-red-text); }
+.sub-mark-text { min-width: 0; overflow-wrap: anywhere; }
+.sub-mark-facts, .sub-mark-where { color: var(--color-foreground-subtlest); }
+/* One on another machine: its run's dot, then "on Workstation". */
+.sub-mark-at { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sub-mark-action:empty { display: none; }
+.sub-mark-action { flex: none; }
+.sub-mark-send {
+  height: 22px; padding: 0 10px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  border: 1px solid color-mix(in oklab, var(--color-sys-blue) 45%, transparent); background: none;
+  font: 500 var(--text-ui-sm) var(--font); color: var(--color-sys-blue-text);
+  transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.sub-mark-send:hover:not(:disabled) { background: color-mix(in oklab, var(--color-sys-blue) 12%, transparent); }
+.sub-mark-send:disabled { opacity: 0.5; cursor: default; }
+.tool-note.sub-mark .subagent-open { margin-left: 0; flex: none; }
+/* Another agent's result that reached the agent sealed while it worked (HarnessV4_Envelopes_Plan EN5): its envelope —
+   who sent it, its subject — and how it stands, Sealed in the system's orange until the agent opens it, then quiet. */
+.tool-note.env-card { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 8px; }
+.env-ic { flex: none; display: inline-flex; width: 14px; height: 14px; color: var(--color-sys-orange-text); }
+.env-ic > svg, .env-opened .sub-mark-ic > svg { width: 100%; height: 100%; }
+.env-card.is-opened .env-ic { color: var(--color-sys-green-text); }
+.env-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.env-head { color: var(--color-foreground); overflow-wrap: anywhere; }
+.env-subject { color: var(--color-foreground-subtle); overflow-wrap: anywhere; }
+.env-state { flex: none; font-size: var(--text-ui-sm); color: var(--color-sys-orange-text); white-space: nowrap; }
+.env-card.is-opened .env-state { color: var(--color-foreground-subtlest); }
+.tool-note.env-card .subagent-open { margin-left: 0; flex: none; }
+/* A letter of the lead on another machine where this page opens none there: where it is, in words. */
+.env-there { flex: none; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); white-space: nowrap; }
+.env-opened .sub-mark-ic { display: inline-flex; height: 12px; align-self: center; color: var(--color-sys-green-text); }
+.tool-note.env-note { color: var(--color-foreground-subtlest); }
+/* A switch of the chat's model or effort the turn took between two rounds (the owner's of 12-05): a quiet line. */
+.tool-note.switch-note { display: flex; align-items: center; gap: 6px; padding-left: 0; }
+.switch-note-ic { display: inline-flex; flex: none; width: 15px; justify-content: center; color: var(--color-foreground-subtlest); }
+.switch-note-ic svg { width: 12px; height: 12px; stroke-width: 2.2; }
+/* Between turns (no turn ran): the same row, centred between dashes like the other boundaries. */
+.boundary-row.is-subagent > .tool-note { padding: 0; max-width: 86%; color: var(--color-foreground-subtle); }
+
+/* A saved agent you asked (HarnessV4_Tasks E15 step 2): your question and its answer as one card, at the place you
+   asked — a row of its own, not a line between dashes. */
+.boundary-row.is-asked { display: block; padding: 6px 0; font-size: var(--text-ui-base); color: var(--color-foreground); }
+.boundary-row.is-asked::before, .boundary-row.is-asked::after { content: none; }
+.asked-first { display: flex; flex-direction: column; }
+.asked-first.hidden { display: none; }
+.ask-card { border-radius: 12px; background: var(--color-glass-card); border: 1px solid var(--color-glass-sep); }
+.ask-card-q { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ask-card-you { flex: none; color: var(--color-foreground-subtlest); }
+.ask-card-question { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Folded, the question is its first line, cut where the card ends; opened — by the chevron or by the question itself —
+   whole (the owner's word of 10-24: "these cards should be collapsed by default"). */
+.ask-card-q[role="button"] { cursor: pointer; }
+.ask-card-q[role="button"]:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: -2px; border-radius: 6px; }
+.ask-card:not(.is-open) .ask-card-question { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-card-pics { flex: none; color: var(--color-foreground-subtlest); }
+.ask-card-line { display: flex; align-items: center; gap: 10px; padding: 8px 12px 9px; min-height: 24px; }
+.ask-card-lead { flex: none; display: inline-flex; color: var(--color-sys-purple-text); }
+.ask-card-lead svg { width: 14px; height: 14px; }
+.ask-card-lead.is-dot { width: 7px; height: 7px; margin: 0 3.5px; border-radius: 50%; background: var(--color-sys-blue); animation: glass-pulse 1.8s steps(6) infinite; }
+.ask-card-name { flex: none; font-weight: 600; }
+.ask-card-first { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-card.is-running .ask-card-first { color: var(--color-foreground-subtle); font-style: italic; }
+.ask-card.is-failed .ask-card-first, .ask-card.is-lost .ask-card-first { color: var(--color-sys-orange-text); white-space: normal; overflow-wrap: anywhere; }
+.ask-card.is-open:not(.is-running) .ask-card-first { visibility: hidden; }
+.ask-card-facts { flex: none; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ask-card-facts.is-warn { color: var(--color-sys-orange-text); }
+.ask-card-facts:empty, .ask-card-side:empty, .ask-card-acts:empty { display: none; }
+/* The rows of the session's pool the agent's launch passed, each with why (E15 step 8, AG-236). */
+.ask-card-passed { padding: 0 12px 8px 36px; font-size: var(--text-ui-sm); color: var(--color-sys-orange-text); overflow-wrap: anywhere; }
+.ask-card-side { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.ask-card-toggle { display: inline-flex; padding: 3px; border: 0; border-radius: 6px; background: none; color: var(--color-foreground-subtle); cursor: pointer; }
+.ask-card-toggle:hover { background: var(--color-hover); color: var(--color-foreground); }
+.ask-card-toggle svg { width: 14px; height: 14px; }
+.ask-card-body { padding: 10px 12px 2px; border-top: 1px solid var(--color-glass-sep); overflow-wrap: anywhere; }
+.ask-card-body.hidden { display: none; }
+.ask-card-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 10px; }
+.ask-card.is-open .ask-card-acts { padding-top: 8px; }
+.ask-card-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.sub-mark-send.is-quiet { border-color: var(--color-glass-sep); color: var(--color-foreground-subtle); }
+.sub-mark-send.is-quiet:hover:not(:disabled) { background: var(--color-hover); color: var(--color-foreground); }
+[data-motion="reduced"] .ask-card-lead.is-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ask-card-lead.is-dot { animation: none; } }
+
+/* The line over the composer for a draft that starts with a saved agent's tag: who gets it, and what they are shown. */
+.ask-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding: 0 6px 7px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ask-line.hidden { display: none; }
+.ask-who { font-weight: 600; color: var(--color-sys-purple-text); }
+.ask-to { margin-right: -2px; }
+.ask-stop, .ask-warn { flex-basis: 100%; color: var(--color-sys-orange-text); }
+.ask-line.is-held .ask-warn { flex-basis: auto; font-weight: 600; }
+.ask-line.is-stopped .ask-stop { font-weight: 600; }
+.ask-picks { display: inline-flex; flex-wrap: wrap; gap: 5px; flex-basis: 100%; padding-top: 5px; }
+.ask-pick { height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--color-glass-sep); background: var(--color-glass-card); font: 500 var(--text-ui-sm) var(--mono); color: var(--color-foreground); cursor: pointer; }
+.ask-pick:hover { border-color: color-mix(in oklab, var(--color-sys-purple) 55%, transparent); color: var(--color-sys-purple-text); }
+/* One per model family (E15 step 8, AG-241): the line's own choice, in the UI's face; chosen, it wears the agents' purple. */
+.ask-spread { margin-left: 4px; font-family: inherit; }
+.ask-spread[aria-pressed="true"] { border-color: color-mix(in oklab, var(--color-sys-purple) 55%, transparent); color: var(--color-sys-purple-text); }
+/* The same line while your next message overrules an answer the main agent was given (step 3): whose answer in the
+   orange an overruled card wears, its first line cut to one row, and a × that takes the overrule back. */
+.over-line { flex-wrap: nowrap; align-items: center; }
+.over-line > .ask-to { flex: none; }
+.over-line > .ask-who { flex: none; color: var(--color-sys-orange-text); }
+.over-line > .ask-facts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.over-x { flex: none; display: inline-flex; margin-left: auto; padding: 3px; border: 0; border-radius: 6px; background: none; color: var(--color-foreground-subtle); cursor: pointer; }
+.over-x:hover { background: var(--color-hover); color: var(--color-foreground); }
+.over-x:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: 1px; }
+.over-x svg { width: 13px; height: 13px; }
+/* A message that overrules an answer says so: on its bubble, on a note sent into the running turn, in the queue. */
+.u-overrules, .steer-state.steer-overrules, .queue-overrules { color: var(--color-sys-orange-text); }
+/* A message that named agents or teams with @ says whom, for the main agent to use (HarnessV4_OneAgent_Plan OA2). */
+.u-use { color: var(--color-sys-purple-text); }
+.u-flow, .u-parallel { color: var(--color-sys-cyan-text); }
+/* The turn's line on whom it named with @ and its main agent did not use (OA-D12). */
+.shim-note.turn-unused { color: var(--color-foreground-subtle); }
+/* Run as a flow, under a reply whose main agent offered it (OA6): its press sends /flow with the message's words. */
+.turn-offer { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+.turn-offer .zc-btn-ic { color: var(--color-sys-cyan-text); }
+.turn-offer-why { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+/* A plan offered first (the owner's plan mode of 11-06): how deep, side by side, then Plan or Just do it. */
+.turn-plan-offer { flex-direction: column; align-items: flex-start; gap: 8px; max-width: 600px; padding: 10px 12px; border: 1px solid var(--color-glass-sep); border-radius: var(--r-sm); background: var(--color-surface); }
+.tpo-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tpo-title { font-size: var(--text-ui-base); font-weight: 600; color: var(--color-foreground); }
+.tpo-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.tpo-depths { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--inst-btn); }
+.tpo-depth { padding: 3px 12px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); cursor: pointer; }
+.tpo-depth.is-on { background: var(--color-background); color: var(--color-foreground); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14); }
+.tpo-depth:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 70%, transparent); outline-offset: 1px; }
+.turn-plan-ready .zc-btn + .zc-btn { margin-left: -2px; }
+/* The chat's move to another machine, as its agent offered it: what goes, a line each, then Move. */
+.move-offer-what { display: flex; flex-direction: column; gap: 6px; }
+.move-offer-what p { margin: 0; overflow-wrap: anywhere; color: var(--color-foreground-subtle); }
+.move-offer-what p.is-err { color: var(--color-sys-red-text); }
+.move-offer-what .mv-wait-spin { margin-right: 6px; vertical-align: -2px; }
+.move-offer .tpo-row { gap: 8px; }
+.queue-overrules { flex: none; }
+/* An agent's tag after its name, in the composer's @ panel. */
+.slash-tagword { margin-left: 8px; font: 500 var(--text-ui-sm) var(--mono); color: var(--color-foreground-subtlest); }
+.slash-row.on .slash-tagword { color: rgba(255, 255, 255, 0.8); }
+
+/* An agent's thread beside the chat (panes/thread.js): its head, its conversation scrolling, its box. */
+.thp { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.thp > .thp-head { flex: none; display: flex; padding: 10px 12px; border-bottom: 1px solid var(--color-glass-sep); }
+.thp-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.thp-scroll > .sav-body { padding: 16px 14px 24px; gap: 22px; }
+/* Its foot gives way where the pane is short: a call that waits for you scrolls in the room left, its box whole under it,
+   so the answers are always in reach. */
+.thp > .sav-foot-box { flex: 0 1 auto; min-height: 0; margin: 0 10px 10px; }
+.sav-foot-box > .sav-asks { min-height: 0; overflow-y: auto; }
+.sav-foot-box > :not(.sav-asks) { flex-shrink: 0; }
+.thp-open svg { width: 14px; height: 14px; }
+
+/* The derived badge of the settings rows (Step 6 §1.4). The widgets' own look is instruments.css. */
+.src-derived { border-color: color-mix(in srgb, var(--color-icon-blue) 45%, transparent); color: var(--color-foreground); }

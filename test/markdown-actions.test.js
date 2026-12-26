@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { chromePage, chromeSkip } from "./helpers/chrome-page.js";
 import { agentRow } from "./helpers/side-view.js";
 import { until } from "./helpers/wait.js";
+import { HARNESS_SHEETS } from "./helpers/page-source.js";
 
 const first = "  alpha < beta && gamma\n\n  delta ";
 const second = "const snow = '❄';";
@@ -14,7 +15,7 @@ const row = agentRow("sa_1", { card: { tag: "reviewer", name: "Reviewer" },
 
 const PAGE = `<!doctype html><meta charset="utf-8">
 <link rel="stylesheet" href="/ui/harness/zc.css">
-<link rel="stylesheet" href="/ui/harness.css">
+${HARNESS_SHEETS}
 <link rel="stylesheet" href="/ui/harness/settings/settings.css">
 <link rel="stylesheet" href="/ui/harness/panes/panes.css">
 <link rel="stylesheet" href="/ui/harness/views/side.css">

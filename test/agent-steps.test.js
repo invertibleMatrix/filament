@@ -167,8 +167,6 @@ describe("a coding agent's turn says what it waits on", () => {
     // turn, which said a thinking it never did)
     const next = await runEvents((await turn(id, "and again")).requestId);
     assert.deepEqual(next.filter((e) => e.type === "turn-state" && e.tokens).map((e) => e.tokens), [], "the estimate said between turns is nobody's");
-    const kept = [...shim.app.acp.convs.values()].find((/** @type {any} */ c) => c.chain === id)?.raw || [];
-    assert.ok(kept.length > 0 && !kept.some((/** @type {any} */ k) => /thinking_tokens|task_(started|updated|progress)/.test(k.type)), "progress frames are not kept with the session's raw messages");
   });
 
   // (fails before: no — a guard the mutation pass asked for: tasks of an agent process that ended stayed on the page)

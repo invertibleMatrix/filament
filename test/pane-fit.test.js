@@ -6,7 +6,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fitPane, convBeside, roomHides, FLOAT_INSET, PANE_MIN_CONV, PANE_MIN } from "../src/ui/harness/lib/layout.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/harness/${p}`, import.meta.url), "utf8");
 
@@ -83,7 +83,7 @@ describe("the floating pane fitted to the window", () => {
     assert.match(shell, /setScreen: \(on\) => \{\n\s*mainFrame\.classList\.toggle\("screen-on", on\);\n(?:\s*\/\/[^\n]*\n)?\s*root\.classList\.toggle\("screen-up", on\);\n\s*header\.el\.inert = on;\n\s*splitRow\.inert = on;\n(?:\s*\/\/[^\n]*\n)?\s*if \(crumbSlot\) crumbSlot\.inert = crumbOff\(\);\n\s*\},/, "what it covers keeps no focus: keys go to the screen — the chat's crumb too, where the sidebar holds it");
     // The crumb is off under a screen, or while another machine's chat stands over the column.
     assert.match(shell, /function crumbOff\(\) \{\n\s*return root\.classList\.contains\("screen-up"\) \|\| root\.classList\.contains\("guest-up"\);/);
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\n\.main-frame\.screen-on > :is\(\.c-bar, \.split-row\), \.main-frame\.screen-on > \.split-row > \.pane-frame \{ visibility: hidden; \}/, "what it covers waits unseen, laid out as it was");
     // (fails before: yes — Phase 1's pictures: the floating pane's own rule made it visible, over Settings)
     assert.ok(css.indexOf(".main-frame.screen-on > :is(") > css.indexOf(".app-shell.pane-float.pane-float-open .pane-frame {"), "the floating pane too: the rule comes after the one that shows it");
@@ -95,7 +95,7 @@ describe("the floating pane fitted to the window", () => {
   // (fails before: yes — the owner's of 11-08: a drag begun on the line the edge draws over its handle sized nothing,
   // and only a second try a pixel off it did; in Chromium, elementFromPoint 2-3 px into the edge was .panes-edge itself)
   test("the panes' edge: its line takes no press, so a drag begun on it reaches the handle under it", () => {
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     const line = /\n\.panes-edge::after \{([^}]*)\}/.exec(css);
     assert.ok(line, "the edge's line");
     assert.match(line[1], /pointer-events: none;/);

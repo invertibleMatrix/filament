@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BAR_H, PANE_BAR_H, frameOf, overlayColors } from "../desktop/lib/frame.js";
 import { appFrame, hexOf, startAppFrame, startLentFrame } from "../src/ui/harness/lib/app-frame.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 
@@ -21,7 +22,7 @@ test("a harness window has no title bar of the system's: the controls over the t
   assert.deepEqual(frameOf({ platform: "darwin", dark: true }), { titleBarStyle: "hidden", titleBarOverlay: { color: "#1e1e21", symbolColor: "#a1a1aa", height: 48 }, trafficLightPosition: { x: 16, y: 16 } });
   assert.deepEqual(frameOf({ platform: "darwin", pane: true }).trafficLightPosition, { x: 16, y: 11 }, "centred in a popped pane's head");
   // the heights are the page's own rows'
-  assert.match(read("src/ui/harness.css"), new RegExp(`--bar-h: ${BAR_H}px;`));
+  assert.match(harnessCss(), new RegExp(`--bar-h: ${BAR_H}px;`));
   assert.match(read("src/ui/harness/panes/panes.css"), new RegExp(`\\.tile-head \\{\\n  display: flex; align-items: center; gap: 8px; height: ${PANE_BAR_H}px;`));
 });
 
@@ -31,9 +32,9 @@ test("the colours a page sends reach the window's controls only as two #rrggbb",
     assert.equal(overlayColors(bad), null, JSON.stringify(bad));
 });
 
-test("the app's main process: the harness and its popped panes get the frame, the dashboard keeps the system's; the colours come only from Filament's own page, read before use", () => {
+test("the app's main process: the harness and its popped panes get the frame; the colours come only from Filament's own page, read before use", () => {
   const main = read("desktop/main.js");
-  assert.match(main, /\.\.\.\(name === "harness" \? frameOf\(\{ dark: nativeTheme\.shouldUseDarkColors \}\) : \{\}\),/);
+  assert.match(main, /\.\.\.frameOf\(\{ dark: nativeTheme\.shouldUseDarkColors \}\),/);
   assert.match(main, /\.\.\.frameOf\(\{ dark: nativeTheme\.shouldUseDarkColors, pane: true \}\),/);
   // The harness window's colours kept for the rail's page too (the owner's remote Filament of 11-06, Part 3), as read.
   assert.match(main, /ipcMain\.on\("filament:title-bar", \(e, c\) => \{\n    const w = paneOf\(e\),\n      colors = overlayColors\(c\);\n    if \(!w \|\| !colors\) return;\n    if \(w === windows\.get\("harness"\)\) \{\n      chrome = colors;\n      rail\?\.paint\(\);\n[^\n]*\n      if \(rail && rail\.active\(\) !== LOCAL_ID\) return;\n    \}\n    \/\/ A Mac's buttons wear the system's own colours: setTitleBarOverlay is Windows' and Linux's\.\n    if \(process\.platform === "darwin"\) return;\n    try \{\n      w\.setTitleBarOverlay\(colors\);/);
@@ -168,7 +169,7 @@ test("a Mac's buttons at the row's left end: html.app-frame-left on while they s
   /** @type {any} */ (win.wco).getTitlebarAreaRect = () => ({ x: 0, y: 0, width: 1140, height: 48 });
   startAppFrame({ colors: () => win.theme, win: win.win, doc: win.doc });
   assert.ok(win.classes.has("app-frame") && !win.classes.has("app-frame-left"));
-  const css = read("src/ui/harness.css");
+  const css = harnessCss();
   assert.match(css, /--wco-l: env\(titlebar-area-x, 0px\);/, "no rail beside the page takes any of it (the owner's of 11-08)");
   assert.doesNotMatch(css, /--rail-in/);
   assert.match(css, /html\.app-frame-left \.sess-top \{ padding-left: calc\(var\(--wco-l\) \+ 6px\); \}/);
@@ -303,7 +304,7 @@ test("the page's rows: the header out of the frame as the bar; empty parts drag 
   assert.match(shell, /const mainFrame = h\("section", \{ class: "main-frame" \}, titleBar \? null : header\.el, splitRow\);/);
   assert.match(shell, /const contentCol = h\("div", \{ class: "content-col" \}, viewBar, titleBar \? header\.el : dragStrip, mainFrame\);/);
   assert.match(shell, /root\.classList\.toggle\("screen-up", on\);/);
-  const css = read("src/ui/harness.css");
+  const css = harnessCss();
   assert.match(css, /html\.app-frame :is\(\.c-bar, \.sess-top, \.collapsed-strip, \.view-bar\) \{ -webkit-app-region: drag; \}/);
   assert.match(css, /html\.app-frame :is\(\.c-bar, \.sess-top, \.collapsed-strip, \.view-bar\) :is\(button, a, input, select, textarea, label, summary, \[role\], \[tabindex\], \[contenteditable="true"\], \[draggable="true"\]\) \{\n  -webkit-app-region: no-drag;/);
   assert.match(css, /html\.app-frame \.c-right \{ padding-right: calc\(var\(--wco-r\) \+ 4px\); \}/);

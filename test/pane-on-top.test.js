@@ -18,7 +18,7 @@ import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 /** @param {string} f */
@@ -539,7 +539,7 @@ describe("the header's tabs and the views host", () => {
     assert.deepEqual([frame.classList.contains("view-pane"), frame.classList.contains("view-browser")], [true, false], "Watch live opens the Browser from another pane");
     views.show("chat");
     assert.equal(frame.classList.contains("view-browser"), false);
-    assert.match(readFileSync("src/ui/harness.css", "utf8"), /\n\.conv-frame\.view-browser > \.dock \.browser-line \{ display: none; \}/);
+    assert.match(harnessCss(), /\n\.conv-frame\.view-browser > \.dock \.browser-line \{ display: none; \}/);
   });
 
   // (fails before: yes — a chat with no session had no tabs at all)

@@ -62,7 +62,7 @@ const pluginFiles = pluginProjects
 const read = (f) => readFileSync(join(ROOT, f), "utf8");
 
 /** The pages Filament serves, and the app's sheet. */
-const PAGES = ["src/ui/harness.html", "src/ui/harness.css", "src/ui/pair.html", "src/ui/embed.html", "src/ui/tray-card.html"];
+const PAGES = ["src/ui/harness.html", "src/ui/harness.css", ...readdirSync(join(ROOT, "src/ui/harness/css")).map((f) => `src/ui/harness/css/${f}`), "src/ui/pair.html", "src/ui/embed.html", "src/ui/tray-card.html"];
 
 // What the tree measures right now.
 function measure() {

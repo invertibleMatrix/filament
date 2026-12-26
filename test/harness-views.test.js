@@ -20,7 +20,7 @@ import { planCount } from "../src/ui/harness/views/plan.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { agentRow, sideIO, sideSeams } from "./helpers/side-view.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -656,7 +656,7 @@ describe("Views V2: the side pane", () => {
   // transcript and the empty chat made room for it; proposal_ux §3.1: the header runs over the chat and the panes alike,
   // the panes under it)
   test("the floating pane: the chat's parts make room for it — the dock, the conversation, the Plan, Team and Side views; the header is above it", () => {
-    const sheets = ["harness.css", "harness/aqua.css", "harness/views/views.css", "harness/views/side.css"].map((p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8")).join("\n");
+    const sheets = [harnessCss(), ...["harness/aqua.css", "harness/views/views.css", "harness/views/side.css"].map((p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8"))].join("\n");
     const yielding = [...sheets.matchAll(/([^{}]+)\{[^{}]*padding-right: var\(--pane-step\)[^{}]*\}/g)].map((m) => m[1]).join(",");
     for (const part of ["dock", "transcript", "empty-chat", "vw-plan", "vw-team", "vw-side", "vw-pane"]) assert.match(yielding, new RegExp(`\\.app-shell\\.pane-float-open \\.${part}\\b`), part);
     assert.match(sheets, /--pane-step: min\(calc\(var\(--pane-w, 0px\) \+ 16px\), max\(0px, 100% - 320px\)\);/, "the pane's width, short of what leaves the chat 320 px");
@@ -704,7 +704,7 @@ describe("Views V2: the side pane", () => {
     assert.match(rule(".tg-card"), /min-width: 0;/);
     assert.match(rule(".tg-kv"), /grid-template-columns: 88px minmax\(0, 1fr\);/);
     assert.match(rule(".tg-kv dd"), /overflow-wrap: anywhere;/);
-    const hc = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const hc = harnessCss();
     // (fails before: yes — the header's Agents pill shed its word at 560px; HarnessV4_Tasks E15 step 5 took the pill)
     assert.doesNotMatch(css + hc, /\.spw\b|\.spw-|widget-subagents/, "nothing of the Agents pill or its panel is styled any more");
     assert.match(hc, /\n\.hdr-editor, \.hdr-help, \.pbtn-more \{ flex: none;/, "the header's own buttons never shrink");

@@ -45,7 +45,7 @@ export function createLoginFiles({ dir, runtime = RUNTIME, helper = LOGIN_HELPER
     } catch {}
     const tmp = `${file}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, text, { mode: 0o600 });
+      writeFileSync(tmp, text, { mode: 0o600, flush: true });
       replaceFileSync(tmp, file);
     } catch (e) {
       tryRemoveFileSync(tmp);

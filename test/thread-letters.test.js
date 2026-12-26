@@ -24,7 +24,7 @@ import { letterCard, startCard, threadsWaitRow } from "../src/ui/harness/convers
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { holdsRow, mergedTurns, placeBoundary, transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { createTimeline } from "../src/ui/harness/conversation/timeline.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 /** What each element waits to be seen to do (lib/when-shown.js): the page's watcher, which a test fires. @type {{ fn: (entries: any[]) => void, el: any }[]} */
 const watched = [];
@@ -173,7 +173,7 @@ describe("the cards drawn", () => {
     assert.equal(text.textContent, "**not bold**\n<b>nor this</b>", "plain text: no markdown, no markup");
     assert.equal(text.querySelector("b"), null);
     assert.equal(card.getAttribute("style"), `--lt-lines:${LETTER_LINES}`);
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.lt-text \{[^}]*-webkit-line-clamp: var\(--lt-lines, 6\);[^}]*overflow: hidden;/, "held to its lines");
     assert.match(css, /\.lt-text\.open \{[^}]*-webkit-line-clamp: unset;/);
     const more = card.querySelector(".lt-more");
@@ -264,7 +264,7 @@ describe("the cards drawn", () => {
     assert.deepEqual(texts(host, ".threads-wait-words"), ["Waiting for 1 thread. It continues when the thread writes."]);
     tl.threadsWaiting(0);
     assert.equal(host.querySelector(".threads-wait"), null, "a letter came: its turn runs, the line goes");
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.transcript-tail:has\([^{]*\):has\(> \.transcript-threads-wait:empty\) \{ display: none; \}/, "the tail stays shown while the line stands in it");
     assert.equal(threadsWaitRow(3).getAttribute("data-threads"), "3");
   });

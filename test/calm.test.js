@@ -113,7 +113,7 @@ describe("settings are labelled in words (LD-D10, F16)", () => {
     assert.equal(textOf(labelIn({ label: "Recall per turn" })), "Recall per turn|turnTokens", "a widget's own words, else the setting's");
     assert.equal(textOf(labelIn({ density: "compact" })), "Turn tokens", "a compact row: the words alone");
     assert.match(src("ui/lib/settings/settings.css"), /\.knob-key \{[^}]*font-family: var\(--mono\)/, "the key in mono");
-    for (const f of ["ui/lib/settings/settings.css", "ui/harness/aqua.css", "ui/harness.css"]) {
+    for (const f of ["ui/lib/settings/settings.css", "ui/harness/aqua.css", "ui/harness/css/rows.css"]) {
       assert.equal(/\.knob-label \{[^}]*font-family/.test(src(f)), false, `${f}: the words in the page's own face`);
     }
   });

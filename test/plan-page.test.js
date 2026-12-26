@@ -19,6 +19,7 @@ import { BOX, boxesOf } from "../src/ui/harness/lib/graph-boxes.js";
 import { drawGraph, layoutOf, lightLines, linesSvg, planText, rearrangeWords, zoomOf, zoomStep } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan } from "../src/ui/harness/views/plan.js";
 import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const T0 = 1_000_000;
 const NOW = T0 + 320_700;
@@ -1101,7 +1102,7 @@ describe("the review of 67038d835", () => {
   // (fails before: yes — its 10: the Plan's marks drawn elsewhere breathed and turned on where the app's Animations
   // were Reduced, which the Plan's own marks hold still for; only the system's setting stilled them)
   test("the Plan's marks elsewhere — the pane button's dot, the status panel's spinner, the plan card's — hold still where Animations are Reduced", () => {
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     for (const sel of [".pbtn-works", ".plan-ic.doing.is-live"]) assert.ok(css.includes(`\n[data-motion="reduced"] ${sel} { animation: none; }`), sel);
     const status = readFileSync(new URL("../src/ui/harness/conversation/status.css", import.meta.url), "utf8");
     assert.ok(status.includes('\n[data-motion="reduced"] :is(.sp-plan-ic.is-live, .sp-now-ic.is-live) { animation: none; }'), "the status panel's");

@@ -12,7 +12,7 @@ import { projectCountWords } from "../src/ui/harness/lib/labels.js";
 import { h } from "../src/ui/lib/dom.js";
 import { agentRow, NOW } from "./helpers/side-view.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/harness/${p}`, import.meta.url), "utf8");
 
@@ -331,7 +331,7 @@ describe("the left bar's parts", () => {
     assert.match(shell, /WIDE_SIDE = 300/);
     assert.match(shell, /WIDE_WINDOW = 2200/);
     assert.match(shell, /classList\.toggle\("wide", /);
-    assert.match(src("../harness.css"), /\.side-frame\.wide \.row-two/);
+    assert.match(harnessCss(), /\.side-frame\.wide \.row-two/);
   });
 
   test("Now reads only while the page is seen, from where it stopped, and draws only when a row moved", () => {
@@ -538,9 +538,9 @@ describe("Now: one chat, one place in the left bar", () => {
     // (test/update-notice.test.js, test/tour-notice.test.js, test/community.test.js, test/star.test.js); no notice
     // about usage stats (the owner's of 11-26).
     assert.match(bar, /yourRow\),\n\s+scrollRegion,\n(?:\s+\/\/[^\n]*\n)*\s+ideNotice\(\{[^\n]*\}\)\.el,\n(?:\s+\/\/[^\n]*\n)*\s+\.\.\.\(overload \? \[overload\.el\] : \[\]\),\n(?:\s+\/\/[^\n]*\n)*\s+updateNotice\(\)\.el,\n(?:\s+\/\/[^\n]*\n)*\s+\.\.\.movedCards\.map\(\(card\) => card\.el\),\n(?:\s+\/\/[^\n]*\n)*\s+\.\.\.\(tourCard \? \[tourCard\.el\] : \[\]\),\n(?:\s+\/\/[^\n]*\n)*\s+communityNotice\(\{[^\n]*\}\)\.el,\n(?:\s+\/\/[^\n]*\n)*\s+starNotice\(\{[^\n]*\}\)\.el,\n\s+library,\n\s+fly,\n\s+\);/, "no slot of Now's beside it");
-    assert.match(src("../harness.css"), /\.now-slot \{ flex: none; \}/);
-    assert.doesNotMatch(src("../harness.css"), /\.now-slot \{[^}]*(max-height|overflow)/, "no scroll of its own");
-    assert.match(src("../harness.css"), /\.now-slot\.is-foot \{ padding: 4px 0 12px;/, "under the projects, the room the list leaves at the region's foot, under its fade");
+    assert.match(harnessCss(), /\.now-slot \{ flex: none; \}/);
+    assert.doesNotMatch(harnessCss(), /\.now-slot \{[^}]*(max-height|overflow)/, "no scroll of its own");
+    assert.match(harnessCss(), /\.now-slot\.is-foot \{ padding: 4px 0 12px;/, "under the projects, the room the list leaves at the region's foot, under its fade");
     assert.match(src("bar-flight.js"), /const LISTS = "\.sess-scroll";/, "a flight meets the one list's edge");
     assert.match(bar, /place: true,\n(?:\s+\/\/[^\n]*\n)?\s+hearsProgress: true,\n\s+held: \(\) => hold\.held\(\),/);
     // A pinned chat under Pinned with its threads (thread-fold.test.js), the rest by time.

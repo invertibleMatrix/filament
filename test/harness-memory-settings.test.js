@@ -12,6 +12,7 @@ import { renderMemory, SIDE_WORDS, UNSET_WORDS } from "../src/ui/harness/setting
 import { renderMemoryBrowser, scopeFor } from "../src/ui/harness/library/memory.js";
 import { triggerParts, eventWords, whoWords } from "../src/ui/lib/claims.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const RULE = {
   id: "i12", kind: "rule", text: "never run npm test bare here; run it as env -u CLAUDECODE npm test", status: "confirmed", trust: "user said", sure: 0.95, backed: 2, flags: [],
@@ -293,7 +294,7 @@ test("Add: remembered as the owner's word where the page stands; Save waits for 
   assert.ok("disabled" in button(body, "Add").attrs, "one at a time");
   assert.ok("disabled" in button(body, "Save").attrs, "nothing to save yet");
   // ...and they look it: the harness dims a small button that is disabled (M6-7: Save looked live on an empty field).
-  assert.match(readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8"), /^button\.sm:disabled \{ opacity: 0\.45; cursor: default; \}$/m);
+  assert.match(harnessCss(), /^button\.sm:disabled \{ opacity: 0\.45; cursor: default; \}$/m);
   button(card(), "How to").dispatch("click");
   const field = () => all(card(), "mset-field")[0];
   assert.equal(field().attrs.placeholder, "How to <goal>: 1. <step> 2. <step>");

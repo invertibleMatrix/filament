@@ -18,6 +18,7 @@ import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 import { placeBoundary } from "../src/ui/harness/conversation/history.js";
 import { keepOutputs, createTimeline } from "../src/ui/harness/conversation/timeline.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 /** A round of two commands that ended, with what they printed. */
 const events = [
@@ -143,7 +144,7 @@ test("a card you closed takes its row with it; brought back, its row comes with 
     tl.render({ turns: [turn()], live: null });
     assert.equal(/** @type {any} */ (host.querySelector(".boundary-row")).classList.contains("hidden"), false, "brought back: its row with it");
     // A slot whose rows all stand closed takes no room either: the turn's gap went with an empty slot alone.
-    assert.match(readFileSync("src/ui/harness.css", "utf8"), /\n\.boundaries:not\(:has\(> :not\(\.hidden\)\)\) \{ display: none; \}/);
+    assert.match(harnessCss(), /\n\.boundaries:not\(:has\(> :not\(\.hidden\)\)\) \{ display: none; \}/);
     assert.match(readFileSync("src/ui/harness/aqua.css", "utf8"), /\n\.turn > \.boundaries:not\(:has\(> :not\(\.hidden\)\)\) \{ display: none; \}/);
   } finally {
     for (const k of KEYS) /** @type {any} */ (chipActions)[k] = null;

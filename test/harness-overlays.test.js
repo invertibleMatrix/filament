@@ -5,8 +5,7 @@
 // enough to build and place a popover — and loads the module after it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 /** @type {Record<string, ((e: any) => void)[]>} */
 const winListeners = {};
@@ -225,7 +224,7 @@ const zOf = (css, sel) => {
 // (fails before: yes — the owner's screenshot of 10-28: a command's Stop, pressed in the status popover, asked its
 // confirm under that popover, which drew over the dim at 60 to the dialog's 56)
 test("a confirm asked from inside a popover stands over it; Esc goes back to the popover, the focus where it was", () => {
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   const dz = zOf(css, ".zc-dialog-overlay");
   assert.ok(dz >= zOf(css, ".zc-popover") && dz >= zOf(css, ".zc-menu"), `a dialog's layer (${dz}) is the popovers' and menus' own, or over it`);
   const { content, heard, p } = opened();

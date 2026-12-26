@@ -55,5 +55,5 @@ test("commands catalog: memory's commands are switched off by their own switch a
   assert.doesNotMatch(off?.intro || "", /turn it on/);
   const switched = memory({ memory: { commands: { enabled: false } } });
   assert.equal(switched?.enabled, false);
-  assert.match(switched?.intro || "", /Memory commands are switched off under Memory → Settings → commands\./);
+  assert.match(switched?.intro || "", /Memory commands are switched off in Settings › Memory \(commands\)\./);
 });

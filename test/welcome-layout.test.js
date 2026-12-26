@@ -2,10 +2,11 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { chromePage, chromeSkip } from "./helpers/chrome-page.js";
+import { HARNESS_SHEETS } from "./helpers/page-source.js";
 
 const PAGE = `<!doctype html><meta charset="utf-8">
 <link rel="stylesheet" href="/ui/harness/zc.css">
-<link rel="stylesheet" href="/ui/harness.css">
+${HARNESS_SHEETS}
 <link rel="stylesheet" href="/ui/harness/settings/settings.css">
 <link rel="stylesheet" href="/ui/harness/views/welcome.css">
 <link rel="stylesheet" href="/ui/harness/aqua.css">

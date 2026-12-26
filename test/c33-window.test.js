@@ -116,7 +116,7 @@ describe("through the app", () => {
     assert.deepEqual(await refused({ tokens: null }), [409, "nobody has said this model's window here: there is nothing to take back"]);
     const wide = await open("known-1");
     assert.deepEqual(await windowOf(wide), { tokens: 64_000, source: "operator", model: "known-1", sent: "known-1", settable: true, own: false });
-    assert.deepEqual(await refused({ tokens: null }, wide), [409, "this window is said on a wider row of the upstream's model table: the dashboard's Model tune page changes it"]);
+    assert.deepEqual(await refused({ tokens: null }, wide), [409, "this window is said on a wider row of the upstream's model table: the model's Tune in Settings › Providers changes it"]);
     // Said here all the same: the model's own row, over the wider one, which keeps its word for the siblings.
     assert.equal((await (await put(wide, { tokens: 32_000 })).json()).window.tokens, 32_000);
     assert.deepEqual([table()["known-1"], table()["known-"]], [{ contextTokens: 32_000 }, { contextTokens: 64_000 }]);

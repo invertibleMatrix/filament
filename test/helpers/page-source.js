@@ -23,3 +23,10 @@ export function appSource() {
   }
   return text;
 }
+
+/** The page's own sheets after harness.css, in the order it links them. */
+const PARTS = Object.freeze(["shell", "conversation", "composer", "overlays", "rows", "glass"]);
+/** The page's own sheet as one text: harness.css and its parts (harness/css/*.css), in the order the page links them. @returns {string} */
+export const harnessCss = () => [new URL("../harness.css", HARNESS), ...PARTS.map((n) => new URL(`css/${n}.css`, HARNESS))].map((f) => readFileSync(f, "utf8")).join("\n");
+/** Their links, for a page a test makes. */
+export const HARNESS_SHEETS = ["harness.css", ...PARTS.map((n) => `harness/css/${n}.css`)].map((f) => `<link rel="stylesheet" href="/ui/${f}">`).join("");

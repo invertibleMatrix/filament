@@ -254,7 +254,7 @@ export class UsageCalls {
           // What is kept already stands: the log's line says the same call again.
           const rows = new Map(before.map((r) => [r.i, r]));
           for (const r of rowsIn(existsSync(file) ? readFileSync(file, "utf8") : "")) rows.set(r.i, r);
-          writeFileSync(`${file}.tmp`, [...rows.values()].sort((a, b) => a.t - b.t).map((r) => `${JSON.stringify(r)}\n`).join(""));
+          writeFileSync(`${file}.tmp`, [...rows.values()].sort((a, b) => a.t - b.t).map((r) => `${JSON.stringify(r)}\n`).join(""), { flush: true });
           replaceFileSync(`${file}.tmp`, file);
         }
         const at = new Date();

@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { SEARCH_ROWS } from "../src/ui/harness/settings/machine-words.js";
 import { chromePage, chromeSkip } from "./helpers/chrome-page.js";
+import { HARNESS_SHEETS } from "./helpers/page-source.js";
 
 const html = `<!doctype html><html lang="en" class="theme-zai-dark"><meta charset="utf-8">
 <link rel="stylesheet" href="/ui/harness/zc.css">
-<link rel="stylesheet" href="/ui/harness.css">
+${HARNESS_SHEETS}
 <link rel="stylesheet" href="/ui/harness/settings/settings.css">
 <link rel="stylesheet" href="/ui/harness/aqua.css">
 <link rel="stylesheet" href="/ui/harness/parts.css">
@@ -52,11 +53,11 @@ const html = `<!doctype html><html lang="en" class="theme-zai-dark"><meta charse
       if (init?.method) calls.push([init.method, route]);
       if (route === "/remote/pair") return { id: "p1", code: "ABCD-EFGH", expiresAt: Date.now() + 300000, links: ["https://studio.local/ui/pair.html#code=ABCD-EFGH"] };
       if (route === "/state") return { machine: { name: "Workstation" }, ...(reader ? { viewer: "remote", device: reader } : { viewer: "local", ownerless: { count: 0, refused: true } }), config: { server: { lan: { enabled: true, port: 20343 }, tailscale: { serve: true } } } };
-      if (route === "/schema") return { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20345 } }, link: { enabled: leaf, port: { ...leaf, type: "number", default: 20348 }, outsidePort: { ...leaf, type: "number", default: 0 }, name: { ...leaf, type: "string", default: "" } }, tailscale: { serve: leaf, trustOwnLogin: leaf }, awake: { ...leaf, type: "enum", default: "power" }, same: { memories: { ...leaf, default: true } } }, ui: { desk: { overload: leaf } } } };
+      if (route === "/schema") return { config: { server: { lan: { enabled: leaf, port: { ...leaf, type: "number", default: 20345 } }, link: { enabled: leaf, port: { ...leaf, type: "number", default: 20348 }, outsidePort: { ...leaf, type: "number", default: 0 }, name: { ...leaf, type: "string", default: "" } }, tailscale: { serve: leaf, trustOwnLogin: leaf }, awake: { ...leaf, type: "enum", default: "power" }, same: { settings: { ...leaf, default: true }, memories: { ...leaf, default: true } } }, ui: { desk: { overload: leaf } } } };
       if (route === "/remote/lan") return { listening: { port: 20343 }, addresses: ["https://workstation-in-the-back-office.local:20343", "https://192.168.0.7:20343"], fingerprint: "AB:".repeat(31) + "CD", platform: "win32", firewall: { fix: true, words: "Windows Firewall keeps other machines on this network from reaching Filament." } };
       if (route === "/remote/link") return { on: false, listening: 0, outside: 0, address: "", open: false, behind: "", words: "", reachedAt: 0 };
       if (route === "/remote/tailscale") return { installed: true, running: true, name: "workstation.tail1234.ts.net", address: "https://workstation.tail1234.ts.net", https: true };
-      if (route === "/group") return { machines: [{ mark: "s", id: "studio", name, kind: "desktop", role: "own", by: [{ here: true }], brought: [], memories: { at: 1, words: "" } }] };
+      if (route === "/group") return { machines: [{ mark: "s", id: "studio", name, kind: "desktop", role: "own", by: [{ here: true }], brought: [], memories: { at: 1, words: "" }, settings: { at: 1, words: "" } }] };
       if (route === "/remote/devices/two") return { device: Object.assign(agents, { grants: { ...agents.grants, ...init.body.grants } }) };
       if (route === "/remote/devices") return { devices: [studio, agents, ...browsers] };
       return { config: {} };

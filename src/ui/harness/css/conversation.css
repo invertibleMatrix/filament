@@ -1,0 +1,1164 @@
+/* The conversation: the empty chat, the messages and what stands under them, the cards that ask, the work of a turn —
+   its calls, files and pictures —, the panes' rows of it, and a stopped or cut turn's words. */
+
+.empty-chat {
+  position: absolute;
+  inset: 0 0 96px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  color: var(--color-foreground);
+  animation: greet-in 180ms var(--ease);
+}
+.empty-chat.hidden { display: none; }
+/* With the Start board under the chooser (HarnessV3-NewTask) the page is taller than the frame: it scrolls, top first,
+   in the frame's own flow — between the header and the dock, so the composer never covers its last card. The draft's
+   empty transcript gives it the room. */
+.empty-chat.has-board {
+  position: relative; inset: auto; flex: 1; min-height: 0;
+  justify-content: flex-start; gap: 18px; overflow-y: auto; padding: max(28px, 5vh) 0 24px; overscroll-behavior: contain;
+}
+.frame > .empty-chat:not(.has-board):has(~ .dock .account-stop:not(.hidden)) {
+  position: relative; inset: auto; flex: 1; min-height: 0; overflow-y: auto; justify-content: safe center;
+}
+.frame > .transcript:has(~ .empty-chat:not(.hidden)):has(~ .dock .account-stop:not(.hidden)) { flex: 0 1 auto; }
+.frame > .transcript:has(~ .empty-chat.has-board:not(.hidden)) { display: none; }
+.empty-chat .greet {
+  position: relative; z-index: 1;
+  width: 100%; max-width: 42rem;
+  font-size: 30px; font-weight: 500; line-height: 1.2;
+  text-align: center; padding: 0 16px; margin: 0;
+}
+.greet-measure {
+  position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; pointer-events: none;
+  font-size: 30px; line-height: 1.2; height: 0; overflow: hidden;
+}
+.chooser { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 4px; max-width: 100%; font-size: var(--text-ui-base); color: var(--color-foreground-subtle); position: relative; z-index: 1; }
+.chooser-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 15rem;
+  border: 0; cursor: pointer; border-radius: 999px; padding: 3px 8px 3px 10px; font-size: var(--text-ui-base); font-weight: 600;
+  color: color-mix(in oklab, var(--color-sys-blue-text) 70%, var(--color-foreground)); background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent);
+}
+.chooser-chip:hover { background: color-mix(in oklab, var(--color-sys-blue) 22%, transparent); }
+.chooser-chip .chooser-ic { color: inherit; }
+.chooser-ic { display: flex; color: var(--color-foreground-subtle); }
+.chooser-ic svg, .chooser-chev svg { width: 16px; height: 16px; }
+.chooser-chev svg { width: 14px; height: 14px; }
+.chooser-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The Space a chat in the chosen folder works in (the Designer's walk of 10-29), one quiet line under the chooser. */
+.chooser-space { margin: 4px auto 0; max-width: 560px; text-align: center; font-size: var(--text-ui-sm, 12px); color: var(--color-foreground-subtle); }
+.chooser-space[hidden] { display: none; }
+/* A view-only device's new chat (p4-view-ui): what it may do, where the chooser and the Start would stand. */
+.chooser-view-only { margin: 4px auto 0; max-width: 520px; text-align: center; font-size: var(--text-ui-base); line-height: 1.5; color: var(--color-foreground-subtle); }
+/* Words kept from before, put back in the box, with Clear (the Designer's second walk of 10-29). */
+.chooser-kept { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 4px auto 0; font-size: var(--text-ui-sm, 12px); color: var(--color-foreground-subtle); }
+.chooser-kept[hidden] { display: none; }
+.chooser-search-row { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--color-border); }
+.chooser-search { flex: 1; border: 0; background: none; color: inherit; font-size: var(--text-ui-base); outline: none; }
+.chooser-search-ic { display: flex; color: var(--color-foreground-subtlest); }
+.chooser-search-ic svg { width: 14px; height: 14px; }
+.chooser-empty { padding: 8px; font-size: var(--text-ui-base); color: var(--color-foreground-subtlest); }
+/* The folder's path and branch after the project's chip, quiet. */
+.works-in-where { margin-left: 6px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); overflow-wrap: anywhere; }
+.works-in-where:empty { display: none; }
+/* Works in (HarnessV4_Git_Plan step 5; proposal_ux §4.13): the Start's second question — This folder, Another worktree
+   with its menu, A new worktree with its branch's name beside them — and for a new worktree the line under the row:
+   what it gets a copy of, what the send will do, and a mark: the name free, or why not. */
+.works-in-ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.works-in-seg { grid-auto-columns: auto; }
+.works-in-seg .inst-seg-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; max-width: 20rem; }
+.works-in-other-text { overflow: hidden; text-overflow: ellipsis; }
+.works-in-ic, .works-in-chev { display: flex; flex: none; }
+.works-in-ic svg { width: 14px; height: 14px; }
+.works-in-chev svg { width: 13px; height: 13px; }
+.works-in-namechip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 10px; border-radius: 8px;
+  background: var(--inst-seg-bg); color: var(--inst-label);
+}
+.works-in-namechip:focus-within { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 55%, transparent); }
+.works-in-name {
+  width: 14rem; min-width: 6rem; border: 0; background: none; color: inherit; outline: none;
+  font-family: var(--mono); font-size: var(--text-ui-sm);
+}
+.works-in-note { font-size: var(--text-ui-sm); color: var(--inst-label-3); overflow-wrap: anywhere; }
+.works-in-note:empty { display: none; }
+.works-in-line { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.works-in-row { display: flex; align-items: center; gap: 8px; }
+.works-in-k { flex: none; color: var(--inst-label-2); }
+.works-in-said { display: flex; flex-direction: column; gap: 4px; }
+.works-in-say { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.works-in-say:empty { display: none; }
+.works-in-mark { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--color-success); }
+.works-in-mark.is-bad { color: var(--color-sys-red-text); }
+.works-in-mark:empty { display: none; }
+.works-in-mark-ic { display: flex; }
+.works-in-mark-ic svg { width: 14px; height: 14px; }
+.works-in-repos[aria-pressed="true"] { color: var(--color-sys-blue-text); background: var(--inst-seg-bg); }
+.works-in-line .wt-copy.set-hidden { display: none; }
+.repo-picker, .repo-content, .repo-set { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.repo-picker p, .repo-set p { margin: 0; overflow-wrap: anywhere; }
+.repo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.repo-row .repo-path, .repo-input { flex: 1 1 12rem; min-width: 0; }
+.repo-path, .repo-preview { display: block; overflow-wrap: anywhere; }
+.repo-path input { vertical-align: middle; margin: 0 8px 0 0; }
+.repo-path small, .repo-preview small { display: block; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.repo-preview { padding-block: 3px; }
+.repo-error, .repo-preview .repo-error { color: var(--color-sys-red-text); overflow-wrap: anywhere; }
+.repo-row .repo-error { flex-basis: 100%; }
+.repo-content > strong, .repo-set { border-top: 1px solid var(--color-border); padding-top: 10px; }
+.repo-input, .repo-picker select {
+  box-sizing: border-box; max-width: 100%; padding: 6px 8px; color: inherit; background: var(--inst-seg-bg);
+  border: 1px solid var(--color-border); border-radius: 6px; font: inherit;
+}
+.repo-picker select { max-width: min(16rem, 100%); }
+.repo-picker summary { cursor: pointer; }
+.repo-picker .repo-message:empty { display: none; }
+.repo-manager .zc-dialog-foot { flex-wrap: wrap; }
+.repo-picker progress { width: 100%; accent-color: var(--color-sys-blue); }
+/* What a new worktree gets a copy of (HarnessV4_Four_Plan FO-D34), on the line above and on the Move sheet: each entry
+   a switch with its size, "not here" dimmed, the total, where the list comes from, and Edit the list…. */
+.wt-copy { align-items: flex-start; }
+.wt-copy .works-in-k { line-height: 24px; }
+.wt-copy-body { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; line-height: 24px; }
+.wt-copy-entry { display: inline-flex; align-items: center; gap: 5px; min-width: 0; cursor: pointer; }
+.wt-copy-entry input { margin: 0; }
+.wt-copy-name { font-family: var(--mono); overflow-wrap: anywhere; color: var(--color-foreground); }
+.wt-copy-size { color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+.wt-copy-entry.is-off .wt-copy-name { color: var(--color-foreground-subtlest); text-decoration: line-through; }
+.wt-copy-entry.is-missing { cursor: default; }
+.wt-copy-entry.is-missing .wt-copy-name { color: var(--color-foreground-subtlest); }
+.wt-copy-total, .wt-copy-from { color: var(--color-foreground-subtle); }
+.mv-sheet .wt-copy { display: flex; gap: 8px; margin: 0 2px 12px; font-size: var(--text-ui-sm); color: var(--aq-label-3); }
+.mv-sheet .wt-copy[hidden] { display: none; }
+@keyframes greet-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Just above where the transcript ends, whatever the dock under it holds (timeline.js sets `--tail-gap`). */
+.to-bottom {
+  position: absolute; bottom: calc(var(--tail-gap, 136px) + 12px); left: 50%; transform: translateX(-50%);
+  border: 1px solid var(--color-border); border-radius: 999px; padding: 5px 14px;
+  background: var(--color-card); color: inherit; font-size: var(--text-ui-sm); cursor: pointer;
+}
+
+.turn { display: flex; flex-direction: column; gap: 12px; contain: layout style; }
+/* A turn off the screen is neither laid out nor painted (HarnessV4_Worktrees_Plan S2): a chat's sixty turns cost only
+   the few in view, when it opens and on each frame a running turn changes. One never drawn holds a turn's usual
+   height, one drawn before its own; what pokes past its edge (a focus ring) is painted a little way out. */
+.transcript-inner > .turn { content-visibility: auto; contain-intrinsic-size: auto 480px; overflow-clip-margin: 8px; }
+.turn-hl { animation: turn-hl 1200ms var(--ease); }
+@keyframes turn-hl { 0% { background: color-mix(in srgb, var(--color-icon-blue) 14%, transparent); } 100% { background: transparent; } }
+.u { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.u-bubble-wrap { position: relative; max-width: min(36rem, 100%); }
+.u-bubble {
+  background: var(--color-secondary);
+  border-radius: 8px;
+  padding: 12px 16px;
+  white-space: pre-wrap; word-break: break-word;
+  font-size: var(--text-ui-base); line-height: 1.55; color: var(--color-foreground);
+  display: -webkit-box; -webkit-line-clamp: 12; -webkit-box-orient: vertical; overflow: hidden;
+}
+.u-bubble.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.u-clamp {
+  position: absolute; right: 6px; bottom: 6px;
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--color-background); box-shadow: 0 1px 3px color-mix(in srgb, var(--color-foreground) 20%, transparent);
+  display: grid; place-items: center; color: var(--color-foreground-subtle);
+}
+.u-clamp svg { width: 14px; height: 14px; }
+.u-bubble.open + .u-clamp svg { transform: rotate(180deg); }
+.ref-chip {
+  display: inline-flex; align-items: center; gap: 2px; vertical-align: baseline;
+  border-radius: 4px; background: var(--color-tag); padding: 0 4px;
+  font-size: var(--text-ui-sm);
+}
+.ref-ic { display: inline-flex; }
+/* An agent or a team the message named with @ for the main agent to use (HarnessV4_OneAgent_Plan OA2): its own tint. */
+.ref-chip.is-named { color: var(--color-sys-purple-text); }
+/* A past chat tagged in the message (the Designer's of 10-26): a press opens it; one no longer kept greys. */
+.ref-chip.is-chat { color: inherit; text-decoration: none; cursor: pointer; }
+.ref-chip.is-chat:hover { text-decoration: underline; }
+.ref-chip.is-chat.is-gone { opacity: 0.55; cursor: default; text-decoration: line-through; }
+/* A chat on another machine (lib/chat-open.js `chatThereEl`): a press opens it there; where this page cannot, its name. */
+.ref-chip.is-chat.is-there { margin: 0; border: 0; font: inherit; font-size: var(--text-ui-sm); }
+.ref-chip.is-chat.is-there.is-off { cursor: default; }
+.ref-chip.is-chat.is-there.is-off:hover { text-decoration: none; }
+/* A project file the message tagged with @, its lines with it (the owner's of 11-04): a press opens it beside the chat. */
+.ref-chip.is-file { margin: 0; border: 0; color: inherit; font: inherit; font-size: var(--text-ui-sm); cursor: pointer; }
+.ref-chip.is-file:hover { text-decoration: underline; }
+.ref-ic svg { width: 14px; height: 14px; }
+.u-status { margin-top: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); text-align: right; }
+/* Under the message: who typed it (another window), then the hover actions. */
+.u-meta { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.u-from { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+/* The message actions: 24px ghost squares, shown while the pointer is on their message;
+   the latest turn keeps its row. */
+.u-actions, .a-actions { display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.u:hover .u-actions, .u:focus-within .u-actions,
+.assistant-turn:hover .a-actions, .assistant-turn:focus-within .a-actions, .turn:last-of-type .a-actions { opacity: 1; }
+.u-act, .a-act {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none;
+  display: grid; place-items: center; color: var(--color-foreground-subtle); cursor: pointer;
+  transition: background-color 150ms, color 150ms;
+}
+.u-act:hover, .a-act:hover { background: var(--color-hover); color: var(--color-foreground); }
+.u-act svg, .a-act svg { width: 14px; height: 14px; }
+.a-act:disabled { opacity: .5; pointer-events: none; }
+/* A view-only device's page (app.js paintViewOnly's class) offers no press that acts on the chat — a reply's Fork and
+   Retry, a message's Rewind, a failure's Retry and Sign in, a Stop, a Cancel, an Apply, an answer —: each carries
+   `data-writes`, the server refusing it there. Important, so a part's own show and hide, by its classes or its style,
+   never brings one back; a window that follows the chat has them all (its press takes the chat over). A plan's limit
+   card's ways on are each a write too; the card's details and Dismiss stay. */
+.view-only [data-writes] { display: none !important; }
+/* The parts of the message box a pack leaves out (core/pack.js `COMPOSER_PARTS`). */
+.composer.no-permissions .mode-chip,
+.composer.no-limits :is(.widget-account, .plan-bar),
+.composer.no-context .widget-context,
+.composer.no-model .model-chip,
+.composer.no-effort .effort-btn,
+.composer.no-ways .send-mod,
+.composer.no-status .slot-status,
+.composer.no-overview :is(.session-main, .strip-sep),
+.composer.no-place .slot-place,
+.no-place .tree-card,
+.composer.no-speed .widget-speed,
+.composer.no-cache .widget-cache,
+.composer.no-cost .widget-spend { display: none !important; }
+/* A website's visitor's page (lib/visit.js): the presses that are a visitor's carry `data-visitor`, those of one whose
+   website lets them allow an agent's asks "approves", and no other shows. */
+.visitor [data-writes]:not([data-visitor]),
+.visitor:not(.approves) [data-visitor="approves"] { display: none !important; }
+.view-only .ix-limit-ways > :not(.ix-keep, .grow, .ix-limit-taken) { display: none; }
+.assistant-turn { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.u-atts { display: flex; gap: 6px; flex-wrap: wrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); justify-content: flex-end; }
+/* The pictures you sent (V4-D301), above your words on the bubble's side: drawn as a call's are, opened whole alike. */
+.u-shots { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+.u-shots .tool-shots { justify-content: flex-end; }
+/* A picture sent into a running turn (V4-D303), on its bubble the same way; dimmed where the provider refused it. */
+.steer .u-shots { margin-bottom: 4px; }
+.u-shots.refused .tool-shot { opacity: 0.45; }
+.a, .a-final { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
+.arrive { animation: stream-text-in 900ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+/* A rewound line (Step 3 D11; rewind in place, 10-27): a compaction's dashed line, its actions after the words. Its
+   turns, shown under it, greyed and read-only: Copy alone. */
+.boundary-row.is-rewound .boundary-label { color: var(--color-foreground-subtle); }
+.boundary-row.is-rewound .boundary-toggle + .boundary-toggle { margin-left: 2px; }
+.turn.is-rewound { opacity: .55; }
+.turn.is-rewound .u-rewind, .turn.is-rewound .file-undo { display: none; }
+
+/* The rewind's list and confirm (the Designer's §1–3). */
+.rw-picks { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow: auto; margin: 4px 0; }
+.rw-pick { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: baseline; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: var(--text-ui-sm); cursor: pointer; }
+.rw-pick:hover, .rw-pick:focus-visible { background: var(--color-surface); outline: none; }
+.rw-pick-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rw-body { display: flex; flex-direction: column; gap: 10px; font-size: var(--text-ui-sm); }
+.rw-label, .rw-sec-head { font-weight: 600; color: var(--color-foreground); }
+.rw-ways { display: flex; gap: 6px; flex-wrap: wrap; }
+.rw-way { padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.rw-way.on { border-color: var(--color-foreground-subtle); background: var(--color-surface); font-weight: 600; }
+.rw-way[disabled] { opacity: .45; cursor: not-allowed; }
+.rw-sec { display: flex; flex-direction: column; gap: 4px; }
+.rw-file { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.rw-file-leaf { font-weight: 600; }
+.rw-file-path { font-size: var(--text-ui-caption); }
+.rw-file-act { margin-left: auto; color: var(--color-foreground-subtle); }
+.rw-file-also { flex-basis: 100%; padding-left: 12px; color: var(--color-sys-orange-text); font-size: var(--text-ui-caption); }
+.rw-left summary { cursor: pointer; }
+.rw-body { overflow-wrap: anywhere; }
+.zc-dialog.rw-dialog .rw-note.rw-stale { color: var(--color-sys-orange-text); }
+.rw-more:empty { display: none; }
+/* A question that waits for its answer, said up front. */
+.rw-ask:empty { display: none; }
+.rw-asking { color: var(--color-sys-orange-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .arrive, .empty-chat, .a-think .think-word.gradient, .tool.running summary .tool-label { animation: none; }
+}
+.a-md { font-size: var(--text-ui-base); line-height: 1.75; letter-spacing: .01em; color: var(--color-foreground); }
+.a-md p { margin: 0 0 8px; }
+.a-md p:last-child { margin-bottom: 0; }
+.a-md .code-block {
+  margin: 16px 0; overflow: hidden;
+  border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card);
+}
+.a-md .code-head {
+  display: flex; align-items: center; gap: 8px;
+  height: 32px; padding: 0 8px 0 12px; color: var(--color-foreground-subtle); font-size: var(--text-ui-base);
+}
+.a-md .code-file { display: flex; color: var(--color-foreground-subtlest); }
+.a-md .code-file svg { width: 16px; height: 16px; }
+.a-md .code-lang { font-family: var(--mono); text-transform: lowercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a-md .code-copy, .a-md .code-wrap {
+  width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--color-foreground-subtle);
+  border-radius: 8px; display: grid; place-items: center; cursor: pointer;
+}
+.a-md .code-copy svg, .a-md .code-wrap svg { width: 14px; height: 14px; }
+.a-md .code-copy:hover, .a-md .code-wrap:hover { background: var(--color-surface-hover); color: var(--color-foreground); }
+/* A copy that worked (harness/lib/clipboard.js): the icon button pressed wears the check for a moment, in green. The
+   state outranks each button's own colour, its hover's too, which is why it is marked important. */
+.copied, .copied:hover { color: var(--color-sys-green-text) !important; }
+.copied > svg { animation: copied-in 160ms var(--ease-out); }
+@keyframes copied-in { from { opacity: 0; transform: scale(0.6); } }
+[data-motion="reduced"] .copied > svg { animation: none; }
+.a-md .code-block.wrap .code-wrap { background: var(--color-surface); }
+.a-md .code-block.wrap pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.a-md pre.code {
+  background: transparent; border: 0; border-radius: 0;
+  padding: 0 8px 12px; overflow-x: auto; margin: 0;
+  font-size: var(--text-ui-base); line-height: 1.5; font-family: var(--mono);
+}
+.a-md code { background: color-mix(in srgb, var(--color-tag) 50%, transparent); border-radius: 6px; padding: 2px 6px; margin: 0 2px; font-size: var(--text-ui-sm); font-family: var(--mono); }
+.a-md pre.code code { background: none; padding: 0; margin: 0; border-radius: 0; }
+.a-md .code-block[data-lang="draft"] pre.code,
+.a-md .code-block[data-lang="draft"] pre.code code { font: inherit; }
+.tok-comment { color: var(--color-foreground-subtlest); font-style: italic; }
+.tok-string, .tok-number, .tok-keyword, .tok-function, .tok-tag { color: inherit; }
+.a-md ul, .a-md ol { margin: 4px 0 8px; padding-left: 22px; }
+.a-md li.md-task { list-style: none; margin-left: -20px; }
+.a-md .task-box {
+  display: inline-block; width: 13px; height: 13px; margin-right: 7px; vertical-align: -2px;
+  border: 1px solid var(--color-border); border-radius: 4px;
+}
+.a-md .task-box.on { border-color: var(--color-icon-blue); }
+.a-md .task-box.on::after { content: ""; display: block; width: 100%; height: 100%; background: var(--color-icon-blue);
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='none' stroke='black' stroke-width='2.6' d='M20 6 9 17l-5-5'/></svg>") center / 10px no-repeat;
+}
+.a-md .md-math { margin: 12px 0; padding: 4px 8px; overflow-x: auto; overflow-y: hidden; }
+.a-md .mermaid-block { margin: 16px 0; }
+.a-md .mermaid-block .code-block { margin: 0; }
+.a-md .mermaid-svg {
+  padding: 12px; overflow-x: auto; text-align: center;
+  border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card);
+}
+.a-md .mermaid-svg svg { max-width: 100%; height: auto; }
+.a-md .md-mermaid-err { margin: 6px 0 0; }
+.a-md blockquote { margin: 6px 0; padding: 2px 12px; border-left: 3px solid var(--color-border); color: var(--color-foreground-subtle); }
+.a-md .md-h { margin: 24px 0 16px; font-weight: 600; }
+/* A reply that opens on a heading starts at the turn's own rhythm, not 24px lower. */
+.a-md > .md-h:first-child { margin-top: 0; }
+.a-md .md-h1 { font-size: var(--text-ui-xl); }
+.a-md .md-h2 { font-size: var(--text-ui-lg); }
+.a-md .md-h3, .a-md .md-h4, .a-md .md-h5, .a-md .md-h6 { font-size: var(--text-ui-base); }
+.a-md hr { border: 0; border-top: 1px solid var(--color-border); margin: 10px 0; }
+.a-md a { color: var(--color-icon-blue); font-weight: 500; }
+.a-md a:hover { text-decoration: underline dotted; text-underline-offset: 4px; }
+.a-md .table-wrap { position: relative; overflow-x: auto; margin: 8px 0; }
+.a-md .table-bar {
+  position: absolute; top: 4px; right: 4px; display: flex; gap: 2px;
+  opacity: 0; transition: opacity var(--t-fast) var(--ease);
+}
+.a-md .table-wrap:hover .table-bar { opacity: 1; }
+.a-md .table-bar button {
+  width: 26px; height: 26px; padding: 0; border: 1px solid var(--color-border); border-radius: 6px;
+  background: var(--color-card); color: var(--color-foreground-subtle); cursor: pointer; display: grid; place-items: center;
+}
+.a-md .table-bar svg { width: 14px; height: 14px; }
+:is(.a-md, .skl-md) .md-img { display: block; margin: 8px 0; border-radius: 8px; overflow: hidden; background: var(--color-surface); min-height: 48px; }
+:is(.a-md, .skl-md) .md-img img { display: block; max-width: 100%; }
+/* An image from another host, not loaded until asked for (lib/md.js): a chip in the text's flow — a reply's, a skill's file's. */
+:is(.a-md, .skl-md) .md-img-held {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin: 2px 0; padding: 2px 10px 2px 2px;
+  border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); vertical-align: middle;
+}
+:is(.a-md, .skl-md) .md-img-load {
+  flex: none; height: 22px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: 6px;
+  background: var(--color-card); color: var(--color-foreground); font: inherit; font-size: var(--text-ui-sm); cursor: pointer;
+}
+:is(.a-md, .skl-md) .md-img-load:hover { background: var(--color-surface-hover); }
+:is(.a-md, .skl-md) .md-img-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.a-md .md-img:not(.loaded) { background: linear-gradient(90deg, var(--color-surface) 25%, var(--color-surface-hover) 50%, var(--color-surface) 75%); background-size: 200% 100%; animation: gradient-flow 1.6s steps(24) infinite; }
+[data-motion="reduced"] .a-md .md-img:not(.loaded) { animation: none; }
+.shim-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); margin: 4px 0; }
+.shim-note.is-warn { color: var(--color-sys-orange-text); }
+.shim-mark { font-weight: 600; margin-right: 6px; }
+/* Where the turns not drawn yet begin: seen from afar, never by the reader (timeline.js drawEarlier). */
+.earlier-turns { height: 1px; }
+.work-room { flex: none; overflow-anchor: none; }
+/* Beside the transcript alone, from its top to where it ends: never down beside the dock (timeline.js sets the gaps). */
+.turn-nav {
+  position: absolute; left: 0; top: var(--head-gap, 0px); bottom: var(--tail-gap, 0px); width: 48px; z-index: 5;
+  opacity: 0; pointer-events: none; transition: opacity 150ms ease-out;
+}
+.turn-nav.armed { opacity: 1; pointer-events: auto; }
+/* Twenty ticks at most, each its own 10px (never squeezed: a long chat's scroll); a fade at an end with more past it. */
+.nav-ticks {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  width: 36px; max-height: min(calc(100% - 96px), 200px); overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
+  display: flex; flex-direction: column;
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--fade-up, 0px), black calc(100% - var(--fade-down, 0px)), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black var(--fade-up, 0px), black calc(100% - var(--fade-down, 0px)), transparent 100%);
+}
+.nav-ticks::-webkit-scrollbar { display: none; }
+.nav-ticks.up { --fade-up: 24px; }
+.nav-ticks.down { --fade-down: 24px; }
+.nav-tick {
+  flex: none; height: 10px; width: 36px; border: 0; background: none; cursor: pointer; padding: 0 0 0 4px;
+  display: flex; align-items: center;
+}
+.nav-dot {
+  display: block; height: 4px; width: 4px; border-radius: 50%; background: var(--color-foreground-subtle);
+  transition: transform 150ms ease-out, background-color 150ms ease-out;
+}
+.nav-dot.current, .nav-dot.focus { background: var(--color-foreground); }
+.nav-preview {
+  position: absolute; left: 56px; width: 320px; max-width: calc(100vw - 2rem);
+  background: var(--color-popover, var(--color-card)); border: 1px solid var(--color-border);
+  border-radius: 8px; padding: 12px; box-shadow: 0 8px 24px color-mix(in srgb, var(--color-foreground) 16%, transparent);
+}
+.nav-q { margin: 0 0 8px; font-weight: 500; font-size: var(--text-ui-base); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nav-a { margin: 0; font-size: var(--text-ui-base); line-height: 1.25; color: var(--color-foreground-subtle); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.quote-btn {
+  position: absolute; z-index: 6;
+  border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-popover, var(--color-card));
+  padding: 4px 8px; font-size: var(--text-ui-sm); cursor: pointer; box-shadow: 0 4px 12px color-mix(in srgb, var(--color-foreground) 16%, transparent);
+}
+.a-md table { border-collapse: collapse; font-size: var(--text-ui-sm); width: 100%; }
+.a-md th, .a-md td { border: 1px solid var(--color-border); padding: 4px 8px; text-align: left; }
+.a-md th { color: var(--color-foreground-subtle); font-weight: 550; }
+.a-think { border: 0; background: transparent; }
+.a-think summary {
+  cursor: pointer; padding: 0; font-size: var(--text-ui-base); color: var(--color-foreground-subtlest);
+  list-style: none; display: inline-flex; align-items: center; gap: 8px;
+  max-width: 100%; min-width: 0;
+}
+.a-think summary::-webkit-details-marker { display: none; }
+.a-think .think-ic { display: flex; color: var(--color-foreground-subtlest); flex: none; }
+.a-think .think-ic svg { width: 16px; height: 16px; }
+.a-think .think-word { flex: none; white-space: nowrap; font-weight: 500; }
+.a-think .think-k { font-weight: 500; }
+.a-think .think-dot { font-weight: 400; margin: 0 4px; }
+/* A finished thought led by its first line (reasoning.js `lead`, an agent's thread; the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh): quiet and slanted, cut short where the row ends. */
+.a-think .think-word:has(> .think-line) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-style: italic; color: var(--inst-label-3); }
+.a-think .think-word.gradient {
+  background: linear-gradient(90deg, var(--animated-gradient-text-soft) 0%, var(--animated-gradient-text-soft) 34%, var(--animated-gradient-text-strong) 50%, var(--animated-gradient-text-soft) 66%, var(--animated-gradient-text-soft) 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: gradient-flow 4s steps(60) infinite;
+}
+.a-think .think-stream {
+  min-width: 0; flex: 1; overflow: hidden; white-space: nowrap;
+  color: var(--color-foreground-subtle);
+  mask-image: linear-gradient(to right, transparent 0, black 16px, black calc(100% - 16px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, black 16px, black calc(100% - 16px), transparent 100%);
+}
+.a-think .think-chev {
+  display: flex; color: var(--color-foreground-subtlest); flex: none; opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), transform var(--t) var(--ease);
+}
+.a-think:hover .think-chev, .a-think[open] .think-chev { opacity: 1; }
+.a-think[open] .think-chev { transform: rotate(90deg); }
+.a-think::details-content {
+  display: block;
+  overflow: hidden;
+  transition: height 300ms ease-in-out, content-visibility 300ms allow-discrete;
+}
+.a-think .a-think-clip {
+  display: grid; grid-template-rows: 0fr;
+  transition: grid-template-rows 300ms ease-in-out;
+}
+.a-think[open] .a-think-clip { grid-template-rows: 1fr; }
+.a-think .a-think-clip > .a-think-body { min-height: 0; overflow: hidden; }
+.a-think[open] .a-think-clip > .a-think-body { overflow: auto; }
+.a-think .a-think-body {
+  margin: 12px 0 0 8px; padding: 0 0 4px 14px;
+  border-left: 1px solid var(--color-border);
+  max-height: 15rem;
+  font-size: var(--text-ui-base); color: var(--color-foreground-subtlest); white-space: pre-wrap;
+  word-break: break-word;
+  mask-image: linear-gradient(to bottom, transparent 0, black 12px, black calc(100% - 12px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 12px, black calc(100% - 12px), transparent 100%);
+}
+.a-think .a-think-text { white-space: pre-wrap; word-break: break-word; }
+[data-motion="reduced"] .a-think .think-word.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
+@media (prefers-reduced-motion: reduce) {
+  .a-think .think-word.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
+}
+.work-fold {
+  display: flex; flex-direction: column; gap: 0;
+  margin: 0 0 4px;
+  font-size: var(--text-ui-base); color: var(--color-foreground-subtle);
+}
+.work-fold summary {
+  display: flex; align-items: center; gap: 8px;
+  list-style: none; cursor: pointer; padding: 0 0 8px; margin: 0 0 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+}
+.work-fold summary::-webkit-details-marker { display: none; }
+.work-chev { display: flex; color: var(--color-foreground-subtlest); opacity: 0; transition: opacity var(--t) ease-out, transform var(--t-think) ease-in-out; }
+.work-fold summary:hover .work-chev, .work-fold[open] .work-chev { opacity: 1; }
+.work-chev svg { width: 16px; height: 16px; }
+.work-fold[open] .work-chev { transform: rotate(90deg); }
+.work-body { min-width: 0; }
+/* Send without it (the filament-agent plan's D6): the live fold's way past the summary its turn waits on. */
+.work-skip {
+  flex: none; border: 1px solid var(--color-border); border-radius: 999px; background: none; cursor: pointer;
+  padding: 0 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle);
+}
+.work-skip:hover { color: var(--color-foreground); border-color: var(--color-foreground-subtlest); }
+.work-skip:disabled { opacity: 0.5; cursor: default; }
+/* A turn's pictures under its folded work (HarnessV4_Tasks U9): every one, a row of small thumbnails that scrolls
+   sideways, hidden once every fold of the turn is open (timeline.js showCopies marks the turn folds-open) or none holds
+   any work yet, where each call's card shows its own. */
+.work-shots { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: -2px 0 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.assistant-turn.folds-open > .work-shots, .work-fold.hidden + .work-shots, .work-fold.bare + .work-shots { display: none; }
+.work-shots .tool-shot { width: 128px; height: 80px; object-fit: contain; background: var(--color-surface); flex: none; }
+.timer { font-variant-numeric: tabular-nums; }
+
+/* The interaction blocks (a permission, a question), in the turn above the composer: a card with the ask, the
+   command, the choices as compact rows (the chosen one checked), and the confirm. */
+.ix-block {
+  width: 100%; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card);
+  padding: 12px; display: flex; flex-direction: column; gap: 10px;
+}
+/* The loop's question while a coding agent is the chat's model: it waits for Filament's agent, nothing to press. */
+.dock-loop-waits {
+  width: 100%; border: 1px dashed var(--color-border); border-radius: 12px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle);
+}
+.dlw-head { font-weight: 600; color: var(--color-foreground); }
+.dlw-asks { white-space: pre-wrap; }
+.ix-head { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-caption); font-weight: 600; color: var(--color-foreground); }
+.ix-head-ic { display: flex; color: var(--color-warning); }
+.ix-head-ic.ask { color: var(--color-icon-blue); }
+.ix-head-ic svg { width: 16px; height: 16px; }
+.ix-origin { font-family: var(--mono); font-size: var(--text-ui-sm); font-weight: 400; color: var(--color-foreground-subtle); }
+.ix-reason { font-size: var(--text-ui-base); line-height: 1.5; white-space: pre-wrap; }
+.ix-preview {
+  margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--color-background);
+  font-family: var(--mono); font-size: var(--text-ui-caption); line-height: 1.45; color: var(--color-foreground); white-space: pre-wrap; word-break: break-all;
+  max-height: 240px; overflow: auto;
+}
+/* A change a permission asks about (HarnessV3-ACP, AC3's drive D5): its file, what it makes of it and its counts on
+   one line, over its diff, which scrolls past a card's height. */
+.ix-change { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-background); overflow: hidden; }
+.ix-change-head { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 6px 10px; border-bottom: 1px solid var(--color-border); font-size: var(--text-ui-caption); }
+.ix-change-head:last-child { border-bottom: 0; }
+.ix-change-ic { display: inline-flex; flex: none; color: var(--color-foreground-subtle); }
+.ix-change-ic svg { width: 14px; height: 14px; }
+.ix-change-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-foreground); }
+.ix-change-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtle); }
+.ix-change-tag { flex: none; padding: 1px 7px; border-radius: 999px; background: var(--color-hover); color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; }
+.ix-change-head .zc-diff { flex: none; margin-left: auto; font-size: var(--text-ui-sm); }
+.ix-change-diff { max-height: 260px; overflow: auto; }
+.ix-change-diff .diff-wrap { padding: 4px 6px; }
+.ix-change-diff .pierre-diff { margin: 0; border: 0; border-radius: 0; background: none; }
+.ix-change-more { padding: 4px 10px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.ix-options { display: flex; flex-direction: column; gap: 2px; }
+.ix-option {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px;
+  border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; cursor: pointer;
+}
+.ix-option:hover { background: var(--color-hover); }
+.ix-option.on { background: var(--color-selected); }
+.ix-option-mark { display: inline-flex; align-self: center; width: 16px; flex: none; visibility: hidden; color: var(--color-foreground); }
+.ix-option-mark svg { width: 14px; height: 14px; }
+.ix-option.on .ix-option-mark { visibility: visible; }
+.ix-option-label { font-size: var(--text-ui-base); font-weight: 500; overflow-wrap: anywhere; }
+.ix-option-desc { flex: 1 1 0; min-width: 0; font-size: var(--text-ui-caption); color: var(--color-foreground-subtle); }
+/* A label with a description keeps its line up to half the row; the description wraps beside it (AC3-3). */
+.ix-option-label:has(+ .ix-option-desc) { flex: none; max-width: 50%; }
+@media (max-width: 540px) {
+  .ix-question .ix-option { flex-wrap: wrap; row-gap: 2px; }
+  .ix-question .ix-option .ix-option-label { flex: 1; max-width: none; min-width: 0; }
+  .ix-question .ix-option .ix-option-desc { flex-basis: 100%; padding-left: 24px; overflow-wrap: anywhere; }
+  .ix-question .ix-hint { display: none; }
+}
+.ix-feedback { width: 100%; border: 1px solid var(--color-input-border); border-radius: 8px; background: var(--color-background); color: inherit; padding: 8px 10px; font: inherit; font-size: var(--text-ui-caption); resize: vertical; }
+.ix-feedback:focus { border-color: var(--color-input-border-focused); }
+.ix-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ix-hint { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.ix-error {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 8px; border: 1px solid color-mix(in srgb, var(--color-destructive) 30%, transparent);
+  background: color-mix(in srgb, var(--color-destructive) 10%, transparent);
+  border-radius: 8px; padding: 8px 12px; font-size: var(--text-ui-base);
+}
+.ix-error-msg { color: var(--color-destructive); }
+/* The words keep their icon on their first line; the buttons wrap as one group, at the right, under a long message. */
+.ix-error-main { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.ix-error-main > .ix-error-ic { display: inline-flex; flex: none; margin-top: 2px; }
+.ix-error-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-left: auto; }
+.ix-detail { flex-basis: 100%; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-ui-sm); }
+/* The one failure card (harness/lib/failure.js): the cause, then under it what it had done and what is kept, and a
+   failure that repeats, called out. Inset, it sits inside another card (a worker's, a task's, a call's) at that
+   card's size. */
+.ix-error-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ix-error-more { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ix-error-repeat { font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-destructive); }
+.ix-error.is-inset { margin: 0; padding: 6px 10px; border-radius: 8px; font-size: var(--text-ui-sm); }
+.ix-error.is-inset .ix-error-ic svg { width: 14px; height: 14px; }
+/* The limit card (HarnessV3-ACP AC3-6): the banner's frame, the gauge's glyph, the sentence — what ran out and when the
+   plan is free again — over its ways on. */
+.ix-limit { align-items: flex-start; }
+.ix-limit .ix-error-ic { display: inline-flex; flex: none; margin-top: 1px; color: var(--color-destructive); }
+.ix-limit .ix-error-ic svg { width: 16px; height: 16px; }
+.ix-limit-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.ix-limit-title { font-weight: 600; color: var(--color-destructive); }
+.ix-limit-line { font-size: var(--text-ui-caption); color: var(--color-foreground-subtle); }
+.ix-limit-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; padding-left: 24px; }
+/* The resume question (HarnessV3-ACP AC5-3): the banner's frame in the compaction's teal — a question, not a failure. */
+.ix-error.ix-resume { border-color: color-mix(in srgb, var(--color-sys-teal) 30%, transparent); background: color-mix(in srgb, var(--color-sys-teal) 8%, transparent); }
+.ix-resume .ix-error-msg { color: var(--color-foreground); }
+.ix-resume .ix-error-ic { color: var(--color-sys-teal-text); }
+/* Ask first at the line (HarnessV3-Compaction §3.3): the ways to make room as capsules, the chosen one in the
+   compaction's teal, the recommended one tagged; one that cannot run now is dimmed and says why on hover. */
+.ix-choices { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.ix-choice {
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--color-border); background: var(--color-background); color: var(--color-foreground); font: inherit; font-size: var(--text-ui-sm);
+}
+.ix-choice > span { color: var(--color-foreground-subtle); }
+.ix-choice.is-on { border-color: var(--color-sys-teal); background: color-mix(in srgb, var(--color-sys-teal) 14%, transparent); }
+.ix-choice.is-off { cursor: default; opacity: 0.5; }
+.ix-choice-tag { font-size: var(--text-ui-2xs); font-weight: 600; letter-spacing: 0.02em; color: var(--color-sys-teal-text) !important; }
+.ix-choice:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-sys-teal) 70%, transparent); outline-offset: 1px; }
+/* The card that asks before a message is sent (HarnessV4_Tasks C26), as proposal_ux §4.12 step 3 draws it (phase 3):
+   its question beside a teal tile, with Not now's ×; one sentence; then the ways as rows — a dot, the name, what it
+   does and costs, and on the right what it leaves and how long it takes, the chosen one lit in the compaction's teal —;
+   the choices for this compaction only; More ways; and at its foot what the card knows beside Not now and the one act.
+   While it makes room, the ways give way to the Compacting row and its bar. */
+.ix-error.ix-ask { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; padding: 12px 14px; border-radius: 12px; }
+.ix-ask-top { display: flex; align-items: center; gap: 10px; }
+.ix-ask-tile { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: var(--color-sys-teal); color: var(--color-on-accent); }
+.ix-ask-tile svg { width: 15px; height: 15px; }
+.ix-ask-title { flex: 1; min-width: 0; font-weight: 650; color: var(--color-foreground); }
+.ix-ask-x { flex: none; width: 24px; height: 24px; padding: 0; color: var(--color-foreground-subtle); }
+.ix-ask-x svg { width: 14px; height: 14px; }
+.ix-ask-note { font-size: var(--text-ui-sm); color: var(--color-destructive); }
+.ix-ask .ix-ask-ways { display: flex; flex-direction: column; flex-wrap: nowrap; gap: 6px; margin: 0; }
+.ix-ask .ix-way {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 12px; border-radius: 9px; text-align: left;
+  border: 1px solid var(--color-border); background: color-mix(in srgb, var(--color-background) 70%, transparent);
+}
+.ix-ask .ix-way:hover:not(.is-off) { border-color: color-mix(in srgb, var(--color-sys-blue) 45%, var(--color-border)); }
+.ix-ask .ix-way.is-on { border-color: color-mix(in srgb, var(--color-sys-blue) 60%, transparent); background: color-mix(in srgb, var(--color-sys-blue) 12%, transparent); }
+.ix-ask .ix-way.is-off { opacity: 0.6; cursor: default; }
+.ix-way-dot { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--color-foreground-subtlest); }
+.ix-way.is-on .ix-way-dot { border: 5px solid var(--color-sys-blue); }
+.ix-way-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.ix-way-text > b { font-weight: 600; color: var(--color-foreground); }
+/* A way's tag beside its name: Recommended in the compaction's teal, Costly (the same model on a cold cache) in orange. */
+.ix-way-text > b > .ix-choice-tag { margin-left: 6px; }
+.ix-choice-tag.is-costly { color: var(--color-sys-orange-text) !important; }
+.ix-ask .ix-way-text > span { color: var(--color-foreground-subtle); }
+.ix-ask .ix-way-text > .ix-way-sub { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+.ix-ask .ix-way-fig {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; max-width: 40%; text-align: right;
+  font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums;
+}
+.ix-ask-once { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ix-ask-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: var(--text-ui-sm); }
+.ix-ask-hint { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ix-ask-lead { font-weight: 600; color: var(--color-foreground); }
+.ix-ask-morebar { display: flex; }
+.ix-ask-toggle[aria-expanded="true"] { color: var(--color-foreground); }
+.ix-ask-more { display: flex; flex-direction: column; gap: 8px; }
+.ix-ask-never { display: flex; align-items: center; gap: 8px; }
+.ix-ask-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.ix-ask-facts { display: flex; flex-wrap: wrap; gap: 4px 6px; flex: 1 1 auto; min-width: 0; }
+.ix-ask-fact {
+  padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--color-foreground) 6%, transparent);
+  font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums;
+}
+.ix-ask .ix-error-acts { flex: none; margin-left: auto; }
+/* The one act, in the accent as the mock has it: the card's choice is made by it alone. */
+.ix-ask button.ix-ask-act { padding: 5px 12px; background: var(--aq-accent); color: var(--color-on-accent); font-weight: 600; }
+.ix-ask button.ix-ask-act:disabled { opacity: 0.45; }
+.ix-ask.is-running .ix-ask-ways, .ix-ask.is-running .ix-ask-once, .ix-ask.is-running .ix-ask-morebar,
+.ix-ask.is-running .ix-ask-more, .ix-ask.is-running .ix-error-acts, .ix-ask.is-running .ix-ask-x,
+.ix-ask.is-running .ix-ask-carry { display: none; }
+/* The ways being weighed: a spinner where they will stand, as a tool's long read says its wait; gone while room is made. */
+.ix-ask-weighing { padding: 4px 2px; }
+.ix-ask.is-running .ix-ask-weighing { display: none; }
+/* A lost session's card (the owner's of 11-06): the forms its new session can carry, as capsules under the sentence. */
+.ix-ask-carry { display: flex; flex-direction: column; gap: 6px; }
+.ix-ask-carry > .ix-ask-lead { font-size: var(--text-ui-sm); }
+.ix-ask-carry > .ix-choices { margin: 0; }
+/* A switch's card (HarnessV4_Tasks A7): the forms' lead on a line of its own above them. */
+.ix-switch > .ix-ask-lead { flex-basis: 100%; font-size: var(--text-ui-sm); }
+/* The card for a change made while the turn runs (the owner's of 12-05): the ask card's frame, its answers as rows, a
+   move's forms as capsules, and when the turn's next step comes in a quiet line under the sentence. */
+.ix-switch-waits { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ix-switch-now .ix-ask-hint { flex-basis: 100%; }
+/* The same change where no card asks (Settings › Experimental › Ask before a handoff off, the owner's of 12-07): one
+   quiet line over the message box, nothing to answer. */
+.ix-switch-line { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ix-switch-line-tile { display: grid; place-items: center; flex: none; color: var(--color-sys-teal-text); }
+.ix-switch-line-tile svg { width: 14px; height: 14px; }
+.ix-ask-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ix-ask-tail {
+  width: 56px; padding: 2px 6px; border: 1px solid var(--color-input-border); border-radius: 6px;
+  background: var(--color-background); color: inherit; font: inherit; font-variant-numeric: tabular-nums;
+}
+/* A coding agent's question in the dock (HarnessV3-ACP AC2-4): which one of several; a question's header as a chip;
+   each choice's number key; a choice of several as a box; a refusal's words; a plan to read before deciding, its
+   to-dos marked; a link's address, whole. */
+.ax-block:focus { outline: none; }
+.ax-step { margin-left: auto; font-size: var(--text-ui-sm); font-weight: 500; color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
+.ax-title { font-weight: 600; }
+.ax-detail { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.ax-q { display: flex; flex-direction: column; gap: 8px; }
+.ax-q-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--text-ui-base); line-height: 1.5; }
+/* The question beside its chip, on a line of its own under a chip too long to leave it room: neither ever runs off the
+   card, whatever its agent writes there (the owner's of 12-07: Antigravity's whole question in the chip). */
+.ax-prompt { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+/* What an MCP server asks the chat's model to write (g-sampling): its messages as it wrote them, a long one scrolled. */
+.ax-written { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.ax-chip {
+  flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; padding: 1px 7px; border-radius: 10px; background: var(--color-hover);
+  font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-foreground-subtle);
+}
+.ax-key {
+  flex: none; align-self: center; width: 18px; height: 18px; display: inline-grid; place-items: center;
+  border: 1px solid var(--color-border); border-radius: 5px; font-size: var(--text-ui-2xs); color: var(--color-foreground-subtle);
+}
+.ix-option.on .ax-key { border-color: var(--color-icon-blue); color: var(--color-icon-blue); }
+.ix-option.is-check .ix-option-mark {
+  visibility: visible; height: 16px; justify-content: center; align-items: center;
+  border: 1px solid var(--color-input-border); border-radius: 4px; color: transparent;
+}
+.ix-option.is-check.on .ix-option-mark { border-color: var(--color-icon-blue); background: var(--color-icon-blue); color: var(--color-primary-foreground); }
+.ix-option:disabled { cursor: default; opacity: 0.6; }
+/* A choice's preview under the choices (a mockup, code or ASCII art), as written: its lines kept, a long one scrolled
+   across, and its height capped and scrolled. */
+.ax-preview { display: flex; flex-direction: column; gap: 6px; }
+.ax-preview-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-2xs); font-weight: 600; letter-spacing: 0.02em; color: var(--color-foreground-subtle); }
+.ax-preview-text {
+  max-height: 280px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--color-background);
+  font-family: var(--mono); font-size: var(--text-ui-caption); line-height: 1.45; white-space: pre; tab-size: 4; color: var(--color-foreground);
+}
+.ax-err { font-size: var(--text-ui-caption); color: var(--color-destructive); }
+.ax-err:empty { display: none; }
+.ax-acts { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.ax-overview { font-size: var(--text-ui-caption); line-height: 1.5; color: var(--color-foreground-subtle); }
+.ax-plan {
+  max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 10px;
+  padding: 10px 12px; border-radius: 8px; background: var(--color-background);
+}
+.ax-plan-text { font-size: var(--text-ui-caption); }
+/* A plan's headings sized to the card's text, not a reply's. */
+.ax-plan .ax-plan-text .md-h { margin: 12px 0 4px; font-size: var(--text-ui-base); }
+.ax-plan .ax-plan-text :is(.md-h3, .md-h4, .md-h5, .md-h6) { font-size: var(--text-ui-caption); }
+.ax-plan .ax-plan-text > .md-h:first-child { margin-top: 0; }
+.ax-todo-list { display: flex; flex-direction: column; gap: 6px; }
+.ax-todos-head { font-size: var(--text-ui-2xs); font-weight: 600; letter-spacing: 0.02em; color: var(--color-foreground-subtle); }
+.ax-todos { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.ax-todo { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-ui-caption); }
+.ax-todo-ic { display: inline-flex; align-self: center; flex: none; color: var(--color-foreground-subtlest); }
+.ax-todo-ic svg { width: 14px; height: 14px; }
+.ax-todo.is-done .ax-todo-ic { color: var(--color-success); }
+.ax-todo.is-doing .ax-todo-ic { color: var(--color-icon-blue); }
+.ax-link { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--color-background); }
+.ax-link-ic { display: inline-flex; flex: none; margin-top: 2px; color: var(--color-icon-blue); }
+.ax-link-ic svg { width: 14px; height: 14px; }
+.ax-url { min-width: 0; font-family: var(--mono); font-size: var(--text-ui-caption); line-height: 1.45; word-break: break-all; color: var(--color-foreground); }
+
+.goal-preview { min-width: 0; padding: 6px 8px; font-size: var(--text-ui-caption); }
+.goal-preview > summary { cursor: pointer; color: var(--color-foreground-subtle); }
+.goal-instructions, .card-goal .card-value, .goal-assumptions { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.goal-instructions { margin-top: 6px; line-height: 1.5; }
+.tool-row { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.tool-row::details-content { max-width: 100%; }
+.tool-row summary, .tool-row > summary {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  padding: 2px 0; cursor: pointer; list-style: none;
+  font-size: var(--text-ui-base); color: var(--color-foreground-subtlest);
+}
+.tool-row summary::-webkit-details-marker { display: none; }
+.tool-ic { display: inline-flex; flex: none; color: var(--color-foreground-subtlest); }
+.tool-ic svg { width: 16px; height: 16px; }
+.tool-kind { font-weight: 500; white-space: nowrap; flex: none; }
+.tool-kind.fit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tool-row.running .tool-kind {
+  background: linear-gradient(90deg, var(--animated-gradient-text-soft) 0%, var(--animated-gradient-text-soft) 34%, var(--animated-gradient-text-strong) 50%, var(--animated-gradient-text-soft) 66%, var(--animated-gradient-text-soft) 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: gradient-flow 4s steps(60) infinite;
+}
+.tool-primary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A group whose call runs (render.js runningGroupRow): its sentence, or, folded and once the call has run a moment, the
+   call's own line; each line's parts stand in the row as its own would. */
+.tool-line { display: contents; }
+.tool-row.is-naming:not([open]) > summary > .tool-line.is-sentence,
+.tool-row:is(:not(.is-naming), [open]) > summary > .tool-line.is-call { display: none; }
+/* The live fold's state shimmers as a running call's verb does (AC1-6). */
+.work-state.gradient {
+  background: linear-gradient(90deg, var(--animated-gradient-text-soft) 0%, var(--animated-gradient-text-soft) 34%, var(--animated-gradient-text-strong) 50%, var(--animated-gradient-text-soft) 66%, var(--animated-gradient-text-soft) 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: gradient-flow 4s steps(60) infinite;
+}
+/* A row's facts give way before what it names. */
+.tool-secondary { flex-shrink: 100000; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtlest); }
+.tool-status { color: var(--color-destructive); font-weight: 400; flex: none; }
+.tool-status.soft { color: var(--color-foreground-subtle); }
+/* How a call ended, where its host asks for it (an agent's thread, render.js `outcomes`; the owner's of 12-04, design
+   artifact agents-tab-redrawn-bryh): a green ✓ with what it returned, a red ✗ with its exit code. */
+.tool-outcome { flex: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tool-outcome.is-ok { color: var(--color-sys-green-text); }
+.tool-outcome.is-bad { color: var(--color-sys-red-text); }
+.tool-outcome-ic { display: inline-flex; }
+.tool-outcome-ic svg { width: 12px; height: 12px; }
+.tool-source { flex: none; border: 1px solid var(--color-border); border-radius: 4px; padding: 1px 6px; font-size: var(--text-ui-xs); }
+.tool-prompt {
+  flex: none; border: 0; background: none; cursor: pointer; color: var(--color-foreground-subtlest);
+  font-size: var(--text-ui-sm); padding: 0 2px;
+}
+.tool-prompt:hover { color: var(--color-foreground); }
+.tool-chev { display: inline-flex; flex: none; color: var(--color-foreground-subtlest); opacity: 0; transition: opacity 200ms ease-out, transform 200ms ease-out; }
+.tool-chev svg { width: 16px; height: 16px; }
+.tool-row summary:hover .tool-chev, .tool-row[open] .tool-chev { opacity: 1; }
+.tool-row[open] .tool-chev { transform: rotate(90deg); }
+/* A row that opens beside the chat (a sub-agent's): the pane's mark, always in sight. */
+.tool-opens { display: inline-flex; flex: none; color: var(--color-foreground-subtlest); transition: color 140ms ease-out; }
+.tool-opens svg { width: 14px; height: 14px; }
+.tool-row > summary:hover .tool-opens { color: var(--color-foreground); }
+.file-chip { border: 0; background: none; cursor: pointer; color: var(--color-foreground-subtle); font: inherit; padding: 0; }
+.file-chip:hover { text-decoration: underline; }
+.tool-children { margin: 2px 0 2px 8px; padding-left: 14px; border-left: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 2px; }
+.term-card { margin: 4px 0 8px 24px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card); padding: 12px 16px; max-width: 100%; }
+.term-cmd, .term-out { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: var(--text-ui-base); line-height: 1.25; }
+.term-cmd { max-height: 3.75rem; overflow: auto; }
+/* A memory call's words are what the pill opens to read (the owner's of 10-28): room for a procedure, the rest of its input under them. */
+.term-cmd.mem-asked { max-height: 16rem; }
+.mem-given { margin: 6px 0 0; font-family: var(--mono); }
+.term-out { max-height: 12rem; overflow: auto; color: var(--color-foreground-subtle); margin-top: 8px; }
+.file-counts { font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
+/* The meter's hover card lives with the composer meter styles further down (one block, the Cursor shape). */
+/* A changed file's kind letter, in its colour: the Files pane's and the Changes pane's rows. */
+.git-letter { font-family: var(--mono); font-size: var(--text-ui-xs); font-weight: 700; width: 12px; flex: none; text-align: center; }
+.git-letter.a { color: var(--color-git-added, var(--color-diff-added)); }
+.git-letter.m { color: var(--color-git-modified, var(--color-warning)); }
+.git-letter.d { color: var(--color-git-deleted, var(--color-diff-removed)); }
+.git-letter.r { color: var(--color-git-renamed, var(--color-foreground-subtle)); }
+.diff-view { font-family: var(--mono); font-size: var(--text-ui-sm); line-height: 1.5; }
+/* The edit chip's inline +added/−removed token counts (green / red). */
+.diff-add { color: var(--color-diff-added); font-weight: 600; margin-left: 6px; }
+.diff-del { color: var(--color-diff-removed); font-weight: 600; margin-left: 4px; }
+.diff-line { display: flex; gap: 8px; white-space: pre-wrap; word-break: break-word; }
+.diff-line.add { background: color-mix(in srgb, var(--color-diff-added) 12%, transparent); }
+.diff-line.del { background: color-mix(in srgb, var(--color-diff-removed) 12%, transparent); }
+.diff-line.hunk { color: var(--color-foreground-subtlest); background: var(--color-surface); }
+.diff-line.head { color: var(--color-foreground-subtlest); }
+.diff-gutter { width: 12px; flex: none; text-align: center; }
+.diff-line.add .diff-gutter { color: var(--color-diff-added); }
+.diff-line.del .diff-gutter { color: var(--color-diff-removed); }
+/* The pierre diff (review pane + §5.4 inline edit preview): two columns — deletions | additions — word-level spans
+   inside. It is drawn in both shiki themes at once: its colors arrive as --diffs-* variables, a light and a dark one,
+   on the wrapper's style attribute and on each token, and light-dark() picks by the page's color-scheme, so a theme
+   switch needs no redraw. The surface tokens cover the moment before it loads or if it fails. */
+.pierre-diff {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px;
+  margin: 4px 0; padding: 10px 12px; overflow-x: auto;
+  border: 1px solid var(--color-border); border-radius: 10px;
+  background: var(--color-card);
+  color: light-dark(var(--diffs-light, var(--color-foreground)), var(--diffs-dark, var(--color-foreground)));
+  font-family: var(--mono); font-size: var(--text-ui-sm); line-height: 1.5;
+}
+.pierre-diff span { color: light-dark(var(--diffs-token-light), var(--diffs-token-dark)); }
+.pierre-col { min-width: 0; }
+.pierre-diff.single { grid-template-columns: minmax(0, 1fr); }
+.pierre-col > div { padding: 0 4px; border-radius: 3px; white-space: pre-wrap; word-break: break-word; }
+.pierre-col > div[data-line-type="change-addition"] {
+  background: color-mix(in srgb, light-dark(var(--diffs-light-addition-color, var(--color-diff-added)), var(--diffs-dark-addition-color, var(--color-diff-added))) 16%, transparent);
+}
+.pierre-col > div[data-line-type="change-deletion"] {
+  background: color-mix(in srgb, light-dark(var(--diffs-light-deletion-color, var(--color-diff-removed)), var(--diffs-dark-deletion-color, var(--color-diff-removed))) 16%, transparent);
+}
+.inline-diff { max-height: 320px; overflow: auto; margin-top: 6px; }
+.inline-diff-slot:empty { display: none; }
+/* A write's or an edit's errors, as the language server found them in its file: counted on its row, listed over its diff. */
+.edit-errors { color: var(--color-sys-red-text); font-weight: 600; }
+.lsp-errors { list-style: none; margin: 6px 0 0; padding: 0; font-family: var(--mono); font-size: var(--text-ui-sm); line-height: 1.5; max-height: 160px; overflow: auto; }
+.lsp-errors li { display: flex; gap: 8px; white-space: pre-wrap; word-break: break-word; }
+.lsp-at { color: var(--color-sys-red-text); flex: none; }
+.lsp-more { color: var(--color-foreground-subtlest); }
+.files { display: flex; flex-direction: column; height: 100%; }
+.file-tree { flex: 1; overflow-y: auto; }
+.file-tree-row { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; border: 0; background: none; color: inherit; cursor: pointer; font-size: var(--text-ui-base); text-align: left; }
+.file-tree-row:hover { background: var(--color-hover, var(--color-surface-hover)); }
+.file-tree-ic { display: inline-flex; color: var(--color-foreground-subtlest); }
+.file-tree-ic svg { width: 14px; height: 14px; }
+.file-tree-ic.open { transform: rotate(90deg); }
+.file-tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-view { border-top: 1px solid var(--color-border); max-height: 60%; overflow: auto; }
+.code-head { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; }
+.code-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.code-pre { margin: 0; padding: 4px 0 12px; font-family: var(--mono); font-size: var(--text-ui-sm); line-height: 1.5; }
+.code-line { display: block; white-space: pre; }
+.code-no { display: inline-block; width: 40px; text-align: right; padding-right: 12px; color: var(--color-foreground-subtlest); user-select: none; }
+/* The lines a file's tag named (`@src/a.js#L10-40`), opened at them. */
+.code-pre .is-marked { background: color-mix(in oklab, var(--color-sys-yellow) 16%, transparent); }
+/* The shiki-painted file viewer keeps the plain viewer's number gutter, as a counter instead of spans. */
+.code-pre.shiki { counter-reset: shiki-line; }
+.code-pre.shiki .line { display: block; white-space: pre; }
+.code-pre.shiki.wrap .line { white-space: pre-wrap; word-break: break-word; }
+.code-pre.shiki .line::before {
+  counter-increment: shiki-line; content: counter(shiki-line);
+  display: inline-block; width: 40px; text-align: right; padding-right: 12px;
+  color: var(--color-foreground-subtlest); user-select: none;
+}
+.code-img { max-width: 100%; background: repeating-conic-gradient(var(--color-surface) 0% 25%, transparent 0% 50%) 0 0 / 16px 16px; }
+/* An image an agent made, on its card: whole but never taller than a screenful's third; a click opens it in the pane. */
+.image-card .code-img { display: block; max-height: 320px; border-radius: 8px; cursor: zoom-in; }
+/* The pictures a call handed its model (HarnessV4_Tasks U9): thumbnails under its line, never taller than a screenful's
+   fifth, side by side when there are several; a click opens one whole over the page. */
+.tool-shots-wrap { display: flex; flex-direction: column; gap: 6px; }
+.tool-shots { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.tool-shot {
+  display: block; max-width: min(100%, 440px); max-height: 220px; object-fit: contain; border-radius: 8px; cursor: zoom-in;
+  border: 1px solid var(--color-border);
+  background: repeating-conic-gradient(var(--color-surface) 0% 25%, transparent 0% 50%) 0 0 / 16px 16px;
+}
+/* One alone, still on its way (V4-D220): a screenshot's shape at the card's height, on the ground it lands on, so the
+   card does not jump when it lands and the place reads as a picture coming — it showed as an empty pill. */
+.tool-shots:not(.many) .tool-shot.loading { width: 330px; height: 220px; }
+/* Several on one card are tiles of one size, so a call that took eight screenshots stays a screenful; each whole in its
+   tile, as the agent saw it, on a plain ground. */
+.tool-shots.many .tool-shot { width: 160px; height: 100px; object-fit: contain; background: var(--color-surface); }
+.tool-shot.gone { display: none; }
+.shot-words { margin-top: 6px; color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); }
+.shot-words > summary { cursor: pointer; width: fit-content; }
+.picture-view {
+  position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 28px 28px 16px; background: color-mix(in oklab, black 74%, transparent); cursor: zoom-out; outline: none;
+}
+.picture-view > img {
+  max-width: 100%; max-height: calc(100% - 44px); object-fit: contain; border-radius: 8px; cursor: default;
+  box-shadow: 0 12px 48px rgb(0 0 0 / 0.45);
+  background: repeating-conic-gradient(rgb(230 230 230) 0% 25%, rgb(255 255 255) 0% 50%) 0 0 / 16px 16px;
+}
+.picture-view-bar { display: flex; align-items: center; gap: 14px; max-width: 100%; color: rgb(255 255 255 / 0.92); font-size: var(--text-ui-base); cursor: default; }
+.picture-view-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; opacity: 0.85; }
+.picture-view-open { color: inherit; text-decoration: underline; text-underline-offset: 2px; flex: none; }
+.picture-view-close { flex: none; border: 1px solid rgb(255 255 255 / 0.35); background: rgb(255 255 255 / 0.12); color: inherit; border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; }
+.picture-view-close:hover { background: rgb(255 255 255 / 0.22); }
+/* A set's way through (showPicture): Previous and Next beside where it stands, "12 / 90". */
+.picture-view-step { flex: none; border: 1px solid rgb(255 255 255 / 0.35); background: rgb(255 255 255 / 0.12); color: inherit; border-radius: 6px; width: 30px; padding: 1px 0 3px; cursor: pointer; font: inherit; font-size: var(--text-ui-xl); line-height: 1.1; }
+.picture-view-step:hover:not(:disabled) { background: rgb(255 255 255 / 0.22); }
+.picture-view-step:disabled { opacity: 0.35; cursor: default; }
+.picture-view-count { flex: none; font-variant-numeric: tabular-nums; opacity: 0.85; margin: 0 -6px; }
+.browse-dirs { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+.browse-dir { text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: var(--text-ui-base); }
+.browse-dir:hover { background: var(--color-surface-hover); }
+/* the project picker's recent rows: full paths, mono, clipped to the card */
+.pick-recent { display: flex; flex-direction: column; gap: 4px; }
+.pick-recent-row { justify-content: flex-start; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-ui-sm); }
+.term-out.live { border-left: 2px solid var(--color-primary); padding-left: 10px; }
+/* A long command's box (the Designer's answer of 10-27): its full height the moment its card opens, so its output grows
+   inside it, and the same height for its result while its turn runs, so nothing below it moves. Eight lines. */
+.term-out.live, .term-out.held { height: 10em; max-height: none; }
+.tool-clock { font-variant-numeric: tabular-nums; }
+/* After a row's words, never cut with them: a running command's seconds, then its Run in background (the Designer's of
+   10-28) in the file chip's quiet look. */
+.tool-after { flex: none; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.tool-after:empty { display: none; }
+.tool-bg { border: 0; background: none; cursor: pointer; color: var(--color-foreground-subtle); font: inherit; padding: 0; }
+.tool-bg:hover { text-decoration: underline; }
+.tool-bg:disabled { cursor: default; text-decoration: none; }
+.term-out.fail { color: var(--color-destructive); }
+.ask-card, .sub-card { margin: 4px 0 4px 8px; padding-left: 14px; border-left: 1px solid var(--color-border); }
+.ask-q, .sub-label { font-weight: 500; }
+/* A plan's card, or a brief's: a long one scrolls inside its own box. */
+.sub-card > .sub-prompt { max-height: 18rem; overflow: auto; }
+.ask-q { white-space: pre-wrap; }
+/* An answer to several questions keeps a line for each. */
+.ask-a { color: var(--color-foreground-subtle); white-space: pre-line; }
+.sub-prompt { margin-top: 4px; border: 1px solid var(--color-border); border-radius: 8px; background: color-mix(in srgb, var(--color-card) 40%, transparent); padding: 12px; white-space: pre-wrap; }
+[data-motion="reduced"] .tool-row.running .tool-kind { animation: none; color: var(--color-foreground); background: none; }
+[data-motion="reduced"] .work-state.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tool-row.running .tool-kind { animation: none; color: var(--color-foreground); background: none; }
+  .work-state.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
+}
+.tool summary { cursor: pointer; display: flex; gap: 8px; align-items: center; font-size: var(--text-ui-base); padding: 3px 0; color: var(--color-foreground-subtlest); font-weight: 500; }
+.tool summary .tool-ic { width: 16px; flex: none; display: inline-flex; color: var(--color-foreground-subtlest); }
+.tool summary .tool-label { color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool summary .tool-hint {
+  color: var(--color-foreground-subtlest); font-size: var(--text-ui-xs); white-space: nowrap; line-height: 1;
+  border: 1px solid var(--color-border); background: color-mix(in srgb, var(--color-card) 60%, transparent);
+  border-radius: 4px; padding: 2px 6px; font-weight: 400;
+}
+.tool summary .tool-chev {
+  display: flex; color: var(--color-foreground-subtlest); opacity: 0; flex: none; margin-left: 2px;
+  transition: opacity 200ms ease-out, transform 200ms ease-out;
+}
+.tool summary:hover .tool-chev, .tool[open] .tool-chev { opacity: 1; }
+.tool[open] .tool-chev { transform: rotate(90deg); }
+.tool .tool-chev svg { width: 16px; height: 16px; }
+.tool.running summary .tool-label {
+  background: linear-gradient(90deg, var(--animated-gradient-text-soft) 0%, var(--animated-gradient-text-soft) 34%, var(--animated-gradient-text-strong) 50%, var(--animated-gradient-text-soft) 66%, var(--animated-gradient-text-soft) 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: gradient-flow 4s steps(60) infinite;
+}
+[data-motion="reduced"] .tool.running summary .tool-label { animation: none; color: var(--color-foreground); background: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tool.running summary .tool-label { animation: none; color: var(--color-foreground); background: none; }
+}
+.tool .tool-ic { display: inline-flex; width: 16px; }
+.tool .tool-ic svg { width: 16px; height: 16px; }
+.tool.failed summary { color: var(--color-foreground-subtlest); }
+.tool.failed summary .tool-status { color: var(--color-destructive); font-weight: 400; }
+.file-card {
+  overflow: hidden; border: 1px solid var(--color-border); background: var(--color-card);
+  border-radius: 12px; margin: 6px 0;
+}
+.file-card summary {
+  display: flex; align-items: center; gap: 8px; height: 40px;
+  padding: 0 8px 0 12px; cursor: pointer; list-style: none;
+  font-size: var(--text-ui-base); font-weight: 500;
+}
+.file-diff-ic { display: flex; color: var(--color-foreground-subtlest); }
+.file-diff-ic svg { width: 16px; height: 16px; }
+.file-undo { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.file-undo svg { width: 14px; height: 14px; }
+.file-card summary::-webkit-details-marker { display: none; }
+.file-card summary:hover { background: var(--color-hover); }
+.file-chev { display: flex; color: var(--color-foreground-subtlest); transition: transform var(--t) var(--ease); }
+.file-chev svg { width: 14px; height: 14px; }
+.file-card[open] .file-chev { transform: rotate(90deg); }
+.file-list { border-top: 1px solid var(--color-border); }
+.file-row {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 8px 12px; font-size: var(--text-ui-base);
+  overflow: hidden; white-space: nowrap;
+}
+.file-leaf { font-weight: 500; color: var(--color-foreground); overflow: hidden; text-overflow: ellipsis; }
+.file-path { color: var(--color-foreground-subtlest); font-size: var(--text-ui-sm); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* A file in a place other than the chat's folder says which (HarnessV4_Git_Plan GW-D3), one its commands changed where
+   only this chat works says so (GW-D57); what else changed while a command ran is a line of its own under the turn's
+   files. */
+.file-place, .file-via { flex: none; color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); }
+.file-during { padding: 8px 12px; color: var(--color-foreground-subtlest); font-size: var(--text-ui-sm); border-top: 1px solid var(--color-border); }
+/* What the turn wrote outside any repository: counted, the way to Outputs (HarnessV4_Four_Plan FO-D27). */
+.file-outside {
+  display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--color-border);
+  color: var(--color-foreground-subtlest); font-size: var(--text-ui-sm);
+}
+.file-outside:first-child { border-top: 0; }
+.file-outputs { border: 0; background: none; padding: 0; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
+.file-outputs:hover { text-decoration: underline; }
+.file-row:hover { background: color-mix(in srgb, var(--color-hover) 30%, transparent); }
+.web-cards { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.web-card {
+  display: flex; align-items: center; gap: 12px;
+  border: 1px solid var(--color-border); background: var(--color-card);
+  border-radius: 12px; padding: 12px 16px 12px 12px; color: inherit;
+}
+.web-ic {
+  width: 44px; height: 44px; border-radius: 6px; flex: none;
+  background: var(--color-background); color: var(--color-foreground-subtle);
+  display: grid; place-items: center;
+}
+.web-ic svg { width: 24px; height: 24px; }
+.web-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.web-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-kind { font-size: var(--text-ui-base); color: var(--color-foreground-subtlest); }
+.web-open { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.tool.declined summary .tool-status, .tool.vetoed summary .tool-status { color: var(--color-foreground-subtle); font-weight: 400; }
+.tool .tool-body { padding: 4px 0 8px 21px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.tool .tool-body code { background: var(--color-surface); border-radius: 4px; padding: 0 4px; font-family: var(--mono); }
+.tool-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); padding: 3px 0 3px 21px; }
+.tool-note.rewrite-warning { color: var(--color-warning); font-weight: 600; }
+.tool-note.link { background: none; border: 0; font: inherit; color: var(--color-interaction-ask-foreground); cursor: pointer; padding: 3px 0 3px 21px; text-align: left; font-size: var(--text-ui-sm); }
+/* The row a past turn's fold ends on while its work is not all read: what is shown, and the way to more. */
+.work-held { display: flex; align-items: baseline; gap: 8px; }
+.work-held .tool-note.link { padding-left: 0; }
+/* What moves forever on the page — a spinner, a breathing dot, a shimmer — changes at most 30 times a second, and never
+   moves an <svg> itself; test/forever-motion.test.js holds every stylesheet of the page's own to both.
+   - A smooth loop has the window draw every frame its screen shows, 120 a second on a 120 Hz screen, however few pixels
+     change: one 14 px spinner cost the GPU process 7% of a core so, and 3% stepped to 30 (a bare Electron page, 11-29).
+     Every loop on screen shares those frames, so one smooth loop costs what all of them do: none may be.
+   - A spinner turns the HTML box its icon fills: Chromium cannot hand a transform animation on an svg element to the
+     compositor, so the page itself restyles and paints it each frame (perf-drive's busy blame: 18.4% of the page's CPU
+     for one turning icon, 1.3% for the same turn on a box).
+   - A linear loop steps: `steps(n)` spans one keyframe to the next, n at most 30 a second of that span. An eased one keeps
+     its curve in its keyframes, stopped at each quarter of a span as its easing has it, and steps between them. */
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.steers { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.steer { align-self: flex-end; max-width: 85%; }
+.steer-text {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: 12px 2px 12px 12px; padding: 8px 12px; font-size: var(--text-ui-base); white-space: pre-wrap; color: var(--color-foreground);
+}
+.steer.read .steer-text { border-style: solid; }
+.steer.unread .steer-text { border-color: var(--color-destructive); }
+/* A settled turn's message the run read stands in its work where it joined (BUG-13; the owner's of 10-29): its copy
+   between the folds, where the work splits at it, shows only while the fold that holds the message is closed
+   (timeline.js showCopies, which marks it is-shown and hides a split's box with none shown), so the person's words
+   stay in view either way — no :has() up the turn, which had Chromium restyle the page at each element added anywhere
+   (test/css-has.test.js). */
+.assistant-turn > .a-final .steer.is-inline:not(.is-shown), .assistant-turn > .steers.is-heard .steer:not(.is-shown) { display: none; }
+.assistant-turn > .steers.is-heard { margin: 8px 0; }
+.steer-state { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); text-align: right; padding: 2px 4px 0; }
+/* A message still waiting for the run to take it (HarnessV4_Tasks C34): Edit and Delete beside its state. */
+.steer-foot { display: flex; justify-content: flex-end; align-items: baseline; gap: 2px; }
+.steer-foot .steer-state { margin-right: 4px; }
+.steer-foot button.ghost.sm { padding: 0 6px; min-height: 0; font-size: var(--text-ui-sm); }
+/* Whose a message in a worker's run is, where it is not the developer's own: its lead's, Filament's (TG2-D38, TG2-D41). */
+.steer-from { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); text-align: right; padding: 0 4px 2px; font-weight: 500; }
+.steer.steer-from-filament .steer-text { border-style: dashed; }
+/* A watcher's guidance is no bubble: its card (aqua.css `.guide-card`), across the column where a bubble keeps right. */
+.steer.steer-guide { align-self: stretch; max-width: none; }
+/* A look the lead was shown (TG2-D22): its workers, each opening its conversation. */
+.look-note { flex-wrap: wrap; row-gap: 4px; }
+.look-note .look-ic { display: inline-flex; width: 14px; height: 14px; }
+.look-note .look-ic svg { width: 14px; height: 14px; }
+.look-note .look-worker { font-variant-numeric: tabular-nums; }
+.steer.unread .steer-state { color: var(--color-destructive); }
+/* A stop or compact that found the turn already over is no failure (BUG-09): muted, not red. */
+.steer.steer-action .steer-text { font-size: var(--text-ui-sm); }
+.steer.steer-action.unread .steer-text { border-color: var(--color-border); }
+.steer.steer-action.unread .steer-state { color: var(--color-foreground-subtlest); }
+/* A question a fork answered aside (the owner's forked steer of 11-04): its answer under the message, the agent's words' size. */
+.steer-answer { margin-top: 6px; padding: 6px 12px 8px; border-left: 2px solid var(--color-border); border-radius: 2px 8px 8px 2px; background: var(--color-surface); }
+.steer-answer-head { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-weight: 500; padding-bottom: 2px; }
+.steer-answer-body { font-size: var(--text-ui-base); color: var(--color-foreground); }
+
+/* The footer under a reply: the status line that never hides (a cut, an error, a stop, the waiting queue), then
+   a row: the actions with the time and the short facts, shown under the pointer, and at its far end what a watcher
+   left on the turn (aqua.css `.a-reviewed`), which stays. */
+.a-foot { display: flex; flex-direction: column; gap: 4px; }
+/* The failure's card says it; once that is dismissed, the flag does. */
+.a-final > .ix-error ~ .a-foot > .a-status > .a-flag.err, .a-final > .ix-error ~ .a-foot > .a-status:has(> .a-flag.err:only-child) { display: none; }
+.cards:has(> .file-card:is(.hidden, [hidden]):only-child) { display: none; }
+.a-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.a-row > .a-actions { flex: 1 1 auto; min-width: 0; }
+.a-status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.a-flag.warn { color: var(--color-warning); }
+/* A message stopped to ask (HarnessV4_Tasks U11): what it waits for, in the card's teal — a question, not a failure. */
+.a-flag.ask { color: var(--color-sys-teal-text); }
+/* What the agent told the person beside its answer (HarnessV4_Tasks C21): a line each under the turn's words, in its
+   severity's tone — a warning's and an error's stand out, the rest are quiet. */
+.agent-notices { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
+.agent-notice { display: flex; align-items: baseline; gap: 6px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.agent-notice-ic { flex: none; width: 13px; height: 13px; align-self: center; }
+.agent-notice-ic svg { width: 13px; height: 13px; }
+.agent-notice.is-warn { color: var(--color-warning); }
+.agent-notice.is-err { color: var(--color-destructive); }
+/* The live view's loss (F3 item 16): the watchdog heard nothing while the run log grew, and is following it again. */
+.live-lost { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin: 4px 0; padding: 5px 12px; border-radius: 999px; font-size: var(--text-ui-sm); color: var(--color-foreground); background: color-mix(in oklab, var(--color-sys-orange) 14%, transparent); }
+.live-lost-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--color-sys-orange); animation: live-lost-pulse 1.2s steps(4) infinite; }
+@keyframes live-lost-pulse { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.68; } 37.5%, 62.5% { opacity: 0.43; } 50% { opacity: 0.35; } }
+[data-motion="reduced"] .live-lost-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .live-lost-dot { animation: none; } }
+.a-flag.err { color: var(--color-destructive); }
+.a-meta { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); white-space: nowrap; overflow: hidden; user-select: none; }
+.a-meta > span + span::before { content: "·"; margin-right: 6px; }
+/* The details card (a menu): the turn's numbers as label / value rows, then what Filament did. */
+.turn-facts { display: flex; flex-direction: column; padding: 4px 8px; }
+.turn-fact { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; min-height: 26px; padding: 3px 0; font-size: var(--text-ui-caption); }
+.turn-fact-k { flex: none; color: var(--color-foreground-subtle); }
+.turn-fact-v { min-width: 0; text-align: right; color: var(--color-foreground); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.turn-fact.warn .turn-fact-v { color: var(--color-warning); }
+.turn-fact.err .turn-fact-v { color: var(--color-destructive); }
+.turn-changes { margin: 0; padding: 0 8px 6px 26px; max-height: 200px; overflow: auto; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+
+.past summary { cursor: pointer; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); padding: 6px 0; }
+.past-body { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-ui-caption); border-left: 2px solid var(--color-border); padding-left: 10px; max-height: 320px; overflow-y: auto; }
+.past-msg.assistant b { color: var(--color-foreground); }
+.fork-head { font-size: var(--text-ui-caption); color: var(--color-foreground); background: var(--color-surface); border-radius: 10px; padding: 8px 12px; }

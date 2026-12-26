@@ -12,7 +12,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 const hadStorage = g.localStorage;
@@ -42,7 +42,7 @@ const { createStatusPanel } = await import("../src/ui/harness/conversation/statu
 const { createWatchLine } = await import("../src/ui/harness/conversation/watch-line.js");
 const { prefs } = await import("../src/ui/harness/prefs.js");
 
-const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+const css = harnessCss();
 /** The page as app.js `paintViewOnly` paints it: a view-only device's, or not. @param {boolean} on */
 const page = (on) => root.classList.toggle("view-only", on);
 /** Whether the page offers `el`: harness.css's rule hides one marked `data-writes`, and all under it, on a view-only page. @param {any} el */

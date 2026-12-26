@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { SELF, selfEnv } from "./helpers/runtime.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const url = (/** @type {string} */ p) => JSON.stringify(new URL(p, import.meta.url).href);
 
@@ -74,7 +75,7 @@ console.log(JSON.stringify({ live: icons(true), over: icons(false) }));
     live: [["plan-ic done", false], ["plan-ic doing is-live", true], ["plan-ic pending", false]],
     over: [["plan-ic done", false], ["plan-ic doing", true], ["plan-ic pending", false]],
   });
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.ok(css.includes(".plan-ic.doing.is-live { animation: spin 1s steps(30) infinite; }"));
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce) { .plan-ic.doing.is-live { animation: none; } }"));
 });

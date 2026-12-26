@@ -9,14 +9,13 @@
 // source, and its paint run from there.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { capsuleWords, createStatusCapsule, createStatusPanel } from "../src/ui/harness/conversation/status-panel.js";
 import { DROP_AGAIN_TITLE, cancelTitle, comeBackClock, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../src/ui/harness/lib/come-back.js";
 import { messageTimeLabel } from "../src/ui/harness/lib/labels.js";
 import { prefs } from "../src/ui/harness/prefs.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const NOW = new Date(new Date().setHours(14, 0, 0, 0)).getTime();
 /** An hour and forty minutes on: a plan's reset. */
@@ -169,7 +168,7 @@ describe("drawn", () => {
   // try again's Stop is open to every window besides)
   test("the page: a window that follows the chat offers Don't try again and Cancel as the one that writes it does; a view-only device's page has neither, by its class, and has them back as its scope widens — the same buttons, nothing drawn again", async () => {
     const app = appSource();
-    const css = readFileSync("src/ui/harness.css", "utf8");
+    const css = harnessCss();
     assert.match(css, /\n\.view-only \[data-writes\] \{ display: none !important; \}\n/, "the page's one rule for a press that writes");
     /** @param {string} head */
     const fn = (head) => {

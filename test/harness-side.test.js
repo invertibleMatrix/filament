@@ -27,7 +27,7 @@ import { SUBAGENT_EFFORTS } from "../src/core/schema.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { agentRow, CARDS, FACTS, guestRowOf, menuRow, menuRows, NOW, sideIO, sideSeams, STARTS } from "./helpers/side-view.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -496,7 +496,7 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
     assert.match(app, /const heldAsks = createHeldAsks\(\);/);
     assert.match(app, /\bpane = renderThreadPane\(body, \{ chainId: subagentStore\.chainId\(\), id, toast, main: mainDoor, held: heldAsks, onAskSelf: \(tag\) => views\.side\.fresh\(tag\), head, onOpen: \(\) => views\.side\.open\(id\), answer: \(aid, words\) => answerWorker\(aid, words\), always: \(aid, offer, ask\) => alwaysWorker\(aid, offer, ask\), again: \(aid\) => retrySubagent\(aid\) \}\);/);
     assert.match(app, /if \(r\.status !== "running" && heldAsks\.of\(chain, r\.id\)\?\.error === null\) void heldAsks\.settled\(chain, r\.id\);/, "the list's word sends too; a refused one waits for Send again");
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     // Its foot gives way in a short pane: a call that waits for you scrolls in the room left, its box whole under it (the
     // owner's of 12-04, design artifact agents-tab-redrawn-bryh: the card answering it is taller than the strip was).
     assert.match(css, /\.thp > \.sav-foot-box \{ flex: 0 1 auto; min-height: 0; margin: 0 10px 10px; \}\n\.sav-foot-box > \.sav-asks \{ min-height: 0; overflow-y: auto; \}\n\.sav-foot-box > :not\(\.sav-asks\) \{ flex-shrink: 0; \}/);
@@ -512,7 +512,7 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
     assert.match(viewer, /const badge = rowBadge\(sideRow\(sa, Date\.now\(\)\)\.tone\);/, "the badge its row wears");
     assert.match(viewer, /factChip\(makerNamed\(maker\) \? makerMark\(h, maker, \{ small: true, tip: false \}\) : "sparkles", modelFact\(sa\.asked \? prettyModel\(sa\.model\) : sa\.model, effortAt\(sa\.effort\), sa\.provider\)\),/, "the model says the level it thinks at, and the provider that runs it, its maker's mark before it");
     assert.match(viewer, /workBox\.classList\.toggle\("is-ready", !!w && !w\.error && w\.pending > 0 && !sa\.rebaseDue\);/);
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.equal(/\.sav-avatar\.is-lead/.test(css), false);
     // Edged in green, its sign green beside its title (the owner's of 12-04, design artifact agents-tab-redrawn-bryh,
     // screen 3).

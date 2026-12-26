@@ -29,7 +29,7 @@ import { createSpaceStore } from "../src/services/spaces.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page posted, in order. @type {{ url: string, method: string, body: any }[]} */
@@ -1748,11 +1748,11 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     // It stays while the actions hide: at the far end of a row the actions share, which the pointer's rule never names.
     // (fails before: yes — there was no such row)
     assert.match(aqua, /\n\.a-reviewed \{[^}]*flex: none;[^}]*margin-left: auto;/, "at the row's far end");
-    const base = readFileSync("src/ui/harness.css", "utf8");
+    const base = harnessCss();
     assert.match(base, /\n\.a-row \{ display: flex; align-items: center; gap: 8px; min-width: 0; \}\n\.a-row > \.a-actions \{ flex: 1 1 auto; min-width: 0; \}/, "the actions take what the chip leaves, their meta cut short first");
     assert.doesNotMatch(base, /\.a-row[^{]*\{[^}]*opacity/, "nothing hides the row");
     // The note's card takes the column, where a bubble keeps to the right; the dashed bubble is Filament's own alone.
-    const css = readFileSync("src/ui/harness.css", "utf8");
+    const css = harnessCss();
     assert.match(css, /\n\.steer\.steer-guide \{ align-self: stretch; max-width: none; \}/);
     assert.match(css, /\n\.steer\.steer-from-filament \.steer-text \{ border-style: dashed; \}/);
   });
@@ -1881,7 +1881,7 @@ describe("the watchers' line over the box", () => {
   });
 
   test("its look: quiet as the browser's line, its eye the watchers' teal, the pill at the line's end; hidden where the browser's is", () => {
-    const css = readFileSync("src/ui/harness.css", "utf8");
+    const css = harnessCss();
     assert.match(css, /\n\.watch-line \{ display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; font-size: var\(--text-ui-sm\); color: var\(--color-foreground-subtle\); \}/);
     assert.match(css, /\n\.conv-frame\.view-browser > \.dock \.watch-line \{ display: none; \}/, "where the browser's line is hidden");
     assert.match(css, /\n\.watch-line-icon \{ flex: none; display: inline-flex; color: var\(--color-sys-teal-text\); \}/);

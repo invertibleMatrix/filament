@@ -12,7 +12,7 @@ import { wokeRow, ownRow } from "../src/ui/harness/conversation/turn.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { transcriptTurns, withReadWork, mergedTurns } from "../src/ui/harness/conversation/history.js";
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 /** A command's end as the agent read it (commands.js `endText`), its output's last lines under its head. */
 const ENDED = [
@@ -65,7 +65,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
     assert.equal(chevOf(line).getAttribute("aria-hidden"), "true");
     assert.equal(line.querySelector(".own-task-words").textContent, ENDED.replace(/^\[Filament: /, "").replace(/\]$/, "").replace(/^./, (c) => c.toUpperCase()), "what the agent was told, unchanged");
     assert.equal(line.getAttribute("title"), null, "no tooltip it had not");
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.own-task\.is-fold:not\(\.open\) \.own-task-words \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/, "folded, its words cut at the row's width");
     assert.match(css, /\.own-task-chev \{[^}]*margin-left: auto;[^}]*color: var\(--color-foreground-subtlest\);/, "the chevron at the row's right, as quiet as the glyph");
     assert.match(readFileSync(new URL("../src/ui/harness/aqua.css", import.meta.url), "utf8"), /\.own-task-chev \{ color: var\(--aq-label-3\); \}/, "and in Aqua");
@@ -77,7 +77,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
     line.dispatch("click");
     assert.deepEqual([line.className, line.getAttribute("aria-expanded")], ["own-task tone-warn is-fold open", "true"]);
     assert.match(line.querySelector(".own-task-words").textContent, /20 s\.\]\nThe last 3 lines of its output:\nnot ok 6 - the fold keeps its line breaks\n# tests 6\n/, "the output's lines stay lines");
-    assert.match(readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8"), /\.own-task\.is-fold\.open \.own-task-words \{ white-space: pre-wrap; \}/, "open, it wraps and keeps them");
+    assert.match(harnessCss(), /\.own-task\.is-fold\.open \.own-task-words \{ white-space: pre-wrap; \}/, "open, it wraps and keeps them");
     // Someone copying a path from the open line: the press that ends the selection leaves it open.
     /** @type {any} */ (globalThis).getSelection = () => "bg_7.log";
     line.dispatch("click");

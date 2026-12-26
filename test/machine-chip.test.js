@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { machineChip } from "../src/ui/harness/lib/machine-chip.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let doc;
@@ -93,7 +94,7 @@ test("its icon in its colour, right of its state's dot, as the app says them; on
   assert.deepEqual([face.hidden, face.className, face.innerHTML], [false, "mc-ic", ICONS.laptop], "a colour it does not know: the icon's own");
   f.tell({ shown: true, name: "Studio", status: "online", color: "teal", icon: "<img src=x>", waiting: 0 });
   assert.deepEqual([face.hidden, face.innerHTML], [true, ""]);
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\.mc-ic\.c-teal \{ color: var\(--color-sys-teal-text\); \}/);
   assert.match(css, /\.mc-ic\[hidden\] \{ display: none; \}/);
 });
@@ -115,7 +116,7 @@ test("the header mounts it left of Changes; it looks as the pane buttons do, its
   const header = readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8");
   assert.match(header, /const machine = machineChip\(\{ tip: tooltip \}\);/);
   assert.match(header, /h\("div", \{ class: "c-right" \}, statusSlot, h\("span", \{ class: "c-sp" \}\), machine\?\.el \?\? null, paneSlot,/);
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\.hdr-machine \{ gap: 7px; max-width: 200px; \}/);
   assert.match(css, /\.mc-dot\.s-online \{ background: var\(--color-sys-green\); \}/);
   assert.match(css, /\.mc-dot\.s-offline \{ background: var\(--color-sys-red\); \}/);

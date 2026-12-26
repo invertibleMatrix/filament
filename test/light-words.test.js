@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { harnessCss } from "./helpers/page-source.js";
 
 const SHEETS = [
   "harness.css", "harness/instruments.css", "harness/settings/settings.css", "harness/panes/panes.css", "harness/views/views.css",
@@ -16,7 +17,7 @@ const HUES = ["blue", "indigo", "purple", "green", "orange", "red", "teal", "cya
 const TWINS = ["accent", "st", "pf", "chip", "sc-tone", "tool-tone", "tc-tone"];
 
 /** @param {string} name */
-const sheet = (name) => readFileSync(new URL(`../src/ui/${name}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const sheet = (name) => (name === "harness.css" ? harnessCss() : readFileSync(new URL(`../src/ui/${name}`, import.meta.url), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
 /** Each rule's selector and declarations, nested blocks flattened. @param {string} css */
 function rules(css) {
   /** @type {{ selector: string, decls: [string, string][] }[]} */

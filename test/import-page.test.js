@@ -291,10 +291,10 @@ describe("Settings → Import: the words", () => {
 
 describe("Settings → Import: the page", () => {
   // (fails before: yes — Settings had no Import)
-  test("Import stands in Settings' list under Filament, after Usage stats (HS-D5)", () => {
+  test("Import stands in Settings' list under Filament, after Requests (HS-D5)", () => {
     const i = SECTIONS.findIndex((s) => s.id === "import");
     assert.deepEqual(SECTIONS[i], { id: "import", group: "Filament", label: "Import", icon: "download" });
-    assert.equal(SECTIONS[i - 1].id, "usage");
+    assert.equal(SECTIONS[i - 1].id, "requests");
   });
 
   // (fails before: yes)

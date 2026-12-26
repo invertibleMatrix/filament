@@ -33,7 +33,7 @@ import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { createAgentRun } from "../src/app/agent-run.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { FIXTURES } from "./helpers/app.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const { FILL_ALPHA, LOOK_TOKENS, VISUAL_HOSTS, VISUAL_HUES, VISUAL_NAMES } = server;
 const read = (/** @type {string} */ f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
@@ -95,7 +95,7 @@ describe("the look a visual reads by (VS-D5, VS-D17)", () => {
     assert.equal(unread.names["--red-fill"], `color-mix(in oklab, var(--red) ${FILL_ALPHA.light * 100}%, transparent)`);
     assert.equal(unread.names["--red"], "color(display-p3 0 0 1)", "a color the reader cannot read is kept as written");
     // Every page token the look names exists in the harness's stylesheets.
-    const css = ["src/ui/harness/aqua.css", "src/ui/harness.css", "src/ui/harness/zc.css", "src/ui/harness/instruments.css"].map((f) => { try { return read(f); } catch { return ""; } }).join("\n");
+    const css = [harnessCss(), ...["src/ui/harness/aqua.css", "src/ui/harness/zc.css", "src/ui/harness/instruments.css"].map((f) => { try { return read(f); } catch { return ""; } })].join("\n");
     for (const token of new Set(Object.values(LOOK_TOKENS))) assert.match(css, new RegExp(`${token.replace(/-/g, "\\-")}\\s*:`), `${token} is defined by the harness`);
   });
 });

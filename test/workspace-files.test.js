@@ -506,7 +506,7 @@ describe("the git inspector", { skip: !hasGit && "git is not on PATH" }, () => {
       "",
     ].join(NUL);
     const p = parsePorcelainV2(z);
-    assert.deepEqual(p.branch, { head: "main", oid: "abc", upstream: "origin/main", ahead: 2, behind: 1 });
+    assert.deepEqual(p.branch, { head: "main", oid: "abc", upstream: "origin/main", ahead: 2, behind: 1, gone: false });
     assert.deepEqual(
       p.files.map((f) => [f.path, f.oldPath, f.index, f.worktree, f.kind]),
       [

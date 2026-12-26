@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lift } from "./helpers/app-lift.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked of the server, in order: its method and address. @type {string[]} */
@@ -497,7 +497,7 @@ test("a reply's Fork and Retry and a message's Rewind are hidden on a view-only 
   const acts = foot.querySelectorAll(".a-act").map((/** @type {any} */ b) => [b.getAttribute("aria-label").split(" ")[0], b.className, b.hasAttribute("data-writes")]);
   assert.deepEqual(acts, [["Copy", "a-act", false], ["Fork", "a-act a-fork", true], ["Retry", "a-act a-retry", true], ["Details", "a-act", false]]);
   // Every press that acts on the chat carries `data-writes`, which the page's one rule hides (view-only-presses.test.js).
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\n\.view-only \[data-writes\] \{ display: none !important; \}\n/);
   const user = readFileSync(new URL("../src/ui/harness/conversation/turn.js", import.meta.url), "utf8");
   assert.match(user, /class: "u-act u-rewind", type: "button", "data-writes": "",/, "the mark the rule hides");
@@ -605,7 +605,7 @@ test("the page's client asks the server no write on a view-only page and says wh
   assert.match(app, /async function useResetCredit\(upstream\) \{\n  if \(viewOnlyPage\(\)\) \{\n    toast\(VIEW_ONLY_REFUSED, "err"\);\n    return null;\n  \}\n  const a = state\.accounts/, "refused before its question");
   assert.match(app, /function armResume\(chat, at, source = chat\.resume\?\.source\) \{\n  if \(at != null && viewOnlyPage\(\)\) return void toast\(VIEW_ONLY_REFUSED, "err"\);/, "no continue armed");
   assert.match(app, /catchUpLine\.paint\(!viewOnlyPage\(\) && !!id && movedChains\.has\(id\)\);/, "no Catch me up");
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\n\.view-only \.ix-limit-ways > :not\(\.ix-keep, \.grow, \.ix-limit-taken\) \{ display: none; \}/, "a limit card's ways on are hidden");
   assert.match(interaction, /const toggle = h\("button", \{ class: "ghost sm ix-keep", type: "button",/, "its details stay");
   assert.match(interaction, /cb\.onDismiss \? h\("button", \{ class: "ghost sm ix-keep", type: "button", onclick: cb\.onDismiss \}, "Dismiss"\) : null\),/, "and Dismiss");

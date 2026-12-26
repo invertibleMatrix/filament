@@ -25,7 +25,7 @@
         "type": "error",
         "error": {
           "type": "not_found_error",
-          "message": "no route matches model \"nobody-1\". Add one on the Routes page."
+          "message": "no route matches model \"nobody-1\": pick another model, or connect its provider in Settings › Providers."
         }
       }
     },

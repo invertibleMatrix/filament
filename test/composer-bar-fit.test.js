@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { AGAIN_MS, FOLDS, foldsNeeded, foldToFit, holds } from "../src/ui/harness/composer/bar-fit.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
+import { harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 const css = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), "utf8");
@@ -226,7 +227,7 @@ test("each fold hides what aqua.css says, a chip's name kept for a screen reader
   // The column's width no longer decides the row: the old breakpoints that ran its pills together are gone.
   assert.doesNotMatch(aqua, /@container composer \(max-width: 460px\)/);
   assert.doesNotMatch(aqua, /\.model-chip \{ max-width: 11rem; \}/);
-  const base = css("harness.css");
+  const base = harnessCss();
   assert.doesNotMatch(base, /\.mode-chip \.mode-label, \.effort-btn \.effort-label \{ display: none; \}/);
   assert.doesNotMatch(base, /\.model-chip \{ max-width: 10rem; min-width: 88px; \}/);
 });

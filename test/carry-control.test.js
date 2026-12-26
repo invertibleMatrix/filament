@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { CARRY_LABEL, CARRY_WORDS, FORK_TRANSCRIPT_WORDS, FORMS, SUBAGENT_VIEW_WORDS } from "../src/ui/lib/context-words.js";
 import { KNOBS, CARRY_FORMS } from "../src/services/session-settings.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const load = () => import("../src/ui/harness/widgets/carry.js");
@@ -111,6 +111,6 @@ test("the flows take it: the fork dialog, an agent's Context section; the Start 
   const board = read("src/ui/harness/conversation/start-board.js");
   assert.doesNotMatch(board, /CARRY_LABEL|subagents\.view/);
   assert.doesNotMatch(board, /What they see/);
-  const css = read("src/ui/harness.css");
+  const css = harnessCss();
   assert.match(css, /\.carry-segs \{[^}]*grid-template-columns: repeat\(var\(--carry-cols, 3\), minmax\(0, 1fr\)\)/);
 });

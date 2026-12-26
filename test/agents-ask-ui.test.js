@@ -18,7 +18,7 @@ import { CLOSED_CHATS_MAX, CLOSED_PER_CHAT_MAX, createClosedCards } from "../src
 import { subagentViewFact } from "../src/ui/harness/lib/labels.js";
 import { readFileSync } from "node:fs";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const store = createAgentCardStore({ dataDir: null });
 /** @param {string} tag @returns {any} */
@@ -420,7 +420,7 @@ describe("a saved agent's card in the chat", () => {
     assert.deepEqual([row.className, q.getAttribute("aria-expanded")], ["ask-card is-done", "false"]);
     // By the sheets: folded, the card is its line tinted its agent's colour, the rest of it out of sight; a band of the
     // colour sweeps across it while the agent works, moved rather than painted, and holds still where less motion is asked.
-    const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+    const css = harnessCss();
     assert.match(css, /\.ask-card\.is-open:not\(\.is-running\) \.ask-card-first \{ visibility: hidden; \}/);
     const aqua = readFileSync(new URL("../src/ui/harness/aqua.css", import.meta.url), "utf8");
     assert.match(aqua, /\.ask-card:not\(\.is-open\) \{ padding: 0; background: color-mix\(in oklab, var\(--card-tone, var\(--color-sys-blue\)\) 8%, var\(--aq-card\)\); \}/);

@@ -9,7 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** @type {ReturnType<typeof stubDocument>} */
@@ -102,7 +102,7 @@ test("the sidebar's top row: Hide, the room for the crumb, Settings; the page ha
   const app = appSource();
   // (The desk's guest is made between, once the bar is: lib/desk-guest.js.)
   assert.match(app, /\}, shell\.collapsedRail\);[\s\S]{0,2000}?shell\.setCrumbSlot\(sidebar\.crumbSlot\);/);
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\.sess-top-crumb \{ position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; \}/, "it takes the row's room, cut as it needs");
   // Unseen under a screen, and while another machine's chat stands over the column (shell.js `setGuest`).
   assert.match(css, /\.app-shell\.screen-up \.sess-top-crumb, \.app-shell\.guest-up \.sess-top-crumb \{ visibility: hidden; \}/);
@@ -120,7 +120,7 @@ test("the sidebar's top row: Hide, the room for the crumb, Settings; the page ha
 // row, laid its 180 px field out past its box, over the chat's name; and the tabs, alone at the header's left, lost
 // their words at the widths that made room for the crumb beside them)
 test("the breadcrumb stays in the sidebar's row, and the header's tabs use the space it frees", () => {
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\.sess-top-crumb \{ position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; \}/);
   assert.doesNotMatch(css, /\.ws-chip:focus-within/, "the folder has no editing overlay");
   // Beside the crumb or alone, the tabs give way by the room there is (header-fit.js), the crumb's its own to take once it
@@ -133,7 +133,7 @@ test("the breadcrumb stays in the sidebar's row, and the header's tabs use the s
 // (fails before: yes — the screens' pass of 12-02: at the left bar's usual width a thread's "Thread" tag after its name cut
 // the name to "Owner …", though the header's chip says "Thread of …" all the same)
 test("in the sidebar's row a thread's tag gives way to its name where the row is narrow", () => {
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\.sess-top-crumb \{ container: top-crumb \/ inline-size; \}/);
   assert.match(css, /@container top-crumb \(max-width: 320px\) \{ \.c-thread-tag \{ display: none; \} \}/);
   // The header's own crumb keeps it: the rule is the sidebar row's alone.

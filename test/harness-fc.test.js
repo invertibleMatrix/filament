@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
@@ -478,7 +478,7 @@ test("a sidebar row names no client a chat is shared with: no session is shared 
   const src = read("src/ui/harness/sidebar.js");
   const left = /sharedBadgeText|clientLabels|row-client|s\.shared\b|shared with \$\{/;
   assert.equal(left.test(src), false, src.match(new RegExp(`.*(${left.source}).*`))?.[0]);
-  assert.equal(/\.row-client\b/.test(read("src/ui/harness.css")), false, "no badge rule left");
+  assert.equal(/\.row-client\b/.test(harnessCss()), false, "no badge rule left");
 });
 
 // HarnessV3-FixRound decision 29. (fails before: yes — the list loaded with the page and after its own turns only: a

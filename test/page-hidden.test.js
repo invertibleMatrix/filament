@@ -12,7 +12,7 @@ import { pageShownGate } from "../src/ui/harness/lib/page-shown.js";
 import { lift } from "./helpers/app-lift.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { mockTimers } from "./helpers/clock.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
 /** A few turns of the event loop. */
@@ -307,7 +307,7 @@ test("out of sight, the page starts no animation, and a new block comes without 
   assert.deepEqual([...marks], ["data-out-of-sight"], "out of sight: still");
   page.show();
   assert.deepEqual([...marks], [], "in sight again");
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\[data-out-of-sight\] \*, \[data-out-of-sight\] \*::before, \[data-out-of-sight\] \*::after \{ animation: none !important; transition: none !important; \}/);
   const app = appSource();
   assert.match(app, /async function boot\(\) \{\s+(sayCrash\(\);\s+)?stillWhileHidden\(\);/, "the page heard from its start, after the word of a crash");

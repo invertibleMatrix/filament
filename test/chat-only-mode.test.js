@@ -12,7 +12,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { DESK_KEYS, chatOnlyOf, fullPageOf, themeHintOf } from "../src/ui/harness/lib/chat-only.js";
 import { DESK } from "../src/http/admin/remote.js";
 import { lift } from "./helpers/app-lift.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** @type {ReturnType<typeof stubDocument>} */
@@ -101,7 +101,7 @@ test("the chat alone: no sidebar, no gutter, no collapsed rail, Show sidebar doe
   assert.equal(shell.sidebarOpen, false);
   assert.deepEqual(stored.filter(([k]) => /sidebar/i.test(k)), [], "and this machine's own pages keep their choice");
   // The stylesheet hides the three, whatever widths a paint leaves them.
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\.app-shell\.chat-only > :is\(\.side-frame, \.side-gutter, \.collapsed-rail\) \{ display: none; \}/);
 });
 

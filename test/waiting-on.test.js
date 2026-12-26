@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { waitingOn, waitingOnRow, waitingOnWords } from "../src/ui/harness/conversation/waiting-on.js";
 import { comeBackClock } from "../src/ui/harness/lib/come-back.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const NOW = 1_800_000_000_000;
 /** @param {string} id @param {string} command @param {number} ago @param {string | null} [agent] */
@@ -92,6 +92,6 @@ test("the page says it after the last turn, from the status's facts, and takes i
   assert.match(paint, /stopped: newest\?\.status === "stopped" \|\| !!newest\?\.stopped,/, "a Stop, live or read from the session");
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   assert.match(timeline, /const tail = h\("div", \{ class: "transcript-tail" \}, liveLine\.el, compactSlot, waitSlot, threadsSlot\);/);
-  const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
+  const css = harnessCss();
   assert.match(css, /\.transcript-tail:has\(> \.turn-live\.hidden\):has\(> \.transcript-compacting:empty\):has\(> \.transcript-waiting:empty\):has\(> \.transcript-threads-wait:empty\) \{ display: none; \}/, "the tail shows while the line does, or the threads' line");
 });

@@ -17,7 +17,7 @@ import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/route
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { every, one, settle } from "./helpers/agents-page.js";
-import { appSource } from "./helpers/page-source.js";
+import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const T = Date.UTC(2026, 11, 1, 12, 0);
 const MIN = 60_000;
@@ -467,7 +467,7 @@ test("as it opens, a stale account whose plan reports windows is checked once, q
 // (fails before: yes — the page drew Check all, Add account, Check now, ⋯, Use a reset credit and the sign-ins on a
 // view-only device's page too, each a write its server refuses that device, pressable there)
 test("every act on the page is a write a view-only device's page hides (harness.css `data-writes`), its sign-ins too; a row of Spending now, which opens a chat, is none", async () => {
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = harnessCss();
   assert.match(css, /\.view-only \[data-writes\] \{ display: none !important; \}/, "the page's view-only class hides them");
   /** Each button by its words, and whether it writes. @param {any[]} list */
   const marked = (list) => list.map((b) => [textOf(b) || b.attrs["aria-label"], "data-writes" in b.attrs]);
