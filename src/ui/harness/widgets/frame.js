@@ -27,6 +27,7 @@ import { isList } from "../../lib/lists.js";
  *   face?: (mk: typeof h) => any,
  *   width?: number,
  *   liveNow?: boolean,
+ *   nowStays?: boolean,
  *   ledger?: boolean,
  *   now?: () => any,
  *   covers?: WidgetCovers | readonly WidgetCovers[],
@@ -49,8 +50,9 @@ import { isList } from "../../lib/lists.js";
  * `visible` hides the pill (a widget that has nothing to be about yet); `marks` are extra classes on the pill (the
  * cache's cold mark); `face` replaces the value text with a face of the widget's own (the meter's bar), rebuilt on
  * every paint; `width` is the popover's; `liveNow` says the widget reads the composer's live figures — the host
- * repaints it whenever they move, and the open popover's Now section redraws with it (the settings rows are never
- * rebuilt under the cursor); `ledger` says it reads the session's ledger (`settings.usage`) — the host repaints it at
+ * repaints it whenever they move. An open popover's Now section is drawn again, in place, with every repaint of its
+ * widget (the settings rows are never rebuilt under the cursor), so it says what stands; `nowStays`: not this one's,
+ * whose acts are for exactly what was read when it opened; `ledger` says it reads the session's ledger (`settings.usage`) — the host repaints it at
  * each model call booked, where nothing else of the session view moved; `covers` names the settings the This session section draws — data, so a widget states
  * what it covers and the host draws every widget's rows the same way. A list of covers draws one section per group,
  * each under its title (Step 5 D8). A widget that is a tool rather than a summary draws its whole popover itself:
@@ -72,7 +74,7 @@ import { isList } from "../../lib/lists.js";
  * file changed —: the page keeps it off until it has, and shows it, dimmed, while its widgets are edited.
  */
 
-/** A tile's size on Overview's grid (§5.1): S 1 × 1, M 2 × 1, L 2 × 2. @typedef {"S" | "M" | "L"} TileSize */
+/** A tile's size on Overview's grid (§5.1): S 1 × 1, M 2 × 1, L 2 × 2, W the whole row. @typedef {"S" | "M" | "L" | "W"} TileSize */
 
 /** @typedef {{ title?: string, paths: readonly string[], labels?: Readonly<Record<string, string>> }} WidgetCovers  the knobs, in order, each in plain words when a label is given; `title` heads the group's section */
 
@@ -205,7 +207,7 @@ export function widgetBack(spec, io, anchor, at) {
         })
       : [];
     const title = mk("div", { class: "widget-title" }, titleOf(spec));
-    const nowBox = now || spec.liveNow ? mk("div", { class: `widget-section widget-now${now ? "" : " hidden"}` }, now) : null;
+    const nowBox = spec.now ? mk("div", { class: `widget-section widget-now${now ? "" : " hidden"}` }, now) : null;
     const sections = [
       nowBox,
       ...sessionSections,
@@ -231,7 +233,7 @@ export function widgetBack(spec, io, anchor, at) {
       spec.repaint?.();
       if (!live) return;
       drawIn(live.title, [titleOf(spec)]);
-      if (spec.liveNow && live.now) {
+      if (live.now && !spec.nowStays) {
         const now = spec.now?.();
         drawIn(live.now, [now].flat().filter(Boolean));
         live.now.classList.toggle("hidden", !now);

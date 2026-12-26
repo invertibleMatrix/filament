@@ -220,7 +220,7 @@ export function accountWidget(ctx, io = {}, o = {}) {
       const r = agent();
       const a = account();
       const t = now();
-      if (!r) return [m("p", { class: "ov-greyed" }, "The chat's model runs on your providers, which bill each request: there is no plan with windows to watch. Spend says what it cost.")];
+      if (!r) return [m("p", { class: "ov-greyed" }, "No coding agent runs this chat, so there is no agent's plan to watch here. Spend says what it cost.")];
       if (!a?.identity) return [m("p", { class: "ov-line" }, signedInUnnamed(a) ? `${r.name} is signed in, and hasn't said which account it runs on yet.` : `${r.name} hasn't said which account it runs on yet.`)];
       if (a.signedOut) return [m("p", { class: "ov-line is-error" }, "Nobody is signed in."), m("p", { class: "ov-quiet" }, "Press the tile to sign in.")];
       if (!a.windows.length) return [m("p", { class: "ov-line" }, a.noWindows || notYetWords(r))];
@@ -236,6 +236,8 @@ export function accountWidget(ctx, io = {}, o = {}) {
           m("div", { class: "ov-meter" }, m("span", { class: `ov-meter-fill ${tone || "is-cyan"}`, style: `width:${w.state === "spent" ? 100 : Math.max(0, Math.min(100, Number(w.usedPercent) || 0))}%` })));
       });
     },
+    // On Overview, only where a coding agent runs the chat: any other has no plan to watch.
+    empty: () => !agent(),
     // In a coding agent's session, once its agent is known to say who it runs as (an ACP agent tells at its start).
     visible: () => {
       const r = agent();

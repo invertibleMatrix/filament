@@ -7226,26 +7226,30 @@ but its screenshots are files in the temp folder, outside the project, which the
   The chat's name in the header opens its menu, the same as its row's right-click in the left bar (see *A task, a
   session*); a double-click renames it.
 - **Overview** (Alt+2, or the dashboard icon under the box) is everything about the chat on one page, in three
-  bands. **Right now**: how full the context is, this turn (its round, its time, and Stop), the model's speed, the
-  cache, the account's windows and the chat's agents. **This chat so far**: tokens processed, activity, memory, files
-  changed, compactions, spend, how the models did, and the goal. **How it is set up**: who runs the chat,
-  what it may do, how earlier turns are kept, instructions and rules, what the agent is told, forks and privacy,
-  and the changes to its settings. A tile is the same widget as the
-  pill under the box, where there is one: pressing it opens the same card — Memory's tile is where its card is, what
-  the turn was given with Confirm, Correct and Retire, memory's questions and the chat's memory switches — and a
-  setup tile opens the sheet that changes it. Nothing on a
-  tile starts or spends but Stop. A setting that is one choice or a switch changes on its tile: the permission, the
-  tool families (a press switches one on or off), your line, asking before making room, how room is made, back after a
-  break, what each request carries, Skills, what a fork gets, whether memory reads the chat and whether it is
-  searchable; words and lists (what to tell it, the project's files, hooks) change on the sheet.
-  Each row says where its value comes from — *this chat*, *project*, *yours* (your Settings) or *default*
-  (Filament's) —; a row this chat chose has a blue dot and **↺**, which takes the chat's own choice back so the value
-  under it applies. What a coding agent does not read is greyed, with why. A tile with nothing to show yet — no
-  compaction, no file changed, no change to its settings — stays off the page until
-  it has something. **Edit widgets** shows those too, dimmed, and lets you drag a
-  tile within its band (or move it with the arrow keys from its grip), give it another size, take it off, add one from
-  the gallery, or **Reset** them all; the layout is yours, the same in every chat. An old link to the Session
-  inspector (`#/context/…`) opens Overview on the sheet that took that tab's place.
+  bands. **Right now** begins with **This turn**, across the page: what the chat is doing this moment and for how
+  long, with Stop, or what it waits for; what it said last; and beside them the plan — how much is done, what is in
+  progress and what comes next. Then how full the context is, the cache, the model's speed, the account's windows,
+  the chat's agents and its goal. **This chat so far** begins with **Activity**, the chat turn by turn: a column for
+  each turn — what it held in the window above, its tool calls below, red where a request failed —, a mark where the
+  chat was compacted and one where its settings changed; press a column to go to its turn. Then the files changed,
+  spend, compactions, tokens processed, how the models did, and memory. **How it is set up**: who runs the chat,
+  what it may do, how earlier turns are kept, instructions and rules, what the agent is told (a coding agent's whole
+  window, as its Context card draws it), forks and privacy, and the changes to its settings. A tile is the same
+  widget as the pill under the box, where there is one: pressing it opens the same card — Memory's tile is where its
+  card is, what the turn was given with Confirm, Correct and Retire, memory's questions and the chat's memory
+  switches — and a setup tile opens the sheet that changes it. Nothing on a tile starts or spends but Stop. A
+  setting that is one choice or a switch changes on its tile: the permission, the tool families (a press switches
+  one on or off), your line, asking before making room, how room is made, back after a break, what each request
+  carries, Skills, what a fork gets, whether memory reads the chat and whether it is searchable; words and lists
+  (what to tell it, the project's files, hooks) change on the sheet. Each row says where its value comes from —
+  *this chat*, *project*, *yours* (your Settings) or *default* (Filament's) —; a row this chat chose has a blue dot
+  and **↺**, which takes the chat's own choice back so the value under it applies. What a coding agent does not read
+  is greyed, with why. A tile with nothing to show yet — no compaction, no file changed, no agent asked, no goal, no
+  reply whose speed was seen — stays off the page until it has something, and the tiles beside it take its room.
+  **Edit widgets** shows those too, dimmed, and lets you drag a tile within its band (or move it with the arrow keys
+  from its grip), give it another size, take it off, add one from the gallery, or **Reset** them all; the layout is
+  yours, the same in every chat. An old link to the Session inspector (`#/context/…`) opens Overview on the sheet
+  that took that tab's place.
 - **One word for a conversation.** Every page calls it a chat: New chat, Find in chat, Previous and Next chat in the
   command center, Past chats under the box's `#`, a notification's *Chat completed*, Settings' *Old chats* and *When
   a chat finishes*, the Start's "Filament's agent loop runs this chat". *Task* means a task of the task graph, the one a

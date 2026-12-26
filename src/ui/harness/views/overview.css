@@ -38,14 +38,20 @@
 .ov-band { display: flex; flex-direction: column; gap: 10px; }
 .ov-band-head { margin: 8px 0 0; display: flex; align-items: baseline; gap: 10px; font-size: var(--text-ui-caption); font-weight: 700; }
 .ov-band-sub { font-size: var(--ov-body); font-weight: 400; color: var(--inst-label-3); }
-.ov-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 152px; grid-auto-flow: row dense; gap: 12px; }
-.ov-S { grid-column: span 1; }
-.ov-M { grid-column: span 2; }
-.ov-L { grid-column: span 2; grid-row: span 2; }
-@container ov (max-width: 1099px) { .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container ov (max-width: 639px) {
-  .ov-grid { grid-template-columns: minmax(0, 1fr); }
-  .ov-M, .ov-L { grid-column: span 1; }
+.ov-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 152px; grid-auto-flow: row; gap: 12px; }
+/* A tile's cells across are the page's to say (views/overview.js `layRows`), so no row ends in a hole; its size's own until then. */
+.ov-S { --own4: 1; --own2: 1; }
+.ov-M { --own4: 2; --own2: 1; }
+.ov-L { --own4: 2; --own2: 1; grid-row: span 2; }
+.ov-W { --own4: 4; --own2: 2; }
+.ov-tile { grid-column: span var(--span4, var(--own4, 1)); }
+@container ov (max-width: 1099px) {
+  .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-tile { grid-column: span var(--span2, var(--own2, 1)); }
+}
+@container ov (max-width: 759px) {
+  .ov-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(152px, auto); }
+  .ov-tile { grid-column: span 1; }
   .ov-inner { padding: 14px 14px 24px; }
 }
 
@@ -110,6 +116,7 @@
 .ov .inst-note { font-size: var(--ov-body); }
 .ov-quiet { font-size: var(--ov-small); color: var(--inst-label-3); }
 .ov-line { margin: 0; font-size: var(--ov-body); line-height: 1.4; color: var(--inst-label-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ov-line.is-one { -webkit-line-clamp: 1; }
 .ov-line.is-warn { color: var(--color-sys-orange-text); }
 .ov-line.is-error { color: var(--color-sys-red-text); }
 .ov-greyed { margin: 0; font-size: var(--ov-small); line-height: 1.4; color: var(--inst-label-3); }
@@ -140,7 +147,11 @@
 .ov-meter-fill.is-warn { background: var(--color-sys-orange); }
 .ov-meter-fill.is-error { background: var(--color-sys-red); }
 
+/* Account: its windows side by side where the tile is wide. */
+.ov-w-account .ov-tile-face { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-content: start; gap: 8px 28px; }
+
 /* Context: the share, the bar on the window's scale with your line, its scale under it. */
+.ov-w-context .ov-tile-face > * { flex: none; }
 .ov-ctx-fig { display: flex; align-items: baseline; gap: 10px; }
 .ov-ctx-pct { font-size: 32px; font-weight: 650; letter-spacing: -0.03em; line-height: 1; }
 .ov-ctx-pct.is-warn { color: var(--color-sys-orange-text); }
@@ -156,6 +167,64 @@
 .ov-doing-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov .ov-stop { flex: none; height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--color-sys-red) 22%, transparent); color: var(--color-sys-red-text); cursor: pointer; font-size: var(--ov-small); font-weight: 600; font-family: var(--font, inherit); }
 .ov .ov-stop:hover { background: color-mix(in oklab, var(--color-sys-red) 32%, transparent); }
+
+/* Across the page: what goes on now, for how long, and what was said last; the plan beside it, where it has one. */
+.ov-now { flex: 1; min-height: 0; display: flex; gap: 28px; }
+.ov-now-main { flex: 3 1 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ov-now-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ov-now-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--inst-label-3); }
+.ov-now-line.is-live .ov-now-dot { background: var(--color-sys-blue); }
+.ov-now-line.is-warn .ov-now-dot { background: var(--color-sys-orange); }
+.ov-now-line.is-error .ov-now-dot { background: var(--color-sys-red); }
+.ov-now-title { min-width: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-now-time { flex: none; font-size: var(--text-ui-base); font-variant-numeric: tabular-nums; color: var(--inst-label-2); }
+.ov-now-line > :is(.ov-stop, .inst-link) { flex: none; margin-left: auto; }
+.ov-line.ov-now-said { color: var(--inst-label); }
+.ov-now-plan { flex: 2 1 0; min-width: 0; padding-left: 28px; border-left: 1px solid var(--inst-border); display: flex; flex-direction: column; gap: 6px; }
+.ov-now-plan-head { display: flex; align-items: baseline; gap: 8px; font-size: var(--ov-body); color: var(--inst-label-2); }
+.ov-now-plan-head b { color: var(--inst-label); font-weight: 600; }
+.ov-now-plan-head .inst-link { margin-left: auto; padding: 0; }
+.ov-now-item { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--ov-body); line-height: 1.35; }
+.ov-now-item .ov-quiet { flex: none; width: 34px; }
+.ov-now-item-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* The chat's story: a column a turn, what it held over what the turn did, what came between them marked on the line. */
+.ov-act { flex: 1; min-height: 0; display: flex; gap: 24px; }
+.ov-act > .ov-stats { flex: none; width: 236px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-between; gap: 0 14px; }
+.ov-act > .ov-stats .ov-stat { flex-direction: row; align-items: baseline; gap: 6px; white-space: nowrap; }
+.ov-act > .ov-stats .ov-stat b { font-size: 20px; }
+.ov-act > .ov-stats .ov-stats-note { margin: 0; align-self: baseline; }
+.ov-story { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 5px; }
+.ov-story-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: 2px; }
+.ov-story-col { display: grid; grid-template-rows: minmax(0, 1fr) 5px minmax(0, 0.8fr); min-width: 0; border-radius: 2px; cursor: pointer; pointer-events: auto; }
+.ov-story-col:hover { background: var(--inst-btn); }
+.ov-story-held, .ov-story-did { display: flex; min-height: 0; }
+.ov-story-held { align-items: flex-end; }
+.ov-story-held > i, .ov-story-did > i { display: block; width: 100%; }
+.ov-story-held > i { border-radius: 2px 2px 0 0; background: color-mix(in oklab, var(--color-sys-blue) 42%, transparent); }
+.ov-story-col.is-last .ov-story-held > i { background: var(--color-sys-blue); }
+.ov-story-did > i { border-radius: 0 0 2px 2px; background: color-mix(in oklab, var(--inst-label-3) 62%, transparent); }
+.ov-story-did > i.is-failed { background: var(--color-sys-red); }
+.ov-story-mark { align-self: center; justify-self: center; height: 5px; width: 5px; border-radius: 50%; }
+.ov-story-mark.is-set { background: var(--color-sys-yellow); }
+.ov-story-mark.is-cut { width: 100%; height: 3px; border-radius: 1.5px; background: var(--color-sys-teal); }
+.ov-story-foot { display: flex; align-items: center; gap: 14px; min-width: 0; font-size: var(--ov-small); color: var(--inst-label-3); white-space: nowrap; overflow: hidden; }
+.ov-story-key { display: inline-flex; align-items: center; gap: 5px; }
+.ov-story-key i { width: 8px; height: 8px; border-radius: 2px; }
+.ov-story-key i.is-held { background: color-mix(in oklab, var(--color-sys-blue) 60%, transparent); }
+.ov-story-key i.is-did { background: color-mix(in oklab, var(--inst-label-3) 62%, transparent); }
+.ov-story-key i.is-cut { height: 3px; background: var(--color-sys-teal); }
+.ov-story-key i.is-set { width: 5px; height: 5px; border-radius: 50%; background: var(--color-sys-yellow); }
+.ov-story-when { margin-left: auto; }
+
+/* One column: what a wide tile holds stands one under the other, the row as tall as that takes. */
+@container ov (max-width: 759px) {
+  .ov-now, .ov-act { flex-direction: column; gap: 14px; }
+  .ov-act > .ov-stats { width: auto; gap: 6px 14px; }
+  .ov-story-cols { flex: none; height: 76px; }
+  .ov-story-foot { flex-wrap: wrap; gap: 4px 14px; }
+  .ov-now-plan { padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--inst-border); }
+}
 
 /* Agents for this chat: the counts, the newest one, the seats. */
 .ov-counts { display: flex; align-items: baseline; gap: 16px; font-size: var(--text-ui-base); color: var(--inst-label-2); }

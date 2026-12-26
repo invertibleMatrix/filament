@@ -52,6 +52,7 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  *   conversation state — the window, the per-turn shapes, the carry forms' sweep, the compaction history and the
  *   compactor's plan (`compaction`: every way of making room, weighed — HarnessV3-Compaction §6); null without a session
  * @property {() => ReturnType<typeof import("../lib/agent-window.js").agentWindowOf> | null} [agentWindow]  what fills the window of the chat's coding agent, as last read, and the way to read it again
+ * @property {() => import("../lib/agent-window.js").WindowNow | null} [agentWindowNow]  the same, read by itself once per state of the chat
  * @property {() => string} [previewKey]  the state that answer is for, as the host's cache names it: the session, its
  *   settings, its ended turns and its compactions. What shows the preview draws again when this moves; "" without a session
  * @property {(n: number) => boolean} scrollToTurn  scroll the conversation to a turn by number (the overview's "Open it
@@ -65,6 +66,8 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  *
  * Overview's doors (proposal_ux §4.6) — each opens something, none starts or spends but Stop:
  * @property {() => any} [chat]  the open chat as the page holds it: its turns, its live turn, its goal, its folder's git
+ * @property {() => import("../conversation/status-panel.js").StatusModel | null} [status]  the open chat's status as the status popover last had it
+ * @property {() => void} [openUsage]  Settings › Usage stats
  * @property {() => { text: string, status: string }[]} [checklist]  the agent's checklist, as the Plan view reads it
  * @property {(id: string) => void} [openView]  one of the chat's views: chat, overview, side, plan
  * @property {(id: string) => void} [openPane]  a pane beside the chat: run, run:calls (the newest call), changes,
@@ -224,20 +227,21 @@ export const OVERVIEW_BANDS = Object.freeze([
  * @type {Readonly<Record<string, { band: BandId, sizes: readonly TileSize[] }>>}
  */
 export const TILES = Object.freeze({
-  context: { band: "now", sizes: ["L", "M"] },
-  turn: { band: "now", sizes: ["M"] },
-  speed: { band: "now", sizes: ["S", "M"] },
+  // What it is doing first, across the page; the chat's story the same, first of what it did (the owner's of 12-26).
+  turn: { band: "now", sizes: ["W", "M"] },
+  context: { band: "now", sizes: ["M", "L"] },
   cache: { band: "now", sizes: ["S", "M"] },
+  speed: { band: "now", sizes: ["S", "M"] },
   account: { band: "now", sizes: ["M"] },
   agents: { band: "now", sizes: ["M"] },
-  tokens: { band: "sofar", sizes: ["M", "S"] },
-  activity: { band: "sofar", sizes: ["M", "S"] },
-  memory: { band: "sofar", sizes: ["M"] },
+  goal: { band: "now", sizes: ["M"] },
+  activity: { band: "sofar", sizes: ["W", "M", "S"] },
   files: { band: "sofar", sizes: ["M"] },
-  compactions: { band: "sofar", sizes: ["S", "M"] },
   spend: { band: "sofar", sizes: ["S", "M"] },
+  compactions: { band: "sofar", sizes: ["S", "M"] },
+  tokens: { band: "sofar", sizes: ["M", "S"] },
   models: { band: "sofar", sizes: ["M"] },
-  goal: { band: "sofar", sizes: ["M"] },
+  memory: { band: "sofar", sizes: ["M"] },
   who: { band: "setup", sizes: ["M"] },
   may: { band: "setup", sizes: ["M"] },
   // Five rows each, changed in place (the design pass of 10-24): two cells high.

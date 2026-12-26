@@ -26,7 +26,7 @@ g.fetch = async (/** @type {string} */ url, /** @type {any} */ init = {}) => {
 };
 // The page reads `fetch` as its modules load: they load after the stand-in stands.
 const { KNOBS } = await import("../src/services/session-settings.js");
-const { foldColumns, activityOf, tokensOf, modelsOf, compactionsOf, turnNow, agentsNow, CHART_COLUMNS } = await import("../src/ui/harness/lib/overview.js");
+const { foldColumns, activityOf, tokensOf, modelsOf, compactionsOf, turnNow, agentsNow, CHART_COLUMNS, STORY_COLUMNS, storyOf, lastSaid, ownTokensOf, settingsChangesOf, settingsMoved, fillRows } = await import("../src/ui/harness/lib/overview.js");
 const { WIDGETS, TILES, OVERVIEW_BANDS, overviewLayout, overviewGallery } = await import("../src/ui/harness/widgets/registry.js");
 const { featureTile } = await import("../src/ui/harness/widgets/frame.js");
 const { createOverview } = await import("../src/ui/harness/views/overview.js");
@@ -53,6 +53,64 @@ describe("Overview's figures (lib/overview.js)", () => {
     assert.equal(cols.reduce((s, c) => s + c.value, 0), 50);
     assert.deepEqual([cols[0].label, cols.at(-1)?.label], ["turns 1–3", "turns 49–50"]);
     assert.deepEqual(foldColumns([{ n: 1, value: 2 }, { n: 2, value: NaN }, { n: 3, value: 5 }]).map((c) => c.label), ["turn 1", "turn 3"], "a turn with no figure draws no column");
+    // (fails before: yes — the owner's of 12-26: 48 turns holding 150K each read "turns 1–2: 300K held" in a 200K window)
+    const held = foldColumns(Array.from({ length: 48 }, (_, i) => ({ n: i + 1, value: 150_000 + i })), CHART_COLUMNS, { level: true });
+    assert.deepEqual([held[0].label, held[0].value, held.at(-1)?.value], ["turns 1–2", 150_001, 150_047], "what stood at a turn's end is never added up");
+  });
+
+  test("The chat's story: a column a turn — what it held, what it did, what came between —, and all alike in groups past its most", () => {
+    const turns = [
+      { n: 1, facts: { held: 100, startedAt: 1000, endedAt: 4000 }, toolCalls: 3 },
+      { n: 2, command: true, facts: {}, boundariesAfter: [{ type: "settings", beforeTurn: 3, to: 3, changes: [] }] },
+      { n: 3, facts: { held: 40, errors: 1 }, startedAt: 5000, endedAt: 9000, toolCalls: 0, boundaries: [{ type: "compaction", id: "c1" }, { type: "settings", beforeTurn: 3, to: 3, changes: [] }], compactions: [{ type: "compaction", id: "c1" }], boundariesAfter: [{ type: "compaction", id: "c2" }] },
+      { n: 4 },
+    ];
+    const cols = storyOf(turns, (f) => f.held);
+    assert.deepEqual(cols.map((c) => [c.from, c.to, c.held, c.calls, c.failed, c.took, c.cuts, c.set, c.at]), [
+      [1, 1, 100, 3, 0, 3000, 0, 0, 4000],
+      [3, 3, 40, 0, 1, 4000, 2, 1, 9000],
+    ], "a row placed twice counts once; one made after the last turn belongs to it; a command and a running turn draw none");
+    const long = storyOf(Array.from({ length: 200 }, (_, i) => ({ n: i + 1, facts: { held: i }, toolCalls: 1 })), (f) => f.held);
+    assert.ok(long.length <= STORY_COLUMNS, `${long.length} columns`);
+    assert.deepEqual([long[0].to, long[0].held, long[0].calls, long.reduce((n, c) => n + c.calls, 0)], [3, 2, 3, 200], "a group holds what its newest turn left, and what all of its turns did");
+    assert.deepEqual(storyOf([], () => 0), []);
+  });
+
+  test("The newest answer in plain words: a running turn's own, never a command's or one taken back", () => {
+    const turns = [
+      { n: 1, reply: { blocks: [{ type: "text", text: "## Done\n\n- **Both** doors are in, see [the page](https://x.test/a).\n```js\nlet a;\n```\nThe `rest` waits." }] } },
+      { n: 2, command: true, reply: { blocks: [{ type: "text", text: "a command's" }] } },
+      { n: 3, rewound: true, reply: { blocks: [{ type: "text", text: "taken back" }] } },
+      { n: 4, reply: { blocks: [{ type: "tool_use" }] } },
+    ];
+    assert.deepEqual(lastSaid(turns), { n: 1, words: "Done Both doors are in, see the page. The rest waits." });
+    assert.deepEqual(lastSaid([{ n: 5, blocks: [{ type: "text", text: "First" }, { type: "text", text: "Then" }] }]), { n: 5, words: "Then" });
+    assert.equal(lastSaid([{ n: 1, blocks: [{ type: "text", text: "word ".repeat(100) }] }], 20)?.words, "word word word word…", "cut at a word");
+    assert.equal(lastSaid([undefined, { n: 1 }]), null);
+  });
+
+  test("A row never ends in a hole: its narrowest tile takes what is free; the band's end is no hole", () => {
+    const S = { w: 1, h: 1 }, M = { w: 2, h: 1 }, L = { w: 2, h: 2 }, W = { w: 4, h: 1 };
+    assert.deepEqual(fillRows([W, M, S, M, M], 4), [4, 2, 2, 2, 2]);
+    assert.deepEqual(fillRows([S, M, M], 4), [2, 2, 4], "the narrow one widens, not the wide one; the last at most doubles");
+    assert.deepEqual(fillRows([S], 4), [2]);
+    assert.deepEqual(fillRows([M, M, { ...S, fixed: true }], 4), [2, 2, 1], "one that keeps its cell keeps it");
+    assert.deepEqual(fillRows([L, M, S, M], 4), [2, 2, 2, 4], "beside a tall tile its rows fill too");
+    assert.deepEqual(fillRows([S, L, M, M], 4), [2, 2, 2, 4], "and where the tall one ends the row");
+    assert.deepEqual(fillRows([W, S, S, S], 2), [2, 1, 1, 2], "a grid of two");
+    assert.deepEqual(fillRows([], 4), []);
+  });
+
+  test("A turn's cache figures are its own agent's rounds where the loop says them; settings moved at once count each", () => {
+    // (fails before: yes — an agent on the side that started cold made the chat's own warm turn a miss)
+    const facts = { tokens: { input: 90_000, cacheRead: 10_000 }, models: [{ model: "opus", calls: 2, input: 100, cacheRead: 9_900, cacheWrite: 0 }, { model: "glm", output: 5 }] };
+    assert.deepEqual(ownTokensOf(facts), { input: 100, cacheRead: 9_900, cacheWrite: 0, cacheSeen: 10_000 });
+    assert.equal(ownTokensOf({ tokens: facts.tokens, models: [{ model: "opus", output: 5 }] }), facts.tokens, "a coding agent's turn says none: its whole figures");
+    const list = settingsChangesOf([
+      { boundaries: [{ type: "settings", beforeTurn: 2, to: 1, at: 5, changes: [{ path: "a" }, { path: "b" }, { path: "c" }] }] },
+      { boundariesAfter: [{ type: "settings", beforeTurn: 3, to: 2, at: 9, changes: [{ path: "a" }] }] },
+    ]);
+    assert.deepEqual([list.length, settingsMoved(list)], [2, 4], "one made after the last turn counts too");
   });
 
   test("Activity counts the turns that ran, their rounds and calls where their tally was kept, and the failed requests", () => {
@@ -64,9 +122,10 @@ describe("Overview's figures (lib/overview.js)", () => {
       { n: 5 },
     ];
     assert.deepEqual(activityOf(turns), {
-      turns: 3, rounds: 4, calls: 5, failed: 1, counted: 2,
+      turns: 3, rounds: 4, calls: 5, failed: 1, counted: 2, worked: 0,
       perTurn: [{ n: 1, value: 5 }, { n: 2, value: 0 }, { n: 4, value: 0 }],
     });
+    assert.equal(activityOf([{ n: 1, startedAt: 1000, endedAt: 61_000, facts: {} }, { n: 2, facts: { startedAt: 5, endedAt: 1005 } }]).worked, 61_000, "each turn's own time, added up");
   });
 
   test("Tokens processed reads the session's ledger, with the share read back from the cache", () => {
@@ -89,6 +148,11 @@ describe("Overview's figures (lib/overview.js)", () => {
       { model: "sonnet", who: "agent", calls: 0, output: 10, failed: 0 },
       { model: "flash", who: "side", calls: 2, output: 0, failed: 1 },
       { model: "kimi", who: "side", calls: 1, output: 0, failed: 0 },
+    ]);
+    // (fails before: yes — five calls of its own and forty of its agents read "Opus 45 calls · the agent", and the agents again)
+    assert.deepEqual(modelsOf([{ n: 1, facts: { model: "agent/opus", calls: 45, requests: 1, models: [{ model: "opus", calls: 5, output: 40 }], tokens: { output: 900 } } }], [{ model: "glm", status: "done" }]), [
+      { model: "opus", who: "agent", calls: 5, output: 40, failed: 0 },
+      { model: "glm", who: "side", calls: 1, output: 0, failed: 0 },
     ]);
   });
 
@@ -123,7 +187,10 @@ describe("Overview's figures (lib/overview.js)", () => {
     const rows = [{ id: "a", status: "done" }, { id: "b", status: "running" }, { id: "c", status: "running" }];
     const now = agentsNow(rows);
     assert.deepEqual([now.working, now.done, now.newest?.id], [2, 1, "b"]);
-    assert.deepEqual(agentsNow([]), { working: 0, done: 0, newest: null });
+    assert.deepEqual(agentsNow([]), { working: 0, done: 0, failed: 0, stopped: 0, newest: null });
+    // (fails before: yes — one that failed and one stopped counted as done)
+    const ends = agentsNow([{ status: "done" }, { status: "failed" }, { status: "aborted" }, { status: "stopped" }]);
+    assert.deepEqual([ends.done, ends.failed, ends.stopped], [1, 1, 2]);
   });
 });
 
@@ -136,23 +203,23 @@ describe("the person's layout (§5.5)", () => {
     for (const [id, t] of Object.entries(TILES)) {
       assert.ok(Object.hasOwn(WIDGETS, id), `${id} is registered`);
       assert.ok(OVERVIEW_BANDS.some((b) => b.id === t.band), `${id}'s band`);
-      assert.ok(t.sizes.length > 0 && t.sizes.every((s) => ["S", "M", "L"].includes(s)), `${id}'s sizes`);
+      assert.ok(t.sizes.length > 0 && t.sizes.every((s) => ["S", "M", "L", "W"].includes(s)), `${id}'s sizes`);
     }
   });
 
   test("the default: the table's order band by band, the gallery empty", () => {
     assert.deepEqual(ids(null), {
-      now: ["context", "turn", "speed", "cache", "account", "agents"],
-      sofar: ["tokens", "activity", "memory", "files", "compactions", "spend", "models", "goal"],
+      now: ["turn", "context", "cache", "speed", "account", "agents", "goal"],
+      sofar: ["activity", "files", "spend", "compactions", "tokens", "models", "memory"],
       setup: ["who", "may", "kept", "rules", "told", "fork", "changes"],
     });
-    assert.equal(overviewLayout(null).now[0].size, "L", "Context starts large");
+    assert.deepEqual(overviewLayout(null).now.slice(0, 2).map((t) => t.size), ["W", "M"], "what it does now across the page, Context beside its neighbour");
     assert.deepEqual(overviewGallery(null), []);
   });
 
   test("what was kept is made whole: an unknown id dropped, a tile once and in its own band, a size it does not take its default", () => {
     const saved = { order: { now: ["agents", "nope", "memory", "context", "agents", "windows"] }, sizes: { context: "M", speed: "L", cache: "M" }, off: ["turn"], on: ["windows"] };
-    assert.deepEqual(ids(saved).now, ["agents", "context", "speed", "cache", "account"], "the kept order, then the band's others: a widget a later version adds shows up");
+    assert.deepEqual(ids(saved).now, ["agents", "context", "cache", "speed", "account", "goal"], "the kept order, then the band's others: a widget a later version adds shows up");
     assert.ok(ids(saved).sofar.includes("memory"), "a tile named in another band's order stays in its own");
     const sizes = Object.fromEntries(overviewLayout(saved).now.map((t) => [t.id, t.size]));
     assert.deepEqual([sizes.context, sizes.speed, sizes.cache], ["M", "S", "M"]);
@@ -284,6 +351,9 @@ describe("a widget's tile (widgets/frame.js featureTile)", () => {
   });
 });
 
+/** The tiles of a chat with nothing yet that have nothing to say. */
+const DORMANT = ["account", "activity", "agents", "cache", "changes", "compactions", "goal", "models", "speed"];
+
 describe("the page (views/overview.js)", () => {
   /** @param {{ coder?: boolean, saved?: any }} [o] */
   const page = (o = {}) => {
@@ -295,6 +365,8 @@ describe("the page (views/overview.js)", () => {
     const menus = [];
     /** @type {(() => void)[]} */
     const frames = [];
+    /** @type {{ fn: () => void, ms: number, on: boolean }[]} */
+    const clocks = [];
     const { popover, pops } = recordingPopover();
     const ov = createOverview({
       saved: () => saved,
@@ -302,14 +374,15 @@ describe("the page (views/overview.js)", () => {
       mk: /** @type {any} */ (fakeH),
       menu: /** @type {any} */ ((/** @type {any[]} */ items) => { menus.push(items); return { el: fakeH("div"), close() {} }; }),
       frame: (fn) => { frames.push(fn); },
+      every: (fn, ms) => { clocks.push({ fn, ms, on: true }); const c = clocks[clocks.length - 1]; return () => { c.on = false; }; },
     });
     ov.attach(w.ctx, { h: fakeH, drawIn: fakeDrawIn, popover, rows: () => null });
-    return { ov, w, kept, menus, frames, pops, saved: () => saved };
+    return { ov, w, kept, menus, frames, clocks, pops, saved: () => saved };
   };
   /** The tiles on the page, band by band. @param {any} ov */
   const onPage = (ov) => {
     const bands = ov.el.querySelector("ov-bands").kids;
-    return bands.map((/** @type {any} */ b) => b.querySelector("ov-grid").kids.filter((/** @type {any} */ t) => t.attrs["data-widget"]).map((/** @type {any} */ t) => `${t.attrs["data-widget"]}:${t.attrs.class.match(/ov-([SML])\b/)[1]}`));
+    return bands.map((/** @type {any} */ b) => b.querySelector("ov-grid").kids.filter((/** @type {any} */ t) => t.attrs["data-widget"]).map((/** @type {any} */ t) => `${t.attrs["data-widget"]}:${t.attrs.class.match(/ov-([SMLW])\b/)[1]}`));
   };
   /** The button of a tile's edit bar. @param {any} ov @param {string} id @param {string} cls */
   const editButton = (ov, id, cls) => {
@@ -321,8 +394,8 @@ describe("the page (views/overview.js)", () => {
     const { ov } = page();
     assert.deepEqual(ov.el.querySelector("ov-bands").kids, [], "attached, not shown: no tile built");
     ov.setShown(true);
-    assert.deepEqual(onPage(ov).map((b) => b.length), [6, 8, 7]);
-    assert.equal(onPage(ov)[0][0], "context:L");
+    assert.deepEqual(onPage(ov).map((b) => b.length), [7, 7, 7]);
+    assert.deepEqual([onPage(ov)[0][0], onPage(ov)[1][0]], ["turn:W", "activity:W"], "what it does now, and what it did, across the page");
     const setup = ov.el.querySelector("ov-bands").kids[2].querySelector("ov-grid").kids;
     assert.ok(setup.at(-1).attrs.class.includes("ov-add"), "+ Add a widget ends the last band");
     assert.equal(ov.show("memory"), true, "a widget's back opens from its tile while the page shows");
@@ -375,13 +448,13 @@ describe("the page (views/overview.js)", () => {
     assert.equal(ov.editing, true);
     assert.ok(textOf(edit).includes("Done"));
     editButton(ov, "context", "ov-edit-grip").dispatch("keydown", { key: "ArrowRight" });
-    assert.deepEqual(kept.at(-1).order.now.slice(0, 2), ["turn", "context"]);
-    assert.deepEqual(onPage(ov)[0].slice(0, 2), ["turn:M", "context:L"], "built again in the new order");
+    assert.deepEqual(kept.at(-1).order.now.slice(0, 3), ["turn", "cache", "context"]);
+    assert.deepEqual(onPage(ov)[0].slice(0, 3), ["turn:W", "cache:S", "context:M"], "built again in the new order");
     editButton(ov, "context", "ov-edit-size").dispatch("click", { currentTarget: fakeH("button") });
-    assert.deepEqual(last().map((i) => [i.label, i.checked]), [["Large · two by two", true], ["Wide · two cells", false]]);
+    assert.deepEqual(last().map((i) => [i.label, i.checked]), [["Wide · two cells", true], ["Large · two by two", false]]);
     last()[1].onClick();
-    assert.equal(onPage(ov)[0][1], "context:M");
-    assert.ok(Object.hasOwn(editButton(ov, "turn", "ov-edit-size").attrs, "disabled"), "a tile with one size has no size menu");
+    assert.equal(onPage(ov)[0][2], "context:L");
+    assert.ok(Object.hasOwn(editButton(ov, "account", "ov-edit-size").attrs, "disabled"), "a tile with one size has no size menu");
     editButton(ov, "memory", "ov-edit-x").dispatch("click");
     assert.ok(!onPage(ov)[1].some((t) => t.startsWith("memory:")));
     const add = buttonsOf(ov.el.querySelector("ov-bands")).find((b) => b.attrs.class.includes("ov-add"));
@@ -392,7 +465,7 @@ describe("the page (views/overview.js)", () => {
     const reset = buttonsOf(ov.el.querySelector("ov-head")).find((b) => b.attrs.class.includes("is-quiet"));
     reset.dispatch("click");
     assert.equal(kept.at(-1), null);
-    assert.deepEqual(onPage(ov).map((b) => b.length), [6, 8, 7]);
+    assert.deepEqual(onPage(ov).map((b) => b.length), [7, 7, 7]);
     ov.setShown(false);
     assert.equal(ov.editing, false, "leaving the page leaves edit mode");
   });
@@ -720,23 +793,129 @@ describe("Overview changed in place (the design pass of 10-24, UX4)", () => {
 
   test("a tile with nothing yet stays off the page until it has something, and shows, dimmed, while the widgets are edited", () => {
     const w = world();
-    const ov = createOverview({ saved: () => null, keep: () => {}, mk: /** @type {any} */ (fakeH), frame: (fn) => fn() });
+    const ov = createOverview({ saved: () => null, keep: () => {}, mk: /** @type {any} */ (fakeH), frame: (fn) => fn(), every: () => () => {} });
     ov.attach(w.ctx, { h: fakeH, drawIn: fakeDrawIn, popover: recordingPopover().popover, rows: () => null });
     ov.setShown(true);
     const tiles = ov.el.querySelector("ov-bands").kids.flatMap((/** @type {any} */ b) => b.querySelector("ov-grid").kids).filter((/** @type {any} */ x) => x.attrs["data-widget"]);
     const off = tiles.filter((/** @type {any} */ x) => x.classList.contains("hidden")).map((/** @type {any} */ x) => x.attrs["data-widget"]).sort();
-    assert.deepEqual(off, ["cache", "changes", "compactions"], "nothing yet: off the page — the Cache tile too, until a request says its cache numbers");
+    assert.deepEqual(off, DORMANT, "nothing yet: off the page — the Cache tile too, until a request says its cache numbers");
     buttonsOf(ov.el.querySelector("ov-head")).find((x) => /Edit widgets/.test(textOf(x))).dispatch("click");
     const editing = ov.el.querySelector("ov-bands").kids.flatMap((/** @type {any} */ b) => b.querySelector("ov-grid").kids).filter((/** @type {any} */ x) => x.attrs["data-widget"]);
     assert.deepEqual(editing.filter((/** @type {any} */ x) => x.classList.contains("hidden")), [], "edited: every tile shows");
-    assert.deepEqual(editing.filter((/** @type {any} */ x) => x.classList.contains("is-empty")).map((/** @type {any} */ x) => x.attrs["data-widget"]).sort(), ["cache", "changes", "compactions"]);
+    assert.deepEqual(editing.filter((/** @type {any} */ x) => x.classList.contains("is-empty")).map((/** @type {any} */ x) => x.attrs["data-widget"]).sort(), DORMANT);
+  });
+
+  // (the owner's of 12-26: "No goal", "0 working" and "—" at the size of a headline, and holes beside them)
+  test("What is on the page fills its rows as tiles come and go; its times are said again while it shows, and never out of sight", () => {
+    const w = world();
+    /** @type {{ fn: () => void, ms: number, on: boolean }[]} */
+    const clocks = [];
+    const ov = createOverview({ saved: () => null, keep: () => {}, mk: /** @type {any} */ (fakeH), frame: (fn) => fn(), every: (fn, ms) => { const c = { fn, ms, on: true }; clocks.push(c); return () => { c.on = false; }; } });
+    ov.attach(w.ctx, { h: fakeH, drawIn: fakeDrawIn, popover: recordingPopover().popover, rows: () => null });
+    ov.setShown(true);
+    const spans = () => Object.fromEntries(ov.el.querySelector("ov-bands").kids[0].querySelector("ov-grid").kids.filter((/** @type {any} */ t) => !t.classList.contains("hidden")).map((/** @type {any} */ t) => [t.attrs["data-widget"], t.style["--span4"]]));
+    assert.deepEqual(spans(), { turn: "4", context: "4" });
+    w.ctx.subagents.rows = () => [{ id: "a", status: "running", description: "Look", exchanges: [] }];
+    assert.deepEqual([clocks.length, clocks[0].on, clocks[0].ms], [1, true, 60_000]);
+    clocks[0].fn();
+    assert.deepEqual(spans(), { turn: "4", context: "2", agents: "2" }, "one came on: beside it");
+    ov.setShown(false);
+    assert.equal(clocks[0].on, false);
+  });
+
+  /** A tile's face on a chat. @param {string} id @param {any} size @param {(w: ReturnType<typeof world>) => void} set @param {{ coder?: boolean }} [o] */
+  const face = (id, size, set, o = {}) => {
+    const w = world(o);
+    w.ctx.scrollToTurn = (/** @type {number} */ n) => { w.did.push(`turn ${n}`); return true; };
+    set(w);
+    const { popover, pops } = recordingPopover();
+    const io = { h: fakeH, drawIn: fakeDrawIn, popover, rows: () => null };
+    const tile = featureTile(WIDGETS[id](w.ctx, io), io, { size });
+    return { tile, words: textOf(tile.el), did: w.did, w, pops, press: (/** @type {string} */ words) => buttonsOf(tile.el).find((b) => textOf(b).includes(words)).dispatch("click") };
+  };
+
+  test("This turn across the page: what goes on with the plan around it, an agent's ask, the last answer once it is over", () => {
+    const plan = [{ text: "Read it", status: "done" }, { text: "Draw it", status: "doing" }, { text: "Test it", status: "pending" }];
+    const running = { phase: "running", round: 4, startedAt: Date.now() - 90_000, state: "acting", doing: "running npm test", asks: "", error: "" };
+    const liveTurn = { n: 7, blocks: [{ type: "text", text: "Now the tests." }], aligned: { maxRound: 4, byRound: new Map(), turnState: { to: "acting" } } };
+    const asking = { id: "a", status: "running", description: "Look", exchanges: [], progress: { asking: { question: "May I install it?" } } };
+    const busy = face("turn", "W", (w) => {
+      w.chat.live = /** @type {any} */ ({ startedAt: running.startedAt, turn: liveTurn });
+      w.ctx.status = () => ({ turn: running, plan, planned: "plan", graph: null, subagents: [] });
+    });
+    assert.match(busy.words, /Running tools|Thinking/);
+    assert.match(busy.words, /1m.*Stop.*Turn 7 · Step 4.*Now the tests\..*Plan.*1 of 3.*Now.*Draw it.*Next.*Test it/s);
+    busy.press("Open the plan");
+    busy.press("Stop");
+    assert.deepEqual(busy.did, ["view plan", "stop"]);
+    const asks = face("turn", "W", (w) => {
+      w.chat.live = /** @type {any} */ ({ startedAt: running.startedAt, turn: liveTurn });
+      w.ctx.status = () => ({ turn: running, plan: [], subagents: [asking] });
+    });
+    assert.match(asks.words, /Open Agents.*asks: May I install it\?/s);
+    assert.doesNotMatch(asks.words, /Plan/, "no plan: no empty half");
+    const over = face("turn", "W", (w) => {
+      w.chat.turns = [{ n: 3, facts: { startedAt: 1000, endedAt: 121_000 }, toolLegs: 1, reply: { blocks: [{ type: "text", text: "**Done.** It passes." }] } }];
+      w.ctx.status = () => ({ turn: { phase: "ended" }, plan: [], subagents: [] });
+    });
+    assert.match(over.words, /Nothing runs now.*Open its answer.*Turn 3 · 2 steps · took 2 min.*Done\. It passes\./s);
+    over.press("Open its answer");
+    assert.deepEqual(over.did, ["turn 3"]);
+    assert.match(face("turn", "W", (w) => { w.chat.turns = [{ n: 2, status: "error", error: "529 overloaded" }]; }).words, /Turn 2 stopped.*Open it in the chat.*529 overloaded/s);
+  });
+
+  test("Activity across the page draws the chat's story, and a column pressed opens its turn", () => {
+    const a = face("activity", "W", (w) => {
+      w.chat.turns = [{ n: 1, facts: { held: 9000 }, toolLegs: 1, toolCalls: 2 }, { n: 2, facts: { held: 4000, errors: 1 }, toolLegs: 0, toolCalls: 0, boundaries: [{ type: "compaction", id: "c" }] }];
+    });
+    assert.match(a.words, /1\|failed request\|.*held in the window.*1 compaction/s);
+    const cols = /** @type {any} */ (a.tile.el).querySelectorAll(".ov-story-col");
+    assert.deepEqual(cols.map((/** @type {any} */ c) => c.attrs.title), ["Turn 1 · 9K held · 2 tool calls — press to open it", "Turn 2 · 4K held · 0 tool calls · 1 failed · compacted before it — press to open it"]);
+    cols[1].dispatch("click");
+    assert.deepEqual(a.did, ["turn 2"]);
+  });
+
+  test("What a tile says holds for the chat it is on: a failed read, a coding agent's window, how it runs", () => {
+    // (fails before: yes — a failed git read hid the tile as if nothing had changed)
+    const failed = face("files", "M", (w) => { w.ctx.chatChanges = () => ({ files: [], totals: { files: 0, added: 0, removed: 0 }, unread: true, note: "could not be read: git is gone" }); });
+    assert.equal(!!failed.tile.spec.empty?.(), false);
+    assert.match(failed.words, /git is gone/);
+    const four = face("files", "M", (w) => { w.ctx.chatChanges = () => ({ files: [1, 2, 3, 4, 5].map((n) => ({ path: `f${n}.js`, added: n, removed: 0, status: "M" })), totals: { files: 5, added: 15, removed: 0 } }); });
+    assert.match(four.words, /2 more/, "the bar says what it leaves out");
+    // (fails before: yes — the tile was blank for a coding agent)
+    const told = face("told", "M", (w) => { w.ctx.agentWindowNow = () => ({ parts: [{ part: "own", tokens: 9000, n: 1 }, { part: "filament", tokens: 3000, n: 2 }] }); }, { coder: true });
+    assert.match(told.words, /Claude Code's own.*9K.*From Filament.*3K/s);
+    told.press("Read it");
+    assert.deepEqual(told.did, ["pane next-request:now"]);
+    // (fails before: yes — every coding agent ran "over the ACP bridge")
+    const codex = face("who", "M", (w) => { w.ctx.accounts.session = () => ({ upstream: "codex", agentName: "Codex", type: "codex", label: "", windows: [] }); }, { coder: true });
+    assert.match(codex.words, /It runs its own turns/);
+    assert.match(face("who", "M", () => {}, { coder: true }).words, /Over the ACP bridge/);
+  });
+
+  test("An open tile's popover says what stands now, whichever widget it is", (t) => {
+    const doc = stubDocument();
+    t.after(() => doc.restore());
+    // (fails before: yes — only the live ones were drawn again: Activity stayed at the turns it had when opened)
+    const { ctx, chat } = world();
+    chat.turns = [{ n: 1, facts: {}, toolLegs: 0, toolCalls: 1 }];
+    const { popover, pops } = recordingPopover();
+    const io = { popover, rows: () => null };
+    const tile = featureTile(WIDGETS.activity(ctx, io), io);
+    tile.open();
+    const says = () => String(pops[0].body.querySelector(".widget-now")?.textContent);
+    assert.match(says(), /^Turns1Steps/);
+    chat.turns.push({ n: 2, facts: {}, toolLegs: 0, toolCalls: 1 });
+    tile.paint();
+    assert.match(says(), /^Turns2Steps/);
+    tile.close();
   });
 
   // (fails before: yes — the owner's of 11-01: buttons blinking under a resting pointer, clicks lost — the Edit button's
   // glyph was made anew at every paint, every frame of a reply)
   test("the Edit button's face stays through the page's paints, and moves as editing turns on", () => {
     const w = world();
-    const ov = createOverview({ saved: () => null, keep: () => {}, mk: /** @type {any} */ (fakeH), frame: (fn) => fn() });
+    const ov = createOverview({ saved: () => null, keep: () => {}, mk: /** @type {any} */ (fakeH), frame: (fn) => fn(), every: () => () => {} });
     ov.attach(w.ctx, { h: fakeH, drawIn: fakeDrawIn, popover: recordingPopover().popover, rows: () => null });
     ov.setShown(true);
     const edit = buttonsOf(ov.el.querySelector("ov-head")).find((x) => /Edit widgets/.test(textOf(x)));

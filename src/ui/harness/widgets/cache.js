@@ -15,6 +15,7 @@
 // before the first request where Filament's own agent adds markers.
 import { h, morphChildren } from "../../lib/dom.js";
 import { promptOf, cacheSaid, cacheTouched, seenPrompt, hitOf, carriedOf, reportedCacheTtlMs } from "../../lib/cache-facts.js";
+import { ownTokensOf } from "../lib/overview.js";
 import { head, ringSvg, stackBar, legend, barStrip, group, row, note, link, segmented, tok, usd, pct, clock, kids, chartTurns, spanWords } from "./kit.js";
 
 const HOUR_MS = 3_600_000;
@@ -481,9 +482,10 @@ export function cacheWidget(ctx, io = {}) {
 
   /**
    * The turns whose request read less than half its prompt from the cache, the first turn aside (it writes it): of
-   * the turns that said their cache numbers — one that said none missed nothing anyone counted.
+   * the turns that said their cache numbers — one that said none missed nothing anyone counted. The chat's own agent's
+   * requests alone: one on the side starts cold by its nature; a command asked for nothing, so it is no first turn.
    */
-  const busts = () => chartTurns(ctx.turns?.() || []).filter((x, i) => i > 0 && !x.command && (hitOf(x.facts?.tokens) ?? 1) < 0.5).length;
+  const busts = () => chartTurns(ctx.turns?.() || []).filter((x) => !x.command).filter((x, i) => i > 0 && (hitOf(ownTokensOf(x.facts)) ?? 1) < 0.5).length;
 
   return {
     id: "cache",

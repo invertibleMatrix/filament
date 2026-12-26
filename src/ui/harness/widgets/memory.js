@@ -284,16 +284,17 @@ export function memoryWidget(ctx, io = {}) {
     // The tile on Overview (proposal_ux §4.6, M): what memory recalled into the last turn and what it filed, then the
     // first memories the turn was shown, at most two as the mock has them, each in its kind's colour (§5.3), and the
     // way to all of them.
-    tileTrail: (m) => m("span", { class: "ov-quiet" }, leftOut() ? "left out here" : !on() ? (muted() ? "muted here" : "off everywhere") : progress() ? `installing · ${progress()?.percent}%` : learnsNothing() ? "on · learns nothing from this chat" : "on · learns from this chat"),
+    tileTrail: (m) => m("span", { class: "ov-quiet" }, leftOut() ? "left out here" : !on() ? (muted() ? "muted here" : "off everywhere") : progress() ? `installing · ${progress()?.percent}%` : missing() ? "on · not working yet" : learnsNothing() ? "on · learns nothing from this chat" : "on · learns from this chat"),
     tile: (m) => {
       if (leftOut()) return [hero(m, { value: "Left out" }), m("p", { class: "ov-line" }, `Memory settings leave this chat out (${leftOut()}): nothing is recalled into it and nothing is learned from it.`)];
       if (!on()) return [hero(m, { value: muted() ? "Muted" : "Off" }), m("p", { class: "ov-line" }, muted() ? "Nothing is recalled into this chat and nothing is learned from it." : "Memory is off for every chat, in your settings.")];
       const shown = Array.isArray(mem()?.shown) ? mem().shown : [];
       const filed = Array.isArray(mem()?.said) ? mem().said.length : 0;
       const gone = missing();
+      // What it misses comes before any count: nothing is recalled or learned until it has it.
+      if (gone) return [m("p", { class: "ov-line is-warn" }, gone.short), m("div", { class: "ov-acts" }, link(m, "All memories", () => browse()))];
       return [
         hero(m, { value: String(count()), unit: [`recalled into the last turn`, filed ? `${filed} filed` : ""].filter(Boolean).join(" · ") }),
-        gone ? m("p", { class: "ov-line is-warn" }, gone.short) : null,
         shown.length
           ? m("ul", { class: "ov-list" }, ...shown.slice(0, TILE_ROWS).map((/** @type {any} */ c) =>
               m("li", { class: "ov-list-item" }, m("span", { class: "inst-dot", style: `background:${kindOf(c.kind).color}` }), m("span", { class: "ov-list-text", title: claimWords(c) }, claimWords(c)))))

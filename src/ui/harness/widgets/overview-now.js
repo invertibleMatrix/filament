@@ -1,11 +1,14 @@
 // @ts-check
-// Overview's Right now tiles that have no pill (proposal_ux §4.6): This turn — the running turn's round, its time, the
-// loop's state and the call running now, with Stop, the one act a face holds, which never starts or spends — and
-// Agents for this chat — how many work and how many ended, the newest one's line, and the seats for agents on the side
-// as a bar. Their figures are lib/overview.js's; a widget never fetches.
+// Overview's Right now tiles that have no pill (proposal_ux §4.6): This turn — across the page's whole width (the
+// owner's of 12-26): what the chat is doing now or what it waits for, for how long, what it said last, and the plan
+// around where it stands, with Stop, the one act a face holds, which never starts or spends; two cells wide, the running
+// turn's round, its time, the loop's state and the call running now — and Agents for this chat — how many work and how
+// many ended, the newest one's line, and the seats for agents on the side as a bar. Their figures are lib/overview.js's,
+// what goes on now and the plan's place the status popover's (conversation/working.js); a widget never fetches.
 import { h } from "../../lib/dom.js";
 import { menu } from "../lib/ui.js";
-import { agentsNow, turnNow, TURN_STATES } from "../lib/overview.js";
+import { askingRows, elapsed, nowWords, planAround } from "../conversation/working.js";
+import { agentsNow, lastSaid, turnNow, TURN_STATES } from "../lib/overview.js";
 import { rowWords, statusWord, statusTone } from "../lib/subagents.js";
 import { poolLine, poolRows } from "../lib/pool.js";
 import { ago, group, hero, kids, link, note, row, spanWords } from "./kit.js";
@@ -37,6 +40,48 @@ export function turnWidget(ctx) {
     const on = now().state;
     return mk("div", { class: "ov-states" }, ...TURN_STATES.map((s) => mk("span", { class: `ov-state${s.id === on ? " is-on" : ""}` }, s.words)));
   };
+  /** The wide face: what goes on now, what was said last, and the plan beside them. @param {Mk} mk */
+  const wide = (mk) => {
+    const t = now();
+    const m = ctx.status?.() || null;
+    const busy = t.phase === "running" || t.phase === "asks";
+    const goes = nowWords({ subagents: [], ...(m || {}), turn: t }, Date.now());
+    const waits = askingRows(m?.subagents || []);
+    // While a turn runs, what it said last of its own; else the newest answer.
+    const said = lastSaid(busy ? [ctx.chat?.()?.live?.turn] : ctx.turns());
+    const tone = t.phase === "asks" || waits.length ? "warn" : t.phase === "failed" ? "error" : busy || goes?.tone === "room" ? "live" : "";
+    const title = t.phase === "none" ? "No turn yet"
+      : t.phase === "failed" ? `Turn ${t.n} stopped`
+      : t.phase === "ended" && !(goes && !busy) ? "Nothing runs now"
+      : goes?.title || "Nothing runs now";
+    const facts = t.phase === "none" ? "Waiting for your first message."
+      : t.phase === "failed" ? t.error
+      : busy ? [`Turn ${t.n}`, goes?.facts || (t.round ? `step ${t.round}` : "")].filter(Boolean).join(" · ")
+      : [goes?.facts || "", `Turn ${t.n}`, t.round ? `${t.round} step${t.round === 1 ? "" : "s"}` : "", t.startedAt && t.endedAt && t.endedAt - t.startedAt >= 1000 ? `took ${spanWords(t.endedAt - t.startedAt)}` : ""].filter(Boolean).join(" · ");
+    const act = t.phase === "asks" ? link(mk, "Open the ask", () => ctx.openView?.("chat"))
+      : waits.length ? link(mk, "Open Agents", () => ctx.openView?.("side"))
+      : busy && ctx.stopTurn ? mk("button", { class: "ov-stop", type: "button", onclick: () => ctx.stopTurn?.() }, "Stop")
+      : t.phase === "failed" ? link(mk, "Open it in the chat", () => ctx.scrollToTurn(t.n))
+      : said ? link(mk, "Open its answer", () => ctx.scrollToTurn(said.n))
+      : null;
+    const p = m ? planAround(m, { atWork: busy }) : null;
+    // One of each: the task it is on, then what comes next.
+    const lines = p ? [p.items.find((x) => x.state === "doing"), p.items.find((x) => x.state === "next")].filter((x) => !!x) : [];
+    return mk("div", { class: `ov-now${p ? " has-plan" : ""}` },
+      mk("div", { class: "ov-now-main" },
+        mk("div", { class: `ov-now-line${tone ? ` is-${tone}` : ""}` },
+          mk("span", { class: "ov-now-dot", "aria-hidden": "true" }),
+          mk("b", { class: "ov-now-title", title }, title),
+          busy && t.startedAt ? mk("span", { class: "ov-now-time" }, elapsed(Date.now() - t.startedAt)) : null,
+          act),
+        mk("p", { class: `ov-line${t.phase === "failed" ? " is-error" : ""}` }, facts),
+        waits.length ? mk("p", { class: "ov-line is-warn", title: waits[0].asks }, `${waits[0].name} asks: ${waits[0].asks}${waits.length > 1 ? ` · and ${waits.length - 1} more` : ""}`)
+          : said ? mk("p", { class: "ov-line ov-now-said", title: said.words }, said.words) : null),
+      p ? mk("div", { class: "ov-now-plan" },
+        mk("div", { class: "ov-now-plan-head" }, mk("span", {}, "Plan"), mk("b", {}, `${p.done} of ${p.all}`), link(mk, "Open the plan", () => ctx.openView?.("plan"))),
+        mk("div", { class: "ov-meter" }, mk("span", { class: "ov-meter-fill is-good", style: `width:${Math.round((p.done / p.all) * 100)}%` })),
+        ...(lines.length ? lines.map((x) => mk("p", { class: "ov-now-item", title: x.text }, mk("span", { class: "ov-quiet" }, x.state === "doing" ? (busy ? "Now" : "Open") : "Next"), mk("span", { class: "ov-now-item-text" }, x.text))) : [mk("p", { class: "ov-now-item" }, "All of it is done.")])) : null);
+  };
   return {
     id: "turn",
     label: "This turn",
@@ -49,7 +94,8 @@ export function turnWidget(ctx) {
       const t = now();
       return quiet(mk, t.phase === "running" || t.phase === "asks" ? (t.startedAt ? `started ${ago(t.startedAt)}` : "") : t.endedAt ? `ended ${ago(t.endedAt)}` : "");
     },
-    tile: (mk) => {
+    tile: (mk, size) => {
+      if (size === "W") return [wide(mk)];
       const t = now();
       if (t.phase === "none") return [hero(mk, { value: "No turn yet" }), note(mk, "Waiting for your first message.")];
       if (t.phase === "failed")
@@ -122,8 +168,10 @@ export function agentsWidget(ctx) {
     width: 360,
     state: () => {
       const a = agentsNow(rows());
-      return a.working ? `${a.working} working` : a.done ? `${a.done} done` : "none yet";
+      return a.working ? `${a.working} working` : a.done ? `${a.done} done` : a.failed ? `${a.failed} failed` : a.stopped ? `${a.stopped} stopped` : "none yet";
     },
+    // None asked yet: off the page until one is; the Agents tab, a press away in the top bar, says the rest.
+    empty: () => !agentsNow(rows()).newest,
     tileTrail: (mk) => link(mk, "Open Agents", () => ctx.openView?.("side")),
     tile: (mk) => {
       const a = agentsNow(rows());
@@ -131,7 +179,9 @@ export function agentsWidget(ctx) {
       return [
         mk("div", { class: "ov-counts" },
           mk("span", { class: "ov-count" }, mk("b", {}, String(a.working)), " working"),
-          mk("span", { class: "ov-count" }, mk("b", {}, String(a.done)), " done")),
+          mk("span", { class: "ov-count" }, mk("b", {}, String(a.done)), " done"),
+          a.failed ? mk("span", { class: "ov-count is-error" }, mk("b", {}, String(a.failed)), " failed") : null,
+          a.stopped ? mk("span", { class: "ov-count" }, mk("b", {}, String(a.stopped)), " stopped") : null),
         r
           ? mk("div", { class: `ov-agent tone-${statusTone(r.status)}` },
               mk("span", { class: "ov-agent-dot" }),

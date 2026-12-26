@@ -13,7 +13,8 @@ import { compactionLine, contextSources, lineWindowOf, roomChoices, LINE_STOPS }
 import { compactionParts, isClientView } from "./compaction.js";
 import { prettyModel } from "../lib/families.js";
 import { settingChangeWords, sourceOfKnob } from "../lib/labels.js";
-import { settingsChangesOf } from "../lib/overview.js";
+import { drawnParts } from "../lib/agent-window.js";
+import { settingsChangesOf, settingsMoved } from "../lib/overview.js";
 import { TOOL_GROUPS } from "../conversation/start-board.js";
 import { FORK_TRANSCRIPT_WORDS } from "../../lib/context-words.js";
 import { ago, hero, legend, link, note, stackBar, tok } from "./kit.js";
@@ -163,7 +164,7 @@ export function whoWidget(ctx) {
       const out = settingsOf(ctx)?.engine?.leftOut || null;
       const left = out ? ` Memory leaves this chat out: ${out}.` : "";
       const lineWords = c
-          ? `Over the ACP bridge${c.label ? `, on its account “${c.label}”` : ""}. Filament adds ${out ? "" : "memory, "}agents, pictures and artifacts.${left}`
+          ? `${c.type === "acp" ? "Over the ACP bridge" : "It runs its own turns"}${c.label ? `, on its account “${c.label}”` : ""}. Filament adds ${out ? "" : "memory, "}agents, pictures and artifacts.${left}`
           : `Filament runs the turns: its tools, ${out ? "" : "memory, "}sub-agents and the compaction line.${left}`;
       return [
         mk("div", { class: "ov-who" }, mk("b", { class: "ov-who-name" }, engineWords()), m ? mk("span", { class: "ov-quiet" }, prettyModel(m)) : null),
@@ -382,29 +383,34 @@ const TOLD_PARTS = Object.freeze([
 
 /** @param {WidgetContext} ctx @returns {WidgetSpec} */
 export function toldWidget(ctx) {
+  /** @returns {{ label: string, words: string, color: string, value: number }[]} */
   const parts = () => {
+    // A coding agent's whole window, as the Context popover draws it: its own part, Filament's, and the talk.
+    if (coder(ctx)) return drawnParts(ctx.agentWindowNow?.()).map((p) => ({ label: p.id, words: p.label(coderName(ctx)), color: p.color || "var(--inst-label-3)", value: p.tokens }));
     const rec = ctx.live()?.rec || null;
     const rows = rec ? contextSources(rec).rows : [];
     return TOLD_PARTS.map((p) => ({ ...p, value: rows.find(([l]) => l === p.label)?.[1] || 0 })).filter((p) => p.value > 0);
   };
+  const read = () => ctx.openPane?.(coder(ctx) ? "next-request:now" : "run:calls");
   return {
     id: "told",
     label: "What the agent is told",
     icon: "notepadText",
     state: () => (parts().length ? tok(parts().reduce((n, p) => n + p.value, 0)) : "—"),
     tileSub: () => "read only",
-    tileTrail: (mk) => link(mk, "Read it", () => ctx.openPane?.("run:calls")),
+    tileTrail: (mk) => link(mk, "Read it", read),
     tile: (mk) => {
       const c = coderName(ctx);
       const list = parts();
       return [
         list.length ? stackBar(mk, list.map((p) => ({ value: p.value, color: p.color, label: `${p.words} ${tok(p.value)}` })), { tall: true }) : null,
-        list.length ? legend(mk, list.map((p) => ({ color: p.color, label: p.words, value: tok(p.value) }))) : note(mk, c ? "" : "Shows once a reply has ended: the parts of the prompt the newest request carried."),
-        c ? greyed(mk, `${c}'s own system prompt is not shown over the bridge — only what Filament adds.`) : null,
+        list.length ? legend(mk, list.map((p) => ({ color: p.color, label: p.words, value: tok(p.value) }))) : note(mk, c ? `Shows once ${c} has worked here: what fills its window, piece by piece.` : "Shows once a reply has ended: the parts of the prompt the newest request carried."),
       ];
     },
-    now: () => note(h, "The prompt's parts as the newest request carried them, from its record. Read it opens the request itself."),
-    link: () => ({ label: "Read the newest request", onClick: () => ctx.openPane?.("run:calls") }),
+    now: () => note(h, coder(ctx)
+      ? "What fills the agent's window now, read from its own session: its instructions and tools, what Filament put in, and the talk. Read it opens each piece in its own words."
+      : "The prompt's parts as the newest request carried them, from its record. Read it opens the request itself."),
+    link: () => ({ label: coder(ctx) ? "Read what is in the window" : "Read the newest request", onClick: read }),
   };
 }
 
@@ -440,7 +446,7 @@ export function changesWidget(ctx) {
     id: "changes",
     label: "Changes to its settings",
     icon: "rotateCcw",
-    state: () => String(list().length),
+    state: () => String(settingsMoved(list())),
     sheet: () => ctx.openSetup?.("history"),
     // No change since it started: off the page until one is made.
     empty: () => list().length === 0,
@@ -449,7 +455,7 @@ export function changesWidget(ctx) {
       const last = all.at(-1);
       const first = last?.changes[0];
       return [
-        hero(mk, { value: String(all.length) }),
+        hero(mk, { value: String(settingsMoved(all)) }),
         last ? mk("p", { class: "ov-line" }, `last: ${first ? settingChangeWords(first.path, first.to) : "settings changed"}${last.at ? `, ${ago(last.at)}` : ""}`) : mk("p", { class: "ov-line" }, "None since it started."),
         link(mk, "See all", () => ctx.openSetup?.("history")),
       ];

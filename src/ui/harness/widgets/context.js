@@ -1159,7 +1159,8 @@ export function contextWidget(ctx, io = {}) {
   /**
    * The tile on Overview (proposal_ux §4.6, size L): how full the chat is, on the window's own scale with your line on
    * it, what fills it, the sentence the popover says, the window held turn by turn, and the two ways on — Compact now…
-   * opens the card, How earlier turns are kept the sheet; neither acts on its own press. M drops the turns' strip.
+   * opens the card, How earlier turns are kept the sheet; neither acts on its own press. M holds the figure, the bar and
+   * the sentence: the popover a press away has the rest.
    * @param {typeof h} m @param {import("./frame.js").TileSize} size
    */
   const tile = (m, size) => {
@@ -1170,7 +1171,7 @@ export function contextWidget(ctx, io = {}) {
     const parts = rec && !agent() ? windowParts(rec, f.known ? f.tokens : null).parts : [];
     const bar = parts.length ? parts.map((p) => ({ value: p.tokens, color: p.color, label: `${p.label} ${tok(p.tokens)}` })) : f.tokens > 0 ? [{ value: f.tokens, color: toneColor(), label: `Held ${tok(f.tokens)}` }] : [];
     const turns = ctx.turns().filter((t) => t?.facts && !t.command);
-    const strip = foldColumns(turns.map((t) => ({ n: Number(t.n) || 0, value: factsHeld(t.facts) })));
+    const strip = foldColumns(turns.map((t) => ({ n: Number(t.n) || 0, value: factsHeld(t.facts) })), undefined, { level: true });
     // While a move waits the figure is judged by no line on its own scale: your line acts in the next reader's window.
     const judged = f.next ? null : l;
     const sentence = judged && f.known && !moveWords() ? lineSentence({ held: f.tokens, line: judged, ask: ask(), agent: agent(), who: who(), point: agentPointOf(ctx.view(), live()), running: !!live().streaming }) : roomSentence();
@@ -1179,11 +1180,11 @@ export function contextWidget(ctx, io = {}) {
         m("span", { class: `ov-ctx-pct${tone() ? ` is-${tone()}` : ""}` }, pctText() || "—"),
         m("span", { class: "ov-quiet" }, wf.window ? `${tok(f.tokens)} of ${tok(wf.window)} tokens` : f.tokens ? `${tok(f.tokens)} tokens` : "nothing counted yet")),
       wf.window ? stackBar(m, bar, { total: wf.window, tall: true, notch: judged?.f ?? null }) : null,
-      wf.window && judged ? m("div", { class: "ov-ctx-scale" }, m("span", {}, "0"), m("span", {}, `Your line · ${tok(judged.tokens)}`), m("span", {}, tok(wf.window))) : null,
-      parts.length ? m("div", { class: "ov-legend-line" }, ...parts.map((p) => m("span", { class: "ov-legend-item" }, m("span", { class: "inst-dot", style: `background:${p.color}` }), `${p.label} ${tok(p.tokens)}`))) : null,
-      sentence ? m("p", { class: "ov-line" }, sentence) : null,
+      size === "L" && wf.window && judged ? m("div", { class: "ov-ctx-scale" }, m("span", {}, "0"), m("span", {}, `Your line · ${tok(judged.tokens)}`), m("span", {}, tok(wf.window))) : null,
+      size === "L" && parts.length ? m("div", { class: "ov-legend-line" }, ...parts.map((p) => m("span", { class: "ov-legend-item" }, m("span", { class: "inst-dot", style: `background:${p.color}` }), `${p.label} ${tok(p.tokens)}`))) : null,
+      sentence ? m("p", { class: `ov-line${size === "L" ? "" : " is-one"}`, title: sentence }, sentence) : null,
       size === "L" && strip.length ? barStrip(m, strip.map((c, i, all) => ({ value: c.value, label: `${c.label}: ${tok(c.value)} held`, mark: i === all.length - 1 })), { height: 30, ariaLabel: "What the chat held, turn by turn", slots: 24 }) : null,
-      ctx.hasSession()
+      size === "L" && ctx.hasSession()
         ? m("div", { class: "ov-acts is-split" },
             ctx.summon && !isClientView(ctx.view()) ? m("button", { class: "ov-btn", type: "button", onclick: () => ctx.summon?.() }, icon(m, "foldVertical"), "Compact now…") : null,
             ctx.openHow ? link(m, "How earlier turns are kept", () => ctx.openHow?.()) : null)

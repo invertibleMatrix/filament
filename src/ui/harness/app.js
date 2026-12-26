@@ -4932,8 +4932,10 @@ async function memoryWord(path, body) {
 const changesRead = keyedRead(
   (chain) => api(`/memory/sessions/${encodeURIComponent(chain)}/changes?scope=chat`),
   () => overview.paint(),
-  (e) => ({ files: [], totals: { files: 0, added: 0, removed: 0 }, note: `What this chat changed could not be read: ${String(/** @type {any} */ (e)?.message || e)}` }),
+  (e) => ({ files: [], totals: { files: 0, added: 0, removed: 0 }, unread: true, note: `What this chat changed could not be read: ${String(/** @type {any} */ (e)?.message || e)}` }),
 );
+/** What fills the window of the chat's coding agent (Overview's What the agent is told), read again as turns start and end. */
+const windowRead = keyedRead((chain) => agentWindowOf(chain).read(), () => overview.paint(), () => null);
 /**
  * One of Overview's setup sheets over the chat (setup-sheet.js): a write there reads the chat's settings again, and the
  * sheet that points to another opens it.
@@ -5037,6 +5039,7 @@ const widgetContext = {
   undoCompaction: (id) => { const c = sessionChat(); if (c) undoCompactionIn(c, Number(id)); },
   preview: () => composePreview(),
   agentWindow: () => { const c = sessionChat(); return c?.chainId ? agentWindowOf(String(c.chainId)) : null; },
+  agentWindowNow: () => { const c = sessionChat(); return c?.chainId ? windowRead.get(String(c.chainId), chatState(c)) : null; },
   previewKey: () => { const c = sessionChat(); return c ? previewKeyOf(c) : ""; },
   // A turn is in the conversation: the Chat view comes first.
   scrollToTurn: (n) => {
@@ -5078,6 +5081,8 @@ const widgetContext = {
   },
   // Overview's doors (proposal_ux §4.6): each opens something; Stop is the one that acts, and it never starts or spends.
   chat: () => chatOf(state.currentId) || null,
+  status: () => statusShown,
+  openUsage: () => { location.hash = routeFor("settings", { section: "usage" }); },
   checklist: () => { const c = chatOf(state.currentId); return c ? planOf(c, null).plan : []; },
   openView: (id) => views.show(id),
   openPane: (id) => openPaneAt(id),
@@ -11019,6 +11024,8 @@ async function openFork(fromChat, fork, prefill = "") {
  *  name (HarnessV4_Tasks U1). The capsule's words read what the turn does now (`turnNow`), the compaction running and
  *  when the running turn reached its coding agent.
  *  @param {any} chat */
+/** The open chat's status as last painted, which Overview's This turn reads. @type {import("./conversation/status-panel.js").StatusModel | null} */
+let statusShown = null;
 function paintStatus(chat) {
   // The header's status is the open chat's alone (the owner's 10-26: a fork showed its source's "Working · step 42",
   // there for a few seconds and gone, again and again): a turn this page runs in another chat paints at each of its
@@ -11045,8 +11052,11 @@ function paintStatus(chat) {
     // Filament's try again at a turn of its own that failed (sessions/wake.js), as the rows say it.
     wakeAgain: chat?.chainId ? state.wakesAgain.get(String(chat.chainId)) || null : null,
   };
+  statusShown = model;
   statusPanel.set(model);
   statusCapsule.set(model);
+  // Overview's This turn says the same model: its live tiles once in the next frame, where the page shows.
+  overview.paintLive();
   // The turn is over and its work goes on (conversation/waiting-on.js, the owner's of 10-29): said after the last turn,
   // where the eye is, so the chat never reads as done while what its agent waits on runs — and whether the person's
   // Stop left it to their next message.

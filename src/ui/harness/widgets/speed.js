@@ -53,6 +53,8 @@ export function speedWidget(ctx, io = {}) {
     icon: "activity",
     width: 300,
     liveNow: true,
+    // On Overview too it says nothing before one has.
+    empty: () => shown() == null,
     // The tile on Overview (proposal_ux §4.6, S): the figure the pill says, large, and where it stands.
     tile: (m) => {
       const r = shown();

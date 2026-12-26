@@ -8,6 +8,7 @@
 // (`attach`); until it first shows, no tile is built, and while it is out of sight nothing is painted.
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
+import { fillRows } from "../lib/overview.js";
 import { menu } from "../lib/ui.js";
 import { featureTile } from "../widgets/frame.js";
 import { OVERVIEW_BANDS, TILES, WIDGETS, overviewGallery, overviewLayout } from "../widgets/registry.js";
@@ -20,7 +21,13 @@ import { ago } from "../widgets/kit.js";
 /** @typedef {import("../widgets/frame.js").TileSize} TileSize */
 
 /** The sizes in the size menu's words (§5.1). @type {Record<TileSize, string>} */
-const SIZE_WORDS = { S: "Small · one cell", M: "Wide · two cells", L: "Large · two by two" };
+const SIZE_WORDS = { S: "Small · one cell", M: "Wide · two cells", L: "Large · two by two", W: "The whole row" };
+
+/** A tile's cells across and down, on the grid of four columns and on the one of two, whose cells are as wide as two of the four's. @type {Record<TileSize, { four: number, two: number, h: number }>} */
+const CELLS = { S: { four: 1, two: 1, h: 1 }, M: { four: 2, two: 1, h: 1 }, L: { four: 2, two: 1, h: 2 }, W: { four: 4, two: 2, h: 1 } };
+
+/** How often the page says its times again while it shows and nothing else moves it ("5 min ago"), ms. */
+const AGAIN_MS = 60_000;
 
 /**
  * @typedef {object} OverviewIO
@@ -29,6 +36,7 @@ const SIZE_WORDS = { S: "Small · one cell", M: "Wide · two cells", L: "Large �
  * @property {typeof h} [mk]  the tests' element maker
  * @property {typeof menu} [menu]  the tests' menu
  * @property {(fn: () => void) => void} [frame]  the next frame (the live figures' paints gather into one per frame)
+ * @property {(fn: () => void, ms: number) => (() => void)} [every]  a clock while the page shows; answers its stop
  */
 
 /**
@@ -38,6 +46,12 @@ export function createOverview(o) {
   const mk = o.mk || h;
   const openMenu = o.menu || menu;
   const nextFrame = o.frame || ((fn) => { requestAnimationFrame(() => fn()); });
+  const every = o.every || ((fn, ms) => {
+    const t = setInterval(() => { if (!document.hidden) fn(); }, ms);
+    return () => clearInterval(t);
+  });
+  /** Stops the shown page's clock. @type {(() => void) | null} */
+  let stopClock = null;
   /** @type {WidgetContext | null} */
   let ctx = null;
   /** @type {import("../widgets/frame.js").WidgetIO} */
@@ -48,8 +62,10 @@ export function createOverview(o) {
   let built = false;
   let livePending = false;
   let ledgerPending = false;
-  /** @type {{ id: string, band: BandId, tile: ReturnType<typeof featureTile> }[]} */
+  /** @type {{ id: string, band: BandId, size: TileSize, tile: ReturnType<typeof featureTile> }[]} */
   let tiles = [];
+  /** Which tiles were on the page when their rows were last laid out. */
+  let laid = "";
   /** This chat so far's line, which says when the chat started. @type {HTMLElement | null} */
   let sinceEl = null;
 
@@ -206,13 +222,14 @@ export function createOverview(o) {
   const build = () => {
     for (const t of tiles) t.tile.close();
     tiles = [];
+    laid = "";
     const c = /** @type {WidgetContext} */ (ctx);
     const layout = overviewLayout(o.saved());
     bandsEl.replaceChildren(...OVERVIEW_BANDS.map((band) => {
       const grid = mk("div", { class: "ov-grid", "data-band": band.id });
       for (const { id, size } of layout[band.id]) {
         const tile = featureTile(WIDGETS[id](c, io), io, { size });
-        tiles.push({ id, band: band.id, tile });
+        tiles.push({ id, band: band.id, size, tile });
         if (editing) {
           tile.el.classList.add("is-editing");
           tile.el.append(editBar(id, size), mk("span", { class: "ov-empty-note" }, "Off the page until it has something"));
@@ -267,6 +284,30 @@ export function createOverview(o) {
     if (!built) build();
     paintHead();
     for (const t of tiles) paintTile(t.tile);
+    layRows();
+  }
+
+  /**
+   * Each band's rows filled (lib/overview.js `fillRows`): a tile left off the page, or one that came on it, leaves no
+   * hole beside its neighbours. Said for the grid of four columns and the one of two, which the sheet picks by its width;
+   * worked out again only when what is on the page moves.
+   */
+  function layRows() {
+    const on = tiles.filter((t) => !t.tile.el.classList.contains("hidden"));
+    const key = on.map((t) => `${t.id}:${t.size}`).join(" ");
+    if (key === laid) return;
+    laid = key;
+    for (const band of OVERVIEW_BANDS) {
+      const row = on.filter((t) => t.band === band.id);
+      // + Add a widget stands last in its band, a cell of its own.
+      const all = [...row.map((t) => ({ ...CELLS[t.size], fixed: false })), ...(band.id === "setup" ? [{ ...CELLS.S, fixed: true }] : [])];
+      const four = fillRows(all.map((c) => ({ w: c.four, h: c.h, fixed: c.fixed })), 4);
+      const two = fillRows(all.map((c) => ({ w: c.two, h: c.h, fixed: c.fixed })), 2);
+      row.forEach((t, i) => {
+        t.tile.el.style.setProperty("--span4", String(four[i]));
+        t.tile.el.style.setProperty("--span2", String(two[i]));
+      });
+    }
   }
 
   /**
@@ -311,6 +352,8 @@ export function createOverview(o) {
         return;
       }
       shown = on;
+      stopClock?.();
+      stopClock = on ? every(paint, AGAIN_MS) : null;
       if (!on) {
         for (const t of tiles) t.tile.close();
         if (editing) setEditing(false);
@@ -328,6 +371,7 @@ export function createOverview(o) {
         livePending = false;
         if (!shown) return;
         for (const t of tiles) if (t.tile.spec.liveNow) paintTile(t.tile);
+        layRows();
       });
     },
     /** The tiles that read the session's ledger, painted once in the next frame however many model calls book meanwhile. */
@@ -338,6 +382,7 @@ export function createOverview(o) {
         ledgerPending = false;
         if (!shown || !ctx) return;
         for (const t of tiles) if (t.tile.spec.ledger) paintTile(t.tile);
+        layRows();
       });
     },
     close() {
@@ -357,10 +402,11 @@ export function createOverview(o) {
 }
 
 /**
- * How long ago the chat started, from its first turn: "3 days ago"; "" before one has a time.
+ * How long ago the chat started, from its first turn, a command's too: "3 days ago"; "" before one has a time.
  * @param {WidgetContext} c
  */
 function sinceWords(c) {
-  const first = (c.turns() || []).find((t) => Number(t?.facts?.startedAt) > 0);
-  return first ? ago(Number(first.facts.startedAt)) : "";
+  const at = (/** @type {any} */ t) => Number(t?.startedAt ?? t?.facts?.startedAt) || 0;
+  const first = (c.turns() || []).find((t) => at(t) > 0);
+  return first ? ago(at(first)) : "";
 }
