@@ -68,7 +68,7 @@ export class EngineOutbox {
     this.getStore = getStore;
     this.log = log;
     this.now = now;
-    // Rows sent long ago are history nobody reads; a week of them stays for the dashboard.
+    // Rows sent long ago are history nobody reads; a week of them stays for the app.
     try {
       archive?.outbox?.prune(now() - 7 * 86_400_000);
     } catch {

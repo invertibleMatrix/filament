@@ -1,5 +1,5 @@
 // @ts-check
-// The dashboard's API (/api/*): one route table assembled from its areas — system, traffic, config,
+// The app's API (/api/*): one route table assembled from its areas — system, traffic, config,
 // upstreams, coding agents, memory, runs, sessions, teams, saved agents, files, git, terminal, MCP servers, providers,
 // models across providers, artifacts, the projects' Spaces, the teams beside a chat, a chat's flows, a chat's browser,
 // plugins, skills, language servers — behind the two guards every admin route shares (loopback-or-token, then the

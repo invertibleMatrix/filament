@@ -1,9 +1,9 @@
-// HarnessV3 §15 item 93, Phase B: the Upstreams page's model cards, DOM-free — the "can do" chips (what the harness's
+// HarnessV3 §15 item 93, Phase B: Settings › Providers' model cards, DOM-free — the "can do" chips (what the harness's
 // picker offers, each styled by who said it), the window words and parser the Tune sheet types with, and the caps
 // loader (what it sends — never the upstream's key — and what it caches on).
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { TUNE_FIELDS, parseWindows, winWords, windowsText, capChips, capsLoader, sourceLong, windowChoices, windowWithCost, priceWords, carriedPrices, statedIn, typedOff } from "../src/ui/lib/model-caps.js";
+import { TUNE_FIELDS, parseWindows, winWords, windowsText, capChips, capsLoader, windowChoices, windowWithCost, priceWords, carriedPrices, statedIn, typedOff } from "../src/ui/lib/model-caps.js";
 import { CAP_FIELDS } from "../src/core/model-caps.js";
 
 /** A stand-in for the dashboard's h(): the tag, its attributes, its children (nulls dropped, as h() drops them). */
@@ -47,11 +47,6 @@ describe("the Tune sheet's words", () => {
     assert.equal(winWords(512), "512");
     assert.equal(winWords(0), "–");
     assert.equal(winWords(undefined), "–");
-  });
-
-  test("every source has words, and an unknown one says nobody", () => {
-    for (const s of ["operator", "endpoint", "rules", "builtin", "name"]) assert.ok(sourceLong(s).length > 6, s);
-    assert.equal(sourceLong(null), "nobody states it");
   });
 });
 
@@ -111,7 +106,7 @@ describe("the can-do chips", () => {
     assert.match(warn.attrs.title, /service_tier = flex/);
   });
 
-  test("fast mode the Rules page turns off is shown struck, with why", () => {
+  test("fast mode Settings › All settings turns off is shown struck, with why", () => {
     const [chip] = capChips(h,base({ caps: { fast: { available: true, source: "rules", multiplier: 2 } }, policy: { speedMode: "never" } }));
     assert.equal(textOf(chip), "fast off");
     assert.match(chip.attrs.class, /\bmuted\b/);

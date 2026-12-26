@@ -189,7 +189,7 @@ describe("a window whose page's process went is loaded again, without looping", 
   });
 
   // (fails before: yes — Fable 5.2's review of 11-17: past the cap every crash loaded the app's own page again, which
-  // going down too would load and go down for ever; the dashboard kept `?crashed=` it never says; a page going down
+  // going down too would load and go down for ever; another page kept `?crashed=` it never says; a page going down
   // before it took its words off its address lost the chat it offered)
   test("past the cap, the app's own page going down too is left as it is; Filament's other pages are loaded as they were", () => {
     const { crash, wc } = recovering();
@@ -200,7 +200,7 @@ describe("a window whose page's process went is loaded again, without looping", 
     assert.deepEqual(crash(1_000_200), { do: "leave", url: null, chat: null }, "the app's own page, past the cap: nothing loaded");
     assert.deepEqual(crashPlan([], { reason: "crashed", url: "data:text/html,waiting", now: 0 }), { do: "again", url: "data:text/html,waiting", chat: null }, "the waiting page, under it: as it was");
     assert.deepEqual(crashPlan([], { reason: "crashed", url: "", now: 0 }), { do: "again", url: null, chat: null });
-    assert.deepEqual(crashPlan([], { reason: "oom", url: "http://127.0.0.1:20300/ui/#/requests", now: 0 }), { do: "again", url: "http://127.0.0.1:20300/ui/#/requests", chat: null }, "the dashboard: as it was, hearing nothing");
+    assert.deepEqual(crashPlan([], { reason: "oom", url: "http://127.0.0.1:20300/docs/GUIDE.md", now: 0 }), { do: "again", url: "http://127.0.0.1:20300/docs/GUIDE.md", chat: null }, "the dashboard: as it was, hearing nothing");
     assert.equal(crashPlan([], { reason: "oom", url: "http://127.0.0.1:20300/artifacts/a1/#/task/x", now: 0 }).chat, null, "a route like a chat's on another page is none");
     assert.deepEqual(crashPlan([{ at: 0, chat: "abc123" }], { reason: "crashed", url: "http://127.0.0.1:20300/ui/harness.html?crashed=oom&away=abc123", now: 5000 }), { do: "again", url: "http://127.0.0.1:20300/ui/harness.html?crashed=crashed&away=abc123", chat: null }, "down again before its start: the chat it left out is still offered");
   });

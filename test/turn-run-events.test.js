@@ -184,7 +184,7 @@ test("an idle page holds the events feed alone, which carries a chat's agent tas
   const pages = readdirSync("src/ui", { recursive: true })
     .map((p) => `src/ui/${String(p).replaceAll("\\", "/")}`)
     .filter((p) => /\.(js|mjs)$/.test(p) && !p.includes("/vendor/"));
-  assert.ok(pages.includes("src/ui/harness/app.js") && pages.includes("src/ui/app.js"), "the harness page and the console are read");
+  assert.ok(pages.includes("src/ui/harness/app.js"), "the harness page is read");
   const read = (/** @type {string} */ p) => readFileSync(p, "utf8");
   const liveViews = pages.filter((p) => /sessions\/\$\{[^}]*\}\/live[`"'?]/.test(read(p)));
   assert.deepEqual(liveViews, [], "no page asks for a session's live stream by its address");

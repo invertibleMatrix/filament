@@ -1,6 +1,6 @@
 // @ts-check
 // Durable per-day usage: tokens, cost, speed and cache numbers per (upstream, model), kept in daily-usage.json.
-// The request log (requests.jsonl) rotates at 50 MB into a few numbered generations and the dashboard keeps only the
+// The request log (requests.jsonl) rotates at 50 MB into a few numbered generations and the app keeps only the
 // last few hundred records; this file is small, grows by one entry per day and survives both, so "what did I use last
 // month" always has an answer. Each finished request is counted as it finishes; the file is read as this build
 // writes it (HarnessV3-AtHome AH-C1).

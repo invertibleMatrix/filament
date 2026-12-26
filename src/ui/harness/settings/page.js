@@ -114,7 +114,7 @@ export const DESCRIPTIONS = {
   context: "How earlier turns reach the model in a chat that has not chosen its own: what goes every turn, what happens when the window fills. A chat changes it for itself from its context ring: How earlier turns are kept.",
   "saved-agents": "In the Library now: every orchestrator and worker agent card. The programs Filament runs for you — Claude Code, Codex, Cursor — are under Coding agents.",
   skills: "In the Library: how-tos every agent can use, each a folder with a SKILL.md, and where each is on.",
-  providers: "Where models come from when you hold a key or an account, and each model's agents at once: how many of Filament's agents run on it across your chats, with none set as many as needed. A model's backups, tried when its provider fails, are set on its provider's page, and used only while the switch at the top is on. The console calls these upstreams.",
+  providers: "Where models come from when you hold a key or an account, and each model's agents at once: how many of Filament's agents run on it across your chats, with none set as many as needed. A model's backups, tried when its provider fails, are set on its provider's page, and used only while the switch at the top is on.",
   agents: "The coding agents Filament runs — Claude Code, Codex, Cursor and more from ACP's registry. Connect or install one here, sign in its accounts, see how much of each plan is left, and choose which models each account shows in the picker and how many agents run on one at once. A key for a provider's API goes under Providers.",
   "mcp-servers": "In the Library now, on Plugins & Connectors: your MCP servers and your plugins', for all chats or a project — tools from other programs every engine in a chat can use.",
   usage: "Every model call that went through this Filament — its own chats' and any tool's that uses it as its endpoint — counted as it finished and kept on this computer for 400 days (daily-usage.json in the data folder). This page sends nothing: a day's counts leave this computer only where Anonymous usage statistics is on, in Data and privacy.",
@@ -129,7 +129,7 @@ export const DESCRIPTIONS = {
   "agent-loop": "Filament's own agent: the folders it may open, its tools, where its sub-agents edit, the web, and what it does after a restart. Filament's own calls get these as they stand; in the harness, Settings › New chats and a chat's own settings lie over them. Hover a setting to read what it does.",
   data: "What Filament keeps of each request and for how long, where it keeps it, and what it comes to find you about.",
   all: "Every setting Filament has, found by its words, its value or its name. Most have a page of their own; the rest are here alone. Edit as text opens the file they are kept in.",
-  about: "Which Filament this is, restarting it, and the console for the proxy's own tools.",
+  about: "Which Filament this is, its updates, and restarting it.",
 };
 
 /** Words with what stands in backticks as code. @param {string} words @returns {any[]} */

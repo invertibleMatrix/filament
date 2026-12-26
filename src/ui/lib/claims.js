@@ -1,6 +1,6 @@
 // @ts-check
-// A claim in words, for both apps (HarnessV3-Memory M6-5, M6-6): the harness's Memory widget and Settings → Memory, and
-// the console's Memories and Projects pages, say what memory holds, how it is known, how sure memory is and what the
+// A claim in words (HarnessV3-Memory M6-5, M6-6): the Memory widget, Library › Memory and Settings › Memory say what
+// memory holds, how it is known, how sure memory is and what the
 // owner may do to it the same way, through the same routes. Pure: no DOM, no fetch.
 
 /** A claim no longer stands: retired by someone, or replaced by a correction. @param {string | null | undefined} status */
@@ -225,7 +225,7 @@ export function eventWords(e) {
 
 /**
  * A page's claim changes, off the events fan-out it holds already (HarnessV3-Memory M7-D36): `subscribe` hands it every
- * message there and returns the undo (the harness's `onBus`, the console's `onEvents`). `onChanges` gets the changes
+ * message there and returns the undo (the app's `onBus`). `onChanges` gets the changes
  * collected over `wait` ms. `onReadAll` is told to read everything the page shows again instead when a message was
  * missed (its `prev` is not the last `last` heard: the fan-out skips one on a congested socket), on a reset (memory
  * opened another store), and on the fan-out's `hello` (a reconnect, which may have missed any). A page that is gone
@@ -351,17 +351,3 @@ export const shortWhen = (iso) => {
   const t = iso ? new Date(iso) : null;
   return t && !Number.isNaN(t.getTime()) ? t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 };
-
-/**
- * What memory learns with, for a sentence (the memory plan's m1): the model set for it, else what it calls where no chat
- * is named (`now`; `chosen` says it was not set: each chat's own then), or why there is none — memory's model is off,
- * or nothing a provider serves is set or started on.
- * @param {any} ms  `/memory/models`' answer (the memory status carries it as `models`)
- * @returns {{ model: string | null, chosen: boolean, off: boolean, why: string }}  `why` is "" while there is a model
- */
-export function learnsWith(ms) {
-  const off = ms?.summarizer === "off";
-  if (!off && ms?.summarizer && ms.summarizer !== "auto" && (ms.now || !ms.whyNone)) return { model: String(ms.summarizer), chosen: false, off: false, why: "" };
-  if (!off && ms?.now) return { model: String(ms.now), chosen: true, off: false, why: "" };
-  return { model: null, chosen: false, off, why: off ? "memory's model is off" : String(ms?.whyNone || "no model memory can call") };
-}

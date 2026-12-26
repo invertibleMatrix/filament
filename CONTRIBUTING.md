@@ -23,7 +23,7 @@ Requires Node.js 22.13 or newer.
 ```bash
 git clone https://github.com/invertibleMatrix/filament.git && cd filament
 npm install
-node bin/filament.js --open        # the console and the harness, in your browser
+node bin/filament.js --open        # the app, in your browser
 npm run desktop                    # the desktop app over the checkout
 ```
 

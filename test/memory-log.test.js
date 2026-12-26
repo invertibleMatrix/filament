@@ -199,17 +199,4 @@ describe("the registry's census on a real server", () => {
     }
   });
 
-  // (fails before: yes — replay of such a record asked for observability.storeBodies = full, already set)
-  test("replay of a record whose line the log let go of is refused with why", async () => {
-    const shim = await startApp({ configure: (cfg) => Object.assign(cfg.observability, { logFile: "requests.jsonl", storeBodies: "full" }) });
-    try {
-      const store = /** @type {any} */ (shim.app).usage;
-      const rec = await loggedThenRotated(store, join(shim.dataDir, "requests.jsonl"), LOG_GENERATIONS + 1);
-      const res = await shim.api(`/api/requests/${rec.id}/replay`, { method: "POST", body: { model: "other" }, headers: { "x-filament-ui": "1" } });
-      assert.equal(res.status, 409);
-      assert.equal((await res.json()).error, `this request cannot be replayed. ${BODIES_GONE}`);
-    } finally {
-      await shim.stop();
-    }
-  });
 });

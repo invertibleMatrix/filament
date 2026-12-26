@@ -95,7 +95,7 @@ export const MEMORY_MCP_TOOLS = Object.freeze([
     name: "questions",
     title: "Memory's questions",
     description:
-      "What memory asks the user before it changes their own word, in this project and everywhere. Read only: tell the user; they answer in Filament's console.",
+      "What memory asks the user before it changes their own word, in this project and everywhere. Read only: tell the user; they answer in Library › Memory.",
     inputSchema: { type: "object", properties: { cwd: CWD } },
     annotations: READ,
   },

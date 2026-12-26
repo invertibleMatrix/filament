@@ -127,7 +127,7 @@ describe("the tray's card", () => {
   test("Today: the alerts first but memory's, the day's four figures, failover as a switch; no setup line", () => {
     const el = cardView(mk, view({ data: data({ alerts: { alerts: [{ id: "1", kind: "budget", text: "older" }, { id: "m", kind: "memory", text: "the engine stopped" }, { id: "2", kind: "failover", text: "a request was served by backup" }] } }) }), acts);
     const t = textOf(el);
-    for (const want of ["Requests today", "|12|", "0 errors · 40 in 24 h", "Tokens today", "11.3K", "10.5K in · 800 out", "Cache hit", "90%", "Cost today", "$0.42", "API models only · $1.25 in 24 h", "Use a route's backups when its provider fails", "No route has a backup yet"]) assert.ok(t.includes(want), want);
+    for (const want of ["Requests today", "|12|", "0 errors · 40 in 24 h", "Tokens today", "11.3K", "10.5K in · 800 out", "Cache hit", "90%", "Cost today", "$0.42", "API models only · $1.25 in 24 h", "Use a route's backups when its provider fails", "No model has a backup yet"]) assert.ok(t.includes(want), want);
     assert.ok(!t.includes("the engine stopped"), "memory's alert is not the card's");
     assert.deepEqual(cardAlerts([{ kind: "memory" }, { kind: "flow" }]).map((a) => a.kind), ["flow"]);
     assert.ok(!t.includes("agents reach Filament at"), "the setup line is Upstreams'");
@@ -204,13 +204,13 @@ describe("the tray's card", () => {
   });
 
   // (fails before: yes — the owner's of 11-17: the card's button said "Open the harness", where the app is Filament)
-  test("in the app: ×, Restart, Dashboard and Open Filament are the app's; Restart only where the app runs Filament and can", () => {
+  test("in the app: ×, Restart and Open Filament are the app's; Restart only where the app runs Filament and can", () => {
     acted = [];
     const el = cardView(mk, view(), acts);
     const b = buttonsOf(el);
     const by = (/** @type {string} */ label) => b.find((x) => textOf(x).includes(label) || x.attrs["aria-label"] === label);
-    for (const label of ["Hide the card", "Restart", "Dashboard", "Open Filament"]) by(label).dispatch("click");
-    assert.deepEqual(acted, ["hide", "restart", "dashboard", "harness"]);
+    for (const label of ["Hide the card", "Restart", "Open Filament"]) by(label).dispatch("click");
+    assert.deepEqual(acted, ["hide", "restart", "harness"]);
     assert.match(by("Open Filament").attrs.class, /is-primary/, "the one blue");
     assert.equal(b.some((x) => textOf(x).includes("harness")), false, "no button names the harness");
     assert.ok("disabled" in by("Restart").attrs === false);
@@ -223,15 +223,14 @@ describe("the tray's card", () => {
     assert.deepEqual(acted, ["part now"]);
   });
 
-  test("in a browser: no × and no Restart; Dashboard and Open Filament go there", () => {
+  test("in a browser: no × and no Restart; Open Filament goes there", () => {
     acted = [];
     const browser = { setFailover: acts.setFailover, choose: acts.choose, open: acts.open };
     const b = buttonsOf(cardView(mk, view({ app: null }), browser));
     assert.equal(b.some((x) => x.attrs["aria-label"] === "Hide the card"), false);
     assert.equal(b.some((x) => textOf(x).includes("Restart")), false);
-    b.find((x) => textOf(x).includes("Dashboard")).dispatch("click");
     b.find((x) => textOf(x).includes("Open Filament")).dispatch("click");
-    assert.deepEqual(acted, ["open /", "open /ui/harness.html"]);
+    assert.deepEqual(acted, ["open /ui/harness.html"]);
   });
 
   test("a tick asks what the head and Now need and the part in view's; the chats and plans only when due; memory never", async () => {

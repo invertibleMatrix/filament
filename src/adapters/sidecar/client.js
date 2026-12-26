@@ -107,7 +107,7 @@ export function writeMnemosyneConfig(memoryFolder, env) {
   const yamlValue = (v) =>
     /^(true|false)$/i.test(v) ? v.toLowerCase() : /^-?\d+(\.\d+)?$/.test(v) ? v : JSON.stringify(v);
   const lines = [
-    "# Written by Filament before every engine start. Edit memory settings in the Filament console instead.",
+    "# Written by Filament before every engine start. Edit memory settings in Filament's Settings › Memory instead.",
     "# Secrets are never written here; they reach Mnemosyne through the environment.",
   ];
   for (const k of keys)

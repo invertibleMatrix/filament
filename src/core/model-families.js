@@ -4,7 +4,7 @@
 // (grok-4.7-high-fast, gpt-5.5-extra-high, kimi-k3-flex, k3-256k, opus[1m]) folds back into one family whose
 // effort, speed, thinking and window are chosen by picking the member id; a plain API model's effort, fast mode and
 // window are settings Filament applies (model.effort, model.fast, model.window), offered only where the model takes
-// them — what model-caps.js resolves (the model's row on the Upstreams page, its provider's listing, the rules, the
+// them — what model-caps.js resolves (the model's row in Settings › Providers, its provider's listing, the rules, the
 // built-ins), narrowed by the rules, never wider. And the window a session works in when it chose one.
 import { EFFORT_LEVELS, isMachineUpstream } from "./schema.js";
 import { autoHourCache, findRoute, findUpstream, renderUpstreamModel, priceCardFor, billingForModel } from "./routing.js";

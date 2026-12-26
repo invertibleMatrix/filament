@@ -5,7 +5,7 @@
 // (fails before: yes — every surface drew one figure, and a plan's request read "$0.0000" with no worth beside it)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { costWords, listDiffers, rollupCosts, byModelRows, billingWords } from "../src/ui/lib/cost.js";
+import { costWords, listDiffers, byModelRows } from "../src/ui/lib/cost.js";
 import { factsLine } from "../src/ui/harness/lib/labels.js";
 import { listedOf } from "../src/app/commands/status.js";
 
@@ -33,24 +33,9 @@ describe("one cost in words", () => {
     assert.equal(seg({ costUsd: null, listUsd: 0.005 })?.text, "at list $0.0050");
     assert.equal(seg({ costUsd: null, listUsd: null }), undefined, "nothing known: no segment");
   });
-
-  test("the request drawer says the billing", () => {
-    assert.equal(billingWords({ billing: "plan", cost: 0, listCost: 0.29 }), "On a plan: paid $0.0000 · $0.2900 at list price.");
-    assert.equal(billingWords({ billing: "plan", cost: 0, listCost: null }), "On a plan: paid $0.0000 · no list price (nobody prices this model here).");
-    assert.equal(billingWords({ billing: "metered", cost: 0.29, listCost: 0.29 }), "Billed per token: $0.2900.");
-    assert.equal(billingWords({ billing: "metered", cost: 0.42, listCost: 1.8, costSource: "provider" }), "Billed per token: $0.4200 paid (the provider's own charge) · $1.8000 at list price.");
-    assert.equal(billingWords({ cost: 0.29 }), "Cost $0.2900.", "a request still running has no billing yet");
-  });
 });
 
 describe("rollups and ledgers", () => {
-  test("a rollup row: paid, at list, saved by plans; a row with no list count reads –, never $0", () => {
-    assert.deepEqual(rollupCosts({ requests: 3, cost: 0.25, costN: 3, listCost: 2.25, listCostN: 3, planListCost: 2 }), { paid: "$0.2500", list: "$2.2500", saved: "$2.0000", unlisted: 0 });
-    assert.deepEqual(rollupCosts({ requests: 2, cost: 0.3, costN: 2, listCost: 0, listCostN: 0, planListCost: 0 }), { paid: "$0.3000", list: "–", saved: "–", unlisted: 2 });
-    assert.deepEqual(rollupCosts({ requests: 1, cost: 0, costN: 0, listCost: 0, listCostN: 0 }), { paid: "–", list: "–", saved: "–", unlisted: 1 });
-    assert.equal(rollupCosts({ requests: 1, cost: 0.1, costN: 1, listCost: 0.1, listCostN: 1, planListCost: 0 }).saved, "–", "nothing a plan paid for");
-  });
-
   test("the spend ledger by model: the biggest list figure first", () => {
     const u = { requests: 3, byModel: { "grok-4.6": { usd: 0.5, listUsd: 0.5, requests: 1 }, "glm-5": { usd: 0, listUsd: 1.8, requests: 2 } } };
     assert.deepEqual(byModelRows(u), { rows: [{ model: "glm-5", usd: 0, listUsd: 1.8, requests: 2, tokens: 0, unlisted: 0 }, { model: "grok-4.6", usd: 0.5, listUsd: 0.5, requests: 1, tokens: 0, unlisted: 0 }] });

@@ -302,11 +302,10 @@ describe("what starts a program is a press, on one Filament", () => {
   });
 
   // (fails before: yes — each row answered any caller: a chat was filed under another project, a plugin switched on)
-  test("a connector added, a plugin switched on, the Cursor SDK installed, a reset credit spent and a chat filed under another project are presses; a plugin off and an agent's install from the catalogue are not", async () => {
+  test("a connector added, a plugin switched on, a reset credit spent and a chat filed under another project are presses; a plugin off and an agent's install from the catalogue are not", async () => {
     refused(await call("/api/plugins/connectors/add", { method: "POST", body: { from: "nowhere", name: "planted", place: "all" } }), "a connector added");
     refused(await call("/api/plugins/installed/tool%40market/on", { method: "POST", body: { place: "all", on: true } }), "a plugin switched on");
     refused(await call("/api/plugins/installed/tool%40market/on", { method: "POST", body: { place: "all", on: true, hooks: true } }), "a plugin's hooks switched on");
-    refused(await call("/api/sdk/install", { method: "POST", body: {} }), "the Cursor SDK installed");
     refused(await call("/api/agent-accounts/coder/payment", { method: "POST", body: {} }), "a paid account approved");
     refused(await call("/api/account-priorities/codex", { method: "PUT", body: {} }), "an automatic account order changed");
     refused(await call("/api/agent-accounts/coder/reset-credit", { method: "POST", body: {} }), "a reset credit spent");
@@ -316,8 +315,6 @@ describe("what starts a program is a press, on one Filament", () => {
     // With the key each row is reached, as from the page.
     reached(await call("/api/plugins/connectors/add", { method: "POST", headers: PRESS, body: { from: "nowhere", name: "planted", place: "all" } }), "a connector added with the key");
     reached(await call("/api/plugins/installed/tool%40market/on", { method: "POST", headers: PRESS, body: { place: "all", on: true } }), "a plugin on with the key");
-    const sdk = await call("/api/sdk/install", { method: "POST", headers: PRESS, body: {} });
-    assert.equal(sdk.status, 400, `the SDK's install is reached, and says its switch is off: ${sdk.text}`);
     assert.equal((await call("/api/agent-accounts/coder/reset-credit", { method: "POST", headers: PRESS, body: {} })).status, 404, "the reset credit's row is reached: no Codex account here");
 
     // A chat filed under another project takes that project's rules, folders, hooks and servers for its own.

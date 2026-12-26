@@ -19,7 +19,6 @@ import { TOOLS_OFF_WORDS } from "../src/core/tools-off.js";
 import { UPDATE_HEAD } from "../src/adapters/agents/context.js";
 import { RpcProcess, agentEnv, commandExists, installDirsOf, programVersion, resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { AcpProcess, withProgramVersion } from "../src/adapters/agents/acp/process.js";
-import { loginEnv } from "../src/adapters/agents/acp/detect.js";
 import { readModelUsage, readUsage, turnUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { checkAnswer, fromGrokPlan, grokPlanExitOf, grokPlanFile, toGrokPlan } from "../src/adapters/agents/asks.js";
@@ -202,25 +201,6 @@ test("on Windows an upstream's own PATH picks the grok.exe that starts, in any c
     });
   } finally {
     removeTreeSync(root);
-  }
-});
-
-// (fails before: yes — the sign-in's console had the PATH Filament read as it started, which lacks a folder an install
-// added since: `grok login` wasn't found there)
-test("Grok Build's sign-in console finds its program in its installer's folder; another agent's PATH is as it was", () => {
-  const home = mkdtempSync(join(tmpdir(), "filament-grok-login-"));
-  try {
-    withComputer({ HOME: home, USERPROFILE: home }, null, () => {
-      const env = loginEnv(GROK, {});
-      const keys = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
-      assert.equal(keys.length, 1, "one PATH, whatever its case");
-      assert.deepEqual(env[keys[0]].split(delimiter).slice(-1), [join(home, ".grok", "bin")]);
-      const cursor = loginEnv(KNOWN_AGENTS.find((a) => a.id === "cursor"), {});
-      const path = Object.keys(cursor).find((k) => k.toUpperCase() === "PATH") || "";
-      assert.equal(cursor[path].includes(join(home, ".grok", "bin")), false);
-    });
-  } finally {
-    removeTreeSync(home);
   }
 });
 

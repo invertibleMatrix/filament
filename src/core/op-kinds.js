@@ -12,7 +12,7 @@ export const OP_KINDS = {
   },
   config: {
     label: "Config",
-    hint: "Configuration saves, reloads, template changes, key rotations and server shutdowns. Saves and applied templates include a diff with credentials masked, as do older drafts applied by the console assistant.",
+    hint: "Configuration saves, reloads, key rotations and server shutdowns. A save includes a diff with credentials masked.",
     noisy: false,
   },
   job: {

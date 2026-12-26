@@ -175,7 +175,7 @@ export function checkInboundAuth(req, server) {
 }
 
 /**
- * The DNS-rebinding guard for the dashboard and the admin API: no Host header (a non-browser client) passes; an
+ * The DNS-rebinding guard for the app and the admin API: no Host header (a non-browser client) passes; an
  * unparseable one does not. localhost, IP literals, the configured host and `server.allowedHosts` pass.
  * @param {import("node:http").IncomingMessage} req
  * @param {any} server  the `server` config section
@@ -200,7 +200,7 @@ export function hostAllowed(req, server) {
 
 /** The cookie a paired device's browser holds its token in (the owner's remote Filament of 11-06). */
 export const DEVICE_COOKIE = "filament_device";
-/** The page a browser no one paired claims a code on (ui/pair.html): the harness and the console send it there. */
+/** The page a browser no one paired claims a code on (ui/pair.html): the app sends it there. */
 export const PAIR_PAGE = "/ui/pair.html";
 /** Said on the admin gate's refusal of a caller it does not know, before anything is done: a page's socket asks the call again by the sign-in its browser holds now (ui/harness/lib/run-socket.js). */
 export const STRANGER_HEADER = "x-filament-stranger";

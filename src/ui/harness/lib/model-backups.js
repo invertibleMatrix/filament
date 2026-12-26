@@ -97,12 +97,7 @@ export function modelBackups(o = {}, io = {}) {
     for (const fn of [...listeners]) fn();
     return Number(v?.version) || 0;
   };
-  const follow = followConfig({
-    dirty: () => false,
-    reload: async () => take(await call("/model-routes")),
-    changes: async () => ({ count: null, changes: null }),
-    bar: () => {},
-  });
+  const follow = followConfig({ reload: async () => take(await call("/model-routes")) });
   async function read() {
     try {
       follow.loaded(take(await call("/model-routes")));

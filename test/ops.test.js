@@ -212,10 +212,9 @@ const saveMcp = (cur, mcp) => {
 const putBack = (/** @type {any} */ cur) => fetch(`http://127.0.0.1:${port}/api/config`, { method: "PUT", headers: { ...H, "x-filament-ui": "1" }, body: JSON.stringify(cur) });
 
 // (fails before: yes — a list is one leaf of the diff and its path names no credential, so its line was the head of the
-// list's JSON: the console's bar (GET /config/changes) read the env value, which has no secret shape, in plain)
-test("a credential inside a changed list — an MCP server's env — is in no change line, the op's or the console bar's", async () => {
+// list's JSON, the env value, which has no secret shape, in plain)
+test("a credential inside a changed list — an MCP server's env — is in no change line", async () => {
   const cur = (await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: H })).json()).config;
-  const before = (await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=-1`, { headers: H })).json()).version;
   try {
     const r = await saveMcp(cur, [{ name: "x", command: "y", env: { Z_AI_API_KEY: "zzz-secret-marker" } }]);
     assert.equal(r.status, 200, await r.text());
@@ -223,9 +222,6 @@ test("a credential inside a changed list — an MCP server's env — is in no ch
     const changes = (await getOps("limit=50&kinds=config")).ops.filter((o) => o.sub === "save")[0]?.detail?.changes || [];
     assert.ok(changes.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.plugins.mcp: – → ")), `the list's change is still visible: ${JSON.stringify(changes)}`);
     assert.ok(!/zzz-secret/.test(JSON.stringify(changes)), `the env value is not in the operation: ${JSON.stringify(changes)}`);
-    const bar = await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=${before}`, { headers: H })).json();
-    assert.ok(bar.changes?.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.plugins.mcp: – → ")), `the bar names the list: ${JSON.stringify(bar)}`);
-    assert.ok(!/zzz-secret/.test(JSON.stringify(bar.changes)), `nor in the lines the console's bar reads: ${JSON.stringify(bar.changes)}`);
     await app.ops.flush();
     const onDisk = existsSync(join(dataDir, "ops.jsonl")) ? readFileSync(join(dataDir, "ops.jsonl"), "utf8") : "";
     assert.ok(!/zzz-secret/.test(onDisk), "and not in ops.jsonl, which is the part that persists");
@@ -263,10 +259,9 @@ const saveLsp = (cur, servers) => {
 const licServer = (key) => ({ settings: { licenceKey: key }, name: "lic", command: "lic-ls", extensionToLanguage: { ".lic": "lic" }, initializationOptions: { licence: { productKey: "ppp-product-marker" } } });
 
 // (fails before: yes — no segment of `settings.licenceKey` names a credential and redactSecrets knows no `licenceKey`,
-// so the head of the list's line held it: the console's bar read `{"settings":{"licenceKey":"lll-licence-marker"}`)
+// so the head of the list's line held it: `{"settings":{"licenceKey":"lll-licence-marker"}`)
 test("a language server's credentials — its settings' licence key, a key deep in its options — are in no change line, the save's answer or ops.jsonl", async () => {
   const cur = (await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: H })).json()).config;
-  const before = (await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=-1`, { headers: H })).json()).version;
   try {
     const r = await saveLsp(cur, [licServer("lll-licence-marker")]);
     const answer = await r.text();
@@ -276,9 +271,6 @@ test("a language server's credentials — its settings' licence key, a key deep 
     const changes = (await getOps("limit=50&kinds=config")).ops.filter((o) => o.sub === "save")[0]?.detail?.changes || [];
     assert.ok(changes.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.lsp.servers: – → ")), `the list's change is still visible: ${JSON.stringify(changes)}`);
     assert.ok(!/lll-licence|ppp-product/.test(JSON.stringify(changes)), `no credential is in the operation: ${JSON.stringify(changes)}`);
-    const bar = await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=${before}`, { headers: H })).json();
-    assert.ok(bar.changes?.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.lsp.servers: – → ")), `the bar names the list: ${JSON.stringify(bar)}`);
-    assert.ok(!/lll-licence|ppp-product/.test(JSON.stringify(bar)), `nor in the console's bar: ${JSON.stringify(bar)}`);
     await app.ops.flush();
     const onDisk = existsSync(join(dataDir, "ops.jsonl")) ? readFileSync(join(dataDir, "ops.jsonl"), "utf8") : "";
     assert.ok(!/lll-licence|ppp-product/.test(onDisk), "nor in ops.jsonl, which is the part that persists");
@@ -350,11 +342,6 @@ test("engineLive() reports in-flight engine calls without rebuilding the whole m
   assert.equal(bad.pending, 0, "an absent counter is 0, not undefined");
   assert.equal(bad.lastError, "sidecar exited", "and the last error survives, truncated to something storable");
 
-  // The endpoint the tab actually calls, on the real server: cheap, and shaped the way the UI reads it.
-  const j = await (await fetch(`http://127.0.0.1:${port}/api/jobs`, { headers: H })).json();
-  assert.ok(j.engine && typeof j.engine === "object", "/api/jobs carries the engine block");
-  for (const k of ["installed", "state", "calls", "pending"]) assert.ok(k in j.engine, `/api/jobs engine has \`${k}\`, which the Live tab renders`);
-  assert.ok(Array.isArray(j.jobs), "and the running jobs, which is the only reason the tab used to poll the heavy endpoint");
 });
 
 test("a secret in the configuration is masked in the audit trail, not written to disk", async () => {
@@ -418,7 +405,7 @@ test("both agent bridges were given a recorder, and a recorder that throws canno
   assert.equal(seen.length, 1, "and the kill was recorded");
   assert.equal(seen[0].sub, "kill");
   assert.equal(seen[0].level, "warn", "a kill is a warning: it interrupts a turn");
-  assert.match(seen[0].title, /killed from the console/);
+  assert.match(seen[0].title, /stopped by hand/);
   assert.equal(seen[0].ref.upstreamId, "fake", "the upstream is in the ref, which is what the Agents tab groups by");
   assert.equal(b.killProcess("not-a-process"), false, "an unknown key is a no-op");
   assert.equal(seen.length, 1, "and a no-op records nothing, so the log is not padded with non-events");

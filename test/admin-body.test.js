@@ -20,15 +20,11 @@ test("a malformed admin body is refused once and no route acts on it", async () 
     assert.deepEqual(await failover.json(), { error: "invalid JSON body" });
     assert.equal(t.app.config.rules.resilience.failover, false, "the refused body did not flip failover");
 
-    const jobsBefore = (await (await t.api("/api/jobs")).json()).jobs.length;
+    const jobsBefore = t.app.memory.jobs.size;
     const backfill = await t.api("/api/memory/backfill", { method: "POST", body: "[unterminated" });
     assert.equal(backfill.status, 400, "the memory area's guard lets the refusal through, not a 500");
     assert.deepEqual(await backfill.json(), { error: "invalid JSON body" });
-    assert.equal(
-      (await (await t.api("/api/jobs")).json()).jobs.length,
-      jobsBefore,
-      "no backfill job was started",
-    );
+    assert.equal(t.app.memory.jobs.size, jobsBefore, "no backfill job was started");
 
     const config = await t.api("/api/config", { method: "PUT", body: "{" });
     assert.equal(config.status, 400);

@@ -388,14 +388,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   initTokenCalib(calibFile ? { file: calibFile, log: (l, m) => log(l, m), uncalibrated: agentUpstream, doubtful: mayBeResponses } : {});
   const usage = new UsageStore({ dataDir, options: config.get().observability });
-  // The operation log: everything that is not a model call. Kept beside the request store because the dashboard shows
+  // The operation log: everything that is not a model call. Kept beside the request store because `filament log` shows
   // both in one feed, and because a health cooldown or a config change is exactly the context a request row lacks.
   const ops = new OpLog({ dataDir, options: config.get().observability, log: (l, m) => log(l, m) });
   // A held event loop is an operation (BUG-19, F3 item 17): the server can say when it, not the browser, was the wait.
   const stalls = watchLoopStalls({ ops });
   const startedAt = Date.now();
   const events = createEventBus(); // the bus everything is published on
-  const sseClients = new Set(); // the open dashboard streams, so shutdown can end them
+  const sseClients = new Set(); // the open pages' streams, so shutdown can end them
   /** Stops for other commands and those each would interrupt, by when they began. @type {Map<() => Promise<unknown>, () => number[]>} */
   const atStop = new Map();
   const othersCommands = () => [...atStop.values()].flatMap((commands) => commands());
@@ -664,11 +664,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     ending: (end) => void keepEnding(end),
     endMs: KILL_MS,
   });
-  // One stream, two item types (the dashboard's All tab merges them): `{record}`, and `{type:"op"}` for an operation.
+  // One stream, two item types (a page tells them apart): `{record}`, and `{type:"op"}` for an operation.
   ops.on("op", (op) => events.publish("op", { type: "op", op }));
   ops.on("warn", (m) => log("warn", m));
   // Every save or reload, whether or not the op log is on, with the version it made: the harness re-reads its model
-  // catalogue without a page load, and an open dashboard re-reads its draft or says it is stale (HS-D3). A change
+  // catalogue without a page load, and an open Settings page re-reads its draft or says it is stale (HS-D3). A change
   // written in place (a sign-in's tokens) reaches them too: it is told at its save.
   config.onSaved((version) => events.publish("config", { type: "config-changed", version }));
   // The person's key from the app that runs this Filament, or one kept here where the app keeps none; another asked of it
@@ -688,7 +688,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   config.onSaved(() => void Promise.resolve(lan.settled?.()).then(() => groupKeeper.look()));
   config.onSaved(() => void link.apply());
   for (const prob of config.loaded.secretProblems)
-    log("warn", `secret could not be read: ${prob}. Re-enter it on the Upstreams or Settings page.`);
+    log("warn", `secret could not be read: ${prob}. Type it again where it is set: Settings › Providers, Coding agents or All settings.`);
   const bridge = new AcpBridge({
     log,
     stateFile: join(dataDir, "acp-sessions.json"),
@@ -1429,7 +1429,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       for (const c of b.convs.values()) for (const id of [c?.sessionId, c?.agentId, c?.threadId]) if (typeof id === "string" && id) ids.add(id);
     return ids;
   };
-  // Every bridge, not one: the dashboard renders the same `acp` group for all of them, so a hook wired to only some is
+  // Every bridge, not one: the app renders the same `acp` group for all of them, so a hook wired to only some is
   // a knob that silently does nothing for the rest. That has happened twice (`acp.catchUp`, `acp.steering`), and both
   // times the schema-presence test passed because the knob did exist.
   sdkBridge.archivedTranscript = archivedSeed;
@@ -1548,7 +1548,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
 
   const qoderLogins = new Map(); // nonce -> pending device login
-  const liveAborts = new Map(); // request id -> the AbortController that can stop an in-flight request (the dashboard's stop button)
+  const liveAborts = new Map(); // request id -> the AbortController that can stop an in-flight request (Settings › Requests' Stop)
   // Alerts: thresholds that come to find you (failover, a degraded memory engine, a daily budget), said on every open
   // page as each comes, standing over Settings › Requests and on the tray card until dismissed. Deduplicated by key.
   /** @type {{ list: { id: string, at: string, kind: string, text: string }[], seen: Set<string> }} */
@@ -1572,7 +1572,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The cache-churn watch: a client that resends a changing history re-caches nearly the whole conversation on every
   // request, and only the provider's columns show it (2026-09-27: 99 requests, 17.3M tokens re-written, $128). The
   // store's finish runs the watch before the record persists, so the verdict lands on the crossing request; the
-  // alert carries it to the dashboard banner.
+  // alert carries it to the app.
   const churnWatch = createCacheChurnWatch({ onAlert: pushAlert });
   usage.setOnFinishRecord(churnWatch.note);
 
@@ -1581,7 +1581,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     config,
     log,
     destinationFor,
-    // A save's discovery answered: open pages re-read the list (the dashboard's Upstreams card, the harness picker).
+    // A save's discovery answered: open pages re-read the list (Settings › Providers, the model picker).
     onDiscovered: (msg) => {
       events.publish("config", { type: "models-discovered", ...msg });
       modelBook.stale();
@@ -2007,7 +2007,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   memory.onClaims = (msg) => events.publish("claims", msg);
   memory.watchClaims(() => memorySync.moved());
   memory.onProject = () => memorySync.look();
-  // Where memory's engine stands rides the feed too (`engine`, AH-D2): the console's line and the harness's memory
+  // Where memory's engine stands rides the feed too (`engine`, AH-D2): the app's memory
   // widget follow an install as it goes. An install nobody pressed for that fails is an alert.
   memory.onEngine = (now) => events.publish("engine", { type: "engine", engine: now });
   memory.onAlert = pushAlert;
@@ -2477,7 +2477,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const secretAsks = createSecretAsks({
     config,
     providers,
-    test: (u) => testUpstream(u, config, destinationFor),
+    test: (u) => testUpstream(u, destinationFor),
     logins,
     apps: {
       projectOf: (chain) => spaceProjectOf(space, chain),
@@ -5787,7 +5787,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // model's efforts.
           void modelBook.fresh();
           // How many models can answer, so `--open` lands where the person can start (LD-D1). A catalogue that could
-          // not be read is none: the console's Home says why.
+          // not be read is none: `GET /api/state` says why.
           const answering = catalogueNow()
             .then((models) => modelsThatAnswer(config.get(), models, accounts).length)
             .catch(() => 0);

@@ -2,8 +2,7 @@
 // The pages' one way onto the clipboard (ui/lib/clipboard.js, GitHub #19), the copy itself with its fallback and its
 // reasons, and each page's way of saying how it went on top: the harness's (harness/lib/clipboard.js — the icon button
 // pressed shows a check, then its own icon again; any other copy a toast naming what it copied; a copy that failed a
-// toast that says why), the console's (copy.js — "Copied" on the button, a toast for the palette, a refusal's why in a
-// toast) and Filament's own artifact pages' (their words in place). None throws, and no other file of src/ui touches
+// toast that says why) and Filament's own artifact pages' (their words in place). None throws, and no other file of src/ui touches
 // the browser's clipboard. Drawn on the stub document, the browser's clipboard a stand-in.
 import { test, describe, before, after, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
@@ -16,8 +15,6 @@ import { mockTimers } from "./helpers/clock.js";
 import { h } from "../src/ui/lib/dom.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { CHECK_MS, copyText } from "../src/ui/harness/lib/clipboard.js";
-import { copyBtn, copySaid } from "../src/ui/copy.js";
-import { bindUi, ui } from "../src/ui/runtime.js";
 import { copyButtons } from "../src/ui/artifacts/markdown-page.js";
 import { TYPE_MODULES, joinModules } from "../src/core/artifacts.js";
 
@@ -216,8 +213,6 @@ describe("the console and Filament's own artifact pages say it their own way, ov
   let hadNavigator;
   /** What the stand-in clipboard was handed. @type {string[]} */
   const written = [];
-  /** The console's toasts. @type {[string, string | undefined][]} */
-  const said = [];
   /** @param {((text: string) => Promise<void>) | null} write */
   const clipboard = (write) => {
     Object.defineProperty(g, "navigator", { value: write ? { clipboard: { writeText: write } } : {}, configurable: true });
@@ -226,55 +221,19 @@ describe("the console and Filament's own artifact pages say it their own way, ov
   before(() => {
     hadNavigator = Object.getOwnPropertyDescriptor(g, "navigator");
     doc = stubDocument();
-    bindUi({ toast: (/** @type {string} */ msg, /** @type {string} */ kind) => void said.push([msg, kind]) });
   });
   after(() => {
     doc.restore();
     if (hadNavigator) Object.defineProperty(g, "navigator", hadNavigator);
     else delete g.navigator;
-    delete ui.toast;
   });
   beforeEach(() => {
     written.length = 0;
-    said.length = 0;
     doc.document.body.replaceChildren();
     clipboard(async (t) => void written.push(t));
     mockTimers(mock.timers, { apis: ["setTimeout"] });
   });
   afterEach(() => mock.timers.reset());
-
-  // (fails before: yes — refused for any cause it said "Clipboard blocked by the browser", and on a page given no
-  // clipboard it said nothing at all; the Lab's Copy, its own button then, read its text the same way)
-  test("the console's Copy: \"Copied\" in its place for a moment; not copied, a toast says why; its text read at the press", async () => {
-    let curl = "curl http://127.0.0.1:7878/v1/models";
-    const b = /** @type {any} */ (copyBtn(() => curl));
-    doc.document.body.append(b);
-    curl = "curl http://127.0.0.1:7878/v1/chat/completions";
-    b.dispatch("click");
-    await settled();
-    assert.deepEqual([written, b.textContent, said], [["curl http://127.0.0.1:7878/v1/chat/completions"], "Copied", []]);
-    mock.timers.tick(1200);
-    assert.equal(b.textContent, "Copy");
-    clipboard(async () => { throw NOT_ALLOWED(); });
-    b.dispatch("click");
-    await settled();
-    clipboard(null);
-    b.dispatch("click");
-    await settled();
-    assert.equal(b.textContent, "Copy", "nothing said on the button where it was not copied");
-    assert.deepEqual(said, [["Could not copy: the browser did not allow it", "err"], ["Could not copy: this browser gives the page no clipboard", "err"]]);
-  });
-
-  // (fails before: yes — the palette's Copy base URL and Copy inbound API key said "Copied" when the copy worked and
-  // nothing when it did not; there was no copySaid)
-  test("the console palette's copies: a toast names what was copied, never the text, or says why not", async () => {
-    await copySaid("http://127.0.0.1:7878/v1", "base URL");
-    clipboard(async () => { throw new Error("Document is not focused."); });
-    await copySaid("sk-filament-secret", "inbound key");
-    assert.deepEqual(written, ["http://127.0.0.1:7878/v1"]);
-    assert.deepEqual(said, [["Copied base URL", undefined], ["Could not copy inbound key: Document is not focused", "err"]]);
-    assert.ok(said.every(([m]) => !m.includes("sk-filament")), "the key stays off the screen");
-  });
 
   // (fails before: yes — refused it said "Not copied" with no why, and on a page given no clipboard nothing at all)
   test("a Doc's code Copy: \"Copied\" in its place; not copied, why, there, long enough to read", async () => {

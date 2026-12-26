@@ -150,22 +150,6 @@ test("projectWords: the folder's name, with the folder and the id in the tooltip
   for (const none of [null, undefined, {}, { id: "" }, { id: "none", name: "x" }]) assert.deepEqual(projectWords(none), { text: "–", title: "" }, JSON.stringify(none));
 });
 
-// The dashboard's pages build real DOM; their use of the one rule is pinned in their source.
-test("every page that names a project says its words", () => {
-  const home = read("src/ui/pages/home.js");
-  assert.match(home, /const pw = projectWords\(\{ id: s\.project, name: s\.projectName, cwd: s\.cwd \}\);/, "Home's Where you left off");
-  assert.match(home, /h\("td", \{ class: "muted small", title: pw\.title \}, pw\.text\)/);
-  const mem = read("src/ui/pages/memory.js");
-  assert.match(mem, /const pw = projectWords\(d\.project\);/, "Memory → Sessions' detail");
-  assert.match(mem, /\["project", h\("span", \{ title: pw\.title \}, pw\.text\)\]/);
-  assert.match(mem, /`- project: \$\{pw\.text\}\$\{d\.project\?\.cwd \? ` \(\$\{d\.project\.cwd\}\)` : ""\} · client:/, "its export says the folder, a file having no tooltip");
-  const claims = read("src/ui/pages/memory-claims.js");
-  assert.match(claims, /projectWords\(\{ id: it\.project_id, name: it\.projectName, cwd: it\.projectCwd \}\)/, "the always-allow offers");
-  const usage = read("src/ui/pages/usage.js");
-  assert.match(usage, /projectWords\(\{ id: r\.k, name: r\.name, cwd: r\.cwd \}\)/, "Usage's By project");
-  assert.doesNotMatch(usage, /const pn = /, "the names come with the summary, not from a list the page cached");
-  for (const [f, src] of [["home", home], ["memory", mem], ["memory-claims", claims]])
-    assert.doesNotMatch(src, /project_id !== "none" \? \w+\.project_id/, `${f} shows no raw project id`);
-  const route = read("src/http/admin/traffic.js");
-  assert.match(route, /projectNamed: \(id\) => memory\?\.projectNamed\?\.\(id\) \?\? null/, "the summary route names its projects from memory");
+test("the summary route names its projects from memory", () => {
+  assert.match(read("src/http/admin/traffic.js"), /projectNamed: \(id\) => memory\?\.projectNamed\?\.\(id\) \?\? null/);
 });

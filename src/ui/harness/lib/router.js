@@ -126,6 +126,30 @@ export function newChatFolder(folder, projects, own = "") {
  */
 export const onShare = (folder) => /^[\\/]{2}/.test(String(folder || "").trim());
 
+/** Where what an old bookmark named is now, by its page's name (`placeOfOld`). */
+const OLD_PLACES = Object.freeze({
+  ...Object.fromEntries(["requests", "traffic", "live", "ops"].map((p) => [p, "#/settings/requests"])),
+  ...Object.fromEntries(["usage", "memusage"].map((p) => [p, "#/settings/usage"])),
+  ...Object.fromEntries(["memory", "memories", "projects"].map((p) => [p, "#/library/memory"])),
+  memsettings: "#/settings/memory",
+  ...Object.fromEntries(["destinations", "upstreams", "models", "routes"].map((p) => [p, "#/settings/providers"])),
+  settings: "#/settings",
+  ...Object.fromEntries(["rules", "templates", "prompts"].map((p) => [p, "#/settings/all"])),
+});
+
+/**
+ * Where an address of the pages Filament had before this one leads now (`/ui/#requests`, `/ui/#docs:<heading>`), which
+ * the server sends here with what stood after its `#` (http/front-door.js): the place here, or the document's heading;
+ * null for an address of this page's own, each of which starts `#/`. @param {string} hash
+ * @returns {{ hash: string, docs?: string } | null}
+ */
+export function placeOfOld(hash) {
+  const [, page = "", at = ""] = /^#([\w-]+)(?::(.*))?$/.exec(String(hash || "")) || [];
+  if (!page) return null;
+  if (page === "docs" || page === "guide") return { hash: "#/", docs: decoded(at) };
+  return { hash: (Object.hasOwn(OLD_PLACES, page) && /** @type {Record<string, string>} */ (OLD_PLACES)[page]) || "#/" };
+}
+
 /** @param {string} [hash] @returns {Route} */
 export function parseRoute(hash) {
   const raw = String(hash || "").replace(/^#/, "");

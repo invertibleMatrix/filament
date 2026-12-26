@@ -11,7 +11,7 @@ import * as pageCopy from "../src/ui/lib/providers.js";
 import { UPSTREAM_TYPES } from "../src/core/schema.js";
 import { upstreamEndpoint, upstreamVersionedBase } from "../src/core/routing.js";
 import { normalizeConfig, validateConfig } from "../src/services/config/store.js";
-import { providerFor, fillUrl, fieldsOf, prefixRouteOf, prefixProblem, freePrefix, hostWord, variantWords } from "../src/ui/lib/providers.js";
+import { billingAt, fillUrl, fieldsOf, prefixProblem, freePrefix, hostWord, variantWords } from "../src/ui/lib/providers.js";
 import { fmt } from "../src/ui/lib/format.js";
 import { testProvider } from "../src/adapters/providers/http.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
@@ -137,17 +137,7 @@ describe("the catalogue", () => {
 });
 
 describe("the page's copies of the catalogue's logic", () => {
-  // The dashboard never imports core (ratchets: ui imports ui): providerFor and fillUrl are copies, pinned here.
-  const urls = [
-    ...PROVIDERS.flatMap((p) => p.plans.flatMap((x) => { const u = fillBaseUrl(x.baseUrl, { workspace: "ws-7" }) || ""; return [u, `${u}/`, u.toUpperCase()]; })),
-    "http://127.0.0.1:9000/v1", "https://api.z.ai/api/coding/paas/v4/extra", "", "https://x.y.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-  ];
-  test("providerFor answers what core's providerForBaseUrl answers, for every address", () => {
-    for (const u of urls) {
-      const a = providerForBaseUrl(u), b = providerFor(/** @type {any} */ (PROVIDERS), u);
-      assert.deepEqual([b?.provider.id, b?.plan.id], [a?.provider.id, a?.plan.id], u);
-    }
-  });
+  // The dashboard never imports core (ratchets: ui imports ui): fillUrl is a copy, pinned here.
   test("fillUrl answers what core's fillBaseUrl answers", () => {
     for (const p of PROVIDERS) for (const x of p.plans) for (const v of ["ws-1", "", "a.b", "x/y"]) assert.equal(fillUrl(x.baseUrl, { workspace: v }), fillBaseUrl(x.baseUrl, { workspace: v }), `${x.baseUrl} ${v}`);
   });
@@ -168,14 +158,6 @@ describe("prefixes", () => {
       { match: "fast/*", upstream: "anthropic", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "zai", upstreamModel: "{1}" }] },
     ],
   };
-  test("a provider's prefix route is derived: its first enabled P/* → {1}; failover, overrides or a fixed format make it the operator's", () => {
-    assert.equal(prefixRouteOf(cfg, "zai")?.match, "zai/*");
-    assert.equal(prefixRouteOf(cfg, "anthropic"), null, "claude-* is a bare-name route; fast/* carries failover");
-    const off = { ...cfg, routes: [{ ...cfg.routes[0], enabled: false }] };
-    assert.equal(prefixRouteOf(off, "zai"), null, "a switched-off route is no prefix");
-    for (const extra of [{ rules: { stream: { force: true } } }, { format: "anthropic" }, { upstreamModel: "{model}" }, { match: "re:^zai/(.*)$" }, { match: "zai/glm-*" }])
-      assert.equal(prefixRouteOf({ ...cfg, routes: [{ ...cfg.routes[0], ...extra }] }, "zai"), null, JSON.stringify(extra));
-  });
   test("a new prefix: an id's letters, not taken by an upstream, not already caught by a route", () => {
     assert.equal(prefixProblem(cfg, "zeta"), "");
     assert.match(prefixProblem(cfg, "zai"), /already the id of Z\.AI/);
@@ -391,4 +373,16 @@ describe("POST /api/providers/probe", () => {
     assert.deepEqual(j.families.map((/** @type {any} */ f) => f.id), ["zeta/zeta-5", "zeta/zeta-5-mini"], "the catch-all below does not take them");
     await empty();
   });
+});
+
+// Providers P4: the provider card's billing switch shows what core/pricing.js `billingOf` decides for the upstream.
+// (fails before: yes — the card had no billing at all)
+test("the card's billing: its own choice, else the catalogue plan its address is, else per token", () => {
+  const zaiCoding = providerForBaseUrl("https://api.z.ai/api/coding/paas/v4");
+  assert.ok(zaiCoding, "the catalogue knows the address");
+  assert.deepEqual(billingAt({}, zaiCoding), { billing: "plan", source: "catalogue" });
+  assert.deepEqual(billingAt({ billing: "metered" }, zaiCoding), { billing: "metered", source: "upstream" }, "a choice beats the catalogue");
+  assert.deepEqual(billingAt({ billing: "plan" }, null), { billing: "plan", source: "upstream" });
+  assert.deepEqual(billingAt({ billing: "free" }, null), { billing: "metered", source: "default" }, "anything else is nobody saying");
+  assert.deepEqual(billingAt({}, providerForBaseUrl("https://api.z.ai/api/paas/v4")), { billing: "metered", source: "catalogue" });
 });

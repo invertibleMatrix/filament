@@ -59,12 +59,9 @@ test("a sub-agent is announced with the turn that launched it, from the start", 
   assert.equal(rec.source, "subagent");
 });
 
-test("a replay names what it replays at the start too; a plain call names none", async () => {
-  const r = await startedWith({ "x-filament-replay-of": "rec-1" });
-  assert.equal(r.replayOf, "rec-1");
-  assert.equal(r.source, "replay");
+test("a plain call names no lineage", async () => {
   const plain = await startedWith({});
-  for (const k of ["agentOf", "subagentOf", "replayOf", "subagent", "cwd"]) assert.equal(k in plain, false, `no ${k} key on a plain call`);
+  for (const k of ["agentOf", "subagentOf", "subagent", "cwd"]) assert.equal(k in plain, false, `no ${k} key on a plain call`);
 });
 
 // (fails before: no — a guard the mutation pass asked for: the ring's order of eviction had no test)

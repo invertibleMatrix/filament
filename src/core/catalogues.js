@@ -3,7 +3,7 @@ import { recordAt } from "./parity/traits.js";
 import { MEMORY_CHANNELS } from "./memory-channels-probed.js";
 // What Filament knows about its destinations before asking them, as data. The coding agents it can drive (over ACP, or
 // Codex over its app-server): how each is started, its modes and their aliases, how to log in and install it, the guide
-// text the dashboard shows, and the upstream and route a fresh install seeds for it. Settings → Coding agents offers
+// text the app shows, and the upstream and route a fresh install seeds for it. Settings → Coding agents offers
 // them, and Cursor through its SDK, before ACP's registry. And the Qoder cloud's model list, the picker's fallback when
 // the account's live list is not available.
 

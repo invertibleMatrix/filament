@@ -1,4 +1,3 @@
-DELETE /api/acp/conversations/*
 DELETE /api/agent-accounts/*
 DELETE /api/agent-accounts/*/payment
 DELETE /api/agents/*
@@ -35,13 +34,8 @@ DELETE /api/space/*/routines/*
 DELETE /api/space/*/tasks/*
 DELETE /api/space/*/tasks/*/files/*
 DELETE /api/thread-views/*
-DELETE /api/token-calib
 DELETE /api/update
 DELETE /api/upstreams/*
-GET /api/acp/*/offer
-GET /api/acp/*/sessions
-GET /api/acp/agents
-GET /api/acp/conversations/*/raw
 GET /api/acp/profiles
 GET /api/acp/status
 GET /api/agent-accounts
@@ -58,7 +52,6 @@ GET /api/coding-agents
 GET /api/coding-agents/icons/*
 GET /api/commands
 GET /api/community
-GET /api/config/changes
 GET /api/config/text
 GET /api/defaults/settings
 GET /api/env-pass
@@ -92,7 +85,6 @@ GET /api/git/where
 GET /api/git/worktree-sets
 GET /api/group
 GET /api/instructions/your-files
-GET /api/jobs
 GET /api/keys
 GET /api/live
 GET /api/lsp/servers
@@ -141,7 +133,6 @@ GET /api/memory/traffic
 GET /api/memory/turns/*
 GET /api/memory/usage
 GET /api/memory/usage.csv
-GET /api/migrate/9router
 GET /api/model-routes
 GET /api/models
 GET /api/moves
@@ -161,7 +152,6 @@ GET /api/plugins/installed/*/values
 GET /api/plugins/installed/*/where
 GET /api/plugins/sources
 GET /api/projects/*/settings
-GET /api/prompts
 GET /api/providers
 GET /api/qoder/*/status
 GET /api/remote-work
@@ -176,7 +166,6 @@ GET /api/remote/tailscale
 GET /api/requests
 GET /api/requests/*
 GET /api/requests/*/composition
-GET /api/requests/*/replays
 GET /api/runs
 GET /api/runs/*
 GET /api/runs/*/agent-commands
@@ -184,7 +173,6 @@ GET /api/runs/*/changes
 GET /api/runs/*/events
 GET /api/runs/images/*
 GET /api/schema
-GET /api/sdk/status
 GET /api/sessions/*
 GET /api/sessions/*/archive
 GET /api/sessions/*/asks
@@ -271,10 +259,8 @@ GET /api/state
 GET /api/subagents/model-problem
 GET /api/subagents/slots
 GET /api/telemetry
-GET /api/templates
 GET /api/terminal
 GET /api/thread-views
-GET /api/token-calib
 GET /api/transfers/back/*
 GET /api/transfers/haves
 GET /api/update
@@ -282,11 +268,9 @@ GET /api/upstreams
 GET /api/upstreams/*/removal
 GET /api/upstreams/*/test
 GET /api/usage/breakdown
-GET /api/usage/daily
 GET /api/usage/days
 GET /api/usage/days.csv
 GET /api/usage/summary
-GET /api/usage/timeline
 GET /api/usage/tools
 GET /api/usage/upstreams
 GET /api/your-space
@@ -304,7 +288,6 @@ PATCH /api/space/*/tasks/*
 PATCH /api/spaces/settings
 PATCH /api/upstreams/*
 POST /api/account-priorities/*/preview
-POST /api/acp/agents/*/login
 POST /api/acp/detect
 POST /api/acp/processes/*/kill
 POST /api/agent-accounts
@@ -411,7 +394,6 @@ POST /api/memory/restore
 POST /api/memory/sessions/*/delete
 POST /api/memory/sessions/*/move
 POST /api/memory/uninstall
-POST /api/migrate/9router
 POST /api/models/caps
 POST /api/models/ping
 POST /api/moves
@@ -439,6 +421,7 @@ POST /api/plugins/preview
 POST /api/projects/*/rules/forget
 POST /api/projects/*/settings
 POST /api/providers/probe
+POST /api/qoder
 POST /api/qoder/*/login/poll
 POST /api/qoder/*/login/start
 POST /api/qoder/*/logout
@@ -459,13 +442,10 @@ POST /api/remote/pair
 POST /api/remote/sign-out
 POST /api/remote/tailscale/retry
 POST /api/requests/*/cancel
-POST /api/requests/*/replay
 POST /api/runs/*/answer
 POST /api/runs/*/asks/*/secret
 POST /api/runs/*/calls/*/background
 POST /api/runs/*/steer
-POST /api/sdk/install
-POST /api/sdk/install/stop
 POST /api/sessions
 POST /api/sessions/*/agent-tasks/*/stop
 POST /api/sessions/*/archive
@@ -580,7 +560,6 @@ POST /api/spaces/own
 POST /api/spaces/pause
 POST /api/star/seen
 POST /api/subagents/seats
-POST /api/templates/*/*
 POST /api/terminal
 POST /api/terminal/*/input
 POST /api/terminal/*/kill
@@ -595,7 +574,6 @@ POST /api/transfers/back
 POST /api/transfers/place
 POST /api/update
 POST /api/upstreams
-POST /api/upstreams/test
 PUT /api/account-priorities/*
 PUT /api/agents/*
 PUT /api/config

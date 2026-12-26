@@ -40,11 +40,11 @@ class FilamentFile(title: String, val route: String) : LightVirtualFile(title, F
         isWritable = false
     }
 
-    /** Whether it is the full page, the harness's — not a page it opened (its console, docs). */
+    /** Whether it is the full page, the harness's — not a page it opened (its docs). */
     val full get() = route.startsWith(FilamentTabs.HOME.substringBefore('#'))
 }
 
-/** Filament's editor tabs in the centre of the IDE: the full page, and the pages it opens (its console, docs). */
+/** Filament's editor tabs in the centre of the IDE: the full page, and the pages it opens (its docs). */
 object FilamentTabs {
     const val HOME = "/ui/harness.html#/"
 

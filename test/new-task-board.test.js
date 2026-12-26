@@ -99,17 +99,17 @@ const CARDS = ["tools", "memory", "skills", "compaction", "subagents", "instruct
 
 // ---- the pure answers ------------------------------------------------------------------------------------------------
 
-test("with no model to choose, the first request says no model can answer yet and links to the console's catalogue, in its own window (HarnessV3-Launch LD-D4)", () => {
+test("with no model to choose, the first request says no model can answer yet and opens Add a provider (HarnessV3-Launch LD-D4)", () => {
   const { board, card } = boardWith({ models: [] });
   board.paint(answer({ engine: { kind: "none", model: null, why: "no model chosen yet" } }));
   const ctx = card("context");
   // (fails before: yes — it said "Nothing would answer yet — no model chosen yet", with no way to get one)
-  assert.match(textOf(ctx), /\|No model can answer yet: connect one in the console\. \|Connect a model/);
+  assert.match(textOf(ctx), /\|No model can answer yet\. \|Connect a model/);
   /** @type {any[]} */
   const links = [];
   const walk = (/** @type {any} */ n) => { if (n && typeof n === "object") { if (n.tag === "a") links.push(n); for (const k of n.kids || []) walk(k); } };
   walk(ctx);
-  assert.deepEqual(links.map((a) => [a.attrs.href, a.attrs.target, textOf(a)]), [["/ui/?add=1#destinations", "filament-console", "Connect a model"]]);
+  assert.deepEqual(links.map((a) => [a.attrs.href, a.attrs.target, textOf(a)]), [["#/settings/providers", undefined, "Connect a model"]]);
   const withModel = boardWith();
   withModel.board.paint(answer({ engine: { kind: "none", model: null, why: "no model chosen yet" } }));
   assert.match(textOf(withModel.card("context")), /Nothing would answer yet — no model chosen yet/, "a model to choose: the server's why");
@@ -432,7 +432,7 @@ test("another engine's context is Filament's side only, said so; no window notch
   const first = el.querySelector(".nt-first");
   assert.equal(allWith(first, "inst-stack-notch").length, 0, "no window: no line to notch, the parts share the bar");
   assert.match(textOf(first), /Filament's agent prompt 3K/, "the legend still says the parts");
-  assert.match(textOf(first), /This model's window is not known — set it on the Upstreams page\./);
+  assert.match(textOf(first), /This model's window is not known — set it in Settings › Providers\./);
 });
 
 test("the first request's tone: past the line it is orange in words, past the window red, and MCP servers are named, not guessed", () => {

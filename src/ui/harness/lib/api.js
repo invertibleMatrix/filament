@@ -61,7 +61,7 @@ export const whenVisitOver = (fn) => {
 export { VIEW_ONLY_REFUSED } from "../../lib/api.js";
 /**
  * The page is a view-only device's (/api/state's device, app.js `paintViewOnly`): its client asks no write — the
- * shared client's gate (ui/lib/api.js `setViewOnly`), the console's too.
+ * shared client's gate (ui/lib/api.js `setViewOnly`).
  * @param {boolean} on
  */
 export const setViewOnlyApi = (on) => setViewOnly(on);

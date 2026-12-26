@@ -9,7 +9,6 @@ import { createApp } from "../src/server.js";
 import { defaultConfig, loadConfig } from "../src/config.js";
 import { deobfuscate, QODER, obfuscate, cosyHeaders, buildPayload, startDeviceLogin, parseExpiry, qoderEndpoints, chatBase, pollDeviceLogin, listModels, chat, isSignatureRejection, qoderDestination } from "../src/qoder.js";
 import { watchDispatches } from "./helpers/dispatch.js";
-import { applyImport } from "../src/migrate.js";
 import { removeDirs } from "./helpers/wait.js";
 
 test("obfuscate keeps length, uses the substituted alphabet, and pads with $", () => {
@@ -110,22 +109,6 @@ MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDA8iMH5c02LilrsERw9t6Pv5Nc
 6HRkPJ7S236FZz73In/KVuLnwI8JJ2CbuJap8kvheCCZpmAWpb/cPx/3Vr/J6I17
 XcW+ML9FoCI6AOvOzwIDAQAB
 -----END PUBLIC KEY-----`);
-});
-
-test("applyImport maps 9router connections onto Filament upstreams without overwriting existing secrets", () => {
-  const cfg = defaultConfig(); cfg.upstreams = [{ id: "anthropic", type: "anthropic", baseUrl: "https://api.anthropic.com", apiKey: "sk-mine", enabled: true }]; cfg.routes = [{ match: "*", upstream: "anthropic", upstreamModel: "{model}" }];
-  const conns = [
-    { provider: "anthropic", authType: "apikey", active: true, data: { apiKey: "sk-from-9router" } },
-    { provider: "qoder", authType: "oauth", active: true, email: "me@x", data: { accessToken: "dt-1", refreshToken: "drt-1", expiresAt: "2026-10-11T00:00:00Z", displayName: "Me", providerSpecificData: { userId: "u9", machineId: "m9" } } },
-    { provider: "cursor", authType: "oauth", active: true, data: {} },
-    { provider: "kimi", authType: "oauth", active: false, data: {} },
-  ];
-  const { config, report } = applyImport(cfg, conns);
-  assert.equal(config.upstreams.find((u) => u.id === "anthropic").apiKey, "sk-mine");
-  const q = config.upstreams.find((u) => u.type === "qoder"); assert.ok(q); assert.equal(q.qoder.accessToken, "dt-1"); assert.equal(q.qoder.userId, "u9"); assert.equal(q.qoder.email, "me@x"); assert.ok(q.qoder.expiresAt > 0);
-  assert.equal(config.routes[0].match, "qd/*", "qd route inserted before the catch-all"); assert.equal(config.routes.at(-1).match, "*");
-  assert.ok(report.some((r) => r.provider === "anthropic" && r.action === "kept existing key")); assert.ok(report.some((r) => r.provider === "cursor" && r.action === "skipped"));
-  const { config: c2 } = applyImport(cfg, conns, { overwrite: true }); assert.equal(c2.upstreams.find((u) => u.id === "anthropic").apiKey, "sk-from-9router");
 });
 
 // ---- integration against a fake Qoder cloud ----

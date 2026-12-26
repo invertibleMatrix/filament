@@ -754,12 +754,6 @@ function answeringModel(reader, out, conv, unanswered = false) {
  */
 const failedUnanswered = (reader, answers) => !answers && !reader.spoke() && !reader.mainModel();
 
-/** How many raw messages a session keeps (`acp.rawMessages`): the default 50, 0 for none. @param {any} acp */
-const rawKept = (acp) => {
-  const n = Number(acp?.rawMessages ?? 50);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 50;
-};
-
 /**
  * Whether a reading of a session's running totals by model fell below an earlier one for a model that one counted:
  * totals that did not go on from it.
@@ -977,7 +971,6 @@ export class AcpBridge extends TurnBridge {
           mode: c.mode,
           title: c.title || null,
           commands: (c.commands || []).map((x) => (typeof x === "string" ? x : x.name)),
-          raw: (c.raw || []).length,
           live: !!c.procKey && this.procs.has(c.procKey),
           bridge: t?.bridgeEffective || null,
           bridgeConfigured: t?.bridge || null,
@@ -1013,7 +1006,7 @@ export class AcpBridge extends TurnBridge {
     if (this.permissionLog.length > 200) this.permissionLog.shift();
     this.#op(`agent permission on ${upstreamId}: ${call?.kind || "action"} → ${decision}`, {
       // Durable, so content-free: the KIND and the DECISION, not the agent-supplied title. The title (a file path or a
-      // whole command) stays in the in-RAM permissionLog, which is what the dashboard reads live; it does not persist here.
+      // whole command) stays in the in-RAM permissionLog, which is what the app reads live; it does not persist here.
       sub: "permission",
       detail: { upstream: upstreamId, policy: how, kind: call?.kind || null, decision },
       ref: { upstreamId },
@@ -1063,22 +1056,13 @@ export class AcpBridge extends TurnBridge {
     if (!p) return false;
     p.kill();
     this.procs.delete(key);
-    this.#op(`agent process ${key} was killed from the console`, {
+    this.#op(`agent process ${key} was stopped by hand`, {
       sub: "kill",
       level: "warn",
       detail: { key },
       ref: { upstreamId: String(key).split("|")[0] },
     });
     return true;
-  }
-  /**
-   * The raw messages a conversation's session kept (`acp.rawMessages`, AC1-7), oldest first; null for no such
-   * conversation.
-   * @param {string} key
-   */
-  rawOf(key) {
-    const c = this.convs.get(key);
-    return c ? c.raw || [] : null;
   }
   /**
    * A conversation let go of: its session closed where its agent closes one, what it held between turns with it, and the
@@ -5379,7 +5363,7 @@ export class AcpBridge extends TurnBridge {
   /**
    * A conversation let go of judges nothing more through its folder of Filament's hooks for Antigravity, where it has
    * one (agy-hooks.js `quietAgyHooks`): a session it was opened in may stay open for another conversation, its folder
-   * running there still. One let go of while work of its runs or waits (`inUse`: let go of from the console, its chat
+   * running there still. One let go of while work of its runs or waits (`inUse`: let go of by hand, its chat
    * deleted) keeps its hooks until the idle sweep finds it done (`#toQuiet`): meanwhile its door, which holds its token
    * no more, refuses agy's own file tools, as a call nobody judges. Where it cannot be written, said in the log.
    * @param {string} convKey
@@ -6854,7 +6838,7 @@ export class AcpBridge extends TurnBridge {
       notes.push(`acp: Claude Code keeps the auto-compact window its session opened with: it makes room by itself at ${ownAt.toLocaleString()} tokens, ${plan.line == null ? "where the chat names no line now" : `before the chat's ${plan.line.toLocaleString()}-token line`}, until its prompt cache runs out or it is opened again`);
       prior.windowTold = plan.line ?? 0;
     }
-    const { native, steering, toolsetOffered, wantMcp, mcpToken } = plan;
+    const { native, wantMcp, mcpToken } = plan;
     turn.bridgeEffective = plan.bridgeEffective;
     // The context that stands for the session (AC4-1), in Claude's system prompt where its adapter takes it, or
     // Antigravity's through its own channel (the trial of 11-11, signed in): whole at every open — new, loaded, resumed.
@@ -7484,7 +7468,7 @@ export class AcpBridge extends TurnBridge {
       if (took) toReply({ type: "taken", ...took });
       return toReply(ev);
     };
-    const reader = readerFor(proc, { out, conv, turn, onEvent: heard, notes, keepRaw: rawKept(acp), carried: (m) => !!queued?.carries(m), waitsOn: () => this.#asking.has(conv.sessionId) });
+    const reader = readerFor(proc, { out, conv, turn, onEvent: heard, notes, carried: (m) => !!queued?.carries(m), waitsOn: () => this.#asking.has(conv.sessionId) });
     this.#listeners.set(conv.sessionId, reader);
     /** The answers of the turn's prompts, as they come. @type {any[]} */
     const results = [];
@@ -8162,7 +8146,6 @@ export class AcpBridge extends TurnBridge {
    * @param {{ convKey: string, conv: any, turn: BridgeTurn }} at
    */
   async #listenTurn({ upstream, onEvent, signal = null, force = null, place = null }, { convKey, conv, turn }) {
-    const acp = upstream.acp || {};
     const proc = conv.procKey ? this.procs.get(conv.procKey) : null;
     if (this.convs.get(convKey) !== conv || !proc || proc.exited) {
       // What the cycle spent before its process ended, read from what the session held (`#keepUnshown`): the failure
@@ -8210,7 +8193,7 @@ export class AcpBridge extends TurnBridge {
       if (took) onEvent({ type: "taken", ...took });
       return onEvent(ev);
     };
-    const reader = readerFor(proc, { out, conv, turn, onEvent: heard, notes, keepRaw: rawKept(acp), own: true, state: this.#cycles.get(conv.sessionId)?.state || "", readsOn: () => !!queued?.waiting(), waitsOn: () => this.#asking.has(conv.sessionId) });
+    const reader = readerFor(proc, { out, conv, turn, onEvent: heard, notes, own: true, state: this.#cycles.get(conv.sessionId)?.state || "", readsOn: () => !!queued?.waiting(), waitsOn: () => this.#asking.has(conv.sessionId) });
     const onAbort = () => {
       try {
         proc.notify("session/cancel", { sessionId: conv.sessionId });

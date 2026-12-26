@@ -17,7 +17,7 @@ adapters as their implementations, one composition root.
 | **services**  | `src/services/`                    | long-lived state that owns its storage, including config, records, events, health, daily usage, memory and trimming | `core`, `files`, `services` |
 | **adapters**  | `src/adapters/`                    | the outside world behind ports: HTTP providers, Qoder, ACP agents, the Cursor SDK, the memory sidecar, the tool hands                                                                                                              | `core`, `files`, `adapters` (services arrive through `deps`, never by import)                                |
 | **app**       | `src/app/`                         | use cases: the request pipeline as stages, chat commands, the agent loop and sub-agents, memory tools, count-tokens, embeddings, models                                                                                                            | `core`, `files`, `services`, adapters through their ports                                                    |
-| **interface** | `src/http/`, `src/cli/`, `src/ui/` | delivery: router and guards, admin API by area, SSE, MCP inbound, static and docs, `Filament doctor`, the console                                                                                                                   | everything below; nothing imports the interface                                                     |
+| **interface** | `src/http/`, `src/cli/`, `src/ui/` | delivery: router and guards, admin API by area, SSE, MCP inbound, static and docs, `Filament doctor`, the app's page                                                                                                                   | everything below; nothing imports the interface                                                     |
 | **root**      | `src/server.js`                    | the composition root: builds services and adapters, assembles `deps`, mounts the interface                                                                                                                                         | everything; imported only by `bin/` and tests                                                       |
 
 Rules the test enforces today: nothing under `src/` imports `server.js`; a file under a layer folder imports only the
@@ -91,7 +91,7 @@ is there, and no row runs past 500 characters.
 | the agent | [app-agent.md](architecture/app-agent.md) | `src/app/agent/`: the agent loop, its tools, sub-agents, orchestrators, the Space |
 | sessions | [app-sessions.md](architecture/app-sessions.md) | `src/app/sessions/`: the harness's chats — the sessions service, their turns, compaction, what waits on what |
 | http | [http.md](architecture/http.md) | `src/http/`: the router and guards, static files and docs, SSE, the front door, MCP inbound, the admin API by area |
-| console | [ui.md](architecture/ui.md) | `src/ui/` beside the harness: the console's shell and pages, the shared kit `ui/lib/`, the rules every bar lists chats by (`ui/rules/`, the phone apps' too), its widgets, artifacts, the tray card |
+| shared ui | [ui.md](architecture/ui.md) | `src/ui/` beside the harness: the shared kit `ui/lib/`, the rules every bar lists chats by (`ui/rules/`, the phone apps' too), its widgets, artifacts, the tray card |
 | harness | [ui-harness.md](architecture/ui-harness.md) | `src/ui/harness/`'s own files and its kit `lib/` |
 | the chat | [ui-harness-chat.md](architecture/ui-harness-chat.md) | `src/ui/harness/conversation/`, `composer/` and `views/` |
 | panels | [ui-harness-panels.md](architecture/ui-harness-panels.md) | `src/ui/harness/space/`, `widgets/`, `panes/`, `library/` and `settings/` |
@@ -116,10 +116,10 @@ Every change, no exceptions:
    `UPDATE_GOLDEN=1` and the diff is the review.
 3. Ratchets (`test/ratchets.test.js`) not worse, and lowered where the step promised (`UPDATE_RATCHETS=1` only lowers).
 4. `npm run typecheck` clean. (Formatting is not a gate: the owner's IDE formats the whole tree in one pass.)
-5. The console's pages: load every page with the browser's console open — zero errors, the page's primary element present, one knob
-   round-trip (Rules → save; a chat's How earlier turns are kept → change The way and see the ring's Makes room by
+5. The page: load every part a change touches with the browser's console open — zero errors, its primary element present, one knob
+   round-trip (a setting saved; a chat's How earlier turns are kept → change The way and see the ring's Makes room by
    name it).
-6. Restart the running instance at phase checkpoints only and look at one real request on Traffic.
+6. Restart the running instance at phase checkpoints only and look at one real request in Settings › Requests.
 
 ## 6. Code standard
 

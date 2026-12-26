@@ -9,7 +9,7 @@ describe("isMachineryRequest: the machinery rule's one owner", () => {
   test("a tick and a sub-agent's call are machinery; nothing else is", () => {
     for (const name of ["x-filament-agent-of", "x-filament-subagent-of"])
       assert.equal(isMachineryRequest({ [name]: "run-1" }), true, name);
-    for (const name of ["x-filament-replay-of", "x-filament-housekeeping", "x-filament-memory-purpose", "x-filament-parent-request"])
+    for (const name of ["x-filament-housekeeping", "x-filament-memory-purpose", "x-filament-parent-request"])
       assert.equal(isMachineryRequest({ [name]: "x" }), false, `${name} is house lineage, not machinery at work`);
     assert.equal(isMachineryRequest({ "x-filament-agent-of": "" }), false, "an empty value names no run");
     assert.equal(isMachineryRequest({}), false);

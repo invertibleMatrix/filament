@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.js";
 import { defaultConfig, redactConfig, mergeSecrets, loadConfig, normalizeConfig, validateConfig } from "../src/config.js";
-import { choosePermission, determineCwd, loginStatus } from "../src/acp.js";
+import { choosePermission, determineCwd } from "../src/acp.js";
 import { TurnBridge } from "../src/adapters/agents/turn-bridge.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { FAKE_ACP_AGENT } from "./helpers/app.js";
@@ -33,7 +33,7 @@ test("cross-origin mutating admin requests are refused; same-origin and origin-l
   assert.equal(evil.status, 403);
   const evil2 = await fetch(`http://127.0.0.1:${port}/api/keys/rotate`, { method: "POST", headers: { Origin: "http://evil.example", "content-type": "text/plain" }, body: "{}" });
   assert.equal(evil2.status, 403);
-  const evil3 = await fetch(`http://127.0.0.1:${port}/api/templates/direct-anthropic/apply`, { method: "POST", headers: { Origin: "http://evil.example", "content-type": "text/plain" }, body: "{}" });
+  const evil3 = await fetch(`http://127.0.0.1:${port}/api/qoder`, { method: "POST", headers: { Origin: "http://evil.example", "content-type": "text/plain" }, body: "{}" });
   assert.equal(evil3.status, 403);
   assert.equal(loadConfig(dataDir).config.server.requireAuth, true, "nothing persisted");
   const same = await fetch(`http://127.0.0.1:${port}/api/dry-run`, { method: "POST", headers: { Origin: `http://127.0.0.1:${port}`, "content-type": "application/json" }, body: JSON.stringify({ format: "anthropic", body: { model: "x", max_tokens: 5, messages: [{ role: "user", content: "hi" }] } }) });
@@ -238,7 +238,7 @@ const raw = (path, { host, method = "GET" } = {}) => new Promise((resolve, rejec
 test("dashboard and admin API answer only to hosts that name this machine (DNS rebinding defence)", async () => {
   assert.equal((await raw("/api/state", { host: "evil.example" })).status, 421);
   assert.equal((await raw("/", { host: "evil.example:80" })).status, 421);
-  assert.equal((await raw("/ui/app.js", { host: "evil.example" })).status, 421);
+  assert.equal((await raw("/ui/harness.html", { host: "evil.example" })).status, 421);
   assert.equal((await raw("/api/state", { host: `localhost:${port}` })).status, 200);
   assert.equal((await raw("/api/state", { host: `127.0.0.1:${port}` })).status, 200);
   assert.equal((await raw("/api/state", { host: "[::1]:5" })).status, 200);
@@ -347,13 +347,6 @@ test("an upstream's own extra headers are secrets where their name says so: seal
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/config`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(st2.config) })).status, 200);
   assert.equal(loadConfig(dataDir).config.upstreams[0].headers.Authorization, "Basic dXAtc2VjcmV0LWJsb2I=");
   assert.equal(app.config.upstreams[0].headers.Authorization, "Basic dXAtc2VjcmV0LWJsb2I=", "and the running config sends it");
-});
-
-test("agent login status is asked asynchronously and parsed per agent", async () => {
-  assert.equal(await loginStatus({ status: { cmd: NODE, args: ["-e", "console.log(JSON.stringify({loggedIn:true}))"], parse: "claude" } }), true);
-  assert.equal(await loginStatus({ status: { cmd: NODE, args: ["-e", "console.error('Not logged in')"], parse: "codex" } }), false);
-  assert.equal(await loginStatus({ status: { cmd: NODE, args: ["-e", "setTimeout(()=>{}, 5000)"], parse: "codex" } }, { timeoutMs: 300 }), null, "a hanging CLI times out to unknown");
-  assert.equal(await loginStatus({}), null);
 });
 
 test("the docs folder is served read-only under /docs, nothing else is", async () => {

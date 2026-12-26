@@ -5,7 +5,7 @@
 // (2026-09-27: 99 requests, 17.3M tokens re-written, $128). The provider's own columns say it plainly: the cache
 // read pinned at a small floor while write (or input) covers most of the prefix, leg after leg. `churnLegOf`
 // classifies one finished record (pure, one owner of the rule); `createCacheChurnWatch` keeps the last few legs per session and says it when the pattern holds — a
-// note on the very request that crossed the line, and an alert for the dashboard banner. A session's first big write
+// note on the very request that crossed the line, and an alert for the app banner. A session's first big write
 // is a cold start (any new endpoint or strategy pays it once) and never counts.
 import { billedByChildren } from "../core/turn-facts.js";
 import { cacheSaid } from "../core/cache-facts.js";

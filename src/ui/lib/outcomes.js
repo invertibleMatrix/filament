@@ -1,6 +1,6 @@
 // @ts-check
-// How models did, for both apps (HarnessV3-Memory M7-D53): the harness's Settings → Memory → Models and the console's
-// Memory → Overview read the outcomes route (M7-D52) and say each model's record the same way. Pure: no DOM, no fetch.
+// How models did, in words (HarnessV3-Memory M7-D53): Settings › Memory reads the outcomes route (M7-D52) and says
+// each model's record from here. Pure: no DOM, no fetch.
 import { plural } from "./claims.js";
 
 /** The windows a reader picks: the route's `days`. */

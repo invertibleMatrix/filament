@@ -209,7 +209,7 @@ describe("Step 4: the widget system", () => {
       write: (c) => did.push(`write ${JSON.stringify(c)}`),
       command: (t) => did.push(`command ${t}`),
       openPane: (p) => did.push(`pane ${p}`),
-      openPage: (p) => did.push(`page ${p}`),
+      openSettings: (p) => did.push(`settings ${p}`),
       memoryEngine: () => null,
       toast: () => {},
       summon: () => did.push("summon"),
@@ -602,13 +602,6 @@ describe("Step 4 on the live app: auto-fit obeys the session", () => {
   const zc = async (sid, messages, mdl = "m-1") => {
     const r = await shim.post("/v1/messages", { model: mdl, max_tokens: 100, system: SYS, messages }, { "x-session-id": sid, "x-filament-cwd": process.cwd(), "user-agent": "opencode/1.2" });
     return { status: r.status, text: await r.text(), id: r.headers.get("x-filament-request-id") };
-  };
-  /** @param {string} sid */
-  const chainOf = (sid) => /** @type {any} */ (shim.app.memory.archive).chainIdForKey(chainKeyForConversationId(sid));
-  /** @param {string} sid @param {any} patch */
-  const setFor = async (sid, patch) => {
-    const r = await shim.api(`/api/sessions/${encodeURIComponent(chainOf(sid))}/settings`, { method: "PATCH", body: { patch } });
-    assert.equal(r.status, 200, await r.clone().text());
   };
   /** The main calls (not the summarizer's) since a mark. @param {number} from */
   const mainCalls = (from) => up.received.slice(from).filter((c) => !isCompaction(c) && c.kind === "anthropic");

@@ -61,7 +61,7 @@ const ctxOf = (view, over = {}) => ({
   setWindow: () => {},
   write: () => {},
   command: () => {},
-  openPage: () => {},
+  openSettings: () => {},
   memoryEngine: () => null,
   toast: () => {},
   stopAndCompact: () => {},
@@ -269,7 +269,7 @@ test("the spend instrument is a view: the ledger's dollars, a column per turn, t
   const price = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
   const turns = [{ n: 1, facts: { costUsd: 0.1 } }, { n: 2, facts: { costUsd: 0.18 } }, { n: 3, facts: { costUsd: 0.22 } }];
   const opened = [];
-  const spec = (view) => spendWidget(ctxOf(view, { turns: () => turns, openPage: (page) => opened.push(page), openModelPricing: () => opened.push("model pricing") }), { h: widgetH, drawIn: fakeDrawIn });
+  const spec = (view) => spendWidget(ctxOf(view, { turns: () => turns, openSettings: (page) => opened.push(page), openModelPricing: () => opened.push("model pricing") }), { h: widgetH, drawIn: fakeDrawIn });
   const plain = spec({ settings: { usage, price } });
   assert.equal(plain.state(), "$0.50");
   assert.equal(plain.covers, undefined, "a view covers no knobs");

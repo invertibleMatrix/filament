@@ -6,7 +6,7 @@
 // client's system prompt, what changed in Filament's context for the session (HarnessV3-ACP AC4-1), and the steering
 // instruction once per steered session. An agent's own command goes as typed, and what the session is owed waits for
 // the next prompt (the bug report's L20); the session has what a prompt carries once it goes out (`told`, L21).
-// For the steering instruction's default text. Read from the schema rather than copied, so the words the dashboard
+// For the steering instruction's default text. Read from the schema rather than copied, so the words the app
 // shows as the default and the words actually sent can never drift apart. (schema.js imports nothing, so no cycle.)
 import { SCHEMAS } from "../../../core/schema.js";
 import { estimateTokens } from "../../../core/tokens.js";

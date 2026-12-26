@@ -76,7 +76,7 @@ test("on Windows its top row is the title bar's: as tall as Filament's, in the c
     assert.match(page, new RegExp(`\\.bar\\{height:${bar.height}px;background:${bar.color};-webkit-app-region:drag\\}`), dark ? "dark" : "light");
     assert.match(page, new RegExp(`\\.main\\{box-sizing:border-box;height:calc\\(100% - ${bar.height}px\\);`));
   }
-  // Elsewhere, and in the dashboard's window, the system's own frame: no row of the page's.
+  // Elsewhere the system's own frame: no row of the page's.
   assert.match(html(waitPage(waitWords("starting", 1), { dark: true, busy: true })), /\.bar\{height:0px;/);
 });
 

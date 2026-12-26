@@ -171,7 +171,7 @@ test("AH-C1: the refusal names a way to start over that exists where Filament ru
     mkdirSync(join(app, "src"), { recursive: true });
     const installed = startOverWords(app);
     assert.ok(!installed.includes("npm"), installed);
-    assert.ok(installed.includes("Memory → Settings → Engine and folder"), installed);
+    assert.ok(installed.includes("(Settings › Memory, or Settings › All settings)"), installed);
     const checkout = join(dir, "checkout");
     mkdirSync(join(checkout, "scripts"), { recursive: true });
     writeFileSync(join(checkout, "scripts", "reset.mjs"), "");
@@ -801,7 +801,7 @@ test("M2-4: only the owner sets a status directly; the others confirm, correct o
     assert.equal(w.svc.archive.items.get(it.itemId).status, "confirmed");
     assert.equal((await owner.setStatus(it.itemId, "dismissed")).ok, true);
     const ev = w.svc.archive.items.events(it.itemId).at(-1);
-    assert.deepEqual([ev.by, ev.reason], ["owner", "set in the console"]);
+    assert.deepEqual([ev.by, ev.reason], ["owner", "set by hand"]);
   }));
 
 test("M2-4: a claim's history says who changed it, when and why, and what replaced what; @mem shows it", () =>

@@ -5,7 +5,7 @@
 // the first request: what the model will get with your message, live as you type (NT-D5), and who builds it; then
 // every card, open, in two columns. Every engine has every card: what one does not read is greyed, with why, never
 // hidden (D8). The figures are the server's (`POST /sessions/draft-start`, weighed by the functions the turn itself
-// uses, NT-D6); a value that is not the dashboard's says where it comes from (NT-D2); every control holds its change on
+// uses, NT-D6); a value that is not the config's says where it comes from (NT-D2); every control holds its change on
 // the chat until the first send (NT-D7), and a row it changed has a dot and ↺, which puts back what the start gives (the
 // answer's `base`). The board draws and holds — its host (empty.js) asks the server, and the cards never fetch.
 import { h } from "../../lib/dom.js";
@@ -22,7 +22,7 @@ import { isDefaultPool, poolPatch, poolRows } from "../lib/pool.js";
 import { WAYS, methodOf, methodName, roomWords, wayName } from "../../lib/context-words.js";
 import { METHODS, LINE_MIN, LINE_MAX, percentUnder } from "../widgets/compaction.js";
 import { cap } from "../../lib/accounts.js";
-import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
+import { connectLink } from "../lib/catalogue.js";
 import { prettyModel } from "../lib/families.js";
 import { placeName } from "../lib/labels.js";
 
@@ -174,7 +174,7 @@ export function engineWords(e) {
 
 /**
  * Where a value comes from, as the board marks it (NT-D2): "changed here" for what this task holds over its start,
- * "this project" for the project's — and nothing for the dashboard's own value or the built-in default, which is what
+ * "this project" for the project's — and nothing for the config's own value or the built-in default, which is what
  * an unmarked value means.
  * @param {string} path @param {any} d @param {Record<string, any>} held  this task's held knobs, flat
  */
@@ -563,7 +563,7 @@ export function createStartBoard(io, o = {}) {
       mk("span", { class: "nt-first-part" }, mk("span", { class: "inst-dot", style: `background:${r.color}` }), `${r.upTo ? `${r.label} up to` : r.label} ${tok(r.tokens)}`)));
     firstNote.replaceChildren(...kids([
       !st.window
-        ? "This model's window is not known — set it on the Upstreams page."
+        ? "This model's window is not known — set it in Settings › Providers."
         : st.tone === "error"
           ? "Bigger than the window: the model would refuse it."
           : st.tone === "warn"
@@ -575,13 +575,13 @@ export function createStartBoard(io, o = {}) {
     // Where the line falls, at the head's end; a coding agent's figure is Filament's side only (its sub says so).
     firstLine.replaceChildren(...kids([st.window && st.line ? `compacts at ${tok(st.line)} · ${st.percent}%` : null]));
     // What the Context card said (UX5): who builds the first request, where its prompt says it runs, the servers that
-    // join it on the first turn — and, where no model can answer, the way to connect one: the console's catalogue in its
-    // own window (HarnessV3-Launch LD-D4).
+    // join it on the first turn — and, where no model can answer, the way to connect one (HarnessV3-Launch
+    // LD-D4).
     const none = !(io.models() || []).length;
     firstMore.replaceChildren(...kids([
       none
-        ? mk("p", { class: "inst-note nt-first-none" }, "No model can answer yet: connect one in the console. ",
-            mk("a", { class: "inst-link", href: CONNECT_URL, target: CONSOLE_WINDOW }, "Connect a model", icon(mk, "chevronRight", "inst-link-chev")))
+        ? mk("p", { class: "inst-note nt-first-none" }, "No model can answer yet. ",
+            connectLink(mk, "inst-link", ["Connect a model", icon(mk, "chevronRight", "inst-link-chev")]))
         : note(mk, `${engineWords(e)}.`),
       d?.environment ? note(mk, /** @type {string} */ (environmentWords(d.environment))) : null,
       (d?.tools?.mcp || []).length ? note(mk, `Plus the tools of ${d.tools.mcp.join(", ")} — counted once ${d.tools.mcp.length === 1 ? "it connects" : "they connect"} on the first turn.`) : null,
@@ -612,7 +612,7 @@ export function createStartBoard(io, o = {}) {
           sub: mark("memory.enabled") || undefined,
           checked: !!on,
           disabled: !m.global,
-          title: !m.global ? "Off globally — the console's switch decides" : "",
+          title: !m.global ? "Memory is off everywhere: its switch is in Settings › Memory" : "",
           onChange: (v) => choose("memory.enabled", v),
         }), "Memory for this chat", ["memory.enabled"]),
         ...MEMORY_SWITCHES.map((s) => owned(switchRow(mk, {

@@ -87,7 +87,7 @@ const WEIGHT = {
   timeout: { retryable: true, cools: true },
   transport: { retryable: true, cools: true },
 };
-/** Every kind a failure is said as, in the order the console's Traffic and skill filament-coding-agents say them. */
+/** Every kind a failure is said as, in the order Settings › Requests and skill filament-coding-agents say them. */
 export const FAILURE_KINDS = /** @type {readonly FailureKind[]} */ (Object.freeze(Object.keys(WEIGHT)));
 
 /** An overflow's own numbers: the most tokens the agent's context takes, and what it counted in the prompt. */

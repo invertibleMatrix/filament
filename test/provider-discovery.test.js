@@ -221,8 +221,6 @@ test("an upstream is 'unasked' while nothing has asked it: an agent CLI until a 
     assert.equal(cache.discoveryOf("web-off"), null);
     assert.equal(cache.discoveryOf("web-nolist"), null, "discovery switched off: the names are the operator's");
     cache.close();
-    const page = readFileSync("src/ui/pages/destinations.js", "utf8");
-    assert.match(page, /info\.unasked \? `Not asked yet: Filament asks \$\{u\.name \|\| u\.id\} for its models when you press Refresh list/, "the card says so");
   } finally {
     removeTreeSync(dir);
   }

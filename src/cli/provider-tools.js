@@ -10,7 +10,7 @@ import { named } from "./flows.js";
 import { bodyIn, listOf, need, table } from "./library.js";
 
 export const KEYS_SET_USAGE = "keys set <id> <field> <value> | keys set <id> key | keys set <id> headers --json-stdin";
-export const ROUTES_USAGE = "routes [list | show <model> | backups <model> <provider>=<model there> … | backups <model> --none]";
+export const ROUTES_USAGE = "routes [list | show <model> | try <model> | backups <model> <provider>=<model there> … | backups <model> --none]";
 
 const enc = encodeURIComponent;
 
@@ -91,7 +91,7 @@ function providerLines(u, shown) {
     `  models typed: ${names(u.models || [])}`,
     ...(Object.keys(u.headers || {}).length ? [`  headers: ${Object.keys(u.headers).join(", ")} (values kept, not shown)`] : []),
     ...((u.routes || []).length ? [`  routes that name it: ${u.routes.map((/** @type {any} */ r) => `${r.match} (${r.as}${r.enabled ? "" : ", off"})`).join(", ")}`] : []),
-    ...(u.ruleOverrides ? [`  rule overrides: ${u.ruleOverrides} (the console's Rules)`] : []),
+    ...(u.ruleOverrides ? [`  rule overrides: ${u.ruleOverrides} (Settings › All settings, as text)`] : []),
     `  last test: ${u.test ? `${u.test.ok ? "answered" : "failed"}${u.test.words ? `: ${u.test.words}` : ""}` : "none yet (filament keys test " + u.id + ")"}`,
   ];
 }
@@ -212,8 +212,8 @@ const aloneIn = (m, word) => (m.alone || []).some((/** @type {string} */ id) => 
 
 /**
  * `filament routes …`: where each model goes first and its backups in order, as Settings › Providers' model pages say
- * them, and a model's backups set through the one write those pages make (PUT /model-routes). The routes the console
- * set by hand are listed; they stay the console's to change, and a provider's prefix moves with `keys set <id> prefix`.
+ * them, and a model's backups set through the one write those pages make (PUT /model-routes). The routes set
+ * by hand are listed; they are changed in Settings › All settings, as text, and a provider's prefix moves with `keys set <id> prefix`.
  * @param {any} client @param {any} r  the command's run, its words after `routes`
  * @returns {Promise<{ lines: string[], json: any }>}
  */
@@ -230,7 +230,7 @@ export async function runRoutes(client, r) {
       lines: [
         `Failover: ${view.failover ? "on: a request a provider fails goes to the model's next backup" : "off (filament settings set rules.resilience.failover true turns it on)"}`,
         ...(backed.length ? ["Models with backups:", table([["MODEL", "GOES FIRST TO", "THEN"], ...backed.map((m) => [m.lead, goesTo({ ...m.upstream, sent: m.sent }), backupsWords(m)])])] : ["No model has backups: filament routes backups <model> <provider>=<model there> gives one some."]),
-        ...(byHand.length ? ["Routes set in the console:", table([["MATCH", "TO", "ON"], ...byHand.map((x) => [x.match, x.words || x.upstream, x.enabled ? "on" : "off"])])] : []),
+        ...(byHand.length ? ["Routes set by hand (changed in Settings › All settings, as text):", table([["MATCH", "TO", "ON"], ...byHand.map((x) => [x.match, x.words || x.upstream, x.enabled ? "on" : "off"])])] : []),
       ],
       json: view,
     };

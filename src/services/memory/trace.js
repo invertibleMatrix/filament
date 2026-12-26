@@ -3,7 +3,7 @@
 //
 // One `MemoryTrace` per request travels through the pipeline in an AsyncLocalStorage so the brain, the engine and
 // the tool loop can add steps without threading a parameter everywhere. The server attaches `trace.toJSON()` to the
-// request record when the request finishes (`rec.memoryTrace`), and the dashboard draws it as a timeline: what
+// request record when the request finishes (`rec.memoryTrace`), and the app draws it as a timeline: what
 // happened before the upstream was called (the blocking part), during the reply (tool rounds), after it
 // (bookkeeping) and later (fire-and-forget engine writes, learning).
 //
@@ -119,7 +119,7 @@ export class MemoryTrace {
     this.tools.calls += calls;
     this.tools.ms = round(this.tools.ms + ms);
   }
-  // What the dashboard sums up: the time memory added before the upstream was called, the time it spent in
+  // What the app sums up: the time memory added before the upstream was called, the time it spent in
   // tool rounds (the model asking memory mid-reply), and the bookkeeping after the reply (off the critical path).
   summary() {
     const top = (phase) =>

@@ -4,7 +4,7 @@ Filament is a small program that runs on your own computer and sits between the 
 any chat program that speaks the Anthropic or OpenAI API) and the places that actually answer: Anthropic, OpenAI,
 OpenAI-compatible providers, your Qoder account, and coding agents such as Cursor, Claude Code, Codex, Qoder and
 Antigravity. Your tool talks to Filament only. Filament decides where each request goes, fixes what needs fixing on the way,
-records what happened, and shows all of it in its console at `http://127.0.0.1:20300/`. It also has its own chat app,
+and records what happened (Settings › Requests in its page, at `http://127.0.0.1:20300/`). That page is its own app,
 the **harness**, where Filament runs the agent itself: the model with hands in your project folder, sub-agents, and the
 whole context window in view ([The harness](#23-the-harness)).
 
@@ -76,7 +76,7 @@ node bin/filament.js --open
 ```
 
 The first start creates the data folder with a default configuration and a fresh inbound API key, prints the addresses,
-and (with `--open`) opens the harness once a model can answer, the console's Home before that. On Windows you normally
+and (with `--open`) opens the app. On Windows you normally
 do not start it by hand at all: the desktop app starts it, keeps it running and can start at logon (see
 [The desktop app](#the-desktop-app)).
 
@@ -176,13 +176,16 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament agents` · `agents limits` · `agents connect <id>` · `agents sign-in <id>` · `agents check <id>` · `agents sign-out <id>` · `agents install <id>` · `agents off <id>` · `agents detect` · `agents models <id> [--account <name>]` · `agents models <id> show\|hide <model>,…\|all` · `agents models <id> copy <account>` · `agents account add\|rename\|on\|off\|remove <id>` · `agents account workers codex private\|share\|block --account <name>` | Your coding agents. `filament agents` shows the worker history setting for each Codex account. `share` allows worker threads to appear in that profile’s Recents. `block` prevents further worker turns on the shared profile. `limits` says each account on and where its plan stands, as Library › **Accounts & limits** does: its fullest window and when it resets, spent and when it is free again, signed out (with the line that signs it in), not installed here (with the line that installs its agent), or nothing said yet; then how many accounts can run a turn now. `account add <id> <name>` adds another account beside the agent's Default as Settings › Coding agents' **Add account** does — with a folder of its own where the agent keeps its login in one, none of its Default's keys (neither one pasted at a sign-in nor a variable of its environment whose name ends in KEY, TOKEN, SECRET, PASSWORD, PASSWD or CREDENTIALS, as `ANTHROPIC_API_KEY` does; `MAX_THINKING_TOKENS` goes with it), and a name no other account of the agent has, never Default; an agent turned off takes none until it is connected again, and one whose accounts were each turned off takes one beside them: `sign-in <id> --account <name>` signs it in next. `account rename`, `on` and `off` (off keeps its sign-in and runs nothing on it) and `remove` (asks first; `--yes` does not) take `--account <name>`; the Default keeps its name and stays, and `agents off` turns the agent off. `sign-in` opens the agent's page in your browser and waits for it (a code to type there, where it has one), or gives you the line to run in a terminal and checks once you press Enter; `--way` picks a sign-in where it has several, and a key's way (`--way api-key`) asks for the key, typed as stars, or takes it piped in with `--key-stdin`; `--no-open` only prints the page's address. `sign-in`, `check`, `sign-out` and `models` take `--account <name or id>` for an account other than the Default. `models` says which models an account shows in the pickers, those that came since you changed its list marked new; `show` and `hide` take ids or names (an id of one effort level takes that one alone), or `all`, and `copy` takes over another account's choice, once. Over SSH, or on a server with no display, it opens nothing and prints the page: for Codex pick ChatGPT on another device (`--way chatgpt-code`) and type its code in any browser; Claude Code's line runs in another SSH terminal. |
 | `filament models` | The models a chat can run on, each as the message box takes it. |
 | `filament usage [<range in words>] [--account <account>] [--model <model>] [--csv]` | What model calls came to over a range, to the minute: `since tuesday 14:30`, `last 5 hours`, `dec 20 to dec 22`, or every day on record without one. Calls, tokens, paid, list price and what the cache saved, by account and by model, as Settings › Usage stats counts them; `--csv` for a spreadsheet, `--json` for the whole answer. |
-| `filament routes` · `routes show <model>` · `routes backups <model> <provider>=<model there> …` | Whether failover is on, the models with backups (where each goes first, then its backups in order) and the routes set in the console; one model's; a model's backups set as **Backups ›** in Settings › Providers sets them (`--none`: none). A backup is a provider's API, never a coding agent. Failover is `filament settings set rules.resilience.failover true`; the console's own routes stay the console's. |
+| `filament requests [--running\|--failed] [--last <n>]` · `requests show <id>` · `requests stop <id>` | Every model call, the newest last: when, who asked, which model and provider answered, how long, tokens and cost; one whole, with each try; stop one that runs. [Settings › Requests](#settings--requests) shows the same. |
+| `filament log [words] [--kind <kind>\|all] [--last <n>]` | What Filament did besides model calls ([the operation log](#the-operation-log)): settings saved, providers resting, agents, compactions, backups. |
+| `filament routes` · `routes show <model>` · `routes try <model>` · `routes backups <model> <provider>=<model there> …` | Whether failover is on, the models with backups (where each goes first, then its backups in order) and the routes set by hand; one model's; a model's backups set as **Backups ›** in Settings › Providers sets them (`--none`: none). A backup is a provider's API, never a coding agent. Failover is `filament settings set rules.resilience.failover true`; the console's own routes stay the console's. |
 | `filament space issues --project <folder, name or id>` | Read the issues on this board, with their last service statuses, board columns and local moves. Add `--json` for cards and counts. |
 | `filament space [settings]` · `space set model\|effort\|asks <value>` · `space routines` · `space routine <id> [model <name>]`, with `--project <folder, name or id>` | Settings › Space from the command line: the model every Space's agents run on where a Space sets none, its effort and what an app's ask does (`ask`, `run` or `chat`); with `--project`, one Space's own, as its ⋯ › **Space settings…** sets them (`--unset` takes one away). `routines` lists a Space's routines and watchers with the model each runs on; `routine <id> model <name> [--effort <level>]` picks a routine's model as its sheet does (`--unset`: its Space's). A model that names a coding agent's mode, and `asks run`, are the person's press while the desktop app runs; a routine is proposed and switched on on its card. |
 | `filament memory` · `memory models` · `memory model <name, auto or off>` | Check the active model, list eligible destinations, choose one or pause learning. Review account quota and backups before confirming with `--yes`. |
 | `filament memory on` · `memory off` | Enable or disable Memory, including recall. Chat history stays available. |
 | `filament memory list [--project <folder, name or id> \| --all]` · `memory forget <id>` · `memory correct <id> <words>` · `memory remember <words> [--project <p>]` | See what memory holds in every project, one project's too or everything; take a line away, put it right or add one of your own, for every project or for one. All accept `--json`. |
 | `filament memory questions` · `memory answer <id> yes\|no` | What memory asks you, such as whether a thing learned about you in two projects holds in every one, and your answer. |
+| `filament memory backups` · `memory backup` · `memory restore <folder> [--yes]` | The copies of memory kept, make one now, or go back to one: what was learned and every chat made since is lost, so it asks first. |
 | `filament memory archive` · `memory archive shrink [--cancel]` | Show the size of your chat history's file and how much of it is empty, or give the empty room back to the disk when Filament next starts. No chat is lost. |
 | `filament chats projects` · `filament chats show <id>` | Find a project by name, id and folder. Check a particular active chat’s project, working folder and whether it has an Undo receipt, even when it’s outside the newest 20. Both accept `--json`. |
 | `filament chats made <id> --json` | List what a chat made, its artifacts and drawings, and how many pictures its agent looked at in each turn. |
@@ -199,13 +202,13 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament threads <chat>` · `threads letters <chat>` · `threads new <chat> [--title <t>] [--tell]` · `threads start <chat> --brief <words> [--title <t>] [--as <orchestrator or agent>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy]` · `threads back <thread>` | A chat's lead, and each thread its agent started: its id and title, whether it waits on you, is at work or rests, the machine it runs on where that is another (its state there, and why where that machine does not answer or it is out of reach), its own branch (for one on another machine, the branch its work comes back onto here), whether it is archived (`--json` gives them whole). `letters` lists the chat's letters with its threads and its lead: when, from or to whom, the subject and the first words. `new` makes an empty thread of that chat, as its menu's New child thread… does: in its folder on its model, named by `--title` or by its first message; `--tell` tells the chat's agent it started, with its id. `start` starts a thread of that chat as its agent's thread tool does, with every field the tool takes (`--on-machine` is the tool's `machine`, since `--machine` names the Filament a command talks to), held to the tool's checks: the chat's switch for the thread tool and how deep threads go. No turn runs to ask you, so your yes comes on the command line: `--yes` for a folder the chat's mode and rules would ask about, as they would its agent's write there (without it the command says which folder and ends, exit 2; one they refuse, in Read only or by a deny rule, stays refused), `--copy` for a project's first copy to another machine (without it the command says how many files and how big, and ends, exit 2). While the desktop app runs on this computer, a copy goes on your press alone, as Run on's send does: ask for the thread in the chat, whose card asks you, or start it from a device paired with full control. A refused start ends with exit 1, never 5: none reads as a busy chat. Once started, it says how to write in the thread: `filament chat --chat <id>`, or on its machine for one there; the chat's agent is told of it once, with its next turn. `back` brings what a thread on another machine changed there onto its branch here now, as Bring back does, waiting for that machine an hour at most: it says what came (git's conflict markers, files kept off the branch) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no branch here or that machine refuses until its next turn ends, 5 where it was cut short (asked again later). An agent's shell reads a chat's threads unasked; its letters, `back` and a start are judged as any command it runs. A letter is written by a chat's agent, with its envelope tool. |
 | `filament desk map [--json]` | Lists saved desktop connections and incoming app and agent access on this computer. To check live routes, load and available models, open **Settings › Machines** on the local desktop and press the refresh mark at its top. |
 | `filament desk` · `desk hide <machine>` · `desk show <machine>` | The other machines this computer's desktop app drives (read from its own machines file), each with whether its chats and threads are listed in the app's left bar — every machine's are by default —, `--json` too. `hide` leaves a machine's chats out of the bar, Now, Needs you and Ctrl+K, as the left bar's Machines, its **⋯** in the machines menu and its **List its chats in the left bar** in Settings › Machines do; `show` lists them again. A machine is named by its name or its id; a name two machines share is refused with their ids, and one left out that the app no longer drives is said and shown again by its id. It moves the data folder's `ui.desk.hidden` against the setting as it stands, so a move made meanwhile elsewhere holds. It is this computer's left bar: `--machine` is refused. An agent's shell lists them unasked; `hide` and `show` are judged as any command it runs. |
-| `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
+| `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
 | `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` | Library › Agents from the command line: the worker agents, then the orchestrators. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--servers a,b\|none\|all`, `--may-run`, `--from <tag>` to copy one), or with `--orchestrator` an orchestrator (`--models` its backing models, `--workers-models a,b`, `--ask <tags>\|none\|default`, `--only on\|off`, `--parallel on\|off`, `--one-writer on\|off`); `edit` takes the same flags, and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card as JSON (each model's effort, an orchestrator's per-worker overrides). `use <tag> on\|off` is the page's *Your agent may use it*, for worker agents. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, one more agent your agent may use by itself, and an orchestrator given more workers to ask or its file-editing workers started with no card are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library workflows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved workflows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`, `--tools-off a,b`: its tools no agent is given) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note, `--tools-off ""` gives every tool back); `on`, `off`, `inherit` (the place's switch taken back alone), `test` (connects and lists its tools), `remove` (on one that comes from beneath, all the place says of it: its switch, account, loading and note), `tidy` (takes out of the place's list what its chats cannot read). `where <name>`, for skills and plugins too, says where it stands at every place (all chats, each Space, each project), and why. `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off\|inherit <id>`. `workflows draft <key> --chat <id> <goal>` puts a saved workflow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages — so is a removal, a reset or a fix that starts a server there or beneath (one switched off at the place, or one a list the chats could not read held back); sign-ins and installs stay the pages'. |
 | `filament embed` · `embed keys` · `embed example <folder>` | Your website shows the chat ([how](#your-website-shows-the-chat-visitors-by-signed-tickets)): whether the door for its visitors is open, where, for which websites and what keeps it shut; a key pair for its tickets; and a small example website that runs as it is. |
 | `filament pack` · `pack save <folder>` · `pack check <folder>` · `pack use <folder or none>` | A team of agents as a folder ([Packs](#packs-a-team-of-agents-as-a-folder)): saved from your Library (`--agent <tag>` opens chats, `--agents`, `--name`, `--lock on` or `--lock agent`, `--connectors`, `--settings`), read and judged, and the one this Filament starts with from its next start, your press while the desktop app runs. `save` and `check` need no Filament running. `filament start --pack <folder>` loads one for that start. |
 | `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. On a chat whose turn runs, a change of `model.name`, `model.effort`, `model.fast`, `model.flex` or `model.window` says the switch that turn may follow; `--now` switches it at its next step (`--carry <form>`: what a move to another engine or account carries), as the card over the box does. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
-| `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Machines lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Machines; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
+| `filament open [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the app in your browser, paired by a one-time link as this computer's own browser: Settings › Machines lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Machines; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
 | `filament service install` · `service status` · `service logs` · `service uninstall` | On a Linux server: run Filament under systemd's user manager — started at boot, and again 3 s after it ends by itself. `install` writes `~/.config/systemd/user/filament.service` (no root) running the installed Filament by its stable path (`~/.local/share/filament/current`, so an update starts at the next restart) on this data folder, with `--port` where given; a Filament run by hand is stopped first, once no turn runs. Starting at boot with no one logged in needs lingering — `loginctl enable-linger $USER`, which it checks and says. `status` (`--json`) says whether it runs and starts at boot, what it runs, lingering and its log's last lines; `logs` follows the log (journalctl). Refused where there is no systemd user manager (WSL without systemd, a container). On a Windows host installed by `install.ps1`: Task Scheduler's task `\Filament\Filament`, registered from `<data folder>\service\task.xml` to start at boot with no one logged in, as you without your password (S4U: it reaches no network share, and Credential Manager is closed to it). Registering and removing it takes an administrator: a PowerShell opened as administrator, or SSH as one. Its runner starts Filament again 3 s after it ends by itself, less and less often where it ends as it starts; its log is `<data folder>\service\server.log`, which `logs` follows. `status --json` has Linux's keys. One task a machine: a task another data folder's is refused. With it installed, `filament start`, `stop` and `restart` go through it. On a Mac installed by `install.sh`: launchd's LaunchAgent `~/Library/LaunchAgents/com.filamentdev.server.plist` (no root), its runner starting Filament as a Windows host's does, at login; `install` writes its LaunchDaemon beside the runner's files and says the one `sudo` line that installs it, which starts Filament at boot with no one logged in. `status --json` has Linux's keys, `linger` saying whether the LaunchDaemon is installed, and `bootLine` its `sudo` line where the one installed is none or another. `filament start`, `stop` and `restart` go through its runner, with no `sudo`. With the app, on a Mac or a Windows PC, the Filament app starts at logon. |
 | `filament pair [--view]` | On the machine Filament runs on — its own Filament, whatever `FILAMENT_MACHINE` says: a code good for five minutes and one claim, with a link for each address the network's listener answers at (Settings › Machines › On my network) and the tailnet's where Filament is served there — what Settings › Machines › Add makes. Reached another way, an SSH tunnel say, there is no link: `connect` takes the address and the code. A link on the network comes with the certificate's fingerprint, which the browser's warning must show; a tailnet link has none. While the Filament app runs there, the code is made in the app instead (Settings › Machines › Add). The device it pairs drives this Filament as you do; `--view` pairs one that reads alone (see [Remote access](#remote-access-this-filament-from-another-machine)). |
 | `filament update [--check \| --version <v> \| --back] [--force \| --wait]` | On a Linux server or a Mac installed by `install.sh`, or a Windows host installed by `install.ps1`: the newest release of the kind installed, its SHA-512 checked, `current` pointed at it, and the Filament its service runs (systemd, a Windows host's scheduled task, or a Mac's launchd) restarted on it once no turn runs (`--force`: now; `--wait`: wait for the turn). `--check` only says whether one is out, `--version` takes that release and `--back` goes to the version kept before. A version that does not come up is left for the one before ([Filament on a server](server.md#7-update-and-roll-back)). |
@@ -221,12 +224,12 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `--port <n>` | Listen on another port for this run (the config's `server.port` is the permanent setting). `--port 0` asks the system for a free port, and the start-up line says which it got; anything that is not a port is refused in words. |
 | `--host <h>` | Listen on another interface for this run. |
 | `--data-dir <path>` | Use another data folder. The environment variable `FILAMENT_DATA_DIR` does the same. Without either, a git checkout uses its own (see [Where things live](#where-things-live)). |
-| `--open` | After start, open the harness in the browser once a model can answer, the console's Home before that. |
+| `--open` | After start, open the app in the browser. |
 | `-v`, `--version`, `-h`, `--help` | Version and help. |
 | `npm test` | Run the test suite (fake upstreams, no network), eight test files at a time: many more at once start more processes than a busy Windows machine gives, and a file whose process fails to start fails with no test of its own named. |
-| `npm run docs` | Regenerate `docs/PARAMETERS.md` and `docs/TEMPLATES.md` from the schema and the templates, and `docs/COMMANDS.md` from the chat commands' registry. |
+| `npm run docs` | Regenerate `docs/PARAMETERS.md` from the schema and `docs/COMMANDS.md` from the chat commands' registry. |
 | `npm run acp-schema` | Pin ACP's schema again from the one the installed Claude Code agent carries, after an agent update (a test says when it is due). |
-| `npm run app` | Open the harness as its own window (Edge/Chrome app mode, Windows). `-- -Page /` opens the console instead. |
+| `npm run app` | Open the harness as its own window (Edge/Chrome app mode, Windows). |
 | `npm run desktop` | The desktop app, from the checkout (`npm install` once first: Electron is a development dependency). `--data-dir`, `--port` as the server takes them; `--hidden` starts in the tray; `--quit` quits a running app (see [The desktop app](#the-desktop-app)). |
 | `npm run test:desktop` | Drive the desktop app on throwaway folders and ports with a fake model (Windows). `-- --built [exe]` drives the built app instead (`dist\windows\<version>\win-unpacked\Filament.exe` unless named); `-- --desk` drives the desk alone — another machine paired as Full, its chats in the list and in place, an ask answered from Needs you, Run on and Bring back; `-- --moves` a chat that goes on on another machine alone — its one row, its press while that machine answers and while it does not, and how loaded both are; `-- --owner` the windows' owner session alone; `-- --artifacts` an artifact opened under its own pass alone; `-- --browser` the agent's browser alone — a page it drives in the app, its Browser pane, Take over, Pop out, and the page live in a paired browser's pane. |
 | `npm run engine:bundle` | Build the memory engine bundle for this machine into `vendor/memory-engine` (about 500 MB to download, once per engine version): the engine the installer carries and a checkout installs from, offline. The one place Filament's engine is ever downloaded. |
@@ -241,7 +244,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `config.json` | The whole configuration. Secrets inside it are encrypted (values start with `enc:v1:`). |
 | `secret.key` | The random key that encrypts the secrets. Copy it together with `config.json` when you move Filament to another machine. Never share it. |
 | `requests.jsonl` (and `requests.jsonl.1` … `.5`) | One line per request: tokens, timing, cost, the changes made, and (depending on `observability.storeBodies`) the bodies. Rotates at 50 MB, keeping five older generations; a restart reads its newest records back across them. |
-| `daily-usage.json` | Per-day totals per model and upstream and, by day, who asked (client and project), kept for 400 days. Settings › Usage stats and the console's Usage page read it. |
+| `daily-usage.json` | Per-day totals per model and upstream and, by day, who asked (client and project), kept for 400 days. Settings › Usage stats reads it. |
 | `usage-calls/` | One line for each finished call, a file a day, kept for 400 days: when it began, its account, model, tokens, cost and who asked — no prompt and no reply. A range that begins or ends at a minute is counted from them. |
 | `models-cache.json` | The last model list each upstream reported, so pickers fill instantly after a restart. |
 | `acp-sessions.json`, `codex-sessions.json` | Which chat in your tool belongs to which agent session (Codex: which thread), so a conversation continues after a restart. Of the MCP servers a session was opened with, each keeps Filament's own address alone, without its token: the other servers' settings, whose env and headers may carry a key, stay sealed in `config.json`, and a session opened again after a restart is given them, and a new token, anew. |
@@ -436,9 +439,8 @@ five minutes, or twenty from all, and the pairing page says when to try again.
   a chat — Fork, Retry, Rewind, Pin, Rename, Archive, Delete, the model, mode and effort, by mouse, key or Ctrl+K — nor
   answers what waits for you over the box. Every press in or beside the open chat that acts on it is gone there — a
   Stop, Cancel, Don't try again, Undo, Apply, Send to main agent, an answer, a sub-agent's or a workflow's — while what it
-  says stays, and each comes back once the device is paired Full; the welcome tour never opens there. The console at
-  `/` opens for it too, for its traffic and usage: its status line says view-only, it has no Save changes, and anything there that would
-  write — a setting or a request from the Lab — is refused on the page, with nothing sent.
+  says stays, and each comes back once the device is paired Full; the welcome tour never opens there. What would
+  write — a setting, a request's Stop — is refused on the page, with nothing sent.
 
 Whatever the device, three things stay on this machine: the inbound keys (a chat's turn from a paired page needs none),
 `filament setup`, and pairing itself — a code is made here alone.
@@ -1485,16 +1487,16 @@ machine keeps its own and hears none of the others'; what went over before stays
 
 ## 3. Connect your tool
 
-Every tool needs three things from Filament. All three are on the console's Home page:
+Every tool needs three things from Filament. All three are on **Settings › Connect other apps**:
 
 | Setting in your tool | Value |
 |---|---|
 | Base URL (Anthropic format) | `http://127.0.0.1:20300/v1` for a tool that adds `/messages`; `http://127.0.0.1:20300` for Claude Code and the Anthropic SDKs, which add `/v1/messages` themselves |
 | Base URL (OpenAI format) | `http://127.0.0.1:20300/v1` (same address; Filament serves both formats on one port) |
-| API key | The inbound key shown on the console's Home page (hidden behind the eye button; the Copy button copies it). |
+| API key | The inbound key, masked on that page: its Copy puts it on the clipboard. |
 | Model | Any name a route accepts, for example `claude-opus-5`, `claude-opus-5-xhigh`, `cursor/composer-2.5`, `claude-code/sonnet`, `qd/qmodel_38max`. |
 
-In the harness, **Settings › Connect other apps** has both addresses with Copy, the keys, and a block to copy for
+**Settings › Connect other apps** has both addresses with Copy, the keys, and a block to copy for
 Claude Code, Codex or an SDK: for Claude Code, `env` with `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` in
 `~/.claude/settings.json` (or a project's `.claude/settings.json`), then `/model` picks one Filament serves; for
 Codex, a `filament` model provider in `~/.codex/config.toml` on the `/v1` address with `wire_api = "responses"` and
@@ -1520,7 +1522,7 @@ and for the coding agents, because it carries thinking blocks and images nativel
 `GET /v1/models` returns what the routes can serve: every route with an exact name, every model each upstream reports
 (mapped backwards through the routes, so you see the name you should type, not the provider's internal one), and
 optional effort variants (`server.advertiseEffortSuffixes`, for example `claude-opus-5-xhigh` as its own entry). Each
-entry names the upstream and the upstream model behind it. Models you hide on the Upstreams page stay routable but
+entry names the upstream and the upstream model behind it. Models you hide in Settings › Providers stay routable but
 disappear from this list.
 
 ### Does my chat stay one conversation?
@@ -1534,7 +1536,7 @@ words in the same folder goes on in the same agent session, until **Forget** und
 
 ## 4. The model name is the remote control
 
-You never have to open the console to change effort, speed, agent mode or the session. Everything hangs off the
+You never have to open Settings to change effort, speed, agent mode or the session. Everything hangs off the
 model name:
 
 ```
@@ -1545,14 +1547,14 @@ model name:
 |---|---|---|---|
 | effort suffix | `-low`, `-medium`, `-high`, `-xhigh`, `-max` | `claude-opus-5-xhigh` | Sets the reasoning effort for this request. Wins over what the tool sends. The suffix is removed before routing, so `claude-opus-5-xhigh` still matches the route `claude-*` (`rules.effort.stripSuffix`). |
 | speed suffix | `-fast` | `claude-opus-5-fast`, `claude-opus-5-xhigh-fast` | Anthropic fast mode (Opus 5.5, Opus 5 and Opus 4.8 only, about 2.5× faster, about twice the price). Downgraded to normal speed elsewhere, with a note on the request. |
-| flex suffix | `-flex` | `gpt-x-flex`, `gpt-x-flex-high` | A provider's cheaper, slower tier, where the model's row on the Upstreams page declares flex with the fields to ask for it (OpenAI's `service_tier: "flex"`, on an OpenAI-format wire). Nothing built in declares one: elsewhere `-flex` stays part of the model's own name. |
+| flex suffix | `-flex` | `gpt-x-flex`, `gpt-x-flex-high` | A provider's cheaper, slower tier, where the model's row in Settings › Providers (its **Tune**) declares flex with the fields to ask for it (OpenAI's `service_tier: "flex"`, on an OpenAI-format wire). Nothing built in declares one: elsewhere `-flex` stays part of the model's own name. |
 | agent mode | `@agent`, `@plan`, `@ask`, or the agent's own mode id | `cursor/composer-2.5@plan` | For coding agents: full tool access, read-only planning, or question mode. Also works in the middle of a chat. |
 | session | `#<first characters of an id>` | `claude-code/sonnet#3716601d` | For coding agents: continue the agent's own session whose id starts with that text (for example one you began in Claude Code's terminal). Home → Agents lists them, as a Filament chat's `/sessions` does. |
 
 The pieces combine: `cursor/grok-4.6-xhigh@plan`, `claude-code/opus-max#3716601d`. Suffixes are recognised in any order at
 the end of the name. When an upstream cannot honour a piece (an agent that does not have that model or mode, a
 provider that ignores effort) Filament keeps the nearest thing and tells you in a one-line italic note under the reply
-(agent chats) or in the request's change list (console).
+(agent chats) or in the request's details (Settings › Requests).
 
 How effort reaches each kind of upstream:
 
@@ -1582,9 +1584,10 @@ A route maps a model-name pattern to an upstream and the model name to use there
 | route `rules` | Overrides of any rule field for this route only. |
 
 Order matters: routes are tried top to bottom. A specific route (`claude-code/**` for Claude Code) must sit above a broad one
-(`claude-*`); the Routes page has arrows to move rows and warns when a route is shadowed. The Routes page also has a
-"Try a model name" box that tells you which route a name would hit, and a plain-language editor per route (which
-upstream, which model, backups, format, rule overrides).
+(`claude-*`). `filament routes try <model>` says which route a name hits, where it goes and what Filament changes in it,
+with nothing sent. You seldom write a route: a provider's prefix has one, made with the provider, and **Backups ›** in
+Settings › Providers makes the ones a model's backups need. Any other is written in Settings › All settings, **Edit as
+text**, under `routes`.
 
 **Failover order.** Every route has a priority list: the upstream you picked first, then any number of backups, each
 with its own model name for that provider. When a client asks for the route's name, Filament tries them in order and
@@ -1593,28 +1596,26 @@ unreachable, an unknown model on that provider (404, or a 400 that names the mod
 key (401, 403). When every entry fails the client gets the last error. Each failure puts that upstream in a
 **cooldown** that doubles with repeats, and upstreams in cooldown are tried last on every route. The request record
 says which entry served it ("failover: served by xAI, #2 in order, after Anthropic failed with HTTP 429"), and the
-Requests page shows a failover pill on such rows. The request's detail lists each entry that failed with its
+list in Settings › Requests marks such rows. The request's details list each entry that failed with its
 headline, and **All it said** opens everything that provider or agent said as it failed (the first 4,000
 characters, the rest counted). A coding agent that failed before it answered is one of those entries. When
 nobody in the order answered, the card says so and lists them all the same.
 
-Set the order on the Routes page: open a route, **Failover order**, add the next provider, move rows up and down, and
-read the sentence under the list that spells out what will happen. `strategy` stays `in_order` for a strict priority;
+Set the order with **Backups ›** on the model's row in Settings › Providers. `strategy` stays `in_order` for a strict priority;
 the other strategies (`round_robin`, `random`, `least_latency`, `least_cost`, `quota_aware`) spread requests across the
-same list instead. All of this runs only while the global **Failover between providers** switch is on (Home, the tray
+same list instead. All of this runs only while the global **Failover between providers** switch is on (the tray
 card, *Use backups when a provider fails* at the top of Settings › Providers, `rules.resilience.failover`): it is off
 until you turn it on, and while it is off only the first entry of each route is used.
 
-The harness sets the same thing per model: **Backups ›** on a model's row, on its provider's page in Settings ›
-Providers (a model of one of your providers; a coding agent's model takes none). A
+**Backups ›** is on a model's row, on its provider's page in Settings › Providers (a model of one of your providers; a coding agent's model takes none). A
 model whose route catches only its own name gets its backups on that route; a model reached through a pattern
 (`fast-*`, `zai/*`) gets a route of its own for its exact name, placed above the pattern, which keeps the pattern's
 format and rules, so the other names it catches are unchanged. Taking every backup off again removes that route.
 A coding agent's model takes no backups: a chat on it stays with its agent.
 
 **Virtual models.** A route whose name is a plain word and that has backups *is* a virtual model: ask for the name in
-any client and Filament resolves it to the first provider that answers. The Routes page has a **New virtual model**
-button for exactly this. Example, a `free-model` that chains free tiers:
+any client and Filament resolves it to the first provider that answers. Write it under `routes` in Settings › All settings, **Edit
+as text**. Example, a `free-model` that chains free tiers:
 
 ```
 free-model  →  1. xAI        grok-4.6
@@ -1622,8 +1623,7 @@ free-model  →  1. xAI        grok-4.6
                3. Google     gemini-2.5-flash
 ```
 
-Any client can request `free-model`, and Memory can use it as its model (Memory → Settings → Memory's model lists
-virtual models first, then every discovered model per upstream).
+Any client can request `free-model`, and Memory can use it as its model.
 
 ---
 
@@ -1677,23 +1677,14 @@ Fields every HTTP upstream has: `baseUrl`, `apiKey`, `authStyle` (`auto`, `x-api
 `headers`, `enabled`, model discovery (`discoverModels`, `modelsPath`, `models`, `hiddenModels`), and per-upstream
 `rules` overrides. No clock cuts a call: it ends when the provider answers or fails, or when your tool hangs up.
 
-On the Upstreams page each upstream is a card with:
-
-- **Test**: a real tiny request (or, for an agent, a throwaway session) that reports whether the connection, key or
-  login works, and how many models it offers.
-- **Models**: the discovered list with a ping button per model (a tiny real request through your route), an eye to hide
-  a model from the advertised list, Refresh, and a search box. A failed refresh keeps the last known names and says so.
-- **Rules**: overrides for this upstream (same fields as the Rules page, each starting on "inherit").
-- **Enable / disable** and **Delete**.
-- For agents: the login state, a **Log in** button that opens a terminal window with the right command, and the cheat sheet
-  described in the next section.
-- For Qoder cloud: **Log in with Qoder** (browser device login), the account, remaining credits and the token's expiry.
-
-Buttons at the top: **Add upstream**, **Detect installed agents** (finds Cursor, Qoder, Claude Code and Codex CLIs,
-adds any that are missing and turns on Claude Code, Codex and Cursor once installed, their own routes with them,
-without disabling anything you set; another agent is turned on with its Connect in the harness's Settings → Coding
-agents), and **Import from 9router** (copies an Anthropic key
-and a Qoder login out of a local 9router installation).
+Settings › Providers has a page for each provider and Settings › Coding agents a card for each agent
+([Settings](#11-every-request-every-setting-and-what-filament-did) says what stands where): its test, a real tiny request
+(or, for an agent, a throwaway session) that reports whether the key or login works and how many models it offers; its
+models, each with a tick that keeps it in the pickers or out, and **Ping**; its key or sign-in; and **Remove**. A
+refresh of the list that fails keeps the last known names and says so. An upstream's own request rules (the fields of
+[section 9](#9-rules-how-requests-are-fixed-before-they-leave), under its `rules`) are written in Settings › All
+settings, **Edit as text**. Detecting the installed agents (`filament agents detect`) adds any that are missing and turns on Claude Code, Codex and Cursor once installed, their own routes
+with them, without turning off anything you set; another agent is turned on with its Connect.
 
 ---
 
@@ -1715,8 +1706,8 @@ usage windows; each turn's record keeps them.
 ### Agents that ship pre-configured
 
 Fresh installs contain all of them but Antigravity, which Filament downloads itself. Claude Code, Codex and Grok
-Build / Cursor are on where their CLI is found (after installing one, press **Detect installed agents** on the
-console's Upstreams page, or run `filament agents detect`); Qoder and Qoder CN are added off,
+Build / Cursor are on where their CLI is found (after installing one, run
+`filament agents detect`, or press **Connect** on its card in Settings › Coding agents); Qoder and Qoder CN are added off,
 and **Connect** in Settings → Coding agents turns one on. Cursor runs as Grok Build / Cursor: Grok Build 2.0 signs in
 with your Cursor account, so Cursor's own CLI is retired (see below). Cursor's SDK is a second way, behind
 **Settings › Experimental › Cursor through its SDK**, off by default: see "Cursor, and its SDK behind Experimental".
@@ -1880,13 +1871,11 @@ key, whether or not the agent has a sign-out of its own. One sign-in runs for an
 is the one under way. An agent that names no way says its program's full path, to run in a terminal. A key
 is never shown again, nor written in a log.
 
-Each agent card on the Upstreams page carries **"How to use … from your chat client"**, a cheat sheet Filament builds by asking the
-agent what it offers *right now*: copyable model names, the effort levels it accepts and how to write them, its
-context-window variants, its modes, whether it takes images and files, how it counts tokens, how to continue an earlier
-session, and every command it publishes. You should never have to look these up elsewhere.
+What an agent offers right now — its models with their efforts, windows and speeds — is in the model picker, and by name
+at `/v1/models` for your other tools; its modes and the commands it publishes are said in a chat with it, by `/status`
+and `/commands`.
 
-**What each agent says of its work.** In the harness, an agent's turn is drawn from what the agent itself sends; the
-cheat sheet's *What it supports* row says what each one declares. Where an agent says less, its cards say less, never a
+**What each agent says of its work.** In the harness, an agent's turn is drawn from what the agent itself sends. Where an agent says less, its cards say less, never a
 guess:
 
 | Agent | Its tool calls, as its cards show them |
@@ -2069,10 +2058,9 @@ yet says so, and a removed agent's answer goes with it. Two of them change how F
 
 A failed agent request is read by its kind, and the kind decides whether the agent cools down (so that failover routes
 around it) and whether your tool is told not to send the same request again (`x-should-retry: false`). The status pill
-of the request's row in Traffic names the kind; point at it for what it means. Its record keeps what the turn did
+of the request's row in Settings › Requests names the kind; point at it for what it means. Its record keeps what the turn did
 before it failed, as a finished turn's does: the agent's session, its tool calls and the lines it changed, the model
-and the account it ran on (a Codex turn that hit the plan's limit shows its windows), and Traffic → Agents lists it
-among the agent's turns.
+and the account it ran on (a Codex turn that hit the plan's limit shows its windows).
 
 | Kind | What happened | Cools down | Worth sending again as is |
 |---|---|---|---|
@@ -2232,9 +2220,8 @@ Cursor's own question goes off on the SDK route, as its SDK refuses every one in
 agent on it is served Filament's `ask`: its question comes to the chat as a card and its turn waits for your answer.
 
 With its switch on, the SDK is optional: Filament never depends on it, loads it only when a `cursor-sdk` upstream is
-used, and answers in words when it is missing or when the key is wrong. Apply the template **Cursor through the
-official SDK** under
-Settings → Templates: it adds the upstream and a `cursor-sdk/*` route; then paste the key and press Test. Model names
+used, and answers in words when it is missing or when the key is wrong. **Connect** on its
+card in Settings › Coding agents adds the upstream and a `cursor-sdk/*` route; then paste the key there. Model names
 carry the effort and fast (`cursor-sdk/grok-4.6-xhigh`, `cursor-sdk/composer-2.5-fast`, `cursor-sdk/auto`, `@plan`).
 Sessions are Cursor agents: they resume across turns and Filament restarts; in a Filament chat `/sessions` lists them
 and `/resume <id>` attaches one, and another tool's chat continues one by the `#id` model suffix. `Filament doctor`
@@ -2370,8 +2357,8 @@ Anthropic or OpenAI upstream. The Overview's **Subscriptions & quotas** panel sh
 whether it is logged in, what it spent today (API keys), the remaining rate limit when the provider reports one, and
 where requests go when it fails.
 
-**Qoder cloud.** An upstream of type `qoder` talks to Qoder's chat service the way Qoder's own CLI does. Log in from
-the Upstreams page (a browser window opens; the page waits and stores the tokens, encrypted), or paste a personal
+**Qoder cloud.** An upstream of type `qoder` talks to Qoder's chat service the way Qoder's own CLI does. Sign in from
+Settings › Providers, **Add a provider** (a browser window opens; the page waits and stores the tokens, encrypted), or paste a personal
 token (`pt-…`) as the API key. Models come from your account (Qwen, Kimi, GLM, DeepSeek, MiniMax and Qoder's own tiers);
 the default route is `qd/*` → `{1}`, so you type `qd/qmodel_38max`. Remaining credits, their reset date and the login's
 expiry are shown on the card and on the Overview. Pasted images are uploaded to Qoder's image service and referenced
@@ -2387,9 +2374,9 @@ reject, `display: summarized` missing so thinking comes back empty, effort clamp
 `redact-thinking` beta header nobody asked for, cache markers dropped. Filament fixes those in one place and shows every
 change on the request record.
 
-Rules apply in three layers: **global defaults** (Rules page) → **upstream overrides** → **route overrides**. A field
-left unset on a layer inherits the layer below; the editor shows the inherited value next to each field. Every field is
-documented in the Parameters reference (Docs page → "Every parameter"); here is what each group is for:
+Rules apply in three layers: **global defaults** (Settings › All settings) → **upstream overrides** → **route overrides**. A field
+left unset on a layer inherits the layer below; every field is
+documented in [PARAMETERS.md](PARAMETERS.md); here is what each group is for:
 
 | Group | In plain words |
 |---|---|
@@ -2407,7 +2394,7 @@ documented in the Parameters reference (Docs page → "Every parameter"); here i
 
 Every request's record lists the changes made, in words: "thinking: legacy enabled+budget → adaptive", "effort xhigh
 (from suffix)", "cache_control added on last user message (5m)", "routing: flaky moved last (cooling down)", and so on.
-The **Dry run** page shows the same for a request you paste, without sending it.
+`filament routes try <model>` shows the same for a small request, without sending it.
 
 ---
 
@@ -2426,256 +2413,86 @@ blocks (cannot be re-signed), server-side tools, fast mode. The request record s
 
 ---
 
-## 11. The console, page by page
+## 11. Every request, every setting, and what Filament did
 
-The console is at `http://127.0.0.1:20300/`. It answers only to this machine (see [Security](#15-security)). The
-sidebar has seven places, each with tabs along the top of the page:
+Filament is one app: the page at `http://127.0.0.1:20300/ui/harness.html`, which `http://127.0.0.1:20300/` leads to,
+in the desktop app's window or your browser. (The separate console earlier versions had is gone; an old bookmark of
+one of its pages opens what took its place.) Its chats and panes are [section 23](#23-the-harness). This section says
+where to look for what passed through, and where every setting is.
 
-| Sidebar | Tabs | What lives there |
+| To | In the app | At a terminal |
 |---|---|---|
-| Home | Status · Health · Agents · Latest | key and base URL, live traffic, quotas and upstream health, agent processes and sessions, spend by model |
-| Traffic | Requests · All · Your tools · Memory · Agents · System · Live | every request, and every operation Filament performed |
-| Usage | | per-day tokens, speed, cache and cost |
-| Memory | Overview · Memories · Projects · Sessions · Activity · LLM usage · Settings | what memory holds and does (see [Long-term memory](#22-long-term-memory)) |
-| Destinations | Upstreams · Routes (advanced) · Models | the servers and agents that answer, and where model names go |
-| Lab | Playground · Dry run | send real requests, or see what would be sent |
-| Settings | General · Rules · Templates · Prompts | address, keys, the agent loop, logging and alerts; global rules; ready-made bundles; the prompts Filament writes |
+| see each request, live or past | Settings › Requests | `filament requests` |
+| see what Filament did besides | an alert, where it needs you | `filament log` |
+| count tokens and money over a time | Settings › Usage stats | `filament usage` |
+| add a provider, tune a model, set its backups | Settings › Providers | `filament keys`, `filament routes` |
+| see where a model name goes, with nothing sent | its page in Settings › Providers | `filament routes try <model>` |
+| sign a coding agent in, its accounts and models | Settings › Coding agents, Library › Accounts & limits | `filament agents` |
+| see the agents' programs that run now | the Working popover and the Sub Agents pane | `filament agents running` |
+| read, correct or retire what memory holds | Library › Memory | `filament memory` |
+| back memory up, or put a backup back | Settings › Memory | `filament memory backup` |
+| change any setting | its page, or Settings › All settings | `filament settings` |
+| read these documents | `Ctrl+K`, then *Docs*, or Help | `docs/` in the repository |
 
-Below them are **Help** (Docs, Concepts, Start here) and **Search**
-(`Ctrl+K` jumps anywhere, copies the key, explains a model name). **Save changes** (top right) writes your
-configuration edits (routes, upstreams, rules, the General tab, prompts and memory's settings); until
-you press it they live in the browser only, and **Discard** throws them away. When the configuration is saved
-elsewhere meanwhile (the harness's Settings, a sign-in, another window), a page with no edits reads it again quietly;
-one with edits shows **Changed in another window**, naming what changed, with **Reload** and **Keep mine** — and its
-Save is refused rather than undo that change until you pick one. Keep mine saves your edits and never undoes a key changed meanwhile: a key rotated or pasted, or a sign-in made, in the other window stays. **Appearance** at the bottom of the
-sidebar picks the theme (auto, Paper, Slate, Midnight, Contrast), an accent colour and the density; `?theme=light` in
-the address works too. Pages that show traffic update live, at most every 1.5 seconds and never while you are typing.
+### Settings › Requests
 
-### Get started
+Every model call this Filament carries, the newest first and live: your chats' turns, each with its own calls folded
+under it, the calls of every program that uses Filament as its endpoint, and the ones Filament makes by itself
+(memory's work, a check that a provider answers). A row says whose it is, the model asked for, the provider it went
+to, how it stands, the tokens read and written, how long it took and what it cost — the list price, said so, where a
+plan covers it. **All**, **Running** and **Failed** narrow the list, **Anywhere**, **Chats**, **Programs** and
+**Filament** say whose, and the search looks through every request kept. A running one counts as its reply streams (`~`
+marks an estimate from its letters), says what the turn does between two calls, and has a **Stop**: a chat's turn is
+stopped as its own Stop stops it, with its work kept.
 
-Home's first card until a model can answer, and Start here's checklist: four steps, each ticking from what the server
-knows. **Connect a model** opens the provider catalogue (Destinations → + Add) and ticks once a model can answer.
-**Set up memory** ticks once memory is on and its engine installed. Memory is on from the first start and its engine
-installs itself, offline, from the copy that came with Filament (about 500 MB; a git checkout builds its copy with
-`npm run engine:bundle`); meanwhile the step shows how far the install is, and a config that saved memory off gets **Turn on
-memory** here, one click. Optional. **Open the harness** ticks once the harness has a task. **Use it from your other tools** shows the base URL
-and the key. Once a model can answer, Home folds the card to one line of ticks above its hero, and a click opens it
-again.
+A press on a row opens it whole: who asked and through which endpoint, the tokens with the cache's part, the price and
+how it was paid, the providers tried before one answered and why each was passed over, **What Filament did on the
+way**, what came in beside what went out field by field, what memory added, the provider's own headers, and the bodies
+where the log keeps them (Settings › Data and privacy; secrets are masked in all of it). A call that failed or was
+stopped before its figures arrived keeps the estimate of what had streamed.
 
-### Start here
+How far back it reaches is the request log's: `observability.keepLast` requests at hand, the rest in its files.
 
-What Filament does, the Get started steps, what your agent sends and what Filament does with each field, a model-name
-tester, and a glossary.
+### Settings › All settings
 
-### Concepts
+Every setting there is, by what it is about, each with its words, its default and the control that fits it — the
+request rules of [section 9](#9-rules-how-requests-are-fixed-before-they-leave) too. The search finds one by its name,
+its words or its value; **Set by you** leaves only those that are not at Filament's default. Each is saved as it is
+changed. A password or token is typed there and never shown again.
 
-The long explanations: model names and mapping, thinking and effort, how effort reaches each kind of upstream, agents
-(files, images, modes, commands, questions), speed, translation, context window / tokens / cost, an **Explain a model**
-box (type any name and see what Filament would do with it), and a suffix cheat sheet.
+**Edit as text** is the whole configuration, for what no control sets: a route for a pattern of names, a provider's own
+request rules. A stored secret reads `__SECRET__` and stays as it is; one moved to another name refuses the save until
+its value is typed there. Before a save it says what would change, and what in the text Filament does not know and
+would leave out; a change made elsewhere meanwhile is said, never overwritten. An upstream whose id changes keeps its
+key where its entry says the id it had: `"renamedFrom": "<old id>"`.
 
-### Docs
+A secret Filament cannot read — sealed with another `secret.key`, or damaged — is said on its provider's card. It
+stays in `config.json` as it was sealed, and a save of anything else keeps it: put that `secret.key` back beside
+`config.json` and restart Filament, and it opens again; a value typed in its place replaces it.
 
-This guide, the parameter reference and the template catalogue, rendered inside the console with a table of contents
-and a search box.
+### Settings › Providers, for each provider
 
-### Home
+Its models with what each can do there, styled by who said it (set by you, the provider's own list, the request rules,
+Filament's own knowledge), its window and its list price per million tokens; **Tune** sets any of these at this
+provider, since the same model often costs and behaves differently elsewhere. **Test** and a refresh of its list send
+the provider's extra headers too. A provider's redirect is never followed, since its key would go with it: a request, an
+embeddings call, a Test or the model list it answers with one fails, naming where it sent the call; set the provider's
+address to where it answers. A signed-in connector's server is followed to another path of its own address (a 307 or
+308, as `/mcp` to `/mcp/`), never to another address. One that rests after failures says until when, with **Use it
+now**.
 
-- **Hero**: whether everything is flowing (green) or requests are failing (red), the base URL, the API key (hidden;
-  eye to show, Copy always works), the failover switch, and **Today so far** (requests, tokens, cache hits, cost, the
-  most used model) from the durable daily store, with a link to the Usage page.
-- **Four cards for the last 24 hours**: requests and success rate, tokens (in, out, thinking), cache hit rate, estimated
-  cost (API models only; agent turns billed through a subscription are not priced).
-- **Today so far** also carries **this month so far** (spend, requests, tokens for the calendar month), and the hero has
-  shortcuts: **Add a destination**, **Compare models across providers**, **Usage by month**.
-- **Live**: what is happening right now. A request is **pending** until the first byte of its reply arrives (you see how
-  long it has been waiting), then **in flight** while the reply streams: tokens per second over the last second (big
-  number, with a sparkline of the last half minute), the average since the first byte, tokens so far (thinking counted
-  separately), what the agent is doing (thinking, answering, using tools) and a warning when the output has been quiet
-  for a few seconds. The Requests table shows the same two states and live numbers on its unfinished rows.
-- **Last hour** (requests per minute, errors, first-byte latency) and **Last 7 days** (input and output tokens, cost).
-- **Subscriptions & quotas**: one card per enabled upstream: what pays for it, login state, spend, rate limit, backups.
-- **Upstream health · 24h**: per upstream requests, error rate, latency percentiles, tokens per second, cooldown state
-  with a Reset button, and the last error.
-- **Endpoints** and **Routes and models** cards, **By model · 24h**, **Latest requests**.
-- **Agent sessions (ACP)**: the agent processes Filament has running (with Stop), the conversations mapped to sessions
-  (with Forget, and the raw messages each kept), and a fold-out "Continue a chat the agent already has" that lists
-  the agents' own sessions with the model name to type. It loads only when opened because it starts the agent CLIs.
+### Alerts
 
-### Traffic
+What Filament comes to find you about — a backup provider that saved a request, memory's engine ended or behind, a
+day's spend past the number you set — stands across the top of the app until you dismiss it, with an amber dot on
+Settings and a line on the tray card. Settings › Data and privacy says which you hear.
 
-Every call that passed through, newest first: time, the model name the tool asked for, the upstream it went to and
-the name it received, status, first byte, total time, tokens per second, tokens (fresh input, cache read, cache
-write, output, thinking), cost, and how many edits Filament made. Filters: status (all, ok, error, pending), upstream, a text search over model,
-upstream, error text and change notes, "changed only", and a Show more button. The **1** badge on the sidebar entry is
-the number of requests in flight. A divider row marks each day. With **group conversations** on (the default), the
-requests of one chat session fold into a single row (time span, models, upstreams, state, median first byte, summed
-time and tokens, cost); click it to open the individual requests. Unfinished requests show **pending** (no reply yet)
-or **in flight** (reply arriving) with live numbers. A running row shows the tokens streamed so far (`~`, estimated
-from the characters), the tooltip on its time says how long ago its last byte came, and a **quiet** pill appears
-once the stream has said nothing for a few seconds. A turn of Filament's own agent shows its model call's numbers
-while one is in flight; between calls nothing streams, and the tooltips say what the turn does instead (the tool
-it runs, what it waits for). A call that failed or was stopped before its usage arrived keeps what it had
-streamed: the same estimate in its cells, and a line in its drawer. A console left open while Filament restarts
-reads its traffic again once it is connected, so a call the restart ended does not go on reading in flight.
+### The operation log
 
-Click a row for the detail drawer: a timing bar (waiting for the first byte vs. receiving), a token bar, the error if
-any, the provider's response headers (rate limits, request ids), **Changes applied**, a "received vs. sent" table for
-translated requests, the headers sent upstream, the body sent upstream and the body received from your tool (when
-`observability.storeBodies` keeps them; secrets are redacted).
-
-### Usage
-
-Your usage per day, kept on disk for 400 days, independent of the request log's rotation.
-
-- **Pick a period**: Today, Yesterday, 7 days, 30 days, This month, Last month (calendar months), All time, a custom
-  range, or any single day with the date box and the ‹ › arrows.
-- **Six cards** for the selection: requests (ok / failed / cancelled), tokens in (fresh, from cache, written to cache),
-  tokens out (thinking), cache hit rate, average speed (tokens per second and first-byte wait), estimated cost.
-- **By upstream**: one card per provider used in the period: spend, requests, tokens, cache hit rate, number of
-  models, share of the period's spend, and a bar for its share of tokens. Click a card to filter the table to it.
-- **Model leaderboard**: your own traffic as the judge. Models ranked by generated tokens with average speed,
-  first-byte wait, cache hit rate and **cost per 1,000 generated tokens** (the honest price comparison: it
-  normalizes for verbosity), plus a one-line verdict when at least two models have enough fully-priced traffic
-  ("X streamed fastest while Y was cheapest per token"). Models carrying unpriced requests (subscriptions,
-  unknown models) keep their latency and token columns but stay out of cost comparisons — the note under the
-  table says so, and the same caveat applies to rankings: model mixes differ by task, so filter or pick a day
-  before trusting a verdict. Click a row to filter the table to that model.
-- **Replay & compare** (Traffic, per request): open any request and send its exact stored body to another
-  model — side by side in the drawer with each one's tokens, cost and timing. Memory stays off for replays and
-  nothing is learned; coding agents are refused (replaying one would run it for real). Replays are real model
-  calls and cost real money; they appear in Traffic with a ↻ pill, linked to the original.
-- **Last 30 days**: tokens per day, stacked by upstream (colours match the cards); click a bar to open that day; bars
-  outside the selected period are dimmed. For a single day, a **By hour** strip.
-- **Per model** table: model, upstream, requests, failed, input, cache read, cache write, output, cache hit, average
-  tokens per second, first byte, cost; grouped by model × upstream, by model, or by upstream; a text filter; a totals
-  row; "asked as" under each model lists the names your tool used (effort suffixes included).
-- **Download CSV** exports the selection, one line per day × upstream × model, for Excel or Sheets.
-- **How these numbers are counted** (also under the table): tokens come from each reply's own usage figures; agent turns
-  report exact numbers only when the agent does (rows marked ≈ include estimates from text length); cache hit rate =
-  cache-read tokens ÷ all input tokens; average speed is the mean of each request's output tokens per second after
-  the first byte, or over the whole turn for agent turns; cost uses each upstream's own prices, then the default
-  table, or the provider's stated charge when it sends one; days follow this computer's clock. Chat commands answered by Filament (`/status`, `/sessions` …) count as requests but not
-  as tokens.
-
-### Routes
-
-The route table in matching order, with arrows to reorder, an enable switch, and an editor per route: which model
-names it accepts (with a live "matches / does not match" test), which upstream and model, backups and strategy, wire
-format, rule overrides. A "Try a model name" box shows which route a name hits and why. Suggestions for common routes
-are one click away. **By provider** flips the same routes around: one card per destination with the names that reach
-it (row numbers show the matching order), routes it backs up, and a **+ route** button that starts a fitting route for
-destinations that have none.
-
-### Upstreams
-
-A rail on the left lists every destination; the card on the right edits the selected one: type, address, key, wire API
-(OpenAI-style servers), extra headers, model discovery, rule overrides, **Test connection** (Test and discovery send the provider's extra headers too, a stored one as stored).
-A provider's redirect is never followed, since its key would go with it: a request, an embeddings call, a Test or the
-model list it answers with one fails, naming where it sent the call; set the provider's address to where it answers.
-A signed-in connector's server is followed to another path of its own address (a 307 or 308, as `/mcp` to `/mcp/`),
-never to another address.
-
-- **Model table**: every model the upstream offers and your routes can reach, one row per model with its variants
-  folded in (▸ lists its ids). Click a name to ping it (a tiny real request through your routes and rules). Each row
-  shows what the model can do here as chips, styled by who said it (this upstream, the provider's list, the Rules
-  page, Filament's built-ins), its last-30-day requests and spend, its context window and its **list price per million
-  tokens** (in / out): set on this upstream, Filament's built-in API rates, or none. **tune** sets any of it at this
-  provider (the same model often costs differently elsewhere); untick **show** to keep a model out of every picker
-  while it still works when asked for by name. A coding agent's turns bill its plan; a price set on its row gives
-  them an "at list" figure. A provider that states its charges in every reply (xAI) is marked **exact charges** on
-  the card.
-- **+ Add** opens the chooser: OpenAI-compatible server, Anthropic-compatible server, OpenAI API, Anthropic API,
-  Cursor (official SDK) where Settings › Experimental turns it on, Qoder cloud, or a coding agent on this machine (the detected agents with their login state
-  and **Log in** buttons live there, as does the import from a local 9router install).
-
-Types are described in [Upstreams](#6-upstreams) and [Coding agents](#7-coding-agents-as-models-acp).
-
-### Models
-
-Every model name your routes can reach, grouped by model, one line per provider that serves it: the name your tool
-asks for (click to ping), requests, tokens per second, first byte and cache hit rate from your own traffic in the last
-30 days, the price per million tokens at that provider, and 30-day spend. Models available from more than one provider
-sort first, so choosing where to send a model is a glance. Coding agents are hidden unless **include coding agents** is
-ticked (they advertise hundreds of names and are paid by subscription). **card →** jumps to the upstream.
-
-### Memory
-
-What memory holds and does (see [Long-term memory](#22-long-term-memory)), by tab:
-- **Overview:** the engine and the archive, with their counts.
-- **Memories:** every claim by project, state and kind. Each shows how it is known, how sure memory is, its flags and
-  its trigger, with Confirm, Correct, Retire or Restore and its history. Beside them: memory's questions, a search,
-  *Remember something*, the engine's maintenance, identity facts, and the always-allow offers.
-- **Projects:** each folder's sessions, its standing memories and its dossier, with *Rewrite now*.
-- **Sessions:** the archive's sessions.
-- **Settings:** memory's settings, including the models it learns and curates with. The engine's row has
-  **Restart** while memory is on: it ends the engine's process and starts it again, for an engine that hangs —
-  nothing ends a slow call by itself. Calls in flight end with an error, and a turn waiting on its recall goes on
-  without it. An install or update shows its steps while it runs, with **Stop**; one you stopped reads *stopped*,
-  never failed. The Live tab's engine panel has the same **Restart engine** beside its calls in flight.
-
-### Rules
-
-Every global rule field with its description, its default, and an "Effect" line, grouped as in section 9. Upstream and
-route overrides open in a drawer with an "inherit" checkbox per field.
-
-### Templates
-
-Ready-made bundles of settings. **Preview** shows exactly which settings would change (from → to, secrets masked);
-**Apply** saves them. The catalogue (details in Docs → Templates):
-
-| Template | Purpose |
-|---|---|
-| Claude: visible thinking, real effort | The Anthropic fixes most people want: adaptive thinking with summaries, effort from suffix / tool / default, cache markers, no `redact-thinking`. |
-| Direct to Anthropic | An `anthropic` upstream and a `claude-*` route. |
-| Cursor / Qoder / Claude Code / Codex as a model | One agent upstream and its route each. |
-| Qoder cloud models | The account-login upstream and the `qd/*` route. |
-| Anthropic-compatible provider or gateway | A generic Anthropic-format upstream. |
-| OpenAI-compatible provider, minimal touch | A generic OpenAI-format upstream with rules that change as little as possible. |
-| Effort by model suffix | Turns on `-low … -max` suffixes and advertises them on the model list. |
-| Cost guard | `max_tokens` ceiling, cheaper cache lifetime, conservative defaults. |
-| Maximum quality | `xhigh` by default, 1-hour cache, thinking visible. |
-| Full observability / Summary logging / Quiet logging | How much of each request to keep. |
-
-### Playground
-
-Send real requests to every endpoint exactly as an Anthropic-style or OpenAI-style client would: chat (with images,
-effort and mode suffixes, streaming on or off), `count_tokens`, the model list, embeddings. You see the reply as the
-client sees it, the raw events, and the request record Filament made (with its changes). Use it to check a new route or
-key without leaving the browser. `max_tokens` starts empty, which sends the most the model can write: its own ceiling,
-the number the box shows. Where Filament knows no ceiling for the model, an Anthropic-style request sends Filament's
-default (128,000) and an OpenAI-style one leaves the field out, so the provider's own limit applies.
-
-### Dry run
-
-Paste any request body, choose the format, and see the route decision, the merged rules and the exact body and headers
-that would be sent, without sending anything.
-
-### Settings
-
-- **Inbound API keys**: the current key (hidden, eye, Copy) and older ones; **Rotate key** mints a new one and keeps the
-  previous four working so tools can be moved over one at a time. With edits unsaved it asks first, since a new key
-  reloads the saved settings; the new key shows first in the list, masked, with its Copy. One that fails says why, and the keys and your edits stay as they are.
-- **Server**: host, port, whether a key is required, an admin token for scripts on another machine, extra allowed host
-  names, the body size limit, log level, encryption of secrets, effort suffixes to advertise.
-- **Agent loop**: the agent loop's settings, from the schema, but those another page sets — the mode new chats start
-  in and when Memory offers a rule (the harness's Settings › Permissions), how many agents run on a model at once
-  (Settings › Providers), the agents your agent may use and how soon a sub-agent compacts (Library › Agents); a chat can override them on its Overview, under What it may do.
-- **Observability**: how many requests to keep in memory, the log file, how much of each body to store (`none`,
-  `summary`, `shaped`, `full`), the per-request body cap, live events.
-- **Alerts**: what Filament comes to find you about, as a banner on every console page and a line on the tray card.
-- **Raw config**: the whole configuration as JSON for power users; secrets appear as `__SECRET__` and stay as they are
-  when you save, each under the name it was read with: a `__SECRET__` moved to another name (a header or variable
-  renamed, an upstream's id changed here) refuses the save until its value is typed there. An upstream renamed on its
-  card takes its key and headers with it, and one whose id is changed here takes them when it says the id it had:
-  `"renamedFrom": "<old id>"`.
-- **Secrets Filament cannot read**: listed at the top when a stored secret was sealed with another `secret.key` (or is
-  damaged). Each stays in `config.json` as it was sealed, and a save of anything else keeps it; put that `secret.key`
-  back beside `config.json` and restart Filament, and it opens again. A value typed in its place replaces it, and its
-  Remove (the key on its card, the admin token on Server) forgets it at Save; a field merely left empty keeps it. Its
-  upstream's card says so too.
-
-The hub's other tabs: **Rules** and **Templates** (above); and **Prompts**, every system prompt Filament itself writes,
-with your own overlay for the agent loop.
+Beside the requests Filament keeps what else it did, in `ops.jsonl`: settings saved (with what changed, secrets
+masked), agents started and ended, a provider that failed and recovered, compactions, backups, memory's engine.
+`filament log` reads it, the newest last; `filament log <words>` finds, and `--kind` picks a kind or `all`. The kinds
+that come by the dozen — engine calls, searches, tool calls — are left out unless you ask, and it says how many.
 
 ---
 
@@ -2797,7 +2614,7 @@ inbound key shortened (`Filament print-key` gives it whole), and `settings.json`
 
 **The tray.** A click on the icon shows the card by it (a click again, a click anywhere else, or Esc, hides it); a
 double-click opens the harness. Its menu, at a right-click: **Show the card**, **Open Filament**, **Open in browser** (this Filament in your
-own browser, which a one-time link pairs by name, as this computer's own, at this Filament's own name under localhost), **Open the dashboard**, then, once another machine is kept, a row for each machine — its colour's dot and how many of its
+own browser, which a one-time link pairs by name, as this computer's own, at this Filament's own name under localhost), then, once another machine is kept, a row for each machine — its colour's dot and how many of its
 chats wait on you, or why it is not reached (*disconnected*, *signed out here*, *offline*, *reconnecting*); a press
 shows it in the window —, **Restart Filament** (and, with a newer Filament out, **Update to Filament *x***, then **Restart to update to Filament *x***
 once it is downloaded), **Start at logon**, **Notifications** and **Check for updates** (checks), **Quit** (*Quit
@@ -2811,7 +2628,7 @@ and the day in one line (a click shows Today). A row opens its chat in the harne
 without loading it again. **Today**: the alerts, the day's requests, tokens, cache hits and cost, each coding agent's
 plan (how much of its window is used, when it resets), where the day's cost went, and the failover switch.
 **Requests**: the newest, with their provider, speed and tokens. **Upstreams**: each provider's health, each coding
-agent's plan, and where your agents reach Filament. Its foot: **Restart**, **Dashboard**, **Open Filament**. While
+agent's plan, and where your agents reach Filament. Its foot: **Restart**, **Open Filament**. While
 Filament gives no answer — restarting, say — the card shows the app's own page with what is going on.
 
 **Notifications.** The app tells you when a chat comes to need you (its title, its project and what it waits on — a
@@ -2897,7 +2714,7 @@ Settings › Machines, which pairs it at that name. The launcher finds a running
 only where none answers (`-NoStart` waits instead), for the data folder it names, known by its full path whatever its
 case. It waits up to three minutes for it to answer (`-WaitSeconds`), a line every ten seconds while it does — a first
 start installs memory's engine — and opens no window where none answers by then, since one at `127.0.0.1` with no link
-would sit at the pairing page. `-Page /` opens the console and `-Page ui/<page>.html` another
+would sit at the pairing page. `-Page ui/<page>.html` opens another
 page, once paired; `-Browser chrome` prefers Chrome; `-SharedProfile` uses the browser's normal profile, paired as its
 own device.
 
@@ -2978,8 +2795,8 @@ session or a browser here's full pairing — any such request where `server.loop
 line's Bearer token: see [Remote access](#remote-access-this-filament-from-another-machine); a view-only one reads
 alone, and another machine's agents' device reaches its own chats alone), and `server.adminToken` sent as `x-filament-admin` or a Bearer token; anyone else is refused (403, with the
 pairing page named as `pair`): a program here without the owner key with `ownerKey: true`, a device unused for 90 days
-with `lapsed: true` and `days`. Mutating calls from a browser page must come from the console's own origin and use
-`application/json`; every console and admin request must carry a Host header that names this machine.
+with `lapsed: true` and `days`. Mutating calls from a browser page must come from Filament's own origin and use
+`application/json`; every page and admin request must carry a Host header that names this machine.
 
 | Endpoint | Purpose |
 |---|---|
@@ -2998,7 +2815,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `POST /api/mcp-servers/sign-in`, `GET`/`DELETE /api/mcp-servers/sign-in/<id>`, `POST /api/mcp-servers/sign-out`, `GET /api/mcp-servers/sign-in/back` | Sign in to a remote server: `{ scope, name, clientId?, clientSecret? }` answers the server's page to open and an id (409 `needsClient` with the address to make a client with; refused from another computer); the id asked after (waiting, done or failed, told once) or cancelled; `{ scope, name }` signs out of that server's address; `back` is the page the browser comes back to, which acts once on a sign-in Filament started. |
 | `GET /api/mcp-servers/import?scope=`, `POST /api/mcp-servers/import` | Import from other apps: the servers Claude Desktop, Cursor and Codex hold, each app's state and each server's mark (new, already yours, a name you use), credentials masked; `{ scope, picks: [{ source, name }] }` reads the files again and keeps the picked new ones, saying any that left their file. |
 | `GET /api/schema` | Every parameter with type, default, description and effect. |
-| `GET /api/templates`, `POST /api/templates/<id>/preview`, `POST /api/templates/<id>/apply` | Templates; preview returns the change list without saving. |
+
 | `GET /api/requests?limit=`, `GET /api/requests/<id>` | The request log and one record with bodies. |
 | `GET /api/live` | Requests in flight. |
 | `GET /api/usage/summary?hours=`, `/api/usage/timeline?minutes=`, `/api/usage/daily?days=`, `/api/usage/upstreams?hours=` | Aggregates from the in-memory records: totals, per-minute buckets, per-day buckets, per-upstream health and latency. |
@@ -3070,11 +2887,11 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
   said in the log and tried again the next day, the listener serving the certificate it has meanwhile.
   **New key…**, beside Certificate, makes a new key, and every machine and command line paired over the network then
   pairs again.
-- **Inbound keys** protect the model endpoints and are compared in constant time. Rotate them from Settings. The model endpoints and MCP answer only to a Host header that names this machine, as the console does (421 in the client's own error shape): a client that calls Filament by another name — a reverse proxy's, a LAN host name, Docker's `host.docker.internal` — needs it in `server.allowedHosts`.
+- **Inbound keys** protect the model endpoints and are compared in constant time. Rotate them from Settings. The model endpoints and MCP answer only to a Host header that names this machine, as the page does (421 in the client's own error shape): a client that calls Filament by another name — a reverse proxy's, a LAN host name, Docker's `host.docker.internal` — needs it in `server.allowedHosts`.
 - **A client keeps to its own conversation**: `x-filament-chain`, which names a Filament session, is Filament's own header, and a client's is dropped (said on the record). **A client keeps to its own project's memory** unless it sends the owner key or the admin token — a client on this
 computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing, related memory, `@mem`, a coding agent's memory tools and `/mcp/memory` reach that project's sessions, the one it stands in and the claims that hold in every project. The project is the folder the request names.
 - **A listener open beyond this machine with no `agentLoop.roots`** — any address but this machine's own (`localhost`, a `127.x.x.x` address, `::1`, `::ffff:127.x.x.x`) — works, and Filament says so: a warning as it starts, and a note in Settings › Connect other apps and Settings › Agent loop. A coding agent then works in whatever folder a request names, another computer's too.
-- **The console and admin API answer this computer, your own tailnet login where you trust it, a paired device and
+- **The app's page and the admin API answer this computer, your own tailnet login where you trust it, a paired device and
   `server.adminToken` alone** — a browser none of them knows is sent to the pairing page, a view-only device reads
   alone, and the inbound keys are this computer's
   only; a request a proxy on this machine hands on (`tailscale serve`, nginx) is another machine's, while a plain
@@ -3095,7 +2912,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   Allow or Deny, the permission switch's answer to a call that waits, a message that names the mode its turn runs in
   (in its body, or by the request's own `x-filament-permissions` header, whatever word it holds),
   and a setting that lets the agent do more without asking need the app's press key, which the app made as it started
-  and handed to its own windows alone (the harness's page and the console's): never an environment variable, a file or
+  and handed to its own windows alone (its page's): never an environment variable, a file or
   the log. Such a
   setting is a mode other than Read-only or Ask, or one put back to the layer below; a list of rules written (it
   replaces one that may hold a deny), or a rule forgotten that is no allow; the commands refused; the second look off;
@@ -3140,8 +2957,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   coding agent installed from Filament's own list (`filament agents install`). So does what takes more than you gave:
   a chat filed under another project, whose rules, folders, hooks and servers become its own, and a Codex account's
   reset credit spent. So does an upstream tested that is not one Filament keeps, or that would start another program
-  or ask another address than the kept one does (the console's **Test connection** on a form you changed — the kept
-  one tested as it is kept is not behind it); a provider's address moved to another host while its key, its sign-in
+  or ask another address than the kept one does (the kept one tested as it is kept is not behind it); a provider's address moved to another host while its key, its sign-in
   or a header's credential stays — the key would go there with its next request —, by the provider's own row, the
   configuration saved whole or a new provider that takes the kept key (a provider added with a key of its own, a path
   on the same host, a switch-off and a removal are not behind it); a Space of your own made reading more than its own
@@ -3198,7 +3014,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   its windows' own calls to Filament's address and port (the `x-filament-owner-session` header), never a cookie, which
   a browser sends to every port of this computer's address. A server an agent runs on another port, an image a model
   wrote into a chat, an artifact's frame and anything it holds or opens get none, and the pages themselves cannot read it.
-  Only the app's own windows carry it — those it makes, and those Filament's own page opens (its console, its pages) —:
+  Only the app's own windows carry it — those it makes, and those Filament's own page opens —:
   a window an artifact opened at Filament's address, and any window that one opens, gets none whoever loads it again, the
   app after a failed load or a crash, or your Ctrl+R. It
   counts over this computer's own address
@@ -3207,7 +3023,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   each request as Filament reads it, so no record, log or answer holds it, nor any program's environment. A program
   here that sends none of them — no key, no window's session, no pairing, no admin token — is no one Filament knows
   (`server.loopbackTrust` `token`, its default): the admin API refuses it (HTTP 403, `ownerKey: true`, its words naming
-  `filament open`), the harness and the console send its browser to the pairing page, a model call's
+  `filament open`), the app sends its browser to the pairing page, a model call's
   `x-filament-memory-load` is dropped from it, and the run socket, a terminal, memory's door with no inbound key set
   and an artifact's address with no pass (Filament's page gives its frames and links one, and Copy link an artifact's
   own: [Artifacts](#artifacts-pages-the-agent-keeps)) refuse it; `/health`,
@@ -3243,7 +3059,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   is no press key, and a code or a grant goes through from any caller Filament knows.
 - **Secrets are encrypted at rest** (AES-256-GCM, `secret.key`): upstream API keys, Qoder tokens, the admin token,
   inbound keys, and credentials inside agent environment variables and custom headers (anything whose name looks like a
-  key, token, secret, password or authorization). The console and configuration diffs mask secrets. Filament merges them back
+  key, token, secret, password or authorization). The app and the configuration's diffs mask secrets. Filament merges them back
   in on save. Only the owner can read config.json. An unreadable `secret.key` is never replaced silently: Filament stops and tells you.
 - **Git logins stay out of what a model reads.** Your [git accounts](#git-accounts-github-and-gitlab-signed-in-to-once)' tokens are
   encrypted in the same way. Git asks Filament for one over a pipe, or a socket, that only your own user can open, so
@@ -3258,7 +3074,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
 - **Memory's door for other agents** (`/mcp/memory`) needs one of your inbound keys whenever one is set, whatever
   `requireAuth` says. With none, it answers this computer alone: Filament's own calls, and a program here that sends
   the owner key — any program here where `server.loopbackTrust` is `legacy`. A web page from elsewhere is refused by its `Origin`
-  before any key is read, and it gets the same Host check (421) as the console.
+  before any key is read, and it gets the same Host check (421) as the page.
 - **A reply cannot make your browser call another site.** In the harness, an image a reply points to on another host
   is not loaded: a chip names the host, and **Show image** loads it when you say so. An image on Filament's own address — a path, or the page's own origin written whole — shows as its words and is never loaded, and so does a link to Filament's own API (`/api/…`): a reply cannot make the page call Filament's API. Links to Filament's pages stay links. A skill's file in the Library and the Docs draw pictures by the same rule; an artifact's Doc and Slides draw theirs at once, their page's own policy keeping them to its library hosts. The pictures on a call's card are files Filament keeps: PNG, JPEG, GIF or WebP by their bytes, never an
   SVG (which can carry a script), each served as its own type under a name made from its content.
@@ -3420,8 +3236,8 @@ It adds no tokens. In a model's Pricing section, set **12h write** only if the p
 rate for those writes. Leaving it empty uses the ordinary cache write rate. The cache clock uses the
 reported lifetime when available. Changing the Anthropic cache markers does not set Responses retention.
 
-Where to see them: the Requests page (per request), the Overview (24 hours), the Usage page (per day, per model, per
-upstream, forever), `/status` and `/cost` in a Filament chat, and the tray card. The Usage page's **By client** table
+Where to see them: Settings › Requests (per request), the Spend pill (a chat), Settings › Usage stats (any range, by
+account and model), `/status` and `/cost` in a Filament chat, and the tray card. Usage stats' **Who asked**
 books each request to the tool that began the work it belongs to: an agent's own model calls and a sub-agent's count
 for that tool, a session in the harness is "Filament harness", and a call of Filament's own whose beginning is no
 longer kept is "Filament (its own calls)".
@@ -3433,18 +3249,18 @@ longer kept is "Filament (its own calls)".
 | You see | Why | Do this |
 |---|---|---|
 | Your tool says 401 / invalid key | The tool sends a different key than Filament's inbound key. | Copy the key from the Overview (eye → Copy) into the tool. Keys rotated more than four times ago stop working. |
-| A page or a client gets "Host … does not name this machine" (421) | You opened the console, or pointed a client, at a host name Filament does not know. | For a browser here, run `filament open` (or the Filament app's tray › **Open in browser**), which pairs it and opens Filament at its own name; for a client, add the name to `server.allowedHosts`. |
+| A page or a client gets "Host … does not name this machine" (421) | You opened Filament, or pointed a client, at a host name Filament does not know. | For a browser here, run `filament open` (or the Filament app's tray › **Open in browser**), which pairs it and opens Filament at its own name; for a client, add the name to `server.allowedHosts`. |
 | 403 on a call from a script, saying Filament answers a program on this computer by its owner key | Under `server.loopbackTrust` `token`, its default, a program here needs Filament's owner key. | Send the contents of `owner.key` in the data folder as the `x-filament-owner` header on every call (it is made anew at each start), or use the `filament` command line. |
-| 403 or 415 on an admin call from a script that sends the owner key | Mutating admin calls need `application/json` and, from a browser, the console's own origin. | Send JSON; run scripts without an `Origin` header. |
+| 403 or 415 on an admin call from a script that sends the owner key | Mutating admin calls need `application/json` and, from a browser, Filament's own origin. | Send JSON; run scripts without an `Origin` header. |
 | "This browser cannot open <machine>'s own name for Filament" | The browser cannot open a name under `.localhost` (Safari cannot). | Open the link in Chrome, Firefox or Edge, or use the Filament app. |
 | "<machine> did not answer at its own name for Filament in time" | Filament did not answer at its own name within five seconds: the computer is busy, or the browser is slow to open the name. | Open the link again in a moment; where it comes back each time, open it in Chrome, Firefox or Edge, or use the Filament app. |
 | "The Filament at … did not take the owner key in …" | The `filament` command line reads another data folder than the one that Filament runs from. | `--data-dir` names the folder it runs from. |
 | `filament doctor` says another program holds Filament's port at this computer's other loopback address | A program answers Filament's port at `[::1]` or `127.0.0.1`, whichever Filament could not take; no browser here pairs while it does, and one paired before was let go as Filament started (Settings › Machines lists it revoked). | Stop that program, or set `server.port` to a free port and restart Filament. |
-| "no route matches" | No route's pattern fits the model name. | Check the Routes page's "Try a model name" box; add or reorder a route. |
+| "no route matches" | No route's pattern fits the model name. | `filament routes try <model>` says what a name hits; connect its provider in Settings › Providers. |
 | The agent replies, but a note says "… is not a model X offers" | The name after the prefix is not one of the agent's ids. | Use a name from the cheat sheet or `/v1/models`. |
 | Your tool loses the connection and reconnects a few seconds later, repeatedly | Filament was restarted while the chat was flowing through it (a code update, or the app's Restart); the app brings it back within seconds. | Restart when nothing is in flight; a restart waits for in-flight turns (up to 20 s). |
 | The agent cannot find `git` or your files, and Home → Agents shows its folder as `C:\Users\<you>` | Filament found no usable project folder for the chat: your tool sent none, or `acp.cwdAllowlist` blocked the one it sent. | Read the request record's `acp: cwd …` line. Open the chat inside a project; keep `acp.cwdAllowlist` empty or list full folder paths; set `acp.cwdDefault` for tools that never send a path. The next message opens a fresh session in the right folder. |
-| An agent's thoughts all appear at the very end of its reply, under the final answer (your tool connected in OpenAI format) | OpenAI-style chat apps keep one reasoning block and one text block per reply; a thought that arrives after the text has begun is painted below all the text. | Set the upstream's `thoughts` to `auto` (the default): the thoughts before the first text stay a native reasoning block and later thoughts become quoted paragraphs (`> 💭 …`) inside the text, in order. For native thinking blocks in order, connect your tool through Filament's Anthropic endpoint (`/v1/messages`), which carries one block per thought. Traffic → open any request → **connected as** shows which endpoint that tool is actually using, so you do not have to guess. |
+| An agent's thoughts all appear at the very end of its reply, under the final answer (your tool connected in OpenAI format) | OpenAI-style chat apps keep one reasoning block and one text block per reply; a thought that arrives after the text has begun is painted below all the text. | Set the upstream's `thoughts` to `auto` (the default): the thoughts before the first text stay a native reasoning block and later thoughts become quoted paragraphs (`> 💭 …`) inside the text, in order. For native thinking blocks in order, connect your tool through Filament's Anthropic endpoint (`/v1/messages`), which carries one block per thought. Settings › Requests → its details → **Speaking** shows which endpoint that tool is actually using, so you do not have to guess. |
 | Your tool shows a tool card named AskUserQuestion, TodoWrite, Read, Write or Bash during an agent's turn | That is the client bridge: the agent asked for your hands and Filament used your tool's own tools. | Nothing to do; answer the question or let the tool run. `acp.clientBridge = off` turns it off for that agent. |
 | A reply says "the turn that asked for this has already ended" | A tool result arrived for an agent turn Filament no longer has: Filament restarted, or the wait passed `acp.clientWaitMinutes`. | Send your next message; the session itself is intact. |
 | A `cursor-sdk/…` reply says the Cursor SDK is not installed | `@cursor/sdk` is not on this machine or is too old for Node. | Press Install on the upstream's card, or run `npm install -g @cursor/sdk` (Node 22.13 or newer), then restart Filament. The `cursor/…` route works meanwhile. |
@@ -3452,17 +3268,17 @@ longer kept is "Filament (its own calls)".
 | Images were not sent | That agent does not accept images. | The cheat sheet says which do; Cursor and Claude Code do. |
 | `/resume` says the session is "running as a background session" | Claude Code refuses to open a session that is open in a terminal. | Close it there, then resume. |
 | `/resume` says "a turn runs on that session now" | Another chat's turn runs on that session (each chat resumed it), or Filament is writing its summary there. | Send `/resume` again once that turn has ended. |
-| Codex shows "not logged in" | Its CLI has no login on this machine. | Press **Sign in** on its card in Settings › Coding agents (the console's Upstreams page calls it **Log in**), or run `filament agents sign-in codex`. |
+| Codex shows "not logged in" | Its CLI has no login on this machine. | Press **Sign in** on its card in Settings › Coding agents, or run `filament agents sign-in codex`. |
 | Qoder cloud shows "credits used up" | Your account's credits for the period are gone. | Wait for the reset date shown on the card, or route to a backup. |
 | Requests say "cooling down" and go to a backup | The primary failed recently; the cooldown doubles with each failure. | Nothing, or press Reset on the health panel once the provider recovers. |
 | The health panel says "can't serve" | The provider said your account's allowance is used up, or refused your account or its key; sub-agents skip it, and its title gives the provider's words (§16). | Top up, or wait for the reset the pill counts down; fix the key in Settings; or press reset to try it again now. |
 | A turn says "waiting for a slot" | The model's ceiling at that provider is full: one its provider showed — learned from a 429 about your account's rate, or the requests limit in its rate-limit headers. A model's **Agents at once** counts agents, never these calls. The words name the ceiling, where it came from and what holds the slots. | Wait, or press Stop. A learned cap lifts by itself ten minutes after the last 429 — one the provider refused at the same number twice holds longer, then one more at a time — or press reset on the health panel. A second model on the chat's list, or on the agent's rows in Who runs on what, takes the agents that would wait. |
 | A sub-agent's card says "Waiting for a slot" | Every slot of its model is busy across Filament. It starts by itself once one frees. | Wait, or Stop it; raise the model's Agents at once on its row under its provider (Settings › Providers). |
 | Filament will not start: "secret.key exists but is not a valid key" | The key file is damaged. | Restore it from a backup; without it the encrypted values cannot be read. |
-| The Memory page, the harness or a command says the archive "was written by another build of Filament" | This build opens an archive of its own version, and an older one its upgrade steps lead from — upgraded as it opens, a copy of it as it was kept beside it (`archive.db.v<version>.bak`), the log saying so; a step that fails leaves the file as it was, and says why. One older than the steps (written before version 17) or newer than this build is refused. Memory runs without it until then, and what needs it (the harness's tasks, the Memory page's lists, `/set`) says this instead. | From a checkout, run `npm run reset`: it keeps how Filament is reached, your upstreams and your routes, and starts everything else over. The installed app has no `npm run reset`: set memory's folder to a new, empty one (the console's Memory → Settings → Engine and folder) — a new archive opens there, without the old one's sessions and memories, and the old one stays as it is. |
+| The app or a command says the archive "was written by another build of Filament" | This build opens an archive of its own version, and an older one its upgrade steps lead from — upgraded as it opens, a copy of it as it was kept beside it (`archive.db.v<version>.bak`), the log saying so; a step that fails leaves the file as it was, and says why. One older than the steps (written before version 17) or newer than this build is refused. Memory runs without it until then, and what needs it (the harness's tasks, Library › Memory's lists, `/set`) says this instead. | From a checkout, run `npm run reset`: it keeps how Filament is reached, your upstreams and your routes, and starts everything else over. The installed app has no `npm run reset`: set memory's folder to a new, empty one (Settings › Memory, under Advanced) — a new archive opens there, without the old one's sessions and memories, and the old one stays as it is. |
 | Filament will not start: "config.json is not valid JSON" | A hand edit broke the file; a copy was saved as `config.json.broken-<time>`. | Fix the copy and put it back, or delete `config.json` to start from defaults (`secret.key` stays valid). |
-| The console says "Filament is not answering" | The server is down. | The desktop app restarts it within seconds; otherwise start it by hand. The page retries every five seconds. |
-| Numbers on the Usage page look different from the 24-hour cards | The cards use the in-memory records (last 500 requests); the Usage page uses the per-day store. | Both are right for what they measure; the Usage page is the long-term truth. |
+| The page says "Filament is not answering" | The server is down. | The desktop app restarts it within seconds; otherwise start it by hand. The page retries every five seconds. |
+| The tray card's figures differ from Usage stats' | The card uses the requests at hand (the last 500); Usage stats uses the record kept for each day and minute. | Both are right for what they measure; Usage stats is the long-term truth. |
 
 ---
 
@@ -3525,7 +3341,7 @@ src/services/  long-lived state that owns its storage: config, records, health, 
 src/adapters/  the outside world behind ports: providers, Qoder, coding agents, the tool hands
 src/app/       use cases: the request pipeline, chat commands, the agent loop and sub-agents, sessions
 src/http/      the router, guards, the admin API by area, SSE, MCP; src/cli/ the command line
-src/ui/        the console and the harness (plain HTML, CSS, JavaScript; no build step)
+src/ui/        the app's page and what it is made of (plain HTML, CSS, JavaScript; no build step)
 src/skills/    Filament's own skills, offered to agents
 src/server.js  the composition root
 desktop/       the desktop app (Electron); tray/ the app window's launcher (filament-app.ps1)
@@ -3563,11 +3379,11 @@ a private Python 3.12, the pinned Mnemosyne version — built from Filament's fo
 `<data folder>/memory-engine` (about 650 MB; nothing else on your machine changes). They come from the copy that came
 with Filament, offline: nothing is downloaded, and no engine is updated — each release brings its own, which
 replaces the last as the new release starts, memory backed up first when the Mnemosyne version changes. A git
-checkout builds its copy with `npm run engine:bundle`. The console shows
-how far it is in a line above every page, and the harness's Memory tile on Overview shows the percent. Until it is ready, memory
+checkout builds its copy with `npm run engine:bundle`. Settings › Memory and the
+Memory tile on Overview show how far it is. Until it is ready, memory
 recalls by matching words only, not by meaning; sessions are recorded and learned from as usual. An install that fails
-is said in the console's alerts, and an engine that dies as it starts is reported with its own last words, not its
-exit code alone; Memory → Overview → *Install memory engine* tries again at any time, and the next
+is said as an alert, and an engine that dies as it starts is reported with its own last words, not its
+exit code alone; **Install** in Settings › Memory tries again at any time, and the next
 start does too. `memory.engine.autoInstall: false` leaves it to that button. The memory folder defaults to
 `<data folder>/memory`; pick another drive in Settings › Memory › Advanced if you like. On a fresh install, pointing
 at an existing folder adopts it.
@@ -3775,12 +3591,12 @@ When a coding agent handles a one-shot memory or summary request, Filament uses 
 Codex must confirm the thread is temporary before it receives the prompt. With supported Claude Code
 adapters, Filament requests a session with saving switched off. Filament withholds the prompt from adapters
 that lack temporary sessions. A temporary call can still cost tokens.
-You can find its usage in Traffic and search the memories it produced in Filament.
+You can find its usage in Settings › Requests and search the memories it produced in Filament.
 
 Settings → Memory holds memory's **Model** — first for every memory call, with an effort chip (low unless you pick
 another), which Settings › Experimental can have name chats too — and a row to the command that gives another agent
 this memory, on Settings › Connect other apps; Library › Memory holds
-every claim by workspace, with its dossier and memory's questions. The console's Memory → Memories and Projects show the same. These pages are live:
+every claim by workspace, with its dossier and memory's questions. These pages are live:
 
 - **What they show follows memory as it changes.** The learner files a claim, the curator retires one, a reminder
   fires, another page corrects one: within a moment the page reads again what that touched, and nothing else.
@@ -3793,7 +3609,7 @@ An agent can follow the same changes on `GET /api/memory/claims/stream` and read
 exchange, as counts. It records what the work did (ran tests, edited files, ran commands, delegated, read, or only
 answered), how it ended, its rounds, time, tokens and cost, and whether you corrected it later: your next message
 opened with a correction of the reply you had just read. A "no" that answers the reply's question is not a correction. Settings → Memory →
-*Models* and the console's Memory → Overview show it by model and kind, per workspace or everywhere, over a week, a
+*Models* shows it by model and kind, per workspace or everywhere, over a week, a
 month, three months or a year. It is a record for you: Filament never picks or switches a model by it, and keeps nothing
 where memory stays out (memory-guide chapter 7.4).
 
@@ -3920,8 +3736,7 @@ folder is no longer on this computer is listed by the name Cursor gave it.
 Memory reads imported chats only when you say so: the switch **Memory reads what is imported** (off at first) has
 each Sync or Import followed by a reading, and **Let memory read them** reads those still unread. The section says
 how many model calls that takes before the click, shows the reading as a bar with Stop, and says why a chat was
-left unread. The console's Memory → Settings → Import still brings in Claude Code's chats, every one of
-them at a click, and an existing Mnemosyne database (a Hermes install in WSL, for example), which seeds memory. One
+left unread. One
 import runs at a time, whichever page started it.
 
 **Privacy.** Memory and archive content never enters request records, logs or the events stream; records carry
@@ -3930,20 +3745,15 @@ counts and ids. Secrets filters run before anything is learned. The archive is e
 off. Folders, clients and models can be excluded (`memory.capture.exclude*`); `@mem off` mutes a chat. Housekeeping
 requests, pings and Filament's own calls are never captured.
 
-**Seeing what memory did.** Every request carries a **memory timeline**: open it from Traffic (click the request) or
-from the request links on Memory → Activity. It lists each step the memory layer took, in order and timed, in four
+**Seeing what memory did.** Every request carries a **memory timeline**: press the request in
+Settings › Requests, **What memory did**. It lists each step the memory layer took, in order and timed, in four
 groups: before the upstream was called (the only part that delays the reply: session lookup, signals, the archive
 write, the engine calls with their row counts and scores, what was placed and why, what was captured, the tools
 offered), while the upstream answered (the model asking memory mid-reply, the follow-up request), after the client had
 its reply (archiving the answer, judging whether the added memory was used, queuing learning), and later in the
 background (engine writes, learning). Content never appears there; steps carry counts, ids, scores, durations and
-the reason for each decision. Memory → Activity opens with **Memory cost per request**, the benchmark over recent
-requests: median, 95th percentile and worst time memory held a request before the upstream call, its share of the
-total time, engine time per call, tokens added, tool rounds and how often replies used what was added. Below it,
-**Memory's own model calls** lists what memory's model cost for learning (and the engine's own calls, which come
-back in under `/memory-engine/`) and **Learning runs** shows what was extracted from which session. Use these to
-decide whether the lookups should move off the critical path: today they run before the upstream call so the model
-sees memory on the very message it answers.
+the reason for each decision. The time before the upstream was called is what memory adds to a reply: the model sees
+memory on the very message it answers.
 
 **Remember you across projects** (Settings › Memory › About you, `memory.aboutUser.everywhere`, off at first). Off, each
 project keeps what it learned about you to itself, and memory asks before a thing holds everywhere. On, for a Filament one
@@ -3955,7 +3765,7 @@ under **Everywhere** or with `filament memory list`; what you take away comes ba
 again, what it learned stays there and is given to no chat. A website that runs a Filament for
 each of its users can switch it on for them, and have memory finish reading before a stop (`"learn": true`, below).
 
-**Memory's own model calls are visible in Traffic, and accounted for apart from yours.** Memory's model is never
+**Memory's own model calls are visible in Settings › Requests, and accounted for apart from yours.** Memory's model is never
 called on a client message: the autopilot's lookups are embedding and keyword searches in the engine and the archive,
 and it files nothing by a message's words. The model is called only at learning boundaries: a session idle for
 `memory.capture.idleMinutes` (30 by default), any compaction a window adopts (the line, Compact now, `/autofit`, a
@@ -3964,25 +3774,22 @@ session, a backfill after an import (a call per imported session, more for a lon
 sessions is hundreds of calls, once), plus the engine's own consolidation. A run reads a session's turns in passes of
 at most 16 turns, one call each.
 
-Every one of those calls is a row on **Traffic**, because a call you cannot see is a call you cannot diagnose: the
-**Requests** tab lists them beside your own, wearing a `memory · Learning` or `memory · Compaction summary` pill; the
-**Memory** tab lists only them, with a purpose filter; and a compaction's calls name the job they are part of, so a
-compaction and its slices can be followed as one thing. (Learning, recall rewriting
+Every one of those calls is a row in Settings › Requests, because a call you cannot see is a call you cannot diagnose:
+**Filament** there lists them alone, each saying what it is for, and a compaction's calls stand under the turn or name
+the job they are part of, so a compaction and its slices can be followed as one thing. (Learning, recall rewriting
 and the engine's calls do not carry a parent: the learner usually runs from an idle timer long after
 the turn that fed it, so there is no single request to point at.) What
-stays separate is the *accounting* — they are not folded into the Usage page's totals or the daily budget alert, so
+stays separate is the *accounting* — they are not folded into Usage stats' totals or the daily budget alert, so
 "what did my tools cost me" keeps its meaning and the history already written to `daily-usage.json` stays continuous.
-The Usage page shows both figures and their sum, and Memory → **LLM usage** keeps the per-purpose, per-day breakdown
-on disk in `memory-usage.json` with CSV export. Days already recorded before this split are recomputed from the
+Usage stats shows them apart, under **Memory's own calls**, from the per-day record in `memory-usage.json`. Days already recorded before this split are recomputed from the
 request log once, so recent history separates too.
 
 Their request **bodies** are not stored by default, even under `observability.storeBodies: shaped|full`, because a
 learning or compaction prompt is a long excerpt of your conversation. Turn on `observability.storeInternalBodies` while
-debugging one of them; until then the request drawer says why the body is absent rather than showing an empty panel.
+debugging one of them; until then the request's details say why the body is absent rather than showing an empty panel.
 
 **The technical guide.** `docs/memory-guide.md` explains the whole mechanism: every term, the request pipeline step by
-step, keyword extraction, retrieval and ranking, when a model is called, commands, tools, the data on disk, and what
-each console element shows. Design notes: `docs/memory-architecture.md`.
+step, keyword extraction, retrieval and ranking, when a model is called, commands, tools and the data on disk. Design notes: `docs/memory-architecture.md`.
 
 ---
 
@@ -4236,7 +4043,7 @@ uses, `gh`, lending the logins to your other machines), **filament-machines** (w
 chat there and back, how loaded each machine is, the desk, Run on and Bring back), **filament-remote-agents** (agents,
 commands and models on another machine, what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a
 Windows host or a Mac), **filament-proxy** (adding a provider step by step, connecting other tools, model names,
-routes, failover, what happens when a provider is busy or refuses, the console), and
+routes, failover, what happens when a provider is busy or refuses), and
 **run-everywhere**, one check on every machine paired for your agents with one table of what passed where (its agent
 learns of it as it lists your machines). **Memory** is what memory
 holds, by workspace: its claims, the dossier and its questions; a chat's memory widget opens it on the chat's
@@ -5733,7 +5540,7 @@ it is a ceiling: the briefing and recall are built from your first message. Past
 nothing to compact yet), past the window red, and it says so. Under the bar: who builds the request (Filament's agent
 loop or a coding agent), what the agent's prompt tells it about where it runs (the system, the shell its
 `bash` tool uses, the timezone and the git branch), and the MCP servers whose tools join once they connect on the first
-turn. With no model to answer, **Connect a model** opens the console's catalogue.
+turn. With no model to answer, **Connect a model** opens **Add a provider**.
 
 The cards, each with its value at its head's end ("9 tools", "On · 3 memories", "At 85% · ask me"):
 
@@ -8107,7 +7914,7 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   (**Agents run on**, with a meter of this chat's agents at work) and on the Start board's Sub-agents card (**They run
   on**), and nowhere else. A chip shows its list in a line, with where it comes from, and opens it: add a model, move
   it earlier or later, take it out, set how hard each thinks. Each row shows the model's price, and under it why it is
-  passed now (no route, signed out, or its upstream switched off on the Upstreams page: *skipped until it can run*),
+  passed now (no route, signed out, or its upstream switched off in Settings: *skipped until it can run*),
   that all its slots across your chats are busy so the next on the list takes the agent, or why it runs fewer for now
   (its provider takes fewer calls at once, or said too many). A row that cannot run is passed, and the agent that ran
   instead says so on its card ("Skipped GLM-5.3: signed out"). The list has no Save: it is saved when you close it, as
@@ -8900,7 +8707,7 @@ FILAMENT_DATA_DIR=/drive/filament filament start --machine-number 7     # or FIL
   the settings files (`stores-…`), and both before another version of Filament opens what the last one wrote. A day's copy is made
   soon after a start where it is due, and counts as work under way until it is done, so a machine stopped once idle has it. To go back a version, stop
   Filament, put the files of the `stores-…-<version>` folder back over the data folder's and start the older version; its
-  Memory page restores the databases' copy. They hold what the folder holds, its keys and chats too, and are on the same
+  Settings › Memory restores the databases' copy. They hold what the folder holds, its keys and chats too, and are on the same
   drive: for a lost drive, back that up yourself.
 - **A turn that ends its machine again and again** goes on by itself three times, then waits for a message, where each time it was
   cut off within half an hour; no watcher or goal writes there meanwhile either. A turn that got on with its work goes on however
@@ -9526,7 +9333,7 @@ fact, a closed thread or another project's is refused in words, and so is any wh
 done — your agent's own once it marks it done (once its check passes, where it has one), a worker's once its change
 merged, a command task once its runs pass — Filament closes the thread with the task's summary: memory keeps it as
 *done: <summary> (session …)*, and it no longer comes back. A thread that is yours (you said it, corrected it or
-confirmed it) is not closed for you: memory asks you on the Memory page's Questions, as it does for every close. A
+confirmed it) is not closed for you: memory asks you in Library › Memory's Questions, as it does for every close. A
 task dropped, failed or left open when the graph closes leaves its thread open. The Plan view's task names the
 thread in its tooltip, and its card's **Memory** row says its words and how it stands: *closes with its
 summary once it is done*, *closed when it was done*, *yours: memory asks you to close it*, *closed already*, or *not
@@ -10589,9 +10396,9 @@ chats** shows the same), has the same rows for every chat that has not chosen it
 is no window to count tokens in), Then, Back after a break, the way in Filament's chats and a coding agent's way, the
 writer, and under Advanced the tool results, the instant line and a coding agent's fresh start and copy.
 
-- Under each row it says where the value comes from: yours (with **Reset**), the dashboard's rules, or built in.
+- Under each row it says where the value comes from: yours (with **Reset**), Settings › All settings, or built in.
 - A default reaches every chat the harness holds that has not chosen its own, old chats too, from its next request.
-  An outside client's requests keep following the dashboard's rules.
+  An outside client's requests keep following the request rules there.
 - It is kept in the config as `sessions.defaults`.
 
 Nothing reshapes a request to make it fit the window on the way out. `/autofit` summarizes just enough of the oldest
@@ -10781,17 +10588,15 @@ earlier turns are kept, instructions, skills and hooks, forks and privacy, and t
 The **Next request** pane shows what the next message sends, turn by turn; in a coding agent's chat it is **In the
 window** (above, What a coding agent holds). The model and its
 levels are the composer's. `/set` and the other chat commands change the same
-settings from the composer (see [docs/COMMANDS.md](COMMANDS.md)). Defaults for every new session come from the console
-(Settings, Rules, Memory) and, for how earlier turns reach the model, from the harness's own Settings › Context, which
-lies over them. The gear at the bottom of the sidebar opens the harness's own settings: the basics (general,
+settings from the composer (see [docs/COMMANDS.md](COMMANDS.md)). Defaults for every new session come from Settings. The gear at the bottom of the sidebar opens the harness's own settings: the basics (general,
 appearance, keyboard shortcuts, archived chats); models and agents (providers, coding agents); how new chats behave
-(permissions, instructions, language servers, context, memory); and Filament itself (connect other apps, remote
-access, the agent loop, Space, data and privacy, usage stats, import, the feature board, experimental, about). Your saved agents and orchestrators, your skills and your
+(permissions, instructions, language servers, context, memory); and Filament itself (machines, connect other
+apps, the agent loop, Space, data and privacy, requests, usage stats, all settings, import, the feature board, experimental, about). Your saved agents and orchestrators, your skills and your
 connectors are not listed there: they are in the **Library**, at the left bar's foot, and the search still finds them
 ("mcp" or "connectors" finds Connectors, on Library › Plugins & Connectors), opening the Library at them. **Memory** stays, as how memory behaves; what it holds is Library › Memory.
 
 **Search.** The field at the top of the settings sidebar finds a setting by its words: a section by its name or what
-it is for, a row by its name, a schema-drawn row also by its console name (`storeBodies`) or its value, a shortcut,
+it is for, a row by its name, a schema-drawn row also by its own name (`storeBodies`) or its value, a shortcut,
 and your things — each provider (and its Key), each model with its provider, each connector (and the names its
 environment and headers hold), each coding agent, your agents and orchestrators. A section's name narrows a
 search ("privacy store") but finds nothing in it alone: "key" is not every shortcut. While it has words its results
@@ -10834,7 +10639,7 @@ reply when you return. You can choose **Animations** separately in each browser 
 *Applies to* at the top of each says where a change reaches: all chats (your defaults), a Space of yours (its own
 button), or one project, whose chats take its values over yours — a Space's values reach its own chats only, not the
 projects it shows. Under each row it says where the value comes from — set for all chats, set for this
-project, from the console's rules, from all chats, or Filament's default — with **Reset** where this place holds its
+project, from All settings, from all chats, or Filament's default — with **Reset** where this place holds its
 own. A change reaches every chat that has not chosen its own from its next request, and a toast says so.
 
 - **Permissions**: the mode new chats start in, whether approving the same call again and again offers *Always
@@ -10884,7 +10689,7 @@ own. A change reaches every chat that has not chosen its own from its next reque
   in Filament and in any app working there — and whether memory reads its chats and they are searchable; then
   memory's model with its effort, a row to *Other agents* on Connect other apps, and at the foot memory's engine
   (Install, Restart, Uninstall, an install's percent as it goes), recall by meaning, the backups and, under Advanced,
-  the memory folder. Memory's other settings stay in the console's Memory › Settings and the command line.
+  the memory folder. Memory's other settings are in Settings › All settings and at the command line.
 
 A project holds its folders, rules, commands, hidden text, check, instruction files, skills and hooks, and whether
 memory reads and searches its chats. The rest — the mode, the told words, the web and context — is a chat's own
@@ -10895,10 +10700,10 @@ On a provider or coding agent, checked models appear first, followed by partly c
 then unchecked models. The first 40 rows use that order. Checking a box keeps the row in place until
 you filter, refresh or reopen the list.
 
-**Settings › Providers** is where models come from when you hold a key or an account (the console calls these
+**Settings › Providers** is where models come from when you hold a key or an account (the configuration calls these
 upstreams; Claude Code, Codex and Cursor are under Coding agents). Each provider is a row: a dot for how its last test
 answered, its plan, how many of its models are listed and in the picker, today's spend. Above the rows, *Use backups
-when a provider fails* is the same **Failover between providers** switch as the console's, off until you turn it on.
+when a provider fails* is the **Failover between providers** switch, off until you turn it on.
 Its page holds Test (with the provider's extra headers, as its requests have them) and the switch; its **Name**, what
 the model picker's tab calls it (Enter keeps it): two keys of one provider need names you tell apart, so a name
 another provider has is refused with a free one to use (*Use Anthropic 2*), and two that were saved alike before
@@ -10911,12 +10716,12 @@ model can be added by name; then Advanced (its prefix — Add fills it in; a tak
 one is refused with a free one to use —, kind, auth style, wire API, models path, address, extra headers — one that keeps a stored value keeps its name until Replace) and Remove, which first lists the routes
 that go with it and what it answered in the last 30 days. **Add a provider** is one sheet: pick it (**OpenAI Compatible**
 and **Anthropic Compatible** first, each for any server that speaks that API at an address you type: a gateway, a
-router, vLLM; then OpenAI, Anthropic, Google Gemini, and the rest by name, the order the console's Add a provider, the
+router, vLLM; then OpenAI, Anthropic, Google Gemini, and the rest by name, the order the
 welcome tour and `filament keys add` list too), its plan, paste
 the key, its name (the catalogue's, made free where you have that provider already: *Anthropic 2*; one typed that another
 has is said as it is typed), and its models show with a tick each before you press Add; a failed test still lets you add. Qoder cloud
 signs in with your browser instead of a key. Every change here is kept at once, against the version the page read: a
-change made meanwhile to the same provider (a sign-in, the console) is said and shown, never undone.
+change made meanwhile to the same provider (a sign-in, another window) is said and shown, never undone.
 
 **Settings › Coding agents** has a card per agent, and a row on it per account: who it runs as, how much of its plan is
 used, ↻ to check it now (its tooltip says when it was last heard from) and ⋯ with **Sign in again**, **Sign out…**,
@@ -10943,12 +10748,12 @@ that provider's list), moved with ↑ ↓ and taken off with ×, and the sentenc
 row then says *Then OpenRouter as z-ai/glm-5.3, then …* under its name. Saving is kept at once against the version the
 page read: a change meanwhile to the route that catches the same name is said and the page read again. With *Use
 backups when a provider fails* off, backups are kept but not used, and the sheet says so. A model whose backups a
-console route sets for many names (a pattern, a regular expression) says them with no Backups ›: the Routes page holds
-them. Settings search finds a model by its name and opens its provider's page at its row, or its account's list under
+route written by hand sets for many names (a pattern, a regular expression) says them with no Backups ›: Settings ›
+All settings, as text, holds them. Settings search finds a model by its name and opens its provider's page at its row, or its account's list under
 Coding agents at its line.
 
-**Filament's own pages.** The last group holds Filament's settings, drawn from the same list as the console's tabs, so
-a setting a later version adds shows here by itself. Each row says whether the value is yours (with **Reset**) or
+**Filament's own pages.** The last group holds Filament's settings; a setting a later version adds shows in All
+settings by itself. Each row says whether the value is yours (with **Reset**) or
 Filament's default, hover shows what it does, and a change is kept at once: a toast says it, and a change made
 meanwhile elsewhere to the same setting is said and shown, never undone.
 
@@ -10959,7 +10764,7 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   masked — **Copy** puts one on the clipboard and nowhere else, **Make a new key** puts a new one first and the four
   before it keep working; whether apps must send a key; a block to copy for Claude Code, Codex or an SDK, which
   names your key and never holds it; memory's door for other agents; and under Advanced the extra host names and the
-  effort suffixes on the model list. The largest request body is the console's Settings › Server.
+  effort suffixes on the model list. The largest request body is in All settings.
 - **Agent loop**: Filament's own agent, each row a control of its own: **Roots**, the folders it may work in (a list
   with Browse and ×; under a warning when Filament is reached from beyond this computer and none is listed), the
   **Reader model** on the model picker, the result cap, tree snapshots, **Variables passed to commands** (a list of
@@ -10969,13 +10774,15 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   after a restart** and **Check in on an idle agent after (minutes)**. What another page sets is not repeated here: the mode new chats start in and
   when Memory offers a rule (Permissions), agents at once (Providers), the agents it may use and how soon a
   sub-agent compacts (Library › Agents; its Sub-agents part says where, with the way there). Its system
-  prompt is edited on the console's Prompts page, with its preview.
+  prompt can be replaced (`agentLoop.systemPrompt`) in All settings.
 - **Data and privacy**: how much of your conversations the request log keeps (`observability.storeBodies`), and of
   Filament's own calls (`storeInternalBodies`), and how far back it reaches; with whole bodies kept it warns how fast
   the oldest records roll off at the pace so far. How many days runs are kept and the room for their pictures; where
   Filament keeps its data and its configuration (with Copy); and the alerts — a backup provider that saved a request,
   memory's engine degraded, and a day's spend past a number you set, which only tells you and never stops or slows an
-  agent. The log's other settings, the operations log among them, are the console's Settings › Observability.
+  agent. The log's other settings, the operations log's among them, are in All settings.
+- **Requests** and **All settings**: every model call as it happens, and every setting there is
+  ([section 11](#11-every-request-every-setting-and-what-filament-did)).
 - **Usage stats**: the whole breakdown of a range — Today, Last 7 days, Last 30 days, All time or **Custom** — with
   **Export CSV** for it. Custom goes from any day and minute to any other, or on to now: type it (`since tuesday
   14:30`, `last 5 hours`, `dec 20 to dec 22`; what it is read as stands under it, on the clock of the computer Filament
@@ -11027,4 +10834,4 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   it is on.
 - **About**: the version; in the desktop app, **Updates** with **Check now** (see *Updates* above); how long Filament has run; **Restart Filament** where the desktop app
   started it, or **Stop Filament** (asked first) where nothing would start it again; either is refused while a turn runs, naming the
-  chat to wait for. And the console, with every request's record under Records; its Settings › Server sets how much Filament's terminal log says.
+  chat to wait for. How much Filament's terminal log says is `server.logLevel`, in All settings.

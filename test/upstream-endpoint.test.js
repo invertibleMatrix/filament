@@ -87,14 +87,11 @@ describe("upstreamVersionedBase", () => {
 
 // BUG-04: the words next to the fields promised `/v1` for every base — the rule is the base's own version.
 describe("the upstream fields say the version rule", () => {
-  test("baseUrl, modelsPath and the Upstreams page name the base's version, not a fixed /v1", () => {
+  test("baseUrl and modelsPath name the base's version, not a fixed /v1", () => {
     const doc = (/** @type {any} */ (UPSTREAM)).baseUrl;
     assert.match(String(doc.effect), /its own version/, doc.effect);
     assert.match(String(doc.effect), /\/v4/, "the GLM-style example is given");
     assert.match(String((/** @type {any} */ (UPSTREAM)).modelsPath.effect), /base's version/);
-    const page = readFileSync("src/ui/pages/destinations.js", "utf8");
-    assert.ok(!page.includes("models path (blank = /v1/models)"), "the label no longer promises /v1/models");
-    assert.ok(!page.includes("discover models (/v1/models)"));
   });
 });
 

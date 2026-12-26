@@ -1,6 +1,6 @@
 // @ts-check
-// The listeners on an app's one events stream (HarnessV3-Memory M7-D37): the console's `onEvents` and the harness's
-// `onBus` hand each message to every one of them the same way. Pure: no DOM, no stream.
+// The listeners on an app's one events stream (HarnessV3-Memory M7-D37): `onBus`
+// hands each message to every one of them the same way. Pure: no DOM, no stream.
 
 /**
  * A set of listeners, each handed every message. A message goes to the listeners there when it came: one that

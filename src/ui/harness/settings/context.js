@@ -5,7 +5,7 @@
 // document, `GET|PATCH /api/defaults/settings` — so the two can never say different words: The line, When the chat is
 // full, Summaries written by, Other agents' results (sealed or whole, HarnessV4_Envelopes_Plan EN5), and under Advanced Every turn, how room is made, the cold cache, a coding agent's way
 // and its fresh start, Filament's copy and the finer knobs (U11). A chat
-// takes each of these where it has not chosen its own. Outside clients' requests keep following the dashboard's rules.
+// takes each of these where it has not chosen its own. Outside clients' requests keep following the config's rules.
 // "Applies to" a project says that its chats take these, since a project holds none of them.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
@@ -29,7 +29,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "How earlier turns reach the model" },
 ]);
 
-/** A defaults source as the section's parts read a session's: yours is the layer being edited, the dashboard's rules
+/** A defaults source as the section's parts read a session's: yours is the layer being edited, the config's rules
  *  the one under it. */
 const AS_LAYER = Object.freeze({ yours: "session", dashboard: "global", default: "default" });
 

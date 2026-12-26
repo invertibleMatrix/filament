@@ -4,14 +4,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { esc, headingLinks, md, mdDoc } from "../src/ui/lib/md.js";
-import { fmt, serverBase } from "../src/ui/lib/format.js";
+import { fmt } from "../src/ui/lib/format.js";
 import { createApi } from "../src/ui/lib/api.js";
-import { commitFocused } from "../src/ui/lib/dom.js";
-import { readFileSync, readdirSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("ui/lib/md", () => {
   test("escapes before it formats, and never passes HTML through", () => {
@@ -89,20 +83,6 @@ describe("ui/lib/md", () => {
       "<pre><code>&lt;&gt;</code></pre>\n<ul><li>item</li></ul>\n<p>para</p>",
     );
   });
-  test("the console's pages write no single-asterisk italics: md() draws code and bold only, so a *word* prints its asterisks", () => {
-    assert.equal(md("*same*"), "*same*", "the rule the scan below holds the pages to");
-    /** @type {string[]} */
-    const found = [];
-    const dir = join(ROOT, "src/ui/pages");
-    for (const f of readdirSync(dir).filter((x) => x.endsWith(".js"))) {
-      for (const [, lit] of readFileSync(join(dir, f), "utf8").matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
-        const prose = lit.replace(/`[^`]*`/g, "").replace(/\*\*[^*]+\*\*/g, "");
-        const m = prose.match(/(?:^|[^\w*])\*[A-Za-z][^*]*\*(?!\*)/);
-        if (m) found.push(`${f}: ${m[0].trim()}`);
-      }
-    }
-    assert.deepEqual(found, []);
-  });
 });
 
 describe("ui/lib/format", () => {
@@ -162,73 +142,4 @@ describe("ui/lib/api", () => {
     });
     await assert.rejects(() => failing("/x"), { message: "nope" });
   });
-});
-
-describe("ui/lib/dom", () => {
-  // (fails before: yes — the bug hunt of 10-30, UIST-1: Ctrl+S saved without the edit in the field being typed in, whose change waits for a blur that a key press never makes)
-  test("commitFocused: the field being typed in gives up the focus, its change firing on the way, before Ctrl+S saves", () => {
-    /** A field as a browser keeps one: its edit reaches the form at its change, which its blur fires. @param {string} tagName */
-    const field = (tagName) => {
-      /** @type {any} */
-      const el = { tagName, value: "", committed: "", blurred: 0, onchange: null };
-      el.blur = () => {
-        el.blurred++;
-        if (el.value !== el.committed) {
-          el.committed = el.value;
-          el.onchange?.();
-        }
-      };
-      return el;
-    };
-    const draft = { baseUrl: "" };
-    const input = field("INPUT");
-    input.onchange = () => { draft.baseUrl = input.value; };
-    input.value = "https://api.example/v1";
-    commitFocused({ activeElement: input });
-    assert.equal(draft.baseUrl, "https://api.example/v1", "the edit is the draft's before the save reads it");
-    for (const tag of ["TEXTAREA", "SELECT"]) {
-      const f = field(tag);
-      commitFocused({ activeElement: f });
-      assert.equal(f.blurred, 1, `a ${tag.toLowerCase()} gives the focus up too`);
-    }
-    const button = field("BUTTON");
-    commitFocused({ activeElement: button });
-    assert.equal(button.blurred, 0, "anything else keeps it");
-    assert.doesNotThrow(() => commitFocused({ activeElement: null }));
-    // The console's Ctrl+S calls it before it reads whether there is anything to save.
-    assert.match(
-      readFileSync(join(ROOT, "src/ui/app.js"), "utf8"),
-      /e\.key\.toLowerCase\(\) === "s"\) \{ e\.preventDefault\(\); commitFocused\(\); if \(state\.dirty && !\$\("#save"\)\.disabled\) \$\("#save"\)\.click\(\); return; \}/,
-    );
-  });
-});
-
-// (fails before: yes — the bug hunt of 10-30, DESK-9's siblings: the console's Copy base URL, Home and Docs wrote
-// `http://::1:20300` and `http://:::20300` for an IPv6 host, addresses no client can read)
-test("serverBase: the console's address for every host a server listens on", () => {
-  assert.equal(serverBase({ host: "127.0.0.1", port: 20300 }), "http://127.0.0.1:20300");
-  assert.equal(serverBase({ host: "0.0.0.0", port: 20300 }), "http://localhost:20300");
-  assert.equal(serverBase({ host: "::", port: 20300 }), "http://localhost:20300");
-  assert.equal(serverBase({ host: "::1", port: 20300 }), "http://[::1]:20300");
-  assert.equal(serverBase({ host: "fe80::1", port: 8 }), "http://[fe80::1]:8");
-  assert.equal(serverBase({ host: "box.lan", port: 8 }), "http://box.lan:8");
-  for (const host of ["::1", "fe80::1"]) assert.doesNotThrow(() => new URL(serverBase({ host, port: 1 })));
-});
-
-// (fails before: yes — the typecheck of src/ui/app.js, 12-02: the failover list of the route editor and of the
-// virtual-model builder (`failoverRows`) named each provider's kind with `kindOf`, which the console never imported, so
-// either threw a ReferenceError as it drew a configured provider)
-test("the console imports every helper of the dashboard kit it calls", () => {
-  const app = readFileSync(join(ROOT, "src/ui/app.js"), "utf8");
-  const imported = new Set([...app.matchAll(/^import \{([^}]*)\} from/gm)].flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop())));
-  /** @param {string} s */
-  const esc = (s) => s.replace(/\$/g, "\\$");
-  /** @type {string[]} */
-  const missing = [];
-  for (const dir of ["src/ui/lib", "src/ui/components"])
-    for (const file of readdirSync(join(ROOT, dir)).filter((f) => f.endsWith(".js")))
-      for (const [, name] of readFileSync(join(ROOT, dir, file), "utf8").matchAll(/^export (?:async )?(?:function\*?|const|let|class) ([\w$]+)/gm))
-        if (new RegExp(`(?<![\\w.$])${esc(name)}\\(`).test(app) && !imported.has(name) && !new RegExp(`(?:function|const|let|var|class) ${esc(name)}\\b`).test(app))
-          missing.push(`${name} (${dir}/${file})`);
-  assert.deepEqual(missing, [], "called in src/ui/app.js, never imported there");
 });

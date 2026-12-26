@@ -26,6 +26,7 @@ import { estimateTokens, estimateBodyTokens } from "../src/core/tokens.js";
 import { switchPick } from "../src/core/card-picks.js";
 import { flattenMessages, withShared } from "../src/core/wire/flatten.js";
 import { NODE } from "./helpers/runtime.js";
+import { calibSnapshot } from "../src/services/token-calib.js";
 
 const quiet = () => {};
 /** JSON lines of a file, oldest first. @param {string} file */
@@ -875,7 +876,7 @@ describe("through the app: a switch into an agent", () => {
       assert.equal(body.switchQuestion.handoff, null, "none to write");
       const made = await shim.api(turns.replace(/\/turns$/, "/compact"), { method: "POST", body: { method: "summary", once: { writer: "session" }, by: "last" } });
       assert.equal(made.status, 409, await made.clone().text());
-      assert.equal((await made.json()).error, 'm-1, the model that answered last, cannot write the summary now: its upstream "m" is switched off. Switch it on on the Upstreams page.');
+      assert.equal((await made.json()).error, 'm-1, the model that answered last, cannot write the summary now: its upstream "m" is switched off. Switch it on in Settings › Providers.');
     } finally {
       await put(cfg.upstreams);
     }
@@ -1172,7 +1173,7 @@ describe("through the app: a switch into an agent", () => {
   test("an agent's turn teaches the token estimator nothing: what it states is its own context's count, not this body's", async () => {
     const say = await chat();
     for (const t of ["one", "two", "three"]) await say(`${t} ${"words ".repeat(800)} ~holds 900`, { model: { name: "ag/fake-big" } });
-    const learned = /** @type {any[]} */ (await json("/api/token-calib"));
+    const learned = /** @type {any[]} */ (calibSnapshot());
     assert.deepEqual(learned.filter((e) => String(e.key).startsWith("ag")).map((e) => e.key), []);
   });
 });
@@ -1242,7 +1243,7 @@ describe("through the app: an agent's model weighed on the scale its turns' mode
     const first = await chat();
     for (const t of ["one", "two", "three"]) await first(long(t));
     await first("~counted real-model", { model: { name: "cc/alias" } });
-    const learned = /** @type {any[]} */ (await json("/api/token-calib"));
+    const learned = /** @type {any[]} */ (calibSnapshot());
     const own = learned.find((e) => e.key === "api::real-model");
     assert.ok(own && own.f === 0.5 && own.n >= 3, JSON.stringify(learned));
     assert.deepEqual({ ...learned.find((e) => e.key === "cc::alias"), at: 0 }, { key: "cc::alias", as: "real-model", from: "api::real-model", f: 0.5, n: own.n, at: 0 });

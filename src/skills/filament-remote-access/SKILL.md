@@ -39,7 +39,7 @@ it, set up, kept running and updated: the skill **filament-servers**.
   the certificate the link names. An address with no scheme is https, except a loopback one (an SSH tunnel), which is
   http. Plain http from another machine never carries a code or a token. Then any command goes there with
   `--machine <name>`: `filament status --machine Studio`.
-- **This computer's own browser**: `filament open [console] [--no-open]` pairs it at `filament-<12 hex>.localhost`.
+- **This computer's own browser**: `filament open [--no-open]` pairs it at `filament-<12 hex>.localhost`.
   Safari cannot open that name: use Chrome, Firefox, Edge or the app. While the app runs, the tray's **Open in
   browser** does it.
 
@@ -183,7 +183,7 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
 | `filament machines wake <machine>` | no |
 | `filament connect <one of your machines>` (no code; refused while the app runs) | no |
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
-| `filament open [console] [--no-open]` (pairs this computer's browser) | no |
+| `filament open [--no-open]` (pairs this computer's browser) | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
 
 Reads only is not runs unasked: of these, your shell runs only `filament status` unasked, and only with `--json` or

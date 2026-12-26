@@ -443,12 +443,12 @@ export class ActivityRenderer {
     this.agentName = agentName;
     // `null`/undefined means "not set" → glyphs on. Only an explicit false turns them into words.
     this.icons = icons !== false;
-    // Per-mode defaults, overridable from the dashboard (§10) without the caller knowing which mode is active.
+    // Per-mode defaults, overridable from the app (§10) without the caller knowing which mode is active.
     this.quiet = toolMode === "quiet";
     this.verbose = toolMode === "verbose";
     this.diffStyle = diffStyle || (this.quiet ? "summary" : "fenced"); // summary | fenced | off
     this.outputMode = outputMode || (this.quiet ? "failure" : "always"); // failure | always | never
-    // Whether the dashboard set the output mode explicitly. In quiet mode a failure already carries its exit code and
+    // Whether the app set the output mode explicitly. In quiet mode a failure already carries its exit code and
     // last lines on the `✗` line, so a fenced dump on top would be the same text twice — unless you asked for it.
     this.outputModeExplicit = !!outputMode;
     // Files whose diff is shown per call. The mode supplies the default (3, or 8 for verbose); an explicit number
@@ -506,9 +506,9 @@ export class ActivityRenderer {
     }
     return out;
   }
-  // A one-line summary of the turn's tool activity for the record and the dashboard: how many calls, how many
+  // A one-line summary of the turn's tool activity for the record and the app: how many calls, how many
   // progress updates were merged silently, how many failed.
-  // A one-line summary of the turn's tool activity for the record and the dashboard: how many calls, how many
+  // A one-line summary of the turn's tool activity for the record and the app: how many calls, how many
   // progress updates were merged silently, how many failed, and how the work was routed.
   // `leakRate` is §10's steering measurement: the share of calls the agent made with its OWN tools instead of
   // Filament's, which is the number that decides whether a steered hybrid beats a uniform quiet feed. It is `null`

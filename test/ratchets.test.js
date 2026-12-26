@@ -61,6 +61,9 @@ const pluginFiles = pluginProjects
   .sort();
 const read = (f) => readFileSync(join(ROOT, f), "utf8");
 
+/** The pages Filament serves, and the app's sheet. */
+const PAGES = ["src/ui/harness.html", "src/ui/harness.css", "src/ui/pair.html", "src/ui/embed.html", "src/ui/tray-card.html"];
+
 // What the tree measures right now.
 function measure() {
   const innerHtml = {},
@@ -68,7 +71,7 @@ function measure() {
   for (const f of srcFiles)
     if (f.startsWith("src/ui/")) innerHtml[f] = (read(f).match(/innerHTML/g) || []).length;
   // Resource references only: the SVG xmlns in the favicon is a namespace, not a fetch.
-  for (const f of ["src/ui/index.html", "src/ui/style.css"])
+  for (const f of PAGES)
     externalUrls[f] = (
       read(f).match(/(?:href|src)="https?:\/\/|url\(\s*["']?https?:\/\/|@import\s+["']https?:\/\//g) || []
     ).length;
@@ -467,11 +470,11 @@ describe("ratchets: layer contracts", () => {
   });
   // How models did is a record the owner reads, never a ranking Filament acts on (HarnessV3-Memory M7-D54): memory's
   // service alone keeps and reads outcomes — a writer hands it one (`recordOutcome`) — and the outcomes route and the
-  // two pages it answers alone show them. Nothing in the pipeline, the routing or the agent loop reads one. The press
+  // page it answers alone show them. Nothing in the pipeline, the routing or the agent loop reads one. The press
   // table names the route among its rows, as it names every row of the admin API (http/admin/press.js): it asks the
   // route nothing, so the route's name alone is its to write, and every other reading is refused it as anywhere.
   test("nothing outside memory and the outcomes route reads how models did (M7-D54)", () => {
-    const shows = new Set(["src/http/admin/memory.js", "src/ui/lib/outcomes.js", "src/ui/harness/library/memory.js", "src/ui/pages/memory-outcomes.js"]);
+    const shows = new Set(["src/http/admin/memory.js", "src/ui/lib/outcomes.js", "src/ui/harness/library/memory.js"]);
     const names = new Set(["src/http/admin/press.js"]);
     const offenders = [];
     for (const f of srcFiles.filter((f) => !f.startsWith("src/services/memory/") && !shows.has(f)))
@@ -768,10 +771,10 @@ describe("ratchets: the dashboard", () => {
     for (const f of srcFiles.filter((f) => f.startsWith("src/ui/")))
       execFileSync(NODE, ["--check", join(ROOT, f)], { stdio: "pipe" });
   });
-  test("index.html references files that exist", () => {
-    const html = read("src/ui/index.html");
-    for (const m of html.matchAll(/(?:src|href)="\/ui\/([^"]+)"/g))
-      assert.ok(existsSync(join(ROOT, "src", "ui", m[1])), `index.html references missing /ui/${m[1]}`);
+  test("every page references files that exist", () => {
+    for (const page of PAGES.filter((f) => f.endsWith(".html")))
+      for (const m of read(page).matchAll(/(?:src|href)="\/ui\/([^"]+)"/g))
+        assert.ok(existsSync(join(ROOT, "src", "ui", m[1])), `${page} references missing /ui/${m[1]}`);
   });
   test("innerHTML sinks stay within budget (unlisted files: 0)", () => {
     const over = Object.keys(current.innerHtml)
@@ -859,7 +862,7 @@ describe("ratchets: the dashboard", () => {
     }
     assert.deepEqual(offenders, []);
   });
-  test("external URLs in the dashboard shell stay within budget (the fonts; 0 once self-hosted)", () => {
+  test("external URLs in the pages stay within budget (the fonts; 0 once self-hosted)", () => {
     const over = Object.keys(current.externalUrls)
       .filter((f) => current.externalUrls[f] > budgetOf("externalUrls", f))
       .map((f) => `${f}: ${current.externalUrls[f]} > ${budgetOf("externalUrls", f)}`);

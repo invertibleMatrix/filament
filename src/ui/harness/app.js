@@ -134,10 +134,11 @@ import { createReplayHold } from "./lib/replay-hold.js";
 import { createHeldSteers } from "./lib/held-steers.js";
 import { pictureUrl, SENT_TYPES } from "./lib/picture-view.js";
 import { createSpeedMeter, pausesWriting } from "./lib/speed.js";
-import { isScreen, libraryOf, newChatFolder, onScreen, onShare, parseRoute, routeFor } from "./lib/router.js";
+import { isScreen, libraryOf, newChatFolder, onScreen, onShare, parseRoute, placeOfOld, routeFor } from "./lib/router.js";
+import { docNamed, openDocs } from "./views/docs-reader.js";
 import { leaveHeld, leaving, routeMayApply } from "./lib/leave-guard.js";
 import { chatLinks, openChatThere, setThereWay } from "./lib/chat-open.js";
-import { createCatalogueKeeper, CONSOLE_WINDOW } from "./lib/catalogue.js";
+import { createCatalogueKeeper } from "./lib/catalogue.js";
 import { renderSettings } from "./settings/page.js";
 import { renderLibrary } from "./library/page.js";
 import { leaveSpace, placesFirst, renderSpace, spaceForAsk } from "./space/space.js";
@@ -206,8 +207,6 @@ import { createEnvelopeLine, envelopeLineOf } from "./conversation/envelope-line
 import { createWatchLine, watchLineOf } from "./conversation/watch-line.js";
 import { renderExplain } from "./conversation/explain.js";
 import { WORDS } from "./lib/words.js";
-
-// The harness owns its look (harness.css). Dashboard theme/accent keys stay on the console.
 
 /**
  * What the chats the page let go of take back when they open again, by their session (lib/release.js): the view each
@@ -4996,7 +4995,7 @@ const widgetContext = {
   command: (text) => { void sendOrQueue(text); },
   addLine: (line) => addLine(line),
   sessionRow: (id) => (state.sessions || []).find((/** @type {any} */ s) => s.id === id) || null,
-  openPage: (page) => { window.open(`/ui/index.html#${page}`, "_blank", "noopener"); },
+  openSettings: (section) => { location.hash = routeFor("settings", { section }); },
   // The open chat's model, a new chat's too, which has one before its first message: the sheet needs no session.
   openModelPricing: (missing) => {
     if (viewOnlyPage()) return void toast(VIEW_ONLY_REFUSED, "err");
@@ -5209,7 +5208,6 @@ const commandCenter = createCommandCenter({
     { id: "theme", label: "Switch theme to dark/light", icon: "moon", tone: "var(--color-sys-purple)", shortcut: "theme", when: () => !themeHinted(), run: () => setThemePref(document.documentElement.classList.contains("theme-zai-dark") ? "light" : "dark") },
     { id: "task-prev", label: WORDS.previousChat, icon: "chevronUp", tone: "var(--color-sys-gray)", shortcut: "task-prev", run: () => sidebar.cycleTask(-1) },
     { id: "task-next", label: WORDS.nextChat, icon: "chevronDown", tone: "var(--color-sys-gray)", shortcut: "task-next", run: () => sidebar.cycleTask(1) },
-    { id: "console", label: "Open Filament console", icon: "externalLink", tone: "var(--color-sys-teal)", run: () => window.open("/ui/", CONSOLE_WINDOW) },
     { id: "welcome", label: "Welcome tour", icon: "sparkles", tone: "var(--color-sys-blue)", when: () => !viewOnlyPage(), run: () => openTour() },
     // The first-run tips once more (Product's review of 11-09): each shows again as its moment comes.
     { id: "tips", label: "Show tips again", icon: "sparkles", tone: "var(--color-sys-blue)", when: () => !viewOnlyPage() && !POPPED, run: () => void coach.reset().then(() => toast("Tips show again, each as its moment comes"), (e) => toast(e?.message || String(e), "err")) },
@@ -7147,7 +7145,7 @@ function catchUpOnShow() {
     if (c?.chainId && !c.live && !opening.has(c)) void followElsewhere(c);
   });
 }
-// The open chat's settings document moved elsewhere (the dashboard, another tab, a `/set`): the feed says so with the
+// The open chat's settings document moved elsewhere (another tab, a `/set`): the feed says so with the
 // new hash, the view reads the document again unless it holds that hash, and every widget repaints from it (BUG-10
 // P9). Another chat's view is read when it is opened.
 onBus((msg) => {
@@ -9355,7 +9353,7 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
   if (!model && !GUEST) {
     // With no model at all, the picker opens on its Connect a model (LD-D4).
     composer.openModel?.();
-    return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one in the console, from the model picker");
+    return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one from the model picker");
   }
   const chip = folderIn.value.trim();
   if (chip && chip !== chat.cwd) {
@@ -11717,7 +11715,7 @@ async function boot() {
   const stateReady = api("/state")
     .then(tookState)
     .catch(() => stateAgain(1000));
-  // The picker's tab labels are the upstream's name as the dashboard spells it (SpaceX), not its id — two that share a
+  // The picker's tab labels are the upstream's name as Settings spells it (SpaceX), not its id — two that share a
   // name with their ids beside it (`sourceNames`). The rows are objects kept by reference, so this can run before or
   // after the list lands — the menu reads them live.
   const nameModels = () => {
@@ -11730,7 +11728,7 @@ async function boot() {
   /** @type {Record<string, any>} */
   let listings = {};
   const nameMachines = () => composer.setMachines(machinesOf(state.config?.upstreams, listings));
-  // The catalogue and the families the picker offers (what each model can do, as the Upstreams page tuned it). The
+  // The catalogue and the families the picker offers (what each model can do, as Settings › Providers tuned it). The
   // selected model and its tuning are the session's, so a re-read changes what is offered, never what is chosen.
   const catalogue = createCatalogueKeeper({
     read: () => api("/models?all=1"),
@@ -11754,7 +11752,7 @@ async function boot() {
       if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
     },
   });
-  // A save or reload anywhere (the dashboard tunes a model's reasoning, fast mode or windows) re-reads it; so does
+  // A save or reload anywhere (Settings › Providers tunes a model's reasoning, fast mode or windows) re-reads it; so does
   // coming back to a tab whose copy is older than 30 s, and — for a tab left open whose stream reconnected and missed
   // a save — any copy older than five minutes. A read that failed counts as stale.
   // A save, or the discovery a save started (Providers P0), changes what the picker offers.
@@ -11796,6 +11794,8 @@ async function boot() {
   if (!POPPED && !ALONE && !viewOnlyPage()) startHourlySweep({ onToast: toast });
   // A chat exists before any route runs, so a settings overlay always has a conversation underneath it. The route is
   // read first: newChat rewrites the address, and a bookmarked task would be lost if it were read after.
+  const old = placeOfOld(location.hash);
+  if (old) history.replaceState(history.state, "", old.hash);
   const initial = parseRoute(location.hash);
   // The Start's kept words come back in the folder they were typed for, not the folder used last (state.js startKept).
   // Skip creating a throwaway Start chat when the initial deep link opens its own chat directly.
@@ -11805,6 +11805,7 @@ async function boot() {
   /** Whether the tour opened by itself, asked: the tips wait for it. @type {Promise<unknown>} */
   let tourAsked = Promise.resolve();
   applyRoute(initial);
+  if (old?.docs !== undefined) void openDocs(docNamed(old.docs));
   booted = true;
   siteReady();
   // Compact, a page opened at a chat's address — reloaded on it, or sent to it — shows that chat, not the chats.

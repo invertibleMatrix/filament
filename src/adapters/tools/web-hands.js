@@ -560,7 +560,7 @@ async function endpointSearch(template, query, most, net) {
   if (r.status >= 400) throw new HandError(`the search endpoint answered HTTP ${r.status} (${host})`);
   // A challenge page with no result on it — whatever links it has, which the last-resort read would take for results.
   if (BOT_CHECK.test(r.body) && !/\bresult__a\b/.test(r.body))
-    throw new HandError(`${host} refused the search as automated (its bot check): try again later, or have the person set a search service with its key in the console's Settings › Agent loop (agentLoop.web.searchProvider and searchApiKey)`);
+    throw new HandError(`${host} refused the search as automated (its bot check): try again later, or have the person set a search service with its key in Settings › Agent loop (agentLoop.web.searchProvider and searchApiKey)`);
   return { rows: parseSearchResults(r.body, r.contentType).slice(0, most), host };
 }
 

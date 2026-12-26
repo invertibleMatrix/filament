@@ -17,8 +17,8 @@ description: Load it when the person asks where a setting is, what a row in Sett
    comes from; from a shell, `filament set <path> <value>` with `--chat <id>`, `--project <folder>` or `--defaults`.
    A chat's sheets (its Overview, its context ring, the Start board) change the same values.
 5. **Filament** pages hold Filament's own configuration; `filament settings set <path> <value>` sets the same fields
-   (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, the request rules the console's
-   Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`…, never `rules.headers.set`), and
+   (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, the request rules
+   (`rules.resilience.failover`, `rules.cache.ttl`…, never `rules.headers.set`), and
    `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`, `codingAgents.autoUpdate`,
    `codingAgents.newest`);
    `filament settings get <path>` reads any.
@@ -109,7 +109,7 @@ told words, the web and context are each chat's.
 | **Model** | `memory.models.summarizer`, `memory.models.effort` | `filament memory models` lists choices. Auto skips agents. |
 | **The engine** | | Install, Restart, Uninstall |
 | **Recall by meaning** | `memory.engine.embeddings` | |
-| Backups: **Back up daily**, **Backup folder**, **Hour of day**, **Backups kept** | `memory.backups.enabled`, `memory.backups.folder`, `memory.backups.hour`, `memory.backups.keep` | |
+| Backups: **Back up daily**, **Backup folder**, **Hour of day**, **Backups kept**, **Copies kept** | `memory.backups.enabled`, `memory.backups.folder`, `memory.backups.hour`, `memory.backups.keep` | |
 | **Memory folder** (Advanced) | `memory.folder` | |
 
 Memory's off switch is Experimental's **Use memory** (`filament memory on|off`). Skill **filament-memory**.
@@ -147,7 +147,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Reader model** | `agentLoop.readerModel`: who reads for `delegate_read` |
 | Result cap, tree snapshots | `agentLoop.resultCapChars`, `agentLoop.treeSnapshots` |
 | **Steps before it says where things stand** | `agentLoop.quietSteps`: wordless replies before words are asked for (5; 0 never) |
-| **Variables passed to commands** | `agentLoop.envPass`: the names; each row says where its value comes from, **Set value…** seals one (`PUT /api/env-pass/<name>`), **Forget value** drops it |
+| **Variables passed to commands** | `agentLoop.envPass`: the names; **Set value…** seals one (`PUT /api/env-pass/<name>`), **Forget value** drops it |
 | **Where they edit** | `agentLoop.subagents.workspace`: Auto, Patch, Worktree, Session folder |
 | **How soon they compact** | Set in Library › Agents, under **Every sub-agent** |
 | Library › Agents › **Sub-agents compact by** | `agentLoop.subagents.lineMost`: where a sub-agent's context compacts, in tokens (400K; 20K or more; **No ceiling**, 0: 85% of its window). For those started after |
@@ -178,11 +178,12 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Start fresh after a cold cache** | `experimental.freshAfterCold` (on): a coding agent's session whose cache went cold, or one switched back to, starts fresh from Filament's copy, unless it holds little; off, it goes on in its old session |
 | **Compact idle chats before their cache ends** | `experimental.idleCompaction`: off by default |
 | **Cursor through its SDK** | `experimental.cursorSdk` |
-| About › **Version**, **Updates**, **Running for**, **Restart Filament**, **Open the console**, **Records** | |
+| About › **Version**, **Updates**, **Running for**, **Restart Filament** | |
 
-The console (About › **Open the console**) holds the rest: Settings › Server (`server.maxBodyBytes`), Observability
-(`observability.logFile`, `observability.ops.logFile`: a file's name inside the data folder; a whole path, or one
-outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Routes and Upstreams.
+**All settings** holds every one, with a search and those **Set by you**: `server.maxBodyBytes`, the logs' files
+(`observability.logFile`, `observability.ops.logFile`: a name inside the data folder, never a path outside it),
+`agentLoop.systemPrompt`, the rules. **Edit as text** changes routes and upstreams, and first says what a save would
+change. **Requests** lists every model call.
 
 ## Change one for the person
 
@@ -199,7 +200,7 @@ outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Rou
 4. The model new chats start on: `filament set model.name <model> --defaults` (`filament models` lists the names),
    kept for the data folder as General's row is.
 5. A key, a password or a sign-in: never ask for it in the chat. Where your chat has the `secret` tool, ask with it
-   (skill **filament-tools**); else say where the person types it (the provider's page, the console's Settings).
+   (skill **filament-tools**); else say where the person types it (the provider's page, Settings › All settings).
    An MCP server's or a language server's credentials (`plugins.mcp`, `lsp.servers`) show as a placeholder in
    `/settings`, a `/set`'s reply and its change card; a `/set` that sends the placeholder back keeps the stored value,
    and one typed into `/set` is masked in the transcript.

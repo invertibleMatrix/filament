@@ -126,7 +126,7 @@ export async function parseAndAuthenticate(ctx, { config, checkInboundAuth, read
     sendJson(
       res,
       404,
-      errorBody(format, 404, `no route matches model "${body.model}". Add one on the Routes page.`),
+      errorBody(format, 404, `no route matches model "${body.model}": pick another model, or connect its provider in Settings › Providers.`),
     );
     return "replied";
   }

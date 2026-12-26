@@ -3,10 +3,10 @@
 *Everything the memory system does, from the moment a request arrives to the moment a fact is learned from it, with
 every mechanism explained. Written for a reader who is comfortable with algorithms and data structures but has not
 worked with language models; every model term is defined the first time it matters. The last chapter maps each
-number in the console back to the mechanism that produced it.*
+number in the app back to the mechanism that produced it.*
 
 This guide describes the code in `src/services/memory/` (the older `src/memory-*.js` and `src/archive.js` paths it
-names are one-line shims to it), `sidecar/mnemosyne_sidecar.py` and the console's Memory page
+names are one-line shims to it), `sidecar/mnemosyne_sidecar.py` and the app's Library › Memory
 (`src/ui/pages/memory.js`). The harness shows the same memory in its Memory instrument and inspector tab. Where a number is a default you can change, the configuration key is named in brackets, for
 example [`memory.autopilot.turnTokens`]; the full key list is in chapter 13.
 
@@ -32,7 +32,7 @@ example [`memory.autopilot.turnTokens`]; the full key list is in chapter 13.
 16. Imports
 17. Backups and restore
 18. Observability: the trace, the benchmark, memory's own model usage
-19. The console and the harness, element by element
+19. Where to see it: the app, element by element
 20. Worked examples
 21. Troubleshooting
 
@@ -145,7 +145,7 @@ never serves one: rows the engine wrote on its own are fenced off (chapter 9.4).
 them: what holds of you in every project is a memory of yours of no project (chapter 5.7, step 3; chapter 9.3, step 12).
 
 **Triples, knowledge graph.** Subject-predicate-object facts the engine can extract. Filament reads their count for the
-console and does not write them directly.
+app and does not write them directly.
 
 **Importance, veracity, scope, source, pin.** Fields on every engine memory. *Importance* (0 to 1) weighs ranking.
 *Veracity* is `stated` (the user said it) or `inferred` (a model guessed it). *Scope* is `global` for everything
@@ -167,7 +167,7 @@ learner reads it (chapter 5.10).
 **Learner.** The code that calls memory's model at session boundaries. Chapter 9.
 
 **Session, chain.** One conversation as memory sees it, across all its requests and legs. The code calls it a *chain*;
-the console says *session*. Chapter 3.
+the app says *session*. Chapter 3.
 
 **Turn.** One user message plus everything it caused, up to the final answer.
 
@@ -179,10 +179,10 @@ the head of the conversation: 5.7).
 **Learned item.** A typed piece of knowledge (decision, rule, convention, preference, fact, thread, procedure) Filament keeps in
 its own table and mirrors to the engine: the record of truth, which the engine copy follows. It carries where it came
 from (its *origin*: you, your correction, your words an agent quoted, a model's tool call, a sub-agent, the learner,
-an import, the owner in the console) and its status: `inferred` until you confirm it, `confirmed`, or retired — `dismissed` (never
+an import, the owner in the app) and its status: `inferred` until you confirm it, `confirmed`, or retired — `dismissed` (never
 true) or `superseded` (replaced by a correction, which it names). A retired item is kept with who retired it, why and
 when, and its engine copy is invalidated, never deleted; every change of status is in its history (`@mem history
-<id>`). Every write says who asks: you (`@mem`), the owner (the console), a model's tool call, an agent, or the
+<id>`). Every write says who asks: you (`@mem`), the owner (in the app), a model's tool call, an agent, or the
 learner, and your word and the owner's stand while a model's or an agent's is a note.
 
 **Slot.** The one thing a learned item gives a value of, when it gives one: "subject · attribute" within its project,
@@ -331,7 +331,7 @@ in, `{"id": 7, "ok": true, "result": [...]}` out. The sidecar processes requests
 connection; long operations (export, import, backup, reindex, diagnose, hygiene clean) run on a worker thread
 so a quick recall is never stuck behind them. No call has a clock: a call ends with the engine's answer, its error or its exit, however long the engine works on it. A turn waits on memory for a minute in all (briefing, related memory): its live view says so ("recalling memory"), "Send without it" sends it on at once, and past the minute it goes on by itself, its record saying memory took longer than 60 s; what memory was doing finishes unwaited. A model's memory tool call is waited on as long, its result saying so past it. The sidecar answers a `ping` on its own stdin thread whatever it is doing; Filament pings an engine silent for 5 s with calls in flight, and one that answers nothing for a minute has stalled: logged once, recorded, restarted as **Restart** does, each call in flight ending in words, and Memory → Engine and Settings' engine row say when and with which calls. A crash restarts the
 sidecar with a back-off of 1, 5 and 30 seconds; three failures in a row mark the engine *degraded*, and the brain
-runs on the archive alone until the next successful start. An engine that hangs on a call while it still answers pings crashes nothing, and no clock ends that call: **Restart**, on Memory → Settings' engine row and on the Live tab's engine panel
+runs on the archive alone until the next successful start. An engine that hangs on a call while it still answers pings crashes nothing, and no clock ends that call: **Restart**, on Settings › Memory's engine row
 (`POST /api/memory/engine/restart`), ends its process and starts it again at once, with no failure counted. An engine that stalls again within ten minutes of a stall-restart is stopped instead and counted as a failure, with the back-off; one that stalls each time it starts is degraded by its fourth stall and left stopped, every call saying why, until **Restart**. Each call
 in flight ends saying the engine was restarted, and a turn that waited on its recall goes on without it. Every
 failure path returns the request to the normal flow with a note on its record. A turn of a chat Filament composes
@@ -505,7 +505,7 @@ path: the client waits for it. In practice the whole chapter costs a few millise
 (chapter 18 shows the measured numbers per request); the first request after an engine start pays the engine's start
 time, about a second, once.
 
-Each step names the **trace step** the console shows for it (chapter 18).
+Each step names the **trace step** Settings › Requests shows for it (chapter 18).
 
 ### 5.1 Arrival and routing
 
@@ -676,7 +676,7 @@ short task ("fix lint") has its words, and is recalled for. The blocks are assem
    said, corrected or confirmed, one a line with its id like any memory: six at most, in a tenth of the budget, one in
    a slot about you first (e1, f5).
    - **Where they come from:** a fact a project learned about you that you chose to keep everywhere (chapter 9.3,
-     step 12), one set on the console's Memory page (*Identity facts*), or one you said outside any project (the
+     step 12), one set as an identity fact (chapter 19.5), or one you said outside any project (the
      Library's *Remember something*, everywhere).
    - **Not here:** your rules, preferences and conventions of no project, which are among your rules (step 2); the
      engine's canonical facts, which Filament no longer reads.
@@ -858,7 +858,7 @@ For every message that is a person speaking and holds a word to search by:
      goal.
 5. **Errata** (trace `errata attached`): one line per memory leads the block, in two cases:
    - **Retired:** a memory this session was shown in the last 14 days has been retired since, by a correction in
-     another session, the model's `correct` or `forget`, or you in the console. The line reads: `Memory correction:
+     another session, the model's `correct` or `forget`, or you in the app. The line reads: `Memory correction:
      [i12] "the staging server is in eu-west-2" no longer holds — now [i40] "… eu-central-1 …" (the user,
      2026-10-02).` Who retired it is the user (you, or the person in a chat), Filament (the learner or the curator),
      an agent that is a finder by its name and what it is (`Cursor, an agent over MCP`, a sub-agent), else an
@@ -930,13 +930,13 @@ pinned when confirmed or a rule. The engine write is fire-and-forget: it complet
 remember · background` in the *later* phase) and the item is then linked to its engine id. Texts under 8 characters
 are ignored. **A memory's text is stored whole**: as written, trimmed at its ends, its lines kept, up to **2,000
 characters** (`MEMORY_CHARS`, brain.js), whatever its kind. Remember and correct (the tools, `@mem remember` and
-`@mem correct`, the Memories tab, the console) refuse a longer text in words that give the limit and the length sent
+`@mem correct`, Library › Memory, the command line) refuse a longer text in words that give the limit and the length sent
 ("a memory holds 2,000 characters at most, and this text is 2,345: say it shorter, or split it into memories of their
 own"); a learning run counts such an item refused (`long` in its Activity row and its operation) and files nothing of
 it. A procedure keeps its steps within 1,200 characters, its last ones left out past that and said so. An engine row
 adopted as a claim keeps its words whole, however long: the row holds them already, nobody is there to say them
 shorter, and a cut claim would no longer read as its row. What shows a memory (a line, a preview, a prompt to
-memory's model) cuts its own copy to fit; the stored text stays whole. Your remember (`@mem remember`, the Memories tab) of a text you
+memory's model) cuts its own copy to fit; the stored text stays whole. Your remember (`@mem remember`, Library › Memory) of a text you
 had retired brings it back with its own engine copy restored, and says it stands again; a model's remember never brings
 one back.
 
@@ -1244,7 +1244,7 @@ briefing's showing, once a session. When each memory was last used is kept too (
 reads it (chapter 9.3, step 10): every use sets it, a session's later uses of its briefing's memory each as it comes,
 and a fork's, whose briefing is its parent's and has no showing of its own to credit.
 
-**Metrics.** Memory → Activity's "What memory showed, and what the work used" reads `GET /api/memory/metrics?days=`
+**Metrics.** What memory showed, and what the work used, is `GET /api/memory/metrics?days=`
 (7, 30 or 90 days on the page; 1 to 365 through the API): per layer — briefing, turn block, pitfalls and open threads on
 a tool call, corrections, a sub-agent's brief — what was shown, how much was judged and used, the tokens and tokens a
 turn, and the showings of a memory the session had been shown already; then the use rate by whose memory it is (your
@@ -1256,7 +1256,7 @@ ones) were not used. In `conservative` mode [`memory.autopilot.mode`], a memory 
 showings is dropped from autopilot retrieval, and every unused showing lowers its score by 0.05. Only facts, plain
 memories and past words fade: **rules, preferences, conventions and anything you confirmed never do** — an obeyed rule
 is not echoed, and silence is no evidence against it. Explicit searches (`@mem recall`, the search tool, the
-console) ignore the fade and still find everything. A single use resets the count.
+app) ignore the fade and still find everything. A single use resets the count.
 
 ### 7.3 Later, in the background
 
@@ -1318,8 +1318,8 @@ records as the call returns. A turn's sub-agents are outcomes of their own, so a
 memory to stay out (`x-filament-memory: off`). Rows go with their session when you delete it, and are
 pruned after 365 days when memory opens.
 
-**Where to read it:** Memory → Overview's *How models did* (chapter 19.4) and the harness's Settings → Memory →
-*Models* (chapter 19.12), both from `GET /api/memory/outcomes?project=&days=&kind=`: the last `days` (1 to 365, 30 by
+**Where to read it:** Library › Memory's
+*Models* (chapter 19.2), from `GET /api/memory/outcomes?project=&days=&kind=`: the last `days` (1 to 365, 30 by
 default), in one workspace or everywhere, of one kind or all. Grouped by model and kind, each group gives its runs; how
 many were done, failed, stopped, corrected and held; its median rounds and median time; its tokens; its cost in all
 and per priced run; and the same counts by what each run did.
@@ -1433,7 +1433,7 @@ This holds for every automatic recall (the briefing, the turn block, a sub-agent
 for a search that does not ask for more. A chat in no folder has no project of its own: the conversations in none are
 every app's and every chat's, so it is recalled the claims that hold in every project alone, and no words typed in
 another chat. Memory crosses projects only when a search asks for it (`everywhere`: the search tool's `all_projects`,
-`@mem recall`, the console's own search): every project's memory, the request's own ranked first, and each line of
+`@mem recall`, the owner's own search): every project's memory, the request's own ranked first, and each line of
 another project names it (`project: <name>` in a search's results, *project <name>* on a line; a chat in no folder's
 as *(no folder)*). A caller that could not read every session never crosses, asked or not.
 
@@ -1529,7 +1529,7 @@ search, apart from the few bounded calls chapter 9.5 names.
 | idle | A chain that had a turn finished has been quiet for [`memory.capture.idleMinutes`] (30); checked every 60 seconds | `idle` |
 | compaction | A compaction a window adopted was written: the harness's line, Compact now (`/compact` too) or `/autofit`; a client's own summary. Not a loop's round fold or a fork's brief | `compaction`, with its door: `line`, `manual`, `autofit` or `client` |
 | manual | `POST /api/memory/learn/<chain>` | `manual` |
-| backfill | After an import, or Memory → Settings → *Learn from imported sessions*: every chain never learned from, newest first, one run per chain, not bound by the daily cap | `backfill` |
+| backfill | After an import, or **Let memory read them** in Settings › Import: every chain never learned from, newest first, one run per chain, not bound by the daily cap | `backfill` |
 | a sub-agent's report | A sub-agent's exchange (its launch or a follow-up) ended done with a report; read on the learner's own line, one report at a time (chapter 9.2, *What a sub-agent found*) | `subagent` |
 
 A compaction's run starts at once, off the hot path, so the turns it stands for are learned before the session goes
@@ -1657,8 +1657,8 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
    [`memory.capture.dailyCap`] (200 items) stops item storage: a capped pass does not move the cursor, and the run
    stops there, so those turns are read again on the next run. A backfill is not capped.
 6. The project's curator pass is queued (9.3), and the chain's `meta.lastLearn` and the learner's run list are
-   updated. The console's
-   Learning runs table reads that list.
+   updated: `GET /api/memory/activity`
+   reads that list.
 
 Cost: one call per pass, two with a retry; a session read at its first compaction is usually a few passes. The prompt
 is the session text, which is new each time, so prompt caching does not help here.
@@ -1823,7 +1823,7 @@ rewriting, goal estimates, compaction summaries and their slices alike.
      same but no group could take, is looked up again next pass, and so is one that stands again after it was
      retired, and both memories of a verdict undone. Undoing a pass looks its memories up again; deleting a memory
      takes its mark. Nothing is looked up while the engine makes its vectors again (a new model, a reindex asked on
-     the console, an import's), with an engine that has none, or when the pass has no call left to judge a pair; a
+     a person, an import's), with an engine that has none, or when the pass has no call left to judge a pair; a
      memory not in the engine yet waits, and a lookup that fails waits for the next pass, behind the others. An engine
      without its vector index (sqlite-vec) gets 20 lookups a pass: each scans every vector it holds.
    - **Never candidates:** two memories holding rival values (`3000` and `8080`, `pnpm` and `bun`), however near
@@ -1927,7 +1927,7 @@ rewriting, goal estimates, compaction summaries and their slices alike.
      summary as it was, write none and make no call; a memory that rises into the 80, falls out or is left for going
      unused is a new set.
    - **Not in it:** your own rules, which the briefing shows first (chapter 5.7 step 2).
-   - **Reading it:** Memory → Projects → *Show*, or `GET /api/memory/dossier?project=<id>`.
+   - **Reading it:** Library › Memory → *Dossier*, or `GET /api/memory/dossier?project=<id>`.
 11. **Patterns across sessions.** One session sees only its own corrections, and the same one given in three sessions
    was three. The curator reads the project's corrections of the last 90 days:
    - what you said to a reply you pushed back on (a turn the learner, or the agent quoting you, marked corrected);
@@ -2048,8 +2048,8 @@ How to answer:
 - `@mem accept q<n>` does what it proposes, as your word, with its history.
 - `@mem reject q<n>` closes it for good: the same question never comes back.
 - Over the API: `POST /api/memory/inbox/<n>` with `{ "answer": "accept" }` or `"reject"`.
-- On the pages: Memory → Memories → *Memory asks* in the console, the Questions view of Settings → Memory and the
-  *Memory asks* section of the session's Memory instrument in the harness (chapter 19.12).
+- On the pages: the Questions view of Library › Memory (chapter 19.2) and the *Memory asks* section of the session's
+  Memory instrument (chapter 19.1).
 
 Until you answer, the memory stays served, marked *in question* (chapter 5.7 step 9), or *said otherwise later* for a
 later value; the later value's own card says *held for your answer* and what it would replace. The first reply's cue
@@ -2074,7 +2074,7 @@ that outranked what you had said. So:
 - Recall never serves an engine-written row (sources `sleep_*` or `memoria_*`, tier `memoria`), fenced or not.
 
 Should the engine still call a model, its calls come back to Filament under `/memory-engine/v1`, are served like any
-other request, tagged purpose `engine`, never captured into memory, and shown on Traffic → **Memory** (labelled
+other request, tagged purpose `engine`, never captured into memory, and shown in Settings › Requests (**Filament**; labelled
 `memory · Memory engine`).
 
 ### 9.5 What is never done
@@ -2213,7 +2213,7 @@ not called (the record shows `command: true` and `local: true`). Prefix [`memory
 | `@mem forget <id>` | Retires a memory by its id (`i<n>`, or `e:<id>` for an engine row): dismissed, kept with who and why, its engine copy invalidated, never deleted; sessions shown it lately get an erratum. Past words (`s:…`) are quotes and cannot be forgotten |
 | `@mem confirm <id>` | Your word that a standing memory is right: it is confirmed (*user confirmed*) and anchored afresh to its files as they are now, so a change it survived is no longer flagged. One confirmed already says so. A retired one is not confirmed back: remembering its words again brings it back |
 | `@mem correct <id> <what is true now>` | Your correction: the new words replace the memory (it is superseded, kept with its history), and the sessions shown it lately hear of it. `@mem forget <id>` retires one with nothing in its place |
-| `@mem history <id>` | A memory's history: its kind, status and trust, its words, its slot and value when it has one, every change with when, who and why (and each session that said it again), and what it replaced or was replaced by. The same as `GET /api/memory/items/<id>/history`, which takes the console's item number or any id a line shows |
+| `@mem history <id>` | A memory's history: its kind, status and trust, its words, its slot and value when it has one, every change with when, who and why (and each session that said it again), and what it replaced or was replaced by. The same as `GET /api/memory/items/<id>/history`, which takes an item's number or any id a line shows |
 | `@mem off` / `@mem on` | Mutes or unmutes this chain: while muted nothing is recalled into it and nothing is captured or learned from it; the archive still records turns |
 | `@mem new` | Rekeys the chain so the next message starts a fresh session for memory. In a chat of the harness's own it rekeys nothing: the chat goes on as this session, and New chat starts fresh |
 | `@mem curate` | Runs the curator on this project now (chapter 9.3) and says what it did: merged, keyed, checked, the corrections' doubts judged, retired, the dossier written, questions raised, model calls, and the pass to undo |
@@ -2288,7 +2288,7 @@ it belongs to. A sub-agent's rounds file on the turn that launched it, as the su
 
 ## 13. Configuration reference
 
-All keys live under `memory` in `config.json` and on Memory → Settings. Saving applies at once: the service reopens
+All keys live under `memory` in `config.json`, on Settings › Memory and Settings › All settings. Saving applies at once: the service reopens
 the folder and the engine with the new values.
 
 | Key | Default | Meaning |
@@ -2317,7 +2317,7 @@ the folder and the engine with the new values.
 | `capture.excludeClients` | `[]` | User-agent prefixes that never get memory. |
 | `capture.excludeModels` | `[]` | Model-name patterns (`*` syntax) that never get memory. |
 | `capture.excludeFolders` | `[]` | Working directories (prefix match) never captured or recalled. |
-| `models.summarizer` | `""` | Memory's model (Settings › Memory › Model): a route name or a virtual model name (chapter 19.9), first for every memory call. Empty = not set: each call takes the chat's compaction model, else the chat's own, else the most recently active chat's (chapter 9.1) — never the cheapest by itself; `off` = none: nothing is learned, the curator works by rule alone. |
+| `models.summarizer` | `""` | Memory's model (Settings › Memory › Model): a route name or a virtual model name (chapter 19.3), first for every memory call. Empty = not set: each call takes the chat's compaction model, else the chat's own, else the most recently active chat's (chapter 9.1) — never the cheapest by itself; `off` = none: nothing is learned, the curator works by rule alone. |
 | `models.effort` | `""` | The effort memory's calls are sent at. Empty = low; `model` = the model's own; else a level. |
 | `curator.enabled` | `true` | Run the curator: a pass once a project is due (something learned since a pass `everyHours` old), and on `@mem curate`. Off: no passes. |
 | `curator.usesModel` | `true` | The curator works with memory's model. Off: by rule alone (the steps that need no model still run, and no dossier is written: the last one stays, and a project with none has it rendered from its memories by kind). |
@@ -2440,8 +2440,8 @@ chain }` on memory's own model calls. `rec.changes` holds the `memory: …` note
 Chats you had in other coding agents come in as ordinary archived sessions: listed in the harness's sidebar and on
 Sessions, loadable with `@mem load`, and a source for learning. The harness's **Settings › Import** is the place for
 it (GUIDE, *Imports*): it lists each agent's chats with how they stand, brings what is new or has grown at **Sync
-now** from the agents you switched on (none is until you do), and one chat or a project's from **Browse**. The console's Memory → Settings → *Import past sessions* is the
-older door: every chat of Claude Code at a click, and an existing Mnemosyne database.
+now** from the agents you switched on (none is until you do), and one chat or a project's from **Browse**. `POST /api/memory/import` is the
+older door: every chat of Claude Code at once, and an existing Mnemosyne database.
 
 | Source | Found at | Becomes |
 |---|---|---|
@@ -2461,8 +2461,8 @@ key `<chain key>~<turn>`, the chain through the last turn both have with an answ
 there, the agent's turns go to the fork. A chain found again is read, not stamped: its `last_at` moves only where its
 turns are written, so one gone on with keeps its own time and its place in the sidebar. Secrets are masked before anything is written. Learning from imported sessions is a backfill
 run (chapter 9): a cheap-model call per imported session, more for a long one. The harness's section starts one only
-when **Memory reads what is imported** is on (off at first) or at **Let memory read them**; the console's door has
-*learn after importing* ticked. Imports run as background jobs with progress, one at a time whichever page started it,
+when **Memory reads what is imported** is on (off at first) or at **Let memory read them**; that route has its
+`learn` on. Imports run as background jobs with progress, one at a time whichever page started it,
 and an import of chats can be stopped: what was written stays. The Overview's Archive card nags until at least three
 sessions exist.
 
@@ -2478,7 +2478,7 @@ is tried again at the next check of its hour, and leaves no folder behind. **Res
 end, then replaces the databases from a chosen backup whole or not at all — each copied in beside the one it replaces
 first, so a damaged backup or a database something still holds leaves memory as it was — and restarts; a manifest that
 names a path rather than a file of its own is refused. The engine software is not part of a backup; a fresh
-install pointed at a restored memory folder adopts it. Memory → Overview and Settings show the destination, the last
+install pointed at a restored memory folder adopts it. Settings › Memory shows the destination, the last
 backup and the list.
 
 ---
@@ -2535,19 +2535,19 @@ Every `engine <op>` step carries `ms`, `ok`, `rows` for list results, `started` 
 
 ### 18.2 The benchmark (*Memory cost per request*)
 
-On Memory → **Activity** (`#memory:activity`). Since W9, Filament's operations are also on Traffic → **System**, and
-memory's model calls on Traffic → **Memory**.
+`GET /api/memory/benchmark` and `GET /api/memory/activity`. What Filament did besides is in `filament log`, and
+memory's model calls are in Settings › Requests.
 
 Over the recent traced requests: requests with memory versus without; median, 95th percentile and worst blocking
 time; blocking share of total request time; engine calls and average time per call; average tokens added; tool rounds
 and their time; how many judged replies used the added memory. The per-request table links each row to its timeline.
 Commands and requests where memory stayed out are listed but excluded from the statistics.
 
-### 18.3 Memory's own model usage (Traffic → **Memory**)
+### 18.3 Memory's own model usage
 
 A record is memory's own when it carries `memoryFor`, set from the `x-filament-memory-purpose` header the learner
 sends, memory's user agent (`filament-memory/…`), or the `/memory-engine/` prefix the engine calls through. Those
-records are excluded from Traffic, Usage, the general daily totals, the timeline and the upstream statistics, and
+records are left out of the requests other tools ask for, of Usage stats' totals, the timeline and the upstream statistics, and
 counted in `memory-usage.json` instead, split by purpose (`learn`, `curate`, `recall`, `signal`, `compact`,
 `engine`) and by upstream and model.
 
@@ -2582,8 +2582,8 @@ A change rolled back leaves no row. The feed keeps 30 days.
   (`i12`, `12`, an engine twin's `e:…`). Words from a past session or an always-allow offer are no claim,
   and the refusal says which.
 - **The pages** hear the same changes on the events stream they already hold (`/api/events`, type `claims`), so a tab
-  never spends a second connection on them. Each reads again only what a change touches (chapters 19.5, 19.11,
-  19.12). When it may have missed one (a skipped message, a reconnect, memory opened again), it reads everything it
+  never spends a second connection on them. Each reads again only what a change touches (chapters 19.1 and
+  19.2). When it may have missed one (a skipped message, a reconnect, memory opened again), it reads everything it
   shows. A page showing a project deleted elsewhere goes where it opens.
 
 An agent that follows memory opens the stream with `?project=`, keeps the last `id`, and reads the card of a claim it
@@ -2596,202 +2596,9 @@ curl -N "http://127.0.0.1:<port>/api/memory/claims/stream?project=<id>"
 
 ---
 
-## 19. The console and the harness, element by element
+## 19. Where to see it: the app, element by element
 
-### 19.1 Home
-
-**Where you left off**: the five most recent sessions (`/api/memory/sessions?limit=5`): title (from the learner, else
-"untitled session"), id, client, turn count, project name, last activity, and the end state: *N open* when the learner
-left open items, *wrapped up* when there is a summary with nothing open, *no end state yet* before any learning run.
-Click a row to open it on Sessions. **Latest** lists client requests only; memory's own calls are not there.
-
-### 19.2 Traffic
-
-The list holds client requests only. Open one for:
-
-- **What the model knew**: session (link), turn, position, client, signals, briefing items, attached this turn,
-  memory tokens, tools offered, tool rounds and calls, loaded session, muted, the count of ids, and every
-  `memory: …` note. A memory command shows "answered by Filament".
-- **Memory timeline**: the stacked bar (memory before the call, upstream wait, reply, memory after), the summary chips
-  (before the call and its share, engine calls and time, tokens added, tool rounds, after the reply, model calls by
-  memory: none during a request), and the step table grouped by phase, with `at`, the step, `took` and the details of
-  chapter 18.1. Engine steps carry an *engine* pill and *cold start* when the engine had to start.
-
-### 19.3 Usage
-
-Client traffic only, per model and upstream and per day, from `daily-usage.json`. Memory's own model calls are kept
-in `memory-usage.json` and listed on Traffic → **Memory**; the Usage page adds the two up for you rather than merging
-the files, so "your spend" keeps meaning your spend.
-
-### 19.4 Memory → Overview
-
-- **Engine card**: the state pill (*ready*, *starting…*, *idle* = installed and waiting for the first request that
-  needs it, *degraded* = three failures in a row, or an engine left stopped because it stalled again each time it started (Restart starts it), *not installed*), counts from the engine's `hello` (**Working**
-  memories, **Episodic** = the engine's own summaries, never served, **Facts** = knowledge-graph triples), version,
-  embeddings on or off, Python version, last memory time, engine calls since start and the child's pid, the last
-  error, and where it was installed from (the copy that came with this Filament, a copy that came with another, or a
-  download). Buttons: *Install memory engine* (uv, Python 3.12, Mnemosyne and the 220 MB embedding model into the engine
-  folder, offline from the bundle that came with Filament; without one, the card says why there is nothing to install),
-  *Install this Filament's engine* over another engine than this Filament's, *Probe* (a `hello` now, starting the
-  engine if idle). There is no Update: a new engine comes with a new Filament. While an install runs, a line above
-  every console page says how far it is.
-- **Archive card**: **Sessions** (chains) and projects, **Turns** and compactions, **Messages** and their bytes,
-  **Learned items**, **Injections**; folder path, created date, device id; whether bodies are encrypted. Until three
-  sessions exist, an *Import past sessions* nag.
-- **Autopilot card**: mode, briefing budget, per-turn budget, score floor, tools and rounds, cue; the note that the
-  model's cost is on Traffic → Memory.
-- **Backups card**: destination, hour, keep, last backup, list; a warning until a destination is set.
-- **What changed · last 24 hours**: from the injection log: briefings placed, turn blocks attached, tool calls the
-  model made, tokens added, and *picked up* = judged used / judged, with the unknown count.
-- **How models did** (chapter 7.4): pickers for the workspace (*Every workspace* or one), the window (7, 30 or 90
-  days, or a year) and the kind of work (*All*, *Turns*, *Sub-agents*). A row per model and kind: its
-  runs, *Held* as a share with a bar of how its runs ended (held, done then corrected, failed, stopped), what went
-  wrong in words, median *Rounds* and *Time*, the cost of *A run* (over the priced runs) and in all. Under it, a line
-  per thing its runs did (*Ran tests*, *Edited files*, *Ran commands*, *Delegated*, *Read only*, *Answered*) with its
-  own held count and bar. A pick reads again; a read overtaken by a newer pick is dropped. With nothing in the window
-  it says so, and when each kind of work is kept.
-
-### 19.5 Memory → Memories
-
-The claims, the questions about them and the engine's own tools, top to bottom. The page acts as the owner, with no
-session open (the harness's pages act as the session they show).
-
-- **Memories**: the claim browser, the same as the harness's Settings → Memory (chapter 19.12), in the console's
-  style and words.
-  - **Where**: everywhere (your global claims) or a project, with how many stand in each; the project with the most
-    is picked first (`GET /api/memory/claims/scopes`).
-  - **Which**: *Standing*; *To review*, the standing ones memory flags, holds back or is no longer sure of; *Retired*.
-    By kind: *Rules* (rules, preferences, conventions), *How to*, *Pitfalls* (the ones with a trigger), *Decisions*,
-    *Facts*, *Threads*. A search narrows by words, each anywhere in the claim, or by an id (`i12`). Each count is
-    what that choice would list (`GET /api/memory/claims?state=&kind=&q=&project=`, at most 200 rows and a *more*
-    count).
-  - **Each claim**: its kind, its words whole, its flags (*file changed since*, *in question*, *said otherwise later*,
-    *held back from recall*, *would replace iN if you say so*, *replaced by iN*), its trigger in words ("On `npm test`
-    · the right way: `env -u CLAUDECODE` · said 3 times · followed 2 times · kept 1 time without a reminder"), its id with how it is known and `✓n` for
-    the sessions behind it, the sub-agent that found it (`sa_… (reviewer)`: its card's tag) when one did, and how sure memory is
-    (amber under the line recall leaves out, chapter 1.4).
-  - **Actions**: *Confirm* when it says something new (a claim neither confirmed nor your own word yet, or one whose
-    file changed since: a Confirm checks it against its files afresh); *Correct* (new words replace it, the old kept
-    as history, `POST /api/memory/items/<n>/correct`); *Retire* (it is not true); *Restore* on a dismissed one (it
-    holds after all, `POST /api/memory/items/<n>` with a status); *History* opens its timeline under the row (`GET
-    /api/memory/items/<n>/history`). A retired claim is struck through. One *held for your answer* (chapter 1.4,
-    *Slot*) is not: it is not untrue, it waits on the question below, where it is answered, so it has no Restore.
-  - **Live** (chapter 18.4): a change memory makes elsewhere shows here within a moment. That is the learner filing a
-    claim, the curator retiring one, a reminder firing, or another page correcting one. Only what it touches is read
-    again:
-    - the counts, on a change that can move one;
-    - the list, on a change in the scope shown or to a claim it lists;
-    - the questions, when one is asked or settled there;
-    - an open history, when its claim changed.
-
-    While you correct a claim, the list and its histories wait, and are read once you save or cancel: your words are
-    never replaced under you. The project shown, deleted in another tab, sends the tab where it opens (the project
-    with the most claims, else everywhere), once you are done. *Refresh* reads everything again.
-- **Memory asks · N**: memory's questions about the scope shown (chapter 9.3): what memory would do, why, when it
-  asked; *Accept* or *Reject* in place.
-- **Search memory**: retrieval in `search` mode (the claims, the engine's copies of them and the archive's matching
-  turns, no fade); a session result links to the Sessions tab.
-- **Remember something**: words, a kind and where (everywhere or a project); stored as your word, a confirmed claim
-  with its copy in the engine (`POST /api/memory/remember`). A how-to must read "How to <goal>: 1. <step> 2. <step>".
-- **Maintenance**, on the engine's own database: *Hygiene audit* (lists stale or noisy rows without changing
-  anything), *Diagnose* (database, embeddings, vector index), *Rebuild embeddings* (needed after switching the
-  embeddings setting). Tidying the claims is the curator's (chapter 9.3).
-- **Identity facts**: the facts about you that hold in every project, each a memory of yours of no project in a slot
-  about you, by its name (`GET`/`POST`/`DELETE /api/memory/identity`): setting a name again corrects its memory (or
-  adds one beside the others, where the slot holds several values), and delete retires the row's own memory, by its
-  id; six at most join every briefing (chapter 5.7, step 3). A fact a project learned about you comes here once you
-  keep it everywhere (chapter 9.3, step 12).
-- **Always-allow offers**: when you allow the same call in a project often enough, memory offers to allow it always
-  there (*Offered*, *Always allowed*, *Dismissed*). These are not claims: an always-allow only spares the question.
-
-### 19.6 Memory → Sessions
-
-- **Search** by words you typed (FTS over inputs and final answers); empty = most recent 40. A **project filter**
-  (set from the Projects page) narrows the list to one folder and shows a pill with a clear button. Each list entry:
-  title or "untitled session", id, date, client, turns, a **learning pill** — green `learned · N items` once the
-  memory's model has been through the session (hover for when; N counts its learned, not dismissed, items), amber
-  `waiting` while it has not been distilled, red `learn failed` if its last pass errored — then *N open*, the
-  end-state summary, and matching snippets with turn numbers.
-- **Detail**: title, id (copy), status pill, and **Learn now** — force-runs the learner over this session at once
-  (title, end state, turn summaries, items) even if it is not idle; a manual pass re-reads from turn 1, dedupes
-  what is already known instead of duplicating it, and is exempt from the daily learning cap; **move to project** —
-  re-file a session (with its learned items) under the project it belongs to, for chats whose working directory
-  accidentally created a phantom project; **Delete** — removes the session for good after a confirmation: its turns,
-  learned items, lineage links and injections go, message bodies shared with other sessions stay, and what the
-  engine learned from it is forgotten there; project, client,
-  model, started, last activity, turns, *continues*
-  (parent link), muted; the end state (summary, open, next, done); **Lineage** — the session's family as a graph:
-  ancestors to the left, later sessions to the right, solid edges for `continues`/`child`, dashed for `loaded`,
-  the current session highlighted; click a node to open it (the same walk the briefing's arc line uses, plus the
-  sessions that continued this one); **Load it into a chat** with the exact `@mem load
-  <id> [view]` command to copy; the **Rendered** view with a view switch (chat, summary, full, compact, lineage), how
-  many turns fit the 8,000-token preview budget and the token estimate; a **turns table** (#, when, took, input and
-  output chars, tool work count, the learner's one-line summary) whose **rows open in place**: the user message, the
-  final answer and the work between them as capped previews (`GET /api/memory/turns/<id>`); **Compactions** as
-  expandable entries showing the stored summary text.
-
-### 19.7 Memory → Activity (`#memory:activity`)
-
-**Memory cost per request** (chapter 18.2), **Learning runs** (when, session, reason, model calls, items, deduped,
-took, result: learned with title/state, skipped with the reason, or failed), then **Recent injections**: one row per
-briefing or turn block placed, with request link (opening the request shows its memory timeline — every decision),
-session link, turn, an **items** button that expands to the actual items injected, resolved from the archive
-(`POST /api/memory/injection-items`), tokens and *used* (yes / no / unknown, chapter 7.2). A line points to LLM usage
-for the model calls themselves.
-
-### 19.8 Memory → LLM usage (`#memory:usage`)
-
-Memory's own model calls (chapter 18.3): a period picker (today, yesterday, 7 days, 30 days, all time, custom) and CSV
-export; cards for calls, tokens in (fresh, from cache, written to cache), tokens out, cache hit rate, average call
-time and first byte, cost; **By purpose and model** (learning versus engine, per model and upstream, with failures,
-tokens, cache hit, average call and cost); **By day** (click a day to select it); **Recent calls**, the same request
-table as Traffic, each opening the ordinary request drawer with its trace.
-
-These calls also appear on **Traffic** now: its *Requests* tab lists every model call Filament forwarded or made, and
-its *Memory* tab is this same set with a purpose filter. What is still kept apart is the **money**: Traffic's list is
-one feed, but the durable per-day rollups behind Usage remain two files, so "your spend" keeps meaning your spend and
-the Usage page adds the two up for you instead of merging them. Their bodies are not stored by default either — see
-`observability.storeInternalBodies` in chapter 18.3 — because a learning or compaction prompt is your conversation text.
-
-### 19.9 Memory → Settings
-
-Sections mirror chapter 13: **Engine and folder** (enabled, folder; the engine controls Install / Restart / Uninstall
-act at once; autoInstall, embeddings, bank), **Autopilot**, **Capture**, **Memory's model**
-(one picker over *not set*, *off*, your virtual models such as `free-model` built on the Routes page, and every model
-of every upstream, a coding agent's included: `models.summarizer`; and a line saying which model memory works with
-now), **Commands**, **Import past sessions** (chapter 16, with *Learn from imported sessions* to run a
-backfill by hand), **Backups** (settings, *Back up now*, the list with *Restore*), **Privacy**, and a folded **Rules
-that act** section (`rules.act`).
-
-### 19.10 Destinations
-
-Not a memory page, but memory's model is a route: any route name, including a virtual model whose failover order
-chains several providers' free models, can be chosen as `models.summarizer`.
-
-### 19.11 Memory → Projects
-
-One card per project the archive has seen (`GET /api/memory/projects`): folder path, session and turn counts, how
-many memories stand in it (the claim browser's count), when memory last saw it (*Last activity*), and the project's
-**dossier** (chapter 9.3): which version the curator wrote, or that sessions open with the project's standing memories
-by kind until it writes one. *Show* reads it in place as a session starting now would get it (`GET
-/api/memory/dossier?project=<id>`), by section, each line with the claims it cites as chips: a chip opens that claim
-on the Memories tab, where it is confirmed, corrected or retired, and the line follows (a dossier is edited through
-the memories it cites). *Rewrite now* asks the curator for a pass over the project at once (`POST
-/api/memory/curator/run`) and says what it did. The dossier follows memory (chapter 18.4): shown, it is read again
-when a claim in the project changes; hidden, its version follows a rewrite. The project deleted in another tab, the
-card says so and reads nothing more. *Sessions →* filters the Sessions page to that project; *Memories →*
-opens its standing claims; *Settings →* its repo settings (instructions, hooks, privacy). **Delete project** removes the project and everything under it after a confirmation that names the counts:
-every session, turn and learned item, its dossier and memory's questions about it (`POST
-/api/memory/projects/<id>/delete`). The claims feed says it went (chapter 18.4), so the other tabs follow. Engine twins of its learned items are forgotten; its curator passes stay, as
-counts. The intended cleanup for a phantom project born of a wrong working directory:
-move the sessions worth keeping to the right project first (Sessions → open one → *move to project*), then delete the
-empty husk. The project id shown under each card is the key used in learned items, briefings and the project
-filter.
-
-### 19.12 The harness: memory in a session, and Settings → Memory
-
-The harness draws the same memory from the same routes, as the session it shows: what its pages do there is that
-session's (its errata spare it, and the history names it).
+### 19.1 In a session: the Memory instrument
 
 **The Memory instrument** is the *Memory* pill in the session's strip, once the session exists.
 - **The pill** shows how many memories the last turn was shown. A dot in Memory's pink says memory spoke at one of the
@@ -2820,32 +2627,94 @@ session's (its errata spare it, and the history names it).
 **The note above a reply** says what memory brought into it: "Memory put 2 related items into this turn and found 1
 earlier session here:", with *Load* beside each session (`@mem load <id>`).
 
-**Settings → Memory**, in the harness's own Settings:
+### 19.2 Library › Memory: what it holds
+
+Every claim by workspace. A page here acts as the owner; one that shows a session acts as that session (its errata
+spare it, and the history names it).
+
+- **Where**: *Everywhere* (your global claims) and each workspace, with how many stand in each (`GET
+  /api/memory/claims/scopes`). Narrower than about 600 pixels, the list stands above the claims as a row.
+- **Memories**, the claim browser:
+  - **Which**: *Standing*; *To review*, the standing ones memory flags, holds back or is no longer sure of; *Retired*.
+    By kind: *Rules* (rules, preferences, conventions), *How to*, *Pitfalls* (the ones with a trigger), *Decisions*,
+    *Facts*, *Threads*. A search narrows by words, each anywhere in the claim, or by an id (`i12`). Each count is
+    what that choice would list (`GET /api/memory/claims?state=&kind=&q=&project=`, at most 200 rows and a *more*
+    count).
+  - **Each claim**: its kind, its words whole, its flags (*file changed since*, *in question*, *said otherwise later*,
+    *held back from recall*, *would replace iN if you say so*, *replaced by iN*), its trigger in words ("On `npm test`
+    · the right way: `env -u CLAUDECODE` · said 3 times · followed 2 times · kept 1 time without a reminder"), its id
+    with how it is known and `✓n` for the sessions behind it, the sub-agent that found it (`sa_… (reviewer)`: its
+    card's tag) when one did, and how sure memory is (amber under the line recall leaves out, chapter 1.4).
+  - **Actions**: *Confirm* when it says something new (a claim neither confirmed nor your own word yet, or one whose
+    file changed since: a Confirm checks it against its files afresh); *Correct* (new words replace it, the old kept
+    as history, `POST /api/memory/items/<n>/correct`); *Retire* (it is not true); *Restore* on a dismissed one (it
+    holds after all, `POST /api/memory/items/<n>` with a status); *History* opens its timeline under the row (`GET
+    /api/memory/items/<n>/history`). A retired claim is struck through. One *held for your answer* (chapter 1.4,
+    *Slot*) is not: it is not untrue, it waits on its question, where it is answered, so it has no Restore. With a
+    pointer, a claim's actions float on its card's top edge while it is hovered or focused; on a touch screen they
+    stay at the end of its meta row.
+  - *Add* remembers words as your word, where the page stands (a rule, preference, decision, fact or how-to): a
+    confirmed claim with its copy in the engine (`POST /api/memory/remember`).
+- **Dossier** (chapter 9.3): its sections, each line's claims as chips that open the claim, where it is confirmed,
+  corrected or retired and the line follows (a dossier is edited through the memories it cites); *Add* and *Rewrite
+  now*, which asks the curator for a pass over the project at once (`POST /api/memory/curator/run`) and says what it
+  did. Until the curator writes one, sessions open with the project's standing memories by kind.
+- **Questions**: what memory would do, why, when it asked; *Accept* or *Reject* in place.
+- **Models** (chapter 7.4): how models did there (*Everywhere* is every workspace), over the last 7, 30 or 90 days or
+  a year, of every kind of work or one. A card per model and kind: its tile (turn cyan, sub-agent indigo), its runs,
+  the figures (*held*, median rounds, median time, the cost of a run), the bar of how its runs ended, what went wrong
+  and the cost in all, and a line per thing its runs did. The note above the cards says it is a record, and that
+  Filament never picks a model by it.
+- **Live** (chapter 18.4): a change memory makes elsewhere shows here within a moment — the learner filing a claim, the
+  curator retiring one, a reminder firing, another page correcting one. Only what it touches is read again: the
+  counts, on a change that can move one; the list, on a change in the scope shown or to a claim it lists; the
+  questions, when one is asked or settled there; an open history, when its claim changed; the dossier, when its
+  workspace changes. While you correct or add a claim, the list and its histories wait, and are read once you save or
+  cancel: your words are never replaced under you. The workspace shown, deleted elsewhere, sends the page where it
+  opens.
+
+A project's own menu in the left bar deletes it with everything under it, after a confirmation that names the counts:
+every session, turn and learned item, its dossier and memory's questions about it (`POST
+/api/memory/projects/<id>/delete`). Engine twins of its learned items are forgotten; its curator passes stay, as counts.
+
+### 19.3 Settings › Memory: how it behaves
+
 - **Model**: the composer's picker over every route and an effort chip beside it (`POST /api/memory/models`, with
   `summarizer` and `effort`). Memory's model is first for every memory call, and Settings › Experimental can have it
   name chats too. Not set (*Use the default*), the row says each chat's compaction model, else its own, stands, and
   which model memory calls where no chat is named; the chip says *Low* until another level is picked. Its switch turns
-  it off (`off`) and back on (not set). **The curator uses memory's model**: off, the curator works by rule alone
-  (`curatorUsesModel`).
+  it off (`off`) and back on (not set). Any route's name can be chosen, one whose backups chain several providers
+  included. **The curator uses memory's model**: off, the curator works by rule alone (`curatorUsesModel`).
 - **Other agents**: the `claude mcp add` command that gives Claude Code this memory, at the page's own address, with a
   copy button. Any other client gets the URL and the header (chapter 10.1). The key is named, never shown
   (`GET /api/memory/mcp` says only whether one is asked). With no inbound key set, the command has no header, and the
   row says only this machine reaches it.
-- **Where**: *Everywhere* and each workspace, with counts. Narrower than about 600 pixels, the list stands above the
-  claims as a row.
-- **The workspace picked**, in four views:
-  - *Memories*: the claim browser of chapter 19.5. With a pointer, a claim's actions float on its card's top edge while
-    it is hovered or focused; on a touch screen they stay at the end of its meta row. *Add* remembers words as your
-    word, where the page stands (a rule, preference, decision, fact or how-to).
-  - *Dossier*: its sections, each line's claims as chips that open the claim; *Add* and *Rewrite now*.
-  - *Questions*: memory's questions, answered in place.
-  - *Models*: how models did there (chapter 7.4; *Everywhere* is every workspace), over the last 7, 30 or 90 days or
-    a year, of every kind of work or one. A card per model and kind: its tile (turn cyan, sub-agent indigo), its runs, the figures (*held*, median rounds, median time, the cost of a run), the bar of how its runs
-    ended, what went wrong and the cost in all, and a line per thing its runs did. The note above the cards says it is
-    a record, and that Filament never picks a model by it.
-- **Live**, as the console's claim browser is (chapter 19.5). The *Dossier* view reads the dossier again on a change in
-  its workspace. A claim being added holds the list as a correction does. The workspace shown, deleted elsewhere,
-  sends the page where it opens.
+- **Its engine**: *Install* (uv, Python 3.12, Mnemosyne and the 220 MB embedding model into the engine folder, offline
+  from the bundle that came with Filament; without one it says why there is nothing to install), how far an install
+  is, *Restart* and *Uninstall*. There is no Update: a new engine comes with a new Filament.
+- **Backups**: the folder, the hour and how many are kept; when the last was taken, *Back up now*, and each one kept
+  with *Restore…*, which says first what it replaces. At a terminal: `filament memory backups`, `backup`, `restore`.
+- The rest of chapter 13's settings are in Settings › All settings, under Memory.
+
+### 19.4 A request: what memory did in it
+
+Settings › Requests lists every model call; its details have **What memory did** (chapter 18.1): each step by its
+name with what it decided and why, and every `memory: …` note under **What Filament did on the way**. **Filament** in that list leaves only the calls Filament
+makes by itself, memory's among them (chapter 18.3), each saying what it is for.
+
+Settings › Usage stats keeps memory's own calls apart from yours, so "your spend" keeps meaning your spend: they are in
+`memory-usage.json`, yours in `daily-usage.json`. Their bodies are not stored by default either — see
+`observability.storeInternalBodies` in chapter 18.3 — because a learning or compaction prompt is your conversation text.
+
+### 19.5 By the admin API alone
+
+Some of what memory knows has no page, and is read by its route: a session whole with its lineage and its turns
+(`GET /api/memory/sessions/<id>`, `/api/memory/lineage/<id>`, `/api/memory/turns/<id>`), what memory cost each request
+and what was placed in it (chapter 18.2, `GET /api/memory/benchmark`, `/api/memory/activity`), the identity facts
+(`GET`/`POST`/`DELETE /api/memory/identity`: each a memory of yours of no project in a slot about you, six at most in
+every briefing, chapter 5.7, step 3), and the upkeep of the engine's database: `POST /api/memory/hygiene` lists stale or
+noisy rows without changing anything, `/api/memory/diagnose` checks it, `/api/memory/reindex` rebuilds the embeddings
+after their setting changed.
 
 ---
 
@@ -2859,7 +2728,7 @@ rows, 2 kept above 0.2), learned items (0), past sessions (1 hit), ranked 3; rec
 placed: 6 items, ~280 tokens, cue prepared. Turn budget 300 (conservative 3); retrieve mode turn → the same
 rows, all already in the briefing → *nothing attached*. Tools offered: 5. Handed to the upstream at
 about 6 ms. Reply: cue line prefixed. After: reply archived, use judged (used if the reply repeats an item), learning
-queued for 30 minutes idle. Traffic drawer shows all of it; Activity gains one briefing row.
+queued for 30 minutes idle. The request's details show all of it.
 
 **B. Second message in the same session: "now the other file too".**
 Same key → same chain, position mid. Turn 2 archived. Briefing reused byte for byte. Turn budget 300; keywords `file`
@@ -2884,7 +2753,7 @@ tool result whenever the model runs a command whose text overlaps it.
 The compaction request (its system prompt asks for a summary) is recognised: nothing is added, and its reply is
 archived as a compaction of the chain; the learner runs on the chain right away. The next request starts with the
 summary: a new chain in position afterCompaction, linked to the old one as `continues`, its briefing built from the
-summary's keywords. The Sessions page shows the new session with *continues → old id*.
+summary's keywords. The new session's record says *continues → old id*.
 
 **F. Cursor through ACP: "add a retry to the uploader".**
 Situate and prepare run with `captureOnly`: the turn is archived, nothing is injected. Cursor's agent receives
@@ -2952,11 +2821,11 @@ get an erratum.
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| Overview says *not installed*; requests show `engine not asked` | The engine's install failed (its error is on the card and was an alert), was removed, or `memory.engine.autoInstall` is off | Memory → Overview → Install memory engine, or restart Filament |
+| Settings › Memory says *not installed*; requests show `engine not asked` | The engine's install failed (its error is on the card and was an alert), was removed, or `memory.engine.autoInstall` is off | **Install** in Settings › Memory, or restart Filament |
 | Engine *degraded* | Three failures in a row (crash, hang, `hello` timeout) | Probe on the Overview restarts it; the last error is on the card; the brain meanwhile runs on the archive alone |
-| *calls in flight* on the Live tab stays above zero, turns sit at "recalling memory" | The engine hangs on a call while it still answers pings: no call has a clock, and a turn goes on without memory after a minute | **Restart** on Memory → Settings' engine row or **Restart engine** on the Live tab; "Send without it" sends the one turn on meanwhile. An engine that answers nothing, not even a ping, is restarted by Filament after a minute, and Memory → Engine says so |
+| Turns sit at "recalling memory" | The engine hangs on a call while it still answers pings: no call has a clock, and a turn goes on without memory after a minute | **Restart** on Settings › Memory's engine row; "Send without it" sends the one turn on meanwhile. An engine that answers nothing, not even a ping, is restarted by Filament after a minute, and Memory → Engine says so |
 | First request after a start takes about a second longer | Cold start of the engine (the trace shows *cold start*) | Expected once per engine start; Probe warms it |
-| *briefing empty* on a new session | Nothing is known about this user or project yet and no engine for the tools | Import past sessions; add identity facts on the console's Memory page; it retries on turns 2 and 3 |
+| *briefing empty* on a new session | Nothing is known about this user or project yet and no engine for the tools | Import past sessions; add what holds everywhere in Library › Memory (*Everywhere*); it retries on turns 2 and 3 |
 | *nothing attached* on most turns | Conservative mode with a high floor, or everything relevant is in view already: in the briefing, or an earlier block of the chat | Lower `autopilot.minScore`, switch to `eager`, or accept: the briefing already carries it |
 | Activity shows *used: no* often | The reply did not repeat five consecutive words of any injected item; the judge is strict by design | Facts unused three times fade in conservative mode (rules, preferences, conventions and confirmed items never do); searches still find them |
 | Nothing is learned; LLM usage is empty | No model: `models.summarizer` is `off`, or it is not set and no chat's model is one a provider serves (a coding agent's alone is none) | Pick a model under Settings › Memory › Model, or route the agent's model to a provider (chapter 9.1) |
@@ -2965,11 +2834,11 @@ get an erratum.
 | Claude Code sessions do not resume as one chain | Claude Code sends no session header; the fingerprint uses the first message; editing history changes it | Send `x-filament-conversation` from a wrapper, or accept a new chain (linked when it looks like a continuation) |
 | A housekeeping request was captured as a session | Its system prompt did not match the detector | Send `x-filament-memory: off` from that client, or exclude the client |
 | "could not decrypt message" | `secret.key` changed or is missing | Restore `secret.key` from a backup of the data folder; Filament never regenerates it on its own |
-| Memory calls show on Traffic | A record without the purpose tag and without the learner user-agent | Only calls made by memory's model through Filament's `callModel` or under `/memory-engine/` are memory's own; anything else is a client |
+| A memory call shows as a program's | A record without the purpose tag and without the learner user-agent | Only calls made by memory's model through Filament's `callModel` or under `/memory-engine/` are memory's own; anything else is a client |
 | A memory you know is on file is not served | It is another project's: recall keeps to this project's memory and what holds in every project (chapter 8.4; the trace's `engine results filtered` step counts it as `elsewhere`). Or it is held back: a file it names is gone or lost a symbol, or this request's environment says otherwise (its folder, a lockfile, the tools offered, the platform). Or it is unsure: its confidence is under 0.35 (an old thread, suspicions on it, a finding whose file changed and a session found wrong) | `@mem recall` or the search tool with `all_projects` shows another project's, naming it; either shows a held or unsure one with its label; the trace's `ranked` step counts held back and unsure. Fix the file or the memory (`filament_memory_correct`, or confirm it) |
 | A learned memory lost confidence though the session was about something else | The learner found the session showed it wrong, so it cast a suspicion (−0.25, chapter 1.4); your own word never loses any | The curator's next pass judges each suspicion (chapter 9.3, step 7) and clears one about something else; `@mem curate` runs one now. `@mem history <id>` shows *Cleared of a suspicion* |
 | A line says *file changed since* | A file the memory names changed after it was recorded | The model is told to read the file first; once the memory proves right, `filament_memory_confirm` anchors it afresh |
-| A pitfall is not said on a call that makes the mistake | It is not armed yet (a learned one needs a second session; `@mem history <id>` shows its evidence), it is held back or unsure, it was said once this session already (one with no right way), the call holds its right way, or its words are not on the call (`git push --force` is not `git push`) | Confirm it (`@mem` or the console) to arm it at once; `@mem history <id>` lists each `fired`; the trace's `memory at the moment of action` counts what was said |
+| A pitfall is not said on a call that makes the mistake | It is not armed yet (a learned one needs a second session; `@mem history <id>` shows its evidence), it is held back or unsure, it was said once this session already (one with no right way), the call holds its right way, or its words are not on the call (`git push --force` is not `git push`) | Confirm it (`@mem` or Library › Memory) to arm it at once; `@mem history <id>` lists each `fired`; the trace's `memory at the moment of action` counts what was said |
 | A pitfall is said on calls that are fine | Its trigger is wider than the mistake: in plain words a second subcommand is not kept ("never run docker system prune" fires on every `docker system`) | Say it with the command backticked (`` `docker system prune` ``): then every word of it counts; correct the memory to replace the old words |
 | A procedure never comes | The message does not name its goal: at least half of the goal's identifying words must be in it | Name the task as the goal does ("release", "deploy staging"), or search its goal with `filament_memory_search` |
 | An open thread keeps coming back | No learning run has seen a session finish it (learning is off, or memory has no model), and the model that finished it did not close it | Retire it with `@mem forget <id>`; with memory's model, the session that finishes it closes it, and a model with the memory tools closes it with `filament_memory_close` |

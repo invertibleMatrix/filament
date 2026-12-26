@@ -63,7 +63,7 @@ export function backupsOf(cfg, name) {
   const why = isAgentUpstream(upOf(cfg, r.upstream))
     ? AGENT_WHY
     : !exact && backups.length
-      ? `Its backups are route ${r.match}'s, set in the console: they serve every name it catches.`
+      ? `Its backups are route ${r.match}'s, set by hand: they serve every name it catches.`
       : null;
   return {
     index,

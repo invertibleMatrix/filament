@@ -34,7 +34,7 @@ const ctxOf = (view, over = {}) => /** @type {any} */ ({
   setWindow: () => {},
   write: () => {},
   command: () => {},
-  openPage: () => {},
+  openSettings: () => {},
   openPane: () => {},
   memoryEngine: () => null,
   toast: () => {},

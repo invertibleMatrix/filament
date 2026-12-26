@@ -1374,9 +1374,7 @@ test("the pairing page: a link's code read and taken off the address, a link ope
   assert.equal(opened.el("pair-lead").textContent, "Pairing this browser with Workstation…");
   assert.deepEqual(opened.posted, [{ code: "WXYZ-2345", name: "Chrome on macOS" }], "its link's code claimed at once");
   assert.deepEqual(opened.loc.went, ["/ui/harness.html"]);
-  const toConsole = await pairPage({ me: { who: "local" }, hash: "#code=WXYZ-2345&to=console" });
-  assert.deepEqual([toConsole.posted.length, toConsole.loc.went], [1, ["/"]], "`filament open console`: the console once paired");
-  assert.deepEqual([goesTo("#code=A&to=console"), goesTo("#code=A"), goesTo("")], ["/", "/ui/harness.html", "/ui/harness.html"]);
+  assert.deepEqual([goesTo("#code=A"), goesTo("")], ["/ui/harness.html", "/ui/harness.html"]);
   // (fails before: yes — the review of x46: `npm run app -- -Page` with any other page opened the harness) A page of this
   // Filament's own address, never another's.
   assert.equal(goesTo(`#code=A&to=${encodeURIComponent("/ui/flows.html#f1")}`), "/ui/flows.html#f1");
@@ -1393,8 +1391,8 @@ test("the pairing page: a link's code read and taken off the address, a link ope
   assert.equal((await pairPage()).el("pair-lead").textContent, "", "one never paired: the page's own lead");
 });
 
-// (fails before: yes — the harness and the console were served to any browser that reached the port)
-test("a browser no one paired that opens the harness or the console is sent to the pairing page; paired, here, or for its files, it is served", async () => {
+// (fails before: yes — the app was served to any browser that reached the port)
+test("a browser no one paired that opens the app is sent to the pairing page; paired, here, or for its files, it is served", async () => {
   const shim = await startApp();
   try {
     const { port } = shim;
@@ -1410,7 +1408,11 @@ test("a browser no one paired that opens the harness or the console is sent to t
         req.on("error", reject);
         req.end();
       });
-    for (const page of ["/", "/ui", "/ui/", "/ui/harness.html", "/ui/index.html", "/ui//harness.html", "/ui/b/0123456789ab/harness.html", "/ui/b/0123456789ab//harness.html", "/ui/tray-card.html"]) {
+    for (const old of ["/", "/ui", "/ui/", "/ui/index.html"]) {
+      const r = await get(old, FAR);
+      assert.deepEqual([r.status, r.location], [302, "/ui/harness.html"], `${old} leads to the app, which asks`);
+    }
+    for (const page of ["/ui/harness.html", "/ui//harness.html", "/ui/b/0123456789ab/harness.html", "/ui/b/0123456789ab//harness.html", "/ui/tray-card.html"]) {
       const r = await get(page, FAR);
       assert.deepEqual([r.status, r.location], [302, "/ui/pair.html"], page);
     }

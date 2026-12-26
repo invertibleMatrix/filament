@@ -318,7 +318,7 @@ export function chainLookup(sit) {
 // The kinds the harness's session list shows unless asked otherwise: the developer's own tasks and their forks.
 // Ticks and imported sub-agent transcripts stay in the archive for the inspectors (HarnessV2 D4).
 export const LISTED_KINDS = Object.freeze(["interactive", "fork"]);
-// What a search spans unless asked otherwise (`@mem sessions`, the model's `sessions` tool, the dashboard): every
+// What a search spans unless asked otherwise (`@mem sessions`, the model's `sessions` tool, the app): every
 // conversation that was somebody's, i.e. all but the chains Filament opened for its own calls (a loop's ticks) and an
 // outside agent's MCP session, which holds what it was shown, no conversation (HarnessV3-Memory M7-D40).
 export const SEARCH_KINDS = Object.freeze(["interactive", "fork", "subagent"]);
@@ -2754,7 +2754,7 @@ export class MemoryBrain {
     if (toolsRefused)
       notes.push(
         toolsRefused.said
-          ? `memory: tools not offered — ${toolsRefused.model} at ${toolsRefused.upstream} takes no tools (${toolsRefused.said === "operator" ? "its row on the Upstreams page says so" : "its provider's model list says so"})`
+          ? `memory: tools not offered — ${toolsRefused.model} at ${toolsRefused.upstream} takes no tools (${toolsRefused.said === "operator" ? "its row in Settings › Providers says so" : "its provider's model list says so"})`
           : `memory: tools not offered — ${toolsRefused.model} at ${toolsRefused.upstream} refused them on an earlier request (HTTP ${toolsRefused.status}); Filament remembers that until this upstream's address or type changes, or a restart`,
       );
     const tr = currentTrace();

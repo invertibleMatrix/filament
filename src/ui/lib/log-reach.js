@@ -1,6 +1,6 @@
 // @ts-check
-// How far back the request log reaches, in the words both faces say (HarnessV4_Settings_Plan HS-4, HC-69): the
-// console's Observability tab and the harness's Data and privacy. With whole bodies kept (`shaped`, `full`) it says how
+// How far back the request log reaches, in Settings › Data and privacy's words (HarnessV4_Settings_Plan HS-4,
+// HC-69). With whole bodies kept (`shaped`, `full`) it says how
 // fast the log rolls: at the pace it filled so far, how long the space it may take holds.
 
 /** A size in KB under a megabyte, else in MB. @param {number} b */

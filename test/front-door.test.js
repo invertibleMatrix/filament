@@ -5,22 +5,18 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
-import { upstreamCanAnswer, memoryTarget, modelsThatAnswer, frontDoorUrl, startFacts } from "../src/app/readiness.js";
+import { upstreamCanAnswer, memoryTarget, modelsThatAnswer, startFacts } from "../src/app/readiness.js";
 import { learningNotice } from "../src/ui/harness/lib/memory-learning.js";
 import { setLearningModel } from "../src/cli/memory.js";
 import { buildFamilies } from "../src/core/model-families.js";
-import { startSteps, createGetStarted, createStartReader, startActions } from "../src/ui/components/get-started.js";
-import { PAGES, HELP_TABS, TAB_ALIAS, HOME_PANES, parseHash, palettePages } from "../src/ui/nav.js";
-import { bindUi, state as uiState } from "../src/ui/runtime.js";
-import { overview } from "../src/ui/pages/home.js";
-import { fmt } from "../src/ui/lib/format.js";
 import { startApp, fakeUpstream, FIXTURES } from "./helpers/app.js";
 import { loadConfig } from "../src/config.js";
 import { until } from "./helpers/wait.js";
-import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { defaultButton, emptyList } from "../src/ui/harness/composer/model.js";
-import { CONNECT_URL, CONSOLE_WINDOW } from "../src/ui/harness/lib/catalogue.js";
 import { NODE } from "./helpers/runtime.js";
+import { placeOfOld } from "../src/ui/harness/lib/router.js";
+import { takeJump } from "../src/ui/harness/settings/search.js";
 
 describe("a model can answer (LD-D1)", () => {
   // (fails before: yes — there was no rule: Home said "Ready" with nothing behind it, and `--open` opened the console always)
@@ -259,31 +255,29 @@ describe("a model can answer (LD-D1)", () => {
     assert.equal((await read("memory/models")).models.now, name);
   });
 
-  test("--open lands on the harness once a model can answer, on the console's Home before that", () => {
-    assert.equal(frontDoorUrl("http://127.0.0.1:20300", 0), "http://127.0.0.1:20300/");
-    assert.equal(frontDoorUrl("http://127.0.0.1:20300", 3), "http://127.0.0.1:20300/ui/harness.html");
+  // (fails before: yes — before the first model `--open`, `/` and a coding agent's words led to the console, a second app)
+  test("--open, the address alone and the console's old address lead into the app, with what the address asked", async () => {
+    const t = await startApp();
+    try {
+      for (const [from, to] of [["/", "/ui/harness.html"], ["/ui", "/ui/harness.html"], ["/ui/", "/ui/harness.html"], ["/ui/index.html?theme=dark", "/ui/harness.html?theme=dark"]]) {
+        const r = await fetch(t.url + from, { redirect: "manual" });
+        assert.deepEqual([r.status, r.headers.get("location")], [302, to], from);
+      }
+      assert.equal((await fetch(`${t.url}/`)).status, 200, "and the app is there");
+    } finally {
+      await t.stop();
+    }
     const bin = readFileSync("bin/filament.js", "utf8");
     assert.match(bin, /app\.start\(\)\.then\(\(\{ host, port, created, configFile, answering, engine, lan, took \}\) =>/, "start() says how many models answer");
-    assert.match(bin, /const door = frontDoorUrl\(url, answering\);/, "the CLI opens what the rule says");
-    assert.match(bin, /\["cmd", \["\/c", "start", "", door\]\]/, "on Windows too");
   });
-});
 
-describe("the console's way into the harness, and its one name (LD-D1)", () => {
-  // (fails before: yes — no link to the harness anywhere in the console, and its tab said "Home · Filament")
-  test("the sidebar opens the harness above Home, in one window of its own; the console calls itself the console", () => {
-    const html = readFileSync("src/ui/index.html", "utf8");
-    const link = /<a class="harness-link" id="open-harness" href="\/ui\/harness\.html" target="filament-harness"[^>]*>[\s\S]*?<span class="label">Open the harness<\/span>[\s\S]*?<\/a>/.exec(html);
-    assert.ok(link, "the entry, a link to the harness in its own named window");
-    assert.ok(html.indexOf(link[0]) < html.indexOf('<nav id="tabs">'), "above the console's own pages");
-    assert.ok(html.indexOf(link[0]) > html.indexOf('<div class="brand">'), "under the brand");
-    assert.match(html, /<title>Filament console<\/title>/);
-    assert.match(html, /<span class="brand-text"><b>Filament<\/b><small>console · <span id="version"><\/span><\/small><\/span>/, "the brand names it");
-    const app = readFileSync("src/ui/app.js", "utf8");
-    assert.match(app, /document\.title = `\$\{title\} · Filament console`;/, "every page's tab");
-    assert.match(app, /\$\("#version"\)\.textContent = `v\$\{st\.version\}`;/, "the version still fills its slot");
-    const css = readFileSync("src/ui/style.css", "utf8");
-    assert.match(css, /html\[data-nav=collapsed\] \.harness-link \.label/, "a collapsed sidebar keeps its icon");
+  test("an old bookmark of the console's opens what it named", () => {
+    assert.deepEqual(placeOfOld("#requests"), { hash: "#/settings/requests" });
+    assert.deepEqual(placeOfOld("#destinations"), { hash: "#/settings/providers" });
+    assert.deepEqual(placeOfOld("#memory:conflicts"), { hash: "#/library/memory" });
+    assert.deepEqual(placeOfOld("#docs:setup-a-tunnel"), { hash: "#/", docs: "setup-a-tunnel" });
+    assert.deepEqual(placeOfOld("#toString"), { hash: "#/" }, "a page nobody had: the app's own start");
+    for (const own of ["", "#", "#/", "#/task/abc", "#/settings/usage"]) assert.equal(placeOfOld(own), null, own);
   });
 });
 
@@ -330,103 +324,6 @@ describe("a provider Filament has no list for says so (LD-D3)", () => {
     const f = await startFacts({ cfg, models, memory: null, discoveryOf });
     assert.deepEqual(f.connected.unlisted, ["bare name"]);
     assert.deepEqual((await startFacts({ cfg, models, memory: null })).connected.unlisted, [], "with no word on what was asked, none is named");
-  });
-
-  test("step 1 names them, with the click that lists their models", async () => {
-    const { draw, calls } = drawn();
-    const one = draw.steps(factsOf({ unlisted: ["Acme AI"] }), O);
-    // (fails before: no — L2's mutation pass: one name is the sentence's start, with nothing joined before it)
-    const said = classed(one, "small").map(textOf);
-    assert.ok(said.includes("Acme AI is set up, but Filament has no list of its models yet."), said.join(" / "));
-    assert.doesNotMatch(textOf(one), /Until one is connected/, "something is connected");
-    const list = buttonsOf(one).find((b) => textOf(b) === "List its models");
-    assert.ok(list, "the click that asks");
-    assert.ok(!buttonsOf(one).some((b) => textOf(b) === "Connect a model"));
-    await list.attrs.onclick();
-    assert.deepEqual(calls.at(-1), ["listModels"]);
-    const three = draw.steps(factsOf({ unlisted: ["Acme AI", "Beta", "Gamma"] }), O);
-    assert.match(textOf(three), /Acme AI, Beta and Gamma are set up, but Filament has no list of their models yet\./);
-    assert.ok(buttonsOf(three).some((b) => textOf(b) === "List their models"));
-    assert.match(textOf(draw.steps(factsOf({ unlisted: ["Acme AI", "Beta"] }), O)), /Acme AI and Beta are set up/);
-    const answering = draw.steps(factsOf({ ok: true, models: 1, example: "m-1", unlisted: ["Beta"] }), O);
-    assert.doesNotMatch(textOf(answering), /no list of/, "once a model can answer, step 1 is done");
-  });
-
-  test("List its models: the providers asked, one that did not answer said, and the facts read again", async () => {
-    /** @type {any[]} */
-    const log = [];
-    const acts = startActions({
-      api: async (path) => {
-        log.push(["api", path]);
-        return { upstreams: { acme: { count: 3 }, beta: { count: 0, error: "401 Unauthorized" } } };
-      },
-      toast: (msg, kind = "ok") => log.push(["toast", msg, kind]),
-      copies: () => [],
-      refresh: () => log.push(["refresh"]),
-    });
-    await acts.listModels();
-    assert.deepEqual(log, [["api", "/models?refresh=1"], ["toast", "beta did not list its models: 401 Unauthorized", "err"], ["refresh"]]);
-    // (fails before: no — L2's mutation pass: a Refresh every provider answered says nothing; the step ticks)
-    const fine = startActions({
-      api: async (path) => {
-        log.push(["api", path]);
-        return { upstreams: { acme: { count: 3 } } };
-      },
-      toast: (msg, kind = "ok") => log.push(["toast", msg, kind]),
-      copies: () => [],
-      refresh: () => log.push(["refresh"]),
-    });
-    log.length = 0;
-    await fine.listModels();
-    assert.deepEqual(log, [["api", "/models?refresh=1"], ["refresh"]]);
-    const down = startActions({
-      api: async () => {
-        throw new Error("the server went away");
-      },
-      toast: (msg, kind = "ok") => log.push(["toast", msg, kind]),
-      copies: () => [],
-      refresh: () => log.push(["refresh"]),
-    });
-    log.length = 0;
-    await down.listModels();
-    assert.deepEqual(log, [["toast", "the server went away", "err"], ["refresh"]]);
-  });
-
-  test("Home's hero: almost set up, with their models to list", () => {
-    let facts = factsOf({ unlisted: ["Acme AI"] });
-    const { draw } = drawn();
-    Object.assign(uiState, {
-      homePane: "status",
-      requests: [],
-      summary: {},
-      keys: ["sk-local-key"],
-      config: { server: { host: "127.0.0.1", port: 20300 }, upstreams: [{ id: "acme", type: "anthropic", apiKey: "k" }], routes: [], rules: {} },
-    });
-    const later = () => new Promise(() => {});
-    bindUi({
-      h: fakeH, fmt, HOME_PANES, api: later, memStatus: later,
-      goto: (/** @type {string} */ _tab, /** @type {string} */ label) => fakeH("a", {}, label),
-      go() {}, render() {}, toast() {}, empty: (/** @type {string} */ title) => fakeH("div", {}, title),
-      copyline: (/** @type {string} */ text) => fakeH("code", { class: "copyline" }, text),
-      secretLine: (/** @type {string} */ key) => fakeH("code", { class: "secret" }, `${key.slice(0, 3)}…`),
-      requestsTable: () => fakeH("table"), liveTree: () => [], liveRow: () => fakeH("div"), startLiveTicker() {},
-      store: { get: () => null, set() {} },
-      getStarted: draw,
-      startFacts: () => facts,
-    });
-    const hero = classed(overview(), "hero")[0];
-    assert.match(textOf(hero), /Almost set up: list your models/);
-    assert.match(textOf(hero), /Filament is running, but it has no list of your provider's models yet, so no model can answer\./);
-    assert.doesNotMatch(textOf(hero), /connect a model/);
-    // (fails before: no — L2's mutation pass: two providers are two)
-    facts = factsOf({ unlisted: ["Acme AI", "Beta"] });
-    assert.match(textOf(classed(overview(), "hero")[0]), /no list of your providers' models yet/);
-  });
-
-  // The console's shell needs a browser: what it hands the builder is pinned by its source.
-  test("the console's shell hands Get started the click", () => {
-    const app = readFileSync("src/ui/app.js", "utf8");
-    assert.ok(app.includes("listModels: startActs.listModels"), "List its models asks through the page's actions");
   });
 });
 
@@ -571,445 +468,9 @@ describe("Get started's facts come from the server (LD-D2)", () => {
   });
 });
 
-/** The facts /api/start answers, for a page in a given state. @param {any} [o] */
-const factsOf = ({ ok = false, models = 0, example = null, unlisted = /** @type {string[]} */ ([]), enabled = false, installed = false, installing = null, bundled = false, learnsWith = null, chosen = false, summarizer = "", whyNone = null, used = false } = {}) => ({
-  connected: { ok, models, example, unlisted },
-  memory: { enabled, installed, installing, bundled, learnsWith, chosen, summarizer, whyNone },
-  harness: { used },
-});
-
-/** Get started drawn with the recording `h`, and what its actions were asked. */
-function drawn() {
-  /** @type {any[]} */
-  const calls = [];
-  const draw = createGetStarted({
-    h: fakeH,
-    copyline: (/** @type {string} */ text) => fakeH("code", { class: "copyline" }, text),
-    secretLine: (/** @type {string} */ key) => fakeH("code", { class: "secret" }, `${key.slice(0, 3)}…`),
-    jobPanel: (/** @type {any} */ job, /** @type {Function} */ onDone) => { calls.push(["jobPanel", job.id, onDone]); return fakeH("div", { class: "job" }, `job ${job.id}`); },
-    settingsLink: (/** @type {string} */ label) => fakeH("a", { class: "golink", href: "#memory:settings" }, label),
-    connect: () => calls.push(["connect"]),
-    memoryOn: async (/** @type {any} */ o) => { calls.push(["memoryOn", o]); },
-    install: async () => { calls.push(["install"]); },
-    listModels: async () => { calls.push(["listModels"]); },
-    refresh: () => calls.push(["refresh"]),
-    open: () => calls.push(["open"]),
-  });
-  return { draw, calls };
-}
-
-/** Every element under a node whose tag is `tag`. @param {any} el @param {string} tag @param {any[]} [out] @returns {any[]} */
-const tagged = (el, tag, out = []) => {
-  if (!el || typeof el !== "object") return out;
-  if (el.tag === tag) out.push(el);
-  for (const k of el.kids || []) tagged(k, tag, out);
-  return out;
-};
-const O = { base: "http://127.0.0.1:20300", key: "sk-local-key" };
-
-describe("Get started: one builder for Home and Start here (LD-D2)", () => {
-  // (fails before: yes — the module did not exist: three ways to start, each with its own advice)
-  test("the steps tick from the server's facts; the one Filament can't see never ticks", () => {
-    assert.deepEqual(startSteps(factsOf()).map((s) => [s.id, s.done, s.optional]), [
-      ["connect", false, false],
-      ["memory", false, true],
-      ["harness", false, false],
-      ["tools", null, true],
-    ]);
-    const all = startSteps(factsOf({ ok: true, models: 3, enabled: true, installed: true, used: true }));
-    assert.deepEqual(all.map((s) => s.done), [true, true, true, null]);
-    assert.equal(startSteps(factsOf({ enabled: true })).find((s) => s.id === "memory")?.done, false, "on, but no engine yet: not done");
-    // (fails before: no — written for L5's surviving mutant L17: the step ticked on the engine alone, with memory off)
-    assert.equal(startSteps(factsOf({ installed: true })).find((s) => s.id === "memory")?.done, false, "the engine in, but memory off: not done");
-    assert.equal(startSteps(null).length, 4, "before the facts come, nothing is done");
-    // HarnessV3-AtHome AH-D13 (fails before: yes — the step said "Turn on memory" to a stranger whose memory is on by
-    // default with its engine installing itself): the step is memory set up, whatever part of it is still to come.
-    for (const f of [factsOf(), factsOf({ enabled: true }), factsOf({ enabled: true, installing: { id: "install-1" } }), factsOf({ enabled: true, installed: true })])
-      assert.equal(startSteps(f).find((s) => s.id === "memory")?.title, "Set up memory", JSON.stringify(f.memory));
-  });
-
-  test("a fresh install: four steps open, Connect first; memory names its size; the harness opens in its own window; the address and key", async () => {
-    const { draw, calls } = drawn();
-    const card = draw.steps(factsOf({ bundled: true }), O);
-    const text = textOf(card);
-    assert.match(text, /1 · Connect a model/);
-    assert.match(text, /2 · Set up memory/);
-    assert.match(text, /3 · Open the harness/);
-    assert.match(text, /4 · Use it from your other tools/);
-    assert.match(text, /about 500 MB/, "the engine is named with its size");
-    const buttons = buttonsOf(card);
-    const connect = buttons.find((b) => textOf(b) === "Connect a model");
-    assert.ok(connect, "Connect a model is a button");
-    connect.dispatch("click");
-    assert.deepEqual(calls.at(-1), ["connect"]);
-    const both = buttons.find((b) => textOf(b) === "Turn on memory and install it");
-    assert.ok(both, "one click: on, and its engine installed");
-    const harness = tagged(card, "a").find((a) => a.attrs.href === "/ui/harness.html");
-    assert.ok(harness, "a link to the harness");
-    assert.equal(harness.attrs.target, "filament-harness", "in the window the sidebar's entry opens");
-    assert.match(text, /http:\/\/127\.0\.0\.1:20300\/v1/, "the base URL");
-    assert.match(text, /sk-…/, "the key, as a secret line");
-    await both.attrs.onclick();
-    assert.deepEqual(calls.at(-1), ["memoryOn", { install: true }], "with no engine, the click installs it too");
-    // (fails before: yes — the second Hunter's find: with no bundle here the click installed too, and the install could
-    // only fail, saying nothing) This Filament came without its engine: the click only switches memory on.
-    const none = buttonsOf(draw.steps(factsOf(), O)).find((b) => textOf(b) === "Turn on memory");
-    assert.ok(none, "no bundle: Turn on memory alone");
-    await none.attrs.onclick();
-    assert.deepEqual(calls.at(-1), ["memoryOn", { install: false }]);
-  });
-
-  // (fails before: yes — the step named a download whether or not a bundle came with Filament (HarnessV3-AtHome AH-D2))
-  // (fails before: yes — with no bundle, the step promised a download, which no Filament makes now)
-  test("memory's step says the engine comes from the copy that came with Filament, offline, and with none here, that there is none", () => {
-    const { draw } = drawn();
-    const off = textOf(draw.steps(factsOf({ bundled: true }), O));
-    assert.ok(off.includes("Its engine runs on this machine: about 500 MB (uv, a private Python 3.12, Mnemosyne and a 65 MB embedding model), installed from the copy that came with Filament, offline."), off);
-    assert.ok(!off.includes("one to three minutes"), off);
-    const bare = textOf(draw.steps(factsOf({ ok: true, enabled: true, bundled: true }), O));
-    assert.ok(bare.includes("installed from the copy that came with Filament, offline"), bare);
-    const none = textOf(draw.steps(factsOf(), O));
-    assert.ok(none.includes("about 500 MB (uv, a private Python 3.12, Mnemosyne and a 65 MB embedding model), but this Filament came without it: the Memory page says why."), none);
-    assert.ok(!none.includes("download"), none);
-  });
-
-  test("Turn on memory asks once and hands the facts on; with the engine there it only switches on", async () => {
-    const { draw, calls } = drawn();
-    const off = draw.steps(factsOf({ ok: true, models: 1, example: "m-1", installed: true }), O);
-    const on = buttonsOf(off).find((b) => textOf(b) === "Turn on memory");
-    assert.ok(on, "the engine is installed: the click only switches memory on");
-    await on.attrs.onclick();
-    assert.deepEqual(calls.at(-1), ["memoryOn", { install: false }]);
-  });
-
-  test("memory on and installing draws the install's progress; on with no engine offers the install", async () => {
-    const { draw, calls } = drawn();
-    const busy = draw.steps(factsOf({ ok: true, enabled: true, installing: { id: "install-1", kind: "install", status: "running" } }), O);
-    assert.match(textOf(busy), /job install-1/);
-    const [what, id, onDone] = calls.at(-1);
-    assert.deepEqual([what, id], ["jobPanel", "install-1"]);
-    // (fails before: no — L2's mutation pass showed nothing held the panel's end to the facts)
-    onDone();
-    assert.deepEqual(calls.at(-1), ["refresh"], "the install's end reads the facts again: the step ticks");
-    const bare = draw.steps(factsOf({ ok: true, enabled: true, bundled: true }), O);
-    // (fails before: yes — it said nothing is learned without the engine, and the archive learns all the same)
-    assert.ok(textOf(bare).includes("Memory is on. Until its engine is installed, memory recalls by matching words only, not by meaning; sessions are recorded and learned from as usual."), textOf(bare));
-    const install = buttonsOf(bare).find((b) => textOf(b) === "Install the engine");
-    assert.ok(install);
-    await install.attrs.onclick();
-    assert.deepEqual(calls.at(-1), ["install"]);
-    // (fails before: yes — the second Hunter's find) No bundle here: no Install that could only fail.
-    assert.deepEqual(buttonsOf(draw.steps(factsOf({ ok: true, enabled: true }), O)).filter((b) => /Install/.test(textOf(b))), []);
-  });
-
-  // (fails before: yes — the memory plan's m1: not set, memory took "the cheapest model with a price")
-  test("memory on says what it learns with: the model set, else each chat's own, off, or why it has none", () => {
-    const { draw } = drawn();
-    const said = (/** @type {any} */ o) => textOf(draw.steps(factsOf({ ok: true, enabled: true, installed: true, ...o }), O));
-    assert.match(said({ learnsWith: "m-1", chosen: true }), /Automatic learning uses eligible providers. To choose a model, open \|Memory → Settings/);
-    assert.match(said({ learnsWith: "mine-1", summarizer: "mine-1" }), /It learns with \|mine-1\|\. \|Change/);
-    assert.doesNotMatch(said({ learnsWith: "mine-1", summarizer: "mine-1" }), /each chat's/);
-    assert.match(said({ summarizer: "off" }), /It learns nothing: memory's model is off\./);
-    assert.match(said({ whyNone: "no model to call" }), /Choose an eligible provider or review a supported coding agent in \|Memory → Settings/);
-    assert.match(said({ summarizer: "cx", whyNone: "Work is signed out." }), /Learning paused.*cx.*Work is signed out/);
-    assert.doesNotMatch(said({ learnsWith: "m-1", chosen: true }), /cheapest|price/);
-  });
-
-  // (fails before: yes — L2's tour, tour4: with no model able to answer, step 2 sent a newcomer to Memory → Settings to
-  // name one, with none there to name)
-  test("with no model able to answer, memory's step says what it will learn with, and sends nowhere", () => {
-    const { draw } = drawn();
-    const said = (/** @type {any} */ o) => textOf(draw.steps(factsOf({ enabled: true, installed: true, ...o }), O));
-    const none = said({ whyNone: "no model to call" });
-    assert.match(none, /Memory is on\. \|Connect a provider or coding agent to set up learning\./);
-    assert.doesNotMatch(none, /Memory → Settings/);
-    assert.match(said({ ok: true, models: 1, example: "m-1", whyNone: "no model to call" }), /Choose an eligible provider or review a supported coding agent in \|Memory → Settings/);
-  });
-
-  test("folded, it is one line with each step's tick, and a click opens it", () => {
-    const { draw, calls } = drawn();
-    const f = factsOf({ ok: true, models: 2, example: "m-1", enabled: true, installed: true, learnsWith: "m-1", chosen: true });
-    const line = draw.line(f);
-    assert.equal(line.tag, "button", "the folded line is one button");
-    assert.match(textOf(line), /Get started\|✓\|Connect a model\|✓\|Set up memory\|\|Open the harness\|\|Use it from your other tools/);
-    line.dispatch("click");
-    assert.deepEqual(calls.at(-1), ["open"]);
-    assert.match(textOf(draw.steps(f, O)), /2 models can answer, such as \|m-1/);
-    // (fails before: no — L2's mutation pass: nothing held the singular, nor step 4's model to try)
-    assert.match(textOf(draw.steps({ ...f, connected: { ok: true, models: 1, example: "m-1" } }, O)), /1 model can answer, such as \|m-1/);
-    assert.match(textOf(draw.steps({ ...f, connected: { ok: true, models: 3, example: null } }, O)), /3 models can answer\./);
-    assert.match(textOf(draw.steps(f, O)), /API key\|sk-…\|Model\|m-1/, "a model name to try from the other tools");
-  });
-});
-
-describe("Get started's clicks (LD-D2)", () => {
-  /**
-   * The actions, with every call they make written down, on a page whose copies of the config are `edited` (memory
-   * off) and `saved` (no memory block yet). @param {(path: string) => void} [refuse]
-   */
-  const acting = (refuse = () => {}) => {
-    /** @type {any[]} */
-    const log = [];
-    const edited = { memory: { enabled: false, folder: "x" } };
-    /** @type {any} */
-    const saved = {};
-    const acts = startActions({
-      api: async (path, o) => {
-        log.push(["api", path, o?.body]);
-        refuse(path);
-        return {};
-      },
-      toast: (msg, kind = "ok") => log.push(["toast", msg, kind]),
-      copies: () => [edited, saved, null],
-      refresh: () => log.push(["refresh"]),
-    });
-    return { acts, log, edited, saved };
-  };
-
-  // (fails before: yes — the clicks lived in the console's shell, where no test reached them, and it asked the facts
-  // again whether an install was running, which the step had already answered by drawing the button)
-  test("Turn on memory: the switch saved, the page's copies told, the engine installed when asked, said, and the facts read again", async () => {
-    const { acts, log, edited, saved } = acting();
-    await acts.memoryOn({ install: true });
-    assert.deepEqual([edited.memory, saved.memory], [{ enabled: true, folder: "x" }, { enabled: true }], "both copies know: a save from the page keeps it on");
-    assert.deepEqual(log, [
-      ["api", "/memory/enabled", { enabled: true }],
-      ["api", "/memory/install", {}],
-      ["toast", "Memory is on; its engine is installing", "ok"],
-      ["refresh"],
-    ]);
-    log.length = 0;
-    await acts.memoryOn({ install: false });
-    assert.deepEqual(log, [["api", "/memory/enabled", { enabled: true }], ["toast", "Memory is on", "ok"], ["refresh"]]);
-    log.length = 0;
-    await acts.install();
-    assert.deepEqual(log, [["api", "/memory/install", {}], ["refresh"]]);
-  });
-
-  test("a refusal is said, the page's copies are not told, and the facts are read again all the same", async () => {
-    const off = acting((path) => {
-      if (path === "/memory/enabled") throw new Error("the config could not be saved");
-    });
-    await off.acts.memoryOn({ install: true });
-    assert.deepEqual(off.log, [["api", "/memory/enabled", { enabled: true }], ["toast", "the config could not be saved", "err"], ["refresh"]]);
-    assert.deepEqual([off.edited.memory.enabled, off.saved.memory], [false, undefined], "a switch not saved is not one the page's copies learn");
-    const stuck = acting((path) => {
-      if (path === "/memory/install") throw new Error("an install is already running");
-    });
-    await stuck.acts.memoryOn({ install: true });
-    assert.deepEqual(stuck.log.slice(1), [["api", "/memory/install", {}], ["toast", "an install is already running", "err"], ["refresh"]], "on, but not installing");
-    assert.equal(stuck.edited.memory.enabled, true, "the switch itself was saved");
-    stuck.log.length = 0;
-    await stuck.acts.install();
-    assert.deepEqual(stuck.log, [["api", "/memory/install", {}], ["toast", "an install is already running", "err"], ["refresh"]]);
-  });
-});
-
-describe("Get started's facts on the page (LD-D2)", () => {
-  /** A reader over a server whose answers the test hands out, on a clock the test moves. */
-  const reading = () => {
-    /** @type {{ ok: (f: any) => void, no: (e: Error) => void }[]} */
-    const asks = [];
-    let t = 1_000_000;
-    let told = 0;
-    const r = createStartReader({
-      api: (path) => {
-        assert.equal(path, "/start");
-        return new Promise((ok, no) => asks.push({ ok, no }));
-      },
-      changed: () => told++,
-      now: () => t,
-    });
-    return { r, asks, told: () => told, tick: (/** @type {number} */ ms) => (t += ms) };
-  };
-  const settle = () => new Promise((r) => setImmediate(r));
-
-  // (fails before: yes — L2's mutation pass: the reader lived in the console's shell, where no test reached it)
-  test("read when asked, then at most every five seconds; a change is told, an install's progress is not", async () => {
-    const { r, asks, told, tick } = reading();
-    assert.equal(r.get(), null, "nothing before the first answer");
-    r.get();
-    assert.equal(asks.length, 1, "one read at a time");
-    const first = factsOf({ ok: true, models: 1, example: "m-1", installing: { id: "install-1", progress: 10 } });
-    asks[0].ok(first);
-    await settle();
-    assert.equal(r.get(), first);
-    assert.equal(told(), 1);
-    tick(4999);
-    r.get();
-    assert.equal(asks.length, 1, "read less than five seconds ago");
-    tick(1);
-    r.get();
-    assert.equal(asks.length, 2, "five seconds on, it reads again");
-    asks[1].ok(factsOf({ ok: true, models: 1, example: "m-1", installing: { id: "install-1", progress: 60 } }));
-    await settle();
-    assert.equal(told(), 1, "the same install further on is no change");
-    void r.read();
-    asks[2].ok(factsOf({ ok: true, models: 1, example: "m-1", enabled: true, installed: true }));
-    await settle();
-    assert.equal(told(), 2, "its end is");
-  });
-
-  test("the newest read wins; the facts read with the config are the newest; a discovery makes them stale", async () => {
-    const { r, asks, told, tick } = reading();
-    r.set(factsOf());
-    assert.deepEqual(r.get(), factsOf(), "read with the config: no read of its own");
-    assert.equal(asks.length, 0);
-    void r.read(); // a read that began before a click…
-    void r.read(); // …and the click's own
-    asks[1].ok(factsOf({ ok: true, models: 1, example: "m-1", enabled: true }));
-    await settle();
-    asks[0].ok(factsOf());
-    await settle();
-    assert.equal(r.get().memory.enabled, true, "the older answer, landing last, does not undo the click");
-    assert.equal(told(), 1);
-    void r.read();
-    r.set(factsOf({ ok: true, models: 2, example: "m-1" }));
-    asks[2].ok(factsOf());
-    await settle();
-    assert.equal(r.get().connected.models, 2, "a read that began before the config's own is the older");
-    r.stale();
-    r.get();
-    assert.equal(asks.length, 4, "stale: the next ask reads at once");
-    asks[3].no(new Error("the server went away"));
-    await settle();
-    assert.equal(r.get().connected.models, 2, "a failed read keeps the facts");
-    tick(4999);
-    r.get();
-    assert.equal(asks.length, 4, "and waits its five seconds, as an answered one does");
-  });
-
-  // The console's shell needs a browser: what it hands the builder and the reader is pinned by its source.
-  test("the console's shell hands them their pieces: both copies of the config, the facts read at boot, a discovery's news", () => {
-    const app = readFileSync("src/ui/app.js", "utf8");
-    assert.ok(app.includes("copies: () => [state.config, state.saved]"), "memory's switch reaches both copies");
-    assert.match(app, /starts\.set\(start\);/, "the facts read with the config");
-    assert.match(app, /if \(ev\?\.type === "models-discovered"\) \{[\s\S]{0,500}starts\.stale\(\);/, "a save's discovery: Get started may tick now");
-  });
-});
-
-describe("the Setup wizard is retired (LD-D2)", () => {
-  // (fails before: yes — the wizard, its scenarios and its first-visit landing were all still there)
-  test("no page, no names, no menu entry, no alias; the first visit lands on Home", () => {
-    assert.equal(existsSync("src/ui/pages/setup.js"), false, "the page is gone");
-    assert.equal(/** @type {any} */ (PAGES).setup, undefined);
-    assert.equal(HELP_TABS.has("setup"), false);
-    // (fails before: yes — `#setup` was kept as an alias of Home)
-    assert.equal(Object.hasOwn(TAB_ALIAS, "setup"), false, "no alias");
-    assert.equal(parseHash("setup"), null, "an unknown page, like any other");
-    assert.equal(palettePages().some((c) => c.tab === "setup"), false, "the palette has no entry");
-    assert.ok(!/data-tab="setup"/.test(readFileSync("src/ui/index.html", "utf8")), "the help menu has none");
-    const app = readFileSync("src/ui/app.js", "utf8");
-    assert.ok(!/"visited"/.test(app), "no first-visit mark");
-    assert.ok(!/\bsetup\b/.test(app), "nothing in the shell names it");
-    const pages = ["src/ui/app.js", ...readdirSync("src/ui/pages").map((f) => `src/ui/pages/${f}`)];
-    for (const f of pages) assert.ok(!/\bSCENARIOS\b|\bwiz\b/.test(readFileSync(f, "utf8")), `${f} still names the wizard's state`);
-    for (const f of pages) assert.ok(!/[Ss]etup wizard|first-run wizard/.test(readFileSync(f, "utf8")), `${f} still points at the wizard`);
-  });
-
-  test("Home and Start here draw the one builder; Home's hero is honest before a model can answer", () => {
-    const home = readFileSync("src/ui/pages/home.js", "utf8");
-    assert.ok(/getStarted\.steps\(/.test(home), "Home draws Get started");
-    assert.ok(/Not set up yet: connect a model/.test(home), "the amber title");
-    assert.ok(/enabledUps\.length >= 2 \?/.test(home), "failover and the virtual-model tip need somewhere else to go");
-    assert.ok(/getStarted\.line\(/.test(home), "once a model answers, the folded line");
-    assert.ok(/store\.set\("home\.getStarted", /.test(home), "open or folded is remembered in this browser");
-    const guide = readFileSync("src/ui/pages/docs.js", "utf8");
-    assert.ok(/getStarted\.steps\(/.test(guide), "Start here draws the same steps");
-    assert.ok(!/Set-up checklist/.test(guide), "its own checklist is gone");
-  });
-});
-
-/** Every element under a node carrying a class. @param {any} el @param {string} c @param {any[]} [out] @returns {any[]} */
-const classed = (el, c, out = []) => {
-  if (!el || typeof el !== "object") return out;
-  if (String(el.attrs?.class || "").split(/\s+/).includes(c)) out.push(el);
-  for (const k of el.kids || []) classed(k, c, out);
-  return out;
-};
-
-describe("Home puts Get started where it belongs (LD-D3)", () => {
-  /**
-   * Home's Status pane on the fake DOM for these facts (null: not read yet), with Get started open or folded as this
-   * browser left it. @param {any} facts @param {{ remembered?: string | null, upstreams?: any[], routes?: any[] }} [o]
-   */
-  const home = (facts, { remembered = null, upstreams = [{ id: "m", type: "anthropic", apiKey: "k" }], routes = [] } = {}) => {
-    /** @type {Record<string, any>} */
-    const kept = { "home.getStarted": remembered };
-    const { draw } = drawn();
-    Object.assign(uiState, {
-      homePane: "status",
-      requests: [],
-      summary: {},
-      keys: ["sk-local-key"],
-      config: { server: { host: "127.0.0.1", port: 20300 }, upstreams, routes, rules: {} },
-    });
-    const later = () => new Promise(() => {}); // the panels that read the server stay "loading…"
-    bindUi({
-      h: fakeH, fmt, HOME_PANES, api: later, memStatus: later,
-      goto: (/** @type {string} */ _tab, /** @type {string} */ label) => fakeH("a", {}, label),
-      go() {}, render() {}, toast() {}, empty: (/** @type {string} */ title) => fakeH("div", {}, title),
-      copyline: (/** @type {string} */ text) => fakeH("code", { class: "copyline" }, text),
-      secretLine: (/** @type {string} */ key) => fakeH("code", { class: "secret" }, `${key.slice(0, 3)}…`),
-      requestsTable: () => fakeH("table"), liveTree: () => [], liveRow: () => fakeH("div"), startLiveTicker() {}, routeMeaning: () => "",
-      store: { get: (/** @type {string} */ k) => kept[k] ?? null, set: (/** @type {string} */ k, /** @type {any} */ v) => { kept[k] = v; } },
-      getStarted: draw,
-      startFacts: () => facts,
-    });
-    return { page: overview(), kept };
-  };
-  const answering = factsOf({ ok: true, models: 1, example: "m-1" });
-
-  // (fails before: yes — L2's mutation pass: where Home puts Get started was held by no test, only by its source's words)
-  test("facts not read yet: today's hero and no Get started; nothing answers: the steps in the hero's place, amber", () => {
-    const unknown = home(null);
-    assert.equal(classed(unknown.page, "get-started-line").length + classed(unknown.page, "get-started").length, 0, "nothing said before it is known");
-    assert.match(textOf(classed(unknown.page, "hero")[0]), /Ready for your first request/);
-    const none = home(factsOf());
-    const hero = classed(none.page, "hero")[0];
-    assert.ok(classed(none.page, "hero-setup").includes(hero));
-    assert.match(textOf(hero), /Not set up yet: connect a model/);
-    assert.equal(classed(hero, "get-started").length, 1, "the steps, in the hero's place");
-    assert.equal(classed(none.page, "get-started-line").length, 0, "no folded line");
-    assert.doesNotMatch(textOf(none.page), /Ready for your first request/);
-  });
-
-  test("once a model answers: today's hero, with Get started folded to one line above it, or open as this browser left it", () => {
-    const folded = home(answering);
-    assert.equal(classed(folded.page, "get-started-line").length, 1, "folded unless it was opened");
-    assert.equal(classed(folded.page, "get-started").length, 0);
-    assert.equal(classed(folded.page, "hero-setup").length, 0);
-    assert.match(textOf(classed(folded.page, "hero")[0]), /Ready for your first request/);
-    const open = home(answering, { remembered: "open" });
-    assert.equal(classed(open.page, "get-started-line").length, 0);
-    assert.equal(classed(open.page, "get-started").length, 1, "open, above the hero");
-    assert.equal(classed(classed(open.page, "hero")[0], "get-started").length, 0, "not in the hero's place");
-    buttonsOf(open.page).find((b) => b.attrs.title === "Fold Get started to one line").dispatch("click");
-    assert.equal(open.kept["home.getStarted"], "folded", "folded again, remembered in this browser");
-  });
-
-  test("failover and the virtual-model tip need somewhere else to go: two enabled upstreams", () => {
-    const spare = { id: "spare", type: "anthropic", apiKey: "k" };
-    const one = home(answering, { upstreams: [{ id: "m", type: "anthropic", apiKey: "k" }, { ...spare, enabled: false }] });
-    assert.doesNotMatch(textOf(one.page), /Failover between providers/, "a disabled upstream is nowhere to go");
-    const two = home(answering, { upstreams: [{ id: "m", type: "anthropic", apiKey: "k" }, spare] });
-    // Off until switched on (the owner's of 11-09): the switch is offered, saying so.
-    assert.match(textOf(two.page), /Failover between providers: off/);
-  });
-
-  // (fails before: yes — L2's probe: one provider on one route read "1 upstream enabled, 1 routes")
-  test("the hero counts in words: one route is a route, and a route switched off is not counted", () => {
-    const route = (/** @type {string} */ id, o = {}) => ({ match: `${id}-*`, upstream: "m", upstreamModel: "{model}", ...o });
-    const one = home(answering, { routes: [route("a"), route("b", { enabled: false })] });
-    assert.match(textOf(classed(one.page, "hero")[0]), /1 upstream enabled, 1 route\. /);
-    const two = home(answering, { routes: [route("a"), route("b")] });
-    assert.match(textOf(classed(two.page, "hero")[0]), /1 upstream enabled, 2 routes\. /);
-  });
-});
-
 describe("the harness never strands a newcomer (LD-D4)", () => {
   // (fails before: yes — the list said "No models here", and Send's toast sent them to "the dashboard (Destinations)")
-  test("the picker with no model at all: No models yet, and Connect a model opens the console's catalogue in its own window", () => {
+  test("the picker with no model at all: No models yet, and Connect a model opens Settings › Providers with Add a provider", () => {
     let left = 0;
     const none = /** @type {any} */ (emptyList("", true, () => left++, /** @type {any} */ (fakeH)));
     assert.equal(textOf(none), "No models yet|Connect a model");
@@ -1017,10 +478,10 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     const links = [];
     const walk = (/** @type {any} */ n) => { if (n && typeof n === "object") { if (n.tag === "a") links.push(n); for (const k of n.kids || []) walk(k); } };
     walk(none);
-    assert.deepEqual(links.map((a) => [a.attrs.href, a.attrs.target]), [["/ui/?add=1#destinations", "filament-console"]]);
-    assert.deepEqual([CONNECT_URL, CONSOLE_WINDOW], ["/ui/?add=1#destinations", "filament-console"]);
+    assert.deepEqual(links.map((a) => [a.attrs.href, a.attrs.target]), [["#/settings/providers", undefined]]);
     links[0].dispatch("click");
-    assert.equal(left, 1, "the menu closes as the console opens");
+    assert.equal(left, 1, "the menu closes as the page opens");
+    assert.deepEqual(takeJump((s) => s === "providers"), { section: "providers", start: "add" }, "the add sheet, once the page has read");
     assert.equal(textOf(/** @type {any} */ (emptyList("", false, undefined, /** @type {any} */ (fakeH)))), "No models here", "a source with none, others with some");
     assert.equal(textOf(/** @type {any} */ (emptyList("gpt", true, undefined, /** @type {any} */ (fakeH)))), "No model matches “gpt”");
   });
@@ -1050,9 +511,9 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     assert.ok(picker.includes(wired), "it knows when there is no model at all, and what the default is");
   });
 
-  test("Send with no model says no model can answer yet and opens the picker; the palette's console is the same window", () => {
+  test("Send with no model says no model can answer yet and opens the picker", () => {
     const app = readFileSync("src/ui/harness/app.js", "utf8");
-    assert.ok(app.includes('return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one in the console, from the model picker");'), "Send's toast");
+    assert.ok(app.includes('return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one from the model picker");'), "Send's toast");
     assert.match(app, /const no = \(words, shown = true\) => \{\s+refuse\(words, shown\);\s+return null;/, "the chat is not ready, in the send's own refusal");
     assert.match(app, /const refuse = \(words, shown = true\) => \{\s+if \(shown\) toast\(words, "err"\);\s+return false;/, "said in a toast");
     assert.match(app, /async function readySession\([^\n]*why = noRefusal\(\) \} = \{\}\) \{\s+const refuse = refuserOf\(why\);/, "and kept on the send's own refusal, for the queue");
@@ -1064,7 +525,6 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     assert.ok(picker.includes("emptyList(search.value.trim(), !all.length, () => d?.close())"), "the list knows when there is no model at all");
     const empty = readFileSync("src/ui/harness/conversation/empty.js", "utf8");
     assert.ok(empty.includes("greetingAt(now.getHours(), workedToday(state.sessions, now))"), "the greeting reads the sidebar's tasks");
-    assert.ok(app.includes('run: () => window.open("/ui/", CONSOLE_WINDOW)'), "Open Filament console reuses the console's window");
     assert.ok(/composer\.setFamilies\(models\.families \|\| \[\]\);[\s\S]{0,900}if \(!chatOf\(state\.currentId\)\?\.chainId\) transcript\.startChanged\(\);\n    \},/.test(app), "a model connected meanwhile reaches the Start board");
   });
 
@@ -1083,7 +543,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
       "  if (!model && !GUEST) {",
       "    // With no model at all, the picker opens on its Connect a model (LD-D4).",
       "    composer.openModel?.();",
-      '    return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one in the console, from the model picker");',
+      '    return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one from the model picker");',
       "  }",
       "  const chip = folderIn.value.trim();",
     ].join("\n");

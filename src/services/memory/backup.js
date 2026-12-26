@@ -193,7 +193,7 @@ export class BackupManager {
     this.lastRunDay = day;
   }
 
-  // What the dashboard shows: destination, last backup, list.
+  // What the app shows: destination, last backup, list.
   status() {
     const c = this.cfg();
     const list = this.list();

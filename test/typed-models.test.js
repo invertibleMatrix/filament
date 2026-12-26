@@ -4,11 +4,11 @@
 // else waits to be saved), the list marks it "typed" with a × that takes it off again, and says when the provider's
 // own list lacks it. A coding agent is asked for a typed name exactly — never its closest match — its list lacking it
 // or not, and a turn on one it does not take always says so, in its words.
-import { describe, test, before, after, beforeEach } from "node:test";
+import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { AcpBridge } from "../src/acp.js";
@@ -16,10 +16,6 @@ import { applySessionSettings } from "../src/adapters/agents/acp/configure.js";
 import * as negotiate from "../src/adapters/agents/acp/negotiate.js";
 import { selectCodexModel } from "../src/adapters/agents/codex/bridge.js";
 import { renderHints } from "../src/core/notes.js";
-import { bindUi, state as runtimeState } from "../src/ui/runtime.js";
-import { upstreams } from "../src/ui/pages/destinations.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { fmt } from "../src/ui/lib/format.js";
 import { startApp, fakeUpstream, copyFakeAcp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
@@ -548,190 +544,5 @@ describe("the catalogue: a typed name in every picker, and the names the upstrea
     assert.ok(after.models.some((/** @type {any} */ m) => m.id === "zeta/zeta-6-preview"), "a Refresh never takes a typed name away (OC-16)");
     const families = after.families.map((/** @type {any} */ f) => f.id);
     assert.ok(families.includes("zeta/zeta-6-preview"), "the harness's picker offers it");
-  });
-});
-
-describe("the card's box and rows, on the fake DOM", () => {
-  /** @type {any} */
-  const state = runtimeState;
-  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
-  /** @param {any} el @param {(n: any) => boolean} ok @returns {any[]} */
-  const all = (el, ok, out = /** @type {any[]} */ ([])) => {
-    if (!el || typeof el !== "object") return out;
-    if (ok(el)) out.push(el);
-    for (const k of el.kids || []) all(k, ok, out);
-    return out;
-  };
-  const cls = (/** @type {string} */ c) => (/** @type {any} */ n) => String(n.attrs?.class || "").split(/\s+/).includes(c);
-  /** @type {string[]} */
-  let toasts;
-  /** @type {any[]} */
-  let saves;
-  /** @type {string | null} */
-  let refuseSave;
-  /** @type {string[] | undefined} */
-  let listed;
-  /** @type {Record<string, string> | undefined} */
-  let typedAs;
-  /** @type {any[]} */
-  let offeredRows;
-  /** @type {any[]} */
-  let families;
-  const member = (/** @type {string} */ name) => ({ id: `zeta/${name}`, name, effort: null, speed: null, thinking: null, window: null, source: "discovered" });
-  const fam = (/** @type {string} */ name) => ({ id: `zeta/${name}`, kind: "model", name, lead: `zeta/${name}`, members: [member(name)] });
-  beforeEach(() => {
-    /** @type {any} */ (globalThis).location = { search: "" };
-    toasts = [];
-    saves = [];
-    refuseSave = null;
-    listed = ["zeta-5"];
-    typedAs = undefined;
-    offeredRows = [{ id: "zeta/zeta-5", upstream: "zeta", upstreamModel: "zeta-5", source: "discovered" }, { id: "zeta/my-typed", upstream: "zeta", upstreamModel: "my-typed", source: "discovered" }];
-    families = [fam("zeta-5"), fam("my-typed")];
-    const cfg = { upstreams: [{ id: "zeta", name: "Zeta", type: "openai-compatible", baseUrl: "http://z", enabled: true, models: ["my-typed"] }], routes: [{ match: "zeta/*", upstream: "zeta", upstreamModel: "{1}", enabled: true }], rules: {} };
-    Object.assign(state, { tab: "upstreams", addUp: false, addFlow: null, justAdded: null, dirty: false, requests: [], _providers: { providers: [] }, _usage30: null, config: cfg, saved: structuredClone(cfg), selUp: "zeta",
-      schema: { upstreamTypes: { "openai-compatible": { label: "OpenAI-compatible server (…)", formats: ["openai"] } }, upstream: {} } });
-    bindUi({
-      h: fakeH, fmt,
-      // The page's whole save (app.js `putConfig`, which names the draft's version: test/config-follow.test.js).
-      putConfig: async (/** @type {any} */ body) => {
-        if (refuseSave) throw new Error(refuseSave);
-        saves.push(structuredClone(body));
-        return { config: structuredClone(body) };
-      },
-      api: async (/** @type {string} */ path) => {
-        if (path === "/models/caps") return { models: [{ id: "zeta/zeta-5", caps: null }, { id: "zeta/my-typed", caps: null }], errors: [], agent: false, families };
-        if (path.startsWith("/models")) return { models: offeredRows, upstreams: { zeta: { count: 2, source: "cache", all: ["zeta-5", "my-typed"], ...(listed ? { listed } : {}), ...(typedAs ? { typedAs } : {}) } } };
-        return path.startsWith("/usage") ? { total: { rows: [] } } : {};
-      },
-      toast: (/** @type {string} */ m) => toasts.push(m), render() {}, markDirty: (/** @type {boolean} */ on = true) => { state.dirty = on; },
-      input: (/** @type {any} */ u, /** @type {string} */ k) => fakeH("input", { value: u[k] || "", "data-field": k }), idInput: () => fakeH("input"), flatten: (/** @type {any} */ o) => o || {}, openRulesDrawer() {}, mergedRules() {}, removeUpstream() {},
-      goto: (/** @type {string} */ _t, /** @type {string} */ l) => fakeH("a", {}, l), intro: (/** @type {string} */ _id, /** @type {any[]} */ ...k) => fakeH("div", {}, ...k), md: (/** @type {string} */ s) => s,
-      store: { get: () => null, set() {} }, pingResult: () => fakeH("span"), memAgo: () => "now", empty: () => fakeH("div"),
-      schemaForm: () => fakeH("div"), bridgeModes: () => [], BRIDGE_HINT: {},
-    });
-  });
-  const panel = async () => {
-    const page = upstreams();
-    await settle();
-    return all(page, cls("models-box"))[0];
-  };
-  /** Types a name in the box and presses Add. @param {any} box @param {string} name */
-  const add = async (box, name) => {
-    const input = all(box, (n) => n.tag === "input" && n.attrs?.["aria-label"] === "A model name to ping or add")[0];
-    input.value = name;
-    const btn = all(box, (n) => n.tag === "button" && textOf(n) === "Add")[0];
-    btn.dispatch("click");
-    await settle();
-  };
-  const up = () => state.config.upstreams[0];
-  /** What a node reads as one line: the fake DOM's text pieces, joined as the page shows them. @param {any} n */
-  const said = (n) => textOf(n).split("|").join("");
-  const out = (/** @type {any} */ box) => said(all(box, cls("ping-custom-out"))[0]);
-
-  // (fails before: yes — the box only pinged, and nothing typed was kept)
-  test("Add keeps a new name, saved at once when nothing else waits, and says it is not in the provider's list (OC-1, OC-5)", async () => {
-    await add(await panel(), "  zeta-6-preview ");
-    assert.equal(saves.length, 1);
-    assert.deepEqual(saves[0].upstreams[0].models, ["my-typed", "zeta-6-preview"]);
-    assert.equal(toasts.at(-1), "zeta-6-preview is kept. It is not in Zeta's own list: Ping tells whether it answers. Saved.");
-    assert.equal(state.dirty, false);
-  });
-
-  // (fails before: yes — nothing was kept)
-  test("with other changes unsaved it joins them and says so; nothing is saved behind your back (OC-2)", async () => {
-    state.dirty = true;
-    await add(await panel(), "zeta-6-preview");
-    assert.equal(saves.length, 0);
-    assert.deepEqual(up().models, ["my-typed", "zeta-6-preview"]);
-    assert.match(toasts.at(-1) || "", /In your unsaved changes: press Save changes \(top right\)\.$/);
-  });
-
-  // (fails before: yes — there was no Add to refuse anything)
-  test("a name already listed, or already typed in another case, is not added twice; a comma is refused (OC-3, OC-7, OC-8)", async () => {
-    const box = await panel();
-    await add(box, "zeta-5");
-    assert.match(out(box), /zeta-5 is in Zeta's own list already/);
-    await add(box, "MY-TYPED");
-    assert.match(out(box), /MY-TYPED is one of the names you typed already/);
-    await add(box, "a,b");
-    assert.match(out(box), /A model name has no comma/);
-    assert.equal(saves.length, 0);
-    assert.deepEqual(up().models, ["my-typed"]);
-  });
-
-  // (fails before: yes — a hidden name stayed hidden)
-  test("Add on a name you hid shows it again (OC-4)", async () => {
-    up().hiddenModels = ["zeta-5"];
-    state.saved = structuredClone(state.config);
-    await add(await panel(), "zeta-5");
-    assert.equal(saves.length, 1);
-    assert.deepEqual(saves[0].upstreams[0].hiddenModels, []);
-    assert.deepEqual(saves[0].upstreams[0].models, ["my-typed"], "a listed name is shown again, not typed");
-    assert.equal(toasts.at(-1), "zeta-5 is shown again. Saved.");
-  });
-
-  // (fails before: yes — nothing claimed or not, since nothing was kept)
-  test("a provider never asked claims nothing about its list (OC-6)", async () => {
-    listed = undefined;
-    await add(await panel(), "zeta-6-preview");
-    assert.equal(toasts.at(-1), "zeta-6-preview is kept. Saved.");
-  });
-
-  // (fails before: yes — a typed name looked like any listed one, and only the comma field could remove it)
-  test("a typed row says so, with the list it is not in, and its × takes it off your typed names (OC-9)", async () => {
-    const box = await panel();
-    const row = all(box, (n) => n.tag === "tr" && n.attrs?.["data-family"] === "zeta/my-typed")[0];
-    const mark = all(row, cls("typed-mark"))[0];
-    assert.match(said(mark), /^ · typed, not in its list×$/);
-    assert.ok(!all(box, (n) => n.tag === "tr" && n.attrs?.["data-family"] === "zeta/zeta-5").some((r) => all(r, cls("typed-mark")).length), "a listed name has no mark");
-    all(mark, cls("typed-x"))[0].dispatch("click");
-    await settle();
-    assert.equal(saves.length, 1);
-    assert.deepEqual(saves[0].upstreams[0].models, []);
-    assert.equal(toasts.at(-1), "my-typed is no longer one of your typed names. Saved.");
-  });
-
-  // (fails before: yes — its hidden mark and its settings row stayed behind)
-  test("the × takes a name's hidden mark and own settings with it, and a save that fails puts all three back", async () => {
-    Object.assign(up(), { hiddenModels: ["my-typed", "zeta-5"], pricing: { "my-typed": { input: 1 }, "zeta-5": { input: 2 } } });
-    state.saved = structuredClone(state.config);
-    const before = structuredClone(up());
-    const x = async () => { all(all(await panel(), (n) => n.tag === "tr" && n.attrs?.["data-family"] === "zeta/my-typed")[0], cls("typed-x"))[0].dispatch("click"); await settle(); };
-    refuseSave = "the server said no";
-    await x();
-    assert.deepEqual(up(), before);
-    refuseSave = null;
-    await x();
-    const { models, hiddenModels, pricing } = saves.at(-1).upstreams[0];
-    assert.deepEqual({ models, hiddenModels, pricing }, { models: [], hiddenModels: ["zeta-5"], pricing: { "zeta-5": { input: 2 } } });
-  });
-
-  // (fails before: yes — the agent's row said nothing of the name, and Add kept a second one)
-  test("a coding agent's row says the typed names it is, each with its ×; Add of another such name says it is offered already", async () => {
-    state.schema.upstreamTypes.acp = { label: "Coding agent (…)", agent: true, formats: [] };
-    Object.assign(up(), { type: "acp", models: ["my-typed", "claude-zeta-5"] });
-    state.saved = structuredClone(state.config);
-    listed = ["zeta"];
-    typedAs = { "claude-zeta-5": "zeta" };
-    offeredRows = [{ id: "zeta/zeta", upstream: "zeta", upstreamModel: "zeta", label: "Zeta 5", codingAgent: true, source: "discovered" }];
-    families = [fam("zeta"), fam("my-typed")];
-    const box = await panel();
-    const row = all(box, (n) => n.tag === "tr" && n.attrs?.["data-family"] === "zeta/zeta")[0];
-    assert.match(said(all(row, cls("typed-mark"))[0]), /^ · also typed as claude-zeta-5×$/);
-    await add(box, "zeta-5");
-    assert.match(out(box), /zeta-5 is Zeta's own Zeta 5, offered already/);
-    assert.equal(saves.length, 0, "nothing to keep");
-    all(row, cls("typed-x"))[0].dispatch("click");
-    await settle();
-    assert.deepEqual(saves.at(-1).upstreams[0].models, ["my-typed"]);
-  });
-
-  // (fails before: yes — there was no save to fail)
-  test("a save that fails puts the lists back and says why", async () => {
-    refuseSave = "the server said no";
-    await add(await panel(), "zeta-6-preview");
-    assert.deepEqual(up().models, ["my-typed"]);
-    assert.equal(toasts.at(-1), "the server said no");
   });
 });

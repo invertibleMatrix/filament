@@ -1,12 +1,18 @@
 // @ts-check
 // The model picker's catalogue, kept fresh (HarnessV3 §15 item 93). What each model can do (its reasoning levels, fast mode and what it costs,
-// its context windows) is tuned on the console's Upstreams page; a save there reaches the page as the bus's
+// its context windows) is tuned on Settings › Providers; a save there reaches the page as the bus's
 // config-changed, and the keeper decides when that — or a tab coming back, or a copy simply growing old — re-reads.
 
-// With no model in it, the harness sends the developer to the console's provider catalogue with its add flow open
-// (HarnessV3-Launch LD-D4), in one named window: a second click comes back to the console already open.
-export const CONSOLE_WINDOW = "filament-console";
-export const CONNECT_URL = "/ui/?add=1#destinations";
+import { holdJump } from "../settings/search.js";
+import { routeFor } from "./router.js";
+
+/**
+ * With no model in it, the way to connect one (HarnessV3-Launch LD-D4): Settings › Providers, with Add a provider open.
+ * @param {typeof import("../../lib/dom.js").h} mk @param {string} cls @param {any[]} words
+ * @param {() => void} [onLeave]  what the link stands in closes
+ */
+export const connectLink = (mk, cls, words, onLeave = () => {}) =>
+  mk("a", { class: cls, href: routeFor("settings", { section: "providers" }), onclick: () => { holdJump({ section: "providers", start: "add" }); onLeave(); } }, ...words);
 
 /**
  * @param {{

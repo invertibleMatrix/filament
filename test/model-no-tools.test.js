@@ -1,6 +1,6 @@
 // @ts-check
 // HarnessV4_Tasks E4 (HarnessV4_Overnight_Plan, batch 1, OC-18 to OC-32): a model that takes no tools is known before
-// it refuses. Its row on the Upstreams page says so (`tools: false`, the Tune sheet's Tools part), else its provider's
+// it refuses. Its row in Settings › Providers says so (`tools: false`, the Tune sheet's Tools part), else its provider's
 // listing does (OpenRouter's `supported_parameters`, Mistral's `capabilities.function_calling`); nobody saying is not
 // a no. Filament's own agent then runs it in words only, memory offers it none of its tools,
 // the harness's picker says "No tools", and a client's own tools still go as the client sent them.
@@ -125,7 +125,7 @@ describe("where it is said: the harness's picker and the upstream card's chips",
     assert.equal(plain.noTools, undefined);
     const fact = familyFacts(none).find((f) => f.text === "No tools");
     assert.ok(fact, JSON.stringify(familyFacts(none)));
-    assert.match(String(fact.title), /your Tune sheet on the Upstreams page says so/);
+    assert.match(String(fact.title), /your Tune sheet in Settings › Providers says so/);
     assert.ok(!familyFacts(plain).some((f) => f.text === "No tools"));
     assert.match(String(familyFacts({ ...none, noTools: "endpoint" }).find((f) => f.text === "No tools")?.title), /its provider's model list says so/);
   });
@@ -221,11 +221,11 @@ describe("Filament's own agent on a model that takes none", () => {
     assert.ok(bodies.length >= 1);
     for (const b of bodies) assert.equal(b.tools, undefined, JSON.stringify(Object.keys(b)));
     assert.ok(systemOf(bodies[0]).includes(NO_TOOLS_LINE));
-    assert.ok(rec.changes.some((/** @type {string} */ c) => c === "agent: brain-none takes no tools (its row on the Upstreams page says so): the turn runs in words only — no tools offered, and its prompt says why"), rec.changes.join("\n"));
+    assert.ok(rec.changes.some((/** @type {string} */ c) => c === "agent: brain-none takes no tools (its row in Settings › Providers says so): the turn runs in words only — no tools offered, and its prompt says why"), rec.changes.join("\n"));
     const ticks = /** @type {any[]} */ (shim.app.usage.list(10)).filter((/** @type {any} */ r) => (r.changes || []).some((/** @type {string} */ c) => c.startsWith("memory: a loop's own tick")));
     assert.ok(ticks.length >= 1);
     for (const t of ticks) {
-      assert.ok(t.changes.includes("memory: tools not offered — brain-none at m takes no tools (its row on the Upstreams page says so)"), t.changes.join("\n"));
+      assert.ok(t.changes.includes("memory: tools not offered — brain-none at m takes no tools (its row in Settings › Providers says so)"), t.changes.join("\n"));
       assert.ok(t.changes.includes("memory: a loop's own tick — the developer's request already did memory's work; nothing of memory's own is added or recorded"), t.changes.join("\n"));
     }
   });
@@ -297,7 +297,7 @@ describe("a client's request through Filament", () => {
     assert.equal(r.status, 200);
     assert.deepEqual(memoryTools(sent()[0]), []);
     const rec = lastRecord();
-    assert.ok(rec.changes.some((/** @type {string} */ c) => c === "memory: tools not offered — chat-only at local takes no tools (its row on the Upstreams page says so)"), rec.changes.join("\n"));
+    assert.ok(rec.changes.some((/** @type {string} */ c) => c === "memory: tools not offered — chat-only at local takes no tools (its row in Settings › Providers says so)"), rec.changes.join("\n"));
   });
 
   // (fails before: yes — the record said nothing, so the refusal that followed was unexplained)
@@ -308,6 +308,6 @@ describe("a client's request through Filament", () => {
     assert.equal(r.status, 200);
     assert.deepEqual(sent()[0].tools?.map((/** @type {any} */ t) => t.function?.name), ["lookup"]);
     const rec = lastRecord();
-    assert.ok(rec.changes.some((/** @type {string} */ c) => c === "tools: chat-only at local takes no tools (its row on the Upstreams page says so); the client's own tools are sent as it sent them"), rec.changes.join("\n"));
+    assert.ok(rec.changes.some((/** @type {string} */ c) => c === "tools: chat-only at local takes no tools (its row in Settings › Providers says so); the client's own tools are sent as it sent them"), rec.changes.join("\n"));
   });
 });

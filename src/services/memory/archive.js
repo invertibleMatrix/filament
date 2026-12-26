@@ -68,13 +68,13 @@ const OWN_FOLDER = fileURLToPath(new URL("../../../", import.meta.url));
 /**
  * How a person starts over from an archive another build wrote, in words for where Filament runs (HarnessV3-AtHome
  * AH-C1): `npm run reset` where its script is, as in a checkout; the installed app ships no scripts/
- * (electron-builder.yml), and there memory's folder, set to a new one in the console, opens a new archive.
+ * (electron-builder.yml), and there memory's folder, set to a new one in Settings, opens a new archive.
  * @param {string} [root]  Filament's own folder
  */
 export function startOverWords(root = OWN_FOLDER) {
   return existsSync(join(root, "scripts", "reset.mjs"))
     ? "Run `npm run reset` for a clean slate: it keeps how Filament is reached, your upstreams and your routes, and starts everything else over."
-    : "To start memory over, set its folder to a new, empty one (in the console: Memory → Settings → Engine and folder): a new archive opens there, without the sessions and memories this one holds, and this one stays as it is.";
+    : "To start memory over, set its folder to a new, empty one (Settings › Memory, or Settings › All settings): a new archive opens there, without the sessions and memories this one holds, and this one stays as it is.";
 }
 // What a chain is to the people reading the list (HarnessV2 D4): a conversation someone had, a fork of one, a loop's
 // own tick, a sub-agent transcript an import brought along, or an outside agent's session over `/mcp/memory`

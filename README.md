@@ -148,7 +148,7 @@ machine. Then open the harness at `http://127.0.0.1:20301/ui/harness.html`, or p
 | setting | value |
 |---|---|
 | base URL (Anthropic or OpenAI format) | `http://127.0.0.1:20301/v1` (an installed Filament: port 20300) |
-| API key | the inbound key, on the console's Home page and in the lines Filament prints as it starts |
+| API key | the inbound key, in Settings › Connect other apps and in the lines Filament prints as it starts |
 | model | any route name, such as `claude-opus-5`, or a coding agent, such as `cursor/composer-2.5` |
 
 To build the desktop app yourself, see [docs/releasing.md](docs/releasing.md).

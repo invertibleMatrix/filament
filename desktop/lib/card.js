@@ -7,7 +7,7 @@
 /** The card's window, in screen points. */
 export const CARD_SIZE = Object.freeze({ width: 420, height: 600 });
 /** What the card's page may ask of the app: no other word is heard. */
-export const CARD_ACTS = Object.freeze(["harness", "dashboard", "restart", "hide", "open"]);
+export const CARD_ACTS = Object.freeze(["harness", "restart", "hide", "open"]);
 /** A chat's place in the harness, as a row of the card's Now opens it: `#/task/<chain>` or one of its views, no other. */
 const HARNESS_ROUTE = /^#\/task\/[A-Za-z0-9%._~!*'()-]{1,256}(\/(chat|overview|side|team|plan))?$/;
 /** The route `open` names, where it is one of the harness's chats; else null. @param {unknown} route */

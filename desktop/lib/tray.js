@@ -115,7 +115,6 @@ export function trayRows(f) {
     { id: "harness", label: "Open Filament", ...shut },
     // This computer's Filament in the person's own browser, paired with it by a one-time link (main.js `openInBrowser`).
     { id: "browser", label: "Open in browser", ...shut },
-    { id: "dashboard", label: "Open the dashboard", ...shut },
     // The machines the harness window drives, where any is kept beside this computer: each its own row.
     ...(machines.length ? [{ type: /** @type {const} */ ("separator") }, ...machines.map((m) => ({ ...machineRow(m), ...shut }))] : []),
     { type: "separator" },

@@ -138,18 +138,20 @@ export function upstreamsOffProblem(cfg, name) {
   const backups = cfg.rules?.resilience?.failover === true && Array.isArray(route.fallbacks) ? route.fallbacks : [];
   const ids = [...new Set([route.upstream, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? f : f?.upstream))].filter(Boolean).map(String))];
   if (ids.some((id) => findUpstream(cfg, id))) return null;
-  // One off by a switch of Settings › Experimental (Cursor's SDK's) is said in its words: its Upstreams card shows it on.
+  // One off by a switch of Settings › Experimental (Cursor's SDK's) is said in its words: its own card shows it on.
   const why = ids.map((id) => offWhy(cfg, id)).find(Boolean);
   if (ids.length === 1 && why) return `${why}.`;
   const known = (/** @type {string} */ id) => (cfg.upstreams || []).find((/** @type {any} */ u) => u.id === id);
-  // Among several too (failover on): where its switch is, never "switched off" with the Upstreams page to switch it on.
+  // Among several too (failover on): where its switch is, never "switched off" with its page to switch it on.
   const where = (/** @type {string} */ id) => offWhere(cfg, id);
   const said = ids.map((id) => (where(id) ? `"${known(id).name || id}" is off in ${where(id)}` : known(id) ? `"${known(id).name || id}" is switched off` : `"${id}" is gone`));
-  const fix = ids.some((id) => known(id) && !where(id))
-    ? `Switch ${ids.length === 1 ? "it" : "one"} on on the Upstreams page${why ? ", or turn that switch on" : ""}.`
+  const off = ids.map(known).filter((/** @type {any} */ u) => u && !where(u.id));
+  const page = !off.some(isAgentUpstream) ? "Providers" : off.every(isAgentUpstream) ? "Coding agents" : "Providers or Coding agents";
+  const fix = off.length
+    ? `Switch ${ids.length === 1 ? "it" : "one"} on in Settings › ${page}${why ? ", or turn that switch on" : ""}.`
     : why
       ? "Turn that switch on."
-      : "Pick another on the Routes page.";
+      : "Pick another model.";
   return ids.length === 1 ? `its upstream ${said[0]}. ${fix}` : `none of its upstreams can answer: ${said.join(", ")}. ${fix}`;
 }
 

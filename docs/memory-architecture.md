@@ -645,7 +645,7 @@ memory. The model judges, rules choose:
   with the run; `undoRun` deletes the run's rows; `item_near.item_id` references items `ON DELETE CASCADE`, so a
   claim deleted by any build takes its row, and `#dropItems` deletes it too; `curator.forgetNear` unmarks a claim that
   stands again (`setItemStatus`'s revive) and both claims of a `distinct` verdict undone (`#undo`)); none while
-  `brain.reembedding` (set by `MemoryService.reindex` — a new model's, the console's — and around an import's) or
+  `brain.reembedding` (set by `MemoryService.reindex` — a new model's, a person's — and around an import's) or
   with an engine whose hello says no embeddings; a failed lookup is skipped, `NEAR_FAILS` 3 in a row stop the pass's
   lookups), each pair judged in the same batches (`MERGE_PROMPT`); a claim whose file changed is checked against the file; each claim's suspicions since it
   was last judged go to the model beside what cast them (`SUSPECT_PROMPT`, M7-D68): a learning pass's finding ("Found
@@ -853,7 +853,7 @@ The whole contract is in memory-guide chapter 10.1.
 
 **Who asks.** Every write goes through a handle from the memory port (§3, `port.js`), and the handle's role is its
 `by`. A request's tools ask as the `model`, filed in that session and turn. An agent over MCP asks as the `agent`, in
-its folder's project. `@mem` asks as the `person`, and the dashboard asks as the `owner`. The person's
+its folder's project. `@mem` asks as the `person`, and the app's pages ask as the `owner`. The person's
 and the owner's word stands: it is confirmed and can bring back what was retired. A model's or an agent's write is a
 note: inferred, labelled "assistant noted". An agent's over `/mcp/memory` is its finding, named for its client (origin
 `agent`, "an agent found", 0.55, M7-D47). Only the owner sets a status directly. Since M2-3 every line memory serves is
@@ -974,7 +974,7 @@ labels each row with its `source`),
 `POST /api/memory/hygiene`, `POST /api/memory/backup`, `POST /api/memory/archive/shrink`, `GET /api/memory/backups`, `POST /api/memory/restore`,
 `POST /api/memory/import` (SSE progress), `GET /api/memory/changes?since=`. All behind the existing origin guard.
 
-The claims, the questions and the curator (HarnessV3-Memory M4, M6), for the console's and the harness's pages:
+The claims, the questions and the curator (HarnessV3-Memory M4, M6), for the app's pages:
 - `GET /api/memory/claims/scopes`: where claims live (everywhere and each project), with counts.
 - `GET /api/memory/claims?project=&state=standing|review|retired&kind=&q=&limit=` (`limit` a whole number, 200 when
   none, at most 1000; a bad state, kind or limit is refused in words; `q` is words the claim holds, each anywhere in
@@ -1039,9 +1039,8 @@ errata spare it, and the history names it.
   takes rows writes its `deleted` after them). A fan-out that throws is logged; the watchers are still told, and a
   page that missed the message hears a `prev` it did not and reads all.
 - **The prune** runs at open and on a daily unref'd interval, by the archive's clock; `stop()` clears it.
-- **The pages** (`ui/lib/claims.js`) follow it on the events stream they hold: the harness's `onBus`, and the
-  console's `onEvents` (`app.js` hands every message to the pages' listeners before its own handler). Both hold their
-  listeners in `listenerSet` (`ui/lib/listeners.js`): a message goes to the listeners there when it came, and one's
+- **The pages** (`ui/lib/claims.js`) follow it on the events stream they hold: the app's `onBus`, which holds
+  its listeners in `listenerSet` (`ui/lib/listeners.js`): a message goes to the listeners there when it came, and one's
   failure is reported, never keeping it from the others.
   - **`followClaims`** collects changes for 250 ms. It says read everything again instead on a missed `prev`, a
     reset or the stream's `hello`, and lets go once its page is gone (`alive`).
@@ -1053,8 +1052,7 @@ errata spare it, and the history names it.
     to the list, a history or a read-all is owed (`owed`), and read once they save or cancel.
   - **A project gone.** A claim browser whose project is no longer among the scopes it reads goes where it opens
     (`firstScope`: the project with the most claims, else everywhere), once the owner's hands are free. Its questions'
-    read, like its list's, drops one overtaken by a newer (another scope picked). The console's Projects card says its
-    project went, on the project's `deleted` or a 404 on its read, and lets go.
+    read, like its list's, drops one overtaken by a newer (another scope picked).
 
 ## 12. Tests
 

@@ -3724,7 +3724,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The window of the session's model, said by the person where nobody knew one (HarnessV4_Tasks C33): written on the
    * row that names this model at its upstream — the operator's word, which every reader takes first — so it is the
    * window of every session on that model, and a coding agent's session there has a line. `tokens: null` takes the
-   * word back, from that row alone: a wider row's word is the dashboard's to change.
+   * word back, from that row alone: a wider row's word is its Tune's to change.
    * @param {string} id @param {{ tokens?: number | null }} [o]
    */
   function setWindow(id, { tokens = null } = {}) {
@@ -3740,7 +3740,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const key = exactRowKey(place.sent, place.up.pricing);
     const has = !!key && place.up.pricing[key]?.contextTokens != null;
     if (n == null && !has) throw refusal(409, sessionWindowFor(cfg, inner, eff.model?.window).source === "operator"
-      ? "this window is said on a wider row of the upstream's model table: the dashboard's Model tune page changes it"
+      ? "this window is said on a wider row of the upstream's model table: the model's Tune in Settings › Providers changes it"
       : "nobody has said this model's window here: there is nothing to take back");
     if (n != null && has && Number(place.up.pricing[key].contextTokens) === n) return { ok: true, changed: false, ...writeAnswer(settingsOf(chain.id)) };
     const { set, save } = config;
@@ -10275,7 +10275,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const lastInner = lastName ? parseAgentModel(lastName)?.model || lastName : "";
     const lastOff = !lastInner ? null
       : findRoute(cfg, parseModelSuffix(lastInner, cfg.rules).base) || findRoute(cfg, lastInner) ? upstreamsOffProblem(cfg, lastInner)
-        : "no route reaches it now. Pick another on the Routes page.";
+        : "no route reaches it now. Pick another model.";
     if (lastOff) throw refusal(409, `${lastInner}, the model that answered last, cannot write the summary now: ${lastOff}`);
     const asLast = lastName ? { ...settings.effective, model: { ...settings.effective.model, name: lastName } } : settings.effective;
     const eff = onceDoc(asLast, once);

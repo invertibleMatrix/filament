@@ -448,8 +448,7 @@ const OWN_CLOSE_MS = 2000;
  * against ACP's schema as pinned (HarnessV3-ACP AC0-2): a kind the reader does not draw, and a drawn one that
  * lacks what the schema requires, are named in the notes, once per kind a turn.
  * A sub-agent's own session reaches the reader of the turn that launched it (AC1-2): its events say whose they are.
- * `raw` takes Claude's raw SDK messages, which come beside the updates; the newest `keepRaw` of them stay on the
- * conversation (`conv.raw`, in memory only — AC1-7). Claude's words for an API error it met come among them, as a
+ * `raw` takes Claude's raw SDK messages, which come beside the updates (AC1-7). Claude's words for an API error it met come among them, as a
  * message of their own, and the prompt then fails with them: they are kept off the reply (`apiError`), for the
  * failure to say once.
  * `followup` is the rest of the turn: Claude reads a background task that ended (its sub-agent, a command it left
@@ -466,7 +465,7 @@ const OWN_CLOSE_MS = 2000;
  * (`waitsOn`: a permission, a write, a command), it is not idle, whatever its word. `reports`: the agent declares it
  * says its own compactions (profile.js `reportsCompaction`), so a fall in what it holds is never taken as one.
  */
-export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 0, own = false, state = "", carried = (/** @type {any} */ _result) => false, readsOn = () => false, waitsOn = () => false, reports = false }) {
+export function createUpdateReader({ out, conv, turn, onEvent, notes, own = false, state = "", carried = (/** @type {any} */ _result) => false, readsOn = () => false, waitsOn = () => false, reports = false }) {
   const named = new Set();
   /** A background task ended (`task_notification`) since Claude's last model call began: no call has read it yet. */
   let unread = false;
@@ -895,11 +894,6 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
         cycleUnlisted.push(unlistedOf(message, mainModel));
       }
       if (message === ownResult) ownAt = cycleResults.length;
-    }
-    if (keepRaw > 0 && !isProgressFrame(message)) {
-      const kept = (conv.raw ||= []);
-      kept.push({ at: Date.now(), type: rawType(message), message });
-      if (kept.length > keepRaw) kept.splice(0, kept.length - keepRaw);
     }
     onEvent({ type: "raw", message });
     wake?.();

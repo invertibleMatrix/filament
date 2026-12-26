@@ -1,15 +1,15 @@
 // @ts-check
-// What a model can do at a provider — the one answer the picker, the wire and the dashboard share: its reasoning
+// What a model can do at a provider — the one answer the picker, the wire and the app share: its reasoning
 // levels (and the one it uses when none is sent), fast mode (whether it has one, what it costs, the request fields
 // that ask for it), extended thinking, the context windows a session may choose, its output ceiling, and whether it
 // takes tools. Every answer names the tier that gave it; the first tier that speaks wins:
-//   operator  the model's row on the Upstreams page (the upstream's `pricing` map, longest prefix — the dashboard's word)
+//   operator  the model's row in Settings › Providers (the upstream's `pricing` map, longest prefix — the app's word)
 //   agent     the window alone: what a coding agent named at the end of its turns (its account's, else another's)
 //   endpoint  the provider's own model listing, captured at the last Refresh (Anthropic's states reasoning levels and
 //             thinking; many state the window and the output ceiling; OpenRouter's and Mistral's state tools; nobody
 //             lists provider Fast mode; a coding agent's can state its levels and per-turn speed offers), and
 //             the output ceiling a provider stated as it refused a request that asked for more
-//   rules     the Rules page: effort.modelCaps for the levels, speed.models for Anthropic's fast mode
+//   rules     Settings › All settings: effort.modelCaps for the levels, speed.models for Anthropic's fast mode
 //   builtin   Filament's shipped tables (model-traits.js, PRICING_DEFAULTS)
 // Policy narrows on top, where requests are shaped and where the picker offers: effort.allowed (a ceiling),
 // speed.mode, the suffixes a harness setting rides on. Nothing here widens a rule. Pure: the discovered facts come in
@@ -43,7 +43,7 @@ export const takesCodexSpeed = (upstream) => upstream?.type === "codex";
  * }} ModelCaps
  */
 
-/** The fields of a model's row that describe what it can do rather than what it costs — the dashboard's Tune sheet. */
+/** The fields of a model's row that describe what it can do rather than what it costs — the app's Tune sheet. */
 export const CAP_FIELDS = Object.freeze(["efforts", "effortDefault", "fast", "fastMultiplier", "fastParams", "flex", "flexMultiplier", "flexParams", "thinking", "windows", "windowMultipliers", "contextTokens", "maxInputTokens", "maxOutputTokens", "tools"]);
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -63,7 +63,7 @@ function effortOf(row, listed, rules, name, traits) {
   /** @type {{ levels: string[] | null, source: CapSource }} */
   let got = { levels: null, source: null };
   const set = row("efforts");
-  // The Rules page's caps: every entry that names the family narrows it (their intersection), as the wire always did.
+  // Settings › All settings's caps: every entry that names the family narrows it (their intersection), as the wire always did.
   const caps = (rules?.effort?.modelCaps || []).filter((/** @type {any} */ c) => matches(c?.match, name));
   if (set && Array.isArray(set.value)) got = { levels: levelsIn(set.value), source: "operator" };
   else if (Array.isArray(listed?.efforts)) got = { levels: levelsIn(listed.efforts), source: "endpoint" };
@@ -349,7 +349,7 @@ export function turnModelName(cfg, eff, name) {
 
 /**
  * The upstream as it would be without the operator's word on what its models can do — every capability field taken
- * off its rows, the prices kept: what the dashboard's "Use the provider's" falls back to.
+ * off its rows, the prices kept: what the app's "Use the provider's" falls back to.
  * @param {any} up
  */
 export function withoutOperatorCaps(up) {

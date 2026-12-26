@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { DOCS, openDocs, sectionsWith } from "../src/ui/harness/views/docs-reader.js";
+import { DOCS, docNamed, openDocs, sectionsWith } from "../src/ui/harness/views/docs-reader.js";
 import { outlineOf } from "../src/ui/harness/views/note-reader.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -12,6 +12,12 @@ const GUIDE = "# The guide\n\nHello.\n\n## Keys\n\nPaste a key.\n\n## Machines\n
 
 test("every document named ships with this version", () => {
   assert.deepEqual(DOCS.filter((d) => !existsSync(new URL(`../docs/${d.file}`, import.meta.url))), []);
+});
+
+test("an address names a document, with a heading of it, or a heading of the guide", () => {
+  assert.deepEqual(docNamed("COMMANDS"), { file: "COMMANDS.md", at: "" });
+  assert.deepEqual(docNamed("memory-guide:keys"), { file: "memory-guide.md", at: "keys" });
+  assert.deepEqual(docNamed("setup-a-tunnel"), { at: "setup-a-tunnel" });
 });
 
 test("a search leaves the sections that hold every word, in their heading or their text, code left as text", () => {

@@ -644,6 +644,6 @@ class FilamentView(private val project: Project, private var route: String, pare
             return (u.rawPath ?: "/") + (u.rawQuery?.let { "?$it" } ?: "") + (u.rawFragment?.let { "#$it" } ?: "")
         }
 
-        private fun titleOf(url: String): String = if (url.contains("console")) "Filament console" else "Filament"
+        private fun titleOf(url: String): String = if (url.contains("/docs/")) "Filament docs" else "Filament"
     }
 }

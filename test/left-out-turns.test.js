@@ -771,7 +771,7 @@ describe("a chat Memory settings leave out, on a model that takes no tools", () 
       assert.match(first.text, /^answer \d+$/);
       assert.match(second.text, /^answer \d+$/);
       assert.deepEqual(toolsSent("brain-bare-out"), [[], []], "no tools on either");
-      assert.ok((await notes(first.rid)).includes("memory: tools not offered — brain-bare-out at m takes no tools (its row on the Upstreams page says so)"), (await notes(first.rid)).join("\n"));
+      assert.ok((await notes(first.rid)).includes("memory: tools not offered — brain-bare-out at m takes no tools (its row in Settings › Providers says so)"), (await notes(first.rid)).join("\n"));
     } finally {
       h.script = null;
     }

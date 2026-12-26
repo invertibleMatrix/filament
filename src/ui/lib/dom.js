@@ -452,17 +452,6 @@ function rising(pos) {
 }
 
 /**
- * The field that has the focus gives it up, as a press elsewhere takes it: an input, a text area or a select whose value
- * was changed fires its `change` on the way, which is where a form keeps the edit. A key that acts on the edits (the
- * console's Ctrl+S) moves no focus, so it calls this first. Any other element keeps the focus.
- * @param {{ activeElement: any }} [doc]
- */
-export function commitFocused(doc = document) {
-  const el = doc.activeElement;
-  if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(String(el.tagName)) && typeof el.blur === "function") el.blur();
-}
-
-/**
  * Assign already-escaped markup. Callers must have gone through `esc` / `md` / `mdDoc` first. Kept as given, for `morph`
  * to weigh against a draw's.
  * @param {HTMLElement} el

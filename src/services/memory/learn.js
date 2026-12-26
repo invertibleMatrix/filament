@@ -278,7 +278,7 @@ export class MemoryLearner {
     this.timer = null;
     /** @type {{ runs: number, items: number, skipped: number, errors: number, lastRun: string | null, lastError: string | null }} */
     this.stats = { runs: 0, items: 0, skipped: 0, errors: 0, lastRun: null, lastError: null };
-    this.recent = []; // the last runs, for the dashboard: { at, chain, reason, ms, modelCalls, items, dedupedItems, turns, title, state, skipped, error }
+    this.recent = []; // the last runs, for the app: { at, chain, reason, ms, modelCalls, items, dedupedItems, turns, title, state, skipped, error }
   }
   cfg() {
     const m = this.getConfig() || {};
@@ -301,7 +301,7 @@ export class MemoryLearner {
     }
   }
 
-  // One end operation per run, built from the SAME row the dashboard's Activity list shows, so the durable log and the
+  // One end operation per run, built from the SAME row the app's Activity list shows, so the durable log and the
   // in-RAM feed can never disagree about what happened. The detail is assembled field by field rather than spread from
   // the result, and that is load-bearing: a learning run's result still carries the session's end-state SUMMARY TEXT
   // and its title, and ops.jsonl is durable and shown in the UI. Spreading it would put conversation content into a file

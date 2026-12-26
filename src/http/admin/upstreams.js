@@ -5,37 +5,32 @@
 import { isDeepStrictEqual } from "node:util";
 import { changeConfig } from "../../app/config-change.js";
 import { sendJson } from "../../app/pipeline/respond.js";
-import { agentsDevice, drives, pressRefused, readBody } from "../guards.js";
+import { agentsDevice, drives, readBody } from "../guards.js";
 import { heldGrant } from "../../services/devices.js";
 import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { closedRecord } from "../../services/records.js";
 import { localDay } from "../../services/daily-usage.js";
-import { parseModelSuffix } from "../../core/shaping.js";
 import { accountOrderView, fallbackOrderErrors, isLogin, withAccountOrder } from "../../core/fallback-order.js";
 import { rowProblem } from "../../app/sessions/fallback.js";
 import { parseAgentModel } from "../../app/agent/turn.js";
-import { callRoom, findUpstream, aggregateModels, placeAgentRoute, turnOnAgentRoute, maxOutputForModel } from "../../core/routing.js";
+import { callRoom, findUpstream, aggregateModels, placeAgentRoute, turnOnAgentRoute } from "../../core/routing.js";
 import { withAgentWords } from "../../app/model-book.js";
 import { isChatChoice, modelsThatAnswer } from "../../app/readiness.js";
-import { estimateBodyTokens, DEFAULT_OUTPUT_TOKENS } from "../../core/tokens.js";
+import { estimateBodyTokens } from "../../core/tokens.js";
 import { buildFamilies } from "../../core/model-families.js";
 import { capsAt, placeOfName, withoutOperatorCaps, CAP_FIELDS } from "../../core/model-caps.js";
 import { priceCard, priceSourceOf, directModel, rowFieldFor, statedPricesOf, billingOf } from "../../core/pricing.js";
 import { accountIsOff, isAgentUpstream, isMachineUpstream, UPSTREAM, UPSTREAM_TYPES } from "../../core/schema.js";
 import { PROVIDERS, OTHER_KINDS, inAddOrder, providerById, providerForBaseUrl, isOtherModel } from "../../core/providers.js";
-import { CURSOR_SDK_OFF, accountStyle, agentUpstream, agentRoute, agentKey, agentTitle, cursorSdkHeld, cursorSdkOn, installCommand, signInLine, seededOn, KNOWN_AGENTS } from "../../core/catalogues.js";
+import { CURSOR_SDK_OFF, accountStyle, agentUpstream, agentRoute, agentKey, agentTitle, cursorSdkHeld, signInLine, seededOn, KNOWN_AGENTS } from "../../core/catalogues.js";
 import { normalizeConfig, validateConfig, redactConfig, coerceLeaf, selfAddress } from "../../services/config/store.js";
-import { detectAgents, detectAgentsWithStatus, programHere, startAgentLogin } from "../../adapters/agents/acp/detect.js";
+import { detectAgents, programHere } from "../../adapters/agents/acp/detect.js";
 import {
   sdkStatus,
-  loadCursorSdk,
-  resetSdkCache,
-  installCursorSdk,
-  SDK_INSTALL_HINT,
 } from "../../adapters/agents/cursor-sdk.js";
 import * as qoder from "../../adapters/providers/qoder.js";
-import { savedOf, testsMore, testUpstream } from "../../app/upstream-test.js";
+import { testUpstream } from "../../app/upstream-test.js";
 import { dumpModelCache, probeProviderModels } from "../../adapters/providers/http.js";
 import { offlineWords } from "../../adapters/providers/filament.js";
 
@@ -68,7 +63,6 @@ export function upstreamRoutes(a) {
     logins,
     mcp,
     qoderLogins,
-    overrides,
     cfgForModels,
     discover,
     persistModelCache,
@@ -85,8 +79,6 @@ export function upstreamRoutes(a) {
   } = a;
   /** Where Filament listens now, a ping's door (a port saved since waits for a restart). */
   const selfBase = a.selfBase || (() => selfAddress(config.get().server));
-  /** The Cursor SDK's install under way, or null (HarnessV3-FailurePoints FP-D3). @type {ReturnType<typeof installCursorSdk> | null} */
-  let sdkInstalling = null;
   /** An enabled coding agent's upstream by id, or null. @param {string} id */
   const agentOf = (id) => (config.get().upstreams || []).find((/** @type {any} */ u) => u.id === id && isAgentUpstream(u) && u.enabled !== false) || null;
   /**
@@ -273,7 +265,7 @@ export function upstreamRoutes(a) {
               log("info", `models: ${id}'s listing stated context windows for ${w} of its ${(v?.names || []).length} discovered models — they serve below the operator's pricing word`);
             const c = Object.keys(v?.caps || {}).length;
             if (c > 0)
-              log("info", `models: ${id}'s listing stated what ${c} of its models take (reasoning levels, thinking, output ceiling) — the picker offers it below each model's own row on the Upstreams page`);
+              log("info", `models: ${id}'s listing stated what ${c} of its models take (reasoning levels, thinking, output ceiling) — the picker offers it below each model's own row in Settings › Providers`);
           }
         }
         const cfg = config.get();
@@ -284,7 +276,6 @@ export function upstreamRoutes(a) {
         withAgentWords(cfg, out.models, labelsFor);
         // The most it can write, where Filament knows it (its table, its listing): the Lab's empty max_tokens sends
         // it (HarnessV4_Tasks decision 12). Null where none is stated.
-        for (const m of out.models) m.outputCeiling = maxOutputForModel(cfg, m.id) || null;
         // Whether a chat can run on it, as Get started counts them (readiness.js): the command line's list of models is
         // these, never a second rule of its own.
         const answering = new Set(modelsThatAnswer(cfg, out.models, accounts));
@@ -304,21 +295,20 @@ export function upstreamRoutes(a) {
         if (agentsDevice(r.who)) return sendJson(res, 200, { models: agentsModels(out.models, cfg, /** @type {any} */ (r.who).device) });
         // The harness picks models, not ids: the catalogue folded into families with their parameters (effort,
         // speed, thinking, window), each saying whether a choice is a member id or a setting Filament applies.
-        // `outputDefault`: what Filament asks for where a model states no ceiling (`outputCeiling`'s fallback).
         const profiles = url.searchParams.get("memory") === "1" ? bridge.profiles.all() : null;
         const models = profiles ? out.models.flatMap((/** @type {any} */ model) => {
           if (!isChatChoice(cfg, model)) return [];
           const memory = a.memoryTargetOf(model.id, profiles);
           return memory.problem ? [] : [{ ...model, memory }];
         }) : out.models;
-        return sendJson(res, 200, { ...out, models, families: buildFamilies(cfg, models), outputDefault: DEFAULT_OUTPUT_TOKENS });
+        return sendJson(res, 200, { ...out, models, families: buildFamilies(cfg, models) });
       },
     ],
     [
       "POST",
       "/models/caps",
       async (r) => {
-        // The dashboard's Tune sheet: what each of one upstream's models can do, from the DRAFT upstream the page
+        // The app's Tune sheet: what each of one upstream's models can do, from the DRAFT upstream the page
         // holds (its unsaved rows and rules), with the answer's sources, the fallback without the operator's word,
         // what the harness picker would offer, and the draft rows' problems — so the sheet previews before a save.
         let body;
@@ -432,16 +422,6 @@ export function upstreamRoutes(a) {
           mcp: mcp.hits.slice(-30).reverse(),
           sdk: sdkStatus(),
         });
-      },
-    ],
-    // The raw messages one conversation's agent session kept (`acp.rawMessages`, AC1-7), oldest first. In memory only:
-    // they hold whole files and results, so nothing else serves them.
-    [
-      "GET",
-      "/acp/conversations/:key/raw",
-      (r) => {
-        const raw = bridge.rawOf(decodeURIComponent(r.params.key));
-        return raw ? sendJson(r.res, 200, { raw }) : sendJson(r.res, 404, { error: "no such conversation" });
       },
     ],
     // What each agent declared the last time Filament started it (HarnessV3-ACP AC0-1), kept: read without starting one.
@@ -646,66 +626,6 @@ export function upstreamRoutes(a) {
         }
       },
     ],
-    [
-      "GET",
-      "/sdk/status",
-      async (r) => {
-        const st = sdkStatus();
-        // What the disk holds is read either way; the SDK is loaded into Filament only while its switch is on (the
-        // re-read of 11-11: its status loaded it, and its install ran npm, with Cursor's SDK switched off).
-        if (r.url.searchParams.get("load") === "1" && !cursorSdkOn(config.get())) return sendJson(r.res, 400, { error: `${CURSOR_SDK_OFF}.` });
-        const load =
-          r.url.searchParams.get("load") === "1"
-            ? await loadCursorSdk({ loader: overrides.cursorSdkLoader || null })
-            : null;
-        return sendJson(r.res, 200, {
-          ...st,
-          ...(load
-            ? {
-                loaded: load.ok,
-                loadError: load.ok ? null : load.error,
-                version: load.ok ? load.version : st.version,
-              }
-            : {}),
-          // The install under way: when it began, and its output's newest lines.
-          installing: sdkInstalling ? { since: sdkInstalling.since, output: sdkInstalling.output().split(/\r?\n/).slice(-12).join("\n") } : null,
-        });
-      },
-    ],
-    [
-      "POST",
-      "/sdk/install",
-      async (r) => {
-        // `npm install -g @cursor/sdk`, run for the person until it ends or they stop it; the output tail comes back so
-        // a failure is readable. One at a time, and only while Cursor's SDK is switched on.
-        if (!cursorSdkOn(config.get())) return sendJson(r.res, 400, { error: `${CURSOR_SDK_OFF}.` });
-        if (sdkInstalling) return sendJson(r.res, 409, { error: "the Cursor SDK is being installed already: its status shows its output, and its stop ends it" });
-        const t0 = Date.now();
-        const installing = installCursorSdk({ spawnImpl: overrides.sdkInstallSpawn || undefined });
-        sdkInstalling = installing;
-        const run = await installing.done.finally(() => {
-          if (sdkInstalling === installing) sdkInstalling = null;
-        });
-        resetSdkCache();
-        const st = sdkStatus();
-        const load = st.installed ? await loadCursorSdk({ force: true }) : null;
-        log(
-          run.code === 0 ? "info" : "warn",
-          `cursor sdk install ${run.stopped ? "stopped by the person" : `exited ${run.code}`} in ${Math.round((Date.now() - t0) / 1000)} s; installed=${st.installed}`,
-        );
-        return sendJson(r.res, 200, {
-          ok: run.code === 0 && st.installed && !!load?.ok,
-          code: run.code,
-          stopped: run.stopped,
-          ms: Date.now() - t0,
-          output: run.out.split(/\r?\n/).slice(-12).join("\n"),
-          status: { ...st, loaded: !!load?.ok, loadError: load && !load.ok ? load.error : null },
-          hint: SDK_INSTALL_HINT,
-        });
-      },
-    ],
-    // The Cursor SDK's install stopped by the person: it has no clock (HarnessV3-FailurePoints FP-D3).
-    ["POST", "/sdk/install/stop", (r) => sendJson(r.res, 200, { stopped: sdkInstalling ? (sdkInstalling.stop(), true) : false })],
     // ---- Qoder account login (PKCE device flow) ----
     [
       "POST",
@@ -818,41 +738,6 @@ export function upstreamRoutes(a) {
       },
     ],
     [
-      "GET",
-      "/acp/agents",
-      async (r) =>
-        sendJson(r.res, 200, {
-          agents: (r.url.searchParams.get("status") === "0"
-            ? detectAgents()
-            : await detectAgentsWithStatus()
-          ).map((x) => ({
-            ...x,
-            install: installCommand(x, process.platform)?.line || null,
-            configured: !!(config.get().upstreams || []).find((u) => u.id === x.id),
-            enabled: !!(config.get().upstreams || []).find((u) => u.id === x.id && u.enabled !== false),
-          })),
-        }),
-    ],
-    [
-      "POST",
-      "/acp/agents/:id/login",
-      (r) => {
-        const { res, params } = r;
-        const id = decodeURIComponent(params.id);
-        const agent = detectAgents().find((x) => x.id === id);
-        if (!agent) return sendJson(res, 404, { error: "unknown agent" });
-        if (!agent.installed)
-          return sendJson(res, 400, { error: `${agent.name} is not installed: ${installCommand(agent, process.platform)?.line}` });
-        try {
-          const opened = startAgentLogin(agent);
-          log("info", `${opened.ok ? "opened a login terminal" : "no terminal to open a login in"} for ${agent.id}: ${opened.command}`);
-          return sendJson(res, 200, opened);
-        } catch (/** @type {any} */ e) {
-          return sendJson(res, 500, { error: e.message });
-        }
-      },
-    ],
-    [
       "POST",
       "/acp/detect",
       async (r) => {
@@ -900,51 +785,11 @@ export function upstreamRoutes(a) {
       },
     ],
     [
-      "GET",
-      "/acp/:id/offer",
-      async (r) => {
-        const id = decodeURIComponent(r.params.id);
-        const u = findUpstream(config.get(), id);
-        if (!isAgentUpstream(u)) return sendJson(r.res, 404, { error: "not an agent upstream" });
-        // The catalogue's words, for one PATH detection doesn't look for too (Antigravity, which Filament installs itself).
-        const known = KNOWN_AGENTS.find((x) => x.id === id) || null;
-        return sendJson(r.res, 200, {
-          ...(await destinationFor(u).agent.offer(u, { force: r.url.searchParams.get("refresh") === "1" })),
-          guide: known?.guide || null,
-          account: known?.account || null,
-          login: known?.login || null,
-          notes: known?.notes || null,
-          prefix:
-            (config.get().routes || [])
-              .find((rt) => rt.upstream === id && rt.enabled !== false)
-              ?.match?.replace(/\*.*$/, "") || `${id}/`,
-        });
-      },
-    ],
-    [
-      "GET",
-      "/acp/:id/sessions",
-      async (r) => {
-        const id = decodeURIComponent(r.params.id);
-        const u = findUpstream(config.get(), id);
-        if (!isAgentUpstream(u)) return sendJson(r.res, 404, { error: "not an agent upstream" });
-        return sendJson(r.res, 200, await destinationFor(u).agent.listSessions(u));
-      },
-    ],
-    [
       "POST",
       "/acp/processes/:key*/kill",
       (r) => {
         const key = decodeURIComponent(r.params.key);
         return sendJson(r.res, 200, { ok: agentBridges.some((/** @type {any} */ b) => b.killProcess(key)) });
-      },
-    ],
-    [
-      "DELETE",
-      "/acp/conversations/:key*",
-      (r) => {
-        const key = decodeURIComponent(r.params.key);
-        return sendJson(r.res, 200, { ok: agentBridges.some((/** @type {any} */ b) => b.forgetConversation(key)) });
       },
     ],
     // "Add a provider" (Providers P1): the catalogue the page's tiles are drawn from — addresses, plans, key pages and
@@ -1000,25 +845,9 @@ export function upstreamRoutes(a) {
         // The id arrives as the URL spelled it (no decode). The answer is kept for Settings › Providers' dot (HS-2).
         const u = findUpstream(config.get(), r.params.id);
         if (!u) return sendJson(r.res, 404, { error: "upstream not found" });
-        const out = await testUpstream(u, config, destinationFor);
+        const out = await testUpstream(u, destinationFor);
         providers?.tested(u.id, out);
         return sendJson(r.res, 200, out);
-      },
-    ],
-    [
-      "POST",
-      "/upstreams/test",
-      async (r) => {
-        const input = await r.json();
-        let u = input?.upstream;
-        if (!u) return sendJson(r.res, 400, { error: "body.upstream is required" });
-        // The form's values are tested, saved or not: the program they name is started, and a kept key goes to the
-        // address they name. So one that is not a kept upstream tested as it is kept is a press (`testsMore`; s-rows,
-        // 11-12), refused this computer's caller without the desktop app's key (guards.js `pressRefused`).
-        const unpressed = pressRefused(r.req);
-        if (unpressed && testsMore(u, config)) return sendJson(r.res, 403, { error: unpressed, press: true });
-        if (!u.apiKey || u.apiKey === "__SECRET__") u = { ...u, apiKey: savedOf(u, config)?.apiKey || "" };
-        return sendJson(r.res, 200, await testUpstream(u, config, destinationFor));
       },
     ],
   ];

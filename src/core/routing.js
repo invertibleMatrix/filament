@@ -805,7 +805,7 @@ export async function aggregateModels(cfg, { force = false, discover = null } = 
           if (!out.has(`${name}-${s}`)) out.set(`${name}-${s}`, { ...info, source: "effort-variant" });
   // Each model's context window, from the same tables and prefix rule as its price: the operator's tables
   // first, then a window a coding agent named itself, then one the provider's own listing stated, then the
-  // built-in estimates. Clients see it in /v1/models, the dashboard shows it, and the context stamp judges by it.
+  // built-in estimates. Clients see it in /v1/models, the app shows it, and the context stamp judges by it.
   const ups = new Map((cfg.upstreams || []).map((u) => [u.id, u]));
   return {
     models: [...out].map(([id, info]) => {

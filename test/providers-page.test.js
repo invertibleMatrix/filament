@@ -552,7 +552,7 @@ describe("Add a provider", () => {
     assert.deepEqual(every(d.body, "prov-step-t").map(textOf), ["Which one", "Its account"]);
     button(d.body, "Add Qoder").dispatch("click");
     await flush();
-    assert.equal(srv.made("POST", "/templates/qoder-cloud/apply").length, 1);
+    assert.equal(srv.made("POST", "/qoder").length, 1);
     assert.equal(toasts.at(-1)?.[0], "Qoder added: sign in on its page");
     const acct = crow(root(), "Account");
     assert.equal(textOf(acct), "Account|Not signed in: its models answer once you are|Sign in");

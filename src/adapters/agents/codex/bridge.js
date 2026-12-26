@@ -1797,7 +1797,7 @@ export class CodexBridge extends TurnBridge {
     if (!p || key !== `${id}|app-server`) return false;
     p.kill();
     this.procs.delete(id);
-    this.#op(`agent process ${key} was killed from the console`, { sub: "kill", level: "warn", detail: { key }, ref: { upstreamId: id } });
+    this.#op(`agent process ${key} was stopped by hand`, { sub: "kill", level: "warn", detail: { key }, ref: { upstreamId: id } });
     return true;
   }
 

@@ -124,7 +124,7 @@
  * @property {(rec: any, patch: any) => void} finish
  *   closes a request record: the store, the failover alert, the upstream's health, in one place
  * @property {Map<string, AbortController>} liveAborts
- *   request id → the controller that stops an in-flight request (the dashboard's stop button)
+ *   request id → the controller that stops an in-flight request (the app's stop button)
  * @property {(args: any) => any} plan
  * @property {import("./provider-count.js").ProviderCounts} [providerCounts]
  *   upstream + shaped request + headers + URL for one candidate, or `{ error }`

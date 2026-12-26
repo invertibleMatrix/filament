@@ -121,22 +121,6 @@ export function paneHears(fromHarness, from, origin) {
   }
 }
 
-/** The console's own page on Filament's origin: the dashboard window's (main.js `PAGES`), and the harness's Open Filament console. */
-const CONSOLE_PATHS = new Set(["/", "/ui/", "/ui/index.html"]);
-/**
- * Whether a page is Filament's own console, which the press key's bridge (dashboard-preload.cjs) is for: on Filament's
- * origin, at the console's path — no other page there, nor another machine's. @param {unknown} from  the page's address
- * @param {string} origin  Filament's
- */
-export function consolePage(from, origin) {
-  try {
-    const u = new URL(String(from || ""));
-    return u.origin === origin && CONSOLE_PATHS.has(u.pathname);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Where the pane's rectangle stands in the window, in the window's units: the page's CSS pixels times its zoom, inside
  * the window's content — or null for one that is no rectangle, or too small to show a page.

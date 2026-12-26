@@ -1,9 +1,8 @@
 // @ts-check
-// The provider catalogue's words, for both faces (HarnessV4_Settings_Plan HS-D1): which entry and plan an address
+// The provider catalogue's words (HarnessV4_Settings_Plan HS-D1): which entry and plan an address
 // belongs to, how a plan's address is filled, how an upstream bills, a provider's prefix route and whether a prefix is
 // free, whether a name is free and each source's name as the picker shows it, and a family's variants in the picker's
-// words. The console's "Add a provider" (pages/provider-add.js) and its
-// Upstreams page draw from here, and so does the harness's Settings › Providers. A page never imports core: the
+// words. Settings › Providers draws from here. A page never imports core: the
 // catalogue arrives from GET /api/providers, and the pieces of core/providers.js a page needs are copied here and pinned
 // against it by test/providers.test.js.
 import { winWords } from "./model-caps.js";
@@ -18,18 +17,6 @@ const rxOf = (tpl, hole) => new RegExp(`^${norm(tpl).split(/\{\w+\}/).map(esc).j
 /** The `{field}` names a plan's address asks for. @param {string} url @returns {string[]} */
 export function placeholders(url) {
   return [...String(url || "").matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
-}
-
-/**
- * core/providers.js `providerForBaseUrl`, over the served catalogue: the entry and plan an address belongs to, or null
- * (the card then says "Custom").
- * @param {any[]} providers @param {string} url @returns {{ provider: any, plan: any } | null}
- */
-export function providerFor(providers, url) {
-  const want = norm(url);
-  if (!want) return null;
-  for (const provider of providers || []) for (const plan of provider.plans || []) if (rxOf(plan.baseUrl, "[a-z0-9-]+").test(want)) return { provider, plan };
-  return null;
 }
 
 /**
@@ -65,18 +52,6 @@ export function fieldsOf(tpl, url) {
   const names = placeholders(tpl);
   const m = names.length ? rxOf(tpl, "([a-z0-9-]+)").exec(norm(url)) : null;
   return m ? Object.fromEntries(names.map((n, i) => [n, m[i + 1]])) : {};
-}
-
-/**
- * A provider's prefix route (D1): its first enabled route shaped `P/*` → `{1}` — derived, never flagged. A route that
- * carries failover, rule overrides or a fixed format is the operator's own work and stays an ordinary route, and so does
- * one kept off the list for an old agent's names (`listed: false`).
- * @param {any} cfg @param {string} upstreamId
- */
-export function prefixRouteOf(cfg, upstreamId) {
-  return (cfg?.routes || []).find((/** @type {any} */ r) =>
-    r.upstream === upstreamId && r.enabled !== false && r.listed !== false && /^[^*]+\/\*$/.test(String(r.match || "")) && !String(r.match).startsWith("re:") &&
-    r.upstreamModel === "{1}" && !(r.fallbacks || []).length && !Object.keys(r.rules || {}).length && (!r.format || r.format === "auto")) || null;
 }
 
 /**

@@ -1,6 +1,6 @@
 // @ts-check
 // `filament keys show|set`, `filament routes` and `settings set rules.*` (x81e): one provider's fields, each model's
-// backups and the request rules from the command line, through the routes Settings › Providers and the console's Rules
+// backups and the request rules from the command line, through the routes Settings › Providers and the settings' rules
 // write with; a key and a header's value only on stdin, never said back.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -160,7 +160,7 @@ describe("filament keys show and set, routes and settings set rules, against a r
     assert.equal(puts.at(-1).name, "kimi-k3", "the lead's own go to the lead");
   });
 
-  // (fails before: yes — settings set took eight sections, and the request rules were the console's alone)
+  // (fails before: yes — settings set took eight sections, and the request rules were a page's alone)
   test("settings set rules: failover and a rule set, a pattern checked, the headers every request is sent with refused", async () => {
     const on = await run(["settings", "set", "rules.resilience.failover", "true"]);
     assert.equal(on.code, EXIT.ok, on.text);
@@ -176,6 +176,6 @@ describe("filament keys show and set, routes and settings set rules, against a r
     assert.equal((await run(["settings", "set", "rules.thinking.adaptiveOnlyModels", "claude-opus"])).code, EXIT.ok);
     const keyed = await run(["settings", "set", "rules.headers.set", '{"Authorization": "Bearer x"}']);
     assert.notEqual(keyed.code, EXIT.ok);
-    assert.match(keyed.text, /holds credentials, which are not set here: the console's Rules sets it/);
+    assert.match(keyed.text, /holds credentials, which are not set here: Settings › All settings › Edit as text sets it/);
   });
 });

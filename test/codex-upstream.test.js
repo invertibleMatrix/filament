@@ -138,15 +138,14 @@ describe("Codex through the app", () => {
     assert.deepEqual(account, ACCOUNT);
   });
 
-  test("the Agents page: Codex's app-server and its chat beside the other agents'; Forget starts a new thread", async () => {
+  test("what runs: Codex's app-server and its chat beside the other agents'; a chat forgotten starts a new thread", async () => {
     await ask("client-2", [{ role: "user", content: "first" }]);
     let s = await status();
     const conv = s.conversations.find((/** @type {any} */ c) => c.upstreamId === "codex" && c.title === "first");
     assert.ok(conv, JSON.stringify(s.conversations));
     assert.deepEqual([conv.turns, conv.live], [1, true]);
     assert.ok(s.processes.some((/** @type {any} */ p) => p.key === "codex|app-server"), JSON.stringify(s.processes));
-    const forgot = await (await shim.api(`/api/acp/conversations/${encodeURIComponent(conv.key)}`, { method: "DELETE" })).json();
-    assert.equal(forgot.ok, true);
+    assert.equal(shim.app.codex.forgetConversation(conv.key), true);
     s = await status();
     assert.ok(!s.conversations.some((/** @type {any} */ c) => c.key === conv.key), "forgotten");
     const started = heard("thread/start").length;

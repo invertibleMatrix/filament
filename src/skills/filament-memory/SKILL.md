@@ -1,6 +1,6 @@
 ---
 name: filament-memory
-description: Load it when the person asks what Filament remembers, why it did or did not recall something, how to correct, forget or back up memory, or to turn memory off. It covers Filament's long-term memory: what it keeps (the archive, claims by workspace, rules, procedures, open threads, the dossier and pages), how it briefs an agent, its tools and the rules for using them, the person's controls (on and off, per chat, per project, its model, Library › Memory, @mem), Settings › Memory row by row and the console's memory settings, backups and restoring one, importing old chats from other agents, the engine, and what it costs.
+description: Load it when the person asks what Filament remembers, why it did or did not recall something, how to correct, forget or back up memory, or to turn memory off. It covers Filament's long-term memory: what it keeps (the archive, claims by workspace, rules, procedures, open threads, the dossier and pages), how it briefs an agent, its tools and the rules for using them, the person's controls (on and off, per chat, per project, its model, Library › Memory, @mem), Settings › Memory row by row and every other memory setting, backups and restoring one, importing old chats from other agents, the engine, and what it costs.
 ---
 
 # Filament's long-term memory
@@ -146,14 +146,15 @@ project rows):
 | **The archive** | its size on disk and how much of it is empty. **Free disk space** returns the empty room to the disk at Filament's next start, which takes about a minute longer for every 3 GB; **Cancel** takes that back |
 | **Recall by meaning** | `memory.engine.embeddings`; off, words only (a change needs a reindex) |
 | **Back up daily**, **Backup folder**, **Hour of day**, **Backups kept** | `memory.backups.enabled`, `memory.backups.folder`, `memory.backups.hour` (0 to 23), `memory.backups.keep` (14) |
+| **Copies kept** | the backups there are, newest first: **Back up now**, and **Restore** on each |
 | **Memory folder** (Advanced) | `memory.folder`: empty is `<data folder>/memory`; a folder that holds a memory already is adopted |
 
 The one off switch is Settings › Experimental › **Use memory**; Experimental also has **Name chats with memory's
 model** (`experimental.nameChats`).
 
-## The console's Memory › Settings
+## Every other memory setting
 
-The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, saved with **Save changes**:
+Settings › **All settings**, Memory, holds the rest (`filament settings set <path> <value>` sets each):
 
 - **Engine and folder**: `memory.enabled`, `memory.folder`, `memory.engine.autoInstall` (off: nothing installs until
   **Install**), `memory.engine.bank` (a separate database, for work and personal).
@@ -170,8 +171,7 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
 - **Remember you across projects** (Settings › Memory › About you; `memory.aboutUser.everywhere`, off): for a Filament one
   person uses, how they like to work, what they corrected and their taste in style hold in every project, and a new chat gets a few lines of it as a hint. **Look first for** (`memory.aboutUser.lookFor`): what
   matters most, in their words. **What it knows of you** leads to it in the Library.
-- **Models**, **Commands** (`memory.commands.prefix`, `@mem` at first), **Import past sessions** (Claude Code's chats
-  at a click, or an existing Mnemosyne database), **Backups** (**Back up now** once a folder is saved, the list on disk
+- **Models**, **Commands** (`memory.commands.prefix`, `@mem` at first), **Import past sessions** (Settings › Import), **Backups** (**Back up now** once a folder is saved, the list on disk
   with **Restore**), **Privacy** (`memory.privacy.encryptArchive`, `memory.privacy.searchIndex`), **Rules that act**
   (`memory.rules.act`: the ids of learned rules allowed to ride on a matching tool call's result, `i12`).
 - The curator: `memory.curator.enabled`, `memory.curator.usesModel` (off: by rule alone, no dossier written),
@@ -180,14 +180,15 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
 ## Step by step
 
 - **Back memory up**: Settings › Memory › **Backup folder** (a Google Drive for Desktop or OneDrive folder is the
-  practical choice), **Back up daily** on, an **Hour of day**. **Back up now** is in the console's Memory › Settings ›
-  Backups. Each backup is a consistent copy of the archive, the engine's database and `memory.json`, gzipped with
+  practical choice), **Back up daily** on, an **Hour of day**. **Back up now** is under them
+  (`filament memory backup`). Each backup is a consistent copy of the archive, the engine's database and `memory.json`, gzipped with
   checksums; the engine itself is never backed up.
 - **The archive takes much disk space**: `filament memory archive` says its size and how much of it is empty. Filament
   packs messages as it writes them, and older ones in the background, which leaves room inside the file for new chats.
   To give that room to the disk: `filament memory archive shrink`, then a restart of Filament when the person chooses
   (`--cancel` takes it back). No chat is lost. It needs free disk space of twice the size the archive will have.
-- **Restore one**: the console's Memory › Settings › Backups › **Restore** on its row. Its checksums are checked first;
+- **Restore one**: Settings › Memory, under Backups, **Restore** on its row, or `filament memory backups` and
+  `filament memory restore <folder>`. Its checksums are checked first;
   the live archive and database are replaced, the engine restarts, and anything remembered and any chat made since is
   lost. The person's other machines tell it again what was learned and deleted since: to have memory as it was then,
   switch `server.same.memories` off here first. A copy that drifted in cloud sync is refused.
@@ -197,8 +198,8 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
   agent's **Sync**, pick the reach (7, 30 or 90 days, or Everything), press **Sync now**; **Browse** brings one chat or
   one folder's. Nothing comes in until a Sync switch is on. **Memory reads what is imported** (off at first) has memory
   read them too; **Let memory read them** reads those still unread, a model call each.
-- **Make a rule act at the moment of action**: find its id (`i12`) on its memory line, then add it to the console's
-  Memory › Settings › **Rules that act**.
+- **Make a rule act at the moment of action**: find its id (`i12`) on its memory line, then add it to
+  `memory.rules.act` in Settings › All settings.
 - **The engine failed to install**: Settings › Memory › The engine says why; **Install** tries again. Until it is ready,
   recall matches words only.
 
@@ -219,5 +220,5 @@ off only on the person's word.
 - **"That's wrong"**: **Correct** (or `filament_memory_correct`); sessions that saw the old one are told once.
 - **"Why didn't it recall?"**: memory is off, the chat or project is left out, the engine is still installing, or the
   file the memory names changed.
-- **"What does it cost?"** Check Traffic for Memory calls. A provider may charge for chat text and output.
+- **"What does it cost?"** Settings › Requests lists memory's calls. A provider may charge for chat text and output.
   A coding agent can use subscription quota or paid credits. Learning, naming and optional search rewrites can call a model.

@@ -44,7 +44,7 @@ const READ_MAX = 2000;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", ".next", ".cache", "__pycache__", ".venv", "venv", "target"]);
 
 // Defaults for the agent-facing result page. These MIRROR `acp.nativePageLines` / `acp.nativePageChars` in
-// src/schema.js and a test pins the two agreeing, because a drift here would silently make the dashboard's displayed
+// src/schema.js and a test pins the two agreeing, because a drift here would silently make the app's displayed
 // default a lie about what actually happens.
 export const DEFAULT_PAGE_LINES = 400;
 export const DEFAULT_PAGE_CHARS = 24000;
@@ -228,7 +228,7 @@ export const serverInstructions = (ctx) => {
 
 
 /**
- * A tool's refusal in its own words, for the call's record: the log and the console's recent calls say why.
+ * A tool's refusal in its own words, for the call's record: the log says why.
  * @param {any} result
  */
 const refusalOf = (result) =>

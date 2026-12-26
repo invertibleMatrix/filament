@@ -32,7 +32,7 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  * @property {(text: string) => void} command  a chat command, sent as the next message
  * @property {(line: string) => void} [addLine]  a line put at the top of the message box, nothing sent (`@mem load`)
  * @property {(id: string) => any} [sessionRow]  a chat's row in the page's sessions list, or null
- * @property {(page: "memory") => void} openPage  the dashboard's Memory page
+ * @property {(section: string) => void} openSettings  a section of Settings
  * @property {(at?: { model: string, upstream: string }) => void} [openModelPricing]  the selected model's Pricing section
  * @property {() => any} memoryEngine  where memory's engine stands (`GET /api/memory/engine`, kept by the events feed's
  *   `engine`), or null until the page has read it (HarnessV3-AtHome AH-D2)

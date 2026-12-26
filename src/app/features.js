@@ -19,8 +19,7 @@ import { methodName } from "../core/context-words.js";
  *   words (HarnessV3-Launch LD-D10), `key` the config path the board's tooltips name
  * @property {{ on: boolean | null, state: string, detail?: string } | null} session  its state in the open session, null without one
  * @property {{ value: number, what: string, source: "records" | "archive" }} count  a number from the owner's own sessions
- * @property {{ label: string, href: string }} evidence  where the numbers can be checked: a harness route (`#/…`), or
- *   a console page, which the board opens in a tab of its own
+ * @property {{ label: string, href: string }} evidence  where the numbers can be checked: a harness route (`#/…`)
  * @property {{ label: string, action: string, under: string, settings?: any, defaults?: boolean } | null} compare  the
  *   replay-compare action, where one makes sense: the copy runs under `settings` over the session's own, or under your
  *   defaults alone (`defaults`); `under` says it in words
@@ -28,8 +27,8 @@ import { methodName } from "../core/context-words.js";
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
-/** Every request's record: the console's Records, as Settings › About links it (the owner's of 11-09). */
-const RECORDS = "/ui/#requests";
+/** Every request's record. */
+const RECORDS = "#/settings/requests";
 
 /** What a fork's transcript is, in words (the `fork.transcript` options). */
 const FORK_TRANSCRIPT = Object.freeze({
@@ -99,7 +98,7 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
           : { on: null, state: "no route for this session's model" }
         : null,
       count: { value: countRecords(own, (r) => !!r.translatedFormats), what: "requests translated between formats", source: "records" },
-      evidence: { label: "Records", href: RECORDS },
+      evidence: { label: "Requests", href: RECORDS },
       compare: null,
     },
     {
@@ -139,7 +138,7 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
         ? { on: sessionLayer.length > 0, state: sessionLayer.length ? `${sessionLayer.length} setting${sessionLayer.length === 1 ? "" : "s"} chosen for this session` : "global and project layers only", detail: `document ${session.settings?.hash || "–"}` }
         : null,
       count: { value: chainCounts ? num(chainCounts.withSettings) : 0, what: "sessions with a document of their own", source: "archive" },
-      evidence: { label: "Records", href: RECORDS },
+      evidence: { label: "Requests", href: RECORDS },
       compare: session ? { label: "Replay under your defaults", action: "replay-compare", under: "your defaults", defaults: true } : null,
     },
     {
@@ -154,7 +153,7 @@ export function featureBoard({ cfg, records, archive = null, session = null }) {
           : { on: false, state: "a plain model (no hands)" }
         : null,
       count: { value: countRecords(own, (r) => !!r.agent), what: "agent-loop turns", source: "records" },
-      evidence: { label: "Records", href: RECORDS },
+      evidence: { label: "Requests", href: RECORDS },
       compare: null,
     },
     {

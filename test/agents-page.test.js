@@ -659,7 +659,7 @@ describe("Library › Agents", () => {
 
   // (fails before: yes — step 4, cases 19 and 20: a model that cannot run an agent was found out at the launch alone)
   test("a model is checked as it is picked: why an agent cannot run on it stands under it before Save, the save is taken, and the card says it", async () => {
-    const WHY = 'no route matches model "nowhere-9". Add one on the Routes page.';
+    const WHY = 'no route matches model "nowhere-9": pick another model, or connect its provider in Settings › Providers.';
     const p = await open({ saved: [SECURITY], problems: { "nowhere-9": WHY } });
     assert.equal(one(cardOf(p.body, "security"), "aset-problem"), undefined);
     /** @type {any} */ (btn(cardOf(p.body, "security"), "Edit")).dispatch("click");
@@ -1228,7 +1228,7 @@ describe("Every sub-agent: Sub-agents compact by", () => {
   // (fails before: yes — nothing to find: the Library's page drew no setting)
   test("Settings search finds it by its words and its path, and opens the Library at its row", () => {
     const hits = schemaHits(SECTIONS, PAGE_ROWS, schemaAsJson(), { config: defaultConfig() });
-    for (const q of ["compact by", PATH]) assert.deepEqual(findHits(hits, q).map((x) => x.go), [{ section: "saved-agents", selector: `[data-path="${PATH}"]` }], q);
+    for (const q of ["compact by", PATH]) assert.deepEqual(findHits(hits, q).map((x) => x.go).filter((go) => go.section !== "all"), [{ section: "saved-agents", selector: `[data-path="${PATH}"]` }], q);
     assert.equal(libraryOf("saved-agents")?.page, "agents");
   });
 });

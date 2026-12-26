@@ -25,8 +25,7 @@ Use the `filament` command from your Environment or connection instructions.
 | Antigravity | **Install** on its card (Filament downloads it), or `filament agents install antigravity-acp` | the card's sign-in | `antigravity/<model>` |
 
 - Claude Code, Codex and Grok Build / Cursor are on where their command line is found; Qoder and Qoder CN are added
-  off until **Connect**. `filament agents detect`, or **Detect installed agents** on the console's Upstreams page,
-  looks again. GLM Agent and GitHub Copilot CLI come from **Add a coding agent**'s registry search alone. Gemini CLI
+  off until **Connect**. `filament agents detect` looks again. GLM Agent and GitHub Copilot CLI come from **Add a coding agent**'s registry search alone. Gemini CLI
   is retired in favour of Antigravity.
 - Cursor is Grok Build / Cursor: Grok Build 2.0 (its unified build) signs in with your Cursor account and offers your
   plan's models (Grok, Composer), so Cursor's CLI is retired. A Cursor connection moved there once, at the update's
@@ -62,6 +61,7 @@ Use the `filament` command from your Environment or connection instructions.
 | Plans, resets, availability, account orders and payment approval | `filament agents limits` (`--json`) | yes |
 | Revoke automatic paid use for all chats on a connection | `filament agents revoke-paid <connection>` (`--json`) | no |
 | Preview an order without sending a message | `filament agents preview <id> chat <chat>` or `agents preview <id> model <model>` (`--json`) | yes |
+| Their programs that run now; stop one | `filament agents running`, `agents running stop <pid>` | the first |
 | Look again for the ones installed | `filament agents detect` | no |
 | Install one, in Filament's terminal | `filament agents install <id>` (`claude-code`, `codex`, `cursor`, `antigravity-acp`…) | no |
 | Let Filament run it, or stop that | `filament agents connect <id>`, `agents off <id>` | no |
@@ -126,8 +126,8 @@ nothing); the Default keeps its name and stays: `agents off <id>` turns it off.
   a session another chat holds (`/resume`, `#id`) goes on in that chat's process. A call of agy's own sub-agent (its
   `invoke_subagent`), at any depth, is judged by the chat whose turn launched the first, with one card where it asks.
 - **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
-  (`experimental.cursorSdk`), `npm install -g @cursor/sdk` (or the card's Install), the console's Settings › Templates
-  › **Cursor through the official SDK**, a Cursor API key, **Test**. Grok Build / Cursor (`grok-build/…`) needs none
+  (`experimental.cursorSdk`), `npm install -g @cursor/sdk` (or the card's Install), then **Connect** on
+  its card and a Cursor API key. Grok Build / Cursor (`grok-build/…`) needs none
   of this.
 
 ## Accounts and plans
@@ -212,7 +212,7 @@ For tool calls, use `filament chats tools <id> [turn] --json`. Read `status` alo
 Codex can report exit 1 for an empty search (`no-match`) or a capped result (`limited`). Check failures
 before retrying. For one file, prefer `rg -m 4 pattern file` to a PowerShell pipeline.
 
-Its request's pill in the console's Traffic names the kind:
+Its request in Settings › Requests names the kind:
 
 | Kind | What happened | What to do |
 | --- | --- | --- |
@@ -236,7 +236,7 @@ Its request's pill in the console's Traffic names the kind:
 
 ## An agent's own settings (`acp.*`)
 
-Each coding agent is an upstream whose `acp` block the console's Upstreams page edits; it matters most where another
+Each coding agent is an upstream whose `acp` block Settings › All settings edits, as text; it matters most where another
 app uses a coding agent as its model:
 - `acp.permissions`: how its permission prompts are answered: `allow-all` (the default), `allow-once`, `read-only`,
   `reject`, or `ask` (its own choices, put to the person).

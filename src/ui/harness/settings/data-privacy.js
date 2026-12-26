@@ -1,9 +1,8 @@
 // @ts-check
 // Settings › Data and privacy (HarnessV4_Settings_Plan HS-4): how much of your conversations the request log keeps and
-// how far back it reaches, which warns how fast it rolls when whole bodies are kept (HC-69, ui/lib/log-reach.js, the
-// console's words too); how long runs and their pictures are kept; where Filament keeps its data; the alerts. Kept at
-// once (lib/config-rows.js). The rows are the owner's of 11-09, each in a person's words: the log's other settings are
-// the console's (Settings › Observability), which draws every one.
+// how far back it reaches, which warns how fast it rolls when whole bodies are kept (HC-69, ui/lib/log-reach.js); how long runs and their pictures are kept; where Filament keeps its data; the alerts. Kept at
+// once (lib/config-rows.js). The rows are the owner's of 11-09, each in a person's words: the log's other settings
+// are in All settings.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { copyText } from "../lib/clipboard.js";
@@ -108,7 +107,7 @@ export function renderDataPrivacy(body, cb = {}, io = {}) {
         kit.row("Data folder", "The configuration, the request log, the archive of chats and memory's folder unless it names its own.", place(String(kit.state.dataDir || ""), "the folder's path")),
         kit.row("Configuration file", "", place(String(kit.state.configFile || ""), "the file's path")),
         kit.head("Alerts"),
-        kit.note("What Filament comes to find you about: a banner on every console page and a line on the tray card."),
+        kit.note("What Filament comes to find you about: a word in the corner, a mark on the gear until you dismiss it, and a line on the tray card."),
         ...kit.group("alerts", { skip: ["alerts.dailyCostUsd"] }),
         // Spend is told, never held against an agent (the owner's of 11-09: no threshold that stops one at work).
         kit.field("alerts.dailyCostUsd", { label: "A day's spend", desc: "An alert once today's spend passes this many dollars, at most once a day. It only tells you: no agent or request is stopped or slowed by it. 0: no alert." }),

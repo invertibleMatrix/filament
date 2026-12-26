@@ -36,7 +36,6 @@ const visitCookie = (view, value, seconds) => `${VISIT_COOKIES[view]}=${value}; 
 /** Where a browser takes its ticket to, and the chat page a visit opens. */
 export const EMBED_PAGE = "/embed";
 const CHAT_PAGE = "/ui/harness.html";
-const CONSOLE_PAGES = Object.freeze(["/ui", "/ui/", "/ui/index.html"]);
 /** The files pages are built of, by a clean address. */
 const ASSET = /^\/ui\/(?:b\/[0-9a-f]{12}\/)?[A-Za-z0-9_./-]+\.(?:js|mjs|css|svg|png|ico|woff2)$/;
 /** A ticket's request, and a call's answer to a visitor whose visit is over. */
@@ -85,7 +84,7 @@ const urlOf = (req) => {
 const pageAt = (url) => {
   if (!url) return null;
   const view = url.searchParams.get("visit");
-  if (url.pathname !== CHAT_PAGE && !CONSOLE_PAGES.includes(url.pathname) && !view) return null;
+  if (url.pathname !== CHAT_PAGE && !view) return null;
   return { view: view === "chat" || view === "full" ? view : "", who: url.searchParams.get("who") || "" };
 };
 
@@ -382,8 +381,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       if (req.method === "POST" && path === "/embed/enter") return void (await enter(req, res, secrets));
       const visit = visitFor(secrets, from);
       if (req.method === "POST" && path === "/embed/leave") return leave(req, res, visit);
-      if (reads && (path === CHAT_PAGE || CONSOLE_PAGES.includes(path))) {
-        if (path !== CHAT_PAGE && visit?.view === "chat") throw refused(404, "not found");
+      if (reads && path === CHAT_PAGE) {
         if (visit) return void (await page(res, [visit.site], req, path));
         return void res.writeHead(302, { location: EMBED_PAGE, "cache-control": "no-store" }).end();
       }

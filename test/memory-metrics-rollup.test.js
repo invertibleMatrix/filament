@@ -14,10 +14,8 @@ import { join } from "node:path";
 import { Archive } from "../src/services/memory/archive.js";
 import { MemoryBrain, termsOf, usedInWork, workTermsOf } from "../src/services/memory/brain.js";
 import { memoryHandle } from "../src/services/memory/port.js";
-import { memoryMetrics, originGroup } from "../src/services/memory/metrics.js";
 import { memoryRoutes } from "../src/http/admin/memory.js";
 import { createRouter } from "../src/http/router.js";
-import { metricsView } from "../src/ui/lib/memory-metrics.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const DAY = 86400_000;
@@ -188,27 +186,5 @@ describe("per-memory counts and the rollup", () => {
       assert.deepEqual((await call("?days=30")).body, JSON.parse(JSON.stringify(m)));
       assert.deepEqual(await call("?days=0"), { status: 400, body: { error: "days is a whole number from 1 to 365" } });
     });
-  });
-
-  test("whose memories, by origin; the panel's words", () => {
-    assert.deepEqual(["person", "owner", "correction", "model", "agent", "subagent", "learner", "import", null].map(originGroup), ["person", "person", "person", "agent", "finding", "finding", "learner", "other", "other"]);
-    const v = metricsView({
-      days: 30,
-      layers: [{ layer: "briefing", shown: 1200, judged: 1000, used: 250, usedRate: 0.25, tokens: 41000, tokensPerTurn: 820, again: 0 }, { layer: "pitfall", shown: 3, judged: 0, used: 0, usedRate: null, tokens: 60, tokensPerTurn: 20, again: 1 }],
-      origins: [{ origin: "person", shown: 10, judged: 8, used: 6, usedRate: 0.75 }, { origin: "finding", shown: 2, judged: 0, used: 0, usedRate: null }],
-      corrected: { shown: 40, corrected: 2, rate: 0.05 },
-      faded: 1,
-    });
-    assert.deepEqual(v.rows, [
-      { layer: "Briefing", shown: "1,200", used: "250 of 1,000", rate: "25%", tokens: "41,000", perTurn: "820", again: "–" },
-      { layer: "Pitfall on a tool call", shown: "3", used: "not judged", rate: "–", tokens: "60", perTurn: "20", again: "1" },
-    ]);
-    assert.deepEqual(v.lines, [
-      "Used, by whose memory it is: your word 75% of 8",
-      "Served, then corrected: 2 of the 40 memories shown (5%)",
-      "Fading now: 1 memory whose last three showings went unused, left out of turn blocks until one is used",
-    ]);
-    assert.equal(metricsView({ days: 7, layers: [] }).empty, "Memory showed nothing in the last 7 days.");
-    assert.deepEqual(memoryMetrics({ injections: [], ids: [], items: [] }, { since: 0, days: 30 }), { since: 0, days: 30, layers: [], daily: [], origins: [], corrected: { shown: 0, corrected: 0, rate: null }, faded: 0 });
   });
 });

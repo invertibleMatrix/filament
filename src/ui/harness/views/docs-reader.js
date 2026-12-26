@@ -19,6 +19,16 @@ export const DOCS = Object.freeze([
   { file: "ARCHITECTURE.md", label: "Architecture", about: "The map of the code" },
 ]);
 
+/**
+ * What an address names after `#docs:`: a document by its name, with a heading of it where one follows
+ * (`COMMANDS:the-session-s-goal`), else a heading of the guide's. @param {string} words
+ */
+export function docNamed(words) {
+  const [name, ...at] = words.split(":");
+  const doc = DOCS.find((d) => d.file.toLowerCase() === `${name.toLowerCase()}.md`);
+  return doc ? { file: doc.file, at: at.join(":") } : { at: words };
+}
+
 let readers = 0;
 /** What was read already: a document is the version's, and changes with it alone. @type {Map<string, string>} */
 const had = new Map();

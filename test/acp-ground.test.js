@@ -223,19 +223,19 @@ describe("agents at work: the profile kept, failures by kind, sessions let go of
   /** The agent session a conversation's first prompt went to. @param {string} text @returns {string} */
   const sessionOf = (text) => readFileSync(prompts, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((p) => p.text === text)?.sessionId;
   /**
-   * The developer's forget on a client's conversation (`DELETE /api/acp/conversations/:key`): Filament lets go of its
+   * The developer's forget on a client's conversation (`forgetConversation`): Filament lets go of its
    * session, as a harness chat's `/new` does. @param {string} upstream @param {string} conv
    */
-  const forget = async (upstream, conv) => {
+  const forget = (upstream, conv) => {
     // Keyed by the folder the request named, which a resumed session's own folder may not be.
     const key = conversationKey(upstream, projDir, [], conv);
     assert.ok(app.acp.convs.has(key), `${conv}'s conversation`);
-    assert.equal((await api(`/acp/conversations/${encodeURIComponent(key)}`, "DELETE")).ok, true);
+    assert.equal(app.acp.forgetConversation(key), true);
   };
 
   // (fails before: yes — the offer named five capabilities as `capabilities`, and nothing was kept once it answered)
   test("the offer carries the agent's profile, and Filament keeps it, with the version it read, across a restart, without starting the agent", async () => {
-    const o = await api("/acp/ground/offer");
+    const o = await app.acp.offer(app.config.upstreams.find((/** @type {any} */ u) => u.id === "ground"));
     assert.equal(o.ok, true, JSON.stringify(o));
     assert.deepEqual(
       [o.profile?.sessions?.close, o.profile?.sessions?.resume, o.profile?.sessions?.fork, o.profile?.steering, o.profile?.agent?.version],
@@ -324,7 +324,7 @@ describe("agents at work: the profile kept, failures by kind, sessions let go of
   test("a session Filament lets go of is closed where the agent declares close: on a forget and on the sweep; not where it does not", async () => {
     await ok("ground/m", "close-new", [{ role: "user", content: "close me on new" }]);
     const onNew = sessionOf("close me on new");
-    await forget("ground", "close-new");
+    forget("ground", "close-new");
     await until(() => sent().some((c) => c.method === "session/close" && c.sessionId === onNew), "the forget's close to reach the agent");
 
     await ok("ground/m", "close-sweep", [{ role: "user", content: "close me on the sweep" }]);
@@ -335,7 +335,7 @@ describe("agents at work: the profile kept, failures by kind, sessions let go of
 
     await ok("plain/m", "plain-new", [{ role: "user", content: "plain on new" }]);
     const plain = sessionOf("plain on new");
-    await forget("plain", "plain-new");
+    forget("plain", "plain-new");
     // The next session in the same process: a close sent at the forget would have reached the agent before it.
     await ok("plain/m", "plain-new", [{ role: "user", content: "plain after new" }]);
     assert.notEqual(sessionOf("plain after new"), plain, "the forget let the next message open a fresh session");
@@ -367,7 +367,7 @@ describe("agents at work: the profile kept, failures by kind, sessions let go of
 
     await ok("ground/m#sess_old1", "share-a", [{ role: "user", content: "first of two" }]);
     await ok("ground/m#sess_old1", "share-b", [{ role: "user", content: "second of two" }]);
-    await forget("ground", "share-a");
+    forget("ground", "share-a");
     await ok("ground/m", "share-b", [{ role: "user", content: "the second goes on" }]);
     assert.equal(sessionOf("the second goes on"), "sess_old1", "the other chat goes on in the session");
     assert.deepEqual(sent().slice(n).filter((c) => c.method === "session/close" && c.sessionId === "sess_old1"), [], "held by another chat: not closed");
@@ -458,7 +458,7 @@ test("an agent removed from the config takes what it declared with it: on the sa
   let app = createApp(/** @type {any} */ ({ dataDir, overrides: { port: 0 } }));
   try {
     port = (await app.start()).port;
-    for (const id of ["stays", "goes"]) assert.equal((await api(`/acp/${id}/offer`)).ok, true, id);
+    for (const id of ["stays", "goes"]) assert.equal((await app.acp.offer(app.config.upstreams.find((/** @type {any} */ u) => u.id === id))).ok, true, id);
     assert.deepEqual(inFile(), ["goes", "stays"]);
     const { config } = await api("/state");
     const saved = await api("/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...config, upstreams: config.upstreams.filter((/** @type {any} */ u) => u.id !== "goes") }) });

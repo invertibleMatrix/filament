@@ -4,15 +4,11 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { TRAFFIC_VIEWS, SETTINGS_TABS, parseHash, formatHash, palettePages } from "../src/ui/nav.js";
-import { REQ_FILTER_DEFAULTS, setReqFilter, bindUi, state as uiState } from "../src/ui/runtime.js";
 import { keyWords, keyBeside } from "../src/ui/lib/format.js";
 import { CONFIG_SCHEMA, ACP, QODER_AUTH } from "../src/core/schema.js";
 import { KNOBS, resolveSettings } from "../src/services/session-settings.js";
 import { labelOf, knobWords, parseInput, docParts, docWords } from "../src/ui/lib/settings/knobs.js";
-import { keyLabel, createSchemaForm } from "../src/ui/components/schema-form.js";
 import { knobLabel, knobRow } from "../src/ui/lib/settings/editor.js";
-import { memoryModelsPanel } from "../src/ui/pages/memory-models.js";
 import { featureBoard } from "../src/app/features.js";
 import { featureRow, sourcesLine, renderFeatures } from "../src/ui/harness/settings/features.js";
 import { RUN_GONE } from "../src/ui/harness/lib/api.js";
@@ -101,35 +97,6 @@ describe("settings are labelled in words (LD-D10, F16)", () => {
     assert.equal(keyBeside("compaction.model"), "compaction.model");
   });
 
-  // (fails before: yes — L3: a field's label and a group's heading were the bare key)
-  test("the console's form: a label is the words, then the key in small mono with the full path as its tooltip", () => {
-    const field = keyLabel("label", "maxBodyBytes", "server.maxBodyBytes", fakeH);
-    assert.equal(field.tag, "label");
-    assert.equal(textOf(field), "Max body bytes|maxBodyBytes");
-    assert.deepEqual(field.kids[1].attrs, { class: "field-key", title: "server.maxBodyBytes" });
-    const group = keyLabel("h3", "server", "server", fakeH);
-    assert.equal(group.tag, "h3");
-    assert.deepEqual(group.kids, ["Server"], "the words alone when they say it all");
-    const form = src("ui/components/schema-form.js");
-    assert.equal(form.split('keyLabel("h3", key, path)').length - 1, 2, "both group headings, folded and open");
-    assert.equal(form.split('keyLabel("label", key, path)').length - 1, 1, "the field's label");
-    assert.equal(/h\("(label|h3)", \{\}, key\)/.test(form), false, "no bare key is a label");
-    const css = src("ui/style.css");
-    assert.equal(/\.form \.group h3 \{[^}]*text-transform/.test(css), false, "the words keep their own case");
-    assert.match(css, /\.field-head label \{ display: block;/, "the key beside the words, not stacked under them");
-    assert.equal(/\.field-head label \{[^}]*font-family/.test(css), false, "the words in the page's own face");
-    assert.match(css, /\.field-key \{[^}]*font-family: var\(--mono\)/, "the key in mono");
-  });
-
-  // (fails before: yes — L3: the search read the key and the docs, never the words on the screen)
-  test("the form's search finds a field by its words as well as by its key", () => {
-    const { schemaMatch } = createSchemaForm({ toast() {} });
-    assert.equal(schemaMatch("maxBodyBytes", CONFIG_SCHEMA.server.maxBodyBytes, "max body"), true, "the words");
-    assert.equal(schemaMatch("maxBodyBytes", CONFIG_SCHEMA.server.maxBodyBytes, "maxbodybytes"), true, "the key");
-    assert.equal(schemaMatch("server", CONFIG_SCHEMA.server, "max body"), true, "a group holding such a field");
-    assert.equal(schemaMatch("adminToken", CONFIG_SCHEMA.server.adminToken, "max body"), false);
-  });
-
   // (fails before: yes — L3: the rows were labelled maxRounds, compaction.thresholdPercent, in mono)
   test("the settings rows: the words, then the short key in mono; a compact row shows its words alone", () => {
     const full = knobLabel("memory.turnTokens", "Turn tokens", false, fakeH);
@@ -206,47 +173,6 @@ describe("settings are labelled in words (LD-D10, F16)", () => {
     assert.ok(editor.includes("cb.toast?.(`${name} needs a value`, \"err\")"));
     assert.equal(/labelOf\(path\)\}/.test(editor + src("ui/lib/settings/knobs.js")), false, "no refusal names the raw key");
   });
-
-  // (fails before: yes — L3: the console's memory settings labelled its pickers models.summarizer, models.curator, models.rewriter)
-  test("memory's model is named in the harness's words, its key beside", () => {
-    Object.assign(uiState, { config: { routes: [] } });
-    const never = () => new Promise(() => {});
-    bindUi({ h: fakeH, modelCatalog: () => null, upDisplay: (/** @type {string} */ x) => x, markDirty() {}, api: never, memStatus: never, goto: (/** @type {string} */ _t, /** @type {string} */ label) => fakeH("a", {}, label), md: (/** @type {any} */ s) => String(s) });
-    const panel = memoryModelsPanel(CONFIG_SCHEMA.memory, { models: {} });
-    const keys = classed(panel, "field-key");
-    // The memory plan's m1: one model for memory, the curator's and the rewriter's pickers gone.
-    assert.deepEqual(keys.map((k) => [textOf(k), k.attrs.title]), [["models.summarizer", "memory.models.summarizer"]]);
-    assert.ok(textOf(panel).includes("Memory's model|models.summarizer"));
-  });
-
-  // (fails before: yes — L3: "Server" was the hub's tab and the first of its own sub-tabs)
-  test("the Settings hub's first tab is General, so Server is not both a tab and its own sub-tab", () => {
-    assert.deepEqual(SETTINGS_TABS[0], ["settings", "General"]);
-    assert.equal(palettePages().find((c) => c.id === "settings")?.label, "General settings");
-  });
-});
-
-describe("Traffic opens on Requests (LD-D10, F15)", () => {
-  // (fails before: yes — L3: after three chats Traffic opened on "All · 49", the operations log mixed into the requests)
-  test("Requests is the first tab and the default; All is one tab further", () => {
-    assert.deepEqual(TRAFFIC_VIEWS.slice(0, 2).map(([id, label]) => [id, label]), [["requests", "Requests"], ["all", "All"]]);
-    assert.equal(REQ_FILTER_DEFAULTS.tab, "requests");
-    delete (/** @type {any} */ (uiState)).reqFilter;
-    assert.equal(setReqFilter().tab, "requests", "a first visit, from the sidebar or the palette, opens Requests");
-  });
-
-  // (fails before: yes — L3: a bare #requests was All, and so was every sub-tab it did not know)
-  test("the address: a bare #requests is Requests, #requests:all is All, an unknown sub-tab lands on Requests", () => {
-    assert.equal(parseHash("requests")?.reqFilter?.tab, "requests");
-    assert.equal(parseHash("traffic")?.reqFilter?.tab, "requests");
-    assert.equal(parseHash("requests:no-such-tab")?.reqFilter?.tab, "requests");
-    assert.equal(parseHash("requests:requests")?.reqFilter?.tab, "requests", "the Requests sub-tab by its own name");
-    assert.equal(parseHash("requests:all")?.reqFilter?.tab, "all");
-    assert.equal(formatHash({ tab: "requests", reqFilter: { tab: "requests" } }), "#requests");
-    assert.equal(formatHash({ tab: "requests" }), "#requests");
-    assert.equal(formatHash({ tab: "requests", reqFilter: { tab: "all" } }), "#requests:all");
-    assert.equal(formatHash({ tab: "requests", reqFilter: { tab: "system" } }), "#requests:system");
-  });
 });
 
 describe("the Feature board says each switch's state in words (LD-D10, F17)", () => {
@@ -303,10 +229,10 @@ describe("the Feature board says each switch's state in words (LD-D10, F17)", ()
   });
 
   // (fails before: yes — the owner's of 11-09: Records opened #/settings/records, which no section is, so General)
-  test("Records opens the console's Records in a tab of its own; a harness screen opens in place", () => {
+  test("Requests and a settings page open in place", () => {
     const board = featureBoard({ cfg: { upstreams: [], routes: [] }, records: [] }).features;
     const link = (/** @type {string} */ id) => classed(featureRow(board.find((x) => x.id === id), null, fakeH), "btn-link")[0].attrs;
-    assert.deepEqual(link("translation"), { class: "ghost sm btn-link", href: "/ui/#requests", target: "_blank", rel: "noopener" });
+    assert.deepEqual(link("translation"), { class: "ghost sm btn-link", href: "#/settings/requests" });
     assert.deepEqual(link("memory"), { class: "ghost sm btn-link", href: "#/settings/memory" });
   });
 });

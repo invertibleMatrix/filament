@@ -114,15 +114,12 @@ const bringsBack = (b) => b?.archived === false;
  * What starts a program as the person, or names one Filament starts by itself, is a press too (r-doors, 11-12; the
  * settings rows weigh a hook, an MCP server, a plugin and a language server with the rest, `asksLess`): a terminal
  * opened, typed into, or its stream's ticket; an MCP server tested, brought in from another app, written or switched
- * on (weighed by the list it leaves, mcp-servers.js `startsPress`); a connector added, a plugin switched on; the
- * Cursor SDK installed into Filament's own process.
+ * on (weighed by the list it leaves, mcp-servers.js `startsPress`); a connector added, a plugin switched on.
  * So is what takes more than the person gave: a chat filed under another project, whose rules,
  * folders, hooks and servers it takes for its own project's; a Codex account's reset credit spent. One switched off
  * or picked an account for is no press; one removed is, where that starts another beneath.
  * And what a second read found answering with no press (s-rows, 11-12), each weighed where its row finds what is kept:
- * an upstream tested that is not one kept, or that starts or reaches what the kept one does not (upstream-test.js
- * `testsMore`: the row started any program its body named, and sent a kept key to the address it named); the rows that
- * write the configuration a piece at a time — a provider added or changed, a model's backups — by the configuration's
+ * the rows that write the configuration a piece at a time — a provider added or changed, a model's backups — by the configuration's
  * own weigher (config.js `pressNeeded`), which reads a kept key sent to an address it did not go to
  * (session-settings.js `keysMove`); a Space of your own made reading past its folder, or its reach widened
  * (own-spaces.js `widens`); an archived project brought back, which arms its routines and watchers again.
@@ -194,13 +191,9 @@ export const PRESS_TABLE = [
   ["GET /machine/load", READS],
   ["GET /machine/chats", READS],
   ["GET /commands", READS],
-  ["GET /token-calib", READS],
-  ["DELETE /token-calib", SETTING],
-  ["GET /prompts", READS],
   ["GET /features", READS],
   ["GET /alerts", READS],
   ["POST /alerts/ack", SETTING],
-  ["GET /jobs", READS],
   ["GET /live", READS],
   ["POST /shutdown", NARROWS],
   ["GET /update", READS],
@@ -211,46 +204,37 @@ export const PRESS_TABLE = [
   // traffic.js
   ["GET /requests", READS],
   ["GET /ops", READS],
-  ["POST /requests/:id/replay", CHAT],
-  ["GET /requests/:id/replays", READS],
   ["POST /requests/:id/cancel", NARROWS],
   ["GET /requests/:id/composition", READS],
   ["GET /requests/:id*", READS],
   ["GET /usage/summary", READS],
-  ["GET /usage/daily", READS],
   ["GET /usage/days", READS],
   ["GET /usage/days.csv", READS],
   ["GET /usage/breakdown", READS],
   ["GET /usage/tools", READS],
-  ["GET /usage/timeline", READS],
   ["GET /usage/upstreams", READS],
   ["POST /health/:id*/reset", SETTING],
   // config.js
   ["GET /schema", READS],
-  ["GET /templates", READS],
+  ["POST /qoder", kept("config.js `pressNeeded`")],
   ["PUT /config", kept("config.js `pressNeeded`")],
-  ["GET /config/changes", READS],
   ["GET /config/text", READS],
   ["PUT /config/text", kept("config.js `pressNeeded`")],
   ["PATCH /config/fields", kept("config.js `pressNeeded`")],
   ["POST /config/reload", ALWAYS],
   ["POST /keys/rotate", ALWAYS],
   ["GET /keys", ALWAYS],
-  ["POST /templates/:id/:action", kept("config.js `pressNeeded`")],
   ["POST /dry-run", READS],
   ["GET /failover", READS],
   ["POST /failover", SETTING],
   ["GET /env-pass", READS],
   ["PUT /env-pass/:name", ALWAYS],
   ["DELETE /env-pass/:name", NARROWS],
-  ["GET /migrate/9router", READS],
-  ["POST /migrate/9router", SETTING],
   // upstreams.js
   ["POST /models/ping", READS],
   ["GET /models", READS],
   ["POST /models/caps", READS],
   ["GET /acp/status", READS],
-  ["GET /acp/conversations/:key/raw", READS],
   ["GET /acp/profiles", READS],
   ["GET /agent-accounts", READS],
   ["GET /fallback-order", READS],
@@ -271,25 +255,16 @@ export const PRESS_TABLE = [
   ["POST /agent-accounts/:id/off", NARROWS],
   ["POST /agent-accounts/:id/on", SETTING],
   ["POST /agent-accounts/:id/reset-credit", ALWAYS],
-  ["GET /sdk/status", READS],
-  ["POST /sdk/install", ALWAYS],
-  ["POST /sdk/install/stop", NARROWS],
   ["POST /qoder/:id/login/start", SETTING],
   ["POST /qoder/:id/login/poll", SETTING],
   ["POST /qoder/:id/logout", NARROWS],
   ["GET /qoder/:id/status", READS],
-  ["GET /acp/agents", READS],
-  ["POST /acp/agents/:id/login", SETTING],
   ["POST /acp/detect", SETTING],
-  ["GET /acp/:id/offer", READS],
-  ["GET /acp/:id/sessions", READS],
   ["POST /acp/processes/:key*/kill", NARROWS],
-  ["DELETE /acp/conversations/:key*", NARROWS],
   ["GET /providers", READS],
   ["POST /providers/probe", READS],
   ["GET /upstreams/:id/test", READS],
   // The form's values tested, saved or not: a press where they are not a kept upstream's as it is kept.
-  ["POST /upstreams/test", kept("upstreams.js, app/upstream-test.js `testsMore`")],
   // coding-agents.js
   ["GET /coding-agents", READS],
   ["POST /coding-agents/registry/refresh", SETTING],

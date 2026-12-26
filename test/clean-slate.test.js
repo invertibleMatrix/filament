@@ -14,9 +14,7 @@ import { defaultConfig } from "../src/config.js";
 import { openConfig, loadKey } from "../src/services/config/secrets.js";
 import { createRouter } from "../src/http/router.js";
 import { upstreamRoutes } from "../src/http/admin/upstreams.js";
-import { CONFIG_SCHEMA, PRICING_DEFAULTS } from "../src/core/schema.js";
-import { priceSourceOf } from "../src/core/pricing.js";
-import { HOME_PANES, TRAFFIC_VIEWS, MEM_TABS, DEST_TABS, LAB_TABS, SETTINGS_TABS, PAGES } from "../src/ui/nav.js";
+import { CONFIG_SCHEMA } from "../src/core/schema.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const dir = mkdtempSync(join(tmpdir(), "filament-clean-slate-"));
@@ -261,15 +259,6 @@ describe("AH-C2: nothing in src reads what only an earlier build wrote", () => {
     assert.deepEqual(unnamed, []);
   });
 
-  // (fails before: yes — `GET /upstreams/test` tested the upstream called "test", a match only the if-chain the route
-  // table replaced ever made; the console and the guide use `GET /upstreams/<id>/test` and `POST /upstreams/test`)
-  test("the admin API's upstream test answers the paths the console and the guide use, and no other", () => {
-    const route = createRouter(upstreamRoutes({}));
-    assert.equal(route("GET", "/upstreams/test"), null);
-    assert.deepEqual(route("GET", "/upstreams/test/test")?.params, { id: "test" });
-    assert.ok(route("POST", "/upstreams/test"));
-  });
-
   // (fails before: yes — the reference's table was written by hand and still named a top-level `pricing`, the global
   // price table step 1 removed, and an agent loop with budgets)
   test("the parameter reference's top-level table lists the config's sections, and no other", () => {
@@ -316,37 +305,6 @@ describe("AH-C2: nothing in src reads what only an earlier build wrote", () => {
           for (const re of [...WORDS, ...DOC_WORDS]) if (re.test(line)) hits.push(`${f}:${i + 1} ${re}`);
         });
     assert.deepEqual(hits, []);
-  });
-
-  // (fails before: yes — the guide's table had six places and no Memory, the Destinations and Settings tabs of an
-  // earlier console, and a Settings holding "pricing", as the Settings page's own description still said)
-  test("the guide's console table names the sidebar's places and each one's tabs as the console has them", () => {
-    const html = readFileSync(join(ROOT, "src/ui/index.html"), "utf8");
-    const sidebar = [...html.matchAll(/<button data-nav="[^"]+"[^>]*>(?:<svg[\s\S]*?<\/svg>)?<span class="label">([^<]+)<\/span>/g)].map((m) => m[1]);
-    /** @param {readonly (readonly string[])[]} tabs */
-    const labels = (tabs) => tabs.map((t) => t[1]).join(" · ");
-    /** @type {Record<string, string>} */
-    const tabsOf = { Home: labels(HOME_PANES), Traffic: labels(TRAFFIC_VIEWS), Usage: "", Memory: labels(MEM_TABS), Destinations: labels(DEST_TABS), Lab: labels(LAB_TABS), Settings: labels(SETTINGS_TABS) };
-    const guide = readFileSync(join(ROOT, "docs/GUIDE.md"), "utf8");
-    const table = guide.split("| Sidebar | Tabs | What lives there |\n|---|---|---|\n")[1].split("\n\n")[0];
-    const rows = table.split("\n").map((r) => r.split("|").map((c) => c.trim())).map((c) => [c[1], c[2]]);
-    assert.deepEqual(rows.map((r) => r[0]), sidebar, "the sidebar's places, in its order");
-    assert.deepEqual(rows, sidebar.map((s) => [s, tabsOf[s]]), "each place's tabs");
-    const count = /** @type {Record<number, string>} */ ({ 6: "six", 7: "seven", 8: "eight" })[sidebar.length];
-    assert.match(guide, new RegExp(`sidebar has ${count} places`));
-    assert.doesNotMatch(PAGES.settings[1], /pric/i, "the Settings page's own description");
-  });
-
-  // (fails before: yes — the Tune sheet still read a "default" price source, the global table's, which no server sends)
-  test("every price source the console's pages compare against is one the server sends", () => {
-    const builtin = Object.entries(PRICING_DEFAULTS).find(([, r]) => Number.isFinite(Number(/** @type {any} */ (r)?.input)))?.[0] || "";
-    const sent = new Set(/** @type {(string | null)[]} */ ([priceSourceOf("my-model", { "my-model": { input: 1, output: 2 } }), priceSourceOf(builtin)]));
-    assert.deepEqual([...sent].sort(), ["builtin", "upstream"]);
-    const compared = ["src/ui/lib/model-tune.js", "src/ui/pages/destinations.js"].flatMap((f) =>
-      [...readFileSync(join(ROOT, f), "utf8").matchAll(/\b(?:p|card\(\)\??)\.source [!=]== "(\w+)"/g)].map((m) => ({ f, source: m[1] })),
-    );
-    assert.ok(compared.length >= 4, "the pages' comparisons are read");
-    assert.deepEqual(compared.filter((c) => !sent.has(c.source)), []);
   });
 });
 

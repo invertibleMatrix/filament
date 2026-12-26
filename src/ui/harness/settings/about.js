@@ -2,8 +2,8 @@
 // Settings › About (HarnessV4_Settings_Plan HS-4): which Filament this is and how long it has run (its data folder is
 // Data and privacy's, the owner's of 11-09);
 // Restart Filament, which cuts nothing: refused while a turn runs, naming the chat (HC-65), and where nothing would start
-// Filament again (the desktop app did not start it) it says so before it acts and asks first (HC-66); the console, for the proxy's own
-// tools and every request's record (Records, which this page took in, HS-D5). In the desktop app, Updates' Check now.
+// Filament again (the desktop app did not start it) it says so before it acts and asks first (HC-66). In the desktop app, Updates'
+// Check now.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { confirmDialog } from "../lib/ui.js";
@@ -17,8 +17,6 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Updates", words: "check for updates new version upgrade" },
   { label: "Running for", words: "uptime" },
   { label: "Restart Filament", also: ["Stop Filament"] },
-  { label: "Open the console", words: "dashboard" },
-  { label: "Records", words: "requests log" },
 ]);
 
 /** How long, in hours and minutes or days and hours. @param {number} ms */
@@ -159,9 +157,6 @@ export function renderAbout(body, cb = {}, io = {}) {
         kit.row("Running for", "", m("span", { class: "cset-plain" }, uptimeWords(Number(s.uptimeMs) || 0))),
         kit.head("Running Filament"),
         kit.row(words.label, words.desc, m("button", { class: `ghost sm${words.label === "Restart Filament" ? "" : " danger"}`, type: "button", onclick: () => void restart(s.supervisor ?? null) }, words.button)),
-        kit.head("The console"),
-        kit.row("Open the console", "The proxy's own tools: traffic, routes beyond backups, rules for outside apps, templates.", m("a", { class: "ghost sm", href: "/ui/", target: "_blank", rel: "noopener" }, "Open the console")),
-        kit.row("Records", "Every request's record and the operations log.", m("a", { class: "ghost sm", href: "/ui/#requests", target: "_blank", rel: "noopener" }, "Open Records")),
       ].filter(Boolean);
     },
   });

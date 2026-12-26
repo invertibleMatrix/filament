@@ -1,5 +1,5 @@
 // @ts-check
-// A change a feature makes to the configuration, beside the console's editor (HarnessV3-ACP AC3-7, AC3-8: accounts
+// A change a feature makes to the configuration, beside Settings › All settings (HarnessV3-ACP AC3-7, AC3-8: accounts
 // added and removed, coding agents connected, turned off and removed): the next configuration normalized, checked and
 // saved. A refusal names what was wrong, with the status a route answers it with. And what changed since a page read
 // the configuration (HarnessV4_Settings_Plan HS-D3): a write made from an older read is refused with it, in lines.

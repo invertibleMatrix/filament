@@ -178,7 +178,7 @@ export const RULES = group(
           { match: FAMILIES.noEffort, allowed: [] },
         ],
         "Per-model-family limits on effort levels.",
-        "Each entry is `{match: <regex>, allowed: [levels]}`. An empty list means the family accepts no effort field at all, so it is removed. Opus 4.6 and Sonnet 4.6 have no `xhigh`; Haiku 4.5 and Sonnet 4.5 have no effort. For one model at one provider, its row on the Upstreams page (`tune` → Reasoning) and then its provider's own listing (Anthropic's states each model's levels) come before these entries; `allowed` above still caps them all.",
+        "Each entry is `{match: <regex>, allowed: [levels]}`. An empty list means the family accepts no effort field at all, so it is removed. Opus 4.6 and Sonnet 4.6 have no `xhigh`; Haiku 4.5 and Sonnet 4.5 have no effort. For one model at one provider, its row in Settings › Providers (`tune` → Reasoning) and then its provider's own listing (Anthropic's states each model's levels) come before these entries; `allowed` above still caps them all.",
         { itemShape: { match: "regex", allowed: "array" } },
       ),
       capWhenThinkingDisabled: p(
@@ -209,7 +209,7 @@ export const RULES = group(
           "boolean",
           false,
           "Use the backup upstreams listed on a route when the first one fails or is out of quota.",
-          "On: a request that gets 429 / 5xx / unreachable from the first upstream is retried on the next backup in priority order, and upstreams that just failed or report exhausted quota are tried last. Off (the default since 2026-11-09): only the first upstream of a route is ever used; backups are ignored until it is switched on. Switchable from Settings › Providers, the console's Home page and the tray card.",
+          "On: a request that gets 429 / 5xx / unreachable from the first upstream is retried on the next backup in priority order, and upstreams that just failed or report exhausted quota are tried last. Off (the default since 2026-11-09): only the first upstream of a route is ever used; backups are ignored until it is switched on. Switchable from Settings › Providers and the tray card.",
         ),
         cooldownBaseSeconds: p(
           "number",
@@ -302,7 +302,7 @@ export const RULES = group(
     ),
 
     speed: group(
-      "Fast mode: the same model served faster for a higher price. Anthropic's is `speed: \"fast\"` (up to 2.5x output speed for roughly double the price; research preview, Claude Opus 5.5, Opus 5, Fable 5.2 and Mythos 5.2 only). Other providers ask for theirs with fields of their own — xAI's and OpenAI's priority processing is `service_tier: \"priority\"` — declared per model on the Upstreams page (`tune`: fast mode, its multiplier and its request fields). The harness offers it as the model.fast setting wherever it exists; Filament prices a fast request at the model's fastMultiplier. The other way is a flex tier (cheaper, slower; OpenAI's `service_tier: \"flex\"`), declared the same way on an OpenAI-format provider and offered as the model.flex setting — asked for with a `-flex` suffix, never together with fast mode (fast wins).",
+      "Fast mode: the same model served faster for a higher price. Anthropic's is `speed: \"fast\"` (up to 2.5x output speed for roughly double the price; research preview, Claude Opus 5.5, Opus 5, Fable 5.2 and Mythos 5.2 only). Other providers ask for theirs with fields of their own — xAI's and OpenAI's priority processing is `service_tier: \"priority\"` — declared per model in Settings › Providers (`tune`: fast mode, its multiplier and its request fields). The harness offers it as the model.fast setting wherever it exists; Filament prices a fast request at the model's fastMultiplier. The other way is a flex tier (cheaper, slower; OpenAI's `service_tier: \"flex\"`), declared the same way on an OpenAI-format provider and offered as the model.flex setting — asked for with a `-flex` suffix, never together with fast mode (fast wins).",
       {
         mode: p(
           "enum",
@@ -321,7 +321,7 @@ export const RULES = group(
           "regex",
           FAMILIES.fastMode,
           "Models that accept Anthropic's fast mode (on an Anthropic-format upstream).",
-          "Fast requests to any other model are downgraded to standard and noted in the changes list, instead of failing with HTTP 400. Not available through Bedrock, Vertex or Foundry. A model's own row on the Upstreams page wins over this pattern for that provider, either way — that is also where an OpenAI-format provider's fast mode is declared.",
+          "Fast requests to any other model are downgraded to standard and noted in the changes list, instead of failing with HTTP 400. Not available through Bedrock, Vertex or Foundry. A model's own row in Settings › Providers wins over this pattern for that provider, either way — that is also where an OpenAI-format provider's fast mode is declared.",
         ),
         beta: p(
           "string",
@@ -483,8 +483,8 @@ export const RULES = group(
 // ---------------------------------------------------------------------------------------------------
 // Upstreams: where requests can be sent.
 // ---------------------------------------------------------------------------------------------------
-// Order = the order of the type picker on the dashboard: the common cases first. `agent` marks a coding agent (it runs
-// turns, not answers requests); `kind` is the short word the dashboard shows beside an upstream's name.
+// Order = the order of the types' words: the common cases first. `agent` marks a coding agent (it runs
+// turns, not answers requests); `kind` is the short word the app shows beside an upstream's name.
 export const UPSTREAM_TYPES = {
   "openai-compatible": {
     label: "OpenAI-compatible server (OpenRouter, DeepSeek, GLM, Groq, Ollama, LM Studio, a gateway…)",
@@ -545,7 +545,6 @@ export const UPSTREAM_TYPES = {
       "nativePaging",
       "nativePageLines",
       "nativePageChars",
-      "rawMessages",
       "mcpServers",
     ],
   },
@@ -564,7 +563,7 @@ export const UPSTREAM_TYPES = {
     formats: ["openai"],
     authStyle: "none",
     builtin: true,
-    signIn: true, // answers with the account login the Upstreams page fills (`qoder.accessToken`), or a token pasted as the key
+    signIn: true, // answers with the account login Settings › Providers fills (`qoder.accessToken`), or a token pasted as the key
     kind: "Qoder cloud",
   },
   // Another paired machine's models (the remote-agents plan's m-upstream): `machine` names it, as this machine keeps it
@@ -595,14 +594,14 @@ export const namesAgentUpstream = (cfg, id) => isAgentUpstream((cfg?.upstreams |
 export const namesMachineUpstream = (cfg, id) => isMachineUpstream((cfg?.upstreams || []).find((/** @type {any} */ u) => u?.id === id));
 /**
  * An agent's account turned off by itself in Settings › Coding agents: off, and kept so (`acp.accountOff`). The mark on
- * an account switched on another way (the console's switch) is stale: that one is on.
+ * an account switched on another way (by its own switch) is stale: that one is on.
  * @param {any} u an upstream config entry, or null
  */
 export const accountIsOff = (u) => !!u && u.enabled === false && u.acp?.accountOff === true;
 
 // Login state for upstreams of type `qoder` (filled by the “Log in with Qoder” flow; tokens are secrets).
 export const QODER_AUTH = group(
-  "Qoder account credentials. Filled automatically by the login flow on the Upstreams page; a personal token (pt-…) pasted as the API key works too.",
+  "Qoder account credentials. Filled automatically by the login flow in Settings › Providers; a personal token (pt-…) pasted as the API key works too.",
   {
     region: p(
       "enum",
@@ -648,7 +647,7 @@ export const QODER_AUTH = group(
       "number",
       0,
       "Token expiry (ms since epoch).",
-      "Shown on the Upstreams page; log in again when it passes.",
+      "Shown in Settings › Providers; log in again when it passes.",
     ),
   },
 );
@@ -701,7 +700,7 @@ export const ACP = group(
       "boolean",
       false,
       "Turned off in the harness's Settings → Coding agents.",
-      "Set with `enabled` off on every account of the agent by *Turn off* there, and cleared by *Turn on*: its models leave the picker, its accounts and their logins are kept, and the console's *Detect installed agents* never turns it back on. An upstream turned off by hand (its `enabled` alone) is one detection turns on again when its program is found.",
+      "Set with `enabled` off on every account of the agent by *Turn off* there, and cleared by *Turn on*: its models leave the picker, its accounts and their logins are kept, and detecting installed agents never turns it back on. An upstream turned off by hand (its `enabled` alone) is one detection turns on again when its program is found.",
     ),
     shareWorkerHistory: p(
       "boolean",
@@ -805,12 +804,6 @@ export const ACP = group(
       24000,
       "Character ceiling on the same result, whichever bites first.",
       "A page of 400 very long lines (minified JS, a CSV, a log with no newlines) is still enormous, so the character cap applies too and the agent is told. About 6,000 tokens at 4 characters each.",
-    ),
-    rawMessages: p(
-      "number",
-      50,
-      "Raw messages kept per agent session, for the Agents page.",
-      "Claude's adapter sends its SDK's own messages beside ACP's updates: the model's whole message, each tool's result as the model read it, the turn's result. Filament reads them to draw the turn and keep its record whatever this says; this keeps the newest of them per session, so the Agents page can show exactly what the agent said and heard. They hold whole files and whole results, so they live in memory only — never on disk — and the request record keeps just their count by type. 0 keeps none; a negative or non-numeric value means the default of 50.",
     ),
     clientWaitMinutes: p(
       "number",
@@ -1048,7 +1041,7 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
   discoverModels: p(
     "boolean",
     true,
-    "Let Filament ask this upstream for its model list (`GET /v1/models`): when a save adds it or changes its address, key or auth, and on the console's Refresh.",
+    "Let Filament ask this upstream for its model list (`GET /v1/models`): when a save adds it or changes its address, key or auth, and on a Refresh in Settings › Providers.",
     "Discovered names are mapped backwards through your routes and advertised on Filament's own `/v1/models`, so agents with a model picker see real names instead of only the ones typed into routes. Lists are cached on disk (`models-cache.json`) and survive restarts; nothing is fetched because a page was opened — a save that adds the upstream or changes its address, models path, key, auth style or this switch asks once in the background, the Refresh button asks every upstream, and neither ever deletes names typed on the upstream: the lists are merged. A listing that states a context window per model (OpenRouter-style `context_length`) has it captured beside the names, and it serves as the model's window below your own pricing word.",
   ),
   modelsPath: p(
@@ -1068,7 +1061,7 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
     "map",
     {},
     "This upstream's model cards: each model's prices (USD per million tokens), what it can do here — reasoning levels, fast mode, extended thinking, context windows, output ceiling, tools. How many agents run on a model at once is `agentLoop.subagents.slots`.",
-    "Set them on the Upstreams page: each model's **tune** sheet sets what it can do and, under Pricing, its list price (the same model often costs and behaves differently at different providers). A model whose variants are ids of their own is tuned on its family's base row, which covers every id it starts. Keys are model names or prefixes as this upstream spells them. Every field is optional, and every one you leave out comes from the next source that knows: the provider's own model listing (captured by Refresh — Anthropic's states each model's reasoning levels, thinking, window and output ceiling; OpenRouter-style listings state windows), then the Rules page, then Filament's built-in knowledge. The harness's model picker offers exactly what this resolves to, and requests are shaped by the same answer. When the provider itself states what it charged (xAI does), that figure is used instead of any price here. `cacheWrite12h` sets the optional price per million writes reported with a 12-hour lifetime. When absent these writes use the ordinary `cacheWrite` rate. `contextTokens` is the model's standard context window at THIS provider: every request record judges its fit by it (nothing is ever reshaped to fit), /autofit fits a session to it, and a summary's slices are sized with it. `windows` lists the other windows a session may choose (the harness's Context window control; `[]` = the standard one only) — windows the same name takes; a provider that sells each window as a name of its own (Kimi's `k3` at 1M beside `k3-256k`) needs none, since the picker folds those names into one model with a Context window choice, and `windowMultipliers` on the family's row says what each of those windows costs against the cheapest, window tokens → multiplier (`{\"1000000\": 2}`: the 1M window at twice; on a plan, twice the quota), shown beside the window in the picker. `maxOutputTokens` is the model's maximum output: sessions and agent turns without their own max_tokens use it; left out, what the provider's listing states or a refusal of a larger request named (Filament remembers that one for the model here, and its own call goes again within it), else 128,000. `efforts` lists the reasoning levels the model takes (`low`, `medium`, `high`, `xhigh`, `max`; `[]` = it takes no effort field, which is then removed) and `effortDefault` the level the provider uses when none is sent. `fast` says whether the model has a fast mode here, `fastMultiplier` what it costs against the standard price (or how much faster it spends a subscription's quota; Anthropic's is 2), and `fastParams` the request fields that ask for it on an OpenAI-format provider — xAI and OpenAI take `{\"service_tier\": \"priority\"}`, and the reply's own tier decides whether the request is billed fast. On the Anthropic wire fast mode is `speed: \"fast\"` with its beta and needs no fields. `flex` says whether the model has a flex tier here (a provider's cheaper, slower processing; OpenAI-format wires only), `flexMultiplier` what it costs against the standard price (above 0, at most 1: 0.5 = half), and `flexParams` the request fields that ask for it — OpenAI takes `{\"service_tier\": \"flex\"}`. A flex request bills at the multiplier only when the reply says it was served on that tier. `longPrompt` is a second price card for a model priced by the length of its prompt: `{\"over\": 100000, \"input\": 0.5, \"output\": 2.5, \"cacheRead\": 0.05, \"cacheWrite\": 0.625}` bills a request whose prompt (new input, cache reads and cache writes) is longer than `over` tokens at those prices; a coding agent's turn, which is one record for many requests, is billed at the row's own. `thinking` says whether the model takes extended thinking (Anthropic wire; off removes the field). `tools` says whether the model takes tools (left out: what the provider's listing states — OpenRouter's and Mistral's do — else yes; a coding agent brings its own and ignores it): off, Filament's own agent runs it in words only, and its prompt says why. Memory offers it no tools. A client's own tools are always sent as the client sent them. `maxConcurrency`, where an older configuration has one, is kept as written and caps nothing: how many agents a model runs at once at a source is its limit on its row under Settings › Providers (`agentLoop.subagents.slots`), lowered for a while by a provider's 429; its calls hold to what the provider showed, a 429's and its rate-limit headers'.",
+    "Set them in Settings › Providers: each model's **tune** sheet sets what it can do and, under Pricing, its list price (the same model often costs and behaves differently at different providers). A model whose variants are ids of their own is tuned on its family's base row, which covers every id it starts. Keys are model names or prefixes as this upstream spells them. Every field is optional, and every one you leave out comes from the next source that knows: the provider's own model listing (captured by Refresh — Anthropic's states each model's reasoning levels, thinking, window and output ceiling; OpenRouter-style listings state windows), then Settings › All settings, then Filament's built-in knowledge. The harness's model picker offers exactly what this resolves to, and requests are shaped by the same answer. When the provider itself states what it charged (xAI does), that figure is used instead of any price here. `cacheWrite12h` sets the optional price per million writes reported with a 12-hour lifetime. When absent these writes use the ordinary `cacheWrite` rate. `contextTokens` is the model's standard context window at THIS provider: every request record judges its fit by it (nothing is ever reshaped to fit), /autofit fits a session to it, and a summary's slices are sized with it. `windows` lists the other windows a session may choose (the harness's Context window control; `[]` = the standard one only) — windows the same name takes; a provider that sells each window as a name of its own (Kimi's `k3` at 1M beside `k3-256k`) needs none, since the picker folds those names into one model with a Context window choice, and `windowMultipliers` on the family's row says what each of those windows costs against the cheapest, window tokens → multiplier (`{\"1000000\": 2}`: the 1M window at twice; on a plan, twice the quota), shown beside the window in the picker. `maxOutputTokens` is the model's maximum output: sessions and agent turns without their own max_tokens use it; left out, what the provider's listing states or a refusal of a larger request named (Filament remembers that one for the model here, and its own call goes again within it), else 128,000. `efforts` lists the reasoning levels the model takes (`low`, `medium`, `high`, `xhigh`, `max`; `[]` = it takes no effort field, which is then removed) and `effortDefault` the level the provider uses when none is sent. `fast` says whether the model has a fast mode here, `fastMultiplier` what it costs against the standard price (or how much faster it spends a subscription's quota; Anthropic's is 2), and `fastParams` the request fields that ask for it on an OpenAI-format provider — xAI and OpenAI take `{\"service_tier\": \"priority\"}`, and the reply's own tier decides whether the request is billed fast. On the Anthropic wire fast mode is `speed: \"fast\"` with its beta and needs no fields. `flex` says whether the model has a flex tier here (a provider's cheaper, slower processing; OpenAI-format wires only), `flexMultiplier` what it costs against the standard price (above 0, at most 1: 0.5 = half), and `flexParams` the request fields that ask for it — OpenAI takes `{\"service_tier\": \"flex\"}`. A flex request bills at the multiplier only when the reply says it was served on that tier. `longPrompt` is a second price card for a model priced by the length of its prompt: `{\"over\": 100000, \"input\": 0.5, \"output\": 2.5, \"cacheRead\": 0.05, \"cacheWrite\": 0.625}` bills a request whose prompt (new input, cache reads and cache writes) is longer than `over` tokens at those prices; a coding agent's turn, which is one record for many requests, is billed at the row's own. `thinking` says whether the model takes extended thinking (Anthropic wire; off removes the field). `tools` says whether the model takes tools (left out: what the provider's listing states — OpenRouter's and Mistral's do — else yes; a coding agent brings its own and ignores it): off, Filament's own agent runs it in words only, and its prompt says why. Memory offers it no tools. A client's own tools are always sent as the client sent them. `maxConcurrency`, where an older configuration has one, is kept as written and caps nothing: how many agents a model runs at once at a source is its limit on its row under Settings › Providers (`agentLoop.subagents.slots`), lowered for a while by a provider's 429; its calls hold to what the provider showed, a 429's and its rate-limit headers'.",
     {
       itemShape: {
         input: "number",
@@ -1102,7 +1095,7 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
     "array",
     [],
     "Model names (as the upstream spells them) to keep out of the advertised list.",
-    "Toggle them on the Upstreams page. Hidden names still work when an agent asks for them by name; they stay out of /v1/models and the Playground picker.",
+    "Toggle them in Settings › Providers. Hidden names still work when an agent asks for them by name; they stay out of /v1/models and the model picker.",
     { itemType: "string" },
   ),
   knownModels: p(
@@ -1209,14 +1202,14 @@ export const SERVER = group("Listener and access control.", {
   loopbackTrust: p(
     "enum",
     "token",
-    "What a program on this computer needs to reach the admin API, the console and the harness.",
+    "What a program on this computer needs to reach the admin API and the app.",
     "`token`: Filament's owner key, which the Filament app and the `filament` command line send (`owner.key` in the data folder, made anew at each start), or a pairing — a browser here pairs with `filament open` or the tray's Open in browser. `legacy`: any program on this computer, with no key, is you — every other account here, and whatever answers on its loopback, too. Takes effect at once; this computer alone changes it.",
     { options: ["token", "legacy"] },
   ),
   allowedHosts: p(
     "array",
     [],
-    "Extra host names the console, the admin API, the model endpoints and MCP may be reached under.",
+    "Extra host names the app, the admin API, the model endpoints and MCP may be reached under.",
     "They answer only to `localhost`, IP addresses and the configured `host` (a defence against DNS rebinding from web pages). Add a name here when you reach Filament through a reverse proxy or a hosts-file alias.",
     { itemType: "string" },
   ),
@@ -1322,13 +1315,13 @@ export const SERVER = group("Listener and access control.", {
 });
 
 // Who caused a request. A DISPLAY enum, not a config knob: the classifier that assigns one lives in
-// `services/records.js:recordSource`, the API filters on it, and the dashboard builds its Traffic tabs and source filter from
+// `services/records.js:recordSource`, the API filters on it, and Settings › Requests names a call's source from
 // these labels — so the three cannot drift apart. The browser never re-derives a source from user-agent strings or
 // record fields; it reads the one the server already put on the record. (Same rule as the bridge-mode column, which
 // must come from the schema rather than a hard-coded list.)
 //
 // A coding-agent turn is still `client`: your tool asked Filament to run an agent. Agent turns are a separate facet
-// (their record carries an `acp` block), which is what the Agents tab filters on.
+// (their record carries an `acp` block), which tells an agent's turns apart.
 export const TRAFFIC_SOURCES = {
   client: {
     label: "Your tools",
@@ -1363,12 +1356,12 @@ export const TRAFFIC_SOURCES = {
   replay: {
     label: "Replay",
     short: "replay",
-    hint: "A stored request re-sent from the console to compare two runs side by side.",
+    hint: "A stored request an earlier version re-sent to compare two runs side by side.",
   },
   assistant: {
-    label: "Console assistant",
+    label: "Assistant",
     short: "assistant",
-    hint: "An earlier version of the console answered a configuration question.",
+    hint: "An earlier version of Filament answered a configuration question.",
   },
   housekeeping: {
     label: "Housekeeping",
@@ -1378,7 +1371,7 @@ export const TRAFFIC_SOURCES = {
   ping: {
     label: "Health ping",
     short: "ping",
-    hint: "Filament checking that an upstream and a model still answer. Sent by the console's ping button and by health checks.",
+    hint: "Filament checking that an upstream and a model still answer. Sent by a model's test in Settings › Providers and by health checks.",
   },
 };
 
@@ -1519,7 +1512,7 @@ export const OBSERVABILITY = group("What is recorded per request.", {
         "boolean",
         true,
         "Record operations at all.",
-        "Off stops the operation log entirely: no ring, no `ops.jsonl`, and Traffic → System goes empty. Request records are unaffected either way.",
+        "Off stops the operation log entirely: no ring, no `ops.jsonl`, and `filament log` has nothing to show. Request records are unaffected either way.",
       ),
       kinds: p(
         "list",
@@ -1532,7 +1525,7 @@ export const OBSERVABILITY = group("What is recorded per request.", {
         "number",
         2000,
         "Operations kept in memory for the UI.",
-        "Older ones fall off the list but stay in the log file and its rotated generations. On a busy box the firehose kinds churn this ring fast: with engine calls, searches and tool calls switched on, one agent turn can write dozens of operations, so this morning's cooldown or refused compaction may already be out of the in-memory list (it is still in the file). Raise this if the System tab needs to reach further back; the cost is RAM and a slower console load, nothing else.",
+        "Older ones fall off the list but stay in the log file and its rotated generations. On a busy box the firehose kinds churn this ring fast: with engine calls, searches and tool calls switched on, one agent turn can write dozens of operations, so this morning's cooldown or refused compaction may already be out of the in-memory list (it is still in the file). Raise this if `filament log` needs to reach further back; the cost is memory, nothing else.",
       ),
       logFile: p(
         "string",
@@ -1546,7 +1539,7 @@ export const OBSERVABILITY = group("What is recorded per request.", {
 
 export const PRICING_DEFAULTS = {
   // contextTokens: the window the meter, the context stamp and the compactor size against when the operator has not set the
-  // model's row on the Upstreams page (a row there overrides these per provider). Docs as cited per family.
+  // model's row in Settings › Providers (a row there overrides these per provider). Docs as cited per family.
   // keepsThinking: the interleaved-thinking models (Opus 4.5+, Sonnet 4.6+ and newer) whose thinking blocks ride
   // every reply — the keepInHistory derivation reads it (Step 6 §1.4); a row of your own with keepsThinking: false
   // says otherwise for your model, longest prefix first.
@@ -1844,7 +1837,7 @@ export const MEMORY = group(
 
 
 export const ALERTS = group(
-  "Alerts: Filament comes to find you when something needs attention (a banner on every console page and a line on the tray card).",
+  "Alerts: Filament comes to find you when something needs attention (a line across the app, an amber dot on Settings and a line on the tray card).",
   {
     failover: p(
       "boolean",
@@ -1880,8 +1873,8 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
   server: SERVER,
   observability: OBSERVABILITY,
   rules: RULES,
-  upstreams: p("list", [], "Upstream definitions.", "See the Upstreams page.", { itemSchema: "UPSTREAM" }),
-  routes: p("list", [], "Routes, evaluated top to bottom.", "See the Routes page.", { itemSchema: "ROUTE" }),
+  upstreams: p("list", [], "Upstream definitions.", "Settings › Providers and Settings › Coding agents hold them.", { itemSchema: "UPSTREAM" }),
+  routes: p("list", [], "Routes, evaluated top to bottom.", "A provider's prefix and a model's backups are set in Settings › Providers; any other route in Settings › All settings, as text.", { itemSchema: "ROUTE" }),
   sessions: group(
     "Sessions: your defaults for them, a harness turn a restart cut off, an agent idle while its command runs, and Filament's line on the commits its agents make.",
     {
@@ -1889,7 +1882,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "map",
         {},
         "Your defaults for sessions.",
-        "What a session takes where it has not chosen its own, in the session settings' own words (`{ context: { compaction: { thresholdPercent: 70 } } }`): the harness's Settings › Context writes it. It lies over the dashboard's rules where both name a setting, and under a session's own choice. It never carries one session's own state (its model). Outside clients' requests keep following the rules.",
+        "What a session takes where it has not chosen its own, in the session settings' own words (`{ context: { compaction: { thresholdPercent: 70 } } }`): the harness's Settings › Context writes it. It lies over the app's rules where both name a setting, and under a session's own choice. It never carries one session's own state (its model). Outside clients' requests keep following the rules.",
       ),
       fallbackOrder: group(
         "Your Fallback order: where a chat goes on when the account or model it runs on has no room. One order for every chat that uses it on this machine; a chat can instead run on one row alone.",
@@ -1961,7 +1954,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "string",
         "",
         "Your own system prompt for agent/<model> turns. Empty = the built-in one.",
-        "When set, your text replaces the loop's built-in role and report sentences; the folder, tools and steering lines are still appended after it, so the loop keeps working. The assembled prompt — built-in or with your overlay — is on the console's Settings → Prompts page.",
+        "When set, your text replaces the loop's built-in role and report sentences; the folder, tools and steering lines are still appended after it, so the loop keeps working.",
         { multiline: true, rows: 8 },
       ),
       roots: p(
@@ -2261,7 +2254,7 @@ export function schemaAsJson() {
     route: strip(ROUTE),
     upstreamTypes: UPSTREAM_TYPES,
     effortLevels: EFFORT_LEVELS,
-    // Display enums the dashboard builds UI from, so a label or a list of choices is never hard-coded in the
+    // Display enums the app builds UI from, so a label or a list of choices is never hard-coded in the
     // browser where it can drift from the server that actually produces the value.
     trafficSources: TRAFFIC_SOURCES,
     memoryPurposes: MEMORY_PURPOSES,

@@ -56,8 +56,7 @@ const NEWEST_WORDS = "Each agent's newest release too, once it has been out two 
 const errText = (e) => String(/** @type {any} */ (e)?.message || e);
 
 /**
- * The capabilities a card shows: the ones a chat feels. The rest (closing, queueing, forking a session…) stay on the
- * console's Agents table.
+ * The capabilities a card shows: the ones a chat feels. The rest (closing, queueing, forking a session…) are left out.
  */
 const FELT = new Set(["reopen", "list", "steering", "images", "files", "tools", "subagents"]);
 

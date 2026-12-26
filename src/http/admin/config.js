@@ -1,12 +1,11 @@
 // @ts-check
-// The admin API's config area: the schema and templates, reading and saving the configuration, the fields the
-// harness's pages write one by one, the inbound keys, the dry-run route tester, the failover switch and the 9router import.
+// The admin API's config area: the schema, reading and saving the configuration, the fields the
+// harness's pages write one by one, the inbound keys, the dry-run route tester, the failover switch and Qoder cloud's upstream.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { schemaAsJson } from "../../core/schema.js";
 import {
   normalizeConfig,
   validateConfig,
-  redactConfig,
   mergeSecrets,
   secretsNow,
   configText,
@@ -16,10 +15,9 @@ import {
   generateKey,
   unknownIn,
 } from "../../services/config/store.js";
-import { getTemplate, applyTemplate, templateOffWhy, templatesFor } from "../../services/config/templates.js";
-import { read9routerConnections, applyImport } from "../../services/config/import-9router.js";
+import { withQoder } from "../../services/config/qoder-upstream.js";
 import { describeDiff } from "../../services/config/diff.js";
-import { changeLines, changesAnswer, staleAnswer } from "../../app/config-change.js";
+import { changeLines, staleAnswer } from "../../app/config-change.js";
 import { changeFields } from "../../app/config-fields.js";
 import { doorRefused, pressRefused } from "../guards.js";
 import { configAsksLess } from "../../services/session-settings.js";
@@ -42,7 +40,7 @@ const keysStayHere = (r) => sendJson(r.res, 403, { error: "the inbound keys stay
 /** What a save that would set the inbound keys or the admin token from another machine is answered (`plantsKeys`). */
 export const KEYS_SET_HERE = "the inbound keys, the admin token, the websites that show this Filament and what a program on this computer needs are set on the machine they belong to: change them in Filament there";
 /**
- * A provider's key set anew by a whole configuration's save — the console's Destinations — is this computer's own: where
+ * A provider's key set anew by a whole configuration's save — Settings › All settings, as text — is this computer's own: where
  * a key copied here came from (`keyFrom`, app/providers.js) goes with the key it named. @param {any} next @param {any} now
  */
 const keyFromLetGo = (next, now) => {
@@ -180,7 +178,6 @@ export function configRoutes(a) {
   };
   return [
     ["GET", "/schema", (r) => sendJson(r.res, 200, schemaAsJson())],
-    ["GET", "/templates", (r) => sendJson(r.res, 200, { templates: templatesFor(config.get()) })],
     [
       "PUT",
       "/config",
@@ -232,8 +229,6 @@ export function configRoutes(a) {
         return sendJson(res, 200, { ok: true, ...said, text: configText(config), version: config.version() });
       },
     ],
-    // What changed since a version a page read (HS-D3): the console's bar names it.
-    ["GET", "/config/changes", (r) => sendJson(r.res, 200, changesAnswer(config, Number(r.url.searchParams.get("since"))))],
     // Settings' own pages (HS-4): a write names the fields it changes, `{ set: { path: value }, unset: [path], secret:
     // { path: credential }, base }`, against the configuration as it stands.
     [
@@ -291,47 +286,22 @@ export function configRoutes(a) {
       },
     ],
     ["GET", "/keys", (r) => (r.who?.kind !== "local" ? keysStayHere(r) : keysShut(r) || sendJson(r.res, 200, { keys: config.get().server.inboundKeys || [] }))],
+    // Qoder cloud, added with its route at once (Settings › Providers): its page then signs in.
     [
       "POST",
-      "/templates/:id/:action",
+      "/qoder",
       async (r) => {
-        const { res, params } = r;
-        const id = params.id,
-          action = params.action;
-        const t = /** @type {any} */ (getTemplate(id));
-        if (!t) return sendJson(res, 404, { error: "template not found" });
-        const off = templateOffWhy(config.get(), t);
-        if (off) return sendJson(res, 409, { error: `${off}.` });
-        let next = config.get();
-        for (const dep of t.requires || []) {
-          const d = getTemplate(dep);
-          if (d) next = applyTemplate(next, d);
-        }
-        next = normalizeConfig(applyTemplate(next, t));
+        const next = normalizeConfig(withQoder(config.get()));
         const v = validateConfig(next);
-        if (action !== "preview" && action !== "apply")
-          return sendJson(res, 400, { error: `unknown action "${action}"; use preview or apply` });
-        const changes = describeDiff(config.get(), next);
-        if (action === "preview")
-          return sendJson(res, 200, { ok: v.ok, errors: v.errors, config: redactConfig(next), changes });
-        if (!v.ok)
-          return sendJson(res, 400, { error: "template produced an invalid config", errors: v.errors });
+        if (!v.ok) return sendJson(r.res, 400, { error: "the configuration would not be valid", errors: v.errors });
         const unpressed = pressNeeded(r, next, config.get());
-        if (unpressed) return sendJson(res, 403, { error: unpressed, press: true });
+        if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
+        const changes = describeDiff(config.get(), next);
         config.set(next);
         config.save();
-        log("info", `template applied: ${t.id}`);
-        // A template apply rewrites the same config a hand save does and until now left no durable trace of it —
-        // "who turned that on?" had no answer. The diff is computed either way (the preview needs it), so the op is free.
-        ops.record(
-          "config",
-          `template "${t.id}" applied (${changes.length} change${changes.length === 1 ? "" : "s"})`,
-          {
-            sub: "template",
-            detail: { template: t.id, count: changes.length, changes: configChangesForOp(changes) },
-          },
-        );
-        return sendJson(res, 200, { ok: true, config: redactConfig(config.get()), changes });
+        log("info", "Qoder cloud added");
+        ops.record("config", "Qoder cloud added", { sub: "providers", detail: { count: changes.length, changes: configChangesForOp(changes) } });
+        return sendJson(r.res, 200, { ok: true });
       },
     ],
     [
@@ -379,49 +349,6 @@ export function configRoutes(a) {
           return sendJson(r.res, 500, { error: `Not forgotten: Filament could not write its data folder (${e?.code || "write refused"})` });
         }
         return sendJson(r.res, 200, { ok: true, names: await passedNames() });
-      },
-    ],
-    // ---- migrate from 9router ----
-    [
-      "GET",
-      "/migrate/9router",
-      async (r) => {
-        const found = await read9routerConnections();
-        return sendJson(r.res, 200, {
-          found: found.found,
-          path: found.path,
-          error: found.error,
-          connections: found.connections.map((c) => ({
-            provider: c.provider,
-            authType: c.authType,
-            name: c.name,
-            email: c.email,
-            active: c.active,
-            updatedAt: c.updatedAt,
-          })),
-        });
-      },
-    ],
-    [
-      "POST",
-      "/migrate/9router",
-      async (r) => {
-        const { res, json } = r;
-        const input = await json();
-        const found = await read9routerConnections();
-        if (!found.found) return sendJson(res, 404, { error: `9router database not found at ${found.path}` });
-        if (found.error) return sendJson(res, 500, { error: found.error });
-        const { config: next, report } = applyImport(config.get(), found.connections, {
-          overwrite: !!input?.overwrite,
-        });
-        const merged = normalizeConfig(next);
-        const v = validateConfig(merged);
-        if (!v.ok)
-          return sendJson(res, 400, { error: "import produced an invalid config", errors: v.errors });
-        config.set(merged);
-        config.save();
-        log("info", `9router import: ${report.map((x) => `${x.provider}:${x.action}`).join(", ")}`);
-        return sendJson(res, 200, { ok: true, report, config: redactConfig(config.get()) });
       },
     ],
   ];

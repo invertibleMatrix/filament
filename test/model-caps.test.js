@@ -1,7 +1,7 @@
 // @ts-check
 // A model's capabilities at a provider (HarnessV3 §15 item 93): one resolver (core/model-caps.js) answers what a
 // model takes — reasoning levels, fast mode and what it costs, extended thinking, context windows, the output
-// ceiling — from its row on the Upstreams page, then its provider's own listing, then the rules, then the built-ins,
+// ceiling — from its row in Settings › Providers, then its provider's own listing, then the rules, then the built-ins,
 // each answer naming its source. The picker offers that answer, the wire is shaped by it (effort clamped to the
 // levels, fast mode as Anthropic's `speed` or a provider's own `service_tier`), and a fast request bills fast only
 // when the reply names the tier it asked for.
@@ -46,7 +46,7 @@ describe("the resolver: the first tier that speaks wins, and says it spoke", () 
     const plain = cfgWith();
     assert.deepEqual(modelCapsFor(plain, "grok-4.7")?.effort, { levels: ["low", "medium", "high"], source: "builtin", default: "high", defaultSource: "builtin" });
     assert.deepEqual(modelCapsFor(plain, "claude-opus-4-6")?.effort.levels, ["low", "medium", "high", "max"]);
-    assert.equal(modelCapsFor(plain, "claude-opus-4-6")?.effort.source, "rules", "the Rules page's modelCaps names Opus 4.6");
+    assert.equal(modelCapsFor(plain, "claude-opus-4-6")?.effort.source, "rules", "Settings › All settings's modelCaps names Opus 4.6");
     assert.deepEqual(modelCapsFor(plain, "x/glm-5.3")?.effort, { levels: null, source: null, default: null, defaultSource: null }, "nobody knows: no guess");
     const own = cfgWith({ "grok-4.7": { efforts: ["high", "LOW"], effortDefault: "low" }, "glm-5.3": { efforts: [] } });
     assert.deepEqual(modelCapsFor(own, "grok-4.7")?.effort, { levels: ["low", "high"], source: "operator", default: "low", defaultSource: "operator" }, "in Filament's order, whatever the row wrote");
@@ -212,7 +212,7 @@ describe("the wire: shaped by the same answer the picker offers", () => {
     assert.match(a.changes.join("|"), /-fast suffix ignored: grok-4\.7 has no fast mode on this wire/);
     const bare = modelCapsFor(cfgWith({ "grok-4.7": { fast: true } }), "grok-4.7");
     const b = shapeOpenAI({ body: { model: "grok-4.7-fast", messages: [] }, rules: mergeRules(), requested: parseModelSuffix("grok-4.7-fast"), upstreamModel: "grok-4.7", caps: bare });
-    assert.match(b.changes.join("|"), /marked fast on its Upstreams page row, but the row has no request fields to ask with — add fastParams/);
+    assert.match(b.changes.join("|"), /marked fast on its Settings › Providers row, but the row has no request fields to ask with — add fastParams/);
     const never = mergeRules({ speed: { mode: "never" } });
     const xai = modelCapsFor(cfgWith({ "grok-4.7": { ...XAI_FAST } }), "grok-4.7");
     const c = shapeOpenAI({ body: { model: "grok-4.7-fast", messages: [] }, rules: never, requested: parseModelSuffix("grok-4.7-fast"), upstreamModel: "grok-4.7", caps: xai });
@@ -229,8 +229,8 @@ describe("the wire: shaped by the same answer the picker offers", () => {
     assert.equal(out.body.speed, undefined);
     assert.equal(out.fast, false);
     assert.equal(out.body.thinking, undefined);
-    assert.match(out.changes.join("|"), /fast mode not available on claude-opus-5-5 \(its row on the Upstreams page says it has none\)/);
-    assert.match(out.changes.join("|"), /thinking removed \(claude-opus-5-5 takes no extended thinking: its row on the Upstreams page says so\)/);
+    assert.match(out.changes.join("|"), /fast mode not available on claude-opus-5-5 \(its row in Settings › Providers says it has none\)/);
+    assert.match(out.changes.join("|"), /thinking removed \(claude-opus-5-5 takes no extended thinking: its row in Settings › Providers says so\)/);
     const on = modelCapsFor(cfgWith({}, { "claude-opus-5-5": { fastParams: { gateway_lane: "fast" } } }), "claude-opus-5-5");
     const g = shapeAnthropic({ body: { model: "claude-opus-5-5-fast", max_tokens: 100, messages: [] }, rules: mergeRules(), requested: parseModelSuffix("claude-opus-5-5-fast"), upstreamModel: "claude-opus-5-5", caps: on });
     assert.deepEqual([g.body.speed, g.body.gateway_lane, g.fast, g.extraBetas], ["fast", "fast", true, ["fast-mode-2026-02-01"]]);
@@ -240,7 +240,7 @@ describe("the wire: shaped by the same answer the picker offers", () => {
     const caps = modelCapsFor(cfgWith({ "grok-4.7": { efforts: ["low", "medium"] } }), "grok-4.7");
     const out = shapeOpenAI({ body: { model: "grok-4.7-high", messages: [] }, rules: mergeRules(), requested: parseModelSuffix("grok-4.7-high", mergeRules()), upstreamModel: "grok-4.7", caps });
     assert.equal(out.body.reasoning_effort, "medium");
-    assert.ok(out.changes.includes('effort "high" not allowed for grok-4.7 (levels from its Upstreams page row), clamped to "medium"'), out.changes.join(" | "));
+    assert.ok(out.changes.includes('effort "high" not allowed for grok-4.7 (levels from its Settings › Providers row), clamped to "medium"'), out.changes.join(" | "));
     const none = modelCapsFor(cfgWith({ "grok-4.7": { efforts: [] } }), "grok-4.7");
     const n = shapeOpenAI({ body: { model: "grok-4.7-high", messages: [] }, rules: mergeRules(), requested: parseModelSuffix("grok-4.7-high", mergeRules()), upstreamModel: "grok-4.7", caps: none });
     assert.equal(n.body.reasoning_effort, undefined);
@@ -292,7 +292,7 @@ describe("the picker: families offer what the resolver answers", () => {
     assert.deepEqual(grok?.effort, { via: "setting", levels: ["low", "high"], default: "low" });
     assert.deepEqual(grok?.window, { via: "setting", options: [500_000, 1_000_000], standard: 500_000 });
     assert.equal(grok?.thinking, null);
-    assert.equal(fams.get("claude-opus-5-5")?.speed, null, "turned off on the Upstreams page");
+    assert.equal(fams.get("claude-opus-5-5")?.speed, null, "turned off in Settings › Providers");
     assert.equal(fams.get("grok-4.6")?.speed, null);
     assert.deepEqual(effortOffer("grok-4.7", mergeRules(), modelCapsFor(cfg, "grok-4.7")), { via: "setting", levels: ["low", "high"], default: "low" });
   });

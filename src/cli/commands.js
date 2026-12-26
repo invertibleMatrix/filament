@@ -31,6 +31,7 @@ import { DESK_USAGE, runDesk } from "./desk-tools.js";
 import { MACHINES_USAGE, connectYours, runMachines } from "./group-tools.js";
 import { machineLoads } from "./machine-loads.js";
 import { GIT_HELP, GIT_USAGE, runGit } from "./git-tools.js";
+import { LOG_USAGE, REQUESTS_USAGE, agentsRunning, logRead, memoryCopies, requestsRead, routeTried } from "./inspect.js";
 import { USAGE_USAGE, usageRead } from "./usage.js";
 import { EMBED_USAGE, runEmbed } from "./embed.js";
 import { BRING_USAGE, CONTINUE_USAGE, runBring, runContinue } from "./continue-tools.js";
@@ -473,13 +474,13 @@ export async function statusOf(client, { shown = false } = {}) {
 }
 
 /**
- * The harness (or the console) opened in the person's browser, paired by a one-time link as this computer's own
+ * The harness opened in the person's browser, paired by a one-time link as this computer's own
  * (`filament open`, and `filament setup` at its end): a browser here is let in by its pairing, never by its address.
  * Another machine's page asks the browser for a code. → whether a page was opened.
- * @param {any} client @param {{ out: (s: string) => void, flags: Record<string, string | true> }} r @param {boolean} [toConsole]
+ * @param {any} client @param {{ out: (s: string) => void, flags: Record<string, string | true> }} r
  */
-export async function openHere(client, r, toConsole = false) {
-  const url = toConsole ? `${client.url}/` : `${client.url}/ui/harness.html`;
+export async function openHere(client, r) {
+  const url = `${client.url}/ui/harness.html`;
   // This command line's device is no browser's: the page there asks this browser to pair (the hunt of p1-cli).
   if (client.remote) {
     r.out(url);
@@ -502,7 +503,7 @@ export async function openHere(client, r, toConsole = false) {
   // Its page moves on to this Filament's own name under localhost, where the browser opens it (src/ui/pair.js
   // `pageMove`): the browser's cookie is that name's alone, never sent to another port of this computer's address.
   const label = pageLabelOf(p.pageHost);
-  const link = `${client.url}/ui/pair.html#code=${encodeURIComponent(p.code)}${label ? `&name=${label}` : ""}${toConsole ? "&to=console" : ""}`;
+  const link = `${client.url}/ui/pair.html#code=${encodeURIComponent(p.code)}${label ? `&name=${label}` : ""}`;
   r.out(link);
   const mins = Math.max(1, Math.round((Number(p.expiresAt) - Date.now()) / 60_000));
   const opened = openPage(link, r.flags);
@@ -598,12 +599,12 @@ export const COMMANDS = [
   },
   {
     name: "open",
-    usage: "open [console] [--no-open]",
-    summary: "Open the harness in your browser, paired with this Filament by a one-time link (console: the Filament console)",
+    usage: "open [--no-open]",
+    summary: "Open the harness in your browser, paired with this Filament by a one-time link",
     more: "Here, the link is the pairing page's with a code made for it (good for five minutes and one claim, on this computer or through an SSH tunnel to it alone), its page moving on to this Filament's own name under localhost, so the browser's cookie is sent to no other port of this computer: the browser that opens it is paired as this computer's own, then opens it. --no-open says the link instead, for a browser at an SSH tunnel's other end (ssh -L): open it at the tunnel's own address and port. While the Filament app runs, its tray's Open in browser does this; here the page opens unpaired. With --machine, the page there asks the browser for a code.",
     async run(r) {
       const { client } = await ready(r);
-      await openHere(client, r, r.words[0] === "console");
+      await openHere(client, r);
     },
   },
   {
@@ -684,13 +685,15 @@ export const COMMANDS = [
   },
   {
     name: "agents",
-    usage: "agents [list | limits | order <id> | revoke-paid <connection> | preview <id> chat <chat> | preview <id> model <model> | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | models <id> [show|hide <model>,… | copy <account>] | account add|rename|on|off|remove|workers <id>]",
+    usage: "agents [list | running [stop <pid>] | limits | order <id> | revoke-paid <connection> | preview <id> chat <chat> | preview <id> model <model> | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | models <id> [show|hide <model>,… | copy <account>] | account add|rename|on|off|remove|workers <id>]",
     summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
       "filament agents               the coding agents on this computer: who each is signed in as, the version it runs",
       "                              and the one this Filament was tested with, and Filament's updates of it under way;",
       "                              MID-TURN, what of a change of a chat's model or effort its running turn follows at",
       "                              its next step, as it declared at its last start (else its next turn takes it)",
+      "filament agents running       the programs Filament runs for them now, since when, and how many turns run in them;",
+      "                              running stop <pid> ends one (its chats go on in a new one at their next message)",
       "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
       "                              out, not installed here; and how many can run a turn now (Library › Accounts & limits)",
       "                              Saved orders include billing and approval expiry. Edit in Library › Accounts & limits.",
@@ -797,6 +800,11 @@ export const COMMANDS = [
         if (p.pinned && p.pinned !== p.current) r.out(`Pinned for the next manual turn · ${p.pinned}`);
         if (p.backup) r.out(`Next eligible backup now · ${p.backup}`);
         for (const row of p.rows || []) r.out([row.upstream, row.billing, row.reason || "eligible", row.stop && "Stops here"].filter(Boolean).join(" · "));
+        return;
+      }
+      if (sub === "running") {
+        const said = await agentsRunning(client, r.words.slice(1), { table });
+        if (!json(r, said.json)) r.out(said.lines.join("\n"));
         return;
       }
       if (sub === "limits") {
@@ -923,19 +931,53 @@ export const COMMANDS = [
     },
   },
   {
+    name: "requests",
+    usage: REQUESTS_USAGE,
+    summary: "The model calls Filament carries, the newest first: whose, where each went, how it stands and what it took, as Settings › Requests shows",
+    more: [
+      "filament requests                  the last 20, its own calls and every program's with them; --last <n> for more",
+      "filament requests --running        what runs now; --failed what failed",
+      "filament requests show <id>        one whole: its tokens, price, the providers passed over, what Filament changed",
+      "                                   in it; --json has the bodies too, where the log keeps them",
+      "filament requests stop <id>        stops one still running, as its Stop there does",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const said = await requestsRead(client, r.words, r.flags, { table });
+      if (!json(r, said.json)) r.out(said.lines.join("\n"));
+    },
+  },
+  {
+    name: "log",
+    usage: LOG_USAGE,
+    summary: "What Filament did besides the model calls: settings saved, agents started and ended, failovers, compactions, backups, checks",
+    more: [
+      "filament log                    the last 40, the newest last; the kinds that come by the dozen are left out and counted",
+      "filament log backup             those with these words in them",
+      "filament log --kind acp,health  these kinds alone; --kind all everything; --last <n> up to 1000",
+      "observability.ops sets how far back it goes and which kinds show with no --kind.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const said = await logRead(client, r.words, r.flags);
+      if (!json(r, said.json)) r.out(said.lines.join("\n"));
+    },
+  },
+  {
     name: "routes",
     usage: ROUTES_USAGE,
     summary: "Where each model goes first and its backups in order, and a model's backups set, as Settings › Providers does",
     more: [
-      "filament routes                  failover on or off, the models with backups, and the routes set in the console",
+      "filament routes                  failover on or off, the models with backups, and the routes set by hand",
       "filament routes show <model>     where it goes first, its backups, the route that takes it",
+      "filament routes try <model>      where a request for it goes, as what, and what Filament changes: nothing is sent",
       "filament routes backups <model> <provider>=<model there> …   its backups in order (--none: none)",
       "a backup is a provider's API: a coding agent is none. Failover: filament settings set rules.resilience.failover true.",
-      "The routes set in the console stay the console's; a provider's prefix moves with filament keys set <id> prefix <name>.",
+      "A route set by hand is changed in Settings › All settings, as text; a provider's prefix moves with filament keys set <id> prefix <name>.",
     ].join("\n"),
     async run(r) {
       const { client } = await ready(r);
-      const done = await runRoutes(client, r);
+      const done = r.words[0] === "try" ? await routeTried(client, need(r.words[1], "routes try <model>")) : await runRoutes(client, r);
       if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },
@@ -962,9 +1004,9 @@ export const COMMANDS = [
   },
   {
     name: "memory",
-    usage: "memory [on | off | models | model <name | auto | off> [--yes] | list [--project <folder | name | id> | --all] | forget <id> | correct <id> <words> | remember <words> [--project <p>] | questions | answer <id> <yes | no> | archive [shrink [--cancel]]]",
+    usage: "memory [on | off | models | model <name | auto | off> [--yes] | list [--project <folder | name | id> | --all] | forget <id> | correct <id> <words> | remember <words> [--project <p>] | questions | answer <id> <yes | no> | backups | backup | restore <folder> [--yes] | archive [shrink [--cancel]]]",
     summary: "Manage Memory, see what it holds and choose how it learns from your chats",
-    more: "filament memory list shows what holds in every project, with --project one project's too, with --all everything. forget and correct take an id it shows, as your own word; what was forgotten is kept as history on the Memory page. remember adds a line of yours, for every project or for one. questions lists what memory asks you, such as whether a thing learned about you in two projects holds in every one; answer it with yes or no. filament memory models lists available destinations. Choose one with filament memory model <name>. Review coding agent quota and backup destinations before approving with --yes. Automatic learning (model auto) uses eligible providers. model off pauses learning and keeps chat history and recall. memory off disables recall too. filament memory archive says how large your chat history's file is; shrink gives its empty room back to the disk at Filament's next start.",
+    more: "filament memory list shows what holds in every project, with --project one project's too, with --all everything. forget and correct take an id it shows, as your own word; what was forgotten is kept as history in Library › Memory. remember adds a line of yours, for every project or for one. questions lists what memory asks you, such as whether a thing learned about you in two projects holds in every one; answer it with yes or no. filament memory models lists available destinations. Choose one with filament memory model <name>. Review coding agent quota and backup destinations before approving with --yes. Automatic learning (model auto) uses eligible providers. model off pauses learning and keeps chat history and recall. memory off disables recall too. filament memory archive says how large your chat history's file is; shrink gives its empty room back to the disk at Filament's next start. filament memory backups lists the copies kept, backup takes one now, and restore puts one back in place of what memory and your chats' records hold now.",
     async run(r) {
       const [sub = "show", arg] = r.words;
       const { client } = await ready(r);
@@ -1024,6 +1066,11 @@ export const COMMANDS = [
         if (said !== "yes" && said !== "no") throw new CliError(`usage: filament ${usage}`, EXIT.usage);
         const done = await client.post(`/memory/inbox/${encodeURIComponent(id)}`, { answer: said === "yes" ? "accept" : "reject" });
         if (!json(r, done)) r.out(`${id} is answered: ${said}.`);
+        return;
+      }
+      if (sub === "backups" || sub === "backup" || sub === "restore") {
+        const said = await memoryCopies(client, r);
+        if (said && !json(r, said.json)) r.out(said.lines.join("\n"));
         return;
       }
       if (sub === "archive") {
@@ -1814,7 +1861,7 @@ export const COMMANDS = [
     name: "settings",
     usage: "settings get <path> | settings set <path> <value> | settings show (--chat <id> | --project <p> | --defaults) | settings env",
     summary: "Read or change one of Filament's settings by its path (memory.enabled, telemetry.enabled…); show a chat's, a project's or your defaults'",
-    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, the request rules every model's requests are shaped by (rules: rules.resilience.failover, rules.cache.ttl, rules.effort.default…, as the console's Rules page sets them; a provider's or a route's own overrides stay there), and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: the console's Settings seals it, and the console sets the headers every request is sent with (rules.headers.set). settings show --chat <id>, --project <folder | name | id> or --defaults lists the settings a chat's /settings lists, there: what is not Filament's default, a setting or a prefix named after show, or every one with --all, each with where it comes from; filament set changes one. settings env lists the variables passed to commands (agentLoop.envPass) and where each one's value comes from, never a value: one is pasted in Settings › Agent loop or on an agent's secret card, never here. Choose Settings › Appearance › Animations in the app. Motion pauses automatically when Filament can tell the chat is offscreen. Work continues.",
+    more: "settings set takes the fields of server, agentLoop, observability, alerts, memory, ui, telemetry and experimental, the request rules every model's requests are shaped by (rules: rules.resilience.failover, rules.cache.ttl, rules.effort.default…, as Settings › All settings sets them; a provider's or a route's own overrides stay there), and sessions.resumeAfterRestart, sessions.idleWakeMinutes and sessions.commitTrailer; settings get reads any path, a credential masked. A value is true, false, a number, JSON, or words. A change that lets agents do more (a looser mode, a root folder, a way in) is refused here while the desktop app runs: it is the person's press there. A credential is never set here: Settings › All settings seals it, and sets the headers every request is sent with (rules.headers.set). settings show --chat <id>, --project <folder | name | id> or --defaults lists the settings a chat's /settings lists, there: what is not Filament's default, a setting or a prefix named after show, or every one with --all, each with where it comes from; filament set changes one. settings env lists the variables passed to commands (agentLoop.envPass) and where each one's value comes from, never a value: one is pasted in Settings › Agent loop or on an agent's secret card, never here. Choose Settings › Appearance › Animations in the app. Motion pauses automatically when Filament can tell the chat is offscreen. Work continues.",
     async run(r) {
       const [sub, path, ...rest] = r.words;
       const { client } = await ready(r);

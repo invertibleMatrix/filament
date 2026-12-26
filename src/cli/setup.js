@@ -125,7 +125,7 @@ async function memoryStep(ctx) {
   if (!on) return out("Memory is off: filament memory on turns it on.");
   if (!st.engine?.installed && st.engine?.state !== "installing") {
     await client.post("/memory/install", {});
-    out("Its engine installs in the background: the console shows how far it is.");
+    out("Its engine installs in the background: Settings › Memory shows how far it is.");
   }
   /** @type {any} */
   const m = (await client.get("/memory/models")).models || {};

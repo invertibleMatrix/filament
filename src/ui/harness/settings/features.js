@@ -40,8 +40,7 @@ export function featureRow(f, act, mk = h) {
         mk("div", { class: "feature-count" }, fmt.n(f.count.value)),
         mk("div", { class: "muted small" }, `${f.count.what} (${f.count.source === "archive" ? "memory's archive" : "your traffic"})`)),
       mk("div", { class: "feature-cell feature-actions" },
-        // A console page (Records) opens in a tab of its own, as About's links do; a harness route opens here.
-        mk("a", { class: "ghost sm btn-link", href: f.evidence.href, ...(String(f.evidence.href).startsWith("#") ? {} : { target: "_blank", rel: "noopener" }) }, f.evidence.label),
+        mk("a", { class: "ghost sm btn-link", href: f.evidence.href }, f.evidence.label),
         f.compare && act ? mk("button", { class: "ghost sm", type: "button", onclick: () => act.onCompare(f) }, f.compare.label) : null)));
 }
 

@@ -3,15 +3,13 @@
 // - a config from before the switch, whose person runs an account on the SDK, reads as on — the account went from the
 //   pickers on upgrade with no word; starting writes nothing, and turned off it stays off;
 // - while it is off each place says words that are true there ("or pick a model of Cursor's" only where a model was
-//   picked), a route with backups says where the switch is, and the SDK is neither loaded nor installed;
+//   picked), a route with backups says where the switch is;
 // - Cursor's refusal of a pasted key shows no part of the key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { PassThrough } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CURSOR_SDK, agentRoute, catalogueUpstream, cursorSdkOn } from "../src/core/catalogues.js";
 import { loadConfig, saveConfig } from "../src/services/config/store.js";
@@ -111,7 +109,7 @@ test("the switch as a stored config reads: never set beside an account on the SD
 });
 
 // (fails before: yes — one sentence for every place: a sign-in, Check now and Test ended "or pick a model of Cursor's",
-// where no model was picked; and a route with backups said the account "is switched off … on the Upstreams page", whose
+// where no model was picked; and a route with backups said the account "is switched off … in Settings › Providers", whose
 // card shows it on)
 test("off, each place says what is true there: where it goes on, and another model only where a model was picked", async () => {
   const off = await startApp({
@@ -126,7 +124,6 @@ test("off, each place says what is true there: where it goes on, and another mod
     for (const [path, body] of /** @type {[string, any][]} */ ([
       [`/api/agent-accounts/${CURSOR_SDK.id}/sign-in`, { way: "api-key", key: "ck-test" }],
       [`/api/agent-accounts/${CURSOR_SDK.id}/check`, undefined],
-      ["/api/upstreams/test", { upstream: sdk() }],
     ])) {
       const r = await off.api(path, { method: "POST", ...(body ? { body } : {}) });
       assert.equal((await r.json()).error, `${OFF}.`, path);
@@ -148,49 +145,12 @@ test("off, each place says what is true there: where it goes on, and another mod
   assert.equal(upstreamsOffProblem(cfg([], []), "m"), `${OFF}${OR_A_MODEL}.`, "alone: the switch's words, a model picked");
   assert.equal(
     upstreamsOffProblem(cfg([{ id: "spare", name: "Spare", enabled: false }], ["spare"]), "m"),
-    `none of its upstreams can answer: "${name}" is off in Settings › Experimental (Cursor through its SDK), "Spare" is switched off. Switch one on on the Upstreams page, or turn that switch on.`,
+    `none of its upstreams can answer: "${name}" is off in Settings › Experimental (Cursor through its SDK), "Spare" is switched off. Switch one on in Settings › Providers, or turn that switch on.`,
   );
   assert.equal(
     upstreamsOffProblem(cfg([sdk({ id: "cursor-sdk-work", name: "Cursor · Work" })], ["cursor-sdk-work", "lost"]), "m"),
     `none of its upstreams can answer: "${name}" is off in Settings › Experimental (Cursor through its SDK), "Cursor · Work" is off in Settings › Experimental (Cursor through its SDK), "lost" is gone. Turn that switch on.`,
   );
-});
-
-// (fails before: yes — the page's install ran `npm install -g @cursor/sdk`, and its status loaded the SDK into
-// Filament, with the switch off)
-test("off, the SDK is neither loaded nor installed: its status with a load and its install are refused in the switch's words; its plain status still answers", async () => {
-  let loads = 0;
-  /** @type {any[]} */
-  const npms = [];
-  /** An npm that ends at once. @param {any[]} a */
-  const fakeNpm = (...a) => {
-    const child = /** @type {any} */ (new EventEmitter());
-    child.stdout = new PassThrough();
-    child.stderr = new PassThrough();
-    child.kill = () => true;
-    npms.push(a);
-    setImmediate(() => child.emit("close", 1));
-    return child;
-  };
-  const off = await startApp({
-    overrides: { cursorSdkLoader: () => (loads++, import(FAKE_SDK)), sdkInstallSpawn: fakeNpm },
-    configure: (cfg) => {
-      cfg.experimental.cursorSdk = false;
-      cfg.upstreams.push(sdk());
-      cfg.routes.push(agentRoute(CURSOR_SDK, { enabled: true }));
-    },
-  });
-  try {
-    const plain = await off.api("/api/sdk/status");
-    assert.deepEqual([plain.status, typeof (await plain.json()).installed], [200, "boolean"], "whether it is on the disk, read from the disk");
-    const loaded = await off.api("/api/sdk/status?load=1");
-    assert.deepEqual([loaded.status, (await loaded.json()).error], [400, `${OFF}.`]);
-    const install = await off.api("/api/sdk/install", { method: "POST", body: {} });
-    assert.deepEqual([install.status, (await install.json()).error], [400, `${OFF}.`]);
-    assert.deepEqual([loads, npms.length], [0, 0], "nothing loaded, no npm run");
-  } finally {
-    await off.stop();
-  }
 });
 
 // (fails before: yes — the bridge kept the first 160 characters of Cursor's words, then the sign-in masked the key: one

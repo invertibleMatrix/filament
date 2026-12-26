@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estimateBodyTokens, estimateBodyParts } from "../src/core/tokens.js";
 import { chatToResponsesRequest, responseObjectToSse } from "../src/core/wire/responses.js";
-import { sampleable } from "../src/services/token-calib.js";
+import { calibSnapshot, sampleable } from "../src/services/token-calib.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 import { answer, seedCalibration } from "./helpers/response-rounds.js";
 import { mkdtempSync } from "node:fs";
@@ -116,7 +116,7 @@ test("through the gateway, each wire learns the provider's density: Chat Complet
       ];
     },
   });
-  const row = async (/** @type {string} */ key) => (/** @type {any[]} */ (await (await shim.api("/api/token-calib")).json())).find((x) => x.key === key) || null;
+  const row = async (/** @type {string} */ key) => (/** @type {any[]} */ (calibSnapshot())).find((x) => x.key === key) || null;
   try {
     // The same tools each time; instructions and input that differ by tenfold.
     const sizes = [1, 4, 10];
@@ -183,7 +183,7 @@ test("after the update, a factor from before is held where the upstream sends or
     },
   });
   try {
-    const rows = /** @type {any[]} */ (await (await shim.api("/api/token-calib")).json());
+    const rows = /** @type {any[]} */ (calibSnapshot());
     const held = Object.fromEntries(rows.filter((r) => r.key.endsWith("::m")).map((r) => [r.key, !!r.held]));
     assert.deepEqual(held, { "rs::m": true, "auto::m": true, "gone::m": true, "cc::m": false, "an::m": false }, "Responses, auto and an upstream no longer known are held; Chat Completions set and Anthropic's are not");
   } finally {

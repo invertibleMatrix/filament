@@ -1,6 +1,6 @@
 # Commands you can type into a chat
 
-Generated from `src/app/commands/registry.js` by `npm run docs`; the console's Docs → Commands tab shows the same list with the words your configuration uses. Filament answers the commands here itself, most with no model, no agent and no tokens, the reply marked local on the Traffic page; a row says where one calls a model or an agent (setting a goal, a sub-agent, a compaction). `/resume` and `/workflow` give the agent a turn to run, and the harness's own box answers `/compaction`, `/craft` and `/rewind`: nothing goes to the model or agent until you choose. Memory's commands, on unless Memory → Settings switches them off, are answered in every chat memory does not leave out, memory on or off (it leaves out Filament's own calls and the clients, models and folders excluded in Memory settings), and `/goal …` in every chat. The rest are answered in a chat Filament runs, the harness's — with a coding agent, `/status`, `/compact` and `/clear` are passed on to the agent where it publishes its own; in an outside client's chat they go to its model or its coding agent as typed.
+Generated from `src/app/commands/registry.js` by `npm run docs`. Filament answers the commands here itself, most with no model, no agent and no tokens, the reply marked local in Settings › Requests; a row says where one calls a model or an agent (setting a goal, a sub-agent, a compaction). `/resume` and `/workflow` give the agent a turn to run, and the harness's own box answers `/compaction`, `/craft` and `/rewind`: nothing goes to the model or agent until you choose. Memory's commands, on unless Settings › Memory switches them off, are answered in every chat memory does not leave out, memory on or off (it leaves out Filament's own calls and the clients, models and folders excluded in Memory settings), and `/goal …` in every chat. The rest are answered in a chat Filament runs, the harness's — with a coding agent, `/status`, `/compact` and `/clear` are passed on to the agent where it publishes its own; in an outside client's chat they go to its model or its coding agent as typed.
 
 | where | meaning |
 |---|---|
@@ -9,7 +9,7 @@ Generated from `src/app/commands/registry.js` by `npm run docs`; the console's D
 
 ## In a chat Filament runs
 
-Typed as the newest message in a chat Filament runs, the harness's. Filament answers these itself: no model or agent is called, nothing is billed, and the reply is marked local on the Traffic page. With a coding agent they stand beside those listed under In a chat with a coding agent (`/status` goes to the agent where it has one of its own). In an outside client's chat they go to its model or its coding agent as typed.
+Typed as the newest message in a chat Filament runs, the harness's. Filament answers these itself: no model or agent is called, nothing is billed, and the reply is marked local in Settings › Requests. With a coding agent they stand beside those listed under In a chat with a coding agent (`/status` goes to the agent where it has one of its own). In an outside client's chat they go to its model or its coding agent as typed.
 
 | command | forms | where | what happens |
 |---|---|---|---|
@@ -48,7 +48,7 @@ A fresh agent loop on one task, with this session's tools, rules, hooks and inst
 
 ## Every setting (/set, /unset, /settings)
 
-The settings registry is the one table every setting lives in, and these three commands read it — a setting added next month is changeable from any chat Filament runs the day it exists, with no new command code. The familiar commands stay because they are quicker to type: underneath, they write the same settings. Commands write only this session's own layer; the project layer and your global settings are edited in the console. In an outside client's chat these go to its model as typed.
+The settings registry is the one table every setting lives in, and these three commands read it — a setting added next month is changeable from any chat Filament runs the day it exists, with no new command code. The familiar commands stay because they are quicker to type: underneath, they write the same settings. Commands write only this session's own layer; the project layer and your defaults are edited in the app. In an outside client's chat these go to its model as typed.
 
 | command | forms | where | what happens |
 |---|---|---|---|

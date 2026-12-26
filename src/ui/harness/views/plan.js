@@ -17,7 +17,6 @@ import { api, apiShared } from "../lib/api.js";
 import { routeFor } from "../lib/router.js";
 import { placesFirst } from "../space/space.js";
 import { openCleanUp } from "../space/footprint.js";
-import { listWords } from "../lib/agent-words.js";
 import { link } from "../widgets/kit.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { MARKS } from "../lib/marks.js";
@@ -322,9 +321,6 @@ const openPlacesIn = (id) => {
   placesFirst(id);
   globalThis.location.hash = routeFor("space", { id });
 };
-
-/** How many things the lines name: a line each, and a line's "and 3 more" its three. @param {string[]} lines */
-export const openCount = (lines) => lines.reduce((n, l) => n + (Number(/^- and (\d+) more /.exec(l)?.[1]) || 1), 0);
 
 /**
  * One thing open as the card draws it: its key, the agent's line, whether the agent dismissed it, and its view in the

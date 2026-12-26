@@ -16,7 +16,6 @@ import { CLIENT_INFO } from "../src/adapters/agents/acp/process.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { AGY_ENV } from "../src/adapters/agents/agy-feed.js";
 import { detectAgents } from "../src/adapters/agents/acp/detect.js";
-import { TEMPLATES } from "../src/services/config/templates.js";
 import { defaultConfig, loadConfig, normalizeConfig, withoutRetiredAgents } from "../src/services/config/store.js";
 import { startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -44,9 +43,8 @@ test("the catalogue: Antigravity in Gemini CLI's place, installed ACP's registry
   assert.match(RETIRED_AGENTS.gemini, /Google retired it for Antigravity/);
   // Why alone: what becomes of a connection is its card's to say, by how it stands (test/coding-agents.test.js).
   assert.doesNotMatch(RETIRED_AGENTS.gemini, /turned off|leaves your settings|list above/i);
-  // No PATH holds it, and no template starts it by its name: Settings → Coding agents downloads and connects it.
+  // No PATH holds it: Settings → Coding agents downloads and connects it.
   assert.equal(detectAgents().some((x) => x.id === "antigravity-acp" || x.id === "gemini"), false);
-  assert.equal(TEMPLATES.some((t) => /antigravity|gemini-via-acp/.test(t.id)), false, TEMPLATES.map((t) => t.id).join(", "));
 });
 
 // (fails before: yes — the owner's of 11-22: Filament ran the registry's agy_acp_server, which read GEMINI_HOME; Google's
@@ -243,9 +241,9 @@ test("settings read: a Gemini CLI still off goes only as its install wrote it; a
 });
 
 // (fails before: yes — the review of 11-10: Turn off on a kept Gemini CLI wrote it off, and the write took it, its
-// routes and its process's let-go with it; Antigravity's guide and notes never reached the Upstreams page, which read them
+// routes and its process's let-go with it; Antigravity's guide and notes never reached Settings › Providers, which read them
 // from detection, which leaves it out)
-test("through the app: a kept Gemini CLI turned off stays; Antigravity's card on the Upstreams page has the catalogue's words", async () => {
+test("through the app: a kept Gemini CLI turned off stays; Antigravity's card in Settings › Providers has the catalogue's words", async () => {
   const root = mkdtempSync(join(tmpdir(), "filament-antigravity-"));
   mkdirSync(join(root, "work"));
   const shim = await startApp({
@@ -270,9 +268,6 @@ test("through the app: a kept Gemini CLI turned off stays; Antigravity's card on
     const g = shim.app.config.upstreams.find((/** @type {any} */ u) => u.id === "gemini");
     assert.deepEqual([g?.enabled, g?.acp?.turnedOff], [false, true], "turned off, kept");
     assert.ok(shim.app.config.routes.some((/** @type {any} */ x) => x.upstream === "gemini"), "its route kept");
-    const a = /** @type {any} */ (KNOWN_AGENTS.find((x) => x.id === "antigravity-acp"));
-    const o = await (await shim.api("/api/acp/antigravity-acp/offer")).json();
-    assert.deepEqual([o.guide, o.notes, o.account, o.login, o.prefix], [a.guide, a.notes, a.account, null, "antigravity/"]);
   } finally {
     await shim.stop();
     await removeDirs(root);

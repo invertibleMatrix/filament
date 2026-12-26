@@ -1672,7 +1672,7 @@ describe("native sessions: the service", () => {
     }
   });
 
-  // (fails before: yes — HarnessV4_Tasks U3-11, V4-D89: what a compaction cost stood only on the Traffic page, under
+  // (fails before: yes — HarnessV4_Tasks U3-11, V4-D89: what a compaction cost stood only in Settings › Requests, under
   // its job; its row said how long it took and who wrote it, never what it cost)
   for (const tracked of [true, false]) test(`a declined request is billed once alongside its replacement (job record ${tracked})`, async () => {
     const log = Object.assign(new EventEmitter(), { forChain: () => ({ records: [] }), detail: () => null });

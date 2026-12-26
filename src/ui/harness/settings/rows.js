@@ -112,12 +112,6 @@ export function segmented(o) {
   return { el, set: paint };
 }
 
-/** A trust pill: unproven / proven / deprecated. @param {string} trust */
-export function trustPill(trust) {
-  const t = ["unproven", "proven", "deprecated"].includes(trust) ? trust : "unproven";
-  return h("span", { class: `set-pill ${t}` }, t);
-}
-
 /**
  * The usage days inside a range: a day string `YYYY-MM-DD` at or after the cutoff (no cutoff for all
  * time). Pure, so the range picker's arithmetic is testable without the page.

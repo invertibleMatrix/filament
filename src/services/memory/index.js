@@ -2,7 +2,7 @@
 // MemoryService: the one object the server talks to for long-term memory (docs/memory-architecture.md).
 //
 // It owns the memory folder (archive.db, mnemosyne/, memory.json), runs the Mnemosyne engine as a child process,
-// runs the brain on every request, and serves the dashboard's /api/memory/* endpoints. The chat commands (`@mem`
+// runs the brain on every request, and serves the app's /api/memory/* endpoints. The chat commands (`@mem`
 // and the rest) and the tool-loop glue live in the app layer (app/commands/*, app/memory-tools.js).
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -246,7 +246,7 @@ const ranOnWithAgent = (cfg, on) => {
 };
 
 /**
- * A background job the dashboard polls (`startJob`); `done` settles as it ends.
+ * A background job the app polls (`startJob`); `done` settles as it ends.
  * @typedef {{ id: string, kind: string, status: string, startedAt: string, progress: any[], percent: number, message: string,
  *   error: string | null, result: any, done: Promise<any>, endedAt?: string, refused?: boolean, reason?: string, stopped?: boolean,
  *   stoppable?: boolean, auto?: boolean, source?: string }} MemoryJob
@@ -273,7 +273,7 @@ export class MemoryService {
   onProject = null;
   /** Told where the engine stands whenever that changes (AH-D2): server.js puts it on the events feed. @type {((now: any) => void) | null} */
   onEngine = null;
-  /** Raises an alert in the console's banner and on the tray card: server.js hands in its own. @type {((kind: string, text: string, key: string) => void) | null} */
+  /** Raises an alert in the app and on the tray card: server.js hands in its own. @type {((kind: string, text: string, key: string) => void) | null} */
   onAlert = null;
   /** The op log's recorders (services/oplog.js `wireMemoryOps`): an archive operation's. @type {((title: string, opts?: any) => void) | null} */
   onArchiveOp = null;
@@ -608,7 +608,7 @@ export class MemoryService {
    * @returns {Promise<{ j: any, r: Response }>}
    */
   async #ask({ system, user, mdl, cap, purpose, chainId, parentRequest, jobId, signal, background, effort = null, timed = false }) {
-    // `x-filament-memory-purpose` / `-for` tag the record as memory's own call (the dashboard shows these apart, per
+    // `x-filament-memory-purpose` / `-for` tag the record as memory's own call (the app shows these apart, per
     // session) — tags that count because the call presents the house key.
     // `signal`: the caller's own stop (a harness turn stopped while its compaction summary is written).
     const request = {
@@ -1814,7 +1814,7 @@ export class MemoryService {
     if (head && !head.native) return "turn capture is off in Memory settings: none of its new turns is kept";
     return this.#learningOff(id)?.why ?? null;
   }
-  // The dashboard's benchmark: memory's cost per request (from the traces on the records), memory's own model
+  // The app's benchmark: memory's cost per request (from the traces on the records), memory's own model
   // calls, and the learner's recent runs.
   benchmark(records = [], { limit = 100 } = {}) {
     const traced = records
@@ -1930,14 +1930,14 @@ export class MemoryService {
 
   // ---- a session's settings document and its per-session policy (policy.js) ------------------------------------------
   // One store for every client (HarnessV3 Step 1): the chat commands read from and write to the session's
-  // settings document — the same layers the harness inspector and the dashboard's session pages write — never a
+  // settings document — the same layers the harness inspector and the app's session pages write — never a
   // second policy column on the chain.
   /** @param {string | null} [chainId] */
   docFor(chainId = null) {
     return this.policies.docFor(chainId);
   }
   /**
-   * The one writer for a session's own layer (D7): every surface — the chat commands, the harness and dashboard
+   * The one writer for a session's own layer (D7): every surface — the chat commands, the app's
    * editors, the create's held changes, the facade's per-turn settingsPatch — writes through here. Validates
    * for the session layer, writes, mirrors the knobs whose effect lives outside the document, and records one
    * operation (kind archive, sub session-settings): "session X: a, b changed (via)". Display knobs are not audited
@@ -1974,7 +1974,7 @@ export class MemoryService {
         });
     }
     this.sessionLists?.clear?.();
-    // Every page open on the session hears its document moved — the dashboard's editor, another tab, a `/set` —
+    // Every page open on the session hears its document moved — the app's editor, another tab, a `/set` —
     // and reads it afresh (BUG-10 P9: the Agents panel's default line stayed stale until the next turn ended). The
     // server sends it on the events feed, with the new hash. `unarchived`: the write brought the chat back from the
     // archive, which lets go of what held it at rest (server.js `heldAtStart`), and makes a thread's folder again;
@@ -3232,7 +3232,7 @@ export class MemoryService {
     }
   }
 
-  // ---- dashboard / API ------------------------------------------------------------------------------
+  // ---- the API ------------------------------------------------------------------------------
   async status({ probe = false } = {}) {
     const m = this.cfg();
     const es = this.sidecar.engineState(this.dataDir);
@@ -3323,9 +3323,9 @@ export class MemoryService {
     stop.abort();
     return true;
   }
-  // Background jobs (install, update, import) polled by the dashboard. `job.done` resolves when the run ends, so a
+  // Background jobs (install, update, import) polled by the app. `job.done` resolves when the run ends, so a
   // caller that must wait for the result can await the SAME job
-  // the dashboard is polling — one job, two observers, no duplicate work.
+  // the app is polling — one job, two observers, no duplicate work.
   /** @param {string} kind @param {(onProgress: (p: any) => void, job: MemoryJob) => Promise<any>} run */
   startJob(kind, run) {
     const id = `${kind}-${this.now().toString(36)}`;
@@ -3366,7 +3366,7 @@ export class MemoryService {
         job.result = result ?? null;
         job.endedAt = new Date().toISOString();
         // A pass that produced nothing did not finish successfully, and `percent: 100` says it did. Keep the percent it
-        // actually reached and flag the refusal explicitly, so both the API and the dashboard can tell "done" from
+        // actually reached and flag the refusal explicitly, so both the API and the app can tell "done" from
         // "refused" without inspecting the result shape (W8 D8: all four failed passes read done/100/error:null).
         job.refused = refused;
         if (refused) job.reason = String(result?.reason || "the pass produced no summaries").slice(0, 300);
@@ -4220,7 +4220,7 @@ export class MemoryService {
     return out;
   }
   /**
-   * The console's Import: every chat of Claude Code (`claude-code`), or an existing Mnemosyne database.
+   * An import: every chat of Claude Code (`claude-code`), or an existing Mnemosyne database.
    * The chats go through the door the Import section's runs go through: one import at a time, and it can be stopped.
    * @param {{ source?: string, root?: string, srcFile?: string, replace?: boolean, learn?: boolean }} [o]
    */

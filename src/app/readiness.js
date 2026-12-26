@@ -1,6 +1,6 @@
 // @ts-check
-// Whether Filament can answer yet (HarnessV3-Launch LD-D1, LD-D2): one rule, read by the console's Get started, Home's
-// hero and `--open` from the server, so no page keeps a copy of it.
+// Whether Filament can answer yet (HarnessV3-Launch LD-D1, LD-D2): one rule, read from the server, so no page
+// keeps a copy of it.
 import { UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { findRoute, findUpstream, renderUpstreamModel, routeFormat } from "../core/routing.js";
 import { mergeRules } from "../core/shaping.js";
@@ -109,12 +109,6 @@ export function modelsThatAnswer(cfg, models, accounts = null) {
     return ready.get(m.upstream);
   });
 }
-
-/**
- * Where `--open` lands (LD-D1): the harness once a model can answer, the console's Home before that.
- * @param {string} base  the server's address, no trailing slash @param {number} answering
- */
-export const frontDoorUrl = (base, answering) => (answering > 0 ? `${base}/ui/harness.html` : `${base}/`);
 
 /**
  * What Get started shows (LD-D2), as the server knows it: whether a model can answer, memory's state, and whether the

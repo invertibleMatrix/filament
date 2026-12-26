@@ -31,7 +31,7 @@ if (((has("-h") || has("--help")) && (!first || first === "start")) || (first ==
 Usage: filament [command] [options]
 
 Run Filament:
-  start (default)   Run Filament (model endpoints, the harness and the console)
+  start (default)   Run Filament (model endpoints and the app)
   print-key         Print the inbound API key agents must use (masked; --reveal at a terminal prints it whole)
   where             Print the data directory and config file path
   doctor            Check the config, the running server and every coding agent; add --turn for one real
@@ -53,7 +53,7 @@ Options:
                     its address; env FILAMENT_MACHINE)
   --data-dir <p>    Data directory (default: a Filament folder under your user profile, Filament-dev when run from a
                     git checkout; env FILAMENT_DATA_DIR)
-  --open            Open Filament in the browser after start: the harness once a model can answer, the console before
+  --open            Open Filament in the browser after start
   -v, --version     Print version
 
 Exit codes: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser),
@@ -155,9 +155,8 @@ async function start(dataDir) {
     void import("../src/cli/service.js").then((s) => s.raiseStopLimit(dataDir)).then((lines) => lines.forEach((l) => console.log(l)), (e) => console.error(`Filament: its unit's stop limit was not looked at (${e?.message || e})`));
   // What an Electron program sets for itself — the desktop app, or a VS Code or Cursor terminal Filament was started from —
   // goes the same way: a program Filament runs would start as plain Node by it (HarnessV3-Native NA-D5).
-  const [{ dropElectronVars }, { frontDoorUrl }, { createApp }] = await Promise.all([
+  const [{ dropElectronVars }, { createApp }] = await Promise.all([
     import("../src/adapters/agents/agent-process.js"),
-    import("../src/app/readiness.js"),
     import("../src/server.js"),
   ]);
   // Its own code loaded, in ms since the process began: a start's first cost, its files read (the `started in` line).
@@ -181,8 +180,7 @@ async function start(dataDir) {
     // A wildcard host is reached as localhost; an IPv6 address goes in brackets, as a URL writes it.
     const url = `http://${host === "0.0.0.0" || host === "::" ? "localhost" : host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
     console.log(`Filament ${VERSION} listening on ${url}`);
-    console.log(`  harness     : ${url}/ui/harness.html`);
-    console.log(`  console     : ${url}/`);
+    console.log(`  app         : ${url}/ui/harness.html`);
     console.log(`  anthropic   : ${url}/v1/messages`);
     console.log(`  openai      : ${url}/v1/chat/completions`);
     console.log(`  inbound key : ${keyWords(app.config.server.inboundKeys[0])}`);
@@ -194,14 +192,14 @@ async function start(dataDir) {
     // On my network (Settings › Machines): its addresses and the certificate a browser shows.
     if (lan?.listening) console.log(`  network     : ${lan.addresses.join(", ") || `port ${lan.listening.port}, on no network yet`} (certificate ${lan.fingerprint})`);
     else if (lan?.error) console.log(`  network     : not listening: ${lan.error}`);
-    if (engine?.state === "installing") console.log("  memory      : installing its engine in the background; the console shows how far it is");
-    if (!answering) console.log("  no model can answer yet: run `filament setup`, or open the console and connect one (Home → Get started).");
-    const door = frontDoorUrl(url, answering);
+    if (engine?.state === "installing") console.log("  memory      : installing its engine in the background; Settings › Memory shows how far it is");
+    if (!answering) console.log("  no model can answer yet: run `filament setup`, or open the app and connect one.");
+    const door = `${url}/ui/harness.html`;
     if (has("--open")) { const c = process.platform === "win32" ? ["cmd", ["/c", "start", "", door]] : process.platform === "darwin" ? ["open", [door]] : ["xdg-open", [door]]; try { spawn(c[0], c[1], { detached: true, stdio: "ignore" }).unref(); } catch {} }
   }).catch((e) => { console.error(`Filament failed to start: ${e.message}`); process.exit(1); });
 
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { app.stop().finally(() => process.exit(0)); });
-  // A bug in one request must not take every agent session and the dashboard down with it. Log and keep serving.
+  // A bug in one request must not take every agent session and the app down with it. Log and keep serving.
   process.on("uncaughtException", (e) => { console.error(`[Filament] ${new Date().toISOString()} ERROR uncaught: ${e?.stack || e}`); });
   process.on("unhandledRejection", (e) => { console.error(`[Filament] ${new Date().toISOString()} ERROR unhandled rejection: ${e?.stack || e}`); });
 }

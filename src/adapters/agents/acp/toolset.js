@@ -866,7 +866,7 @@ export function planToolset({
   // What is actually in force, as opposed to what was configured. `native` only happens when the agent can switch
   // its built-in tools off AND Filament has an MCP base to hand it, so a configured `native` on an agent that cannot
   // honour it is really `full` — and `full`/`native` with a client that declares no tools falls back to Filament's
-  // own hands. The dashboard shows this because the configured value alone would claim a guarantee the turn did
+  // own hands. The app shows this because the configured value alone would claim a guarantee the turn did
   // not get, which is the one thing a "which mode am I in" display must not do.
   const bridgeEffective = native ? "native" : fullBridge ? "full" : turn.bridge === "off" ? "off" : "prompts";
   // The upstream's own servers and the chat's (HarnessV4_Overnight_Plan OV-D15, OV-D16): ACP carries no server's

@@ -1,5 +1,5 @@
 // @ts-check
-// The live stream: one SSE connection per open tab, carrying what the bus publishes — the dashboard's records and ops,
+// The live stream: one SSE connection per open tab, carrying what the bus publishes — the records and operations,
 // a harness page's runs' moves (`runs`) in their place —, never a run's events: a turn's thinking stays off this feed.
 // Per-connection subscriptions, a 25 s ping, and shutdown ends every open stream through the client set.
 //
@@ -62,7 +62,7 @@ export function drainedOrGone(stream) {
 }
 
 /**
- * @param {Set<any>} clients  the open dashboard streams (shutdown ends them)
+ * @param {Set<any>} clients  the open pages' streams (shutdown ends them)
  * @param {import("node:http").ServerResponse} res
  * @param {string} line
  * @returns {boolean}  false when the stream is gone (and so out of the set): its caller stops writing to it
@@ -157,7 +157,7 @@ export function attachEventsStream(req, res, a, place = null, heardAs = null) {
   // was given that moved (`git`: `git-moved`, which read and each spelling of its folder, http/admin/git.js; the slowness
   // of 11-02), and this machine overloaded and no longer (`load`: `overload` with what stands,
   // services/machine-overload.js), and each alert as it comes and those dismissed (`alerts`: `alert`, `alerts-read`; the
-  // owner's of 12-26) — the dashboard's handler ignores `turns`, `subagents`, `settings`, `writers`, `graph`, `compactions`,
+  // owner's of 12-26) — a page that shows none ignores `turns`, `subagents`, `settings`, `writers`, `graph`, `compactions`,
   // `artifacts`, `copies`, `space`, `spend`, `browser`, `git` and `load`, and
   // of `config` all but a discovery (a team's save rides `config` too, as `teams-changed`: HarnessV4_Tasks C9; a saved
   // agent's as `agents-changed`: E15); never a run's events.

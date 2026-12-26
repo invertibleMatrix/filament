@@ -1,7 +1,7 @@
 // @ts-check
 // A session's own settings, read from and written to its settings document (services/session-settings.js), one
 // store for every client (HarnessV3 Step 1): an outside client's chain and a harness chain
-// resolve the same three layers, so a command typed in any chat, the dashboard and the facade all change the same
+// resolve the same three layers, so a command typed in any chat, the app and the facade all change the same
 // knob. With no chain (memory off, or a global-only read) the document is the global layer alone, and the reads return
 // the global answers. The goal stays on the chain's meta: it is state about the session, not a setting.
 import { isDeepStrictEqual } from "node:util";
@@ -31,7 +31,7 @@ export class SessionPolicies {
   /**
    * The chain's settings document, resolved; the global layer alone when there is no chain to resolve (memory off,
    * or a global read with no chain id). One resolver for every caller — the commands, the pipeline stages, the
-   * dashboard — so they can never disagree about what a session's knobs say.
+   * app — so they can never disagree about what a session's knobs say.
    * @param {string | null} chainId
    */
   docFor(chainId = null) {

@@ -53,7 +53,7 @@ export function draftEngine(cfg, name) {
   const agentName = parseAgentModel(n)?.model;
   if (agentName) return { kind: "loop", model: agentName };
   const route = findRoute(cfg, base) || findRoute(cfg, n);
-  if (!route) return { kind: "none", model: n, why: `no route matches "${n}" — add one on the Routes page` };
+  if (!route) return { kind: "none", model: n, why: `no route matches "${n}": pick another model, or connect its provider in Settings › Providers` };
   if (isAgentUpstream(findUpstream(cfg, route.upstream))) return { kind: "agent", model: n };
   return harnessRunsLoop(cfg, n, base) ? { kind: "loop", model: n } : { kind: "model", model: n };
 }

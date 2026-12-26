@@ -146,7 +146,7 @@ export function createAgentReply({
   // ping events; OpenAI-style parsers ignore SSE comment lines). Only for streaming replies: JSON replies cannot
   // start early. A ping opens the stream's head, never its message (`started`): a route's backup still takes a turn
   // whose agent failed before its message began, in the same stream. A ping is not the reply: the request stays
-  // "pending" on the dashboard until the agent's first real output.
+  // "pending" on the app until the agent's first real output.
   const heartbeat = stream
     ? setInterval(
         () => {

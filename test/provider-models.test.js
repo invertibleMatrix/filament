@@ -12,18 +12,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 import { buildFamilies } from "../src/core/model-families.js";
-import { UPSTREAM_TYPES } from "../src/core/schema.js";
 import { familyWindowWords, spelledWords } from "../src/ui/lib/model-caps.js";
 import { openTune } from "../src/ui/lib/model-tune.js";
 import { pickable } from "../src/ui/harness/lib/families.js";
-import { bindUi, state as runtimeState } from "../src/ui/runtime.js";
-import { upstreams, models as modelsTab } from "../src/ui/pages/destinations.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { fmt } from "../src/ui/lib/format.js";
 import { NODE } from "./helpers/runtime.js";
 
-/** @type {any} */
-const state = runtimeState;
 /** @param {any} el @param {(n: any) => boolean} ok @returns {any[]} */
 const all = (el, ok, out = /** @type {any[]} */ ([])) => {
   if (!el || typeof el !== "object") return out;
@@ -46,7 +40,6 @@ const IDS = ["zeta-5", "zeta-5-fast", "zeta-5-flex", "zeta-5-mini", "zeta-5-mini
 /** @type {any} */ let capsRt;
 /** @type {any} */ let catalog;
 /** @type {any} */ let v1;
-/** @type {any} */ let savedCfg;
 const list = (/** @type {string[]} */ ids) => async (/** @type {any} */ call) => (call.path.includes("/models") ? { json: { object: "list", data: ids.map((id) => ({ id, object: "model" })) } } : undefined);
 
 before(async () => {
@@ -71,7 +64,6 @@ before(async () => {
   capsRt = await post({ upstream: { id: "rt" }, families: true });
   catalog = await (await shim.api("/api/models")).json();
   v1 = await (await shim.api("/v1/models")).json();
-  savedCfg = (await (await shim.api("/api/state")).json()).config; // the redacted config, as the dashboard holds it
 });
 after(async () => {
   await shim?.stop();
@@ -113,15 +105,6 @@ describe("the core: a model that is not for chat", () => {
     const f = (/** @type {string} */ id, /** @type {any} */ kind) => /** @type {any} */ ({ id, kind, upstream: "z", members: [] });
     assert.deepEqual(pickable([f("a", "model"), f("e", "other"), f("v", "variants"), f("t", "team")]).map((x) => x.id), ["a", "v", "t"]);
     assert.match(readFileSync("src/ui/harness/composer/model.js", "utf8"), /families\.length \? \/\*\* @type \{any\[\]\} \*\/ \(pickable\(families\)\)/, "and the picker lists through it");
-  });
-
-  // (fails before: yes — the add flow's `.fam-row { display: grid }` also caught the Models tab's group rows, a P1 fault)
-  test("the add flow's family rows are styled inside their own list only", () => {
-    const css = readFileSync("src/ui/style.css", "utf8");
-    // every selector that names .fam-row, one by one (two rules can share a line)
-    const sels = [...css.matchAll(/([^{}]*)\{/g)].flatMap((m) => m[1].split(",")).map((s) => s.trim()).filter((s) => /\.fam-row\b/.test(s));
-    assert.ok(sels.length >= 3, sels.join(" | "));
-    assert.deepEqual(sels.filter((s) => !s.startsWith(".fam-list ")), []);
   });
 });
 
@@ -198,124 +181,6 @@ describe("the caps route on an agent upstream (HarnessV3-FixRound decision 26)",
     const a = byId.get("cc/fake-a");
     assert.deepEqual([a.price?.input, a.price?.output, a.price?.source], [15, 75, "upstream"]);
     assert.equal(byId.get("cc/fake-b").price, null, "a model nobody prices has no card");
-  });
-});
-
-describe("the card's Models section, on the fake DOM", () => {
-  /** @type {any} */ let marked;
-  beforeEach(() => {
-    /** @type {any} */ (globalThis).location = { search: "" };
-    marked = 0;
-    const cfg = structuredClone(savedCfg);
-    Object.assign(state, { tab: "upstreams", addUp: false, addFlow: null, justAdded: null, dirty: false, requests: [], _providers: { providers: [] }, _usage30: null, config: cfg, saved: structuredClone(cfg), selUp: "zeta",
-      schema: { upstreamTypes: { "openai-compatible": { label: "OpenAI-compatible server (…)", formats: ["openai"] }, acp: UPSTREAM_TYPES.acp }, upstream: {} } });
-    bindUi({
-      h: fakeH, fmt,
-      api: async (/** @type {string} */ path) => (path === "/models/caps" ? caps : path.startsWith("/models") ? catalog : path.startsWith("/usage") ? { total: { rows: [] } } : {}),
-      toast() {}, render() {}, markDirty: (/** @type {boolean} */ on = true) => { state.dirty = on; if (on) marked++; },
-      input: (/** @type {any} */ u, /** @type {string} */ k) => fakeH("input", { value: u[k] || "", "data-field": k }), idInput: () => fakeH("input"), flatten: (/** @type {any} */ o) => o || {}, openRulesDrawer() {}, mergedRules() {}, removeUpstream() {},
-      goto: (/** @type {string} */ _t, /** @type {string} */ l) => fakeH("a", {}, l), intro: (/** @type {string} */ _id, /** @type {any[]} */ ...k) => fakeH("div", {}, ...k), md: (/** @type {string} */ s) => s,
-      store: { get: () => null, set() {} }, pingResult: () => fakeH("span"), memAgo: () => "now", empty: (/** @type {string} */ a) => fakeH("p", {}, a),
-      schemaForm: () => fakeH("div"), bridgeModes: () => [], BRIDGE_HINT: {},
-    });
-  });
-  const panel = async () => {
-    const page = upstreams();
-    await settle();
-    return all(page, cls("models-box"))[0];
-  };
-  const famRows = (/** @type {any} */ box) => all(box, (n) => n.tag === "tr" && n.attrs?.["data-family"]);
-
-  // (fails before: yes — every id was its own row, each carrying the whole family's chips, the embedding model among them)
-  test("one row per family, chips once, one window cell, a quiet list price; the other model apart", async () => {
-    const box = await panel();
-    const rows = famRows(box);
-    assert.deepEqual(rows.map((r) => r.attrs["data-family"]), ["zeta/zeta-5", "zeta/zeta-5-mini"]);
-    const five = textOf(rows[0]);
-    assert.equal((five.match(/fast/g) || []).length, 1, "the fast chip once, on the family's row");
-    assert.match(five, /flex/);
-    assert.match(five, /thinking/);
-    const win = all(rows[0], cls("fam-window"))[0];
-    assert.equal(textOf(win), "? · 1M", "the standard window nobody states, then the 1M its id spells — the chip no longer says 1M alone");
-    assert.doesNotMatch(textOf(all(rows[0], cls("cap-chips"))[0]), /1M/, "the windows are in their own cell, not the chips");
-    assert.equal(textOf(all(rows[1], cls("list-price"))[0]), "$0.5 / $2");
-    assert.equal(textOf(all(rows[0], cls("list-price"))[0]), "–", "no price: a dash, never a warning");
-    assert.doesNotMatch(textOf(box), /no price/);
-    const other = all(box, (n) => n.tag === "tr" && n.attrs?.["data-other"]);
-    assert.deepEqual(other.map((r) => r.attrs["data-other"]), ["zeta/zeta-embed-1"]);
-    assert.match(textOf(all(box, cls("other-models"))[0]), /Other models \(not for chat\) · 1/);
-    assert.match(textOf(box), /Models · 2 \(1 id hidden\)/);
-  });
-
-  // HarnessV3-FixRound item 34, decision 26. (fails before: yes — an agent's row read "plan" whatever its price)
-  test("an agent upstream's row reads its plan, with the list price only a row the operator wrote gives it", async () => {
-    /** @type {any} */ (state.config.upstreams.find((/** @type {any} */ x) => x.id === "zeta")).type = "acp";
-    let rows = famRows(await panel());
-    assert.equal(textOf(all(rows[1], cls("list-price"))[0]), "plan · $0.5 / $2");
-    assert.equal(textOf(all(rows[0], cls("list-price"))[0]), "plan");
-    const mini = caps.models.find((/** @type {any} */ m) => m.id === "zeta/zeta-5-mini");
-    const was = mini.price.source;
-    mini.price.source = "builtin";
-    try {
-      rows = famRows(await panel());
-      assert.equal(textOf(all(rows[1], cls("list-price"))[0]), "plan", "a built-in API rate never prices an agent's turn");
-    } finally {
-      mini.price.source = was;
-    }
-  });
-
-  // (fails before: yes — a model was hidden id by id)
-  test("a family's checkbox hides every member, and ticks them all back; one hidden id makes it half-ticked", async () => {
-    const box = await panel();
-    const u = state.config.upstreams.find((/** @type {any} */ x) => x.id === "zeta");
-    const tick = () => all(famRows(box)[0], cls("fam-tick"))[0];
-    assert.equal(tick().checked, true);
-    assert.equal(tick().indeterminate, true, "zeta-5-fast is hidden in the saved config");
-    tick().checked = false;
-    tick().dispatch("change", { target: tick() });
-    await settle();
-    const five = ["zeta-5", "zeta-5-fast", "zeta-5-flex", "zeta-5-thinking", "zeta-5-non-reasoning", "zeta-5-1m"];
-    assert.deepEqual([...u.hiddenModels].sort(), [...five].sort(), "all six ids of zeta-5, each once");
-    assert.ok(marked > 0, "the page has unsaved changes");
-    assert.equal(tick().checked, false);
-    tick().checked = true;
-    tick().dispatch("change", { target: tick() });
-    await settle();
-    assert.deepEqual(u.hiddenModels, [], "ticked back: none of them hidden, zeta-5-fast included");
-  });
-
-  test("▸ lists a family's ids with what each spells, and one id hides alone", async () => {
-    const box = await panel();
-    const toggle = all(famRows(box)[0], cls("fam-toggle"))[0];
-    assert.match(textOf(toggle), /zeta\/zeta-5\| · 6 ids/);
-    toggle.dispatch("click");
-    await settle();
-    const members = all(box, (n) => n.tag === "tr" && n.attrs?.["data-member"]);
-    assert.deepEqual(members.map((m) => [m.attrs["data-member"], textOf(all(m, cls("spells"))[0]).trim()]), [
-      ["zeta/zeta-5", "standard"],
-      ["zeta/zeta-5-fast", "Fast"],
-      ["zeta/zeta-5-flex", "Flex"],
-      ["zeta/zeta-5-thinking", "Thinking"],
-      ["zeta/zeta-5-non-reasoning", "No thinking"],
-      ["zeta/zeta-5-1m", "1M"],
-    ]);
-    const u = state.config.upstreams.find((/** @type {any} */ x) => x.id === "zeta");
-    const flexTick = all(members[2], cls("fam-tick"))[0];
-    flexTick.checked = false;
-    flexTick.dispatch("change", { target: flexTick });
-    await settle();
-    assert.deepEqual([...u.hiddenModels].sort(), ["zeta-5-fast", "zeta-5-flex"]);
-  });
-
-  test("the other model's checkbox lists it for your tools or leaves it out", async () => {
-    const box = await panel();
-    const u = state.config.upstreams.find((/** @type {any} */ x) => x.id === "zeta");
-    const t = all(all(box, (n) => n.tag === "tr" && n.attrs?.["data-other"])[0], cls("fam-tick"))[0];
-    assert.equal(t.checked, true);
-    t.checked = false;
-    t.dispatch("change", { target: t });
-    await settle();
-    assert.deepEqual([...u.hiddenModels].sort(), ["zeta-5-fast", "zeta-embed-1"]);
   });
 });
 
@@ -475,46 +340,5 @@ describe("the words", () => {
     assert.equal(spelledWords({ thinking: "off" }), "No thinking");
     assert.equal(spelledWords({ window: 1_000_000 }), "1M");
     assert.equal(spelledWords({}), "standard");
-  });
-});
-
-describe("the Models tab", () => {
-  beforeEach(() => {
-    const cfg = structuredClone(savedCfg);
-    Object.assign(state, { config: cfg, catalog: { q: "", agents: false, multi: false }, schema: { upstreamTypes: { "openai-compatible": { label: "OpenAI-compatible server (…)" } } } });
-    bindUi({
-      h: fakeH, fmt, api: async (/** @type {string} */ path) => (path.startsWith("/models") ? catalog : { total: { rows: [{ upstream: "zeta", model: "zeta-5", requests: 3, cost: 0.03, costN: 3, avgTps: 50, avgTtftMs: 400, cacheHitRate: 0.5 }, { upstream: "zeta", model: "zeta-5-flex", requests: 1, cost: 0.01, costN: 1, avgTps: 10, avgTtftMs: 800, cacheHitRate: 0.1 }] } }),
-      intro: (/** @type {string} */ _id, /** @type {any[]} */ ...k) => fakeH("div", {}, ...k), empty: (/** @type {string} */ a) => fakeH("p", {}, a), memAgo: () => "now",
-      pingResult: () => fakeH("span"), go() {},
-    });
-  });
-
-  // (fails before: yes — the tab grouped ids by their price key, one line per id, zeta-5-flex a model of its own)
-  test("one group per model, one line per provider, its variant ids folded in and their traffic added up", async () => {
-    const page = modelsTab();
-    await settle();
-    const groups = all(page, cls("cat-group"));
-    const five = groups.find((g) => g.attrs["data-model"] === "zeta-5");
-    assert.ok(five, groups.map((g) => g.attrs["data-model"]).join(","));
-    assert.match(textOf(five), /zeta-5\| · 2 providers · 4 requests in 30 days/);
-    const lines = all(page, (n) => n.tag === "tr" && String(n.attrs?.class) === "cat-line" && /zeta-5$/.test(n.attrs["data-family"]));
-    assert.deepEqual(lines.map((l) => l.attrs["data-family"]), ["zeta/zeta-5", "rt/zeta-5"], "the busier provider first");
-    assert.match(textOf(lines[0]), /5 ids/, "zeta-5-fast is hidden, so five ids here");
-    const cells = lines[0].kids.filter((/** @type {any} */ k) => k?.tag === "td").map(textOf);
-    assert.deepEqual(cells.slice(2, 6), ["4", "40", fmt.ms(500), fmt.pct(0.4)], "requests added up; tok/s, first byte and cache hit weighted by requests: (50×3 + 10×1) / 4, (400×3 + 800×1) / 4, (0.5×3 + 0.1×1) / 4");
-    assert.match(textOf(lines[1]), /2 ids/, "zeta-5 and zeta-5-fast at the router");
-    assert.ok(all(page, cls("fam-row")).length === 0, "the tab's rows are its own, not the add flow's");
-    assert.ok(!groups.some((g) => g.attrs["data-model"] === "zeta-5-flex"), "a variant is no model of its own");
-    const emb = all(page, (n) => n.tag === "tr" && n.attrs?.["data-family"] === "zeta/zeta-embed-1")[0];
-    assert.match(textOf(emb), /not for chat/);
-  });
-
-  // (fails before: yes — "1 requests in 30 days"; backlog 21)
-  test("one request is said in the singular", async () => {
-    bindUi({ api: async (/** @type {string} */ path) => (path.startsWith("/models") ? catalog : { total: { rows: [{ upstream: "zeta", model: "zeta-5", requests: 1, cost: 0.01, costN: 1 }] } }) });
-    const page = modelsTab();
-    await settle();
-    const five = all(page, cls("cat-group")).find((g) => g.attrs["data-model"] === "zeta-5");
-    assert.match(textOf(five), / · 1 request in 30 days/);
   });
 });

@@ -111,7 +111,7 @@ test("a view-only device reads and does nothing more: no write, no keys, no term
     const state = await ask(port, "/api/state", { headers: as });
     assert.deepEqual([state.status, state.json.device.scope], [200, "view"]);
     assert.equal((await ask(port, "/api/defaults/settings", { headers: as })).status, 200, "a read on its list");
-    for (const [method, path] of [["GET", "/api/keys"], ["GET", "/api/config/changes"], ["GET", "/api/start"], ["POST", "/api/sessions/c1/stop"], ["PUT", "/api/config"], ["GET", "/api/remote/devices"]]) {
+    for (const [method, path] of [["GET", "/api/keys"], ["GET", "/api/config/text"], ["GET", "/api/start"], ["POST", "/api/sessions/c1/stop"], ["PUT", "/api/config"], ["GET", "/api/remote/devices"]]) {
       const r = await ask(port, path, { method, headers: { ...as, ...own }, ...(method === "GET" ? {} : { body: {} }) });
       assert.equal(r.status, 403, `${method} ${path}`);
     }
@@ -420,13 +420,13 @@ test("a pairing's links: the network's listener's https addresses — none of lo
 
 test("the view-only list: reads alone, by the row that answers, each a GET row the admin API has, none that acts", () => {
   assert.equal(viewReads("GET", "/sessions/:id/transcript"), true);
-  assert.equal(viewReads("GET", "/requests/:id/replays"), true);
+  assert.equal(viewReads("GET", "/requests/:id/composition"), true);
   assert.equal(viewReads("POST", "/sessions/:id/turns"), false);
   assert.equal(viewReads("POST", "/remote/sign-out"), true, "its own sign-out, the one write");
   assert.equal(viewReads("GET", undefined), false, "no row answers: nothing");
   // A row shaped like a view row is its own (the review of 882809c20): /flows/uncommitted walks git.
   assert.equal(viewReads("GET", "/sessions/:id/flows/uncommitted"), false);
-  for (const p of ["/keys", "/config/changes", "/start", "/models", "/upstreams/:id/test", "/files/dirs", "/terminal", "/sessions/:id/compose", "/remote/devices", "/remote/pair"])
+  for (const p of ["/keys", "/config/text", "/start", "/models", "/upstreams/:id/test", "/files/dirs", "/terminal", "/sessions/:id/compose", "/remote/devices", "/remote/pair"])
     assert.equal(viewReads("GET", p), false, p);
   // (fails before: yes — a view-only page's Threads pane read a waiting thread's asks, refused, and read them again every
   // few seconds; `filament threads <chat>` from a view device was refused its list)

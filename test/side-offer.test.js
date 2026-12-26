@@ -860,7 +860,7 @@ describe("end to end: the agent's suggestion through a real Filament", () => {
     shim = await startApp({
       memory: true,
       configure: (cfg) => {
-        // brain-words takes no tools: its row on the Upstreams page says so.
+        // brain-words takes no tools: its row in Settings › Providers says so.
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-words": { tools: false } } }];
         cfg.routes = [{ match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
         cfg.memory.autopilot = { enabled: false };

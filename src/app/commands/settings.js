@@ -1,7 +1,7 @@
 // @ts-check
 // `/set`, `/unset` and `/settings` (HarnessV3 §7, Step 2 D9/D10): every setting in the registry, from a chat Filament
 // runs — the primitive under the feature commands. Commands write only the session's own layer, through the one
-// writer; the project layer and the global settings are edited on the dashboard.
+// writer; the project layer and the global settings are edited on the app.
 import { answerWith, commandChain, openCommandRecord } from "./answer.js";
 import { metaPatchProblem } from "../../core/meta-words.js";
 import { lockProblem } from "../../core/pack.js";

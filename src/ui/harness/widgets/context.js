@@ -428,7 +428,7 @@ export function windowTokensOf(text) {
 /**
  * What the Context popover says where the session's model has no window anyone knows, or has the one the person
  * said (HarnessV4_Tasks C33): null where another said it (the agent, the provider's listing, Filament's table, a wider
- * row of the dashboard's) — the header names that one.
+ * row of its own upstream) — the header names that one.
  * @param {{ tokens?: number | null, source?: string | null, model?: string | null, settable?: boolean, own?: boolean } | null | undefined} w
  *   the session view's `settings.window`
  * @param {{ agent: boolean, named: boolean, modelName: string }} o  `named`: the agent has named its window itself

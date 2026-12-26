@@ -13,7 +13,7 @@
 // open outlives the section's draws. The parts are the instruments' own (compactionParts, the ring's lineControl), the
 // figures the host's one preview; every write
 // goes through ctx.write. Over your defaults (`io.defaults`) it holds the loop's rows and a coding agent's together, no
-// history (a session's own), and under each row where its value comes from — yours (with Reset), the dashboard's
+// history (a session's own), and under each row where its value comes from — yours (with Reset), the config's
 // rules.
 import { h } from "../../lib/dom.js";
 import { nameIn, CARRY_WORDS } from "../../lib/context-words.js";
@@ -70,7 +70,7 @@ export function pointLine(s) {
  * @param {{ h?: typeof h, drawIn?: (parent: any, nodes: any[]) => void, key?: string, modelSelect?: any, defaults?: boolean }} [io]
  *   `drawIn`: how its live parts' newest draw goes in, the frame's (widgets/frame.js `WidgetIO`); `key` names the session, for what is open; `modelSelect` the writer's model picker (a test hands in its own);
  *   `defaults`: the section is Settings › Context — `ctx` reads and writes your defaults, a value of yours has the
- *   source "session" in its view, the dashboard's "global"
+ *   source "session" in its view, the config's "global"
  * @returns {{ el: any, repaint: (force?: boolean) => void }}
  */
 export function howSection(ctx, io = {}) {
@@ -368,7 +368,7 @@ export function howSection(ctx, io = {}) {
    * Where a row's value comes from, one line under it. In a chat (the mock of 10-18): a row the chat changed says
    * "Changed here" with Use yours, which takes the chat's own value back so the row follows your defaults again; a
    * row it follows says nothing. On your defaults: "Your default" with Reset, which takes back the row's knobs that are
-   * yours; the dashboard's rules. A row on its built-in value says nothing.
+   * yours; the config's rules. A row on its built-in value says nothing.
    * @param {string[]} paths  the knobs the row writes
    * @returns {any[]}
    */
@@ -385,9 +385,9 @@ export function howSection(ctx, io = {}) {
     const flat = settings?.flat || {};
     return [
       mine.length
-        ? ["↳ Your default · ", m("button", { class: "inst-link", type: "button", title: "Take your default back: the dashboard's rule, else the built-in value", onclick: () => ctx.write({ unset: mine }) }, "Reset")]
+        ? ["↳ Your default · ", m("button", { class: "inst-link", type: "button", title: "Take your default back: the value in Settings › All settings, else the built-in value", onclick: () => ctx.write({ unset: mine }) }, "Reset")]
         // The mirror names some knobs with nothing in them (no model named): that is no rule to speak of.
-        : paths.some((p) => sources[p] === "global" && flat[p] != null && flat[p] !== "") ? "↳ From the dashboard's rules" : null,
+        : paths.some((p) => sources[p] === "global" && flat[p] != null && flat[p] !== "") ? "↳ From Settings › All settings" : null,
     ];
   };
   /** Your line's knob. */
@@ -505,7 +505,7 @@ export function howSection(ctx, io = {}) {
         m("span", { class: "inst-row-label" }, "Tool results"),
         m("span", { class: "inst-row-sub" }, ...kids([
           EARLIER_RESULTS[results] ? m("span", { class: "inst-how-earlier", title: "Offered no more: it sends as it did until you pick As is or One line" }, `${EARLIER_RESULTS[results]}, chosen before · `) : null,
-          from === "session" ? (D ? "Your default · " : "Chosen for this session · ") : from === "default" ? "Filament's default: as they came back" : D ? "From the dashboard's rules" : "From your settings",
+          from === "session" ? (D ? "Your default · " : "Chosen for this session · ") : from === "default" ? "Filament's default: as they came back" : D ? "From Settings › All settings" : "From your settings",
           from === "session" ? m("button", { class: "inst-link", type: "button", title: "Send them as they came back, Filament's default", onclick: () => ctx.write({ unset: ["context.results"] }) }, "The default") : null,
         ]))),
       segmented(m, { options: RESULTS, value: () => results, ariaLabel: "How tool results of finished turns are sent", onChange: (v) => { if (v !== results) ctx.write({ patch: { context: { results: v } } }); } }).el);

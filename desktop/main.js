@@ -1,6 +1,6 @@
 // @ts-check
-// The Filament desktop app, stage one (HarnessV3-Native): Filament's server as a child process of the app, the harness and
-// the dashboard in windows of its own, a tray with its card, notifications — Filament's alerts, and the harness's chats
+// The Filament desktop app, stage one (HarnessV3-Native): Filament's server as a child process of the app, the harness in
+// a window of its own, a tray with its card, notifications — Filament's alerts, and the harness's chats
 // that need you or ended (NA3b) —, start at logon. The only file that speaks
 // to Electron; what it decides lives in lib/, in plain Node, and is tested there (NA-D13).
 //
@@ -37,7 +37,7 @@ import { WATCH_MS, chatRoute, createFleet, createWatch, shownAt, storeSignIn } f
 import { keepSettings, readSettings } from "./lib/settings.js";
 import { appIdOf, logonItem, oldAppIdOf, oldLogonEntry } from "./lib/logon.js";
 import { iconsOf } from "./lib/icons.js";
-import { LINK_PATH, consolePage, createLink, createPages, inboundKeyOf, paneHears, placeRect } from "./lib/browser-host.js";
+import { LINK_PATH, createLink, createPages, inboundKeyOf, paneHears, placeRect } from "./lib/browser-host.js";
 import { filamentsOwn } from "../src/core/browser.js";
 import { DESK_HIDDEN, deskHiddenOf, moveDeskHidden } from "../src/core/desk-hidden.js";
 import { POP_SIZE, popPlaceName, popTab, popUrl } from "./lib/pop-out.js";
@@ -89,8 +89,8 @@ app.setPath("userData", own);
 if (process.platform === "win32") app.setAppUserModelId(appIdOf(isCheckout()));
 
 /** The windows, by what they show. */
-const PAGES = { harness: "/ui/harness.html", dashboard: "/" };
-const SIZES = { harness: { width: 1440, height: 920 }, dashboard: { width: 1280, height: 860 } };
+const PAGES = { harness: "/ui/harness.html" };
+const SIZES = { harness: { width: 1440, height: 920 } };
 const placesFile = join(own, "windows.json");
 const settingsFile = join(own, "settings.json");
 /** The machines the harness window drives beside this computer (lib/machines.js). */
@@ -331,9 +331,7 @@ async function run() {
     contents.on("will-redirect", (e, url) => void (e.isMainFrame === false || away(e, url)));
     contents.setWindowOpenHandler(({ url }) => {
       const route = routeHere(url);
-      // This computer's console, opened from its page (the harness's Open Filament console), has the press key's bridge.
-      const own = !remote && consolePage(url, origin) ? { ...prefs, preload: join(ROOT, "desktop", "dashboard-preload.cjs") } : prefs;
-      if (route === "stay") return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: own } };
+      if (route === "stay") return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: prefs } };
       // Open in editor navigates its own window; an editor's link in a window of its own is a page's (an artifact's).
       if (route !== "refuse") void outside(url, route, { always: route === "editor" });
       return { action: "deny" };
@@ -421,8 +419,6 @@ async function run() {
    * (`paneHears`). @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} e
    */
   const paneOf = (e) => harnessWindows().find((w) => paneHears(e.sender === w.webContents, e.senderFrame?.url, origin)) || null;
-  /** Whether a word came from Filament's own console in a window of the app (`consolePage`), whose bridge asks the press key alone. @param {Electron.IpcMainInvokeEvent} e */
-  const consoleOf = (e) => !!BrowserWindow.fromWebContents(e.sender) && consolePage(e.senderFrame?.url, origin);
   /**
    * Another machine's Browser pane a word to the bridge came from (machine-preload.cjs), where this app holds that
    * machine's chats' browser (b-remote): its pages here, the harness window its view is in, and where the view lies.
@@ -516,7 +512,7 @@ async function run() {
       return { ...rest, ...(swatch ? { icon: swatchOf(swatch) } : {}), ...(submenu ? { submenu: dressRows(submenu) } : {}) };
     });
 
-  /** @type {Map<"harness" | "dashboard", BrowserWindow>} */
+  /** @type {Map<"harness", BrowserWindow>} */
   const windows = new Map();
   const watchDesktop = watchDesktops();
   /** The harness window's machines (lib/rail.js): its chips' popover, its Add sheet, the other machines' views. @type {ReturnType<typeof createRail> | null} */
@@ -607,14 +603,14 @@ async function run() {
   });
   /** The panes in windows of their own (BS4), by the tab each shows. @type {Map<string, BrowserWindow>} */
   const popped = new Map();
-  /** Every window the app has: its own two, and those a page of Filament's opened. @type {Set<BrowserWindow>} */
+  /** Every window the app has: its own, and those a page of Filament's opened. @type {Set<BrowserWindow>} */
   const every = new Set();
   /** Windows whose page did not load (Filament not up yet, or gone a moment): loaded again at its next answer. @type {Set<BrowserWindow>} */
   const unloaded = new Set();
   /**
    * Windows opened while the app's own Filament gave no page yet (its start, a restart): the app's page in each
    * (lib/waiting.js), and what comes into it at Filament's answer — its page, at the route it was asked to open.
-   * @type {Map<BrowserWindow, { name: "harness" | "dashboard", route: string }>}
+   * @type {Map<BrowserWindow, { name: "harness", route: string }>}
    */
   const waiting = new Map();
   /** Each window's page watched (lib/renderer-watch.js): a process it loses is said in the log. @type {Map<BrowserWindow, { pid: () => number }>} */
@@ -743,10 +739,10 @@ async function run() {
     if (!at || w.isDestroyed()) return;
     const state = sup.now().state;
     const dark = nativeTheme.shouldUseDarkColors;
-    const bar = at.name === "harness" ? frameOf({ dark }).titleBarOverlay || null : null;
+    const bar = frameOf({ dark }).titleBarOverlay || null;
     void w.loadURL(waitPage(waitWords(state, port), { dark, busy: underWay(state), bar, version: appVersion(ROOT) })).catch(() => {});
   };
-  /** @param {"harness" | "dashboard"} name */
+  /** @param {"harness"} name */
   const pageOf = (name) => `${origin}${PAGES[name]}`;
   /**
    * A Quit taken: the Filament the app started stops for good (the supervisor's `stopping`, which only Quit enters) —
@@ -756,14 +752,14 @@ async function run() {
   /** The windows that went as it stopped, shown again where the app goes on after all. @type {BrowserWindow[]} */
   const hidden = [];
   /**
-   * The app's harness or dashboard, shown; `route`, a chat's place in the harness (a row of the card's Now, a
+   * The app's harness, shown; `route`, a chat's place in the harness (a row of the card's Now, a
    * notification's chat): the open window goes there without loading again, a new one opens there. `launch`: a person's
    * launch of the app while it runs asks (a double-click on its launcher): on Windows a new window shows at once, its own
    * colour behind the page on its way, where any other waits for its first paint. A guess at why such a launch showed no
    * window in front (the owner's of 11-17): Windows lets the launch bring a window forward only for a moment, which its
    * first paint can outlast. A window kept maximized is shown by `maximize()` as it is made, so it never waited; the log
    * lines `launched` writes are to tell.
-   * @param {"harness" | "dashboard"} name @param {string} [route] @param {{ launch?: boolean }} [o]
+   * @param {"harness"} name @param {string} [route] @param {{ launch?: boolean }} [o]
    * @returns {BrowserWindow | null}  null while a Quit stops Filament (`leavingNow`)
    */
   const openWindow = (name, route = "", { launch = false } = {}) => {
@@ -775,7 +771,7 @@ async function run() {
       had.focus();
       const waited = waiting.get(had);
       // A chat of this computer's (a notification's, the card's Now): its page shown, not another machine's over it.
-      if (route && name === "harness") rail?.select("local");
+      if (route) rail?.select("local");
       // Still waiting for Filament: its page opens there at Filament's answer.
       if (route && waited) waited.route = route;
       else if (!waited) {
@@ -805,9 +801,9 @@ async function run() {
       ...(ICONS.window ? { icon: ICONS.window } : {}),
       backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e1e1e" : "#ffffff",
       // The harness's own title bar (lib/frame.js): its top row is the window's, the system's controls drawn over it.
-      ...(name === "harness" ? frameOf({ dark: nativeTheme.shouldUseDarkColors }) : {}),
-      // The harness's Browser pane has its bridge (harness-preload.cjs); the dashboard the press key's alone (dashboard-preload.cjs).
-      webPreferences: { ...SAFE, preload: join(ROOT, "desktop", name === "harness" ? "harness-preload.cjs" : "dashboard-preload.cjs") },
+      ...frameOf({ dark: nativeTheme.shouldUseDarkColors }),
+      // Its Browser pane has its bridge (harness-preload.cjs).
+      webPreferences: { ...SAFE, preload: join(ROOT, "desktop", "harness-preload.cjs") },
     });
     w.setMenuBarVisibility(false);
     if (place.maximized) w.maximize();
@@ -2315,7 +2311,7 @@ async function run() {
   const CUTS = "a chat's cut turn goes on by itself when Filament starts again; anything else it was doing is cut.";
   /** @param {string} id @param {unknown} [route]  `open`'s: a chat's place in the harness */
   async function act(id, route) {
-    if (id === "harness" || id === "dashboard") return void openWindow(id);
+    if (id === "harness") return void openWindow(id);
     if (id === "browser") return void openInBrowser();
     if (id === "open") return void openWindow("harness", harnessRoute(route) || "");
     if (id === "card") return void openCard();
@@ -2423,9 +2419,8 @@ async function run() {
   ipcMain.handle("filament:machine-names", (e) => (paneOf(e) ? { machines: agentsThere.names() } : null));
   ipcMain.handle("filament:machine-projects", async (e) => (paneOf(e) ? { machines: await agentsThere.projects() } : null));
   ipcMain.handle("filament:open-on", (e, p) => (paneOf(e) && rail ? rail.openOn(String(p?.id ?? ""), String(p?.route ?? "")) : false));
-  // The press key (`pressKey`), to Filament's own page in a harness window, or its console in a window of the app, alone:
-  // their writes carry it (src/ui/lib/api.js `pressFetch`).
-  ipcMain.handle("filament:press-key", (e) => (paneOf(e) || consoleOf(e) ? pressKey : null));
+  // The press key (`pressKey`), to Filament's own page in a harness window alone: its writes carry it (src/ui/lib/api.js `pressFetch`).
+  ipcMain.handle("filament:press-key", (e) => (paneOf(e) ? pressKey : null));
   // Browse… (the owner's of 11-09: on a Mac the server's dialog was Windows' alone): the system's folder dialog, the
   // app's own, over the harness window that asked — so it comes up in front of it, on every system —, for Filament's
   // own page alone; null for any other, which asks the server's (src/http/admin/files.js).

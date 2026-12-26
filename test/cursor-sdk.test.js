@@ -1,7 +1,5 @@
 import "./helpers/clean-env.js";
 import { test, before, after, mock } from "node:test";
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +7,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { defaultConfig } from "../src/config.js";
 import { createApp } from "../src/server.js";
-import { expandModelNames, selectSdkModel, describeSdkTool, loadCursorSdk, sdkStatus, installCursorSdk } from "../src/cursor-sdk.js";
+import { expandModelNames, selectSdkModel, describeSdkTool, loadCursorSdk, sdkStatus } from "../src/cursor-sdk.js";
 import { CursorSdkBridge, mcpToolOf } from "../src/adapters/agents/cursor-sdk.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { mockTimers } from "./helpers/clock.js";
@@ -18,20 +16,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = pathToFileURL(join(here, "fixtures", "fake-cursor-sdk.mjs")).href;
 let app, port, dataDir, projDir, logFile;
 const H = { "content-type": "application/json", authorization: "Bearer k" };
-/**
- * npm, as the SDK's install runs it: the line it was given, its output, and no end until it's killed (no pid, so no
- * taskkill ever runs for it). Each is kept in `npms`.
- */
-const npms = [];
-const fakeNpm = (file, args, opts) => {
-  const child = new EventEmitter();
-  child.stdout = new PassThrough(); child.stderr = new PassThrough();
-  child.killed = false;
-  child.kill = () => { child.killed = true; setImmediate(() => child.emit("close", null)); return true; };
-  npms.push({ file, args, opts, child });
-  setImmediate(() => { child.stdout.write("npm http fetch GET 200 https://registry.npmjs.org/@cursor%2fsdk\n"); child.stderr.write("npm warn deprecated something\n"); });
-  return child;
-};
 const events = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 before(async () => {
@@ -53,7 +37,7 @@ before(async () => {
   ];
   cfg.routes = [{ match: "csdk/*", upstream: "csdk", upstreamModel: "{1}", format: "auto" }, { match: "quiet/*", upstream: "csdkquiet", upstreamModel: "{1}", format: "auto" }, { match: "full/*", upstream: "csdkfull", upstreamModel: "{1}", format: "auto" }, { match: "nokey/*", upstream: "csdknokey", upstreamModel: "{1}", format: "auto" }, { match: "badkey/*", upstream: "csdkbadkey", upstreamModel: "{1}", format: "auto" }];
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg));
-  app = createApp({ dataDir, overrides: { port: 0, cursorSdkLoader: () => import(FAKE), sdkInstallSpawn: fakeNpm } }); port = (await app.start()).port;
+  app = createApp({ dataDir, overrides: { port: 0, cursorSdkLoader: () => import(FAKE) } }); port = (await app.start()).port;
 });
 after(async () => { await app.stop(); await removeDirs(dataDir); });
 
@@ -418,10 +402,9 @@ test("a quiet Cursor SDK run is never cut by a clock: the client hanging up ends
   assert.equal(ended, false, "the hang-up ended it, not the reply's end");
 });
 
-test("the upstream test reports the key owner and the model count; the SDK status endpoint answers", async () => {
-  const r = await fetch(`http://127.0.0.1:${port}/api/upstreams/test`, { method: "POST", headers: { "content-type": "application/json", "x-filament-ui": "1" }, body: JSON.stringify({ upstream: { id: "csdk", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir } } }) });
+test("the upstream test reports the key owner and the model count, and the catalogue names them as the SDK does", async () => {
+  const r = await fetch(`http://127.0.0.1:${port}/api/upstreams/csdk/test`, { headers: { "x-filament-ui": "1" } });
   const j = await r.json(); assert.equal(j.ok, true, JSON.stringify(j)); assert.match(j.auth, /dev@example.com/); assert.equal(j.models, 3); assert.match(j.command, /@cursor\/sdk/);
-  const st = await (await fetch(`http://127.0.0.1:${port}/api/sdk/status`, { headers: { "x-filament-ui": "1" } })).json(); assert.equal(typeof st.installed, "boolean");
   // The SDK's model list is discovered by an explicit Refresh only (the owner's rule); the read below is served from it.
   await fetch(`http://127.0.0.1:${port}/api/models?refresh=1`, { headers: { "x-filament-ui": "1" } });
   const models = await (await fetch(`http://127.0.0.1:${port}/v1/models`, { headers: H })).json(); const ids = models.data.map((m) => m.id); assert.ok(ids.includes("csdk/grok-4.6-xhigh") && ids.includes("csdk/composer-2.5-fast"), ids.filter((x) => x.startsWith("csdk/")).join(","));
@@ -429,80 +412,6 @@ test("the upstream test reports the key owner and the model count; the SDK statu
   const fams = (await (await fetch(`http://127.0.0.1:${port}/api/models`, { headers: { "x-filament-ui": "1" } })).json()).families.filter((f) => f.upstream === "csdk");
   assert.deepEqual(fams.map((f) => [f.id, f.label]), [["csdk/auto-smart", "Auto"], ["csdk/grok-4.6", "Grok 4.6"], ["csdk/composer-2.5", "Composer 2.5"]]);
   const acp = await (await fetch(`http://127.0.0.1:${port}/api/acp/status`, { headers: { "x-filament-ui": "1" } })).json(); assert.ok(acp.conversations.some((c) => c.upstreamId === "csdk")); assert.ok("sdk" in acp);
-});
-
-// (fails before: yes — no such runner: the route's own cut the install at 10 minutes and nothing stopped it,
-// HarnessV3-FailurePoints FP-D3)
-test("the SDK's install has no clock: npm runs until it ends or the person stops it, its output as it comes", async () => {
-  const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
-  mockTimers(mock.timers, { apis: ["setTimeout"] });
-  try {
-    const before = npms.length;
-    const run = installCursorSdk({ spawnImpl: fakeNpm, platform: "linux" });
-    let settled = false;
-    run.done.then(() => (settled = true));
-    await turns(5);
-    const { file, args, opts, child } = npms[before];
-    assert.deepEqual([file, args, opts.windowsHide], ["npm", ["install", "-g", "@cursor/sdk"], true]);
-    assert.equal(run.output(), "npm http fetch GET 200 https://registry.npmjs.org/@cursor%2fsdk\nnpm warn deprecated something\n");
-    mock.timers.tick(24 * 3600_000);
-    await turns(5);
-    assert.equal(settled, false, "a day, and it runs on");
-    run.stop();
-    run.stop();
-    assert.equal(child.killed, true);
-    assert.deepEqual(await run.done, { code: 1, out: `${run.output()}\n(Filament: stopped by the person)`, stopped: true });
-    // On Windows npm runs under cmd, given the line whole.
-    const win = installCursorSdk({ spawnImpl: fakeNpm, platform: "win32" });
-    assert.deepEqual(npms.at(-1).args, ["/d", "/s", "/c", "npm install -g @cursor/sdk"]);
-    npms.at(-1).child.emit("close", 0);
-    assert.deepEqual(await win.done, { code: 0, out: "", stopped: false }, "ended by itself before any output: no stop to say");
-    // npm that never starts says why.
-    const none = installCursorSdk({ spawnImpl: () => { throw new Error("spawn npm ENOENT"); }, platform: "linux" });
-    assert.deepEqual(await none.done, { code: 1, out: "spawn npm ENOENT", stopped: false });
-    none.stop();
-  } finally {
-    mock.timers.reset();
-  }
-});
-
-// (fails before: yes — the install answered only at its end, or at 10 minutes, and had no stop: HarnessV3-FailurePoints
-// FP-D3)
-test("the SDK's install through the page: its status shows it and its output while it runs, a second waits for it, and Stop ends it", async () => {
-  const api = (path, init = {}) => fetch(`http://127.0.0.1:${port}/api${path}`, { ...init, headers: { ...H, "x-filament-ui": "1" } });
-  const status = async () => (await api("/sdk/status")).json();
-  assert.equal((await status()).installing, null);
-  assert.deepEqual(await (await api("/sdk/install/stop", { method: "POST", body: "{}" })).json(), { stopped: false }, "nothing to stop");
-  const answer = api("/sdk/install", { method: "POST", body: "{}" }).then((r) => r.json());
-  const seen = await until(async () => { const s = await status(); return s.installing?.output?.includes("npm warn") ? s : null; }, "the install's output on its status");
-  assert.match(seen.installing.output, /^npm http fetch GET 200 .*\nnpm warn deprecated something\n?$/);
-  assert.equal(typeof seen.installing.since, "number");
-  const again = await api("/sdk/install", { method: "POST", body: "{}" });
-  assert.equal(again.status, 409);
-  assert.match((await again.json()).error, /being installed already/);
-  assert.deepEqual(await (await api("/sdk/install/stop", { method: "POST", body: "{}" })).json(), { stopped: true });
-  const done = await answer;
-  assert.deepEqual([done.ok, done.stopped], [false, true]);
-  assert.match(done.output, /\(Filament: stopped by the person\)$/);
-  assert.equal((await status()).installing, null, "it runs no longer");
-});
-
-// (fails before: yes — HarnessV4_Tasks U1; HarnessV3-FailurePoints §14.4: the card awaited the install's answer with a
-// greyed button and nothing else — no output, no stop — and after a reload offered Install again, which answers 409)
-test("the SDK's card on Destinations: while an install runs — its own or one its status says — its output, how long, and Stop; Install greyed; one stopped is no failure (source contract)", () => {
-  const page = readFileSync(new URL("../src/ui/pages/destinations.js", import.meta.url), "utf8");
-  const card = page.slice(page.indexOf("const sdkPanel = (u) => {"), page.indexOf("  return box;", page.indexOf("const sdkPanel = (u) => {")));
-  assert.match(card, /const running = \(\) => mine \|\| !!st\?\.installing;/, "this page's own, or one under way elsewhere");
-  assert.match(card, /const poll = async \(\) => \{ timer = 0; if \(!box\.isConnected \|\| !running\(\)\) return; try \{ const now = await api\("\/sdk\/status"\); if \(running\(\)\) st = now; \}/, "its status each second, while the card is on screen");
-  assert.match(card, /const stop = async \(\) => \{ stopping = true; draw\(\); try \{ const r = await api\("\/sdk\/install\/stop", \{ method: "POST" \}\); if \(!r\?\.stopped\) \{ stopping = false; toast\("It had ended already"\); \} \}/);
-  assert.match(card, /h\("button", \{ class: "primary", disabled: busy \? "" : null, onclick: install \}, busy \? "Installing… \(about 50 MB, a minute or two\)" : "Install the Cursor SDK now"\),/, "a second install answers 409: the button is greyed while one runs");
-  assert.match(card, /busy \? h\("button", \{ class: "sm", disabled: stopping \? "" : null, title: "[^"]+", onclick: stop \}, stopping \? "Stopping…" : "Stop"\) : null,/);
-  assert.match(card, /busy && live \? `running for \$\{fmt\.ms\(Math\.max\(0, Date\.now\(\) - live\.since\)\)\}`/);
-  assert.match(card, /!installed && busy \? h\("pre", \{ class: "small" \}, live\?\.output \|\| "npm has printed nothing yet"\) : null,/);
-  assert.match(card, /toast\(r\.stopped \? "Cursor SDK install stopped" : r\.ok \? /);
-  assert.match(card, /r\.ok \|\| r\.stopped \? "ok" : "err"\)/, "the person's stop is no failure");
-  assert.match(card, /!busy && result\?\.stopped \? h\("p", \{ class: "small muted" \}, "You stopped the install\. Install runs it again from the start\."\) : null,/);
-  assert.match(page, /api\("\/sdk\/status"\)\.then\(\(now\) => \{ st = now; draw\(\); watch\(\); \}\)/, "a page loaded while one runs picks it up");
 });
 
 test("a new message while the SDK agent waits for the client interrupts that turn instead of queueing behind it", async () => {

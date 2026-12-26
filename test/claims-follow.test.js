@@ -230,19 +230,6 @@ test("listenerSet's failures go to the page's reportError when none is given", (
   assert.deepEqual(reported, [boom]);
 });
 
-// The two apps' wiring, read as written (their pages boot a browser; what they wire is tested above and in the pages').
-test("the console hands every events message to its listeners before its own handler bails, and gives the pages the door", () => {
-  const src = readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8");
-  assert.match(src, /^import \{ listenerSet \} from "\.\/lib\/listeners\.js";$/m);
-  assert.match(src, /\nconst eventListeners = listenerSet\(\);\n[^\n]*\nconst onEvents = \(fn\) => eventListeners\.on\(fn\);\n/, "one set; the door is its `on`, the undo with it");
-  const at = src.indexOf("es.onmessage");
-  const body = src.slice(at, src.indexOf("};", at));
-  const handed = body.indexOf("eventListeners.hand(ev);");
-  assert.ok(handed > 0 && handed < body.indexOf("if (ev?.type === \"models-discovered\")"), "first, every message, its hello too");
-  const bound = src.slice(src.indexOf("bindUi({"), src.indexOf("});", src.indexOf("bindUi({")));
-  assert.match(bound, /\bonEvents,/, "the pages reach it as ui.onEvents");
-});
-
 test("the harness's bus hands every message to its listeners the same way, and its door gives the undo", () => {
   const src = readFileSync(new URL("../src/ui/harness/lib/bus.js", import.meta.url), "utf8");
   assert.match(src, /^import \{ listenerSet \} from "\.\.\/\.\.\/lib\/listeners\.js";$/m);

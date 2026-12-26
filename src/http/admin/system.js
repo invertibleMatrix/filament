@@ -1,12 +1,11 @@
 // @ts-check
-// The admin API's system area: what Filament is (/state, /commands), its alerts, what's running right now (/jobs,
-// /live), this machine's clones of a repository (/clones), the live event stream, and the graceful stop. Every handler
+// The admin API's system area: what Filament is (/state, /commands), its alerts, what's running right now
+// (/live), this machine's clones of a repository (/clones), the live event stream, and the graceful stop. Every handler
 // gets the request facts (`r`) and the admin context (`a`, built once by the composition root — see index.js).
 import { arch, availableParallelism, cpus, release, totalmem } from "node:os";
 import { sep } from "node:path";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard } from "./guard.js";
-import { calibSnapshot, forgetTokenCalib } from "../../services/token-calib.js";
 import { configView, serverAddress } from "../../services/config/store.js";
 import { exposedWords } from "../../app/agent/turn.js";
 import { nestLive } from "../../services/records.js";
@@ -14,27 +13,12 @@ import { commandCatalog } from "../../app/commands/registry.js";
 import { attachEventsStream } from "../events.js";
 import { placeOf } from "../../services/session-writers.js";
 import { featureBoard } from "../../app/features.js";
-import { systemPromptFor, PROMPT, PROMPT_VERSION } from "../../app/agent/prompt.js";
-import { CODER_TASKS_TOOL, FORK_REFUSALS, REPORT_TOOL, SUBAGENT_OFF, toolSetFor } from "../../app/agent/tools.js";
-import { SUBAGENT_NOTES } from "../../app/agent/subagents.js";
-import { instructionsBlock, INSTRUCTIONS_FILE_CAP } from "../../app/agent/instructions.js";
-import { environmentText, systemOf } from "../../app/agent/environment.js";
+import { systemOf } from "../../app/agent/environment.js";
 import { SHELL, POWERSHELL } from "../../adapters/tools/shell.js";
 import { clonesOf, folderFacts, remoteKey } from "../../adapters/git/inspect.js";
-import { MEMORY_TOOL_NAMES, RECALL_TOOL } from "../../app/memory-tools.js";
-import { KNOBS } from "../../services/session-settings.js";
-import { OWN_WORKERS, SHIPPED_CARDS, shippedCard } from "../../services/agent-cards.js";
-import { CUSTOM_GONE_TEXT, META_GONE_TEXT, metaContextText, personaOf } from "../../core/meta-words.js";
 import { leftAtStop, stateWords } from "../../core/running-state.js";
-import { clip } from "../../core/text.js";
 import { threadLead } from "../../core/threads.js";
 import { startFacts } from "../../app/readiness.js";
-import { CODER_GRAPH_TEXT } from "../../app/agent-context.js";
-import { workerWords } from "../../app/agent-worker.js";
-import { cardSkillsText, libraryFinder, readCardSkills } from "../../app/agent/card-skills.js";
-import { SKILL_TOOL_NAME } from "../../app/agent/skills.js";
-import { CONTEXT_HEAD, PROMPT_HEAD, UPDATE_HEAD } from "../../adapters/agents/context.js";
-import { MCP_TOOLS, serverInstructions } from "../mcp.js";
 import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
 import { agentsDevice, isLocalCaller, loopbackTrusted, onTailnetDoor } from "../guards.js";
 import { fullControl } from "../../services/devices.js";
@@ -90,15 +74,6 @@ const theirFacts = () => {
  * @returns {import("../router.js").RouteRow[]}
  */
 export function systemRoutes(a) {
-  /**
-   * A shipped agent as it stands — what you set on it in place included (HarnessV4_ShippedAgents_Plan SA1) — for the
-   * prompts shown here. @param {string} tag
-   */
-  const cardOf = (tag) => a.agentCards?.find(tag) || shippedCard(tag);
-  /** A card's skills as read from the Library now, as its agent would be given them, or null. @param {any} card */
-  const skillsOf = (card) => readCardSkills(card?.skills, libraryFinder(a.skillStore));
-  /** Whether the sub-agents' prompts shown here offer the skill tool. */
-  const subagentSkillTool = !SUBAGENT_OFF.includes(SKILL_TOOL_NAME);
   const {
     config,
     usage,
@@ -113,7 +88,6 @@ export function systemRoutes(a) {
     supervisor = null,
     machine = null,
     listening = () => null,
-    environment = null,
     stopApi,
     drain,
     sessionTurns = null,
@@ -311,145 +285,6 @@ export function systemRoutes(a) {
     ["GET", "/machine/chats", guard(async (r) => sendJson(r.res, 200, { load: await chatLoad.read() }))],
     // Everything you can type into a chat, with the words THIS configuration uses (Docs → Commands).
     ["GET", "/commands", (r) => sendJson(r.res, 200, commandCatalog(config.get()))],
-    // What the token estimator has learned, per upstream+model (Settings → Observability): the factor each key
-    // serves, how many real replies taught it, when it last moved. Read-only — the data itself lives in
-    // token-calib.json in the data directory and is learned from receipts only.
-    ["GET", "/token-calib", (r) => sendJson(r.res, 200, calibSnapshot())],
-    // Forget one key's learning: the factor stops applying (the class-weighted heuristic stands) until new
-    // replies teach it again. The key is the snapshot entry's `key` (`upstream::model`) — it carries "::" so it
-    // rides the body, not the path.
-    [
-      "DELETE",
-      "/token-calib",
-      guard(async (r) => {
-        const b = (await r.json()) || {};
-        return forgetTokenCalib(String(b.key || ""))
-          ? sendJson(r.res, 200, { ok: true, key: b.key })
-          : sendJson(r.res, 404, { error: `nothing learned under "${String(b.key || "").slice(0, 80)}"` });
-      }),
-    ],
-    // Every system prompt Filament itself authors, assembled as the next turn would carry it, plus the request's
-    // anatomy around it: the three system slots in wire order (memory's shaped system first, the loop's prompt,
-    // the project's instructions & skills last), the tools array that follows the system (every available tool
-    // with its one-liner — per session the set differs), each sub-agent type's own prompt, each orchestrator's
-    // words, and what a coding agent's session is given, whose system prompt is its
-    // maker's (HarnessV4_Tasks C18). The loop's prompt
-    // is one for every permission mode (the mode is enforced at the tool gate and never touches these bytes).
-    // Read-only — the overlay is edited where it lives (agentLoop.systemPrompt, this page); the built-in bytes are
-    // versioned.
-    [
-      "GET",
-      "/prompts",
-      guard(async (r) => {
-        const cfg = config.get();
-        const overlay = String(cfg.agentLoop?.systemPrompt || "").trim();
-        // Settings › Agent loop's commit trailer, read as the loop reads it for every seat (agent/system.js): the care
-        // section's git line.
-        const trailer = cfg.sessions?.commitTrailer !== false;
-        // The loop offers delegate_read only when a reader model is configured; the preview must match the next
-        // real turn's bytes, not a paragraph no request would carry.
-        const delegateRead = !!String(cfg.agentLoop?.readerModel || "").trim();
-        const root = "«the session's working folder»";
-        // The instructions slot is real bytes when a folder can stand in for a session's working folder: the first
-        // allowlisted agent root, read with the document's default file list and the same cap the turn applies.
-        const folder = (Array.isArray(cfg.agentLoop?.roots) ? cfg.agentLoop.roots : []).map(String).find((f) => f.trim()) || null;
-        let instr = /** @type {import("../../app/agent/instructions.js").InstructionsBlock} */ ({ files: [], missing: [], yoursMissing: [], same: [], theirs: [], sections: [], text: "", hash: null, sessionChars: 0, read: {}, pin: null, changed: [] });
-        if (folder) {
-          try {
-            instr = instructionsBlock({ instructions: { files: KNOBS["instructions.files"].default } }, folder);
-          } catch { /* an unreadable folder previews as empty, said by the fields below */ }
-        }
-        // The Environment section as this machine writes it for the same folder (the machine alone without one); the
-        // model and window lines are a session's, so the preview has none (HarnessV3-SystemPrompt SP-D12).
-        /** A card's words as a chat on it reads them: its system prompt, where that is on, else a block of the conversation's. @param {any} c */
-        const wordsOf = (c) => {
-          const skills = cardSkillsText(skillsOf(c), { name: c.name, tool: true });
-          const own = personaOf(cfg, c, skills);
-          return { text: own || metaContextText(c, skills), ...(own ? { leads: true } : {}) };
-        };
-        const envFacts = environment ? await environment(folder || "").catch(() => null) : null;
-        const env = envFacts ? environmentText(envFacts) : "";
-        return sendJson(r.res, 200, {
-          loop: {
-            promptVersion: PROMPT_VERSION,
-            overlay,
-            // The built-in opening text, exposed so the page's editable entry can pre-fill with it and its
-            // copy button can restore it: an overlay whose bytes equal this is saved as empty (the stock
-            // prompt, with its report line, stays in force).
-            role: PROMPT.role,
-            prompt: systemPromptFor({ root, delegateRead, overlay, environment: env, trailer }),
-          },
-          anatomy: {
-            // The wire order the provider caches as one prefix: the system blocks, then the tools, then the history.
-            wire: ["the system blocks", "the tools array", "the conversation history: the finished turns whole from the newest compaction on"],
-            memory: {
-              on: !!memory?.archive,
-              tools: cfg.memory?.autopilot?.tools !== false,
-            },
-            instructions: {
-              folder,
-              capChars: INSTRUCTIONS_FILE_CAP,
-              files: instr.files,
-              missing: instr.missing,
-              text: instr.text,
-              hash: instr.hash,
-            },
-            tools: {
-              loop: toolSetFor({ delegateRead }).map((t) => ({ name: t.name, brief: clip(String(t.description || "").split("\n")[0], 180) })),
-              memory: { names: MEMORY_TOOL_NAMES, recall: RECALL_TOOL },
-            },
-          },
-          // A sub-agent's own system prompt, as each of the two workers the agent may always launch — its role,
-          // permission and report sentences in the loop prompt's place, its card's words after its role, the
-          // project's instructions and skills after it as for the main agent — and the tools it
-          // is offered (the loop's without the ones `off` names). A fork has no prompt of its own: it runs on the main
-          // agent's system prompt and tools byte for byte, and reads the fork note after the whole conversation.
-          subagents: {
-            workers: Object.fromEntries(OWN_WORKERS.map((tag) => [tag, systemPromptFor({ root, delegateRead, toolsOff: SUBAGENT_OFF, subagent: true, card: cardOf(tag), cardSkills: cardSkillsText(skillsOf(cardOf(tag)), { name: cardOf(tag).name, tool: subagentSkillTool }), environment: env, trailer })])),
-            tools: toolSetFor({ delegateRead, disabled: SUBAGENT_OFF }).map((t) => t.name),
-            off: SUBAGENT_OFF,
-            notes: SUBAGENT_NOTES,
-            forkRefusals: FORK_REFUSALS,
-          },
-          // The orchestrators (the plan's p4): none has a prompt of its own unless `experimental.cardPrompt` is on, where
-          // its words lead it (`leads`). Each runs on its backing model's, Filament's
-          // loop's or a coding agent's, and its instructions ride Filament's context as a block of their own
-          // (core/meta-words.js), as a chat on it is given them: each orchestrator's, the person's own among them, and
-          // the words a chat that leaves one hears. Its workers are sub-agents, with the sub-agents' prompts above.
-          orchestrators: {
-            cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
-              .filter((c) => c?.meta)
-              .map((c) => ({ tag: c.tag, name: c.name, ...wordsOf(c) })),
-            gone: META_GONE_TEXT,
-          },
-          // The Custom agents (the owner's of 12-11): a worker card a chat runs as its own agent, from the model picker's
-          // Custom tab, has no prompt of its own either — its words ride Filament's context as an orchestrator's do.
-          custom: {
-            cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
-              .filter((c) => c && !c.meta && !c.plugin)
-              .map((c) => ({ tag: c.tag, name: c.name, ...wordsOf(c) })),
-            gone: CUSTOM_GONE_TEXT,
-          },
-          // A coding agent's session (Claude Code, Codex, Antigravity, Cursor over a bridge): Filament writes none of its
-          // system prompt. What it does write for one: the words ahead of the context it gives the session and ahead
-          // of a change to it, its MCP server's words as the agent connects, the task graph's words, and the agent's
-          // part as a sub-agent — and the tools it offers over that server.
-          coder: {
-            head: CONTEXT_HEAD,
-            update: UPDATE_HEAD,
-            prompt: PROMPT_HEAD,
-            server: serverInstructions({ cwd: root }),
-            graph: CODER_GRAPH_TEXT,
-            subagent: workerWords({ id: "", card: /** @type {any} */ (cardOf(OWN_WORKERS[0])), skills: skillsOf(cardOf(OWN_WORKERS[0])), readOnly: false, asks: false, task: null }, { skillTool: true }),
-            tools: {
-              graph: CODER_TASKS_TOOL.name,
-              report: REPORT_TOOL.name,
-              hands: MCP_TOOLS.map((t) => t.name),
-            },
-          },
-        });
-      }),
-    ],
     // The Feature board (HarnessV2 §10.6): every feature with its switch, its state in the session named by
     // `?session=`, a number from the owner's own traffic, and where the evidence lives.
     [
@@ -482,27 +317,6 @@ export function systemRoutes(a) {
         alerts.list = gone ? alerts.list.filter((x) => !gone.has(x.id)) : [];
         a.events?.publish("alerts", { type: "alerts-read", ids: gone ? [...gone] : null });
         return sendJson(r.res, 200, { ok: true });
-      },
-    ],
-    // What is running right now, cheaply. The Live tab polls this every 1.5 s; `/api/memory/status` would also answer
-    // it, but that rebuilds the whole memory status — `archive.counts()`, the engine's files, the backups' list — for
-    // one small field. This reads two in-memory structures.
-    [
-      "GET",
-      "/jobs",
-      (r) => {
-        const running = [...(memory.jobs || []).values()]
-          .filter((j) => j.status === "running")
-          .map((j) => ({
-            id: j.id,
-            kind: j.kind,
-            status: j.status,
-            startedAt: j.startedAt,
-            percent: j.percent || 0,
-            message: j.message || "",
-            progressEntries: (j.progress || []).length,
-          }));
-        return sendJson(r.res, 200, { jobs: running, engine: memory.engineLive() });
       },
     ],
     [

@@ -67,7 +67,7 @@ export function instructionRows(kit, project) {
     ...(project ? [] : [
       head("The web"),
       switchRow("plugins.web.fetch", "Read web pages", "A tool that fetches a public page as text. It runs in every mode: a page's address can carry words out of the chat."),
-      switchRow("plugins.web.search", "Search the web", "A tool that sends a query to the search page set in the console and reads the first results. The query leaves the chat."),
+      switchRow("plugins.web.search", "Search the web", "A tool that sends a query to the search page set in Settings › Agent loop and reads the first results. The query leaves the chat."),
       switchRow("plugins.browser", "Drive a browser", "A browser in the desktop app's Browser pane, beside the chat, that the agent works and you watch and can take over — for the pages it builds and for sites. Looking runs in every mode; acting on a page asks once a site in Edit, runs in Full access, and never in read-only."),
     ]),
   ];

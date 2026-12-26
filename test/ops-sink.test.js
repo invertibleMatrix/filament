@@ -99,27 +99,3 @@ test("a THROWN job still knows its chain and request", async () => {
   assert.equal(crashed.ref.chainId, "chainX", "the chain survives the throw");
   assert.equal(crashed.ref.requestId, "reqX", "and so does the request");
 });
-
-// (fails before: yes — HarnessV4_Tasks U1, found in the live drive: a console page left open across a restart kept
-// the dead process's calls "in flight"; nothing read the lists again when the stream came back)
-test("the console reads its traffic again when the events stream opens a second time, and not on the first hello", () => {
-  const ui = uiSrc();
-  const sse = ui.slice(ui.indexOf("function connectEvents"), ui.indexOf("bindUi({"));
-  // the configuration's version is asked too (HarnessV4_Settings_Plan HS-D3): a save may have landed while it was away;
-  // and whether the page is a view-only device's (remote-view-console.test.js)
-  assert.match(sse, /eventListeners\.hand\(ev\);\n.*\n\s*if \(ev\?\.type === "hello"\) \{ if \(streamGreeted\) \{ readTrafficAgain\(\); api\("\/state"\)\.then\(\(st\) => \{ setViewOnly\(viewOnlyOf\(st\)\); configFollow\.heard\(st\.configVersion\); \}, \(\) => \{\}\); \} streamGreeted = true; return; \}/);
-  const again = ui.slice(ui.indexOf("function readTrafficAgain() {"), ui.indexOf("function connectEvents"));
-  assert.match(again, /Promise\.all\(\[loadRequests\(\), loadOps\(\)\]\)\.then\(/, "the two lists the stream feeds");
-  assert.match(again, /\(\) => \{ navBadges\(\); if \(state\.live && \[[^\]]+\]\.includes\(state\.tab\) && !state\.dirty\) scheduleRender\(true\); \}/, "drawn as a finished call is");
-  assert.match(again, /\(e\) => setStatus\("err", `Connected again, but the traffic could not be read: \$\{e\.message\}`\)/, "a failed read names itself");
-  assert.ok(!/loadAll\(/.test(again), "never the saved configuration: an edit in progress is the person's");
-});
-
-test("static UI pins: the All tab's merged list is sliced at render (Show more can appear)", () => {
-  const ui = uiSrc();
-  const at = ui.indexOf("const mixed = isAllTab");
-  assert.ok(at > 0, "found the merged-feed construction");
-  const block = ui.slice(at, at + 400);
-  assert.ok(!/\.slice\(0, F\.limit\)/.test(block), "the merged feed is NOT sliced at construction — a pre-sliced list made visRows.length > F.limit permanently false, so Show more never appeared on All");
-  assert.ok(ui.includes("mixedTable((mixed || []).slice(0, F.limit))"), "the slice happens at render");
-});

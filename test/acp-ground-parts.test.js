@@ -15,7 +15,6 @@ import { supportsRows } from "../src/ui/lib/agent-profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { versionFrom } from "../src/core/util.js";
 import { planToolset } from "../src/adapters/agents/acp/toolset.js";
-import { failureWords } from "../src/ui/components/requests-table.js";
 import { pinOf, sdkFolder } from "../scripts/acp-schema.mjs";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
@@ -484,19 +483,5 @@ describe("a failure's kind (AC0-3)", () => {
     assert.deepEqual(classifyFailure(rpc({ errorKind: "authentication_failed" })), { kind: "auth", retryable: false, cools: true });
     assert.deepEqual(classifyFailure(new Error("ACP session/prompt timed out after 5000 ms")), { kind: "timeout", retryable: true, cools: true });
     assert.deepEqual(classifyFailure(new Error("agent process exited (code 3)")), { kind: "transport", retryable: true, cools: true });
-  });
-
-  // (fails before: yes — a failed row said only its status)
-  test("is said on the request's row, with what it means for the agent's health", () => {
-    assert.equal(failureWords(null), null);
-    assert.equal(failureWords({}), null);
-    // (fails before: no — a guard the mutation pass asked for: no record named a kind the pill has no words for)
-    assert.equal(failureWords({ kind: "bogus" }), null, "a kind without words adds nothing to the pill");
-    const refusal = failureWords({ kind: "refusal", retryable: false });
-    assert.equal(refusal?.word, "refusal");
-    assert.match(String(refusal?.title), /refused the request as sent/);
-    assert.match(String(refusal?.title), /No cooldown/);
-    assert.match(String(failureWords({ kind: "limit", retryable: true })?.title), /cools down/);
-    for (const kind of ["auth", "limit", "refusal", "overflow", "timeout", "transport"]) assert.equal(failureWords({ kind })?.word, kind);
   });
 });

@@ -489,7 +489,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       const own = a && !viaRegistry(a) ? installs.receipt(id) : null;
       if (own && existsSync(own.command)) made.upstream.acp = { ...(made.upstream.acp || {}), command: own.command };
       if ((next.upstreams || []).some((/** @type {any} */ u) => u.id === made.upstream.id))
-        throw failure(409, `there is already an upstream with the id ${made.upstream.id} that isn't ${e.name}: rename it on the console's Upstreams page first`);
+        throw failure(409, `there is already an upstream with the id ${made.upstream.id} that isn't ${e.name}: change its id in Settings › All settings, as text, first`);
       (next.upstreams ||= []).push(made.upstream);
       ups = [made.upstream];
       const moved = placeAgentRoute((next.routes ||= []), made.upstream.id, made.prefix, made.route);

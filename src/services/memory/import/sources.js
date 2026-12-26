@@ -268,7 +268,7 @@ export function unreadByMemory(archive) {
   return { chats: chats.length, passes: chats.reduce((n, c) => n + Math.ceil((Math.max(0, unreadTurns(c)) + (deferred.get(c.id) || 0)) / PASS_TURNS), 0) };
 }
 
-// ---- what the dashboard's Import panel asks ---------------------------------------------------------------------
+// ---- what the app's Import panel asks ---------------------------------------------------------------------
 const HERMES_DB = [".hermes", "mnemosyne", "data", "mnemosyne.db"];
 // WSL distributions: the \\wsl.localhost\ share when it lists (WSL running), else `wsl.exe -l -q` (UTF-16 output).
 function wslDistros() {

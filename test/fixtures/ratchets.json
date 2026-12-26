@@ -8,11 +8,8 @@
     "charsOverFour": 0
   },
   "innerHtml": {
-    "src/ui/app.js": 0,
     "src/ui/lib/dom.js": 1
   },
-  "externalUrls": {
-    "src/ui/index.html": 0
-  },
+  "externalUrls": {},
   "untyped": []
 }

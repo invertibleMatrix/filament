@@ -336,7 +336,7 @@ export async function answerAgentCommand(deps, ctx) {
         : `- agent commands published: none yet`,
       ``,
       `Filament commands: \`/sessions\`, \`/resume <id>\`, \`/new\`, \`/reset\`, \`/compact\`, \`/clear\`, \`/status\`, \`/cost\`, \`/commands\`, \`/help\`, \`/autocompact\`; \`/compact\`, \`/clear\` and \`/status\` go to ${agentName} where it has its own. Other words starting with / go to ${agentName} as typed, but for the chat commands Filament answers first (COMMANDS.md).`,
-      `Console: ${deps.selfBase ? deps.selfBase() : selfAddress(config().server)}/`,
+      `Filament: ${deps.selfBase ? deps.selfBase() : selfAddress(config().server)}/`,
     ];
     if (verb === "help") {
       lines.length = 0;

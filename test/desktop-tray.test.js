@@ -64,7 +64,7 @@ describe("the card's window", () => {
 
   test("the app hears only its acts, from Filament's own page", () => {
     const origin = "http://127.0.0.1:20300";
-    assert.deepEqual([...CARD_ACTS], ["harness", "dashboard", "restart", "hide", "open"]);
+    assert.deepEqual([...CARD_ACTS], ["harness", "restart", "hide", "open"]);
     for (const act of CARD_ACTS.filter((a) => a !== "open")) assert.equal(cardHears(act, `${origin}/ui/tray-card.html`, origin), true, act);
     assert.equal(cardHears("quit", `${origin}/ui/tray-card.html`, origin), false, "not an act of the card's");
     assert.equal(cardHears("restart", "http://127.0.0.1:20301/ui/tray-card.html", origin), false, "another port's page");
@@ -1498,11 +1498,10 @@ describe("every machine, watched", () => {
     ];
     const rows = trayRows({ owned: true, state: "up", port: 20300, machines });
     const labels = rows.map((r) => ("type" in r ? "-" : `${r.id}: ${r.label}`));
-    assert.deepEqual(labels.slice(0, 11), [
+    assert.deepEqual(labels.slice(0, 10), [
       "card: Show the card",
       "harness: Open Filament",
       "browser: Open in browser",
-      "dashboard: Open the dashboard",
       "-",
       "machine:local: This computer — 1 chat needs you",
       "machine:m-box: Studio — 2 chats need you",
@@ -1511,7 +1510,7 @@ describe("every machine, watched", () => {
       "machine:m-new: New laptop — reconnecting",
       "machine:m-calm: Calm",
     ]);
-    assert.equal(labels[11], "-");
+    assert.equal(labels[10], "-");
     // (fails before: yes — the owner's of 11-08) One disconnected: said so, whatever it counted before.
     const offRow = /** @type {any} */ (trayRows({ owned: true, state: "up", port: 20300, machines: [machines[0], { id: "m-off", name: "Old box", status: "disconnected", needs: 3 }] }).find((r) => "id" in r && r.id === "machine:m-off"));
     assert.equal(offRow?.label, "Old box — disconnected");

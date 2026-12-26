@@ -134,13 +134,13 @@ For a handoff or recovery, Filament checks whether the conversation fits with th
 Every setting above resolves through the same layers, the last one that names it winning:
 
 1. the built-in value;
-2. **your defaults**: **Settings › Context** in the harness (`sessions.defaults` in the config), laid over what the dashboard's rules name;
+2. **your defaults**: **Settings › Context** in the harness (`sessions.defaults` in the config), laid over what the config's rules name;
 3. the project's settings;
 4. the session's own. What the Start board changes for a new chat is written into the session when it starts, so it wins there.
 
-Your defaults reach the sessions the harness holds: Filament's own loop's and a coding agent's chats, an orchestrator's among them. An outside client's chat skips layer 2's first half and stays on the dashboard's rules: what Settings › Context says of the harness's chats never reshapes a client's requests.
+Your defaults reach the sessions the harness holds: Filament's own loop's and a coding agent's chats, an orchestrator's among them. An outside client's chat skips layer 2's first half and stays on the config's rules: what Settings › Context says of the harness's chats never reshapes a client's requests.
 
-A default reaches every such chat that has not chosen its own, old chats too, from its next request. Settings › Context draws the same rows as a chat's Context tab, says under each row where its value comes from (*Your default*, with Reset, or *From the dashboard's rules*).
+A default reaches every such chat that has not chosen its own, old chats too, from its next request. Settings › Context draws the same rows as a chat's Context tab, says under each row where its value comes from (*Your default*, with Reset, or *From Settings › All settings*).
 
 ### F. Seeing it
 
@@ -184,7 +184,7 @@ Nothing reshapes a request: the history goes out as it came, one over the model'
 | **client** | The program you type into (Cursor, Claude Code, Codex). It owns the transcript and the decision to compact. |
 | **history** | The message list the client sends with every request — its entire conversation, unchanged. Filament never modifies this or the client's scrollback, and sends it on as it came. |
 | **provider / API server** | Where the model runs (Anthropic, OpenAI, a router). It sees only what Filament sends. |
-| **session** | Filament's name for one conversation over time, identified by the client's conversation id (else a fingerprint of folder + first message). What you set on it — in the console, or `@mem off` — lives on it. The memory pages call it a *chain*. |
+| **session** | Filament's name for one conversation over time, identified by the client's conversation id (else a fingerprint of folder + first message). What you set on it — in its panes, or `@mem off` — lives on it. The memory pages call it a *chain*. |
 | **turn** | One unit of work: your message, then everything the model did until it stopped and waited for you again — tool calls, tool results, its text. The last turn in the history is the **live turn** (your new message alone, or a tool loop in progress). All others are **completed**. |
 | **step** | Inside a turn: one model reply together with the tool results that answer it. A 200-tool-call turn is ~200 steps. Cuts inside a turn happen only between steps, so a call is never separated from its result. |
 | **traffic** | The tool_use blocks, tool_result blocks, thinking blocks and images inside a turn. The bulk. |
@@ -197,7 +197,7 @@ Nothing reshapes a request: the history goes out as it came, one over the model'
 | **/autofit** | The manual fit, typed when a harness session has outgrown its window: the smallest run of oldest turns that holds the next request under the margin is summarized into one compaction. Nothing ever does this on its own; in a client's session it goes to the client's model as typed — the client owns its history. |
 | **memory blocks** | What memory adds: the **briefing** (end of the system prompt, or the head of the conversation in Filament's own chats; built once per session, renewed at a compaction) and the **related-memory block** (on your message, when retrieval finds something). Re-attached byte-identically on every later request. |
 | **archive** | Filament's own store of every turn, reply, tool exchange and compaction, per session. Nothing any mechanism does removes anything from it. |
-| **record** | One row on the Traffic page: one request through Filament, with tokens, cost, cache, the history's weight and composition, the changes made, and (when bodies are stored) what came in and what went out. |
+| **record** | One row in Settings › Requests: one request through Filament, with tokens, cost, cache, the history's weight and composition, the changes made, and (when bodies are stored) what came in and what went out. |
 | **local reply** | An answer Filament wrote itself: a chat command's. Cost 0, marked local on the record. Most commands call no model; the one call setting a goal spends (`/goal <text>`) is a record of its own. |
 | **raw estimate / billed** | Two counts for the same conversation: the record's stamp estimates chars/4 of the raw messages; the provider bills the truth. Filament's runs low on code. |
 | **cache read / write / prefix** | The provider caches the beginning (prefix) of a request; a request that begins with the same bytes as the last one reads it at 0.1× price; new or changed bytes are written at 1.25×. A client that resends its history unchanged keeps the prefix stable. |
@@ -232,7 +232,7 @@ Who does what, what is parsing and what is a model call, and when the client is 
 | Learner (durable facts from a session) | runs when the session has been idle for 30 minutes, or right after any compaction a window adopts (the client's own summary included): the session's own turns, in passes | yes — memory's model for the chat | **no** — always in the background |
 | The history's stamp, `count_tokens` | parsing | no | no |
 
-Everything that costs money appears as its own record on the Traffic page: the main call under the client's name, Filament's own calls under memory purpose `compact` (`/autofit`, Compact now, and the slices of either), `recall` (rewrite) or `learn`.
+Everything that costs money appears as its own record in Settings › Requests: the main call under the client's name, Filament's own calls under memory purpose `compact` (`/autofit`, Compact now, and the slices of either), `recall` (rewrite) or `learn`.
 
 ### 3.2 An ordinary message
 
@@ -273,11 +273,11 @@ The learner (after 30 idle minutes, or right after any compaction), archive hous
 
 ## 4. Sessions: what persists, and when you get a new one
 
-Everything set on a session — in the console, or with `@mem off` — is stored on the **session** (memory's chain). So:
+Everything set on a session — in its panes, or with `@mem off` — is stored on the **session** (memory's chain). So:
 
 | Situation | Session | What carries over |
 |---|---|---|
-| New chat | new | nothing: its project's settings and the dashboard's rules |
+| New chat | new | nothing: its project's settings and the config's rules |
 | Same chat resumed tomorrow (same client conversation id) | same | everything. The provider's cache has expired, so the first request is one full cache write whatever you do. |
 | Client compacts (its own model's summary) | same | everything. Memory recognizes the summary's first line and links the continuation. |
 | Fork / duplicate the chat in the client | new id → **new session** | **nothing.** Its settings start over. Memory links the new session to an earlier one of the project when its agent loads that one in its first turn, and borrows the earlier memory blocks for cache stability — but not your settings. |
@@ -285,7 +285,7 @@ Everything set on a session — in the console, or with `@mem off` — is stored
 | Memory off | as with memory on | everything: the archive still records each session and keeps what is set on it; nothing is recalled or learned, and `@mem` is still answered |
 | A chat with an ACP agent (Claude Code as an agent, Cursor SDK) | yes | the agent keeps its own history, and its own compaction does not pass through Filament. In the harness such a chat has its own ways of making room, `/compact` and Compact now among them: Part 1 D |
 
-In a client's chat Filament answers memory's commands alone: `/set` and the rest of Filament's go to the client's model or coding agent as typed — `/status`, `/sessions` and the commands [COMMANDS.md](COMMANDS.md) lists under In a chat with a coding agent included —, and the session's settings are changed in the console.
+In a client's chat Filament answers memory's commands alone: `/set` and the rest of Filament's go to the client's model or coding agent as typed — `/status`, `/sessions` and the commands [COMMANDS.md](COMMANDS.md) lists under In a chat with a coding agent included —, and the session's settings are changed in the app.
 
 ## 5. Memory, per turn
 
@@ -348,7 +348,7 @@ The client compacts by itself: it sends its whole history plus a message asking 
 ## 11. Stress-testing: what to type, what to watch
 
 - Per request: the record's tokens and cache read/write, the `changes` list (`compaction: … output cap`), the memory timeline.
-- Compactions: a client's compaction is a request on Traffic like any other, the summary its reply; one cut at the output cap shows **✂ summary cut** on its row, and a warn op under System.
+- Compactions: a client's compaction is a request like any other, the summary its reply; one cut at the output cap says so in its record, and a warn op under System.
 - Good looks like: cache read ≫ write after the first request, a compaction request's included while the cache holds; no ✂.
 - Bad looks like: a cache write as large as the history on a request where nothing changed (report it with the request id); a ✂.
 - Known-soft numbers: every `~` token figure is chars/4 and runs low on code; the billed numbers on the record are the truth. With `storeBodies: full`, a 400k-token session makes ~4 MB records and the request log keeps only a dozen of them across a restart.

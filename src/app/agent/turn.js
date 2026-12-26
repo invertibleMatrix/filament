@@ -1351,7 +1351,7 @@ export function createAgentLoopTurn(deps) {
     const availableTools = extra.length ? Object.freeze([...own, ...extra]) : own;
     const tools = forked ? forked.tools.filter(t => !isMemoryTool(t.name)) : availableTools;
     if (wordsOnly)
-      (rec.changes ||= []).push(`agent: ${model} takes no tools (${toolsSaid?.source === "operator" ? "its row on the Upstreams page says so" : "its provider's model list says so"}): the turn runs in words only — no tools offered, and its prompt says why`);
+      (rec.changes ||= []).push(`agent: ${model} takes no tools (${toolsSaid?.source === "operator" ? "its row in Settings › Providers says so" : "its provider's model list says so"}): the turn runs in words only — no tools offered, and its prompt says why`);
     else if (sessionOff.length) (rec.changes ||= []).push(`agent: ${sessionOff.length} tool${sessionOff.length === 1 ? "" : "s"} switched off by the session (loop.tools): ${sessionOff.join(", ")}`);
     if (agentsChat && !fenced && !wordsOnly) (rec.changes ||= []).push("agent: another machine's agents' chat under Full control — it runs as the person's own here, and sends no work on to another machine");
     if (fenced && !wordsOnly) (rec.changes ||= []).push(`agent: another machine's agents' chat — Filament's tools that reach past its folder are left out (${AGENTS_CHAT_OFF.join(", ")}), and so are the chat's MCP servers and skills`);
@@ -3865,7 +3865,7 @@ const hand = (name, input, root, o = {}) => /** @type {any} */ (runHand)(name, i
  */
 export function plainModelProblem(cfg, name, destination) {
   const route = routeForName(cfg, name);
-  if (!route) return { status: 404, why: `no route matches model "${name}". Add one on the Routes page.` };
+  if (!route) return { status: 404, why: `no route matches model "${name}": pick another model, or connect its provider in Settings › Providers.` };
   const upstreams = [route.upstream, ...(Array.isArray(route.fallbacks) ? route.fallbacks.map((f) => (typeof f === "string" ? f : f?.upstream)) : [])].filter(Boolean);
   for (const id of upstreams)
     if (destination(findUpstream(cfg, id))?.agent)

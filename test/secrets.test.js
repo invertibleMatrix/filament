@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { loadKey, seal, open, sealConfig, openConfig, isSealed } from "../src/secrets.js";
 import { defaultConfig, saveConfig, loadConfig, redactConfig, mergeSecrets, normalizeConfig, validateConfig } from "../src/config.js";
-import { TEMPLATES, getTemplate, applyTemplate } from "../src/services/config/templates.js";
+import { withQoder } from "../src/services/config/qoder-upstream.js";
 import { configuredMcpServers } from "../src/adapters/agents/acp/toolset.js";
 import { upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
 import { agentLaunchEnv } from "../src/core/catalogues.js";
@@ -661,22 +661,12 @@ test("config.json is written its owner's alone (0o600)", () => {
   removeTreeSync(dir);
 });
 
-// (fails before: yes — the bug hunt of 10-30, SEC-6: a template applied again over its upstream put its own `qoder` and
-// `acp` in place whole, so a Qoder sign-in's tokens and a coding agent's environment keys were gone)
-test("a template applied again keeps its upstream's credentials — its Qoder sign-in, its agent's environment — and sets its own fields", () => {
-  const qoder = getTemplate("qoder-cloud");
+test("Qoder cloud added again keeps its sign-in, and its route stays before one that catches everything", () => {
   const signedIn = { authMethod: "device", accessToken: "dt-1", refreshToken: "rt-1", region: "china" };
-  // Applied as every caller applies one: normalised, a configuration of its own.
-  const once = normalizeConfig(applyTemplate(defaultConfig(), qoder));
-  once.upstreams.find((/** @type {any} */ u) => u.id === "qoder-cloud").qoder = signedIn;
-  assert.deepEqual(applyTemplate(once, qoder).upstreams.find((/** @type {any} */ u) => u.id === "qoder-cloud").qoder, signedIn);
-  const agent = /** @type {any} */ (TEMPLATES.find((t) => /** @type {any} */ (t).patch?.upstreams?.[0]?.acp));
-  const id = agent.patch.upstreams[0].id;
-  const made = normalizeConfig(applyTemplate(defaultConfig(), agent));
-  const up = made.upstreams.find((/** @type {any} */ u) => u.id === id);
-  up.acp.env = { ...up.acp.env, CURSOR_API_KEY: "ck-1" };
-  up.acp.permissions = "ask";
-  const again = applyTemplate(made, agent).upstreams.find((/** @type {any} */ u) => u.id === id);
-  assert.equal(again.acp.env.CURSOR_API_KEY, "ck-1");
-  assert.equal(again.acp.permissions, "allow-all", "the template's own fields are its own");
+  const once = normalizeConfig(withQoder({ ...defaultConfig(), routes: [{ match: "*", upstream: "zai", upstreamModel: "{model}" }] }));
+  const up = (/** @type {any} */ cfg) => cfg.upstreams.find((/** @type {any} */ u) => u.id === "qoder-cloud");
+  up(once).qoder = signedIn;
+  const again = withQoder(once);
+  assert.deepEqual([up(again).qoder, again.upstreams.length], [signedIn, once.upstreams.length]);
+  assert.deepEqual(again.routes.map((/** @type {any} */ r) => r.match), ["qd/*", "*"]);
 });

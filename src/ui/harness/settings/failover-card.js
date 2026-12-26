@@ -1,7 +1,7 @@
 // @ts-check
 // "Use backups when a provider fails" (HC-71), at the top of Settings › Providers' list (the owner's settings cleanup of
 // 11-09): the switch `rules.resilience.failover` — off unless switched on (the owner's of 11-09: "by default the
-// Provider failovers should be off") — which the console's Home and the tray card hold too. A model's backups are set on its provider's page (lib/model-backups.js). Read from GET /api/failover, and
+// Provider failovers should be off") — which the tray card holds too. A model's backups are set on its provider's page (lib/model-backups.js). Read from GET /api/failover, and
 // again on a change heard on the events stream. Built with an injected `h`, `api` and the events stream, so it runs on
 // the fake DOM.
 import { h } from "../../lib/dom.js";

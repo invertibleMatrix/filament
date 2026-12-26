@@ -56,7 +56,7 @@ export const RELOAD_AFTER_MS = 800;
 
 /**
  * What a window loaded no more says, in the app's own page (lib/waiting.js `waitPage`): Filament's icon loads the
- * harness and the dashboard again in the same window, which keeps what its chats had queued (main.js `openWindow`); a
+ * harness again in the same window, which keeps what its chats had queued (main.js `openWindow`); a
  * pane's own window is closed, its pane going back to the main window. @param {boolean} pane
  */
 export const stoppedWords = (pane) => ({

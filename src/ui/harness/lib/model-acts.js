@@ -2,7 +2,7 @@
 // What can be done with a model wherever Settings lists some — a provider's (lib/model-rows.js) or a coding agent
 // account's (lib/account-models.js): what the list is read from (the catalogue, 30 days' use, each model's card, how many
 // agents run on it at once), a change of its provider's kept at once, a test, its limit's field, the Tune sheet (the
-// console's own, ui/lib/model-tune.js, in a dialog, kept on Save) and a model added by name. Built with an injected `h`,
+// ui/lib/model-tune.js's, in a dialog, kept on Save) and a model added by name. Built with an injected `h`,
 // `api` and dialogs, so it runs on the fake DOM; the pure helpers are what the tests read the words from.
 import { h } from "../../lib/dom.js";
 import { capsLoader } from "../../lib/model-caps.js";

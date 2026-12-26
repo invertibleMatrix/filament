@@ -59,6 +59,9 @@ providers. Check `filament agents` and `filament models` first. A subscription a
 | An agent off | `filament agents off <id>` | no |
 | An agent's accounts: one added beside its Default, renamed, turned off or on, removed | `filament agents account add <id> <name>`, `account rename\|on\|off\|remove <id> --account <name>` | no |
 | The model a Space's agents run on, its effort, what an app's ask does; a routine's model | `filament space settings [--project <folder>]`, `space set model\|effort\|asks <value> [--project <folder>]`, `space routines --project <folder>`, `space routine <id> model <name> --project <folder>` (skill **filament-spaces**) | `settings`, `routines` and `routine <id>` only read |
+| Every model call, live or past; what Filament did besides | `filament requests [--running\|--failed]`, `requests show <id>`; `filament log [words]` | yes; `requests stop <id>` no |
+| Who would answer a model's name | `filament routes try <model>` | yes |
+| Memory's backups | `filament memory backups`, `memory backup`, `memory restore <folder>` | only `backups` |
 | Memory on or off, its model | `filament memory on`, `memory off`, `memory model <name, auto or off>` | no |
 | A setting changed | `filament settings set <path> <value>` | no |
 | The saved agents and orchestrators, one whole | `filament library agents`, `library agents show <tag>` | yes |
@@ -66,7 +69,7 @@ providers. Check `filament agents` and `filament models` first. A subscription a
 | The connectors, skills and plugins at a place, where one stands at every place, the saved workflows | `filament library connectors`, `library skills`, `library plugins`, `library workflows` (`--chat <id>`, `--project <folder>`); `library connectors\|skills\|plugins where <name>` | yes |
 | A connector added, changed, switched, tested, removed or its place's list tidied; a skill added, written, switched or removed; a plugin switched; a saved workflow drafted into a chat | `filament library connectors add\|edit\|on\|off\|inherit\|test\|remove <name>`, `library connectors tidy`, `library skills add\|write\|on\|off\|inherit\|remove`, `library plugins on\|off\|inherit <id>`, `library workflows draft <key> --chat <id> <goal>` (skills **filament-connectors**, **filament-tools**, **filament-workflows**) | no |
 | A chat's setting, a project's or every new chat's (effort, mode, the model new chats start on) | `filament set <setting> <value> --chat <id>`, `--project <folder>` or `--defaults`; `--unset` for the layers below | no |
-| Open the harness in a browser, paired | `filament open [console] [--no-open]` | no |
+| Open the harness in a browser, paired | `filament open [--no-open]` | no |
 | Find a chat, its folder and project, or a destination | `filament chats search <words>`, `chats show <id>`, `chats projects`, each with `--json` | yes |
 | Review waiting workers | `filament chats workers <id> --json` | yes |
 | Start or cancel one worker on request | `filament chats workers --help` and **filament-coding-agents** | no |
@@ -124,8 +127,8 @@ Another machine's Filament: `--machine <name>` after `filament connect` (skill *
 
 `filament settings get|set <path> <value>` reaches the sections `server`, `agentLoop`, `observability`, `alerts`,
 `memory`, `ui`, `telemetry` and `experimental`, the request rules (`rules.resilience.failover`, `rules.cache.ttl`,
-`rules.effort.default`…, as the console's Rules page sets them; a provider's or a route's own overrides stay the
-console's), and `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`,
+`rules.effort.default`…, for every provider; a provider's or a route's own overrides are
+changed in Settings › All settings, as text), and `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`,
 `codingAgents.autoUpdate`. A value is true, false, a number, JSON or words. A credential is never set here (nor
 `rules.headers.set`, the headers every request is sent with), and a host or port change takes effect at the next
 restart.
@@ -154,7 +157,7 @@ the table above.
   again within seconds.
 - Where a Filament of the same data folder already runs, the app attaches to it: Restart is greyed and Quit leaves
   it running.
-- Tray menu: Show the card, Open Filament, **Open in browser** (paired), Open the dashboard, a row per kept machine,
+- Tray menu: Show the card, Open Filament, **Open in browser** (paired), a row per kept machine,
   Restart Filament, Update / Restart to update, Start at logon, Notifications, Check for updates, Quit.
 - Updates: the app looks a minute after start and every 6 hours; nothing downloads before **Update**; Settings ›
   About › Updates › **Check now**. It updates itself: `filament update` is for servers.

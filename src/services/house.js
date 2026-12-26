@@ -65,7 +65,6 @@ export const HOUSE_ONLY_HEADERS = Object.freeze([
   ...MACHINERY_HEADERS,
   "x-filament-subagent",
   "x-filament-subagent-card",
-  "x-filament-replay-of",
   "x-filament-memory-purpose",
   "x-filament-memory-for",
   "x-filament-parent-request",

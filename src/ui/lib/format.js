@@ -1,5 +1,5 @@
 // @ts-check
-// Display formatting shared by the admin dashboard and, later, the harness page. En-dash is the empty
+// Display formatting the pages share. En-dash is the empty
 // sentinel so a missing number never renders as "0" or "undefined".
 
 // The formatters made once: a number's or a date's `toLocale…String` makes one anew at each call, and a chat's footers
@@ -166,25 +166,6 @@ export function keyBeside(key) {
 export function hostAndPort(host, port) {
   const h = String(host || "").trim();
   return `${h.includes(":") && !h.startsWith("[") ? `[${h}]` : h}:${port}`;
-}
-
-/**
- * The address Filament is reached at, from its `server` settings, as the console shows and copies it: a wildcard host
- * (0.0.0.0, ::) or none is `localhost`, an IPv6 address goes in brackets, as a URL writes it.
- * @param {{ host?: string, port: number }} server
- */
-export function serverBase(server) {
-  const host = String(server.host || "").trim();
-  return `http://${hostAndPort(!host || host === "0.0.0.0" || host === "::" || host === "[::]" ? "localhost" : host, server.port)}`;
-}
-
-/**
- * A session in words (F14): its title, else its first message (the archive's preview, clipped), else "Untitled
- * session", as the harness's sidebar reads a row.
- * @param {{ title?: string | null, preview?: string | null } | null | undefined} s
- */
-export function sessionWords(s) {
-  return s?.title || s?.preview || "Untitled session";
 }
 
 /**

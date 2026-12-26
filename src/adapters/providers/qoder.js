@@ -580,7 +580,7 @@ export async function resolveCredentials(upstream, fetchImpl = fetch) {
     return fresh;
   }
   throw new Error(
-    "Qoder is not logged in: use “Log in with Qoder” on the Upstreams page, or paste a personal token (pt-…) as the API key",
+    "Qoder is not logged in: use “Log in with Qoder” in Settings › Providers, or paste a personal token (pt-…) as the API key",
   );
 }
 export const chatBase = (creds) => {
@@ -994,7 +994,7 @@ export async function chat({
 
 // ---------------------------------------------------------------------------------------------------
 // The Qoder cloud as a destination (core/ports.js `Destination`): the signed, obfuscated chat call behind `open`,
-// the account's model list, and the connection test the dashboard shows.
+// the account's model list, and the connection test the app shows.
 // ---------------------------------------------------------------------------------------------------
 /** @param {any} u @param {{ fetchImpl?: FetchImpl }} [o] */
 export async function testQoder(u, { fetchImpl = fetch } = {}) {

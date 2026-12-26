@@ -23,7 +23,7 @@ export const MEMORY_SWITCHES = Object.freeze([
   { path: "memory.briefing", label: "Session briefing", sub: "A short summary of what matters, up front" },
 ]);
 
-/** How each kind of memory is drawn: its glyph, its system color, and its name (the console says the same names). */
+/** How each kind of memory is drawn: its glyph, its system color, and its name. */
 export const MEMORY_KINDS = Object.freeze({
   rule: { icon: "shieldCheck", color: "var(--color-sys-red)", word: KIND_WORDS.rule },
   convention: { icon: "listTree", color: "var(--color-sys-indigo)", word: KIND_WORDS.convention },
@@ -77,8 +77,8 @@ export function memoryWidget(ctx, io = {}) {
   const progress = () => (works() ? engineProgress(ctx.memoryEngine(), { learns: !learnsNothing() }) : null);
   /** Memory's engine missing, in words; said only while memory works in the chat, as `progress` says it. */
   const missing = () => (works() ? engineMissing(ctx.memoryEngine(), { learns: !learnsNothing() }) : null);
-  /** Library › Memory on the chat's own workspace (proposal_ux §4.15); the dashboard's page where there is no Library. */
-  const browse = () => (ctx.openLibrary ? ctx.openLibrary("memory", String(ctx.chat?.()?.cwd || "")) : ctx.openPage("memory"));
+  /** Library › Memory on the chat's own workspace (proposal_ux §4.15). */
+  const browse = () => ctx.openLibrary?.("memory", String(ctx.chat?.()?.cwd || ""));
   /** The popover's own state: the claim being corrected and its draft, and an action on its way. */
   const st = { editing: /** @type {string | null} */ (null), draft: "", busy: false };
   /** @type {ReturnType<typeof pages> | null} */
@@ -223,12 +223,12 @@ export function memoryWidget(ctx, io = {}) {
       unlearned ? note(m, `${unlearned[0].toUpperCase()}${unlearned.slice(1)}.`) : null,
       p ? note(m, `${p.line}. ${p.meanwhile}`) : null,
       // Install offered only where one can bring the engine: without a bundle here, the note says why.
-      gone ? note(m, gone.installable ? [gone.note, " ", link(m, "Install it on the Memory page", () => { close(); ctx.openPage("memory"); })] : gone.note, gone.failed ? "warn" : "") : null,
+      gone ? note(m, gone.installable ? [gone.note, " ", link(m, "Install it in Settings › Memory", () => { close(); ctx.openSettings("memory"); })] : gone.note, gone.failed ? "warn" : "") : null,
       works() ? hero(m, { value: String(n), unit: n === 1 ? "memory" : "memories", caption }) : note(m, leftOut()
         ? "Memory settings leave this chat out: nothing is recalled into it, nothing is learned from it, and no other chat reads it. Its turns are kept for the chat itself."
         : muted()
         ? "Nothing is recalled into this conversation and nothing is learned from it. Recording continues."
-        : "Memory is off for every session — turn it on in the console's settings."),
+        : "Memory is off for every session — turn it on in Settings › Memory."),
       works() && fired().length ? section(m, "At the call", group(m, ...fired().map((r) => reminderRow(m, r)))) : null,
       works() && shown.length
         ? section(m, "This turn", group(m, ...shown.map((c) => claimRow(m, c, [
@@ -250,7 +250,7 @@ export function memoryWidget(ctx, io = {}) {
           label: "Memory for this session",
           checked: on(),
           disabled: !!leftOut() || (!on() && !muted()),
-          title: leftOut() ? `Memory settings leave this chat out (${leftOut()}) — they decide, not this switch` : !on() && !muted() ? "Off globally — the console's switch decides" : "",
+          title: leftOut() ? `Memory settings leave this chat out (${leftOut()}) — they decide, not this switch` : !on() && !muted() ? "Memory is off everywhere: its switch is in Settings › Memory" : "",
           onChange: (v) => ctx.write(v ? { unset: ["memory.enabled"] } : { patch: { "memory.enabled": false } }),
         }),
         ...MEMORY_SWITCHES.map((s) => switchRow(m, {

@@ -1,7 +1,7 @@
 // @ts-check
 // The pages' addresses (HarnessV4_Tasks C23; HarnessV4_Overnight_Plan OV-D30, OV-D31): a folder under /ui is not found,
-// in words, and nothing is answered before a file's bytes are read; the pages, the console's address and the docs are
-// served as before.
+// in words, and nothing is answered before a file's bytes are read; the pages and the docs are served as
+// before.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { serveDoc, serveStatic } from "../src/http/static.js";
@@ -22,7 +22,7 @@ const served = async (serve, path) => {
 };
 
 test("a folder under /ui is not found, in words, and no 200 is answered before it (fails before: yes — its head went out as 200, then its read threw)", async () => {
-  for (const path of ["/ui/harness", "/ui/pages", "/ui/harness/lib", "/ui/."]) {
+  for (const path of ["/ui/harness", "/ui/lib", "/ui/harness/lib", "/ui/."]) {
     const r = await served(serveStatic, path);
     assert.deepEqual(r.heads, [404], path);
     assert.equal(JSON.parse(r.body).error, `not found: ${path} is a folder, not a page`);
@@ -33,7 +33,7 @@ test("a name not on disk is not found, as before; a page and a script are answer
   const missing = await served(serveStatic, "/ui/nothing-here.js");
   assert.deepEqual(missing.heads, [404]);
   assert.equal(JSON.parse(missing.body).error, "not found");
-  for (const path of ["/", "/ui", "/ui/index.html", "/ui/harness.html", "/ui//harness.html", "/ui/harness/app.js"]) {
+  for (const path of ["/ui/harness.html", "/ui//harness.html", "/ui/harness/app.js"]) {
     const r = await served(serveStatic, path);
     assert.deepEqual(r.heads, [200], path);
     assert.ok(r.body.length > 100, path);
@@ -60,10 +60,10 @@ test("the docs: a doc is read before its head; a missing one is not found (fails
   assert.deepEqual(missing.heads, [404]);
 });
 
-test("through the front door: a folder's address, with or without its slash, is a 404 in words; the console and the harness are served (fails before: yes — 200 with 0 bytes)", async () => {
+test("through the front door: a folder's address, with or without its slash, is a 404 in words; the harness is served (fails before: yes — 200 with 0 bytes)", async () => {
   const t = await startApp();
   try {
-    for (const path of ["/ui/harness/", "/ui/harness", "/ui/pages"]) {
+    for (const path of ["/ui/harness/", "/ui/harness", "/ui/lib"]) {
       const r = await fetch(t.url + path);
       assert.equal(r.status, 404, path);
       assert.match((await r.json()).error, /is a folder, not a page$/, path);

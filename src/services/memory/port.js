@@ -1,6 +1,6 @@
 // @ts-check
 // The memory port (HarnessV3-Memory MD-21, M2-4): every consumer outside the memory service — the model's tools, the
-// person's @mem, an agent over MCP (an ACP agent's, or any client's on /mcp/memory), a sub-agent, the dashboard and its
+// person's @mem, an agent over MCP (an ACP agent's, or any client's on /mcp/memory), a sub-agent, the app and its
 // assistant — reaches memory through a handle
 // from `memory.scope({ role, ... })`. The handle knows who is asking: its role is the `by` on every write it makes,
 // so no caller can forget to say, or say it for someone else. It reads the service's brain at each call, because the
@@ -10,7 +10,7 @@
 import { NO_PROJECT_ID } from "../../core/project-id.js";
 
 /**
- * Who can ask (the `by` of a write): the person in the chat, the owner on the dashboard or its console, the model
+ * Who can ask (the `by` of a write): the person in the chat, the owner in the app, the model
  * through its tools, an agent over MCP or a sub-agent, and Filament's own learner and curator (M4-1).
  */
 export const ROLES = Object.freeze(["person", "owner", "model", "agent", "learner", "curator"]);
@@ -233,10 +233,10 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
     /** Retire a claim: kept with its history, never deleted. @param {string} id @param {{ reason?: string | null }} [o] */
     forget: async (id, { reason = null } = {}) => named(id, (ref) => brain().forget(ref, { by, reason: meant(reason), chainId: chain, finder })),
     /**
-     * Set a claim's status as it is: the owner's control on the dashboard. Every other role goes through confirm,
+     * Set a claim's status as it is: the owner's control in the app. Every other role goes through confirm,
      * correct, close and forget, which carry their own rules. @param {number} id @param {string} status @param {{ reason?: string }} [o]
      */
-    setStatus: async (id, status, { reason = "set in the console" } = {}) => {
+    setStatus: async (id, status, { reason = "set by hand" } = {}) => {
       if (role !== "owner") throw new Error("only the owner sets a memory's status directly; confirm, correct, close or forget it instead");
       return brain().setItemStatus(Number(id), status, { by, reason });
     },

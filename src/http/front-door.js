@@ -234,7 +234,7 @@ export const STILL_OPENING = "Filament is still opening memory; try again in a m
  * @param {import("../services/machine.js").MachineStore | null} [front.machine]  this machine's id and name, which
  *   `/.well-known/filament` says
  * @param {import("../services/devices.js").DeviceStore | null} [front.devices]  the paired devices, whose browsers the
- *   harness and the console open for
+ *   app opens for
  */
 export function createFrontDoor({
   config,
@@ -261,7 +261,7 @@ export function createFrontDoor({
   devices = null,
 }) {
   /**
-   * A file of the UI. The harness and the console open for a caller Filament knows — this computer, the admin token, a
+   * A file of the UI. The app opens for a caller Filament knows — this computer, the admin token, a
    * paired device —; anyone else's browser is sent to the pairing page from any page, by any spelling of its address
    * (static.js judges the file the disk opened), and a link's #code= goes with it (a browser keeps a fragment across a
    * redirect that names none; the owner's remote Filament of 11-06). The files pages are built of and the pairing page
@@ -281,6 +281,8 @@ export function createFrontDoor({
     if (again) r.res.setHeader("set-cookie", again);
     return serveStatic(r.res, path, ownPort(), { req: r.req });
   };
+  /** The short addresses' answer: the app's page, with what was asked after the `?`. @param {any} r */
+  const toApp = (r) => void r.res.writeHead(302, { location: `/ui/harness.html${r.url.search}`, "cache-control": "no-store" }).end();
   /** The port Filament listens on now. */
   const ownPort = () => (deps.selfPort ? deps.selfPort() : config.get().server.port);
   /** Where Filament reaches itself now (`selfAddress`): the address a refused page is pointed at instead. */
@@ -326,8 +328,9 @@ export function createFrontDoor({
         ])
       : []),
     ["*", "/api/:rest*", (r) => admin(r.req, r.res, r.url)],
-    ["GET", "/", (r) => page(r, "/")],
-    ["GET", "/ui", (r) => page(r, "/ui")],
+    // The app's page, whichever short address it is asked at; the browser keeps what stood after the `#`, where the
+    // app reads a place an old bookmark named (ui/harness/lib/router.js `placeOfOld`).
+    ...["/", "/ui", "/ui/", "/ui/index.html"].map((p) => /** @type {import("./router.js").RouteRow} */ (["GET", p, (r) => toApp(r)])),
     ["GET", "/ui/:rest*", (r) => page(r, r.path)],
     ["GET", "/docs/:rest*", (r) => serveDoc(r.res, r.path, { req: r.req })],
   ]);

@@ -1,13 +1,13 @@
 // @ts-check
-// One settings editor for every screen (HarnessV3 Step 2 D13): the harness's setup sheets and the dashboard's session
-// and project panels all mount this. The section and row builders are here; the knobs knowledge lives beside them in
+// One settings editor for every screen (HarnessV3 Step 2 D13): the app's setup sheets, a session's and a
+// project's panels all mount this. The section and row builders are here; the knobs knowledge lives beside them in
 // knobs.js. `mode` decides what a row writes and shows: `session` — every knob, a badge saying where each value comes
 // from, a reset per knob; `project` — the repo knobs of a project's own layer. The `doc` shape per mode: session —
 // `GET /api/sessions/:id/settings` (flat, sources, layers); project — `GET /api/projects/:id/settings` (layer +
 // resolved.flat/sources).
 import { h } from "../dom.js";
 import { fmt, keyBeside } from "../format.js";
-import { SECTIONS, knobsOf, sectionLive, labelOf, knobWords, editorFor, formatValue, parseInput, ruleLine, hookLine, docParts, docWords } from "./knobs.js";
+import { knobsOf, sectionLive, labelOf, knobWords, editorFor, formatValue, parseInput, ruleLine, hookLine, docParts, docWords } from "./knobs.js";
 
 // The hands the loop has today; the schema's list (`loop.tools` options) also names the ones a later phase brings,
 // drawn as switches that do not move yet.
@@ -211,17 +211,7 @@ export function sectionCard(section, doc, cb, extras, { mode = "session", filame
 }
 
 /**
- * The editor itself: the section cards of `doc` under `mode`, all of §5's sections or the named subset.
- * @param {{ doc: any, cb: EditorCallbacks, mode?: "session" | "project", sections?: string[] | null, extras?: Record<string, any>, filamentRuns?: boolean }} o
- */
-export function settingsEditor({ doc, cb, mode = "session", sections = null, extras = {}, filamentRuns = false }) {
-  const list = sections ? sections.map((id) => SECTIONS.find((/** @type {any} */ s) => s.id === id)).filter(Boolean) : SECTIONS;
-  return h("div", { class: `settings-ed is-${mode}` }, ...list.map((/** @type {any} */ s) => sectionCard(s, doc, cb, extras, { mode, filamentRuns })).filter(Boolean));
-}
-
-/**
- * The settings history: one line per change, newest first (shared by the harness's History tab and the dashboard's
- * session Settings).
+ * The settings history: one line per change, newest first (the History tab's).
  * @param {any} history
  */
 export function historyList(history) {

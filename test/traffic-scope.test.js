@@ -55,12 +55,12 @@ const reqs = async (qs = "") => (await get(`/api/requests?${qs}`)).requests;
 // ---------------------------------------------------------------- the classifier
 
 // (fails before: no — records from the old console keep their source and their share of usage)
-test("old console Assistant calls retain their Traffic label and Usage totals", () => {
+test("the old Assistant's calls retain their Traffic label and Usage totals", () => {
   const u = new UsageStore({ dataDir, options: { logFile: "", broadcast: false, keepLastRequests: 5 } });
   const r = u.start({ format: "anthropic", model: "m", upstream: "u1", ua: "filament-assistant/0.1" });
   u.finish(r, { status: "ok", httpStatus: 200, tokens: { input: 10, output: 5 } }, {});
   assert.equal(recordSource(r), "assistant");
-  assert.equal(TRAFFIC_SOURCES.assistant.label, "Console assistant");
+  assert.equal(TRAFFIC_SOURCES.assistant.label, "Assistant");
   assert.equal(recordInScope(r, "client"), true);
   const counts = u.summary(24 * 3600 * 1000).byClient["filament-assistant"];
   assert.equal(counts.requests, 1);
@@ -239,126 +239,4 @@ test("a source or purpose filter implies scope=all, so it can never silently ret
   assert.ok(byPurpose.length >= 1, `?purpose=compact with no scope finds the compaction calls (${byPurpose.length})`);
   const contradictory = await reqs("limit=50&scope=client&source=memory");
   assert.equal(contradictory.length, 0, "an explicit scope is respected even when it cannot match");
-});
-
-test("the dashboard reads the response shapes the server actually sends", () => {
-  // app.js has no test seam, so a wrong key is silent: the Live tab read `(await api("/live")).live` while the
-  // endpoint returns `{ active, agents }`, so it would have rendered "Nothing in flight" forever with every test green.
-  // These assertions compare the two files as text, which is the only way to catch that class without a browser.
-  const ui = uiSrc();
-  // The routes are the table rows of http/admin/* (Phase 4.2); the seam reads them all.
-  const srv = ["system", "traffic", "config", "upstreams", "memory"]
-    .map((f) => readFileSync(new URL(`../src/http/admin/${f}.js`, import.meta.url), "utf8"))
-    .join("\n");
-  assert.ok(/"\/live",[\s\S]{0,200}active: nestLive\(usage\.live\(\)/.test(srv), "the server's /live answers with `active` (each request nested under its turn, R6)");
-  assert.ok(/api\("\/live"\)\)\.active/.test(ui), "and the UI reads `active`, not some other key");
-  assert.ok(!/api\("\/live"\)\)\.live\b/.test(ui), "no stale read of a `.live` key that does not exist");
-  // Same discipline for the other two feeds the new tabs depend on.
-  assert.ok(/"\/ops\?/.test(ui) && /"\/ops",/.test(srv), "the System tab's endpoint exists on both sides");
-  assert.ok(/"\/acp\/status"/.test(ui) && /"\/acp\/status",/.test(srv), "and so does the Agents tab's");
-  // (fails before: yes — the owner's rules of 10-31 took /trim, whose passes the Compactions tab listed)
-  assert.ok(!/"\/trim\/passes/.test(ui) && !/"\/trim\/passes",/.test(srv), "no Compactions tab, and no route for it");
-  // The Live tab's engine panel: pinned from BOTH ends, because this was the one Phase E deliverable that shipped
-  // code-present but unobserved (no scratch had Mnemosyne installed, so `installed:false` and the section correctly
-  // rendered nothing — which looks identical to a view that reads the wrong keys).
-  assert.ok(/"\/jobs",/.test(srv), "the server has the cheap /jobs endpoint");
-  const lvAt = ui.indexOf("function liveView");
-  assert.ok(lvAt > 0, "found liveView");
-  const lv = ui.slice(lvAt, lvAt + 4000);
-  assert.ok(/api\("\/jobs"\)/.test(lv), "and the Live tab polls it");
-  assert.ok(!/api\("\/memory\/status"\)/.test(lv), "not the heavy /memory/status, which runs nine archive COUNT(*) scans every 1.5 s");
-  for (const f of ["eng.pending", "eng.calls", "eng.state"]) assert.ok(lv.includes(f), `the Live tab renders ${f}, which engineLive() supplies`);
-  assert.ok(/calls in flight/.test(lv), "and labels the in-flight count in words, not just a number");
-  // The WIRING, not just the endpoints. A tab's loader once was defined, its route worked, the e2e tests passed —
-  // and nothing ever called it, so the tab rendered "No compactions yet" forever with 465 tests green.
-  // A shape test cannot catch that; only asserting the loader is invoked can.
-  const at = ui.indexOf("async function loadAll");
-  assert.ok(at > 0, "found loadAll");
-  const boot = ui.slice(at, at + 4000); // loadAll is long; a too-small window here would report a false failure
-  for (const fn of ["loadRequests()", "loadOps()"]) {
-    assert.ok(boot.includes(fn), `loadAll must call ${fn}, or the tab it feeds is permanently empty`);
-  }
-  // And the tab must actually consume what the loader stored.
-  assert.ok(/state\.ops\b/.test(ui) && /opsTable\(/.test(ui), "the System tab reads state.ops");
-});
-
-// (fails before: yes — the owner's word of 11-05: a price card's maxConcurrency capped nothing, yet the catalogue showed
-// it as the model's cap) No concurrency column: a model's agents at once is its row's, under its provider in Settings.
-test("the Models catalogue carries no concurrency column; the health table shows each model's learned cap", () => {
-  const ui = uiSrc();
-  assert.ok(!ui.includes('"concurrency"'), "no catalogue header names the column");
-  assert.ok(!ui.includes("max_concurrency"), "nothing reads a price card's cap");
-  assert.ok(/hb\?\.ceilings\?\.length/.test(ui) && ui.includes("concurrent"), "the health table shows each model's learned concurrency cap");
-  assert.ok(/Clear the cooldown and any learned concurrency cap/.test(ui), "reset forgets the learned cap, not only the cooldown");
-});
-
-test("Traffic's filter defaults cover every key the view reads, and nothing builds a partial filter", () => {
-  const src = uiSrc();
-  // Comments are stripped first: the rule is written down in a comment that quotes the forbidden pattern verbatim,
-  // and a guard that trips over its own documentation is a guard nobody keeps.
-  const code = src.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
-  assert.equal(/\(state\.reqFilter \|\|= \{\}\)/.test(code), false, "no caller may build a partial reqFilter object; use setReqFilter()");
-  const defaults = src.match(/const REQ_FILTER_DEFAULTS = \{([^}]*)\}/)?.[1];
-  assert.ok(defaults, "REQ_FILTER_DEFAULTS is the one place the defaults are written down");
-  const keys = new Set([...defaults.matchAll(/(\w+):/g)].map((m) => m[1]));
-  const from = src.indexOf("export function requests");
-  const to = src.indexOf("\nexport function ", from + 10);
-  assert.ok(from > 0 && to > from, "found the Traffic view");
-  const view = src.slice(from, to);
-  assert.ok(view.includes("setReqFilter()"), "the view builds its filter through setReqFilter, so the defaults are merged");
-  const used = new Set([...view.matchAll(/\bF\.(\w+)/g)].map((m) => m[1]));
-  const missing = [...used].filter((k) => !keys.has(k));
-  assert.deepEqual(missing, [], `views.requests reads F.${missing.join(", F.")} with no default, so it is undefined on a fresh session`);
-  // Every tab that is NOT a list of model calls must be excluded from isRequestView, or it inherits the status,
-  // upstream, source and grouping controls — which do nothing there. This is the assertion that catches a dropped
-  // `&& !isLiveTab`: that edit was silently lost once and shipped the Live tab wearing the request filters.
-  const ivLine = view.split("\n").find((l) => l.includes("const isRequestView"));
-  assert.ok(ivLine, "isRequestView is defined once, not re-derived per control");
-  for (const flag of ["isOpsTab", "isAgentsTab", "isLiveTab"]) {
-    assert.ok(ivLine.includes(`!${flag}`), `isRequestView must exclude ${flag}, or that tab shows filters that do nothing`);
-  }
-  assert.ok(view.includes("isRequestView || isAllTab ? ["), "and the toolbar is driven by it rather than a hand-written list of tabs");
-});
-
-test("the drawer explains a withheld body instead of naming the wrong knob", () => {
-  // The docs promise this. Before the fix the drawer said "Bodies not stored (observability.storeBodies)" even when
-  // storeBodies was `full` and the real reason was storeInternalBodies — advice that changes nothing.
-  const src = uiSrc();
-  assert.ok(src.includes("d.bodyWithheld ||"), "the drawer renders the record's own reason");
-  const at = src.indexOf("d.bodyWithheld ||");
-  assert.ok(at > 0 && at > src.indexOf("function openRequest"), "and it is inside the request drawer, not only in a row tooltip");
-});
-
-test("the Agents tab renders agent operations as history, not only the live snapshot", () => {
-  // `/api/acp/status` is a snapshot: it can say what is true right now but never what happened. The lifecycle
-  // operations are the durable half, and agentsView is browser-only with no test seam — so a section that reads the
-  // wrong key renders nothing and looks exactly like "no agent activity yet". This pins the keys against the shape
-  // OpLog.record actually produces (kind/sub/level/title/detail/ref), which the e2e test in acp.test.js proves exists.
-  const src = uiSrc();
-  const from = src.indexOf("function agentsView");
-  const to = src.indexOf("\nfunction ", from + 10);
-  assert.ok(from > 0 && to > from, "found agentsView");
-  const view = src.slice(from, to);
-  assert.ok(view.includes('filter((o) => o.kind === "agent")'), "the section reads the agent operations out of state.ops");
-  assert.ok(view.includes("state.ops"), "from the shared operation feed the SSE stream and loadOps both fill");
-  for (const key of ["o.ts", "o.title", "o.sub", "o.level", "o.detail", "o.ref?.upstreamId"]) {
-    assert.ok(view.includes(key), `agentsView renders \`${key}\`, a field OpLog.record actually sets`);
-  }
-  assert.ok(/Agent activity/.test(view), "and the section is titled, so it is findable on a long page");
-  // The producer is only useful if the chip is not dimmed: `wired` comes from the server, so a kind the server has
-  // not wired shows an honest "nothing emits this yet" chip instead of an empty list that looks like missing data.
-  assert.ok(src.includes("state.opWired"), "the chip row knows which kinds have a producer");
-  assert.ok(/class: `\$\{shownKinds\.has\(k\) \? "active" : ""\}\$\{wired \? "" : " unwired"\}`/.test(src), "and dims the ones that do not");
-  // The tab holds two kinds of row, so the badge and the export both have to count both. A badge that counted only the
-  // turns read "Agents · 3" on a tab showing nine rows, and Export handed back a file missing every permission
-  // decision and process exit on screen — found in the browser, pinned here so it cannot quietly come back.
-  const at = src.indexOf("const TAB_COUNTS");
-  assert.ok(at > 0, "found the tab-count map");
-  const counts = src.slice(at, at + 1200);
-  assert.match(counts, /agents: all\.filter\(\(r\) => r\.acp\)\.length \+ \(state\.ops \|\| \[\]\)\.filter\(\(o\) => o\.kind === "agent"\)\.length/,
-    "the Agents badge counts turns AND lifecycle events");
-  assert.ok(/const agentRows = isAgentsTab/.test(src), "the Agents rows are merged for Export and Show-more");
-  const vrAt = src.indexOf("const visRows");
-  assert.ok(vrAt > 0, "found visRows");
-  assert.ok(src.slice(vrAt, vrAt + 400).includes("isAgentsTab ? agentRows"), "and visRows actually uses the merged set, not the turns alone");
 });

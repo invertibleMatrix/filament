@@ -346,19 +346,6 @@ export function toolLabel(name, args, state = "done") {
   return `${ed}${base}`.trim();
 }
 
-/**
- * The result half of a finished stub: `→ exit 0`, `→ 584 lines`, `→ +38 −6` when the event carries it.
- * @param {any} e  a tool-end event
- */
-export function toolResultHint(e) {
-  if (!e || e.ok == null) return "";
-  if (!e.ok) return "";
-  const parts = [];
-  if (e.chars != null) parts.push(e.chars > 4000 ? `${Math.round(e.chars / 100) / 10}k chars` : `${e.chars} chars`);
-  if (e.ms != null && e.ms >= 1000) parts.push(`${(e.ms / 1000).toFixed(1)} s`);
-  return parts.length ? ` → ${parts.join(" · ")}` : "";
-}
-
 /** How near the bottom is at the latest turn. */
 export const AT_END_PX = 40;
 
@@ -2464,17 +2451,6 @@ export function turnPhaseWords(phase) {
   if (phase.method === "own") return "compacting first — the agent is compacting its own context; your message goes to it once that's done";
   const how = phase.method === "fold" ? "folding the older turns" : "summarizing the history";
   return `compacting first — ${how}; the model is asked once it's done`;
-}
-
-/**
- * What the session's compaction method does, in the widgets' words: at the line (the Compaction header) and on
- * request (Compact now's tooltip). Any method but the instant fold is one summary.
- * @param {string | null | undefined} method
- * @returns {{ line: string, now: string }}
- */
-export function compactionMethodWords(method) {
-  if (method === "fold") return { line: "Folds the older turns at the line", now: "Fold the older turns — local, no model call; the next request carries the folds" };
-  return { line: "Summarizes the history at the line", now: "Summarize every finished turn into one — the next request starts from the summary" };
 }
 
 /**

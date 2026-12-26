@@ -11,8 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
-import { createConfigStore, redactConfig } from "../src/services/config/store.js";
-import { testUpstream } from "../src/app/upstream-test.js";
+import { createConfigStore } from "../src/services/config/store.js";
 import { defaultConfig } from "../src/config.js";
 import { createProviders } from "../src/app/providers.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -184,39 +183,15 @@ test("Settings › Providers says a key this secret.key cannot read is stored an
   }
 });
 
-// (fails before: yes — the bug hunt of 10-30: the console's Test of an upstream renamed on its card, not yet saved,
-// looked for its key under the new id and ran with none)
-test("Test after an unsaved rename on the card runs with the key kept under the id it was read with", async () => {
-  const up = await provider();
-  const shim = await startApp({ configure: (c) => {
-    c.upstreams.push({ id: "zz", type: "openai-compatible", baseUrl: `${up.url}/v1`, apiKey: KEY, enabled: true });
-  } });
-  try {
-    const page = (await call(shim, "/api/state")).body.config.upstreams.find((/** @type {any} */ u) => u.id === "zz");
-    up.reset();
-    const r = await call(shim, "/api/upstreams/test", { upstream: { ...page, id: "zz2", renamedFrom: "zz" } });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.ok(up.received.some((c) => c.headers.authorization === `Bearer ${KEY}` || c.headers["x-api-key"] === KEY), JSON.stringify(up.received.map((c) => [c.path, c.headers.authorization || c.headers["x-api-key"] || null])));
-  } finally {
-    await shim.stop();
-    await up.close();
-  }
-});
-
 // (fails before: yes — the bug hunt of 10-30: a Test asked for the models with the key alone, never the provider's own
-// extra headers, so one that asks for a stored header of its own failed its Test, from the console and the harness)
-test("a provider's Test sends its own extra headers, a stored one as stored: from the console's form copy and from Settings › Providers", async () => {
+// extra headers, so one that asks for a stored header of its own failed its Test)
+test("a provider's Test sends its own extra headers, a stored one as stored", async () => {
   const up = await provider();
   const shim = await startApp({ configure: (c) => {
     c.upstreams.push({ id: "hz", type: "openai-compatible", baseUrl: `${up.url}/v1`, apiKey: KEY, headers: { "X-Gateway-Token": "gw-secret-1", "X-Org": "acme" }, enabled: true });
   } });
   const sent = () => up.received.filter((c) => c.kind === "models").map((c) => [c.headers["x-gateway-token"], c.headers["x-org"], c.headers.authorization]);
   try {
-    const page = (await call(shim, "/api/state")).body.config.upstreams.find((/** @type {any} */ u) => u.id === "hz");
-    assert.equal(page.headers["X-Gateway-Token"], "__SECRET__");
-    up.reset();
-    assert.equal((await call(shim, "/api/upstreams/test", { upstream: page })).status, 200);
-    assert.deepEqual(sent(), [["gw-secret-1", "acme", `Bearer ${KEY}`]], "the console's Test");
     up.reset();
     assert.equal((await call(shim, "/api/upstreams/hz/test")).status, 200);
     assert.deepEqual(sent(), [["gw-secret-1", "acme", `Bearer ${KEY}`]], "Settings › Providers' Test");
@@ -224,27 +199,6 @@ test("a provider's Test sends its own extra headers, a stored one as stored: fro
     await shim.stop();
     await up.close();
   }
-});
-
-// (fails before: yes — the bug hunt of 10-30: the console's Test of a coding agent launched it with its stored
-// environment credential as the text "__SECRET__")
-test("Test puts each stored secret of a form copy back from the upstream it was read as — a coding agent's environment and its MCP servers', a sign-in's tokens — and one kept nowhere goes as nothing", async () => {
-  const saved = [
-    { id: "cur", type: "acp", acp: { command: "agent", env: { CURSOR_API_KEY: "ck-1", LOG_LEVEL: "info" }, mcpServers: [{ name: "gh", command: "npx", env: { GITHUB_TOKEN: "ghp-1" } }] } },
-    { id: "qd", type: "qoder", apiKey: "", qoder: { authMethod: "device", accessToken: "at-1", refreshToken: "rt-1", userId: "u1" } },
-    { id: "gw", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", headers: { Authorization: "Bearer gw-h" } },
-  ];
-  const config = { get: () => ({ upstreams: saved }) };
-  /** @type {any[]} */
-  const got = [];
-  const destinationFor = (/** @type {any} */ u) => ({ test: async () => (got.push(u), { ok: true }) });
-  const forms = redactConfig({ upstreams: saved }).upstreams;
-  forms[2].headers = { "X-Api-Key": "__SECRET__" };
-  for (const form of forms) await testUpstream(form, config, destinationFor);
-  assert.deepEqual(got[0].acp.env, { CURSOR_API_KEY: "ck-1", LOG_LEVEL: "info" });
-  assert.deepEqual(got[0].acp.mcpServers[0].env, { GITHUB_TOKEN: "ghp-1" });
-  assert.deepEqual([got[1].qoder.accessToken, got[1].qoder.refreshToken], ["at-1", "rt-1"]);
-  assert.deepEqual(got[2].headers, { "X-Api-Key": "" }, "never the placeholder's text");
 });
 
 test("POST /api/upstreams adds a provider, its prefix route at the top, its hidden list and the catalogue's hints; the key is sealed and never answered (HC-29, fails before: yes — no route)", async () => {

@@ -4,7 +4,7 @@
 // for under, where its key comes from, and the capability hints its model rows start with. What makes "paste a key"
 // enough — Z.AI's /v4 base, Gemini's full endpoint, DashScope's workspace host — lives here, so nobody learns it the
 // hard way. Every address was checked against the provider's own documentation on 2026-10-01 (HarnessV3 §17).
-// The dashboard reads it through GET /api/providers; the probe (POST /api/providers/probe) reads it here.
+// The app reads it through GET /api/providers; the probe (POST /api/providers/probe) reads it here.
 
 /**
  * @typedef {{ id: string, label: string, baseUrl: string, billing: "metered" | "plan", modelsPath?: string,

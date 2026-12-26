@@ -34,23 +34,6 @@ export function costWords(paid, list, { usd = fmt.usd } = {}) {
 }
 
 /**
- * A rollup row's three figures (the daily store's `cost`/`costN`, `listCost`/`listCostN`, `planListCost`): paid, at
- * list price, and saved by plans (the list figure of the requests a plan paid $0 for) — "–" where nothing counted.
- * `unlisted` says how many of its requests carry no list figure (their model has no price card).
- * @param {any} r
- * @returns {{ paid: string, list: string, saved: string, unlisted: number }}
- */
-export function rollupCosts(r) {
-  const listN = Number(r?.listCostN) || 0;
-  return {
-    paid: r?.costN ? fmt.usd(r.cost) : "–",
-    list: listN ? fmt.usd(r.listCost) : "–",
-    saved: listN && Number(r.planListCost) > 0 ? fmt.usd(r.planListCost) : "–",
-    unlisted: Math.max(0, (Number(r?.requests) || 0) - listN),
-  };
-}
-
-/**
  * The per-model figures of a session's spend ledger (`usage.byModel`, Providers P4), the biggest list figure first:
  * each with its tokens, and how many of its requests had no list price when they ran (`unlisted`), which its figures
  * leave out.
@@ -65,16 +48,3 @@ export function byModelRows(usage) {
   return { rows };
 }
 
-/**
- * The request drawer's sentence: how the request was billed, with its two figures. A request still running has no
- * billing yet, so its cost reads as it stands.
- * @param {any} r  a request record
- */
-export function billingWords(r) {
-  const list = typeof r?.listCost === "number" ? r.listCost : null;
-  if (r?.billing === "plan") return `On a plan: paid ${fmt.usd(Number(r.cost) || 0)}${list != null ? ` · ${fmt.usd(list)} at list price` : " · no list price (nobody prices this model here)"}.`;
-  const paid = typeof r?.cost === "number" ? fmt.usd(r.cost) : "no price known";
-  const charged = r?.costSource === "provider" ? " (the provider's own charge)" : "";
-  const both = listDiffers(r?.cost, list) ? ` paid${charged} · ${fmt.usd(/** @type {number} */ (list))} at list price` : charged;
-  return r?.billing === "metered" ? `Billed per token: ${paid}${both}.` : `Cost ${paid}${both}.`;
-}

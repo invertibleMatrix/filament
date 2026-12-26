@@ -719,20 +719,7 @@ test("through the server: armed only once it listens and only when asked; the en
   // (the call sits in a try since HarnessV3-Native NA2: a config that does not read fails in one line)
   // (telemetry: true since the usage stats: the CLI is also the one maker that sends them, test/telemetry.test.js)
   assert.match(bin, /\bapp = createApp\(\{ dataDir, overrides: \{[^}]*\}, autoInstall: true, supervisor(?:, telemetry: true)? \}\);/, "the CLI arms the install");
-  assert.match(bin, /if \(engine\?\.state === "installing"\) console\.log\("  memory      : installing its engine in the background; the console shows how far it is"\);/);
-});
-
-// (fails before: yes — HarnessV4_Tasks U1; HarnessV3-FailurePoints §14.4: the route stood since FP-D3 and no page
-// called it — an install with no clock, stuck on a download, could be ended only from a terminal)
-test("the dashboard's job panel: Stop while an engine job that can be stopped runs, and one the person stopped reads stopped, never failed (source contract)", () => {
-  const app = readFileSync("src/ui/app.js", "utf8");
-  const panel = app.slice(app.indexOf("function memJobPanel(job, onDone) {"), app.indexOf("// Get started's facts"));
-  assert.match(panel, /const stop = async \(\) => \{ stopping = true; draw\(shown\); try \{ const r = await api\(`\/memory\/jobs\/\$\{encodeURIComponent\(job\.id\)\}\/stop`, \{ method: "POST" \}\); if \(!r\?\.stopped\) \{ stopping = false; toast\("It had ended already"\); \} \} catch \(\/\*\* @type \{any\} \*\/ e\) \{ stopping = false; draw\(shown\); toast\(e\.message, "err"\); \} \};/);
-  assert.match(panel, /!done && !err && j\.stoppable \? h\("button", \{ class: "sm", disabled: stopping \? "" : null, title: "[^"]+", onclick: stop \}, stopping \? "Stopping…" : "Stop"\) : null\)/);
-  assert.match(panel, /stopped = err && !!j\.stopped;/);
-  assert.match(panel, /: stopped \? h\("span", \{ class: "pill" \}, "stopped"\) : err \? h\("span", \{ class: "pill err" \}, "failed"\)/);
-  assert.match(panel, /stopped \? h\("span", \{ class: "muted" \}, `You stopped it\$\{cur \? ` at its \$\{cur\} step` : ""\}\. Start it again when you want\.`\) : err \|\| refused \?/);
-  assert.match(panel, /: j\.stopped \? `\$\{titleFor\(j\.kind\)\}: stopped` : `\$\{titleFor\(j\.kind\)\} failed: /);
+  assert.match(bin, /if \(engine\?\.state === "installing"\) console\.log\("  memory      : installing its engine in the background; Settings › Memory shows how far it is"\);/);
 });
 
 // (fails before: yes — HarnessV4_Tasks U1: the service had no restart of its engine)
@@ -757,32 +744,6 @@ test("the person restarts the engine: its calls in flight are cut and it is back
   } finally {
     await t.done();
   }
-});
-
-// (fails before: yes — HarnessV4_Tasks U1: no page offered it)
-test("the pages offer Restart where the engine shows: Memory's engine controls while it is on and installed, and the Live tab's engine panel (source contract)", async () => {
-  const { RESTART_WORDS, restartEngine } = await import("../src/ui/lib/engine.js");
-  assert.match(RESTART_WORDS, /^End the engine's process and start it again — for an engine that hangs: /);
-  /** @type {any[]} */
-  const said = [];
-  const toast = (/** @type {string} */ words, kind = "ok") => { said.push([words, kind]); };
-  /** @type {any[]} */
-  const asked = [];
-  assert.equal(await restartEngine({ api: async (path, init) => (asked.push([path, init.method]), { restarted: true, cut: 2, state: "ready" }), toast }), true);
-  assert.equal(await restartEngine({ api: async () => ({ restarted: true, cut: 1 }), toast }), true);
-  assert.equal(await restartEngine({ api: async () => ({ restarted: true, cut: 0 }), toast }), true);
-  assert.equal(await restartEngine({ api: async () => { throw new Error("memory is off: no engine runs"); }, toast }), false);
-  assert.deepEqual([asked, said], [[["/memory/engine/restart", "POST"]], [
-    ["Memory engine restarted — 2 calls in flight ended", "ok"],
-    ["Memory engine restarted — 1 call in flight ended", "ok"],
-    ["Memory engine restarted", "ok"],
-    ["The memory engine was not restarted: memory is off: no engine runs", "err"],
-  ]]);
-  const page = readFileSync("src/ui/pages/memory.js", "utf8");
-  assert.match(page, /e\.installed && st\.enabled \? h\("button", \{ class: "sm", disabled: running \? "" : null, title: RESTART_WORDS, onclick: async \(\/\*\* @type \{any\} \*\/ ev\) => \{ const b = ev\.currentTarget; b\.disabled = true; b\.textContent = "Restarting…"; await restartEngine\(\{ api, toast \}\); state\.memStatus = null; drawCtl\(\); \} \}, "Restart"\) : null,/);
-  const app = readFileSync("src/ui/app.js", "utf8");
-  assert.match(app, /const restart = async \(\) => \{ state\.engineRestarting = true; draw\(\); await restartEngine\(\{ api, toast \}\); state\.engineRestarting = false; draw\(\); \};/);
-  assert.match(app, /h\("button", \{ class: "sm", style: "margin-left:8px", disabled: state\.engineRestarting \? "" : null, title: RESTART_WORDS, onclick: restart \}, state\.engineRestarting \? "Restarting…" : "Restart engine"\)/);
 });
 
 // (fails before: yes — a fresh install's first chat, 10-27: the engine's install finishing started memory again, which

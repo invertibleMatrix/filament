@@ -1,21 +1,18 @@
 // @ts-check
 // The Tune sheet (HarnessV3 §15 item 93; HarnessV4_Settings_Plan HS-D1): what one model can do at a provider, part by
 // part, its list price included (the sheet's "Pricing — for analytics", Providers P2; a row's old maxConcurrency is
-// kept as it is and caps nothing: a model's agent limit is its row's on Settings › Providers). Both faces open
-// it — the console's Upstreams page in its drawer, the harness's Settings › Providers in a sheet — and each hands it a
-// kit: its `h`, how it opens a sheet and asks before edits are dropped, and its buttons. What Apply does is the
-// caller's: the console puts the row in its unsaved changes, the harness saves it at once. The sheet previews what
-// the harness's model picker will offer before anything is applied: POST /api/models/caps answers from the draft row.
+// kept as it is and caps nothing: a model's agent limit is its row's on Settings › Providers). Settings › Providers
+// opens it in a sheet and hands it a kit: its `h`, how it opens a sheet and asks before edits are dropped, and its buttons. What Save does is the
+// caller's. The sheet previews what the model picker will offer before anything is applied: POST /api/models/caps answers from the draft row.
 import {
   TUNE_FIELDS, PRICE_FIELDS, LEVELS, LEVEL_WORDS, SOURCE_WORDS, SOURCE_LONG, windowChoices, windowWithCost, windowsText,
   winWords, tokens, levelList, parseWindows, statedIn, priceWords, carriedPrices, normPrice, fmtPrice,
 } from "./model-caps.js";
 
 /**
- * What a face gives the sheet. `open` shows the sheet's box under its title and answers how to close it: unforced, it
- * asks first while `dirty()` (in the face's own words, with `discard`); forced, it just closes. `applyLabel` names
- * the button that hands the row over in the face's words — the console's Apply puts it in its unsaved changes, the
- * harness's Save writes it at once.
+ * What the page gives the sheet. `open` shows the sheet's box under its title and answers how to close it: unforced, it
+ * asks first while `dirty()` (in the page's own words, with `discard`); forced, it just closes. `applyLabel` names
+ * the button that hands the row over.
  * @typedef {{
  *   h: (tag: string, attrs?: any, ...kids: any[]) => any,
  *   open: (title: string, box: HTMLElement, guard: { dirty: () => boolean, discard: string }) => { close: (force?: boolean) => void },
@@ -26,7 +23,7 @@ import {
 
 /**
  * The Tune sheet: what one model can do at this upstream, part by part. Each part is Automatic — the provider's list,
- * the Rules page or Filament's built-ins, whichever knows — until it is set here; the preview at the foot says what the
+ * Settings › All settings or Filament's built-ins, whichever knows — until it is set here; the preview at the foot says what the
  * harness's picker will offer and is asked of the server as the sheet changes. Its last part is the model's list price
  * (Providers P2). Apply hands the row to `o.onApply` — `row: null` when nothing is left on it — and the
  * sheet closes once that is done; a failure stays on the sheet, said. A field of the row the sheet does not own is
@@ -249,7 +246,7 @@ export function openTune(o, kit) {
     }
     const allowed = entry?.policy?.effortAllowed;
     const cut = lv && Array.isArray(allowed) ? lv.filter((/** @type {string} */ l) => !allowed.includes(l)) : [];
-    if (cut.length) body.push(h("p", { class: "tune-help" }, `The Rules page allows no ${cut.map((/** @type {string} */ l) => LEVEL_WORDS[l] || l).join(" or ")}: the picker leaves ${cut.length === 1 ? "it" : "them"} out.`));
+    if (cut.length) body.push(h("p", { class: "tune-help" }, `Settings › All settings allows no ${cut.map((/** @type {string} */ l) => LEVEL_WORDS[l] || l).join(" or ")}: the picker leaves ${cut.length === 1 ? "it" : "them"} out.`));
     return section("Reasoning", words, () => srcPill("efforts", entry?.caps?.effort?.source ?? null), ...body);
   };
 
@@ -601,7 +598,7 @@ export function openTune(o, kit) {
   const paint = () => {
     live = [];
     box.replaceChildren(...[
-      o.pricingOnly ? h("p", { class: "muted small tune-intro" }, "Provider: ", h("b", {}, u.name || u.id)) : h("p", { class: "muted small tune-intro" }, "What this model can do at ", h("b", {}, u.name || u.id), ". Each part is Automatic — the provider's own model list, the Rules page or Filament's built-in knowledge, whichever knows — until you set it here."),
+      o.pricingOnly ? h("p", { class: "muted small tune-intro" }, "Provider: ", h("b", {}, u.name || u.id)) : h("p", { class: "muted small tune-intro" }, "What this model can do at ", h("b", {}, u.name || u.id), ". Each part is Automatic — the provider's own model list, Settings › All settings or Filament's built-in knowledge, whichever knows — until you set it here."),
       variants ? h("p", { class: "small tune-intro" }, `These ids are one family (${entry?.offer?.family}): the sheet sets its base row “${key}”, which covers every id that starts with it.`) : null,
       covered.length ? h("p", { class: "small tune-intro tune-covers" }, h("b", {}, "Also covers "), covered.slice(0, 6).map((n, i) => [i ? ", " : "", h("code", {}, n)]).flat(), covered.length > 6 ? ` and ${covered.length - 6} more` : "", `: a row keyed “${key}” speaks for every model whose name starts with it, so what you set here applies to ${covered.length === 1 ? "it" : "them"} too — unless ${covered.length === 1 ? "its" : "their"} own row says otherwise (tune ${covered.length === 1 ? "it" : "one"} to give it one).`) : null,
       ...(o.pricingOnly ? [] : [reasoning(), fast(), flex(), thinking(), tools(), windows(), inputLimit(), output()]),

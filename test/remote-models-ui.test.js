@@ -14,16 +14,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { textOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp } from "./helpers/app.js";
-import { banners, every, flip, hasClass, isOn, isStill, openMachines, pick, press, pressAt, rowAround, rowAt, subOf, switchOf, unfoldThere } from "./helpers/machines-page.js";
+import { banners, every, flip, isOn, isStill, openMachines, pick, press, pressAt, rowAround, rowAt, subOf, switchOf, unfoldThere } from "./helpers/machines-page.js";
 import { MODELS_LABEL, modelsWords } from "../src/ui/harness/settings/machine-words.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createMachineAgents } from "../desktop/lib/machine-agents.js";
-import { bindUi, state as runtimeState } from "../src/ui/runtime.js";
-import { upstreams as upstreamsPage } from "../src/ui/pages/destinations.js";
-import { fmt } from "../src/ui/lib/format.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const T0 = Date.parse("2026-11-08T12:00:00Z");
@@ -206,7 +203,7 @@ const MODELS = "Use its models and keys (Mac mini)";
 /** This Filament's upstream of Mac mini's models. */
 const UP = { id: "mac-mini", name: "Mac mini", type: "filament", machine: "m-mac" };
 /** Why a removal is refused, as the server says it (providers.js `remove`). */
-const ROUTE_NAMES = "A route of yours names Mac mini: mac-mini/glm-5.3. Remove it too, or change it in the console first.";
+const ROUTE_NAMES = "A route of yours names Mac mini: mac-mini/glm-5.3. Remove it too, or change it in Settings › All settings first.";
 
 test("the page's switch: on a machine whose agents' device is kept, Use its models and keys; on, the app switches the grant there and this Filament adds its upstream; off, the grant off and the upstream removed; still where nothing is kept, said why", async () => {
   const p = await open({ rows: [MAC, { id: "m-box", name: "Build box", on: false, models: false, kept: false, ready: true, words: null }] });
@@ -488,51 +485,4 @@ test("the picker: a machine whose models this Filament keeps and whose listing h
   } finally {
     doc.restore();
   }
-});
-
-// ---- the console --------------------------------------------------------------------------------------------------
-
-// (fails before: yes — every card's type list offered `filament`, and its card was a provider's, with an address and a key)
-test("the console offers no filament type to pick, and shows a machine's upstream read-only with its machine's name", () => {
-  /** @type {any} */
-  const state = runtimeState;
-  /** @type {any} */ (globalThis).location = { search: "" };
-  Object.assign(state, {
-    tab: "upstreams", addUp: false, addFlow: null, justAdded: null, dirty: false, requests: [], unreadable: [], _providers: { providers: [] },
-    schema: { upstreamTypes: { "openai-compatible": { label: "OpenAI-compatible server (…)", formats: ["openai"] }, filament: { label: "Another machine's Filament (its models, by this machine's agents' device there)", formats: ["anthropic", "openai"], machine: true } }, upstream: {} },
-  });
-  bindUi({
-    h: fakeH, fmt,
-    api: async (/** @type {string} */ path) => (path.startsWith("/models") ? { models: [], upstreams: {} } : path.startsWith("/usage") ? { total: { rows: [] } } : {}),
-    toast: () => {}, render: () => {}, markDirty: () => {},
-    input: (/** @type {any} */ u, /** @type {string} */ k, /** @type {string} */ ph) => fakeH("input", { value: u[k] || "", placeholder: ph, "data-field": k }),
-    idInput: () => fakeH("input"), flatten: (/** @type {any} */ o) => o || {}, openRulesDrawer() {}, mergedRules() {}, removeUpstream() {},
-    goto: (/** @type {string} */ _t, /** @type {string} */ l) => fakeH("a", {}, l), intro: (/** @type {string} */ _id, /** @type {any[]} */ ...k) => fakeH("div", {}, ...k), md: (/** @type {string} */ s) => s,
-    store: { get: () => null, set() {} }, pingResult: () => fakeH("span"),
-  });
-  const ups = [
-    { id: "zai", name: "Z.AI", type: "openai-compatible", baseUrl: "https://example.test/v1" },
-    { id: "workstation", name: "Workstation", type: "filament", machine: "11111111-1111-4111-8111-111111111111", enabled: true, billing: "plan" },
-  ];
-  const routes = [{ match: "zai/*", upstream: "zai", upstreamModel: "{1}", enabled: true }, { match: "workstation/*", upstream: "workstation", upstreamModel: "{1}", enabled: true }];
-  /** @param {string} sel */
-  const page = (sel) => {
-    state.config = { upstreams: structuredClone(ups), routes: structuredClone(routes), rules: {} };
-    state.saved = structuredClone(state.config);
-    state.selUp = sel;
-    return upstreamsPage();
-  };
-  const zai = page("zai");
-  const options = every(zai, (n) => n.tag === "option").map((n) => n.attrs.value);
-  assert.ok(options.includes("openai-compatible") && !options.includes("filament"), `no filament to pick: ${options.join(", ")}`);
-
-  const ws = page("workstation");
-  const card = every(ws, (n) => hasClass(n, "machine-card"))[0];
-  assert.ok(card, "a card of its own");
-  assert.equal(every(ws, (n) => hasClass(n, "provider-card")).length, 0, "no provider's card");
-  assert.match(textOf(card), /Workstation/);
-  assert.match(textOf(card), /Another machine/);
-  assert.match(textOf(card), /workstation\//);
-  assert.match(textOf(card), /It is switched on and off in the app's Settings › Machines: pick Workstation, and Use its models and keys under what this computer may do there\./);
-  assert.equal(every(card, (n) => n.tag === "input" || n.tag === "select" || n.tag === "textarea").length, 0, "nothing to edit");
 });

@@ -23,7 +23,7 @@ import { chatLeftOutOf, turnMemState } from "./situate.js";
 /** @typedef {import("../../acp-turn.js").AcpTurnArgs} AcpTurnArgs */
 
 /** What a request's record names of whose it is, as the route stage starts it: its attempts' records name the same. */
-const LINEAGE = Object.freeze(["api", "replayOf", "agentOf", "subagentOf", "subagent", "forkFor", "jobId", "cwd"]);
+const LINEAGE = Object.freeze(["api", "agentOf", "subagentOf", "subagent", "forkFor", "jobId", "cwd"]);
 
 /**
  * A coding agent's attempt that failed before its first word, after model calls of its own (`spent`, as acp-turn.js

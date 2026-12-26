@@ -6,7 +6,7 @@
 # Filament's own name under localhost.
 # Windows PowerShell 5.1, no dependencies. Run with:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File filament-app.ps1
-# Options: -Page ui/harness.html   the page to open, once paired (default: the harness; "/" is the console; a full
+# Options: -Page ui/harness.html   the page to open, once paired (default: the harness; a full
 #                                  address opens as given, unpaired)
 #          -Browser edge|chrome    prefer one; default: Edge, then Chrome, then whichever is found
 #          -SharedProfile          use the browser's normal profile instead of the dedicated one
@@ -82,7 +82,6 @@ if (-not (Test-Server)) {
 $link = $null
 if ($Page -notmatch '^https?://' -and (Test-Server)) {
   if ($node) {
-    $words = @(if ($path -eq "") { "console" })
     Write-Host "asking Filament for this window's pairing link (while Filament opens its memory, this waits up to 30 s)"
     # Its stderr is the command line's words, never an error of this script's: a redirected stderr (an agent's shell)
     # would otherwise stop the call under "Stop" and lose the link. Its output read as the UTF-8 it is.
@@ -90,7 +89,7 @@ if ($Page -notmatch '^https?://' -and (Test-Server)) {
     $said = @(& {
       $ErrorActionPreference = "Continue"
       try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
-      & $node (Join-Path $root "bin\filament.js") --data-dir $dataDir open --no-open @words
+      & $node (Join-Path $root "bin\filament.js") --data-dir $dataDir open --no-open
     })
     try { [Console]::OutputEncoding = $enc } catch {}
     $link = $said | Where-Object { $_ -is [string] -and $_ -match '^https?://\S+/ui/pair\.html#code=' } | Select-Object -First 1

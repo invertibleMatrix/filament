@@ -9,7 +9,7 @@ import { flattenLayer, nestLayer } from "../../lib/settings/editor.js";
 import { settingChangeWords } from "./labels.js";
 
 /** Where a value comes from, as a row says it under All chats. */
-const FROM_ALL = Object.freeze({ yours: "Set for all chats", dashboard: "From the console's rules", default: "Filament's default" });
+const FROM_ALL = Object.freeze({ yours: "Set for all chats", dashboard: "From All settings", default: "Filament's default" });
 /** And under a project. */
 const FROM_PROJECT = Object.freeze({ project: "Set for this project", global: "From all chats", default: "Filament's default" });
 

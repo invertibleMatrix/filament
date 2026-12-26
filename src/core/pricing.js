@@ -184,7 +184,7 @@ function bracketWindow(model) {
 
 /**
  * The context window with the tier it came from — the one call every "which window applies, and do we trust it"
- * question goes through. `source`: "operator" the upstream's pricing table (the dashboard's word), "agent" the window a
+ * question goes through. `source`: "operator" the upstream's pricing table (the app's word), "agent" the window a
  * coding agent named for this model at the end of its turns (`named`: the caller's lookup, `agentWindowOf`), "endpoint"
  * the provider's own model listing, "builtin" Filament's shipped estimates — the window the id names itself
  * (`bracketWindow`) ahead of the row its name starts with —, null no window is known at all.

@@ -37,7 +37,7 @@ const isCeiling = (n) => typeof n === "number" && Number.isInteger(n) && n >= 1 
 const windowKey = (sent) => normalizeModelForPricing(sent).replace(/-(low|medium|high|xhigh|max)$/, "");
 
 // Config view for model discovery: ACP upstreams get their model list from the agent, not from HTTP.
-// Discovered model lists survive restarts (models-cache.json): the dashboard and /v1/models answer instantly from
+// Discovered model lists survive restarts (models-cache.json): the app and /v1/models answer instantly from
 // disk without starting an agent to serve a read.
 /**
  * @param {object} mc
@@ -123,7 +123,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
       : n;
     return contextWindowFor(sent, up?.pricing, up ? discoveredWindows(up.id) : null, agentWindowOf(up, sent), up);
   }
-  /** @param {boolean} force  the dashboard's Refresh; every other caller passes false and is served from disk */
+  /** @param {boolean} force  the app's Refresh; every other caller passes false and is served from disk */
   async function cfgForModels(force) {
     const upstreams = [];
     for (const u of config.get().upstreams || []) {
@@ -477,7 +477,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
    * until a newer list is known (a Refresh that worked since); `unasked` while nothing has asked it (its empty list
    * is no answer — HarnessV3-CodebasePass decision 6): an agent CLI or Qoder, which only a Refresh asks, until it
    * answered one; an HTTP provider with no list on this machine, which no save asked because it was set up outside
-   * the console (config.json by hand, or brought from another machine without models-cache.json: HarnessV3-Launch
+   * the app (config.json by hand, or brought from another machine without models-cache.json: HarnessV3-Launch
    * LD-D3); null when nothing.
    * @param {string} id @returns {{ asking: boolean, error?: string, at?: number, unasked?: boolean } | null}
    */

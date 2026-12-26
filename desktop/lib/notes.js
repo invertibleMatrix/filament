@@ -15,7 +15,7 @@
 
 /** The ids a running app remembers, the newest kept: Filament lists 100 alerts at the most. */
 const SEEN_MAX = 1000;
-/** The alerts not told: memory's are the harness's and the dashboard's. */
+/** The alerts not told: memory's are the harness's. */
 const UNTOLD = ["memory"];
 /** A failover is told once in this long: each request a backup serves is an alert of its own. */
 export const FAILOVER_QUIET_MS = 15 * 60_000;

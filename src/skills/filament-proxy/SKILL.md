@@ -1,6 +1,6 @@
 ---
 name: filament-proxy
-description: Load it when the person asks to connect a tool to Filament, route a model, add a provider, why a call failed or was not backed up, or what a request cost. It covers Filament as a model proxy other tools connect to (Claude Code, Codex, an Anthropic or OpenAI SDK pointed at one local address and key): the model name as a remote control (effort, fast, an agent's mode, its session); adding a provider step by step and each model's row; routes, upstreams, backups and failover; what Filament does when a provider is busy, silent, out of allowance or refusing (retries, can't serve, slots, restarts); rules and translation between formats; the console; the endpoints and admin API; how tokens, speed and cost are counted; and the proxy's security.
+description: Load it when the person asks to connect a tool to Filament, route a model, add a provider, why a call failed or was not backed up, or what a request cost. It covers Filament as a model proxy other tools connect to (Claude Code, Codex, an Anthropic or OpenAI SDK pointed at one local address and key): the model name as a remote control (effort, fast, an agent's mode, its session); adding a provider step by step and each model's row; routes, upstreams, backups and failover; what Filament does when a provider is busy, silent, out of allowance or refusing (retries, can't serve, slots, restarts); rules and translation between formats; every request and setting read back; the endpoints and admin API; how tokens, speed and cost are counted; and the proxy's security.
 ---
 
 # Filament as a model proxy
@@ -10,17 +10,17 @@ description: Load it when the person asks to connect a tool to Filament, route a
 1. One address for every tool: `http://127.0.0.1:20300`, speaking Anthropic Messages, OpenAI Chat Completions and
    OpenAI Responses; Filament translates where the upstream speaks the other.
 2. A tool sends Filament's **inbound key** (`Authorization: Bearer <key>` or `x-api-key`), never a provider's key.
-   The key is the person's to copy (Settings › Connect other apps, or the console's Home): never print it whole.
+   The key is the person's to copy (Settings › Connect other apps): never print it whole.
 3. Routes decide which upstream answers a model name: the first match, top to bottom.
 4. Backups are used only with failover on (`rules.resilience.failover`, off at first).
-5. In the console, edit routes and upstreams in **Destinations** and rules in **Settings**, then press
-   **Save changes**. The harness offers Settings › Providers (**Add a provider**, **Backups ›**, the failover
-   switch). You can also use the admin API or the CLI. `filament keys add` and `keys remove --also` make and remove a provider with its route,
+5. Settings › Providers adds a provider (**Add a provider**), sets a model's **Backups ›** and the failover switch;
+   Settings › **All settings** holds every rule, and **Edit as text** there the whole configuration, routes and
+   upstreams too. From a shell: `filament keys add` and `keys remove --also` make and remove a provider with its route,
    `filament keys set <id> <field> <value>` changes one field (`name`, `enabled`, `baseUrl`, `billing`,
    `hiddenModels`, `models`, `prefix`…; `keys show <id>` says them), `filament routes backups <model>
    <provider>=<model there>` sets a model's backups, `filament settings set rules.<path> <value>` a request rule
-   (`rules.resilience.failover true`), and `filament agents connect` / `agents off` a coding agent's. A route the
-   console set by hand stays the console's.
+   (`rules.resilience.failover true`), and `filament agents connect` / `agents off` a coding agent's. A route set by
+   hand is changed as text.
 6. Keys are typed by the person: `filament keys add <provider>`, or a new one with `filament keys set <id> key`
    (stars at a terminal, or piped in with `--key-stdin`). A key or a header's value is never a word on a command line.
 
@@ -167,15 +167,15 @@ A coding agent's account is under Settings › Coding agents instead, and every 
   Words that say the balance or plan itself is gone read "this account or its key has no balance or plan left to
   serve it": recharge it, or sign in with a key a plan covers. Filament holds it as *can't serve*: a spent allowance
   until the reset the provider gave, else 15 minutes; a refused account until it is fixed. Meanwhile sub-agents launch
-  on the next row of their list and a route's backups go first. The console's Home health panel says "can't serve ·
-  allowance used up · 14 min" with **reset**; a call that succeeds, a change of its key, address or type, or **reset**
-  lets it go, and for a coding agent a plan window that reset or a sign-in as another login.
+  on the next row of their list and a route's backups go first. Its page in Settings › Providers says "can't serve"
+  and until when, with **Use it now**; a call that succeeds, a change of its key, address or type, or that button lets
+  it go, and for a coding agent a plan window that reset or a sign-in as another login.
 - **Slots**: a model's **Agents at once** (on its row under its provider, or under its coding agent) caps Filament's
   agents on it there. A 429 about the account's rate teaches a lower cap (one fewer than were running) that lifts ten
   minutes after the last such 429; refused again at the same number, it holds twice as long each time, to an hour,
   then one more call is tried at a time; a day with no refusal forgets it. The model's row says so. Calls over a cap
-  wait their turn ("waiting for a slot: …" on the turn's live line), which cools nothing down; **reset** on the health
-  panel forgets the learned caps.
+  wait their turn ("waiting for a slot: …" on the turn's live line), which cools nothing down; **Use it now** forgets
+  the learned caps.
 - **Retry** under a failed turn of Filament's own loop goes on from its last finished round, its work kept and no call
   run again; a coding agent's failed turn is sent again as its message.
 - **A sub-agent** a provider fails goes on to the next model of its list, and its report says which it passed and why;
@@ -190,25 +190,25 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 
 ## Rules and translation
 
-- Rules layer: your defaults (the console's Settings › Rules), then the upstream's, then the route's. Groups:
+- Rules layer: your defaults (Settings › All settings), then the upstream's, then the route's. Groups:
   thinking, effort, speed, translate, params, cache, tools, headers, resilience, autofit, trim. Each change a request
-  gets is written in words on its record; Lab › **Dry run** shows it without sending.
+  gets is written in words on its record; `filament routes try <model>` says
+  who would answer a name, without sending.
 - Translation (`rules.translate.mode` auto or never) converts system prompts, content, tools and their calls, effort,
   thinking, images, stop reasons, usage and errors. Signed thinking, server-side tools and fast mode do not cross
   whole, and the record says so. Responses' `previous_response_id` is kept an hour in memory; `background: true` is
   refused. The length goes to OpenAI's own API as `max_completion_tokens`, to every other server as `max_tokens`,
   unless `rules.translate.openaiMaxTokensField` (`auto` by default) names one.
 
-## The console (`http://127.0.0.1:20300/`)
+## Reading what happened
 
-- **Home**: the key and address, the failover switch, today, live requests, quotas, upstream health (**Reset** a
-  cooldown), agent sessions.
-- **Traffic**: every call, with timing, tokens, headers, the changes applied, and bodies where kept.
-- **Usage**: per day for 400 days, by upstream and model, CSV export.
-- **Destinations**: Upstreams (Test connection, models, prices, **+ Add**), Routes, Models.
-- **Lab**: Playground (real requests), Dry run.
-- **Settings**: inbound keys (Rotate), server, observability, alerts, raw config; Rules; Templates.
-- Edits stay in the page until **Save changes**.
+- **Settings › Requests**: every call, live and past, with a search over all kept; one opens to its timing, tokens,
+  headers, the changes applied, and bodies where kept, and a running one has **Stop**. From a shell: `filament requests
+  [--running|--failed] [--last <n>]`, `requests show <id>`, `requests stop <id>`.
+- **`filament log [words] [--kind <kind>|all]`**: what Filament did besides (settings saved, a provider resting,
+  agents started and ended, backups).
+- **Settings › All settings**: every setting with a search, those **Set by you**, and **Edit as text**, which says what
+  a save would change before it does.
 
 ## Endpoints
 
@@ -239,7 +239,7 @@ or compaction. Counts are free. Drafts, previews, subscriptions, gateways and in
 
 ## Counting
 
-Traffic, Home and Usage show provider usage and timing. Cache hit rate divides reads by the input of calls
+Requests and Usage stats show provider usage and timing. Cache hit rate divides reads by the input of calls
 that reported cache numbers. Speed counts output tokens after the first byte. The provider's rates override built-in
 prices. A plan pays $0 per request and can show the list price.
 
@@ -254,7 +254,7 @@ model, **Prices** the selected model, even in a new chat.
 
 - **401**: the tool sends no key or a wrong one (Bearer or `x-api-key`; an old key is refused after four rotations).
 - **421 "Host … does not name this machine"**: call `127.0.0.1`, or add the name to `server.allowedHosts`.
-- **"no route matches"**: the Routes page, or add `<id>/*` for a provider.
+- **"no route matches"**: pick another model, or connect its provider; `filament routes` lists the names answered.
 - **Backups never used**: failover is off.
 - **A model answers but is not listed**: it is hidden.
 - **"previous response not known"**: older than an hour, or Filament restarted.

@@ -217,7 +217,7 @@ library connectors` and `filament library plugins`: the skill **filament-connect
 
 The loop's prompt: how you work, your tools, care with actions, talking with the developer, your context window, the
 task graph where on, then the environment (date, model, OS, shell, tools on the PATH, Filament's address, git state),
-frozen at the start. The console's Settings › Prompts page shows it whole. `agentLoop.systemPrompt`, where set,
+frozen at the start. The chat's context popover shows it whole. `agentLoop.systemPrompt`, where set,
 replaces the built-in role and report sentences; the folder, tools and steering lines still follow it.
 
 Instruction files: AGENTS.md, CLAUDE.md, CLAUDE.local.md, `.claude/rules` and `.filament/instructions.md`, in the

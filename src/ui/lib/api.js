@@ -1,7 +1,7 @@
 // @ts-check
-// Admin JSON client. Every dashboard call goes through here so the CSRF header (`x-filament-ui`) and
-// the error shape stay in one place. `createApi` is the seam a future Electron / remote-dashboard
-// shell uses to point at a different origin; the default talks to this process.
+// Admin JSON client. Every call of a page goes through here so the CSRF header (`x-filament-ui`) and
+// the error shape stay in one place. `createApi` is the seam that points one at
+// another origin; the default talks to this process.
 
 /**
  * A fetch-shaped function. The real `fetch` qualifies; tests and an Electron shell may pass a stub
@@ -23,8 +23,6 @@ export const setViewOnly = (on) => {
 };
 /** Whether this page is a view-only device's: a door that writes past the client (a stream's POST) asks it. */
 export const viewOnlyNow = () => viewOnly;
-/** /api/state as a page read it: whether the device it is reads alone (its scope "view"). @param {any} st */
-export const viewOnlyOf = (st) => st?.device?.scope === "view";
 /**
  * Whether a view-only device's page asks the server for this: a GET, its own sign-out or a request to read a thread — what the server takes from
  * it (remote.js `viewReads`).
@@ -39,9 +37,8 @@ const viewAsks = (path, init) => {
 };
 
 /**
- * Every client asks no write of the server on a view-only device's page (`setViewOnly`, the harness's and the
- * console's alike): it is refused here, in the page's words (`VIEW_ONLY_REFUSED`, `viewOnly` on its body), as the
- * server would refuse it. `take`: the harness's own say, read by its fetch (ui/harness/lib/api.js `taking`): false for a
+ * Every client asks no write of the server on a view-only device's page (`setViewOnly`): it is refused here, in the page's words (`VIEW_ONLY_REFUSED`, `viewOnly` on its body), as the
+ * server would refuse it. `take`: the app's own say, read by its fetch (ui/harness/lib/api.js `taking`): false for a
  * write that takes no chat over.
  * @param {ApiOptions} [opts]
  * @returns {(path: string, init?: { method?: string, body?: any, headers?: Record<string, string>, signal?: AbortSignal, take?: boolean }) => Promise<any>}
@@ -101,5 +98,5 @@ export const pressFetch = (url, init = {}, by = fetch) => {
   return bridge ? pressHeaders(bridge).then((h) => by(url, { ...init, headers: { .../** @type {Record<string, string>} */ (init.headers), ...h } })) : by(url, init);
 };
 
-/** Same contract the dashboard has always used: `api("/state")`, `api("/config", { method: "PUT", body })`. */
+/** `api("/state")`, `api("/config", { method: "PUT", body })`. */
 export const api = createApi({ fetchImpl: pressFetch });

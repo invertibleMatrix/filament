@@ -1,6 +1,6 @@
 // @ts-check
 // Upstream health board and candidate ordering: cooldowns after failures, latency/cost/quota-aware selection,
-// and the state the dashboard shows as "healthy / cooling down / rate limited".
+// and the state the app shows as "healthy / cooling down / rate limited".
 import { estimateCost } from "../core/pricing.js";
 import { OUT_HOLD_MS } from "../core/provider-cause.js";
 import { bounds } from "../core/agent-limits.js";

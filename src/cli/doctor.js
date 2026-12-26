@@ -45,13 +45,13 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
   let config = null, file = null;
   try { const l = loadConfig(dataDir, { agents: detectedAgentSeed }); config = l.config; file = l.file; cfgSec.items.push(ok("config loads", file)); }
   catch (/** @type {any} */ e) { cfgSec.items.push(fail("config does not load", e.message, "fix or delete config.json; a broken copy is kept next to it")); return finish(report); }
-  const v = validateConfig(config); if (v.ok) cfgSec.items.push(ok("config is valid")); else for (const e of v.errors) cfgSec.items.push(fail("config error", e, "open Destinations / Settings in the console and correct the field"));
+  const v = validateConfig(config); if (v.ok) cfgSec.items.push(ok("config is valid")); else for (const e of v.errors) cfgSec.items.push(fail("config error", e, "open Settings › All settings in the app and correct the field"));
   try { accessSync(dataDir, constants.W_OK); cfgSec.items.push(ok("data folder is writable", dataDir)); } catch { cfgSec.items.push(fail("data folder is not writable", dataDir, "check the folder's permissions")); }
   cfgSec.items.push(existsSync(join(dataDir, "secret.key")) ? ok("secret.key present") : warn("secret.key missing", "encrypted values cannot be read", "it is created on first start; if the config has encrypted values, restore the key from a backup"));
   const enabledOf = (type) => (config.upstreams || []).filter((u) => u.type === type && u.enabled !== false && (!agentFilter || u.id === agentFilter));
   const acps = enabledOf("acp"), codexes = enabledOf("codex");
   const routesFor = (id) => (config.routes || []).filter((r) => r.upstream === id && r.enabled !== false);
-  for (const u of [...acps, ...codexes]) if (!routesFor(u.id).length) cfgSec.items.push(warn(`${u.id}: no route points at it`, "", "add a route under Destinations → Routes"));
+  for (const u of [...acps, ...codexes]) if (!routesFor(u.id).length) cfgSec.items.push(warn(`${u.id}: no route points at it`, "", "switch it off and on again in Settings › Coding agents: its route comes back"));
 
   // ---- running server, at its host: a wildcard (0.0.0.0, ::) or none is this machine's 127.0.0.1, an IPv6 address goes
   // in brackets, as a URL writes it
@@ -138,7 +138,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     finally { try { p.kill(); } catch {} }
   }
 
-  // ---- Codex over its app-server: the connection test the console's Test button runs
+  // ---- Codex over its app-server: the connection test Settings › Coding agents' Test runs
   for (const u of codexes) {
     const s = section(`Codex: ${u.name || u.id}`); const acp = u.acp || {}; const known = KNOWN_AGENTS.find((a) => a.type === "codex");
     if (!commandExists(acp.command || "codex")) { s.items.push(fail(`command not found: ${acp.command || "codex"}`, "", `install it: ${installCommand(known, process.platform)?.line}`)); continue; }
@@ -162,10 +162,10 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     const found = findSdkDir();
     if (!found) { s.items.push(fail("@cursor/sdk is not installed", "", `run \`${SDK_INSTALL_HINT}\` once (about 50 MB), then restart Filament; or press Install on the upstream's card`)); }
     else { const l = await loadCursorSdk(); s.items.push(l.ok ? ok(`@cursor/sdk ${l.version} loads`, l.path) : fail("@cursor/sdk is installed but does not load", l.error, "reinstall it; Node 22.13 or newer is required")); }
-    if (!String(u.apiKey || "").trim()) s.items.push(fail("no Cursor API key", "", `create one at ${SDK_KEY_URL} and paste it under Destinations → Upstreams → ${u.name || u.id}`));
+    if (!String(u.apiKey || "").trim()) s.items.push(fail("no Cursor API key", "", `create one at ${SDK_KEY_URL} and paste it in Settings › Coding agents, on ${u.name || u.id}`));
     else if (found) { try { const l = await loadCursorSdk(); if (l.ok) { const me = await withTimeout(l.mod.Cursor.me({ apiKey: u.apiKey }), 20000, "Cursor.me"); s.items.push(ok(`API key works`, `${me.userEmail || ""}${me.apiKeyName ? ` (key “${me.apiKeyName}”)` : ""}`.trim())); const models = await withTimeout(l.mod.Cursor.models.list({ apiKey: u.apiKey }), 20000, "Cursor.models.list"); s.items.push(ok(`${models.length} models`, models.slice(0, 8).map((m) => m.id).join(", "))); } } catch (/** @type {any} */ e) { s.items.push(fail("the API key was refused or Cursor is unreachable", e.message.slice(0, 160), "check the key in the Cursor Dashboard; keys can expire")); } }
     s.items.push(ok(`permissions ${acp.permissions || "allow-all"} · client bridge ${acp.clientBridge || "prompts"}`, (acp.clientBridge === "full" || acp.clientBridge === "native") ? "Cursor's read/edit/write/shell/delete are replaced by Filament's tools (through the client)" : "Cursor runs its own tools, which the SDK approves itself, in a chat set to Auto; any stricter chat runs them off, Filament's checked tools in their place"));
-    if (!routesFor(u.id).length) s.items.push(warn("no route points at it", "", "add a route such as cursor-sdk/* under Destinations → Routes"));
+    if (!routesFor(u.id).length) s.items.push(warn("no route points at it", "", "switch it off and on again in Settings › Coding agents: its route comes back"));
   }
 
   // ---- housekeeping detection (no model involved)
@@ -179,7 +179,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     for (const u of [...acps, ...codexes]) {
       const route = routesFor(u.id)[0]; if (!route) continue; const prefix = route.match.replace(/\*.*$/, ""); const model = `${prefix}${u.id === "claude-code" ? "haiku" : u.id === "grok-build" ? "default" : "auto"}`;
       const t0 = Date.now();
-      try { const r = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}`, "x-session-id": `doctor-${Date.now()}` }, body: JSON.stringify({ model, messages: [{ role: "system", content: `Working directory: ${process.cwd()}` }, { role: "user", content: "Reply with the single word pong and nothing else." }] }), signal: AbortSignal.timeout(180000) }); const j = await r.json(); const text = j.choices?.[0]?.message?.content || JSON.stringify(j).slice(0, 200); t.items.push(r.ok && /pong/i.test(text) ? ok(`${u.id}: answered in ${Math.round((Date.now() - t0) / 1000)} s`, text.replace(/\s+/g, " ").slice(0, 80)) : warn(`${u.id}: unexpected answer (HTTP ${r.status})`, text.replace(/\s+/g, " ").slice(0, 160), "open Traffic in the console for the record")); }
+      try { const r = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}`, "x-session-id": `doctor-${Date.now()}` }, body: JSON.stringify({ model, messages: [{ role: "system", content: `Working directory: ${process.cwd()}` }, { role: "user", content: "Reply with the single word pong and nothing else." }] }), signal: AbortSignal.timeout(180000) }); const j = await r.json(); const text = j.choices?.[0]?.message?.content || JSON.stringify(j).slice(0, 200); t.items.push(r.ok && /pong/i.test(text) ? ok(`${u.id}: answered in ${Math.round((Date.now() - t0) / 1000)} s`, text.replace(/\s+/g, " ").slice(0, 80)) : warn(`${u.id}: unexpected answer (HTTP ${r.status})`, text.replace(/\s+/g, " ").slice(0, 160), "filament requests, or Settings › Requests, has the record")); }
       catch (/** @type {any} */ e) { t.items.push(fail(`${u.id}: turn failed`, e.message.slice(0, 160))); }
     }
   }

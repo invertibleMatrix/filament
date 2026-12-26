@@ -501,7 +501,7 @@ export class MemoryCurator {
     this.now = now;
     /** @type {((title: string, opts: any) => void) | null} */
     this.onOp = null;
-    /** The last passes, for the dashboard. @type {any[]} */
+    /** The last passes, for the app. @type {any[]} */
     this.recent = [];
   }
   cfg() {
@@ -670,7 +670,7 @@ export class MemoryCurator {
     return ctx.cut || this.#finish(ctx, error);
   }
   /**
-   * A pass's end: its run written, its row on the dashboard, its operation. `cut`: why memory cut it short.
+   * A pass's end: its run written, its row on the app, its operation. `cut`: why memory cut it short.
    * @param {any} ctx @param {string | null} error @param {string | null} [cut]
    */
   #finish(ctx, error, cut = null) {

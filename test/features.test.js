@@ -50,11 +50,11 @@ describe("featureBoard — pure", () => {
     assert.equal(by.loop.switch.value, "Always on, in edit mode by default"); assert.equal(by.loop.count.value, 1);
     assert.equal(by.fork.count.value, 3);
     // (fails before: yes — the owner's of 11-09: Records was #/settings/records, a section Settings has not, so it opened
-    // General) Every row points at a screen there is: a Settings section, the sessions, or the console's Records.
+    // General) Every row points at a screen there is: a Settings section, or the sessions.
     const screens = new Set(["#/", ...SECTIONS.map((s) => `#/settings/${s.id}`)]);
-    for (const f of b.features) assert.ok(screens.has(f.evidence.href) || f.evidence.href === "/ui/#requests", `${f.id}: ${f.evidence.href}`);
-    assert.deepEqual(b.features.filter((f) => f.evidence.label === "Records").map((f) => f.id), ["translation", "session-config", "loop"]);
-    assert.ok(b.features.filter((f) => f.evidence.label === "Records").every((f) => f.evidence.href === "/ui/#requests"), "the console's Records, as About links it");
+    for (const f of b.features) assert.ok(screens.has(f.evidence.href), `${f.id}: ${f.evidence.href}`);
+    assert.deepEqual(b.features.filter((f) => f.evidence.label === "Requests").map((f) => f.id), ["translation", "session-config", "loop"]);
+    assert.ok(b.features.filter((f) => f.evidence.label === "Requests").every((f) => f.evidence.href === "#/settings/requests"), "every request, where Settings lists them");
     assert.ok(b.features.every((f) => f.compare === null), "no session, no replay-compare");
   });
   test("with a session: translating or not by the route's upstream, muted or on, the way it makes room, the layer's knobs, the loop's mode, forked-from", () => {

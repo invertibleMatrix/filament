@@ -44,7 +44,7 @@ export function engineProgress(now, { learns = true } = {}) {
 
 /**
  * Where memory's engine stands, kept off the events fan-out a page holds already: `subscribe` hands it every message
- * there and returns the undo (the harness's `onBus`, the console's `onEvents`). Read on each (re)connect — the fan-out's
+ * there and returns the undo (the app's `onBus`). Read on each (re)connect — the fan-out's
  * `hello`, the first included — and kept by its `engine` messages in between; a read answered after a message landed
  * is older than it, and dropped. Returns the undo.
  * @param {(fn: (msg: any) => void) => () => void} subscribe

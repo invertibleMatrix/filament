@@ -305,8 +305,8 @@ describe("where Filament reaches itself", () => {
   });
 
   // (fails before: yes — the same: on an IPv6 address Filament's own agent called 127.0.0.1, where nothing listened, and
-  // /status named that address as the console's)
-  test("listening on ::1, Filament's own agent reaches its door there, and /status names the console there", async () => {
+  // /status named that address as Filament's)
+  test("listening on ::1, Filament's own agent reaches its door there, and /status names it there", async () => {
     const up = await fakeUpstream();
     const s = await startApp({
       configure: (cfg) => {
@@ -326,7 +326,7 @@ describe("where Filament reaches itself", () => {
       assert.match(JSON.stringify(said.content), /MODEL ANSWER/, "the loop's call came back through its own door");
       // Asked on the loop's name, a chat Filament runs: one of Filament's own calls on a plain model is no chat.
       const status = await (await ask("agent/m-1", "/status")).json();
-      assert.match(JSON.stringify(status.content), new RegExp(`Console: http://\\[::1\\]:${s.port}/`));
+      assert.match(JSON.stringify(status.content), new RegExp(`Filament: http://\\[::1\\]:${s.port}/`));
     } finally {
       await s.stop();
       await up.close();

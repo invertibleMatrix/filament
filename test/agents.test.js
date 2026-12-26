@@ -4,9 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { viaRegistry } from "../src/core/catalogues.js";
-import { KNOWN_AGENTS, CURSOR_SDK, detectAgents, seededOn, agentUpstream, agentRoute, installCommand, resolveMode, readSessionOffer, modelLabels, listedModels, matchOffered, planVariant, commandLine, loginLaunch } from "../src/acp.js";
+import { KNOWN_AGENTS, CURSOR_SDK, detectAgents, seededOn, agentUpstream, agentRoute, installCommand, resolveMode, readSessionOffer, modelLabels, listedModels, matchOffered, planVariant, commandLine } from "../src/acp.js";
 import { defaultConfig, validateConfig, normalizeConfig, loadConfig } from "../src/config.js";
-import { TEMPLATES } from "../src/templates.js";
 import { SessionMap, newConversation, resumedConversation } from "../src/adapters/agents/acp/sessions.js";
 import { ownCommands } from "../src/adapters/agents/acp/bridge.js";
 import { applySessionSettings } from "../src/adapters/agents/acp/configure.js";
@@ -45,11 +44,6 @@ test("a fresh install turns on Claude Code, Codex and Grok Build / Cursor where 
     detectAgents().filter((a) => a.installed && ["claude-code", "codex", "grok-build"].includes(a.id)).map((a) => a.id).sort(),
     "the seed this machine gets",
   );
-});
-
-test("one template per agent, generated from the catalog", () => {
-  assert.equal(TEMPLATES.some((x) => x.id === "cursor-via-acp"), false, "none for Cursor's CLI, retired");
-  for (const a of KNOWN_AGENTS.filter((x) => !viaRegistry(x))) { const t = TEMPLATES.find((x) => x.id === (a.type === "codex" ? a.id : `${a.id}-via-acp`)); assert.ok(t, a.id); assert.equal(t.patch.upstreams[0].id, a.id); assert.equal(t.patch.upstreams[0].enabled, true); assert.equal(t.patch.routes[0].match, `${a.prefix}/*`); assert.ok(t.effects.some((e) => e.includes(installCommand(a, process.platform).line))); }
 });
 
 test("resolveMode maps the common words onto each agent's own mode ids", () => {
@@ -223,11 +217,6 @@ test("/api/acp/detect adds missing agents to an existing config without disablin
   writeFileSync(join(dir, "config.json"), JSON.stringify(cfg));
   const app = createApp({ dataDir: dir, overrides: { port: 0 } }); const port = (await app.start()).port;
   try {
-    // status=0: the listing with logins asks each installed agent's own CLI who is signed in — the developer's real
-    // `claude auth status` and `codex login status`, which no test starts (HarnessV4_Tasks C1: seen when the suite ran
-    // with CLAUDE_CONFIG_DIR set, and Claude Code wrote its config into that folder).
-    const before = await (await fetch(`http://127.0.0.1:${port}/api/acp/agents?status=0`)).json();
-    assert.ok(before.agents.find((a) => a.id === "grok-build").configured); assert.ok(!before.agents.find((a) => a.id === "qoder").configured);
     const d = await (await fetch(`http://127.0.0.1:${port}/api/acp/detect`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json();
     assert.equal(d.ok, true); assert.ok(d.added.includes("qoder") && d.added.includes("qoder-cn") && !d.added.includes("grok-build"));
     assert.equal(d.added.includes("cursor"), false, "Cursor's CLI, retired, is added no more");
@@ -245,22 +234,6 @@ test("/api/acp/detect adds missing agents to an existing config without disablin
     // Connect, finding it connected, never turned the route on)
     assert.equal(saved.routes.find((r) => r.match === "grok-build/*").enabled !== false, d.enabled.includes("grok-build"), "an agent switched on has its own route on");
   } finally { await app.stop(); removeTreeSync(dir); }
-});
-
-// (fails before: yes — Log in typed the catalogue's words for a person into cmd as a command: Qoder CN's "log in inside
-// the Qoder CN desktop app (qoder.cn), or run: …", and its site was never set)
-test("Log in opens the agent's own sign-in command with its variables: Qoder CN's site in the window's environment, or in the line", () => {
-  const cn = KNOWN_AGENTS.find((a) => a.id === "qoder-cn");
-  const win = loginLaunch(cn, "win32");
-  assert.deepEqual([win?.program, win?.args, win?.verbatim, win?.vars], ["cmd.exe", ["/c", "start", `"Filament: log in to Qoder CN"`, "cmd", "/k", `"qodercli login"`], true, { QODERCLI_SITE: "cn" }]);
-  assert.equal(win?.line, commandLine(["qodercli", "login"], { QODERCLI_SITE: "cn" }, "win32"));
-  const mac = loginLaunch(cn, "darwin");
-  assert.deepEqual([mac?.program, mac?.vars], ["osascript", {}], "Terminal starts a shell of its own: the site goes in the line");
-  assert.match(String(mac?.args[1]), /do script \("QODERCLI_SITE=cn qodercli login"\)$/);
-  assert.deepEqual(loginLaunch(cn, "linux"), { program: "", args: [], vars: { QODERCLI_SITE: "cn" }, line: "QODERCLI_SITE=cn qodercli login" });
-  const claude = loginLaunch(KNOWN_AGENTS.find((a) => a.id === "claude-code"), "win32");
-  assert.deepEqual([claude?.args.at(-1), claude?.vars, claude?.line], [`"claude auth login"`, {}, "claude auth login"]);
-  assert.equal(loginLaunch(CURSOR_SDK, "win32"), null, "Cursor's SDK signs in with its key");
 });
 
 test("validation refuses cwdAllowlist entries that are not folder paths", () => {

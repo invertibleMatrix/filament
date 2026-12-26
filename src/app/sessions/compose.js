@@ -128,7 +128,7 @@ const lettersSaid = (msgs, recall) =>
  */
 export async function compose(args) {
   // The widgets' preview composes the whole history about a dozen times in a row: the event loop is let in before each
-  // composition, so a request that arrived meanwhile — a turn's stream, the dashboard's poll — is answered between them
+  // composition, so a request that arrived meanwhile — a turn's stream, the app's poll — is answered between them
   // instead of after all of them (HarnessV3-Responsiveness R2), and between its turns below.
   await new Promise((r) => setImmediate(r));
   const { turns, compactions = [], settings, newUser, model, stream = true, system = null, tools = null } = args;

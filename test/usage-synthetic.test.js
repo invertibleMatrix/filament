@@ -5,14 +5,13 @@
 // showing "__agent__ / null". Now Usage counts model calls alone, and the console names the entries in words.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { UsageStore } from "../src/services/records.js";
 import { localDay } from "../src/services/daily-usage.js";
 import { upstreamWords } from "../src/ui/lib/format.js";
-import { whereWent, turnParentOf, callsByTurn, createRequestsTable } from "../src/ui/components/requests-table.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -101,107 +100,4 @@ describe("the console says where a request went, and draws a turn as one row", (
     assert.equal(upstreamWords("toString"), null, "only the table's own keys");
     assert.equal(upstreamWords(null), null);
   });
-
-  test("the upstream cell: a command went nowhere, the entry in words, a provider with its model", () => {
-    assert.equal(whereWent({ upstream: "m", upstreamModel: null, memory: { command: true } }), "answered by Filament");
-    assert.equal(whereWent({ upstream: "__agent__", upstreamModel: null, local: true }), "answered by Filament");
-    assert.equal(whereWent({ upstream: "__agent__", upstreamModel: "brain-model", status: "error" }), "Filament agent loop / brain-model");
-    assert.equal(whereWent({ upstream: "agent-loop", upstreamModel: "brain-model" }), "Filament agent loop / brain-model");
-    assert.equal(whereWent({ upstream: "m", upstreamModel: "brain-model" }), "m / brain-model");
-    assert.equal(whereWent({ upstream: "m", upstreamModel: null }), "m");
-    assert.equal(whereWent({}), "–");
-  });
-
-  // (fails before: yes — tour2's Traffic › All still read "__agent__ /" and "agent-loop /" after LD-D9)
-  test("Traffic's All view, the Live view and the request drawer say it the same way (pinned in the console's source: its shell builds real DOM)", () => {
-    const src = readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8");
-    /** @param {string} name */
-    const fn = (name) => new RegExp(`\\nfunction ${name}\\([\\s\\S]*?\\n}\\n`).exec(src)?.[0] || "";
-    const mixed = fn("mixedTable");
-    assert.ok(mixed, "the All view's table");
-    assert.match(mixed, /it\.r\.upstream \|\| it\.r\.local \|\| it\.r\.memory\?\.command \? whereWent\(it\.r\)/, "its detail cell is the requests table's rule, a command's answer with it");
-    assert.doesNotMatch(mixed, /`\$\{it\.r\.upstream\} \//, "never the bare id");
-    assert.match(src, /r\.upstream \? `→ \$\{upstreamWords\(r\.upstream\) \|\| r\.upstream\}` : "routing…"/, "a live request names Filament's own way in");
-    assert.match(src, /h\("span", \{\}, "upstream"\), h\("code", \{ title: d\.upstream \|\| null \}, whereWent\(d\)\)/, "the drawer says it, the id in its tooltip");
-    assert.doesNotMatch(src, /`\$\{d\.upstream \|\| "–"\} \//, "never the bare id in the drawer");
-  });
-
-  test("a turn's calls fold under the turn, a sub-agent's under the sub-agent; a call whose turn is gone stands alone", () => {
-    const list = [
-      { id: "t2", agentOf: "p1" },
-      { id: "s1t", agentOf: "s1" },
-      { id: "s1", subagentOf: "p1" },
-      { id: "own", subagentOf: "owner" },
-      { id: "t1", agentOf: "p1" },
-      { id: "p1" },
-      { id: "lost", agentOf: "gone" },
-    ];
-    assert.equal(turnParentOf({ subagentOf: "owner" }), null, "a sub-agent launched from the side is its own");
-    const kids = callsByTurn(list);
-    assert.deepEqual(Object.fromEntries([...kids].map(([k, v]) => [k, v.map((r) => r.id)])), { p1: ["t2", "s1", "t1"], s1: ["s1t"] });
-    const home = readFileSync("src/ui/pages/home.js", "utf8");
-    assert.ok(/requestsTable\(state\.requests, \{ limit: 8 \}\)/.test(home), "Home's Latest counts turns, not records: the slice came before the fold");
-    const app = readFileSync("src/ui/app.js", "utf8");
-    assert.ok(/const upDisplay = \(id\) => \{ const words = upstreamWords\(id\); if \(words\) return words;/.test(app), "upDisplay (Usage, the failover trail) says them too");
-  });
-
-  // (fails before: yes — every record was a row of its own, and a limit, cut before the table, filled with one turn's calls)
-  test("the table draws a turn as one row, its calls folded under it and opened on demand; a limit counts rows of their own", () => {
-    const at = (/** @type {number} */ s) => new Date(Date.UTC(2026, 9, 3, 12, 0, s)).toISOString();
-    const call = (/** @type {string} */ id, /** @type {number} */ s) => ({ id, ts: at(s), status: "ok", model: "brain-model", upstream: "m", upstreamModel: "brain-model", agentOf: "p1", tokens: { input: 100, output: 7 } });
-    const own = (/** @type {string} */ id, /** @type {number} */ s) => ({ id, ts: at(s), status: "ok", model: "brain-model", upstream: "m", upstreamModel: "brain-model", tokens: { input: 50, output: 5 } });
-    // Newest first, as the page holds them: the loop turn's two calls, the turn, then two requests of their own.
-    const list = [call("t2", 9), call("t1", 8), { ...own("p1", 7), model: "agent/brain-model", upstream: "agent-loop", agent: { status: "done", rounds: 2 } }, own("c1", 6), own("c2", 5)];
-    /** @type {any} */
-    const state = {};
-    const g = /** @type {any} */ (globalThis);
-    const had = g.document;
-    g.document = recordingDocument();
-    try {
-      const { requestsTable } = createRequestsTable(/** @type {any} */ ({ state, openRequest() {}, render() {}, api: async () => ({}), toast() {}, upDisplay: (/** @type {string} */ id) => id, empty: () => null }));
-      /** The request rows, in order, a call folded under its turn marked so. @param {any} table */
-      const rowsOf = (table) => elementsOf(table, (n) => n.tag === "tr" && "data-id" in n.attrs).map((n) => `${n.attrs["data-id"]}${/\bin-turn\b/.test(n.className) ? " (in the turn)" : ""}`);
-      const shut = requestsTable(list, { limit: 2 });
-      assert.deepEqual(rowsOf(shut), ["p1", "c1"], "two rows of their own: the turn, its calls folded under it, and the next request");
-      const pills = elementsOf(shut, (n) => /\bpill\b/.test(n.className)).map(textUnder);
-      assert.ok(pills.includes("2 calls"), `the turn's row says what is folded under it: ${JSON.stringify(pills)}`);
-      state.foldOpen = new Set(["p1"]);
-      assert.deepEqual(rowsOf(requestsTable(list, { limit: 2 })), ["p1", "t2 (in the turn)", "t1 (in the turn)", "c1"], "opened: its calls under it, the turn still one row of the limit");
-      assert.deepEqual(rowsOf(requestsTable(list)), ["p1", "t2 (in the turn)", "t1 (in the turn)", "c1", "c2"], "no limit: every row");
-    } finally {
-      g.document = had;
-    }
-  });
 });
-
-/**
- * A document for ui/lib/dom.js's `h`, enough to draw a table without a browser: elements keep their class, attributes
- * and children; text is a node of its own.
- * @returns {any}
- */
-function recordingDocument() {
-  return {
-    createElement: (/** @type {string} */ tag) => {
-      /** @type {any} */
-      const el = { nodeType: 1, tag, className: "", attrs: {}, kids: [] };
-      el.setAttribute = (/** @type {string} */ k, /** @type {any} */ v) => { el.attrs[k] = String(v); };
-      el.addEventListener = () => {};
-      el.append = (/** @type {any} */ c) => { el.kids.push(c); };
-      return el;
-    },
-    createTextNode: (/** @type {string} */ text) => ({ nodeType: 3, text }),
-  };
-}
-
-/** Every element under `el`, itself first, that `ok` takes. @param {any} el @param {(n: any) => boolean} ok @param {any[]} [out] @returns {any[]} */
-function elementsOf(el, ok, out = []) {
-  if (el?.nodeType !== 1) return out;
-  if (ok(el)) out.push(el);
-  for (const k of el.kids) elementsOf(k, ok, out);
-  return out;
-}
-
-/** The text under a node. @param {any} n @returns {string} */
-function textUnder(n) {
-  return n?.nodeType === 3 ? n.text : (n?.kids || []).map(textUnder).join("");
-}

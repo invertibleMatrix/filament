@@ -121,7 +121,6 @@ describe("read without a turn (adapters/agents/acp/detect.js)", () => {
     assert.deepEqual(await detect.upstreamLogin(cn), { signedIn: true, identity: who("status -o json", null) }, "Qoder CN's site, and the catalogue's arguments");
     // Without the site a developer's own environment may set.
     assert.equal((await detect.upstreamLogin({ id: "qoder", type: "acp", acp: { command: qodercli, env: {}, envRemove: ["QODERCLI_SITE"] } })).signedIn, false, "Qoder's other site");
-    assert.equal(await detect.loginStatus({ env: { QODERCLI_SITE: "cn" }, status: { cmd: qodercli, args: [], parse: "qoder" } }), true, "the catalogue's own variables");
     assert.deepEqual(await detect.upstreamLogin({ id: "qoder", type: "acp", acp: { command: join(dir, "nowhere", "qodercli") } }), CANNOT, "its program isn't here: nothing runs");
     assert.deepEqual(await detect.upstreamLogin({ id: "cursor-sdk", type: "cursor-sdk", apiKey: "k" }), CANNOT, "Cursor's SDK route says who owns its key itself");
     assert.deepEqual(await detect.upstreamLogin({ id: "mine", type: "acp", acp: { command: join(dir, "my-agent") } }), CANNOT, "an agent the catalogue doesn't know");

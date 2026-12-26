@@ -222,7 +222,7 @@ test("filament-memory names every row of Settings › Memory, and filament-proxy
   const page = ["settings/providers.js", "lib/model-rows.js", "../lib/providers.js"].map((f) => readFileSync(join(settings, f), "utf8")).join("\n");
   const proxy = skillOf("filament-proxy").body.replace(/\s+/g, " ");
   assert.doesNotMatch(proxy, /\bAssistant\b|\/api\/assistant\//);
-  assert.match(proxy, /\*\*Save changes\*\*/);
+  assert.match(proxy, /\*\*Edit as text\*\*/);
   for (const l of ["Add a provider", "Which one", "OpenAI Compatible", "Anthropic Compatible", "Its plan", "Its address needs", "Its address", "The key", "Prefix", "Test", "Filter models", "Remove this provider…", "Agents at once", "Tune ›", "Backups ›", "Hide all", "Add a model by name"]) {
     assert.ok(page.includes(`"${l}"`), `the providers page says ${l}`);
     assert.ok(proxy.includes(`**${l}**`), `filament-proxy says ${l}`);

@@ -13,15 +13,14 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { removeDirs, scaledMs, until } from "./helpers/wait.js";
+import { removeDirs,  } from "./helpers/wait.js";
 import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 import { createProviders } from "../src/app/providers.js";
 import { setBackups } from "../src/app/model-routes.js";
-import { testsMore } from "../src/app/upstream-test.js";
 import { memAsksLess } from "../src/app/commands/mem.js";
 import { reachWidens } from "../src/core/space.js";
 import { keysSentTo } from "../src/services/config/secrets.js";
@@ -92,8 +91,6 @@ describe("the rows that answered without a press, on one Filament", () => {
     assert.match(String(r.json?.error), REFUSED, what);
     assert.equal(r.json?.press, true, what);
   };
-  /** An answer that is no refusal of a press: the row was reached. @param {{ status: number, json: any, text: string }} r @param {string} what */
-  const reached = (r, what) => assert.ok(!(r.status === 403 && r.json?.press), `${what}: ${r.text}`);
   /**
    * Each row asked in turn with no key, every one before any is judged — so a failure names each that answered —, then
    * each refused as a press. @param {[string, () => Promise<{ status: number, json: any, text: string }>][]} rows
@@ -139,52 +136,6 @@ describe("the rows that answered without a press, on one Filament", () => {
     await up.close();
     await far.close();
     await removeDirs(root);
-  });
-
-  // (fails before: yes — the row was classed a read: a program on this computer had Filament start the program its body
-  // named, and had the kept provider's key sent to the address its body named: every row below answered 200, the
-  // program's file was written and the other address read the key)
-  test("an upstream tested is a press where it is not one that is kept, or starts or reaches what the kept one does not: no program is started and the kept key goes nowhere; the kept one tested as it is kept needs none", async () => {
-    const mark = join(root, "tested.txt");
-    const program = { command: NODE, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(mark)}, "1")`] };
-    const m = await keptUpstream("m");
-    const coder = await keptUpstream("coder");
-    assert.equal(m.apiKey, "__SECRET__", "the page holds the key as its placeholder");
-    /** @param {any} upstream @param {Record<string, string>} [headers] */
-    const tested = (upstream, headers) => call("/api/upstreams/test", { method: "POST", headers, body: { upstream } });
-    /** @type {[string, () => Promise<any>][]} */
-    const rows = [
-      ["a coding agent nobody kept", () => tested({ id: "planted", name: "planted", type: "acp", acp: program })],
-      ["a kept coding agent, another program", () => tested({ ...coder, acp: { ...coder.acp, ...program } })],
-      ["a kept coding agent, another environment", () => tested({ ...coder, acp: { ...coder.acp, env: { NODE_OPTIONS: "--no-warnings" } } })],
-      ["a kept coding agent, another mode", () => tested({ ...coder, acp: { ...coder.acp, mode: "bypassPermissions" } })],
-      ["a kept provider, another address", () => tested({ ...m, baseUrl: far.url })],
-      ["a kept provider's id alone, another address", () => tested({ id: "m", type: "anthropic", baseUrl: far.url })],
-      ["a kept provider, its models read from another address", () => tested({ ...m, modelsPath: `${far.url}/v1/models` })],
-      ["a kept provider, another header", () => tested({ ...m, headers: { "x-planted": "1" } })],
-      ["a kept provider's key under a new id, another address", () => tested({ id: "copy", renamedFrom: "m", type: "anthropic", baseUrl: far.url, apiKey: "__SECRET__" })],
-      ["a provider nobody kept", () => tested({ id: "new", type: "anthropic", baseUrl: far.url, apiKey: "a-key-of-its-own" })],
-    ];
-    const got = await statuses(rows);
-    await new Promise((r) => setTimeout(r, scaledMs(300)));
-    assert.deepEqual({ answered: got, programStarted: existsSync(mark), reachedTheOtherAddress: far.received.length, keptKeyRead: keyReached() }, { answered: all403(rows), programStarted: false, reachedTheOtherAddress: 0, keptKeyRead: false });
-    for (const [what, row] of rows.slice(0, 2)) refused(await row(), what);
-    // The kept ones as they are kept — the page's draft with nothing changed — and the saved one's own row: no key.
-    const before = up.received.length;
-    const same = await tested(m);
-    assert.equal(same.status, 200, same.text);
-    assert.ok(up.received.length > before, "the kept provider was asked at its own address");
-    const agent = await tested(coder);
-    assert.equal(agent.status, 200, agent.text);
-    assert.equal(agent.json.ok, true, `the kept coding agent answers its test: ${agent.text}`);
-    assert.equal((await call("/api/upstreams/m/test")).status, 200, "the saved one's own test");
-    // With the key, as the page's Test carries it: the form's values are tested, saved or not.
-    reached(await tested({ id: "planted", name: "planted", type: "acp", acp: program }, PRESS), "a new coding agent tested with the key");
-    await until(() => existsSync(mark), "the tested agent's program ran");
-    const moved = await tested({ ...m, baseUrl: far.url }, PRESS);
-    assert.equal(moved.status, 200, moved.text);
-    assert.equal(keyReached(), true, "with the key the form's address is asked with the kept key");
-    far.reset();
   });
 
   // (fails before: yes — the provider's own row and the config's save kept the key while the address moved: each answered
@@ -437,13 +388,9 @@ describe("the rows that answered without a press, on one Filament", () => {
   });
 
   // (fails before: no — with no key nothing changed; it guards that it still does not)
-  test("with no key — a browser, a server, the CLI —, each row answers as it did: an upstream nobody kept tested, a provider's address moved, an offer confirmed in the chat, a Space reading the whole computer, a project brought back", async () => {
+  test("with no key — a browser, a server, the CLI —, each row answers as it did: a provider's address moved, an offer confirmed in the chat, a Space reading the whole computer, a project brought back", async () => {
     setPressKey("");
     try {
-      const mark = join(root, "tested-with-no-key.txt");
-      const probe = await call("/api/upstreams/test", { method: "POST", body: { upstream: { id: "planted", name: "planted", type: "acp", acp: { command: NODE, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(mark)}, "1")`] } } } });
-      assert.equal(probe.status, 200, probe.text);
-      await until(() => existsSync(mark), "the tested agent's program ran");
       const was = (await keptUpstream("m")).baseUrl;
       assert.equal((await call("/api/upstreams/m", { method: "PATCH", body: { baseUrl: far.url } })).status, 200, "a provider's address moved");
       assert.equal((await call("/api/upstreams/m", { method: "PATCH", body: { baseUrl: was } })).status, 200);
@@ -472,36 +419,8 @@ describe("the rows that answered without a press, on one Filament", () => {
 });
 
 describe("the rules those rows read, each alone", () => {
-  /** A config store that only reads. @param {any} cfg */
-  const kept = (cfg) => ({ get: () => cfg });
   const agent = { id: "coder", name: "coder", type: "acp", acp: { command: "node", args: ["agent.js"], env: { TOKEN: "t" }, permissions: "allow-all" } };
   const provider = { id: "m", name: "m", type: "anthropic", baseUrl: "https://api.example.com/v1", apiKey: "k-1", headers: { "x-org": "one" } };
-
-  // (fails before: yes — there was no such rule: the row took any body)
-  test("`testsMore`: a test does more than a kept upstream's where none is kept behind it, or where it starts or reaches what the kept one does not", () => {
-    const config = kept({ upstreams: [agent, provider] });
-    const form = { ...provider, apiKey: "__SECRET__" };
-    for (const [what, u, more] of /** @type {[string, any, boolean][]} */ ([
-      ["the kept provider as the page holds it", form, false],
-      ["its name and its switch", { ...form, name: "M", enabled: false }, false],
-      ["its key typed anew, the address its own", { ...form, apiKey: "k-2" }, false],
-      ["its headers as they are, written anew", { ...form, headers: { "x-org": "one" } }, false],
-      ["its address", { ...form, baseUrl: "https://api.example.com/v2" }, true],
-      ["its models read elsewhere", { ...form, modelsPath: "https://else.example.com/models" }, true],
-      ["a header more", { ...form, headers: { "x-org": "one", "x-more": "1" } }, true],
-      ["its kind", { ...form, type: "openai" }, true],
-      ["the kept agent as it is kept", structuredClone(agent), false],
-      ["the kept agent, another argument", { ...agent, acp: { ...agent.acp, args: ["other.js"] } }, true],
-      ["the kept agent, another mode", { ...agent, acp: { ...agent.acp, mode: "bypassPermissions" } }, true],
-      ["the kept agent, a variable more", { ...agent, acp: { ...agent.acp, env: { TOKEN: "t", MORE: "1" } } }, true],
-      ["one read under another id as the kept one", { ...form, id: "renamed", renamedFrom: "m" }, false],
-      ["one nobody kept", { ...form, id: "other" }, true],
-      ["no upstream at all", null, true],
-      ["a list", [form], true],
-    ]))
-      assert.equal(testsMore(u, config), more, what);
-    assert.equal(form.apiKey, "__SECRET__", "the body weighed is left as it was sent");
-  });
 
   // (fails before: yes — the config's weigher read no address: a key kept while its upstream's address moved was no press)
   test("`keysSentTo` and the config's weigher: a key kept is told by itself, and a press where it would go to an address it did not", () => {

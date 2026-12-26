@@ -454,13 +454,13 @@ describe("the page's rule for frames (VC-43)", () => {
   };
   // (fails before: yes — HarnessV4_Artifacts_Plan AF-D42: the rule framed no address at all, so no artifact could show)
   test("every page Filament serves frames no address but an artifact's at its port, however its path is spelled; a script or a stylesheet carries no rule", async () => {
-    for (const path of ["/ui/harness.html", "/ui//harness.html", "/", "/ui/index.html"]) assert.equal((await headersOf(path))?.["content-security-policy"], "frame-src http://*.art.localhost:20300; frame-ancestors 'self'", path);
+    for (const path of ["/ui/harness.html", "/ui//harness.html"]) assert.equal((await headersOf(path))?.["content-security-policy"], "frame-src http://*.art.localhost:20300; frame-ancestors 'self'", path);
     for (const path of ["/ui/harness/app.js", "/ui/harness/aqua.css"]) assert.equal((await headersOf(path))?.["content-security-policy"], undefined, path);
   });
   // (fails before: yes — the bug hunt of 10-30, HTTP-7: a page named no frame-ancestors, so a page of another site could
   // frame the harness and lay its own over Filament's buttons for the person to press)
   test("a page of Filament's is framed by its own pages alone: frame-ancestors 'self', on every page, however its path is spelled", async () => {
-    for (const path of ["/", "/ui", "/ui/harness.html", "/ui//harness.html", "/ui/index.html", "/ui/tray-card.html"]) {
+    for (const path of ["/ui/harness.html", "/ui//harness.html", "/ui/tray-card.html"]) {
       const policy = String((await headersOf(path))?.["content-security-policy"] || "");
       assert.ok(policy.split("; ").includes("frame-ancestors 'self'"), `${path}: ${policy}`);
     }

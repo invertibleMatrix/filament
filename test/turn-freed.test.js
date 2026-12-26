@@ -255,9 +255,7 @@ describe("a coding agent's turns, end to end", () => {
     shim = await startApp({
       memory: true,
       configure: (cfg) => {
-        // Claude's raw messages are kept off (`rawMessages: 0`): the newest of them stay on a chat on purpose, for the
-        // agents page, and are no turn's.
-        cfg.upstreams = [{ id: "claude", name: "claude", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_LOG: promptLog }, cwdDefault: projDir, permissions: "allow-all", hints: false, rawMessages: 0 } }];
+        cfg.upstreams = [{ id: "claude", name: "claude", type: "acp", acp: { command: NODE, args: [FAKE], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_LOG: promptLog }, cwdDefault: projDir, permissions: "allow-all", hints: false } }];
         cfg.routes = [{ match: "claude/*", upstream: "claude", upstreamModel: "{1}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },

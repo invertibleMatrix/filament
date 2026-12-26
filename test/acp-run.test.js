@@ -76,10 +76,6 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
           // A turn the agent will not end (`~deaf`): one never ends it, one ends it late, at its gate.
           { id: "deafstuck", name: "deafstuck", type: "acp", acp: acp({ FAKE_ACP_LOG: logs.deafstuck, FAKE_ACP_DEAF_OFF: gates.off }) },
           { id: "deafslow", name: "deafslow", type: "acp", acp: acp({ FAKE_ACP_LOG: logs.deafslow, FAKE_ACP_DEAF_END: gates.end }) },
-          { id: "keep2", name: "keep2", type: "acp", acp: { ...acp({}), rawMessages: 2 } },
-          { id: "keep0", name: "keep0", type: "acp", acp: { ...acp({}), rawMessages: 0 } },
-          { id: "keepnull", name: "keepnull", type: "acp", acp: { ...acp({}), rawMessages: null } },
-          { id: "keepneg", name: "keepneg", type: "acp", acp: { ...acp({}), rawMessages: -1 } },
           { id: "cmds", name: "Commands (agent via ACP)", type: "acp", acp: acp({ FAKE_ACP_SESSION_COMMANDS: "1" }) },
           { id: "textual", name: "textual", type: "acp", acp: { ...acp({}), thoughts: "text" } },
           { id: "hinted", name: "hinted", type: "acp", acp: { ...acp({}), hints: true } },
@@ -1166,49 +1162,6 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
     const first = await sessionOf(a, "the same words");
     assert.notEqual(await sessionOf(b, "the same words"), first);
     assert.equal(await sessionOf(a, "and more"), first);
-  });
-
-  // (fails before: yes — an agent session kept none of its raw messages: the Agents page had nothing to show)
-  test("an agent session keeps its newest raw messages in memory, as many as acp.rawMessages says (AC1-7)", async () => {
-    /** One `~work` turn on a model: its agent session, and that session's row on the Agents page. @param {string} model */
-    const kept = async (model) => {
-      const res = await turn(await session(model), "~work on the readme");
-      const runId = String(res.headers.get("x-filament-request-id"));
-      await res.text();
-      const rec = await recordOf(runId);
-      const sessionId = (await runEvents(runId))[0].meta.session;
-      const row = (await (await shim.api("/api/acp/status")).json()).conversations.find((/** @type {any} */ c) => c.sessionId === sessionId);
-      const got = await (await shim.api(`/api/acp/conversations/${encodeURIComponent(row.key)}/raw`)).json();
-      return { rec, row, raw: got.raw };
-    };
-    const all = await kept("claude/haiku");
-    const byType = /** @type {Record<string, number>} */ ({});
-    for (const m of all.raw) byType[m.type] = (byType[m.type] || 0) + 1;
-    assert.deepEqual(byType, all.rec.acp.run.raw, "every one kept: the record's count by type");
-    // (fails before: no — a guard the mutation pass asked for: the count and the kept list name a type alike, so a
-    // subtype lost from both went unseen; and the fake sent nothing the list leaves out, so asking for every message
-    // went unseen too)
-    // The prompt's echo is one of the user messages: Claude's adapter echoes each prompt it takes (FP-D5).
-    assert.deepEqual(all.rec.acp.run.raw, { assistant: 8, user: 6, "result/success": 1 }, "a result by how it ended; nothing unasked");
-    assert.equal(all.row.raw, all.raw.length);
-    assert.ok(all.raw.every((/** @type {any} */ m) => Number.isFinite(m.at) && m.type.split("/")[0] === m.message?.type));
-    const two = await kept("keep2/haiku");
-    assert.deepEqual(two.raw.map((/** @type {any} */ m) => m.message), all.raw.slice(-2).map((/** @type {any} */ m) => m.message), "the newest two");
-    const none = await kept("keep0/haiku");
-    assert.deepEqual([none.row.raw, none.raw], [0, []]);
-    assert.ok(Object.keys(none.rec.acp.run.raw).length, "kept or not, the turn read them");
-    // (fails before: no — a guard the mutation pass asked for: a cleared field and a negative one were never tried)
-    for (const model of ["keepnull/haiku", "keepneg/haiku"]) assert.equal((await kept(model)).raw.length, all.raw.length, `${model}: the default, 50`);
-    assert.equal((await shim.api("/api/acp/conversations/no-such-key/raw")).status, 404);
-  });
-
-  // (fails before: no — a guard the mutation pass asked for: nothing read the Agents page's raw column, so a count that
-  // opened nothing went unseen)
-  test("Home → Agents: a session's raw count opens the raw messages it kept", () => {
-    const home = readFileSync(new URL("../src/ui/pages/home.js", import.meta.url), "utf8");
-    assert.match(home, /title: "Show the raw messages this session kept", onclick: \(\) => openRawMessages\(cv\) \}/);
-    const app = readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8");
-    assert.match(app, /function openRawMessages\(c\) \{[\s\S]*?api\(`\/acp\/conversations\/\$\{encodeURIComponent\(c\.key\)\}\/raw`\)/);
   });
 
   // (fails before: yes — the agent's published commands were only a list in a `/commands` reply: no route for the menu)

@@ -471,7 +471,7 @@ test("a model name that carries its version runs only as a model of that version
 
 test("a #sessionid suffix continues a session the agent already has; the sessions can be listed", async () => {
   const sys = `Working directory: ${projDir}`;
-  const l = await fetch(`http://127.0.0.1:${port}/api/acp/fakecfg/sessions`).then((r) => r.json()); assert.ok(l.ok && l.sessions.some((x) => x.sessionId === "sess_old1" && x.title === "Old chat from the terminal"), JSON.stringify(l));
+  const l = await app.acp.listSessions(app.config.upstreams.find((u) => u.id === "fakecfg")); assert.ok(l.ok && l.sessions.some((x) => x.sessionId === "sess_old1" && x.title === "Old chat from the terminal"), JSON.stringify(l));
   const r = await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": "resume-1" }, body: JSON.stringify({ model: "cfg/sonnet-high#sess_old1", max_tokens: 20, system: sys, messages: [{ role: "user", content: "earlier" }, { role: "assistant", content: "x" }, { role: "user", content: "continue please" }] }) });
   assert.equal(r.status, 200); await r.text();
   const p1 = prompts().at(-1); assert.equal(p1.sessionId, "sess_old1"); assert.equal(p1.loaded, true); assert.equal(p1.text, "continue please", "history is not re-sent on a resumed session"); assert.equal(p1.config?.model, "sonnet"); assert.equal(p1.config?.effort, "high");
@@ -511,10 +511,10 @@ test("exact usage from the agent replaces the estimate; an outside client's /ses
   assert.ok(app.usage.list(1)[0].changes.some((c) => /new session/.test(c)), "after /new the next message opens a new session");
 });
 
-test("/api/acp/:id/offer describes what an agent offers: modes, models, efforts, commands, its profile", async () => {
-  const o = await fetch(`http://127.0.0.1:${port}/api/acp/fakecfg/offer`).then((r) => r.json());
+test("`offer` describes what an agent offers: modes, models, efforts, commands, its profile", async () => {
+  const o = await app.acp.offer(app.config.upstreams.find((u) => u.id === "fakecfg"));
   assert.equal(o.ok, true); assert.deepEqual(o.modes.map((m) => m.id), ["default", "plan", "bypassPermissions"]); assert.deepEqual(o.models, ["default", "opus[1m]", "sonnet"]); assert.deepEqual(o.efforts, ["default", "low", "high", "xhigh"]);
-  assert.ok(o.commands.some((c) => c.name === "review")); assert.equal(o.profile.prompt.image, true); assert.equal(o.profile.sessions.load, true); assert.equal(o.prefix, "cfg/"); assert.ok(o.configOptions.some((c) => c.id === "effort"));
+  assert.ok(o.commands.some((c) => c.name === "review")); assert.equal(o.profile.prompt.image, true); assert.equal(o.profile.sessions.load, true); assert.ok(o.configOptions.some((c) => c.id === "effort"));
 });
 
 test("client <system-reminder> blocks are stripped before the agent sees the text, so a typed /sessions reaches it alone", async () => {
@@ -535,7 +535,7 @@ test("in a harness chat /status, /help and /commands are Filament's; an outside 
   assert.ok(t.includes("fake with config options 1.0 (fake-acp)") && t.includes("this session: 1 Filament request(s)") && t.includes("out tokens · $0.0309 at list price, paid by the plan") && t.includes("MCP servers passed to the agent: none"), t);
   const help = await harnessSays(id, "/help");
   assert.ok(help.includes("/review, /commit"), help);
-  // (fails before: yes — the review of 12332341d: the harness /help ended "Full cheat sheet: Upstreams page → … “How to
+  // (fails before: yes — the review of 12332341d: the harness /help ended "Full cheat sheet: Settings › Providers page → … “How to
   // use … from <client>”", a card for outside clients' chats, which offer none of these commands)
   assert.ok(!help.includes("from your chat client"), help);
   const listed = await harnessSays(id, "/commands");

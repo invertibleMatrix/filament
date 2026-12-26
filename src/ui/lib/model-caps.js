@@ -1,9 +1,9 @@
 // @ts-check
-// What a model can do at a provider, in words both faces share (HarnessV4_Settings_Plan HS-D1): the console's
-// Upstreams page and the harness's Settings › Providers draw the same chips, windows, prices and sources from here,
+// What a model can do at a provider, in words (HarnessV4_Settings_Plan HS-D1): Settings › Providers
+// draws its chips, windows, prices and sources from here,
 // and the Tune sheet (model-tune.js) is built on it. Its reasoning levels, fast mode and what it costs, extended
 // thinking, the context windows a session may choose, its output ceiling, whether it takes tools, its list price —
-// each names who said it: set here, the provider's own model list (captured by Refresh list), the Rules page, Filament's
+// each names who said it: set here, the provider's own model list (captured by Refresh list), Settings › All settings, Filament's
 // built-in knowledge, or the model ids themselves (a provider that lists one id per variant). The functions that build
 // elements take the page's `h`; the one that asks the server takes its `api`.
 
@@ -15,13 +15,13 @@ export const LEVEL_WORDS = { none: "None", minimal: "Minimal", low: "Low", mediu
 /** @type {Record<string, string>} */
 const SHORT = { none: "none", minimal: "min", low: "low", medium: "med", high: "high", xhigh: "xhigh", max: "max" };
 /** The legend's words for each source; the tooltips' longer ones below. @type {Record<string, string>} */
-export const SOURCE_WORDS = { operator: "set here", agent: "the agent's", endpoint: "provider's list", rules: "Rules page", builtin: "built in", name: "model ids" };
+export const SOURCE_WORDS = { operator: "set here", agent: "the agent's", endpoint: "provider's list", rules: "All settings", builtin: "built in", name: "model ids" };
 /** @type {Record<string, string>} */
 export const SOURCE_LONG = {
   operator: "set on this upstream",
   agent: "named by the coding agent itself as its turns ended (this account's, else another account's of the same agent)",
   endpoint: "stated by the provider: its own model list (read by Refresh list), or, for the output ceiling, its refusal of a request that asked for more",
-  rules: "from the Rules page",
+  rules: "from Settings › All settings",
   builtin: "Filament's built-in knowledge",
   name: "spelled by the provider's model ids, one id per variant",
 };
@@ -46,9 +46,6 @@ export const windowWithCost = (w, n) => {
  * @param {number[]} list
  */
 export const windowsText = (list) => list.map((n) => (n % 1e6 === 0 ? `${n / 1e6}M` : n % 1000 === 0 ? `${n / 1000}K` : String(n))).join(", ");
-
-/** Who said a value, in a tooltip's words. @param {string | null | undefined} source */
-export const sourceLong = (source) => (source ? SOURCE_LONG[source] || source : "nobody states it");
 
 /** A window in the picker's words: 200K, 1M, 1.05M. @param {unknown} n */
 export const winWords = (n) => {
@@ -103,23 +100,6 @@ export const typedOff = (u, name, listedLow) => {
   const alone = key && ![...listedLow, ...models].some((x) => normPrice(x).startsWith(normPrice(key)));
   return { models, ...(hiddenModels.length < (u.hiddenModels || []).length ? { hiddenModels } : {}), ...(alone ? { pricingKey: key } : {}) };
 };
-/** Whether a row states a price (or the one field asked). @param {any} v @param {string} [field] */
-export const statesPrice = (v, field) => (field ? Number.isFinite(Number(v?.[field])) && Number(v[field]) > 0 : Number.isFinite(Number(v?.input)) || Number.isFinite(Number(v?.output)));
-/**
- * The row of a price table that speaks for a name: the longest key the name starts with that states the field.
- * @param {Record<string, any> | undefined} table @param {string} name @param {string} [field]
- * @returns {{ p: string, k: string, v: any } | null}
- */
-export const pickPrice = (table, name, field) => {
-  const m = normPrice(name);
-  /** @type {{ p: string, k: string, v: any } | null} */
-  let best = null;
-  for (const [k, v] of Object.entries(table || {})) {
-    const p = normPrice(k);
-    if (p && m.startsWith(p) && statesPrice(v, field) && (!best || p.length > best.p.length)) best = { p, k, v };
-  }
-  return best;
-};
 /** A price per million tokens: $3, $0.6. @param {unknown} v */
 export const fmtPrice = (v) => (v == null || v === "" ? "–" : `$${Number(v) % 1 === 0 ? Number(v) : Number(v).toFixed(2).replace(/0$/, "")}`);
 
@@ -167,13 +147,8 @@ const chip = (h, text, source, title, more = "", row = null) => {
   return h("span", { class: `cap-chip src-${source || "none"}${inherited ? " inherited" : ""}${more ? ` ${more}` : ""}`, title: `${title}${who ? ` — ${who}` : ""}` }, text);
 };
 
-/** The legend over a model table: one chip per source, in the table's own look. @param {(tag: string, attrs?: any, ...kids: any[]) => any} h */
-export function capLegend(h) {
-  return h("div", { class: "cap-legend" }, h("span", {}, "What a model can do, by who said it:"), ...["operator", "endpoint", "rules", "builtin", "name"].map((s) => chip(h, SOURCE_WORDS[s], s, SOURCE_LONG[s])), h("span", { class: "muted" }, "· tune a model to set any of it here"));
-}
-
 /**
- * What a model can do, as a table's chips — what the harness's picker offers (the Rules page's policy applied), each
+ * What a model can do, as a table's chips — what the harness's picker offers (Settings › All settings's policy applied), each
  * chip styled by who said it. `window: false` leaves the windows to a cell of their own (the family table's).
  * @param {(tag: string, attrs?: any, ...kids: any[]) => any} h
  * @param {any} entry  one model of POST /api/models/caps @param {{ window?: boolean }} [opts]
@@ -205,7 +180,7 @@ export function capChips(h, entry, opts = {}) {
   } else if (caps.fast.missing === "params") {
     out.push(chip(h, "fast: needs fields", "operator", "Marked fast, but with no request fields to ask for it: add them on the Tune sheet (xAI and OpenAI take service_tier = priority)", "warn", row("fast")));
   } else if (caps.fast.available && (policy?.speedMode === "never" || policy?.speedSuffix === false)) {
-    out.push(chip(h, "fast off", "rules", policy?.speedMode === "never" ? "Has fast mode, but the Rules page's speed mode is never" : "Has fast mode, but the Rules page's -fast suffix is off, so the harness cannot ask for it", "muted"));
+    out.push(chip(h, "fast off", "rules", policy?.speedMode === "never" ? "Has fast mode, but Settings › All settings's speed mode is never" : "Has fast mode, but Settings › All settings's -fast suffix is off, so the harness cannot ask for it", "muted"));
   }
   if (sp?.options?.includes("flex")) {
     // Ids of its own, or (Providers P5) a tier Filament asks for with the row's fields, billed at its multiplier when served.

@@ -13,7 +13,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CURSOR_SDK, CURSOR_SDK_OFF, agentCatalogue, agentRoute, agentTitle, catalogueUpstream, cursorSdkHeld, cursorSdkOn, KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { aggregateModels, findUpstream, offWhy, upstreamOff } from "../src/core/routing.js";
-import { templatesFor } from "../src/services/config/templates.js";
 import { upstreamsOffProblem } from "../src/app/engine.js";
 import { startApp } from "./helpers/app.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -23,7 +22,7 @@ const sdk = () => ({ ...catalogueUpstream(CURSOR_SDK, { enabled: true }), apiKey
 const cfgOf = (/** @type {boolean | undefined} */ on) => ({ ...(on === undefined ? {} : { experimental: { cursorSdk: on } }), upstreams: [sdk()], routes: [agentRoute(CURSOR_SDK, { enabled: true })] });
 
 // (fails before: yes — the SDK stood in the catalogue, the templates and the pickers with no switch)
-test("off by default: the catalogue, the templates, the upstream and its models; on, all of them", async () => {
+test("off by default: the catalogue, the upstream and its models; on, all of them", async () => {
   assert.equal(agentTitle(KNOWN_AGENTS.find((a) => a.id === "grok-build")), "Grok Build / Cursor", "Cursor runs as Grok Build / Cursor");
   for (const [on, says] of /** @type {const} */ ([[undefined, false], [false, false], [true, true]])) {
     const cfg = cfgOf(on);
@@ -32,7 +31,6 @@ test("off by default: the catalogue, the templates, the upstream and its models;
     assert.equal(cursorSdkHeld(cfg, { type: "acp", acp: { command: "agent" } }), false, "Cursor's CLI never");
     assert.equal(agentCatalogue(cfg).some((a) => a.id === CURSOR_SDK.id), says, `the catalogue, switch ${on}`);
     assert.ok(agentCatalogue(cfg).some((a) => a.id === "grok-build") && !agentCatalogue(cfg).some((a) => a.id === "cursor"), "Grok Build / Cursor either way, Cursor's CLI retired");
-    assert.equal(templatesFor(cfg).some((t) => t.id === CURSOR_SDK.id), says, `the templates, switch ${on}`);
     assert.equal(upstreamOff(cfg, cfg.upstreams[0]), !says);
     assert.equal(!!findUpstream(cfg, CURSOR_SDK.id), says);
     // Why a model of its does not run: the switch's words, and the other way out there, another model (the re-read of 11-11).
@@ -46,14 +44,14 @@ test("off by default: the catalogue, the templates, the upstream and its models;
   assert.equal(offWhy(off, CURSOR_SDK.id), null);
   assert.equal(offWhy(cfgOf(false), "nobody"), null);
   // (fails before: yes — the second read of 11-10: a sub-agent or a summary on its model was told to switch the upstream
-  // on on the Upstreams page, whose card shows it on) Why a call on it would end, in the switch's words.
+  // on in Settings › Providers, whose card shows it on) Why a call on it would end, in the switch's words.
   assert.equal(upstreamsOffProblem(cfgOf(false), "cursor-sdk/composer-2.5"), `${CURSOR_SDK_OFF}, or pick a model of Grok Build / Cursor's.`);
   assert.equal(upstreamsOffProblem(cfgOf(true), "cursor-sdk/composer-2.5"), null);
-  assert.match(String(upstreamsOffProblem(off, "cursor-sdk/composer-2.5")), /is switched off\. Switch it on on the Upstreams page\.$/);
+  assert.match(String(upstreamsOffProblem(off, "cursor-sdk/composer-2.5")), /is switched off\. Switch it on in Settings › Coding agents\.$/);
 });
 
 // (fails before: yes — Settings › Coding agents listed Cursor's SDK beside its CLI, and a turn on it ran)
-test("through the app: Coding agents and the templates leave it out, and a turn sent to it says where it goes on", async () => {
+test("through the app: Coding agents leave it out, and a turn sent to it says where it goes on", async () => {
   const off = await startApp({ configure: (cfg) => {
     cfg.experimental.cursorSdk = false;
     cfg.upstreams.push(sdk());
@@ -62,16 +60,9 @@ test("through the app: Coding agents and the templates leave it out, and a turn 
   try {
     const entries = (await (await off.api("/api/coding-agents")).json()).entries.map((/** @type {any} */ e) => e.id);
     assert.ok(entries.includes("grok-build") && !entries.includes("cursor") && !entries.includes(CURSOR_SDK.id), String(entries));
-    const templates = (await (await off.api("/api/templates")).json()).templates.map((/** @type {any} */ t) => t.id);
-    assert.ok(!templates.includes(CURSOR_SDK.id), String(templates));
-    for (const action of ["preview", "apply"]) {
-      const applied = await off.api(`/api/templates/${CURSOR_SDK.id}/${action}`, { method: "POST" });
-      assert.equal(applied.status, 409, `its template by its id, ${action}`);
-      assert.equal((await applied.json()).error, `${CURSOR_SDK_OFF}.`);
-    }
     // (fails before: yes — the second read of 11-10: its Test reached Cursor through the SDK with the switch off)
-    const tested = await (await off.api("/api/upstreams/test", { method: "POST", body: { upstream: sdk() } })).json();
-    assert.deepEqual([tested.ok, tested.error], [false, `${CURSOR_SDK_OFF}.`]);
+    const tested = await (await off.api(`/api/upstreams/${CURSOR_SDK.id}/test`)).json();
+    assert.deepEqual(tested, { error: "upstream not found" }, "nothing reaches Cursor through it");
     const res = await off.api("/v1/messages", { method: "POST", body: { model: "cursor-sdk/composer-2.5", max_tokens: 20, messages: [{ role: "user", content: "hi" }] } });
     const said = await res.text();
     assert.ok(res.status >= 400, `refused: ${res.status}`);
@@ -86,8 +77,6 @@ test("through the app: Coding agents and the templates leave it out, and a turn 
   try {
     const entries = (await (await on.api("/api/coding-agents")).json()).entries.map((/** @type {any} */ e) => e.id);
     assert.ok(entries.includes(CURSOR_SDK.id), String(entries));
-    const templates = (await (await on.api("/api/templates")).json()).templates.map((/** @type {any} */ t) => t.id);
-    assert.ok(templates.includes(CURSOR_SDK.id), String(templates));
   } finally {
     await on.stop();
   }

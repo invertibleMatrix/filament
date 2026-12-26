@@ -123,6 +123,8 @@ export function renderProviders(body, cb = {}, io = {}) {
   const state = io.state || providersState(call, subscribe);
   /** The provider whose page is open; null shows the list. @type {string | null} */
   let open = typeof cb.start === "string" && cb.start.startsWith("provider:") ? cb.start.slice("provider:".length) : null;
+  /** Opened to add one (Connect a model): the sheet opens once the page has read what is there. */
+  let adding = cb.start === "add";
   let query = "";
   /** The catalogue (GET /api/providers), read once. @type {any[] | null} */
   let catalogue = null;
@@ -964,7 +966,7 @@ export function renderProviders(body, cb = {}, io = {}) {
       }
     }
 
-    /** Qoder cloud comes from its template (its upstream and route at once); its page then signs in (HC-47). */
+    /** Qoder cloud comes with its route at once; its page then signs in (HC-47). */
     async function addQoder() {
       const had = (state.all() || []).find((u) => u.type === "qoder");
       if (had) {
@@ -974,7 +976,7 @@ export function renderProviders(body, cb = {}, io = {}) {
       F.adding = true;
       drawFoot();
       try {
-        await call("/templates/qoder-cloud/apply", { method: "POST" });
+        await call("/qoder", { method: "POST" });
         await state.read();
         const up = (state.all() || []).find((u) => u.type === "qoder");
         d.close(true);
@@ -1012,6 +1014,10 @@ export function renderProviders(body, cb = {}, io = {}) {
     } else root.replaceChildren(...next);
     placed = next;
     if (label) /** @type {any} */ (root.querySelector?.(`[aria-label="${String(label).replace(/["\\]/g, "\\$&")}"]`))?.focus?.();
+    if (adding && state.all()) {
+      adding = false;
+      void addSheet();
+    }
   }
 
   const off = state.listen(() => {

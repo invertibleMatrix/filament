@@ -36,7 +36,7 @@ export function modelRoutesView(cfg, base, all) {
     const u = upOf(cfg, id);
     return { id, name: u ? String(u.name || u.id) : `${id} (gone)`, agent: isAgentUpstream(u), enabled: !!u && u.enabled !== false };
   };
-  /** The routes a model's row stands for: they are not listed again under "set in the console". @type {Set<number>} */
+  /** The routes a model's row stands for: they are not listed again under "set by hand". @type {Set<number>} */
   const drawn = new Set();
   const families = buildFamilies(base, all.models || []);
   const models = families

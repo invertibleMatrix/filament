@@ -857,7 +857,7 @@ describe("the switch on the server", () => {
     try {
       t.s.patchSettings(t.id, { patch: { model: { name: "gone" } } });
       const p = t.s.switchOf(t.id)?.pending;
-      assert.equal(p?.problem, 'its upstream "Off" is switched off. Switch it on on the Upstreams page.');
+      assert.equal(p?.problem, 'its upstream "Off" is switched off. Switch it on in Settings › Providers.');
       assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^the turn cannot run on gone: its upstream "Off" is switched off/));
       assert.equal(t.s.answerSwitch(t.id, { when: "next" }).pending?.follows, false, "next is taken");
       t.s.patchSettings(t.id, { patch: { model: { name: "nowhere" } } });

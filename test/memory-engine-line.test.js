@@ -1,11 +1,9 @@
 // @ts-check
 // Where memory's engine stands, on the pages (HarnessV3-AtHome AH-D2): the shared words, `followEngine` keeping the
-// state off an app's events fan-out, and the console's engine line. DOM-free: the fake `h` and a hand-run timer.
+// state off an app's events fan-out. DOM-free, on a hand-run timer.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { engineProgress, engineMissing, followEngine, installWords, otherEngine, uninstallWords, WITHOUT_ENGINE } from "../src/ui/lib/engine.js";
-import { engineLine, READY_MS } from "../src/ui/components/engine-line.js";
-import { fakeH, textOf } from "./helpers/fake-dom.js";
 
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -83,95 +81,3 @@ test("followEngine: read on each hello, kept by the engine messages, and a read 
   assert.equal(undone, 1, "the undo is the subscription's");
 });
 
-/** A line over the fake `h` with a hand-run timer. */
-function line() {
-  /** @type {boolean[]} */
-  const shows = [];
-  /** @type {{ fn: () => void, ms: number, live: boolean }[]} */
-  const timers = [];
-  let failures = 0;
-  const l = engineLine({
-    h: fakeH,
-    onShown: (on) => shows.push(on),
-    onFailed: () => failures++,
-    later: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
-    cancel: (t) => { t.live = false; },
-  });
-  const fire = () => { for (const t of timers.filter((x) => x.live)) { t.live = false; t.fn(); } };
-  const words = () => textOf(l.el.kids[0]);
-  const width = () => l.el.kids[1].kids[0].style.width;
-  return { l, shows, timers, fire, words, width, failed: () => failures };
-}
-
-// (fails before: no — written after the line; the mutation pass proves it bites)
-test("the console's engine line: shown while the engine installs, the percent a bar changed in place, 'ready' for a while once it ends well", () => {
-  const { l, shows, timers, fire, words, width } = line();
-  assert.equal(l.el.attrs.role, "status");
-  l.set({ state: "ready", source: "bundle" });
-  assert.deepEqual(shows, [], "an engine that was ready already is never said");
-  l.set({ state: "installing", percent: 0, source: null, auto: true });
-  assert.deepEqual([l.shown(), shows, words(), width()], [true, [true], "Memory is getting ready — 0%: installing its engine", "0%"]);
-  const el = l.el;
-  l.set({ state: "installing", percent: 40, source: "bundle", auto: true });
-  assert.equal(l.el, el, "the same element, changed in place");
-  assert.deepEqual([shows, words(), width()], [[true], "Memory is getting ready — 40%: installing its engine from the copy that came with Filament", "40%"]);
-  l.set({ state: "ready", source: "bundle" });
-  assert.deepEqual([l.shown(), words(), width(), l.el.classList.contains("is-ready")], [true, "Memory is ready: its engine is installed.", "100%", true]);
-  assert.equal(timers.at(-1)?.ms, READY_MS);
-  // A read on a reconnect that says "ready" again keeps the line saying so until its time is up.
-  l.set({ state: "ready", source: "bundle" });
-  assert.equal(l.shown(), true);
-  fire();
-  assert.deepEqual([l.shown(), shows], [false, [true, false]]);
-  // A new install, then one more while its "ready" line shows: the timer is let go and the line stays.
-  l.set({ state: "installing", percent: 55, source: "bundle", auto: true });
-  l.set({ state: "ready", source: "bundle" });
-  assert.equal(words(), "Memory is ready: its engine is installed.");
-  l.set({ state: "installing", percent: 5, source: "bundle", auto: false });
-  fire();
-  assert.deepEqual([l.shown(), words()], [true, "Memory is getting ready — 5%: installing its engine from the copy that came with Filament"]);
-});
-
-// (fails before: no — written after the line; the mutation pass proves it bites)
-test("the console's engine line: an install that fails, memory switched off, or an engine taken away goes at once", () => {
-  for (const after of [{ state: "missing", error: "memory engine uv: download failed" }, { state: "off" }, { state: "missing", error: null }]) {
-    const { l, shows } = line();
-    l.set({ state: "installing", percent: 60, source: "download", auto: true });
-    l.set(after);
-    assert.deepEqual([l.shown(), shows], [false, [true, false]], JSON.stringify(after));
-  }
-  // While "ready" shows, anything but "ready" takes it away at once.
-  const { l, timers } = line();
-  l.set({ state: "installing", percent: 90, source: "bundle", auto: true });
-  l.set({ state: "ready", source: "bundle" });
-  l.set({ state: "off" });
-  assert.equal(l.shown(), false);
-  assert.equal(timers.at(-1)?.live, false, "its timer let go");
-});
-
-// (fails before: yes — the line had no onFailed: the console kept the last state itself, in its entry file, untested)
-test("the console's engine line: an install that ends without the engine is told once, so the page reads its alerts now; nothing else is", () => {
-  const a = line();
-  a.l.set({ state: "installing", percent: 60, source: "download", auto: true });
-  assert.equal(a.failed(), 0);
-  a.l.set({ state: "missing", error: "memory engine uv: download failed" });
-  assert.equal(a.failed(), 1);
-  a.l.set({ state: "missing", error: "memory engine uv: download failed" });
-  assert.equal(a.failed(), 1, "a read that says missing again is no new failure");
-  // An engine missing all along, memory switched off mid-install, an install that ends well: none is told.
-  const b = line();
-  b.l.set({ state: "missing", error: null });
-  b.l.set({ state: "installing", percent: 10, source: null, auto: true });
-  b.l.set({ state: "off" });
-  b.l.set({ state: "missing", error: "memory engine verify: mnemosyne could not be imported" });
-  b.l.set({ state: "installing", percent: 10, source: "bundle", auto: false });
-  b.l.set({ state: "ready", source: "bundle" });
-  assert.equal(b.failed(), 0);
-  // (fails before: yes — the second Hunter's find: an install over an engine that did not go in said "ready: installed"
-  // for six seconds, the old engine running on) Ended as a failure: gone at once, told, never "installed".
-  const c = line();
-  c.l.set({ state: "installing", percent: 0, source: "bundle", auto: true });
-  c.l.set({ state: "ready", source: "download", kept: true });
-  assert.deepEqual([c.l.shown(), c.shows, c.failed()], [false, [true, false], 1]);
-  assert.notEqual(c.words(), "Memory is ready: its engine is installed.");
-});

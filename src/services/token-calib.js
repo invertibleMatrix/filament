@@ -370,7 +370,7 @@ export const calibSnapshot = () => {
 };
 
 /**
- * Forget one key's learning (the dashboard's reset): a factor, or the model a coding agent's turns named.
+ * Forget one key's learning (`forgetTokenCalib`): a factor, or the model a coding agent's turns named.
  * @param {string} key the snapshot entry's `key` (`upstream::model`)
  */
 export function forgetTokenCalib(key) {

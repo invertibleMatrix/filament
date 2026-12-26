@@ -442,7 +442,7 @@ export function validateConfig(cfg) {
           `upstreams[${i}].acp.cwdAllowlist[${j}] "${e}" is not a folder path; list full folder paths such as C:\\Projects (or /home/you/projects), or leave the list empty (the permissions policy belongs in acp.permissions)`,
         );
   }
-  // A model card's capability fields (the Upstreams page's Tune): a level Filament cannot send, a window that is not a
+  // A model card's capability fields (Settings › Providers' Tune): a level Filament cannot send, a window that is not a
   // token count, a multiplier under 1 or request fields that are not an object would each be read as nonsense.
   for (const [i, u] of (cfg.upstreams || []).entries())
     for (const [name, row] of Object.entries(u?.pricing || {})) {

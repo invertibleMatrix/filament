@@ -263,7 +263,7 @@ test("the owner's word on the dashboard goes through the brain: the history and 
     const engineId = w.svc.archive.items.get(a.itemId).memory_id;
     assert.equal((await w.svc.scope({ role: "owner" }).setStatus(a.itemId, "dismissed")).ok, true);
     const it = w.svc.archive.items.get(a.itemId);
-    assert.equal(it.invalid_reason, "set in the console");
+    assert.equal(it.invalid_reason, "set by hand");
     assert.equal(w.svc.archive.items.events(a.itemId).at(-1).by, "owner");
     await w.settle();
     assert.ok(w.ops().some((o) => o.op === "invalidate" && o.args.id === engineId), "the engine copy invalidated");

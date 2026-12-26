@@ -12,6 +12,7 @@ import { startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { estimateTokens } from "../src/core/tokens.js";
 import { answer, isRound, providerCount, resultsIn, seedCalibration } from "./helpers/response-rounds.js";
+import { calibSnapshot, forgetTokenCalib } from "../src/services/token-calib.js";
 
 /** A folder of files a turn reads: `n` of them, each about `tokens` tokens. @param {number} n @param {number} tokens */
 const filesDir = (n, tokens) => {
@@ -49,7 +50,7 @@ test("a Responses round teaches calibration what its words weigh, as a Chat Comp
       assert.equal(r.status, 200, await r.text());
     }
     assert.ok(up.received.some((c) => c.kind === "responses") && up.received.some((c) => c.kind === "openai"), "each wire was sent its rounds");
-    const rows = /** @type {any[]} */ (await (await shim.api("/api/token-calib")).json());
+    const rows = /** @type {any[]} */ (calibSnapshot());
     const row = (/** @type {string} */ key) => rows.find((x) => x.key === key) || null;
     const chat = row("cc::cal-chat");
     assert.ok(chat && chat.n >= 3 && Math.abs(chat.f - density) < 0.06, `Chat Completions learns the provider's density: ${JSON.stringify(chat)}`);
@@ -272,9 +273,8 @@ test("a factor that fell between the turns still finds an oversize follow-up ove
   const chat = await sizedChat({
     density: 1,
     seed: { "rs::brain-model": { f: 2.27, n: 18 } },
-    between: async (c) => {
-      const r = await c.shim.api("/api/token-calib", { method: "DELETE", body: { key: "rs::brain-model" } });
-      assert.equal(r.status, 200, await r.clone().text());
+    between: async () => {
+      assert.equal(forgetTokenCalib("rs::brain-model"), true);
     },
   });
   try {

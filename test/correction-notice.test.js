@@ -210,7 +210,6 @@ test("the views take a question's answers from one place: a correction's are Bri
   });
   for (const [file, from, to] of [
     ["src/ui/harness/library/memory.js", "const questionCard = (q) =>", "How runs ended, as one bar"],
-    ["src/ui/pages/memory-claims.js", "function paintQuestions()", "// ---- the panels ----"],
     ["src/ui/harness/widgets/memory.js", "const questionRow = (m, q) =>", "const body = (m, close) =>"],
   ]) {
     const src = readFileSync(file, "utf8");

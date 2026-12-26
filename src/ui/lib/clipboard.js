@@ -1,5 +1,5 @@
 // @ts-check
-// The browser's clipboard for every page Filament serves — the harness, the console and its own artifact pages — and
+// The browser's clipboard for every page Filament serves — the app and its own artifact pages — and
 // the one module of them that touches it; each page says on top, in its own way, how a copy went. `putOnClipboard`
 // puts text there and answers why not where it could not, in words; where the browser gives the page no clipboard (a
 // page served over plain http to another computer) or refuses it, the text is copied through a selection of its own,

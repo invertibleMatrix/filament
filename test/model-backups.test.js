@@ -80,7 +80,7 @@ describe("a name's backups (core/backups.js)", () => {
     withPattern.routes[3].fallbacks = [{ upstream: "or", upstreamModel: "x/grok" }];
     const at = backupsOf(withPattern, "fast-glm");
     assert.equal(at?.can, false);
-    assert.match(String(at?.why), /route fast-\*'s, set in the console/);
+    assert.match(String(at?.why), /route fast-\*'s, set by hand/);
     assert.deepEqual(at?.backups, [{ upstream: "or", sent: "x/grok" }]);
     const said = (/** @type {any} */ rows, name = "zai/glm-5.3", cfg = cfgOf()) => backupsProblem(cfg, name, rows);
     assert.equal(said([{ upstream: "or", upstreamModel: "z-ai/glm-5.3" }]), null);

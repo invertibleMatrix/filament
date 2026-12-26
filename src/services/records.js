@@ -208,8 +208,8 @@ export function readLastJsonlRecords(
   return { records: newestFirst, bytesRead };
 }
 
-// Who caused a request. ONE classifier, applied in `publicRecord`, so the record, the API's `source=` filter and the
-// dashboard's Traffic tabs all read the same value: the browser never re-derives it from user-agent strings or record
+// Who caused a request. ONE classifier, applied in `publicRecord`, so the record, the API's `source=` filter and
+// Settings › Requests all read the same value: the browser never re-derives it from user-agent strings or record
 // fields. The label map lives in the schema and the two are pinned to each other by a test, because a source the UI
 // cannot label is a source the user cannot filter — and an unlabelled row in a "show me everything" view is exactly
 // the kind of thing that gets shipped green.
@@ -321,7 +321,7 @@ const STREAM_FIGURES = ["liveOutTokens", "liveThinkTokens", "liveTps", "liveTpsN
  * The in-flight list with every request placed under the turn it belongs to (HarnessV3-Responsiveness R6). A turn's
  * model calls and a sub-agent's turn carry `parentId` when that parent is still in flight too, and a turn says what
  * it is doing right now (`now`): a model call in flight, else its newest tool still open (`wait` reads as waiting),
- * else a wait on its sub-agents since the round began, else working. The tray and the dashboard draw one row per
+ * else a wait on its sub-agents since the round began, else working. The tray and the app draw one row per
  * turn from it — the turn and its current call were two unrelated rows, and between calls the turn's row alone read
  * "waiting…" for minutes.
  *
@@ -450,7 +450,7 @@ export class UsageStore extends EventEmitter {
     return usageOver({ store: memory ? this.memDailyStore : this.dailyStore, calls: this.calls, memory }, query, o);
   }
 
-  // Reload the most recent records from the JSONL log so a restart does not blank the dashboard: the current file's
+  // Reload the most recent records from the JSONL log so a restart does not blank the app: the current file's
   // newest first, then each rotated generation's, newest first, until the ring is full — a restart just after a
   // rotation finds them in `.1`.
   #restore() {
@@ -554,7 +554,7 @@ export class UsageStore extends EventEmitter {
   }
 
   // The first byte of the reply: the request stops being "pending" (sent on, nothing back yet) and is "in flight".
-  // Broadcast at once so the dashboard flips the state without waiting for the next throttled progress event.
+  // Broadcast at once so the app flips the state without waiting for the next throttled progress event.
   // `buffered: true` marks the calls where that moment is NOT a real first byte — the whole reply was already in
   // hand (an upstream that answered a streaming request with plain JSON, or a reply Filament wrote itself). Without
   // the distinction, a comparison of first-byte times puts a genuine TTFT next to a total and calls it a speedup.
@@ -586,7 +586,7 @@ export class UsageStore extends EventEmitter {
   }
 
   // Streaming progress. Every call records a sample (time, characters so far) for the speed over the last second and
-  // notes when output last grew, and how long it has been writing; the broadcast to the dashboard is throttled to one
+  // notes when output last grew, and how long it has been writing; the broadcast to the app is throttled to one
   // event per second per request, the newest held-back state said at that second's end (`sayProgress`). `thinkChars`
   // (part of outChars) and `stage` (thinking / answering / using tools) are optional extras for agents; `thinkTokens`,
   // an agent's own count of what it has thought so far, where it says one (Claude's estimate: its thinking may stream
@@ -638,7 +638,7 @@ export class UsageStore extends EventEmitter {
     if (this.options?.broadcast !== false)
       this.emit("event", { type: "progress", record: this.publicRecord(rec), quietMs: rec._lastOutput != null ? Math.max(0, Math.round(now - rec._lastOutput)) : 0, tps: rec.ttftMs != null ? this.writingSpeed(rec) : null });
   }
-  // In-flight requests as the dashboard shows them. phase: `pending` (sent on, no byte of the reply yet) or
+  // In-flight requests as the app shows them. phase: `pending` (sent on, no byte of the reply yet) or
   // `streaming` (the reply is arriving). Times: elapsed, the wait before the first byte, the streaming time. Output so
   // far (~4 characters per token; thinking counted separately when known — by the agent's own count where it says one
   // and that is more than its streamed words come to), the average speed since the first byte, the

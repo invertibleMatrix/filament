@@ -12,7 +12,6 @@ import { keyWords } from "../src/ui/lib/format.js";
 import { walkGroup } from "../src/ui/harness/lib/config-rows.js";
 import { reachWords, spanWords } from "../src/ui/lib/log-reach.js";
 import { ENV_ONLY_TITLE, FROM_WORDS, NOT_SET_WORDS, renderAgentLoop } from "../src/ui/harness/settings/agent-loop.js";
-import { AGENT_LOOP_ELSEWHERE } from "../src/ui/lib/agent-loop-rows.js";
 import { WORKSPACE_SEG } from "../src/ui/harness/conversation/start-board.js";
 import { renderConnect, rotateWords, SETUPS } from "../src/ui/harness/settings/connect.js";
 import { renderDataPrivacy } from "../src/ui/harness/settings/data-privacy.js";
@@ -200,7 +199,22 @@ describe("Agent loop: drawn by hand", () => {
     const p = await open(renderAgentLoop);
     const drawn = all(p.body, "settings-row").map((n) => String(n.attrs["data-path"] || "")).filter((x) => x.startsWith("agentLoop.")).map((x) => x.slice("agentLoop.".length));
     const leaves = walkGroup(p.schema.config.agentLoop).map(([path]) => path);
-    assert.deepEqual([...drawn, ...AGENT_LOOP_ELSEWHERE].sort(), [...leaves].sort());
+    const elsewhere = [
+      // All settings', the prompt a text of its own.
+      "systemPrompt",
+      // Settings › Permissions › New chats start in, which your defaults hold over it, and Offered in Memory after.
+      "permissions",
+      "learnedPermissions.afterApprovals",
+      // Each model's Agents at once on Settings › Providers, and on its coding agent's page.
+      "subagents.slots",
+      // Library › Agents: a card's "Your agent may use it"; under the Agents, Sub-agents compact by and Sub-agents keep their cache.
+      "subagents.ask",
+      "subagents.lineMost",
+      "subagents.cache",
+      // The older switch: Where they edit (`subagents.workspace`) says it now, a stored off carried to the Session folder.
+      "subagents.worktree",
+    ];
+    assert.deepEqual([...drawn, ...elsewhere].sort(), [...leaves].sort());
     assert.ok(!leaves.includes("enabled"), "the loop has no off switch (the owner's of 11-09)");
     assert.ok(!leaves.includes("subagents.memory"), "nor has memory's brief for sub-agents");
   });
@@ -551,7 +565,7 @@ describe("Connect other apps", () => {
     assert.deepEqual(p.writes(), [{ set: { "server.host": "0.0.0.0" }, base: 7 }]);
     assert.deepEqual(picks().map((x) => x[2]), ["false", "true"]);
     assert.equal(textOf(all(p.body, "is-warn")[0]), "Saved: 0.0.0.0:20400. Filament listens at 127.0.0.1:20400 until it restarts (About › Restart Filament).");
-    assert.ok(!labels(p.body).includes("Max body bytes") && !textOf(p.body).includes("Largest accepted request body"), "the largest request is the console's");
+    assert.ok(!labels(p.body).includes("Max body bytes") && !textOf(p.body).includes("Largest accepted request body"), "the largest request is All settings'");
 
     const q = await open(renderConnect, { cfg: (c) => void (c.server.host = "192.168.1.5"), state: { listening: { host: "192.168.1.5", port: 20400 } } });
     const other = rowOf(q.body, "Listens on");
@@ -788,15 +802,14 @@ describe("Experimental", () => {
 
 describe("About", () => {
   // (fails before: yes — no such page)
-  test("which Filament this is, how long it has run, and Records in the console", async () => {
+  test("which Filament this is, and how long it has run", async () => {
     assert.deepEqual([uptimeWords(10_000), uptimeWords(5 * 60_000), uptimeWords(123 * 60_000), uptimeWords(25 * 3_600_000)], ["under a minute", "5 min", "2 h 3 min", "1 d 1 h"]);
     const p = await open(renderAbout);
     assert.equal(textOf(all(rowOf(p.body, "Version"), "cset-code")[0]), "9.9.9");
     assert.equal(textOf(all(rowOf(p.body, "Running for"), "cset-plain")[0]), "2 h 3 min");
-    assert.equal(tags(rowOf(p.body, "Records"), "a")[0].attrs.href, "/ui/#requests");
     // (fails before: yes — the owner's of 11-09: the data folder was Data and privacy's and About's both, and the
-    // terminal log's level, which the console's Settings › Server has, stood here)
-    assert.deepEqual(labels(p.body), ["Version", "Running for", "Stop Filament", "Open the console", "Records"]);
+    // terminal log's level, which Settings › All settings has, stood here)
+    assert.deepEqual(labels(p.body), ["Version", "Running for", "Stop Filament"]);
   });
 
   // (fails before: yes — HarnessV3-Native NA2: started by the desktop app, the page said nothing starts Filament again and

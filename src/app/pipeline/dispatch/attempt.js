@@ -56,7 +56,7 @@ export const HOLDER_WORDS = Object.freeze({
   subagent: "a sub-agent's call",
   compaction: "a compaction fork",
   replay: "a replay",
-  assistant: "the console assistant",
+  assistant: "the assistant",
   housekeeping: "a housekeeping call",
   ping: "a health ping",
 });

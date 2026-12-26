@@ -1,8 +1,7 @@
-// Generates docs/PARAMETERS.md and docs/TEMPLATES.md from the schema and template definitions, and docs/COMMANDS.md from
+// Generates docs/PARAMETERS.md from the schema, and docs/COMMANDS.md from
 // the chat commands' registry.
 import { writeFileSync, mkdirSync } from "node:fs";
 import { CONFIG_SCHEMA, RULES, UPSTREAM, ROUTE, isLeaf } from "../src/schema.js";
-import { TEMPLATES } from "../src/templates.js";
 import { commandsMarkdown } from "../src/commands.js";
 
 const code = (v) => "`" + (typeof v === "string" ? v : JSON.stringify(v)) + "`";
@@ -32,7 +31,7 @@ function section(title, node, prefix = "") {
 
 mkdirSync("docs", { recursive: true });
 let params = "# Filament parameters\n\nGenerated from `src/core/schema.js` by `npm run docs`. The same text appears next to every field in the settings UI.\n\n";
-params += "## Layering\n\nRules apply in three layers: **global defaults** (Rules page) → **upstream overrides** → **route overrides**. A field left unset on a layer inherits from the layer below. Every rule field below can be overridden on any layer.\n\n";
+params += "## Layering\n\nRules apply in three layers: **global defaults** (Settings › All settings) → **upstream overrides** → **route overrides**. A field left unset on a layer inherits from the layer below. Every rule field below can be overridden on any layer.\n\n";
 // One line per top-level section, in the schema's order. A section without a line, or a line without a section, stops
 // the generator: the table never names what the config doesn't hold.
 const TOP = {
@@ -44,7 +43,7 @@ const TOP = {
   sessions: "your session defaults, one turn at a time, a turn a restart cut off",
   agentLoop: "the `agent/<model>` loop: a model given hands and permission modes",
   memory: "the long-term memory system",
-  alerts: "what the console and tray warn about",
+  alerts: "what the app and the tray warn about",
   ui: "the harness page's own choices for this data folder: the welcome tour seen",
   telemetry: "anonymous usage statistics: on or off",
   codingAgents: "the coding agents' programs: kept up to date by Filament, after its checks",
@@ -69,12 +68,5 @@ if (CONFIG_SCHEMA.codingAgents) params += section("Coding agents", CONFIG_SCHEMA
 if (CONFIG_SCHEMA.experimental) params += section("Experimental", CONFIG_SCHEMA.experimental, "experimental");
 writeFileSync("docs/PARAMETERS.md", params);
 
-let tpl = "# Filament templates\n\nTemplates are documented presets. Applying one merges its settings into your config; upstreams and routes it adds are matched by id/match so re-applying is safe. Templates that list `requires` apply those first.\n\n";
-for (const t of TEMPLATES) {
-  tpl += `## ${t.name}\n\n\`${t.id}\`\n\n${t.summary}\n\n**Effects**\n\n${t.effects.map((e) => `- ${e}`).join("\n")}\n\n`;
-  if (t.requires?.length) tpl += `Requires: ${t.requires.map((r) => "`" + r + "`").join(", ")}\n\n`;
-  tpl += "```json\n" + JSON.stringify(t.patch, null, 2) + "\n```\n\n";
-}
-writeFileSync("docs/TEMPLATES.md", tpl);
 writeFileSync("docs/COMMANDS.md", commandsMarkdown());
-console.log("wrote docs/PARAMETERS.md, docs/TEMPLATES.md and docs/COMMANDS.md");
+console.log("wrote docs/PARAMETERS.md and docs/COMMANDS.md");

@@ -86,12 +86,12 @@ describe("the pool over the API", () => {
     const r = await call("POST", "/subagents/seats", { pool: [{ model: "c-1" }, { model: "c-backed" }, { model: "a-free" }], main: "agent/a-main" });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.deepEqual(r.json.seats.map((/** @type {any} */ s) => [s.model, s.lent !== 0, s.problem]), [
-      ["c-1", false, 'its upstream "Sea" is switched off. Switch it on on the Upstreams page.'],
+      ["c-1", false, 'its upstream "Sea" is switched off. Switch it on in Settings › Providers.'],
       ["c-backed", true, null],
       ["a-free", true, null],
     ]);
     // The same check answers the Agents page for a card's own model.
-    assert.equal((await call("GET", "/subagents/model-problem?model=c-1")).json.problem, 'its upstream "Sea" is switched off. Switch it on on the Upstreams page.');
+    assert.equal((await call("GET", "/subagents/model-problem?model=c-1")).json.problem, 'its upstream "Sea" is switched off. Switch it on in Settings › Providers.');
     assert.equal((await call("GET", "/subagents/model-problem?model=c-backed")).json.problem, null);
   });
 
@@ -112,16 +112,16 @@ describe("the pool over the API", () => {
       ...more,
     });
     assert.equal(upstreamsOffProblem(cfg(), "m-on"), null);
-    assert.equal(upstreamsOffProblem(cfg(), "m-off"), 'its upstream "Off Co" is switched off. Switch it on on the Upstreams page.');
+    assert.equal(upstreamsOffProblem(cfg(), "m-off"), 'its upstream "Off Co" is switched off. Switch it on in Settings › Providers.');
     assert.equal(upstreamsOffProblem(cfg(), "m-backed"), null, "a call moves on to the backup");
     assert.equal(
       upstreamsOffProblem(cfg({ rules: { resilience: { failover: false } } }), "m-backed"),
-      'its upstream "Off Co" is switched off. Switch it on on the Upstreams page.',
+      'its upstream "Off Co" is switched off. Switch it on in Settings › Providers.',
       "with failover off a call never reaches the backup",
     );
-    assert.equal(upstreamsOffProblem(cfg({ rules: {} }), "m-backed"), 'its upstream "Off Co" is switched off. Switch it on on the Upstreams page.', "nor where nothing says it is on");
-    assert.equal(upstreamsOffProblem(cfg(), "m-both"), 'none of its upstreams can answer: "Off Co" is switched off, "off2" is switched off, "lost" is gone. Switch one on on the Upstreams page.');
-    assert.equal(upstreamsOffProblem(cfg(), "m-lost"), 'its upstream "lost" is gone. Pick another on the Routes page.');
+    assert.equal(upstreamsOffProblem(cfg({ rules: {} }), "m-backed"), 'its upstream "Off Co" is switched off. Switch it on in Settings › Providers.', "nor where nothing says it is on");
+    assert.equal(upstreamsOffProblem(cfg(), "m-both"), 'none of its upstreams can answer: "Off Co" is switched off, "off2" is switched off, "lost" is gone. Switch one on in Settings › Providers.');
+    assert.equal(upstreamsOffProblem(cfg(), "m-lost"), 'its upstream "lost" is gone. Pick another model.');
     assert.equal(upstreamsOffProblem(cfg(), "m-nowhere"), null, "no route is the route's own refusal to word");
   });
 

@@ -168,7 +168,7 @@ export function fakeServer(o = {}) {
       return { models: s.cards[id] || [], families: s.families[id] || [], errors: [], agent: false };
     }
     if (p === "/models/ping") return s.ping;
-    if (p === "/templates/qoder-cloud/apply") {
+    if (p === "/qoder") {
       s.upstreams.push(viewOf({ id: "qoder", name: "Qoder", type: "qoder", baseUrl: "https://qoder.example", provider: null, prefix: "qoder", key: { stored: false, masked: "" }, qoder: { signedIn: false, email: null, expiresAt: null } }));
       s.version++;
       return { ok: true };

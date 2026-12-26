@@ -15,7 +15,6 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import vm from "node:vm";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { PassThrough } from "node:stream";
@@ -25,7 +24,6 @@ import { safeEnv } from "../src/adapters/tools/hands.js";
 import { agentEnv } from "../src/adapters/agents/agent-process.js";
 import { runCli } from "../src/cli/main.js";
 import { EXIT } from "../src/cli/client.js";
-import { consolePage } from "../desktop/lib/browser-host.js";
 import { OWNER_HEADER, ownerKeyOf } from "../src/services/owner.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -206,9 +204,9 @@ test("the harness page sends the app's key on its writes where its window's brid
   }
 });
 
-// (fails before: yes — the console sent no key, and its window had no bridge: a mode it raised in the app was refused;
-// its read of the keys carried none, which the keys' row now asks for)
-test("the console sends the app's key on its writes and its read of the keys where its window's bridge gives one, the app's bridge there hands over the key alone, and to Filament's console page alone", async () => {
+// (fails before: yes — the tray card's client sent no key where the app gave one: its read of the keys carried none, which
+// the keys' row now asks for)
+test("the tray card's client sends the app's key on its writes and its read of the keys, and the app hands it to Filament's own page alone", async () => {
   const g = /** @type {any} */ (globalThis);
   const was = { fetch: g.fetch, app: g.filamentApp };
   /** @type {[string, string | null][]} */
@@ -219,39 +217,18 @@ test("the console sends the app's key on its writes and its read of the keys whe
   };
   try {
     g.filamentApp = { pressKey: async () => KEY };
-    const console = await import(`../src/ui/lib/api.js?${"the-console"}`);
-    await console.api("/config", { method: "PUT", body: {} });
-    await console.api("/state");
-    await console.api("/keys");
+    const card = await import(`../src/ui/lib/api.js?${"the-card"}`);
+    await card.api("/config", { method: "PUT", body: {} });
+    await card.api("/state");
+    await card.api("/keys");
     assert.deepEqual(seen, [["PUT", KEY], ["GET", null], ["GET", KEY]]);
   } finally {
     g.fetch = was.fetch;
     if (was.app === undefined) delete g.filamentApp;
     else g.filamentApp = was.app;
   }
-  const src = readFileSync(new URL("../desktop/dashboard-preload.cjs", import.meta.url), "utf8");
-  /** @type {Record<string, any>} */
-  const bridge = {};
-  /** @type {any[]} */
-  const invoked = [];
-  const electron = {
-    contextBridge: { exposeInMainWorld: (/** @type {string} */ k, /** @type {any} */ v) => void (bridge[k] = v) },
-    ipcRenderer: { invoke: async (/** @type {string} */ ch, /** @type {any[]} */ ...a) => void invoked.push([ch, ...a]) },
-  };
-  vm.runInNewContext(src, { require: (/** @type {string} */ m) => (m === "electron" ? electron : null) });
-  assert.deepEqual(Object.keys(bridge), ["filamentApp"]);
-  assert.deepEqual(Object.keys(bridge.filamentApp), ["pressKey"], "the key alone");
-  void bridge.filamentApp.pressKey("ignored");
-  assert.deepEqual(invoked, [["filament:press-key"]]);
-  const own = "http://127.0.0.1:20300";
-  for (const at of ["/", "/ui/", "/ui/index.html#docs"]) assert.equal(consolePage(`${own}${at}`, own), true, at);
-  for (const at of [`${own}/ui/harness.html`, `${own}/api/sessions/c1/visuals/v1`, `${own}/artifacts/a`, "http://art.localhost:20300/", "http://192.168.0.2:20300/ui/", "about:blank", ""])
-    assert.equal(consolePage(at, own), false, at);
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-  assert.match(main, /ipcMain\.handle\("filament:press-key", \(e\) => \(paneOf\(e\) \|\| consoleOf\(e\) \? pressKey : null\)\);/);
-  assert.match(main, /const consoleOf = \(e\) => !!BrowserWindow\.fromWebContents\(e\.sender\) && consolePage\(e\.senderFrame\?\.url, origin\);/);
-  assert.match(main, /preload: join\(ROOT, "desktop", name === "harness" \? "harness-preload\.cjs" : "dashboard-preload\.cjs"\)/, "the dashboard window's bridge");
-  assert.match(main, /!remote && consolePage\(url, origin\) \? \{ \.\.\.prefs, preload: join\(ROOT, "desktop", "dashboard-preload\.cjs"\) \} : prefs/, "the console opened from the harness");
+  assert.match(main, /ipcMain\.handle\("filament:press-key", \(e\) => \(paneOf\(e\) \? pressKey : null\)\);/);
 });
 
 // (fails before: yes — the store kept no mark of a pairing opened without the key, and a full device's token, or an agents'
@@ -781,14 +758,14 @@ describe("the press key, on one Filament", () => {
 
   // (fails before: no — no answer held a header of the request's; it guards that none holds the key. That the key is
   // taken out of the request is the first test's.)
-  test("the key is in no answer: the state, the settings, the config's changes, the keys, the requests' records of turns that carried it", async () => {
+  test("the key is in no answer: the state, the settings, the config as text, the keys, the requests' records of turns that carried it", async () => {
     // This computer's owner key with it (services/owner.js, s0a): carried by the same calls, held by no answer either.
     const OWN = ownerKeyOf(shim.dataDir);
     assert.match(OWN, /^fot_/);
     const both = { ...PRESS, [OWNER_HEADER]: OWN };
     const id = await create({}, both);
     await turn(id, "hello", both);
-    for (const path of ["/api/state", "/api/config/changes", "/api/keys", "/api/defaults/settings", `${S(id)}/settings`, `${S(id)}`, "/api/requests?limit=50"]) {
+    for (const path of ["/api/state", "/api/config/text", "/api/keys", "/api/defaults/settings", `${S(id)}/settings`, `${S(id)}`, "/api/requests?limit=50"]) {
       const r = await call(path, { headers: both });
       assert.equal(r.status, 200, `${path}: ${r.text}`);
       assert.ok(!r.text.includes(KEY), path);

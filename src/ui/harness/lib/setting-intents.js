@@ -213,7 +213,7 @@ export function settingRows(query, f) {
       const m = f.memory;
       if (!m) continue;
       if (i.on === m.on) { why.push(`Memory is ${m.on ? "on" : "off"} for this chat already`); continue; }
-      if (i.on && m.source === "global") { why.push("Memory is off everywhere: the console's switch decides"); continue; }
+      if (i.on && m.source === "global") { why.push("Memory is off everywhere: its switch is in Settings › Memory"); continue; }
       rows.push({
         id: `memory-${i.on ? "on" : "off"}`, icon: "brain", tone: TONES.memory,
         label: `Memory for this chat → ${i.on ? "on" : "off"}`,

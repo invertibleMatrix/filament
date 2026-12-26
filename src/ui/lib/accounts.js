@@ -3,7 +3,7 @@
 // state is the server's (`GET /api/agent-accounts`, followed through the events feed's `accounts`): each enabled agent
 // upstream, the agent it runs, and its account as that agent said it — who it runs as, each window of its plan with
 // its state and pace, its extra usage or credits, and when that was heard. DOM-free: the harness's Account
-// instrument, its notice and its limit card, the model picker's gauges and the console's subscriptions read it.
+// instrument, its notice and its limit card, and the model picker's gauges read it.
 
 /**
  * Who an agent runs as, as it said, and how its login pays (`billing`: a plan's, by use, or unsaid); `held`, the words
@@ -114,8 +114,7 @@ export function paymentExpiry(pay, now) {
 }
 
 /**
- * Follow the agents' accounts off the events fan-out a page holds already (the harness's `onBus`, the console's
- * `onEvents`): read on each (re)connect, on each change the server announces, on a save of the configuration (an
+ * Follow the agents' accounts off the events fan-out a page holds already (the app's `onBus`): read on each (re)connect, on each change the server announces, on a save of the configuration (an
  * upstream added, removed or turned off), and a second after the soonest reset ahead — the server says each window's
  * state as of the read, so a spent window never reads spent past its reset. Reads never overlap: a change heard while
  * one runs reads once more after it. Returns the undo.

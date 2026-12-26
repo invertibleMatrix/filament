@@ -108,7 +108,7 @@ export async function route(ctx, { config, usage, health, liveAborts, agentAccou
     const said = capsAt(cfg, findUpstream(cfg, first.upstream), sent).tools;
     if (!said.available)
       routingNotes.push(
-        `tools: ${sent} at ${first.upstream} takes no tools (${said.source === "operator" ? "its row on the Upstreams page says so" : "its provider's model list says so"}); the client's own tools are sent as it sent them`,
+        `tools: ${sent} at ${first.upstream} takes no tools (${said.source === "operator" ? "its row in Settings › Providers says so" : "its provider's model list says so"}); the client's own tools are sent as it sent them`,
       );
   }
   if (
@@ -128,7 +128,7 @@ export async function route(ctx, { config, usage, health, liveAborts, agentAccou
   // Which request this one belongs to: a replay of an earlier request (linked, grouped, auditable), an agent-loop
   // tick, a sub-agent (the request that launched it, or `owner`, and its id) — lineage only a house call carries (the
   // parse stage set a client's aside); and the folder the work belongs to — what memory resolves the project from.
-  // Named in the start itself: the start event is what the dashboard and Traffic hold until the record's next one,
+  // Named in the start itself: the start event is what the app and Traffic hold until the record's next one,
   // and a loop's parent record sends none until it ends — lineage set after it read one turn with a sub-agent as
   // three calls in flight, each a client's.
   /** @param {string} name @param {number} max */
@@ -136,7 +136,6 @@ export async function route(ctx, { config, usage, health, liveAborts, agentAccou
   /** @type {Record<string, string>} */
   const lineage = {};
   for (const [key, name, max] of /** @type {[string, string, number][]} */ ([
-    ["replayOf", "x-filament-replay-of", 64],
     ["agentOf", "x-filament-agent-of", 64],
     ["subagentOf", "x-filament-subagent-of", 64],
     ["subagent", "x-filament-subagent", 32],
@@ -209,7 +208,7 @@ export async function route(ctx, { config, usage, health, liveAborts, agentAccou
 
   rec.clientSession = clientConversationId(headers) || undefined;
   ctx.memory.traceOn(rec);
-  // Memory's own model calls (learning, the engine's consolidation) are tagged, so the dashboard shows their cost apart.
+  // Memory's own model calls (learning, the engine's consolidation) are tagged, so the app shows their cost apart.
   if (headers["x-filament-memory-purpose"] || /^filament-memory\//.test(headers["user-agent"] || ""))
     rec.memoryFor = {
       purpose: headers["x-filament-memory-purpose"] || "memory",

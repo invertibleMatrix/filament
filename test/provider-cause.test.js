@@ -8,14 +8,12 @@
 // What the code does with them is test/provider-walls.test.js's. Pure.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { NEAR_WAIT_S, OUT_HOLD_MS, WALLS, causeWords, holdWords, isWall, providerCause, saysBalanceGone, wallWords } from "../src/core/provider-cause.js";
 import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut } from "../src/adapters/agents/acp/failures.js";
 import { causeOf, transient } from "../src/core/retry.js";
 import { walledProblem, walledUntil } from "../src/app/engine.js";
 import { HealthBoard } from "../src/services/health.js";
 import { errorWordsOf } from "../src/app/pipeline/dispatch/verdict.js";
-import { wallPill } from "../src/ui/pages/home.js";
 
 const NOW = Date.parse("2026-10-14T12:00:00Z");
 const ZAI_OUT = "Insufficient balance or no resource package. Please recharge.";
@@ -266,22 +264,4 @@ test("until when a model whose every upstream is held stays held: the first lift
   assert.deepEqual([fixed?.until, /until it is fixed/.test(String(fixed?.why))], [null, true], "every one refused: until it is fixed");
   walls.b = null;
   assert.equal(walledUntil(cfg, "both/m", wallOf, NOW), null, "one that serves: nothing holds it");
-});
-
-// (fails before: yes — the page drew a held provider as healthy, or as cooling down for seconds)
-test("the Providers page's pill for a held provider: what it cannot do and for how long, its title the provider's words and what the hold does", () => {
-  assert.deepEqual(wallPill({ kind: "out", said: "Insufficient balance", leftMs: 13 * 60_000 + 1 }), {
-    text: "can't serve · allowance used up · 14 min",
-    title: "Insufficient balance\nSub-agents skip it until then, or until a call there succeeds. Reset lets it be tried again now.",
-  });
-  assert.deepEqual(wallPill({ kind: "account", said: "invalid x-api-key", leftMs: null }), {
-    text: "can't serve · refuses the account",
-    title: "invalid x-api-key\nSub-agents skip it until you fix it in Settings, or a call there succeeds. Reset lets it be tried again now.",
-  });
-  assert.equal(wallPill({ kind: "out", said: "", leftMs: 5_000 }).text, "can't serve · allowance used up · 1 min");
-  // The row draws it ahead of a cooldown — a held provider cools down too — with its Reset.
-  const home = readFileSync(new URL("../src/ui/pages/home.js", import.meta.url), "utf8");
-  const cell = home.slice(home.indexOf("const stateCell = "));
-  assert.ok(cell.indexOf("if (hb?.wall)") > 0 && cell.indexOf("if (hb?.wall)") < cell.indexOf("if (hb?.coolingDown)"), "the wall's pill comes first");
-  assert.match(cell.slice(cell.indexOf("if (hb?.wall)"), cell.indexOf("if (hb?.coolingDown)")), /api\(`\/health\/\$\{encodeURIComponent\(u\.id\)\}\/reset`, \{ method: "POST" \}\)/);
 });

@@ -806,7 +806,7 @@ export async function fetchUpstreamModels(upstream, { force = false, read = read
   )
     return { names: manual, source: "manual" };
   const cached = modelCache.get(upstream.id);
-  // Discovery is asked for by the dashboard's Refresh and by a save that added or changed the upstream
+  // Discovery is asked for by the app's Refresh and by a save that added or changed the upstream
   // (`createModelCache`, in the background) — never by a page being opened: a read that is not forced answers from
   // the cache plus the manual list (F16's four-second picker was a read that fetched).
   if (!force)
@@ -826,7 +826,7 @@ export async function fetchUpstreamModels(upstream, { force = false, read = read
 }
 
 // Connection test: GET /v1/models under both auth styles; the status, a sample of the body and the names it listed
-// (the first 500) are what the dashboard shows — the person sees the models before anything is saved (Providers F2).
+// (the first 500) are what the app shows — the person sees the models before anything is saved (Providers F2).
 // An upstream with no key (Ollama, LM Studio, a gateway on this computer) is asked without one; one that then refuses
 // is said to ask for a key.
 /**

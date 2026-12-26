@@ -36,7 +36,7 @@ export function providerRoutes(a) {
   const weigh = (r) => (was, next) => pressNeeded(r, next, was);
   return [
     ["GET", "/upstreams", (r) => answer(r, () => providers.list())],
-    // The console's add flow takes the whole configuration back, as its other saves do.
+    // `config`: the whole configuration, for a caller that keeps one.
     ["POST", "/upstreams", (r) => answer(r, async () => ({ upstream: providers.add(await r.json(), { refuse: weigh(r) }), ...configView(config) }))],
     ["PATCH", "/upstreams/:id", (r) => answer(r, async () => {
       const b = (await r.json()) || {};

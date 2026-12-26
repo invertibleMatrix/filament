@@ -468,7 +468,7 @@ describe("the session API at home (AH-D3, AH-D5, AH-D7, AH-D8)", () => {
     const all = placeSettings("all", { api: call });
     await all.read();
     const before = all.from("loop.permissions");
-    assert.ok(["Filament's default", "From the console's rules"].includes(before), before);
+    assert.ok(["Filament's default", "From All settings"].includes(before), before);
     assert.equal(all.holds("loop.permissions"), true);
     let w = await all.write({ patch: { "loop.permissions": "auto", "loop.addedFolders": [wide] } });
     assert.equal(w.ok, true, w.words);

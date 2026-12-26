@@ -970,7 +970,7 @@ describe("Settings → Coding agents through the app: listed, installed, updated
             acp: { command: NODE, args: [FAKE_ACP_AGENT], env: {}, cwdDefault: join(root, "work"), permissions: "allow-all" },
           },
           { id: "api", name: "API", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "k", enabled: true },
-          // An agent neither the catalogue nor the registry offers, made by hand on the console.
+          // An agent neither the catalogue nor the registry offers, made by hand in the configuration.
           { id: "mine", name: "My Agent", type: "acp", enabled: false, acp: { command: "my-agent" } },
         ];
         cfg.routes = [
@@ -1524,7 +1524,7 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
     s.receipts.set("npx-agent", receipt("1.0.0"));
     await assert.rejects(section.connect("npx-agent"), {
       status: 409,
-      message: "there is already an upstream with the id npx-agent that isn't Npx Agent: rename it on the console's Upstreams page first",
+      message: "there is already an upstream with the id npx-agent that isn't Npx Agent: change its id in Settings › All settings, as text, first",
     });
   });
 

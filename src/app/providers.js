@@ -492,7 +492,7 @@ export function createProviders({ config, usage = null, now = Date.now, machines
       const pr = prefixRouteOf(cfg, id);
       const others = (cfg.routes || []).filter((/** @type {any} */ r) => r !== pr && (r.upstream === id || (r.fallbacks || []).some((/** @type {any} */ f) => f?.upstream === id)));
       if (others.length && !o.also)
-        throw failure(409, `${others.length === 1 ? "A route of yours names" : `${others.length} routes of yours name`} ${u.name || u.id}: ${others.map((/** @type {any} */ r) => r.match).join(", ")}. Remove ${others.length === 1 ? "it" : "them"} too, or change ${others.length === 1 ? "it" : "them"} in the console first.`, { routes: others.map((/** @type {any} */ r) => ({ match: String(r.match), as: r.upstream === id ? "first" : "backup" })) });
+        throw failure(409, `${others.length === 1 ? "A route of yours names" : `${others.length} routes of yours name`} ${u.name || u.id}: ${others.map((/** @type {any} */ r) => r.match).join(", ")}. Remove ${others.length === 1 ? "it" : "them"} too, or change ${others.length === 1 ? "it" : "them"} in Settings › All settings first.`, { routes: others.map((/** @type {any} */ r) => ({ match: String(r.match), as: r.upstream === id ? "first" : "backup" })) });
       changeConfig(config, withoutUpstreams(cfg, new Set([id])));
       tests.delete(id);
       return { removed: id, name: u.name || u.id, routes: others.length + (pr ? 1 : 0) };

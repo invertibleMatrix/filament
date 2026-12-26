@@ -5,7 +5,7 @@
 // turns (the reply in `/v1/messages` shape), its transcript, its settings document, compaction, fork and its move to
 // another place of its repository (HarnessV4_Git_Plan §12); and any session's sub-agents. Memory's
 // `/api/memory/sessions/*` stays the memory perspective (the transcript and the archive); this is the session
-// perspective. Every mutation is a `config` operation, like the dashboard's own saves.
+// perspective. Every mutation is a `config` operation, like the app's own saves.
 // Every answer here shows an MCP server's credentials as the placeholder (HarnessV4_Settings_Plan HS-D8): a session's,
 // a project's and your defaults' settings all pass through this area.
 import { readFileSync } from "node:fs";

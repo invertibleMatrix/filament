@@ -4,7 +4,7 @@
 // project, in its rows and words (harness/now-list.js) — and the model calls in flight with their speed; a row opens its
 // chat in the harness. Today: the alerts, the day's requests, tokens, cache and cost, the coding agents' plans, where the
 // money went, failover. Requests: the last twelve. Upstreams: each one's state over the day, a coding agent's plan.
-// Memory is not the card's (the owner, 10-22: the harness and the dashboard show it). Drawn with the widget kit; asked
+// Memory is not the card's (the owner, 10-22: the harness shows it). Drawn with the widget kit; asked
 // every 3 s while it shows — what the head and Now need, and the part in view —, never while it is hidden. In the app
 // its buttons are the app's (`window.filamentDesktop`, given to the card's window alone); in a browser it is the same
 // page without Restart.
@@ -69,7 +69,7 @@ const CHATS_READ = /** @type {const} */ (["chats", "/memory/sessions?limit=200&k
 const ACCOUNTS_READ = /** @type {const} */ (["accounts", "/agent-accounts"]);
 /** The sources whose rows are turns (a chat's agent, a sub-agent): their model calls sit under them. */
 const TURNS = ["agent-loop", "subagent"];
-/** The alerts the card leaves to the harness and the dashboard. */
+/** The alerts the card leaves to the harness. */
 const NOT_THE_CARDS = ["memory"];
 
 /** @param {unknown} v */
@@ -341,7 +341,7 @@ function today(mk, d, acts) {
               label: "Use a route's backups when its provider fails",
               sub: (fo.routesWithBackups || []).length
                 ? (fo.routesWithBackups || []).map((/** @type {any} */ r) => `${r.match}: ${(r.chain || []).map((/** @type {string} */ id) => upName(id, ups)).join(" → ")}`).join(" · ")
-                : "No route has a backup yet: add one on the dashboard's Routes page.",
+                : "No model has a backup yet: its provider's page in Settings › Providers sets one.",
               checked: fo.enabled === true,
               disabled: !acts.setFailover,
               onChange: (v) => acts.setFailover?.(v),
@@ -354,7 +354,7 @@ function today(mk, d, acts) {
           "div",
           { class: "inst-callout is-warn" },
           icon(mk, "info"),
-          mk("span", {}, `Each request keeps its whole body (storeBodies is ${bodies}), so the log reaches back only a short way${st.logReach?.since ? `; the oldest is from ${timeOf(st.logReach.since)}` : ""}. Set it back to summary in Settings › Observability when you are done.`),
+          mk("span", {}, `Each request keeps its whole body (storeBodies is ${bodies}), so the log reaches back only a short way${st.logReach?.since ? `; the oldest is from ${timeOf(st.logReach.since)}` : ""}. Set it back to summary in Settings › Data and privacy when you are done.`),
         )
       : null,
   ]);
@@ -372,7 +372,7 @@ function alertsCallout(mk, all) {
     "div",
     { class: "tc-alerts" },
     ...shown.map((a) => mk("div", { class: "inst-callout is-warn" }, icon(mk, "shieldAlert"), mk("span", {}, mk("b", { class: "tc-kind" }, a.kind), " ", a.text))),
-    list.length > 3 ? note(mk, `${list.length - 3} more on the dashboard.`) : null,
+    list.length > 3 ? note(mk, `${list.length - 3} more in Settings › Requests.`) : null,
   );
 }
 
@@ -443,7 +443,7 @@ function upstreams(mk, d, port) {
 
 /**
  * The whole card: its head (the tile, Filament, its line, the pill, ×), the parts, what the chosen part shows, and its
- * foot (when it was asked; Restart, Dashboard, Open Filament).
+ * foot (when it was asked; Restart, Open Filament).
  * @param {typeof h} mk @param {CardView} v @param {CardActs} acts
  */
 export function cardView(mk, v, acts) {
@@ -488,7 +488,6 @@ export function cardView(mk, v, acts) {
       mk("span", { class: "tc-at" }, v.at ? `updated ${timeOf(v.at)}` : ""),
       actions(mk, [
         app ? { label: "Restart", onClick: () => acts.act?.("restart"), disabled: !v.app?.owned || !(v.app?.state === "up" || v.app?.state === "late" || v.app?.state === "taken" || v.app?.state === "failed"), title: v.app?.owned ? "Restart Filament: asked while nothing runs" : "Filament was started elsewhere: restart it there" } : null,
-        { label: "Dashboard", onClick: () => (app ? acts.act?.("dashboard") : acts.open("/")) },
         { label: "Open Filament", primary: true, onClick: () => (app ? acts.act?.("harness") : acts.open("/ui/harness.html")) },
       ]),
     ),

@@ -8,13 +8,12 @@
 // restarts), streaming text and thinking, tool lines with diffs and command output, plans as the client's own task
 // list, and with clientBridge = full/native Cursor's read/edit/shell/delete tools are replaced by Filament's custom
 // tools so every file change and command runs through the chat client's hands (or Filament's, under the policy).
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, givenTo, mcpAddress, withJudged } from "./turn-bridge.js";
-import { TASKKILL_MS, killTree } from "../tools/kill-tree.js";
+import { TASKKILL_MS } from "../tools/kill-tree.js";
 import { gitReady } from "../tools/git-login-env.js";
 import { personEnvFresh } from "../tools/passed-env.js";
 import { ClientToolset } from "./client-bridge.js";
@@ -203,54 +202,6 @@ export function sdkStatus() {
 }
 export function resetSdkCache() {
   cache = null;
-}
-
-/**
- * The Cursor SDK installed for the person: `npm install -g @cursor/sdk`, its output as it comes (the newest 20,000
- * characters), and their stop. No clock: a slow download isn't a failure, and the person sees it go and stops it
- * (HarnessV3-FailurePoints FP-D3). Stopped by its tree (kill-tree.js): on Windows npm runs under cmd, and cmd killed
- * alone leaves npm running.
- * @param {{ spawnImpl?: typeof spawn, platform?: string }} [o]
- * @returns {{ since: number, output: () => string, stop: () => void, done: Promise<{ code: number, out: string, stopped: boolean }> }}
- */
-export function installCursorSdk({ spawnImpl = spawn, platform = process.platform } = {}) {
-  const isWin = platform === "win32";
-  let out = "";
-  let stopped = false;
-  let ended = false;
-  /** @type {any} */
-  let child = null;
-  /** @param {any} d */
-  const push = (d) => {
-    out += String(d);
-    if (out.length > 20000) out = out.slice(-20000);
-  };
-  const done = new Promise((resolve) => {
-    /** @param {number} code @param {string} [more] */
-    const end = (code, more = "") => {
-      if (ended) return;
-      ended = true;
-      resolve({ code, out: out + more, stopped });
-    };
-    try {
-      child = spawnImpl(isWin ? process.env.ComSpec || "cmd.exe" : "npm", isWin ? ["/d", "/s", "/c", SDK_INSTALL_HINT] : SDK_INSTALL_HINT.split(" ").slice(1), {
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (/** @type {any} */ e) {
-      return end(1, String(e?.message || e));
-    }
-    child.stdout?.on("data", push);
-    child.stderr?.on("data", push);
-    child.on("error", (/** @type {any} */ e) => end(1, `\n${e?.message || e}`));
-    child.on("close", (/** @type {number | null} */ code) => end(code ?? 1, stopped ? "\n(Filament: stopped by the person)" : ""));
-  });
-  const stop = () => {
-    if (stopped || ended || !child) return;
-    stopped = true;
-    void killTree(child, { platform });
-  };
-  return { since: Date.now(), output: () => out, stop, done };
 }
 
 // ---- helpers ------------------------------------------------------------------------------------------------
@@ -1217,7 +1168,7 @@ export class CursorSdkBridge extends TurnBridge {
     const stricter = !!strict && strict !== "auto";
     if (native && turn.permits && (acp.clientBridge || "prompts") !== turn.bridge)
       notes.push(`sdk: Cursor's own shell, read, edit and delete are off in a chat with a permission switch: Filament's hands do that work, each call judged by the switch as it stands then${strict ? ` (${strict} as the turn began)` : ""}`);
-    // What is actually in force, for the dashboard's "bridge in force" column and the request record — the SDK was
+    // What is actually in force, for the app's "bridge in force" column and the request record — the SDK was
     // reporting nothing here, so every Cursor conversation rendered as "not run" next to real ACP ones. `native` is
     // the honest label for both configured `full` and `native`: this bridge passes `disallowedTools` for
     // shell/read/edit/delete, so Cursor's built-ins really are off and Filament's custom tools really do the work.
@@ -1227,7 +1178,7 @@ export class CursorSdkBridge extends TurnBridge {
     // Rung 2 for the SDK, mirroring src/acp.js exactly (see the DUPLICATED LOGIC note below on the catch-up block):
     // `steering` passes Filament's custom tools WITHOUT disallowing Cursor's own, so the agent has a choice, and the
     // first prompt asks it to prefer Filament's. `off` wins here too — it promises the chat client is never involved,
-    // and a custom-tool call is routed straight to the client. A knob offered in the dashboard for both upstream types
+    // and a custom-tool call is routed straight to the client. A knob offered in the app for both upstream types
     // has to work for both, which is the lesson the catch-up gate was late learning.
     const steering = acp.steering === true && !native && turn.bridge !== "off";
     if (acp.steering === true && !steering && !native)

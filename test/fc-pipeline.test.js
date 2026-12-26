@@ -4,7 +4,7 @@
 // route say who holds each session's turn (FC 10). Timing comes from gates and `until` — no fixed sleeps.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
@@ -257,15 +257,5 @@ describe("Phase FC on the live app: the preset composes, the mute silences recal
     } finally {
       await removeDirs(folder);
     }
-  });
-
-  test("the dashboard's stream handler skips the turn messages (it reads op and record only) (FC 10)", () => {
-    // Structural: the dashboard ignores messages without op/record — the turn messages carry neither.
-    const src = readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8");
-    const at = src.indexOf("es.onmessage");
-    const body = src.slice(at, src.indexOf("};", at));
-    assert.match(body, /ev\?\.op/, "op messages are handled");
-    assert.match(body, /if \(!ev\?\.record\) return;/, "everything without a record is ignored — the turn messages carry neither");
-    assert.equal(/"turn"/.test(body), false, "no turn branch — the message falls through, ignored");
   });
 });

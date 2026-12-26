@@ -395,11 +395,9 @@ test("unknown model yields a routed 404 in the caller's format", async () => {
   assert.equal(r.status, 404); assert.equal(j.type, "error");
 });
 
-test("admin: dry-run explains the decision; templates preview and apply; config save keeps secrets", async () => {
+test("admin: dry-run explains the decision; config save keeps secrets", async () => {
   const dry = await (await fetch(`http://127.0.0.1:${shimPort}/api/dry-run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ format: "anthropic", body: agentBody }) })).json();
   assert.equal(dry.ok, true); assert.equal(dry.upstream, "fake"); assert.equal(dry.body.output_config.effort, "xhigh"); assert.equal(dry.headers["x-api-key"], "[redacted]");
-  const prev = await (await fetch(`http://127.0.0.1:${shimPort}/api/templates/cost-guard/preview`, { method: "POST" })).json();
-  assert.ok(prev.changes.some((c) => c.path === "rules.params.maxTokensMax"));
   const state = await (await fetch(`http://127.0.0.1:${shimPort}/api/state`)).json();
   assert.equal(state.config.upstreams[0].apiKey, "__SECRET__");
   const put = await fetch(`http://127.0.0.1:${shimPort}/api/config`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...state.config, rules: { ...state.config.rules, effort: { ...state.config.rules.effort, default: "high" } } }) });

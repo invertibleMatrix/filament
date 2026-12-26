@@ -438,7 +438,7 @@ export function memoryRoutes(a) {
         // Scoped to the session a page has open, when it names one (HarnessV3-Memory M6-D2): its errata spare it.
         const session = b.session ? String(b.session) : null;
         if (session && !memory.archive?.hasChain(session)) return sendJson(r.res, 404, { error: "no such session" });
-        return sendJson(r.res, 200, await memory.scope({ role: "owner", chain: session }).forget(String(b.id), { reason: b.reason ? String(b.reason) : "forgotten in the console" }));
+        return sendJson(r.res, 200, await memory.scope({ role: "owner", chain: session }).forget(String(b.id), { reason: b.reason ? String(b.reason) : "forgotten by hand" }));
       }),
     ],
     [
@@ -461,7 +461,7 @@ export function memoryRoutes(a) {
       "/memory/items/:id",
       guard(async (r) => {
         const b = await r.json();
-        // The owner's word on the dashboard: through the brain, so the item's history, its engine copy and the errata
+        // The owner's word: through the brain, so the item's history, its engine copy and the errata
         // move together (HarnessV3-Memory MD-1). Confirming a standing claim is the owner's "proved right" (M6-D7):
         // through the confirm verb, so its files are anchored afresh and a change it survived is no longer flagged.
         const owner = memory.scope({ role: "owner" });
@@ -504,14 +504,14 @@ export function memoryRoutes(a) {
         // 11-11). No words retire it, which asks less of nobody.
         const unpressed = pressRefused(r.req);
         if (unpressed && allowsAlways(named, { text: b.text })) return send(r.res, 403, { error: unpressed, press: true });
-        const out = await owner.correct(ref, { text: b.text || "", reason: b.reason ? String(b.reason) : "corrected in the console" });
+        const out = await owner.correct(ref, { text: b.text || "", reason: b.reason ? String(b.reason) : "corrected by hand" });
         return sendJson(r.res, out.ok ? 200 : 409, out);
       }),
     ],
     [
       "GET",
       "/memory/items/:id/history",
-      // Who changed a claim, when and why, and what it replaced (M2-4). The dashboard's ids are numbers; any id a
+      // Who changed a claim, when and why, and what it replaced (M2-4). The app's ids are numbers; any id a
       // line or a search shows (i12, e:…) works too.
       guard((r) => {
         const id = decodeURIComponent(r.params.id);

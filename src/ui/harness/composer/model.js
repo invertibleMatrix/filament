@@ -22,7 +22,7 @@ import { leftWords, rowNames } from "../lib/fallback-words.js";
 import { VENDORS, familyName, noteWords, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
 import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
 import { cardIcon, cardTone, cardWriters, tagOf } from "../lib/agent-cards.js";
-import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
+import { connectLink } from "../lib/catalogue.js";
 import { accountState, glanceOf, offered, summaryWords, whoOf } from "../../lib/accounts.js";
 import { sourceNames } from "../../lib/providers.js";
 
@@ -124,16 +124,16 @@ export function sourceMachine(models, key, machines = []) {
 
 /**
  * What the list says when it shows no row: a search that matched nothing, a source with no model, or no model at all
- * (HarnessV3-Launch LD-D4) — then the way to connect one, the console's catalogue in its own window.
+ * (HarnessV3-Launch LD-D4) — then the way to connect one.
  * @param {string} query  the search as typed ("" for none) @param {boolean} none  no model anywhere
- * @param {() => void} [onLeave]  the menu closes as the console opens @param {typeof h} [mk]
+ * @param {() => void} [onLeave]  the menu closes as Settings open @param {typeof h} [mk]
  */
 export function emptyList(query, none, onLeave = () => {}, mk = h) {
   if (none && !query)
     return mk("div", { class: "mp-empty" },
       mk("span", { class: "mp-empty-ic", html: ICONS.sparkles }),
       mk("span", {}, "No models yet"),
-      mk("a", { class: "mp-empty-link", href: CONNECT_URL, target: CONSOLE_WINDOW, onclick: () => onLeave() }, "Connect a model"));
+      connectLink(mk, "mp-empty-link", ["Connect a model"], onLeave));
   return mk("div", { class: "mp-empty" }, mk("span", { class: "mp-empty-ic", html: ICONS.search }), query ? `No model matches “${query}”` : "No models here");
 }
 
@@ -202,7 +202,7 @@ export function familyFacts(f) {
     out.push({ text: `${usd(f.price.input)} in, ${usd(f.price.output)} out`, title: f.billing === "plan" ? `On your plan: paid $0, the plan's usage instead. At list price: ${card}` : card });
   } else if (!f.codingAgent && f.billing === "plan") out.push({ text: "On your plan", title: "On your subscription plan: paid $0, the plan's usage instead" });
   // A model that takes no tools (HarnessV4_Tasks E4): said where the choice is made, never on every turn after it.
-  if (f.noTools) out.push({ text: "No tools", title: `Takes no tools — ${f.noTools === "operator" ? "your Tune sheet on the Upstreams page says so" : "its provider's model list says so"}. The agent answers on it in words only: it cannot read, change or run anything.` });
+  if (f.noTools) out.push({ text: "No tools", title: `Takes no tools — ${f.noTools === "operator" ? "your Tune sheet in Settings › Providers says so" : "its provider's model list says so"}. The agent answers on it in words only: it cannot read, change or run anything.` });
   return out;
 }
 
@@ -399,7 +399,7 @@ export function createModelSelect(cb = {}) {
     effort: null, speed: null, thinking: null, window: null,
     ...(m.context_window ? { context_window: m.context_window } : {}), ...(m.codingAgent ? { codingAgent: true } : {}),
   })));
-  /** The upstream names as the dashboard spells them (the rows carry them once the config lands). */
+  /** The upstream names as Settings spells them (the rows carry them once the config lands). */
   const upstreamName = (/** @type {string} */ id) => (id === ORCH_SOURCE ? "Orchestrators" : id === CUSTOM_SOURCE ? "Custom" : models.find((m) => m.upstream === id && m.upstreamName)?.upstreamName || machines.find((m) => m.upstream === id)?.name || id);
   /** The source a name is of where no family holds it, by the prefix its models are routed under ("claude-code/"); null
    *  for a name that says none. @param {string} name */

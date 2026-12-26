@@ -1659,7 +1659,7 @@ button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; te
 }
 
 /* What a model can do (ui/lib/model-caps.js): a chip per part, styled by who said it — set here (blue), the provider's
-   own list (green), the Rules page (dotted), Filament's built-ins (gray), the model's ids themselves (dashed). */
+   own list (green), your rules (dotted), Filament's built-ins (gray), the model's ids themselves (dashed). */
 .mrows .cap-chip, .tune-sheet .cap-chip {
   display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border: 1px solid var(--aq-hairline-strong); border-radius: 999px;
   font-size: var(--text-ui-xs); line-height: 1; white-space: nowrap; color: var(--aq-label-2); background: transparent; cursor: default;

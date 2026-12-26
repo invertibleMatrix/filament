@@ -82,7 +82,7 @@ export const bareModel = (model) =>
     .pop());
 
 // The levels a model may be sent: the rules' `allowed`, narrowed by what the model takes. With `caps` (the planner's
-// model-caps answer for this upstream) its resolved levels decide — the model's row on the Upstreams page, else the
+// model-caps answer for this upstream) its resolved levels decide — the model's row in Settings › Providers, else the
 // provider's listing, else the rules' caps, else the built-ins. Without it, the operator's `modelCaps` entries that
 // name the model — or, when none does, the built-in traits (a Grok takes low/medium/high; max would be refused). A
 // family nobody knows keeps every allowed level.
@@ -106,7 +106,7 @@ export function allowedEffortsFor(model, rules, caps = /** @type {any} */ (null)
 
 /** Where a model's levels were learned, for a change line that must say why a level moved. @param {any} caps */
 const levelsFrom = (caps) =>
-  caps?.effort?.source === "operator" ? " (levels from its Upstreams page row)" : caps?.effort?.source === "endpoint" ? " (levels from the provider's model list)" : "";
+  caps?.effort?.source === "operator" ? " (levels from its Settings › Providers row)" : caps?.effort?.source === "endpoint" ? " (levels from the provider's model list)" : "";
 
 /**
  * The level a request asks, before the model's levels fit it: the first of `rules.effort.sources` that says one (the
@@ -514,7 +514,7 @@ export function thinkingAsSent(asked, { rules, model, caps = null, changes = [] 
   // built-ins' silence about a non-Claude model is not such a word.
   const noThinking = caps?.thinking && !caps.thinking.available && (caps.thinking.source === "operator" || caps.thinking.source === "endpoint");
   if (noThinking && thinking && thinking.type !== "disabled") {
-    changes.push(`thinking removed (${model} takes no extended thinking: ${caps.thinking.source === "operator" ? "its row on the Upstreams page" : "its provider's listing"} says so)`);
+    changes.push(`thinking removed (${model} takes no extended thinking: ${caps.thinking.source === "operator" ? "its row in Settings › Providers" : "its provider's listing"} says so)`);
     thinking = undefined;
   }
   return thinking;
@@ -597,7 +597,7 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, t
   }
 
   // --- fast mode (Anthropic `speed: "fast"` and its beta header) ---
-  // Which models take it: the planner's caps when it passed them (the model's row on the Upstreams page, else the
+  // Which models take it: the planner's caps when it passed them (the model's row in Settings › Providers, else the
   // rules' speed.models), the rules alone otherwise. A row may add fields of its own for a gateway that wants them.
   const extraBetas = [];
   const sp = rules.speed || {};
@@ -610,7 +610,7 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, t
     if (sp.beta) extraBetas.push(sp.beta);
     if (caps?.fast?.params) applyFastParams(body, caps.fast.params, requested.suffixFast ? "the -fast suffix" : clientFast ? "the client's speed" : "rule: always", changes);
   } else if (wantFast || "speed" in body) {
-    if (wantFast) changes.push(`fast mode not available on ${model}${caps?.fast?.source === "operator" ? " (its row on the Upstreams page says it has none)" : ""} -> standard speed`);
+    if (wantFast) changes.push(`fast mode not available on ${model}${caps?.fast?.source === "operator" ? " (its row in Settings › Providers says it has none)" : ""} -> standard speed`);
     else if (sp.mode === "never") changes.push("speed removed (rule: never)");
     delete body.speed;
   }
@@ -641,8 +641,8 @@ function applyOpenAIFast(body, rules, requested, caps, model, changes) {
   }
   const why =
     caps?.fast?.missing === "params"
-      ? `${model} is marked fast on its Upstreams page row, but the row has no request fields to ask with — add fastParams (e.g. {"service_tier": "priority"})`
-      : `${model} has no fast mode on this wire (its Upstreams page row can declare one, with the request fields that ask for it)`;
+      ? `${model} is marked fast on its Settings › Providers row, but the row has no request fields to ask with — add fastParams (e.g. {"service_tier": "priority"})`
+      : `${model} has no fast mode on this wire (its Settings › Providers row can declare one, with the request fields that ask for it)`;
   if (requested.suffixFast) changes.push(sp.mode === "never" ? "-fast suffix ignored (rule: never)" : `-fast suffix ignored: ${why}`);
   else if (sp.mode === "always") changes.push(`fast mode (rule: always) not sent: ${why}`);
   return false;

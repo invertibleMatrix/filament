@@ -163,7 +163,7 @@ export function ownerSessionGoes({ url, resourceType, initiatorOrigin, frame, fr
 /**
  * Whether a window a page opened is the app's own (`ownerSessionGoes`'s `fromOwn`): opened by a frame whose every frame
  * up to its window's is at Filament's own origin, in a window that is the app's own (`openerOwn`). One opened with no
- * opener (`noopener`, as the harness opens the console and its pages) is judged by the page that opened it, its
+ * opener (`noopener`, as the harness opens its pages) is judged by the page that opened it, its
  * `referrer`: no frame but Filament's own page says Filament's origin there, as no artifact may frame one of its pages
  * (`frame-ancestors 'self'`, src/core/artifacts.js `pageFramePolicy`). One an artifact's frame opened, or a window an
  * artifact opened, or one that says no page (`noreferrer`) is none — judged once as it is made, whatever it loads

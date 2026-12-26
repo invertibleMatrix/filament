@@ -49,13 +49,12 @@ first, e.g. `cd C:\Filament`. Every command below assumes you are in that folder
 node bin\filament.js --open
 ```
 
-- `--open` also opens Filament in your browser: the console's Home until a model can answer, then the
-  harness. Without it, open <http://127.0.0.1:20300/> yourself.
+- `--open` also opens Filament in your browser. Without it, open <http://127.0.0.1:20300/> yourself.
 - On first start Filament **creates** its data folder (`%APPDATA%\Filament`; from a git checkout
   `%APPDATA%\Filament-dev`, on port 20301 — read 20301 for 20300 below), a configuration
   file, an inbound API key, and detects the coding agents installed on the machine. The
-  window prints all of it — read the lines once, they tell you the port, the console's and the
-  harness's addresses and the key.
+  window prints all of it — read the lines once, they tell you the port, the
+  address and the key.
 - The window must stay open while Filament runs. Closing it stops Filament. (Step 5 makes that
   unnecessary.)
 
@@ -63,20 +62,17 @@ The window says `listening` — that is your "it works". Leave it running for th
 
 ## 4. First-time setup (5 minutes, all in the browser)
 
-1. Open the console → **Home**. Your inbound key is shown there (eye to reveal, Copy to
-   copy). Any program that talks to Filament uses this key like a password.
-2. Follow **Get started** on Home (its first step opens the provider catalogue), or do it by hand:
-   - **Destinations → Upstreams → Add**: pick a provider (or a template from Settings →
-     Templates), paste *their* API key, press **Test**, then **Save**.
-   - **Destinations → Routes**: a route says which model names go to which upstream. Adding a
-     provider from the catalogue creates one for you; `*` (a catch-all) is allowed.
+1. **Settings › Connect other apps** has your inbound key (Copy puts it on the clipboard). Any program that talks to Filament uses this key like a password.
+2. **Settings › Providers › Add a provider**: pick one, paste *their* API key; Filament checks it and brings its
+   models. A route, which says which model names go to which provider, is made for you. A coding agent you have
+   (Claude Code, Codex…) is connected in **Settings › Coding agents** instead.
 3. Point your coding tool at Filament:
 
    | setting in your tool | value |
    |---|---|
    | base URL | `http://127.0.0.1:20300/v1` |
-   | API key | the inbound key from Home |
-   | model | a route name from step 2, e.g. `claude-opus-5` |
+   | API key | the inbound key from Settings › Connect other apps |
+   | model | a model's name from step 2, e.g. `claude-opus-5` |
 
 If your tool now answers, you are done. Everything else on this page is reference.
 
@@ -98,17 +94,17 @@ If you want it to start by itself at every logon as well: tray right-click → *
 | Start it at every logon | tray right-click → **Start at logon** |
 | Stop cleanly | tray right-click → **Quit**, or Ctrl+C in its window. Filament finishes the requests in flight (up to 20 s) first — just let it |
 | Restart | tray right-click → **Restart Filament** (it tells you what it is doing) |
-| See the inbound key again | `node bin\filament.js print-key` (or Home in the console) |
+| See the inbound key again | `node bin\filament.js print-key` (or Settings › Connect other apps) |
 | Check everything is wired up right | `node bin\filament.js doctor` (add `--turn` for one real one-word test turn per coding agent) |
 | Use a different port, once | `node bin\filament.js --port 20400` |
 
-**Keep the console open while you work.** Traffic, Usage and Memory answer most "what is
-happening" questions faster than any log file.
+**When something looks odd**, Settings › Requests shows each model call as it happens, and
+`node bin\filament.js log` what else Filament did, faster than any log file.
 
 ### The desktop app
 
-The desktop app is Filament with windows of its own: the harness in one, the console in
-another, a tray icon of its own. It runs the same server on the same data folder as Filament
+The desktop app is Filament with a window and a tray icon of its
+own. It runs the same server on the same data folder as Filament
 started from a terminal — the installed app's `%APPDATA%\Filament`, or, run from this folder,
 `%APPDATA%\Filament-dev` (a taskbar button and Start at logon of its own too, so it never takes
 the installed app's). There is no published installer yet; from this folder:
@@ -142,7 +138,7 @@ from you once, and how a release reaches the installed apps.
 
 | File / folder | What it is | Safe to… |
 |---|---|---|
-| `%APPDATA%\Filament\config.json` | All settings. Secrets inside are encrypted. | Edit only while Filament is stopped, or better: change settings in the console |
+| `%APPDATA%\Filament\config.json` | All settings. Secrets inside are encrypted. | Edit only while Filament is stopped, or better: change settings in the app |
 | `%APPDATA%\Filament\secret.key` | The encryption key for those secrets | **Never delete.** Lose it = lose every stored API key and the memory archive's readable content |
 | `%APPDATA%\Filament\requests.jsonl` | Request log (rotates at 50 MB) | Delete old `.1` file whenever |
 | `%APPDATA%\Filament\daily-usage.json` | Per-day usage totals | Leave it alone |
@@ -182,9 +178,9 @@ checkout gets its copy with `npm run engine:bundle` (about 500 MB to download, o
 |---|---|---|
 | Tool says *connection refused* | Filament is not running | Start it (`npm run desktop` or `node bin\filament.js`); check the port on Home |
 | Tool gets **401 / invalid key** | The tool's API key is not the inbound key | Copy the key from Home into the tool |
-| Tool gets **404 no route matches** | The model name is not in Routes | Add a route, or use an advertised name from `http://127.0.0.1:20300/v1/models` |
+| Tool gets **404 no route matches** | No provider here serves that name | Connect one in Settings › Providers, or use an advertised name from `http://127.0.0.1:20300/v1/models` |
 | `EADDRINUSE` on start | Port 20300 already taken | A Filament is already running (check the tray icon), or pick `--port 20400` |
-| The console will not open from a weird address | Protection against DNS rebinding | Use `http://127.0.0.1:20300/` exactly |
+| The page will not open from a weird address | Protection against DNS rebinding | Use `http://127.0.0.1:20300/` exactly |
 | The window says `config.json is not valid JSON` | A hand edit broke it | A `.broken-…` copy was saved next to it. Fix your edit, or delete config.json to start fresh (you will re-enter keys) |
 | Secrets show as "could not decrypt" at start | `secret.key` was deleted or replaced | Restore `secret.key` from a backup; Filament refuses to invent a new one |
 | The app shows old behaviour after an update | **Restart Filament restarts the server only — the app is its own program and keeps running its old copy** | Tray right-click → **Quit**, then `npm run desktop` again |
@@ -200,7 +196,7 @@ you ever want them back).
 
 ## 9. If you ever edit things by hand
 
-- **Settings**: use the console. If you must edit `config.json`, stop Filament first, make a
+- **Settings**: use the app. If you must edit `config.json`, stop Filament first, make a
   copy of the file next to itself, and start again. Bad JSON is caught (see the table above).
 - **Code**: it is one file per job (see the map below). After any change:
   `npm test` → all green → restart Filament. If you touched `src/schema.js` (any setting), also
@@ -225,7 +221,7 @@ you ever want them back).
 | `src\memory-brain.js` | The autopilot: what memory adds to each request |
 | `src\memory-engine.js` + `sidecar\` | The Mnemosyne child process and how it is spoken to |
 | `src\memory-learn.js` | The cheap model that distils sessions at boundaries |
-| `src\ui\app.js` | The console (plain JavaScript, refresh the page after edits) |
+| `src\ui\harness\` | The app's page (plain JavaScript, refresh the page after edits) |
 | `desktop\` | The desktop app (Electron): its windows, tray, card and notifications around the same server |
 | `test\` | The tests. `npm test` runs them all, no internet needed |
 

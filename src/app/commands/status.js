@@ -115,7 +115,7 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
   const { config, usage, health, memory, dryRun } = deps;
   const { format, body, route, requested, headers } = ctx;
   const cfg = config();
-  // The console is where Filament listens now: a port saved since waits for a restart.
+  // The app is where Filament listens now: a port saved since waits for a restart.
   const base = deps.selfBase ? deps.selfBase() : selfAddress(cfg.server);
   const sid = clientConversationId(headers);
   // No client id: a harness chat is still "this chat" — by the chain its turns name in Filament's own header. An
@@ -189,7 +189,7 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
       `- upstream health: ${hb?.coolingDown ? `cooling down ${Math.ceil(hb.cooldownLeftMs / 1000)} s` : hb?.quotaExceeded ? "quota exhausted" : "ok"} · failover ${cfg.rules.resilience?.failover === true ? "on" : "off"}${(route.fallbacks || []).length ? ` · backups: ${route.fallbacks.map((f) => f.upstream).join(", ")}` : " · no backups on this route"}`,
       ``,
       `Commands here: \`/status\`, \`/cost\`, \`/help\`. Effort: add \`-low\` … \`-max\` to the model name or use your client's picker; \`-fast\` for Anthropic fast mode where supported. Filament's chats with a coding agent (Cursor, Claude Code…) also have \`/sessions\`, \`/resume\`, \`/new\`, \`/commands\`.`,
-      `Console: ${base}/`,
+      `Filament: ${base}/`,
     ].join("\n");
   } else {
     text = [
@@ -201,7 +201,7 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
       `- \`/help\` — this list`,
       ``,
       `Model-name tricks: \`${body.model.replace(/-(low|medium|high|xhigh|max)$/i, "")}-xhigh\` (effort), \`…-fast\` (Anthropic fast mode on Opus). Filament's chats with a coding agent (Cursor, Claude Code, Qoder, Codex) also have \`/sessions\`, \`/resume\`, \`/new\`, \`/commands\`, \`/compact\`.`,
-      `Every command, explained: the console's Docs → Commands page, ${base}/#docs:cmd-chat`,
+      `Every command, explained: ${base}/#docs:COMMANDS`,
     ].join("\n");
   }
   const rec = openCommandRecord(ctx, deps, { upstream: primaryUp.id, trace: false });

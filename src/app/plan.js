@@ -139,7 +139,7 @@ export function plan(
   const openaiStyle =
     upstreamFormat === "openai" && (upstream.type === "openai" || upstream.type === "openai-compatible");
   const wireApi = openaiStyle ? wire || wireApiFor(upstream, upstreamModel || requested.base) : null;
-  // What the model takes at this upstream (its row on the Upstreams page, its provider's listing, the rules, the
+  // What the model takes at this upstream (its row in Settings › Providers, its provider's listing, the rules, the
   // built-ins): the levels effort is clamped to, whether fast mode exists here and the fields that ask for it.
   const caps = capsAt(cfgX, upstream, upstreamModel || requested.base, rules);
   let shaped,

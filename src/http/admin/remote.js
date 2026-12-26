@@ -43,7 +43,7 @@ import { CONVERSATION_HEADERS } from "../../core/conversation.js";
  */
 export const VIEW_ROUTES = Object.freeze([
   // What Filament is, and its live stream.
-  "/state", "/commands", "/features", "/alerts", "/jobs", "/live", "/events", "/schema", "/remote/me", "/machine/load", "/machine/chats",
+  "/state", "/commands", "/features", "/alerts", "/live", "/events", "/schema", "/remote/me", "/machine/load", "/machine/chats",
   // The chats.
   "/sessions/holders", "/sessions/:id", "/sessions/:id/goal", "/sessions/:id/live-state", "/sessions/:id/requests",
   "/sessions/:id/subagents", "/sessions/:id/subagents/views", "/sessions/:id/subagents/:sid", "/sessions/:id/second-looks/:sid",
@@ -63,7 +63,7 @@ export const VIEW_ROUTES = Object.freeze([
   "/agents", "/skills", "/coding-agents", "/coding-agents/icons/:id", "/model-routes", "/agent-accounts", "/spaces", "/spaces/own",
   "/artifacts", "/artifacts/:name", "/artifacts/:name/text",
   // Traffic and usage.
-  "/requests", "/requests/:id*", "/requests/:id/replays", "/requests/:id/composition", "/ops", "/usage/summary", "/usage/daily", "/usage/days", "/usage/days.csv", "/usage/breakdown", "/usage/tools", "/usage/timeline", "/usage/upstreams",
+  "/requests", "/requests/:id*", "/requests/:id/composition", "/ops", "/usage/summary", "/usage/days", "/usage/days.csv", "/usage/breakdown", "/usage/tools", "/usage/upstreams",
   // The project's files and git, as read.
   "/files/tree", "/files/read", "/git/status", "/git/log", "/git/branches",
 ]);

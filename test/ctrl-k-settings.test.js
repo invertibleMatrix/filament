@@ -130,7 +130,7 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     const offHere = facts({ memory: { on: false, source: "session" } });
     assert.deepEqual(settingRows("mem on", offHere).rows[0].change, { write: { unset: ["memory.enabled"] } }, "this chat's own off goes");
     assert.deepEqual(settingRows("mem on", facts({ memory: { on: false, source: "project" } })).rows[0].change, { write: { patch: { "memory.enabled": true } } }, "a project's off is beaten by this chat's own on");
-    assert.deepEqual(why("mem on", facts({ memory: { on: false, source: "global" } })), ["Memory is off everywhere: the console's switch decides"]);
+    assert.deepEqual(why("mem on", facts({ memory: { on: false, source: "global" } })), ["Memory is off everywhere: its switch is in Settings › Memory"]);
     assert.deepEqual(why("mem on"), ["Memory is on for this chat already"]);
 
     const may = settingRows("may hunter", facts()).rows[0];

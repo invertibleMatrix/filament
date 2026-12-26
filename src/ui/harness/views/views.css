@@ -527,8 +527,9 @@ button.tg-fold:hover { background: var(--inst-track); }
 .tg-rd-doc.skl-md h1 { font-size: var(--text-ui-xl); }
 .tg-rd-doc.skl-md h2 { font-size: var(--text-ui-lg); }
 .tg-rd-doc.skl-md > :first-child { margin-top: 0; }
-.tg-rd-doc.skl-md table { border-collapse: collapse; margin: 10px 0; }
+.tg-rd-doc.skl-md table { display: block; overflow-x: auto; border-collapse: collapse; margin: 10px 0; }
 .tg-rd-doc.skl-md :is(th, td) { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--inst-sep); text-align: left; vertical-align: top; }
+.tg-rd-doc.skl-md :is(th, td) { overflow-wrap: break-word; }
 .tg-rd-pre { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--inst-track); font-family: var(--mono); font-size: var(--text-ui-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tg-kept-img { display: block; max-width: min(100%, 420px); max-height: 280px; margin: 2px 6px 6px; border: 1px solid var(--inst-border); border-radius: 6px; object-fit: contain; background: var(--inst-track); }
 .tg-kept-wait { margin: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); }

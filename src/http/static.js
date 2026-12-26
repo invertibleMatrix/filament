@@ -1,5 +1,5 @@
 // @ts-check
-// The dashboard and its docs, served from disk through an mtime-keyed cache: a file is re-read only when it changed
+// The app and its docs, served from disk through an mtime-keyed cache: a file is re-read only when it changed
 // on disk. Paths are confined by the same rules the routes give them — no `..`, docs by bare Markdown name only.
 //
 // A page names its own files — its scripts, its styles, its icon — under a stamp of the UI's files as they stand
@@ -245,7 +245,7 @@ const isPairPage = (real) => {
 };
 
 /**
- * A file of the harness or the dashboard. A page carries the rule for frames (`pageFramePolicy`): every page has it,
+ * A file of the app. A page carries the rule for frames (`pageFramePolicy`): every page has it,
  * so no spelling of the harness's address (`/ui//harness.html`, another case on Windows) is served without it. A page
  * names its files under the stamp of now; a file asked under it is kept for good, one under another stamp — a page
  * served before a file changed — is checked each time, as a file at its plain address is. For a `stranger` — a browser
@@ -259,7 +259,7 @@ const isPairPage = (real) => {
 export async function serveStatic(res, pathname, port, { stranger = "", req = null, framers = [] } = {}) {
   const stamped = STAMPED.exec(pathname);
   const plain = stamped ? `/ui${pathname.slice(stamped[0].length)}` : pathname;
-  const rel = plain === "/" || plain === "/ui" ? "/index.html" : plain.replace(/^\/ui(?=\/|$)/, "");
+  const rel = plain.replace(/^\/ui(?=\/)/, "");
   if (rel.includes("..")) return void sendJson(res, 400, { error: "bad path" });
   const file = join(UI_DIR, rel);
   const read = readCached(file, pathname, true);

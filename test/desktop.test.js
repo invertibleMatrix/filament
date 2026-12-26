@@ -668,8 +668,8 @@ describe("where its windows open", () => {
       const file = join(dir, "desktop", "windows.json");
       assert.deepEqual(readPlaces(file), {});
       keepPlace(file, "harness", { x: 1, y: 2, width: 300, height: 200, maximized: false });
-      keepPlace(file, "dashboard", { x: 5, y: 6, width: 700, height: 500 });
-      assert.deepEqual(readPlaces(file), { harness: { x: 1, y: 2, width: 300, height: 200, maximized: false }, dashboard: { x: 5, y: 6, width: 700, height: 500 } });
+      keepPlace(file, "harness@m-box", { x: 5, y: 6, width: 700, height: 500 });
+      assert.deepEqual(readPlaces(file), { harness: { x: 1, y: 2, width: 300, height: 200, maximized: false }, "harness@m-box": { x: 5, y: 6, width: 700, height: 500 } });
       writeFileSync(file, "[1, 2]");
       assert.deepEqual(readPlaces(file), {});
     } finally {
@@ -682,7 +682,7 @@ describe("where its windows open", () => {
 // yes — NA3)
 test("the tray: the card, open, restart while the app runs Filament, start at logon, notifications, quit that says what it stops; its tooltip says where Filament stands", () => {
   const ids = (/** @type {any[]} */ rows) => rows.map((r) => (r.type ? "-" : `${r.id}${r.enabled === false ? " (off)" : ""}`)).join(" ");
-  const SHAPE = (/** @type {string} */ restart) => `card harness browser dashboard - ${restart} - logon notify - quit`;
+  const SHAPE = (/** @type {string} */ restart) => `card harness browser - ${restart} - logon notify - quit`;
   assert.equal(ids(trayRows({ owned: true, state: "up", port: 20300 })), SHAPE("restart"));
   assert.equal(ids(trayRows({ owned: true, state: "starting", port: 20300 })), SHAPE("restart (off)"));
   assert.equal(ids(trayRows({ owned: false, state: "attached", port: 20300 })), SHAPE("restart (off)"));
@@ -714,9 +714,9 @@ test("a Quit taken: the windows go at once, none opens while Filament stops, the
   /** @type {any[]} */
   const machines = [{ id: "local", name: "This computer", local: true, status: "online", needs: 0 }, { id: "m-box", name: "Studio", status: "online", needs: 1 }];
   const rows = trayRows({ owned: true, state: "stopping", port: 1, machines });
-  assert.equal(ids(rows), "card harness (off) browser (off) dashboard (off) - machine:local (off) machine:m-box (off) - restart (off) - logon notify - quit (off)");
+  assert.equal(ids(rows), "card harness (off) browser (off) - machine:local (off) machine:m-box (off) - restart (off) - logon notify - quit (off)");
   assert.equal(/** @type {any} */ (rows.at(-1)).label, "Quitting: Filament is stopping…");
-  assert.equal(ids(trayRows({ owned: true, state: "restarting", port: 1 })), "card harness browser dashboard - restart (off) - logon notify - quit", "a restart is no Quit");
+  assert.equal(ids(trayRows({ owned: true, state: "restarting", port: 1 })), "card harness browser - restart (off) - logon notify - quit", "a restart is no Quit");
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /const leavingNow = \(\) => owned && sup\.now\(\)\.state === "stopping";/);
   assert.match(main, /const openWindow = \(name, route = "", \{ launch = false \} = \{\}\) => \{\n    if \(leavingNow\(\)\) return null;/, "no window opens while Filament stops");

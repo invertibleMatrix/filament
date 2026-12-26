@@ -268,7 +268,7 @@ async function newChatModel(client, model) {
 
 /**
  * Where a value comes from, in a few words, as each place's document names it. A chat's or a project's "global" is
- * your defaults or the console's own rules under them, as your defaults' document says (`under`); its "project" is its
+ * your defaults or Settings › All settings' under them, as your defaults' document says (`under`); its "project" is its
  * project's or its Space's.
  * @param {string | undefined} s @param {string} [under]  the source your defaults' document gives the setting
  */
@@ -278,17 +278,17 @@ const fromWords = (s, under) =>
     : s === "project"
       ? "its project or its Space"
       : s === "global"
-        ? under === "dashboard" ? "the console's rules" : under === "pack" ? "the pack" : "your defaults"
+        ? under === "dashboard" ? "Settings › All settings" : under === "pack" ? "the pack" : "your defaults"
         : s === "yours"
           ? "your defaults"
           : s === "pack"
             ? "the pack"
             : s === "dashboard"
-              ? "the console's rules"
+              ? "Settings › All settings"
               : "Filament's default";
 
 /** What a chat's or a project's settings say comes from your defaults' layer, split as your defaults' document splits
- *  it: yours, or the console's rules. @param {any} client @param {Record<string, string>} sources @param {string} kind */
+ *  it: yours, or Settings › All settings. @param {any} client @param {Record<string, string>} sources @param {string} kind */
 const underOf = async (client, sources, kind) =>
   kind !== "defaults" && Object.values(sources).includes("global") ? ((await client.get("/defaults/settings").catch(() => null))?.sources || {}) : {};
 

@@ -115,10 +115,10 @@ describe("filament set and settings show, against a running Filament", () => {
     const shown = await run(["settings", "show", "effort", "--chat", id]);
     assert.equal(shown.code, EXIT.ok, shown.text);
     assert.match(shown.out.join("\n"), new RegExp(`^Chat ${id} \\(effort\\):\\n {2}model\\.effort = low · this chat\\n`));
-    // (fails before: yes — a chat's "global" was "your defaults" whether your defaults or the console's own rules held
+    // (fails before: yes — a chat's "global" was "your defaults" whether your defaults or the settings' own rules held
     // it, and a name that ends two settings found neither; the second read of x81a)
     const rules = await run(["settings", "show", "loop.permissions", "--chat", id]);
-    assert.match(rules.out.join("\n"), /\n {2}loop\.permissions = edit · the console's rules\n/, "the config's own agentLoop.permissions");
+    assert.match(rules.out.join("\n"), /\n {2}loop\.permissions = edit · Settings › All settings\n/, "the config's own agentLoop.permissions");
     await run(["set", "context.view.stubChars", "200", "--defaults"]);
     const yours = await run(["settings", "show", "context.view.stubChars", "--chat", id]);
     assert.match(yours.out.join("\n"), /\n {2}context\.view\.stubChars = 200 · your defaults\n/);

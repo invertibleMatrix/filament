@@ -160,22 +160,3 @@ test("memory's call to its model fails in words where the reply had a line past 
     await up.close();
   }
 });
-
-// (fails before: yes — the bug hunt of 10-30, noticed: the replay kept the whole stream and read it with `sseToJson`,
-// which went on without such a line)
-test("a replay whose reply had a line past 64 MiB fails in words, said once in the log", { timeout: 180_000 }, async () => {
-  const up = await longLineProvider();
-  const shim = await onProvider(up.url, { memory: false });
-  try {
-    assert.equal((await shim.post("/v1/messages", { model: "claude-short", max_tokens: 10, messages: [{ role: "user", content: "hi" }] })).status, 200);
-    const orig = (await shim.records()).find((/** @type {any} */ x) => x.model === "claude-short");
-    assert.ok(orig?.id, "the original is recorded");
-    const rep = await (await shim.api(`/api/requests/${orig.id}/replay`, { method: "POST", body: { model: "claude-x" } })).json();
-    assert.deepEqual([rep.ok, rep.error], [false, WORDS]);
-    const { said, all } = await logged(shim, new RegExp(`^replay of ${orig.id}: the reply had a line of 65 MiB, past the 64 MiB Filament reads of one, which its readers dropped: it was dropped unread, and the reply with it: the replay fails in those words$`));
-    assert.equal(said.length, 1, JSON.stringify(all));
-  } finally {
-    await shim.stop();
-    await up.close();
-  }
-});

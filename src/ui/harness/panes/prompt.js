@@ -183,7 +183,7 @@ export function renderPrompt(body, ctx) {
         ? String(full.bodyWithheld)
         : stored
           ? "Request bodies are stored at " + JSON.stringify(stored) + " — this record carries none (it predates the setting, or the call was not a request)."
-          : "Request bodies are not stored (observability.storeBodies keeps summaries, not bytes). Set it to shaped in the console to see the prompt bytes.";
+          : "Request bodies are not stored (their summaries are). Settings › Data and privacy keeps whole ones, which show here.";
       return [h("p", { class: "pane-note" }, why)];
     }
     let messages = [];

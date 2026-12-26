@@ -1,8 +1,8 @@
 // @ts-check
 // The admin API's slots (team_v2_plan TV2-D8, D9): how many agents run on each model at once across Filament
 // (`agentLoop.subagents.slots`, core/slots.js; no list of models of Filament's own since the owner's word of 11-05: a
-// chat's own, else its main agent's model), and who holds them now. A write is a `config` operation, like the
-// dashboard's other saves.
+// chat's own, else its main agent's model), and who holds them now. A write is a `config` operation, like
+// Settings' other saves.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard } from "./guard.js";
 import { SLOTS_MOST, slotKey, slotOf, slotsOf, slotsProblem, withSlot } from "../../core/slots.js";
@@ -25,7 +25,7 @@ const workerModelsOf = (card) => [...(card?.workers?.models || []), ...Object.va
  */
 export function slotRoutes(a) {
   const { config, ops } = a;
-  /** A source's name as the Upstreams page shows it. @param {any} cfg @param {string} id */
+  /** A source's name as Settings › Providers shows it. @param {any} cfg @param {string} id */
   const sourceName = (cfg, id) => String((cfg.upstreams || []).find((/** @type {any} */ u) => u.id === id)?.name || id);
   /** A chat's name, as the left bar says it. @param {string} chainId */
   const chatName = (chainId) => {

@@ -7,8 +7,7 @@
 // folders are, each with where its value comes from and a value to paste (`agentLoop.envPass`, r-hands of 11-12;
 // tools/passed-env.js); where sub-agents that change files work, in the New chat board's
 // words, and the way to how soon they compact, which Library › Agents sets; the web hands.
-// What another place sets is left to it (ui/lib/agent-loop-rows.js), and so is the loop's system prompt, the console's
-// Prompts page's. Each row is kept at once (lib/config-rows.js). Under them, whether a turn a restart cut off goes on
+// What another place sets is left to it, and so is the loop's system prompt, All settings'. Each row is kept at once (lib/config-rows.js). Under them, whether a turn a restart cut off goes on
 // by itself (`sessions.resumeAfterRestart`, HarnessV3-TaskGraph-v2 TG2-D83): a chat's, a coding agent's too. And after
 // how many minutes Filament checks in on an agent that ended its turn while its background command runs on
 // (`sessions.idleWakeMinutes`, app/sessions/idle-wake.js, the owner's of 11-08), 0 for never. Last, whether a commit the

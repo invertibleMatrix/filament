@@ -24,16 +24,13 @@ after(async () => {
 
 const configOps = async (sub) => (await (await fetch(`http://127.0.0.1:${port}/api/ops?limit=100&kinds=config`, { headers: H })).json()).ops.filter((o) => o.sub === sub);
 
-test("applying a template records a config op with the redacted diff", async () => {
-  // direct-anthropic, not claude-visible-thinking: the latter's patch is already the default config, so applying it
-  // is a legitimate zero-change op — a template that ADDS an upstream and a route always produces a diff.
-  const r = await fetch(`http://127.0.0.1:${port}/api/templates/direct-anthropic/apply`, { method: "POST", headers: H });
+test("adding Qoder cloud records a config op with the redacted diff", async () => {
+  const r = await fetch(`http://127.0.0.1:${port}/api/qoder`, { method: "POST", headers: H });
   assert.equal(r.status, 200, await r.text());
-  const ops = await configOps("template");
-  assert.equal(ops.length, 1, "exactly one template op");
+  const ops = await configOps("providers");
+  assert.equal(ops.length, 1, "exactly one op");
   const o = ops[0];
-  assert.equal(o.detail.template, "direct-anthropic");
-  assert.ok(o.detail.count >= 1, `the template changed something (${o.detail.count})`);
+  assert.ok(o.detail.count >= 1, `it changed something (${o.detail.count})`);
   const flat = JSON.stringify(o.detail.changes || []);
   assert.ok(!/\[obj\]/.test(flat), "flattened to strings, not object placeholders");
   assert.ok(o.detail.changes.every((c) => typeof c === "string" && c.includes(":")), "each entry names its path");

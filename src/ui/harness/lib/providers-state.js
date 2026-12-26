@@ -2,9 +2,8 @@
 // The providers as a Settings page holds them (HarnessV4_Settings_Plan HS-2, HS-D3): every upstream in the page's words
 // (GET /api/upstreams), read at a version, and the writes that each name one of them — add one, change one, remove
 // one. A write names the version the page read; the server refuses it when that provider changed since (a sign-in's
-// tokens, the console), and the page then reads them all again, so what it shows is what is. A save heard on the events
-// stream reads them again unless it was the page's own, which the write's answer already holds (ui/lib/config-follow.js:
-// the page has no draft, so it never shows a bar). Settings › Providers and a coding agent's card each hold one.
+// tokens, another window), and the page then reads them all again, so what it shows is what is. A save heard on the events
+// stream reads them again unless it was the page's own, which the write's answer already holds (ui/lib/config-follow.js). Settings › Providers and a coding agent's card each hold one.
 import { followConfig } from "../../lib/config-follow.js";
 
 /** @param {unknown} e */
@@ -41,12 +40,7 @@ export function providersState(call, subscribe) {
     tell();
     return Number(r?.version) || 0;
   };
-  const follow = followConfig({
-    dirty: () => false,
-    reload: async () => take(await call("/upstreams")),
-    changes: async () => ({ count: null, changes: null }),
-    bar: () => {},
-  });
+  const follow = followConfig({ reload: async () => take(await call("/upstreams")) });
 
   async function read() {
     try {
