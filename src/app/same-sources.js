@@ -2,8 +2,8 @@
 // What is the same on all of a person's own machines (same-sync.js), a source for each kind: the settings of
 // core/same-settings.js, the saved agents, and the skills made in Filament or cloned from a git address. A skill read
 // where another app keeps it is that machine's, as its folder is.
-import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, statSync, writeSync } from "node:fs";
-import { chmod } from "node:fs/promises";
+import { closeSync, copyFileSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, statSync, writeSync } from "node:fs";
+import { chmod, open, readdir, stat } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { CONFIG_SCHEMA } from "../core/schema.js";
@@ -13,10 +13,13 @@ import { tryRemoveTree } from "../files/remove-tree.js";
 import { ownDefaults } from "../services/session-settings.js";
 import { hashOf } from "../services/same-ledger.js";
 import { changeFields } from "./config-fields.js";
+import { Held } from "./same-sync.js";
 
 /** @typedef {import("./same-sync.js").Source} Source */
 
 const whyOf = (/** @type {any} */ e) => String(e?.message || e).slice(0, 300);
+/** What each of these is here now, as a hash: "" for one not there. @param {Map<string, any>} here @param {{ key: string }[]} list */
+const standing = (here, list) => new Map(list.map(({ key }) => [key, here.has(key) ? hashOf(here.get(key)) : ""]));
 
 /** Every field of the configuration that is the same everywhere, with its default. @type {ReadonlyMap<string, any>} */
 export const FIELD_DEFAULTS = (() => {
@@ -90,6 +93,9 @@ export function settingsSource({ config, defaults, refuse = () => null }) {
     if (Object.keys(patch).length || back.length) defaults.patchDefaults({ patch, unset: back });
   };
   return {
+    name: "settings",
+    parts: [...[...FIELD_DEFAULTS.keys()].map((p) => `set:${p}`), ...SAME_KNOBS.map((p) => `chat:${p}`), "on:"],
+    part: (key) => (key.startsWith("on:") ? "on:" : key),
     of: (key) => (key.startsWith("set:") ? FIELD_DEFAULTS.has(key.slice(4)) : key.startsWith("chat:") ? SAME_KNOBS.includes(key.slice(5)) : key.startsWith("on:") && key.length <= 80),
     read,
     emptied: () => true,
@@ -107,7 +113,7 @@ export function settingsSource({ config, defaults, refuse = () => null }) {
             not.set(x.key, whyOf(e));
           }
       }
-      return not;
+      return { not, as: standing(read(), list) };
     },
     compare: (key, here, there) => ({
       kind: key.startsWith("on:") ? "skill on" : "setting",
@@ -122,21 +128,25 @@ export function settingsSource({ config, defaults, refuse = () => null }) {
 const CARD_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it works", may: "what it may do", models: "its models", efforts: "its efforts", sees: "what it sees", toolsOff: "its tools", servers: "its connectors", skills: "its skills", cache: "its cache", idleCompact: "its compaction at rest", meta: "its kind", workers: "its workers" });
 
 /**
- * The saved agents, whole (`agent:`), and what is set on those Filament ships (`shipped:`). The commands one runs
- * without asking stay each machine's own.
+ * The saved agents, whole (`agent:`), and what is set on those Filament ships (`shipped:`). What one may do unasked stays
+ * each machine's own: the commands it runs, the workers an orchestrator may launch, and whether they write side by side.
  * @param {{ shared: () => Record<string, any>, takeShared: (list: { key: string, value: any }[]) => Map<string, string> }} cards
  * @param {() => void} [told]  the agents are others now
  * @returns {Source}
  */
 export function agentsSource(cards, told = () => {}) {
+  const read = () => new Map(Object.entries(cards.shared()));
   return {
+    name: "agents",
+    parts: ["agent", "shipped"],
+    part: (key) => key.slice(0, key.indexOf(":")),
     of: (key) => /^(agent|shipped):[a-z][a-z0-9-]{1,23}$/.test(key),
-    read: () => new Map(Object.entries(cards.shared())),
+    read,
     emptied: (key) => key.startsWith("shipped:"),
     async take(list) {
       const not = cards.takeShared(list);
       if (not.size < list.length) told();
-      return not;
+      return { not, as: standing(read(), list) };
     },
     compare(key, here, there) {
       const words = Object.keys(CARD_WORDS).filter((k) => hashOf(here?.[k]) !== hashOf(there?.[k])).map((k) => CARD_WORDS[k]);
@@ -166,21 +176,23 @@ const PART_BYTES = 768 * 1024;
 const SKILL_FILES = 3000;
 const SKILL_BYTES = 300 * 1024 * 1024;
 /** What a tool or a system leaves in a folder: no part of a skill. */
-const LEFTOVERS = new Set([".git", "node_modules", "__pycache__", ".DS_Store", "Thumbs.db", "desktop.ini"]);
+const LEFTOVERS = new Set([".git", "node_modules", "__pycache__", ".ds_store", "thumbs.db", "desktop.ini"]);
+/** Whether a file or folder of a skill stays on its machine. @param {string} name @param {string} path  under the skill's folder */
+const stays = (name, path) => LEFTOVERS.has(name.toLowerCase()) || OWN_FILES.test(path);
 /** What Filament keeps in a skill's folder of this machine's own: its library's index, made anew from the library's files; the chat that crafts it; the memories its lines came from. */
-const OWN_FILES = /^\.library\/(?:index\.sqlite.*|crafter\.json|from-memory\.json)$/;
+const OWN_FILES = /^\.library\/(?:index\.sqlite.*|crafter\.json|from-memory\.json)$/i;
 /** Whether a path another machine names may be written here, under a skill's folder. @param {unknown} path */
 const pathOk = (path) =>
-  typeof path === "string" && path.length <= 400 && !OWN_FILES.test(path) && path.split("/").every((p) => p.length > 0 && p.length <= 200 && p !== "." && p !== ".." && !LEFTOVERS.has(p) && !/[<>:"|?*\\\u0000-\u001f]|[. ]$/.test(p) && !DEVICE.test(p.split(".")[0]));
+  typeof path === "string" && path.length <= 400 && !OWN_FILES.test(path) && !/\.tmp$/i.test(path) && path.split("/").every((p) => p.length > 0 && p.length <= 200 && p !== "." && p !== ".." && !LEFTOVERS.has(p.toLowerCase()) && !/[<>:"|?*\\\u0000-\u001f]|[. ]$/.test(p) && !DEVICE.test(p.split(".")[0]));
 
 /** A file's hash, read a part at a time. @param {string} path */
-function hashFile(path) {
+async function hashFile(path) {
   const h = createHash("sha256"), buf = Buffer.alloc(1 << 20);
-  const fd = openSync(path, "r");
+  const f = await open(path, "r");
   try {
-    for (let n; (n = readSync(fd, buf, 0, buf.length, null)) > 0; ) h.update(buf.subarray(0, n));
+    for (let n; (n = (await f.read(buf, 0, buf.length, null)).bytesRead) > 0; ) h.update(buf.subarray(0, n));
   } finally {
-    closeSync(fd);
+    await f.close();
   }
   return h.digest("hex");
 }
@@ -188,91 +200,135 @@ function hashFile(path) {
 /**
  * The skills: each made in Filament with its files (`skill:`), and each git address skills were cloned from (`repo:`),
  * which the other machine clones itself.
- * @param {{ store: any, dir: string, kept: (name: string, to?: any) => any, log?: (level: string, msg: string) => void }} o
+ * @param {{ store: any, dir: string, kept: (name: string, to?: any, atOnce?: boolean) => any, log?: (level: string, msg: string) => void }} o
  *   `dir`: where what is on its way waits, in Filament's skills folder; `kept`: the files' hashes, kept between looks
  * @returns {Source}
  */
 export function skillsSource({ store, dir, kept, log = () => {} }) {
-  /** Those too big to go, each said once. @type {Set<string>} */
-  const big = new Set();
-  /** A made skill's files, by their paths: `[size, hash]`; null for one too big. @param {string} root @param {Record<string, [number, number, string]>} was @returns {{ files: Record<string, [number, string]>, now: Record<string, [number, number, string]> } | null} */
-  const filesOf = (root, was) => {
+  /** Those that cannot go now, each said once as it is so. @type {Map<string, string>} */
+  const said = new Map();
+  let swept = false;
+  /** @typedef {Record<string, [number, number, string]>} Seen  each file as it was last looked at: its size, its time and its hash */
+  /** A made skill's files by their paths, null for one too big: `[size, hash]`, a hash made anew where the file is another. @param {string} root @param {Seen} was */
+  const filesOf = async (root, was) => {
     /** @type {Record<string, [number, string]>} */
     const files = {};
-    /** @type {Record<string, [number, number, string]>} */
+    /** @type {Seen} */
     const seen = {};
-    let n = 0, bytes = 0;
-    /** @param {string} at @returns {boolean} */
-    const walk = (at) => {
-      for (const e of readdirSync(join(root, at), { withFileTypes: true })) {
-        if (LEFTOVERS.has(e.name) || e.name.endsWith(".tmp")) continue;
+    let n = 0, bytes = 0, hashed = false;
+    /** @param {string} at @returns {Promise<boolean>} */
+    const walk = async (at) => {
+      for (const e of await readdir(join(root, at), { withFileTypes: true })) {
         const path = at ? `${at}/${e.name}` : e.name;
-        if (OWN_FILES.test(path)) continue;
+        if (stays(e.name, path) || /\.tmp$/i.test(e.name)) continue;
         if (e.isDirectory()) {
-          if (!walk(path)) return false;
+          if (!(await walk(path))) return false;
         } else if (e.isFile()) {
-          const st = statSync(join(root, path));
+          const st = await stat(join(root, path));
           bytes += st.size;
           if (++n > SKILL_FILES || bytes > SKILL_BYTES) return false;
-          const had = was[path];
-          const sha = had && had[0] === st.size && had[1] === st.mtimeMs ? had[2] : hashFile(join(root, path));
+          const had = was[path], same = had && had[0] === st.size && had[1] === st.mtimeMs;
+          const sha = same ? had[2] : await hashFile(join(root, path));
+          hashed ||= !same;
           files[path] = [st.size, sha];
           seen[path] = [st.size, st.mtimeMs, sha];
         }
       }
       return true;
     };
-    return walk("") ? { files, now: seen } : null;
+    return (await walk("")) ? { files, seen, hashed } : null;
+  };
+  /** Whether a skill's folder is as it was last looked at, and what in it stays as another's files are laid down. @param {string} root @param {Seen} seen */
+  const asSeen = (root, seen) => {
+    let n = 0;
+    /** @type {string[]} */
+    const own = [];
+    /** @param {string} at @returns {boolean} */
+    const walk = (at) =>
+      readdirSync(join(root, at), { withFileTypes: true }).every((e) => {
+        const path = at ? `${at}/${e.name}` : e.name;
+        if (stays(e.name, path)) return !/^\.library\/index\./i.test(path) && own.push(path), true;
+        if (/\.tmp$/i.test(e.name)) return true;
+        if (e.isDirectory()) return walk(path);
+        if (!e.isFile()) return true;
+        const st = statSync(join(root, path));
+        n++;
+        return seen[path]?.[0] === st.size && seen[path][1] === st.mtimeMs;
+      });
+    return { same: walk("") && n === Object.keys(seen).length, own };
   };
   /** The skills made here: their names and folders. @returns {{ name: string, path: string }[]} */
   const made = () => store.records().filter((/** @type {any} */ r) => r.kind === "made");
 
-  const read = () => {
+  /** @param {Set<string>} [keys] */
+  const read = async (keys) => {
+    if (!swept) store.sweep();
+    swept = true;
     /** @type {Map<string, any>} */
     const out = new Map();
-    const was = kept("skills") ?? {};
-    /** @type {Record<string, any>} */
-    const next = {};
+    let hashed = false;
     for (const r of made()) {
       const key = `skill:${r.name.toLowerCase()}`;
+      if (keys && !keys.has(key)) continue;
+      const was = kept("skills")?.[r.name];
+      /** @type {Awaited<ReturnType<typeof filesOf>> | undefined} */
+      let got;
+      let why = "";
       try {
-        const got = filesOf(store.madeFolder(r.name), was[r.name] ?? {});
-        if (!got) {
-          if (!big.has(r.name)) log("info", `the skill ${r.name} is too big to go to your other machines`);
-          big.add(r.name);
-          continue;
-        }
-        next[r.name] = got.now;
-        if (got.files["SKILL.md"]) out.set(key, { name: r.name, files: got.files });
-      } catch (e) {
-        log("warn", `the skill ${r.name} could not be read for your other machines (${whyOf(e)})`);
+        got = await filesOf(store.madeFolder(r.name), was ?? {});
+        if (!got) why = `the skill ${r.name} here is too big to go to your other machines`;
+      } catch (/** @type {any} */ e) {
+        // Its folder is gone, or changes as it is read: it is not there, or is looked at again.
+        if (e?.code !== "ENOENT") why = `the skill ${r.name} here could not be read (${whyOf(e)})`;
+        else if (!lstatSync(r.path, { throwIfNoEntry: false })) got = { files: {}, seen: {}, hashed: false };
+        else why = `the skill ${r.name} here changed as it was read`;
       }
+      if (why && said.get(r.name) !== why) log("info", why);
+      why ? said.set(r.name, why) : said.delete(r.name);
+      if (!got) {
+        out.set(key, new Held(why));
+        continue;
+      }
+      hashed ||= got.hashed;
+      kept("skills", { ...kept("skills"), [r.name]: got.seen });
+      if (got.files["SKILL.md"]) out.set(key, { name: r.name, files: got.files });
     }
     for (const r of store.records()) {
-      const at = addressOf(r);
-      if (at) out.set(repoKey(at), at);
+      const at = addressOf(r), key = at && repoKey(at);
+      if (key && (!keys || keys.has(key))) out.set(key, at);
     }
-    kept("skills", next);
+    // Kept at once: a skill's files are hashed once, not at every start.
+    if (hashed || !keys) {
+      const names = new Set(made().map((r) => r.name)), all = Object.entries(kept("skills") ?? {});
+      const now = all.filter(([name]) => names.has(name));
+      if (hashed || now.length < all.length) kept("skills", Object.fromEntries(now), true);
+    }
     return out;
   };
 
-  /** A made skill as another machine has it, its files brought and laid in place at once. @param {any} value @param {(q: Record<string, unknown>) => Promise<any>} ask @param {string} key */
+  /**
+   * A made skill as another machine has it, its files brought and laid in place at once: its hash here, "" where the one
+   * here was changed as they came. @param {any} value @param {(q: Record<string, unknown>) => Promise<any>} ask @param {string} key
+   */
   const bring = async (value, ask, key) => {
+    /** @type {[string, any][]} */
     const files = Object.entries(value?.files && typeof value.files === "object" ? value.files : {});
     if (typeof value?.name !== "string" || `skill:${value.name.toLowerCase()}` !== key || !files.some(([p]) => p === "SKILL.md")) throw new Error("it is no skill this Filament knows");
     const odd = files.find(([p]) => !pathOk(p));
     if (odd) throw new Error(`it holds a file that cannot be kept here under its name: ${odd[0].slice(0, 80)}`);
     if (files.length > SKILL_FILES || files.reduce((n, [, f]) => n + (Number(f?.[0]) || 0), 0) > SKILL_BYTES) throw new Error("it is too big");
     store.mayAdopt(value.name);
-    const mine = made().find((r) => r.name.toLowerCase() === value.name.toLowerCase());
-    const own = mine ? filesOf(store.madeFolder(mine.name), (kept("skills") ?? {})[mine.name] ?? {})?.files ?? {} : {};
+    const mineNow = () => made().find((r) => r.name.toLowerCase() === value.name.toLowerCase());
+    const mine = mineNow();
+    /** @type {Seen} */
+    const seen = (mine && kept("skills")?.[mine.name]) ?? {};
     const stage = join(dir, `coming-${randomBytes(4).toString("hex")}`);
     try {
       for (const [path, f] of files) {
-        const [size, sha] = /** @type {any} */ (f);
+        const [size, sha] = f;
         const to = join(stage, ...path.split("/"));
         mkdirSync(dirname(to), { recursive: true });
-        if (mine && own[path]?.[1] === sha) {
+        if (mine && seen[path]?.[2] === sha) {
           copyFileSync(join(mine.path, ...path.split("/")), to);
           continue;
         }
@@ -286,50 +342,61 @@ export function skillsSource({ store, dir, kept, log = () => {} }) {
             h.update(part);
             writeSync(fd, part);
             at += part.length;
-            if (!size || at > size) break;
+            if (!size || at >= size) break;
           }
+          if (fstatSync(fd).size !== size) throw new Error("it changed there as it came: it is asked for again");
         } finally {
           closeSync(fd);
         }
         if (h.digest("hex") !== sha) throw new Error("it changed there as it came: it is asked for again");
         if (script && process.platform !== "win32") await chmod(to, 0o755);
       }
-      if (mine && existsSync(join(mine.path, ".library")))
-        for (const e of readdirSync(join(mine.path, ".library"), { withFileTypes: true }).filter((x) => x.isFile() && OWN_FILES.test(`.library/${x.name}`) && !x.name.startsWith("index."))) {
-          mkdirSync(join(stage, ".library"), { recursive: true });
-          copyFileSync(join(mine.path, ".library", e.name), join(stage, ".library", e.name));
-        }
-      store.adopt(value.name, stage);
+      const now = mineNow();
+      const own = mine && now && lstatSync(mine.path, { throwIfNoEntry: false }) ? asSeen(mine.path, seen) : null;
+      if (own ? !own.same : !!now !== !!mine) return "";
+      store.adopt(value.name, stage, own?.own);
+      return hashOf({ name: mine?.name ?? value.name, files: Object.fromEntries(files.map(([path, [size, sha]]) => [path, [size, sha]])) });
     } finally {
       await tryRemoveTree(stage, dir);
     }
   };
 
   return {
+    name: "skills",
+    parts: ["skill", "repo"],
+    part: (key) => key.slice(0, key.indexOf(":")),
+    slow: true,
     of: (key) => /^skill:[a-z0-9][a-z0-9._-]{0,63}$/.test(key) || (key.startsWith("repo:") && key.length <= 600),
     read,
     emptied: () => false,
     async take(list, ask) {
       /** @type {Map<string, string>} */
-      const not = new Map();
+      const not = new Map(), as = new Map();
+      /** @type {Set<string>} */
+      const again = new Set();
       for (const { key, value } of list)
         try {
           if (key.startsWith("skill:")) {
-            if (value !== undefined) await bring(value, ask, key);
-            else for (const r of made()) if (`skill:${r.name.toLowerCase()}` === key) store.remove(r.name);
+            if (value === undefined) for (const r of made().filter((x) => `skill:${x.name.toLowerCase()}` === key)) store.remove(r.name);
+            else {
+              const is = await bring(value, ask, key);
+              is ? as.set(key, is) : again.add(key);
+            }
             continue;
           }
-          const its = store.records().filter((/** @type {any} */ r) => skillKey(r) === key);
-          if (value === undefined) for (const r of its) store.remove(r.name);
+          const its = () => store.records().filter((/** @type {any} */ r) => skillKey(r) === key);
+          if (value === undefined) for (const r of its()) store.remove(r.name);
           else if (repoKey(value) !== key) throw new Error("it is no address this Filament knows");
-          else if (!its.length) {
+          else if (!its().length) {
             const got = await store.addGit(value);
             if (!got.added.length) throw new Error(got.skipped[0] ? `${got.skipped[0].name}: ${got.skipped[0].why}` : "it holds no skill");
           }
+          const at = its()[0];
+          as.set(key, at ? hashOf(addressOf(at)) : "");
         } catch (e) {
           not.set(key, whyOf(e));
         }
-      return not;
+      return { not, as, again };
     },
     /** A part of a made skill's file, where it is still the one that was named. @param {any} q */
     answer(q) {

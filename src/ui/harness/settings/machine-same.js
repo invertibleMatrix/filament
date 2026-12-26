@@ -30,7 +30,7 @@ function one(p, kit, it, what) {
   const on = kit.value(path) !== false;
   // The page may know that it was switched on before the machines' own answer does.
   const kept = String(live.group?.[what]?.kept ?? "");
-  const { words, warn } = sameWords(on ? (kept === "switched off" ? "" : kept) : null, live.yours(), it, what, Number(live.group?.[what]?.differs) || 0);
+  const { words, warn } = sameWords(on ? (kept === "switched off" ? "" : kept) : null, live.yours(), it, what, (Number(live.group?.[what]?.differs) || 0) + (live.group?.[what]?.left?.length ?? 0));
   return row(m, { label, path, title, sub: words, warn, end: toggle(m, { label, on, onChange: (v) => void kit.setField(path, v) }) });
 }
 

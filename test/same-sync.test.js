@@ -4,7 +4,7 @@
 // too; what stood differently before they met waits for the person; what is a machine's own never leaves it.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
@@ -12,7 +12,7 @@ import { SAME_FIELDS, SAME_KNOBS, sameField } from "../src/core/same-settings.js
 import { createConfigStore } from "../src/services/config/store.js";
 import { KNOBS, applyPatch, configAsksLess } from "../src/services/session-settings.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { createSameLedger } from "../src/services/same-ledger.js";
+import { createSameLedger, hashOf } from "../src/services/same-ledger.js";
 import { createSkillStore } from "../src/app/skill-store.js";
 import { createSameSync } from "../src/app/same-sync.js";
 import { FIELD_DEFAULTS, agentsSource, settingsSource, skillKey, skillsSource } from "../src/app/same-sources.js";
@@ -23,8 +23,8 @@ after(() => removeDirs(root));
 
 const time = { t: Date.parse("2026-12-01T00:00:00Z") };
 /** @typedef {ReturnType<typeof machine>} Machine */
-/** @param {string} name @param {Map<string, any>} all @param {{ off?: number, dir?: string }} [o] */
-function machine(name, all, { off = 0, dir = mkdtempSync(join(root, `${name}-`)) } = {}) {
+/** @param {string} name @param {Map<string, any>} all @param {{ off?: number, dir?: string, more?: any[] }} [o]  `more`: sources beside the real ones */
+function machine(name, all, { off = 0, dir = mkdtempSync(join(root, `${name}-`)), more = [] } = {}) {
   const now = () => time.t + off;
   const config = createConfigStore({ dataDir: dir });
   const m = {
@@ -39,6 +39,8 @@ function machine(name, all, { off = 0, dir = mkdtempSync(join(root, `${name}-`))
       },
     }),
     sync: /** @type {ReturnType<typeof createSameSync>} */ (/** @type {any} */ (null)),
+    /** What happens as something is asked of another, once: the person changes a thing, a line breaks. */
+    as: /** @type {((q: any) => any) | null} */ (null),
     /** @param {Record<string, any>} set */
     set(set) {
       const next = structuredClone(config.get());
@@ -66,9 +68,10 @@ function machine(name, all, { off = 0, dir = mkdtempSync(join(root, `${name}-`))
   };
   m.sync = createSameSync({
     ledger: m.ledger, now, tell: () => {}, log: (_l, msg) => void m.logs.push(msg), kept: () => (m.on ? "" : "switched off"), peer: (x) => (all.has(x) ? x : null),
-    sources: [settingsSource({ config, defaults: m }), agentsSource(m.cards), skillsSource({ store: m.skills, dir: join(dir, "skills"), kept: m.ledger.kept })],
+    sources: [settingsSource({ config, defaults: m }), agentsSource(m.cards), skillsSource({ store: m.skills, dir: join(dir, "skills"), kept: m.ledger.kept }), ...more],
     ask: async (to, q) => {
       m.asked.push(q);
+      await m.as?.(q);
       return JSON.parse(JSON.stringify(await all.get(to).sync.answer(JSON.parse(JSON.stringify(q)), name)));
     },
   });
@@ -259,8 +262,8 @@ test("a skill is brought with the names it may have here alone, only what change
   assert.deepEqual(mac.asked.filter((q) => q.file).map((q) => q.file.path), ["SKILL.md"]);
   assert.deepEqual([mac.skill("sharp", "SKILL.md"), mac.skill("sharp", ".library/crafter.json"), mac.skill("sharp", "big.txt").length], ["two", '{"chat":"mac-1"}', long.length]);
   const source = skillsSource({ store: mac.skills, dir: join(mac.dir, "skills"), kept: mac.ledger.kept });
-  for (const path of ["../out.md", "a/../../b", "/etc/x", "C:/x", "con.md", ".git/hooks/x", "a\\b", ".library/index.sqlite"]) {
-    const not = await source.take([{ key: "skill:sharp", value: { name: "sharp", files: { "SKILL.md": [1, "a"], [path]: [1, "b"] } } }], async () => ({ data: "eA==" }));
+  for (const path of ["../out.md", "a/../../b", "/etc/x", "C:/x", "con.md", ".git/hooks/x", "a\\b", ".library/index.sqlite", ".Library/Crafter.json", "Node_Modules/x", "a.tmp"]) {
+    const { not } = await source.take([{ key: "skill:sharp", value: { name: "sharp", files: { "SKILL.md": [1, "a"], [path]: [1, "b"] } } }], async () => ({ data: "eA==" }), new Map());
     assert.match(String(not.get("skill:sharp")), /cannot be kept here under its name/, path);
   }
   assert.equal(mac.skill("sharp", "SKILL.md"), "two");
@@ -288,6 +291,305 @@ test("any order of changes and asks, on three machines, ends the same on each", 
     const states = them.map((m) => JSON.stringify([m.get("sessions.idleWakeMinutes"), m.knob("model.effort"), m.cards.shared(), m.skills.has("sharp") && m.skill("sharp", "SKILL.md")]));
     assert.deepEqual([states[1], states[2]], [states[0], states[0]], `run ${run}`);
     assert.deepEqual(them.map((m) => m.sync.here().differs), [0, 0, 0]);
+  }
+});
+
+/** A kind of thing kept in a map; one of `drops` is not read here, as an older Filament leaves out what it does not know. @param {Map<string, any>} its @param {Set<string>} [drops] */
+const mapped = (its, drops = new Set()) => ({
+  name: "mapped", parts: ["map"], part: () => "map", of: (/** @type {string} */ key) => key.startsWith("map:"),
+  read: () => new Map([...its].filter(([key]) => !drops.has(key))),
+  emptied: () => true,
+  async take(/** @type {any[]} */ list) {
+    for (const { key, value } of list) value === undefined ? its.delete(key) : its.set(key, value);
+    return { not: new Map(), as: new Map(list.map(({ key, value }) => [key, value === undefined || drops.has(key) ? "" : hashOf(value)])) };
+  },
+  compare: (/** @type {string} */ key) => ({ kind: "map", name: key, here: "", there: "" }),
+});
+
+test("what a machine had before it joined stands: no old deletion or value of the others takes it, in whatever order they hear one another", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  pc.cards.create(card());
+  pc.write("sharp", { "SKILL.md": "the PC's" });
+  pc.set({ "sessions.idleWakeMinutes": 9 });
+  await settled(pc, mac);
+  pc.cards.remove("scout");
+  mac.skills.remove("sharp");
+  mac.set({ "sessions.idleWakeMinutes": 12 });
+  await settled(pc, mac);
+  // The box's clock is a day behind, and it has a machine of its own beside it.
+  const box = machine("box", all, { off: -86_400_000 }), den = machine("den", all);
+  box.cards.create(card({ thinks: "The box's." }));
+  box.write("sharp", { "SKILL.md": "the box's" });
+  box.set({ "sessions.idleWakeMinutes": 40 });
+  await settled(box, den);
+  await settled(mac, box);
+  await settled(den, pc);
+  await settled(pc, mac, box, den);
+  for (const m of [pc, mac, box, den]) assert.deepEqual([m.cards.find("scout")?.thinks, m.skills.has("sharp") && m.skill("sharp", "SKILL.md")], ["The box's.", "the box's"], m.name);
+  assert.deepEqual([pc, mac, box, den].map((m) => m.get("sessions.idleWakeMinutes")), [12, 12, 40, 40]);
+  assert.deepEqual([pc, mac, box, den].map((m) => m.sync.here().differs), [1, 1, 1, 1]);
+  // One deleted where it stood differently is deleted there alone, and the other's stands.
+  await den.sync.use(["set:sessions.idleWakeMinutes"], null);
+  await settled(pc, mac, box, den);
+  assert.deepEqual([pc, mac, box, den].map((m) => [m.get("sessions.idleWakeMinutes"), m.sync.here().differs]), [[40, 0], [40, 0], [40, 0], [40, 0]]);
+});
+
+test("a skill that cannot be read here now keeps its word, and nothing is written over it; one that never could is asked about once it can", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  pc.write("sharp", { "SKILL.md": "one" });
+  pc.write("other", { "SKILL.md": "the PC's" });
+  mac.write("other", { "SKILL.md": "the Mac's" });
+  const folder = mac.skills.madeFolder;
+  /** @type {string[]} */
+  let held = ["other"];
+  mac.skills.madeFolder = (/** @type {string} */ name) => {
+    if (held.includes(name)) throw new Error("EBUSY: a program holds it");
+    return folder(name);
+  };
+  await settled(pc, mac);
+  assert.equal(readFileSync(join(folder("other"), "SKILL.md"), "utf8"), "the Mac's");
+  assert.match(mac.sync.here().left.map((/** @type {any} */ x) => `${x.name}: ${x.why}`).join(), /^other: the skill other here could not be read \(EBUSY/);
+  assert.equal(/** @type {any} */ (pc.sync.standing("mac")).left, 1, "the PC hears that one could not be taken");
+  held = ["sharp"];
+  writeFileSync(join(folder("sharp"), "SKILL.md"), "two");
+  await settled(pc, mac);
+  assert.deepEqual([pc.skill("sharp", "SKILL.md"), readFileSync(join(folder("sharp"), "SKILL.md"), "utf8")], ["one", "two"]);
+  held = [];
+  await settled(pc, mac);
+  assert.equal(pc.skill("sharp", "SKILL.md"), "two");
+  assert.deepEqual([pc.skill("other", "SKILL.md"), mac.skill("other", "SKILL.md"), pc.sync.here().differs], ["the PC's", "the Mac's", 1]);
+});
+
+test("what the person changes or deletes here while another's comes in is theirs, not written over", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  pc.set({ "sessions.idleWakeMinutes": 9 });
+  pc.cards.create(card({ thinks: "one" }));
+  for (const name of ["sharp", "gone", "stays"]) pc.write(name, { "SKILL.md": "one" });
+  await settled(pc, mac);
+  pc.set({ "sessions.idleWakeMinutes": 10 });
+  pc.cards.update("scout", { thinks: "the PC's" });
+  for (const name of ["sharp", "gone", "stays"]) pc.write(name, { "SKILL.md": "the PC's" });
+  mac.as = (q) => {
+    if (q.get) {
+      mac.set({ "sessions.idleWakeMinutes": 30 });
+      mac.cards.update("scout", { thinks: "the Mac's" });
+    }
+    if (q.file?.key === "skill:sharp") writeFileSync(join(mac.skills.madeFolder("sharp"), "SKILL.md"), "the Mac's");
+    if (q.file?.key === "skill:gone" && mac.skills.has("gone")) mac.skills.remove("gone");
+  };
+  await hears(mac, pc);
+  mac.as = null;
+  await settled(pc, mac);
+  for (const m of [pc, mac]) assert.deepEqual([m.get("sessions.idleWakeMinutes"), m.cards.find("scout")?.thinks, m.skill("sharp", "SKILL.md"), m.skills.has("gone"), m.skill("stays", "SKILL.md")], [30, "the Mac's", "the Mac's", false, "the PC's"], m.name);
+});
+
+test("whom an orchestrator may launch, and whether they write side by side, stay each machine's own", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  const lead = (/** @type {any} */ workers) => ({ tag: "lead", name: "Lead", goodFor: "leading", thinks: "Plan.", meta: true, workers });
+  pc.cards.create(card());
+  pc.cards.create(lead({ ask: ["scout"], parallelize: true, models: ["anthropic/claude-x"], sameProvider: true }));
+  await settled(pc, mac);
+  const its = () => /** @type {any} */ (mac.cards.find("lead")).workers;
+  assert.deepEqual([its().ask, its().parallelize, its().models, its().sameProvider], [null, false, ["anthropic/claude-x"], true]);
+  mac.cards.update("lead", { workers: { ...its(), ask: ["scout"], only: true } });
+  pc.cards.update("lead", { thinks: "Plan twice.", workers: { ask: null, parallelize: true, models: [] } });
+  await settled(pc, mac);
+  assert.deepEqual([its().ask, its().only, its().parallelize, its().models, mac.cards.find("lead")?.thinks], [["scout"], true, false, [], "Plan twice."]);
+  assert.deepEqual(/** @type {any} */ (pc.cards.find("lead")).workers.parallelize, true);
+  // Filament's own: held to less here alone, it is no news there, and stays so whatever is set or put back there.
+  mac.cards.update("orchestrator", { workers: { parallelize: false, ask: ["scout"], only: true } });
+  const ships = () => [mac, pc].map((m) => /** @type {any} */ (m.cards.find("orchestrator"))).map((c) => [c.name, c.workers.parallelize, c.workers.only ?? false, c.workers.models]);
+  await settled(pc, mac);
+  assert.deepEqual([ships(), pc.cards.shared()["shipped:orchestrator"]], [[["Orchestrator", false, true, []], ["Orchestrator", true, false, []]], undefined]);
+  pc.cards.update("orchestrator", { name: "Boss", workers: { models: ["anthropic/claude-x"] } });
+  await settled(pc, mac);
+  assert.deepEqual(ships(), [["Boss", false, true, ["anthropic/claude-x"]], ["Boss", true, false, ["anthropic/claude-x"]]]);
+  pc.cards.update("orchestrator", { reset: true });
+  await settled(pc, mac);
+  assert.deepEqual(ships(), [["Orchestrator", false, true, []], ["Orchestrator", true, false, []]]);
+  // Deleted there: its chats here, held to its own list, would go by Filament's own rules.
+  pc.cards.remove("lead");
+  await settled(pc, mac);
+  assert.equal(mac.cards.find("lead")?.name, "Lead");
+  assert.match(mac.sync.here().left[0].why, /delete it on this machine/);
+});
+
+test("what could not be fetched is asked for again as soon as the other is heard, and what could not be taken by and by", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  await settled(pc, mac);
+  pc.write("sharp", { "SKILL.md": "one" });
+  mac.as = (q) => {
+    if (q.file) throw new Error("the line broke");
+  };
+  pc.sync.look();
+  await pc.sync.use([], null);
+  const said = pc.sync.said("mac");
+  mac.sync.heard("pc", said);
+  await mac.sync.catchUp();
+  assert.match(/** @type {any} */ (mac.sync.standing("pc")).words, /the line broke/);
+  assert.deepEqual([mac.sync.here().left, /** @type {any} */ (mac.sync.standing("pc")).same], [[], undefined]);
+  mac.as = null;
+  mac.sync.heard("pc", said);
+  await mac.sync.catchUp();
+  assert.equal(mac.skill("sharp", "SKILL.md"), "one");
+  // Refused here for a reason of this machine's own: tried again within the hour that follows, though the PC says nothing new.
+  const adopt = mac.skills.mayAdopt;
+  mac.skills.mayAdopt = () => {
+    throw new Error("no room");
+  };
+  pc.write("sharp", { "SKILL.md": "two" });
+  await settled(pc, mac);
+  assert.deepEqual(mac.sync.here().left, [{ name: "sharp", why: "no room", machine: "pc" }]);
+  mac.skills.mayAdopt = adopt;
+  mac.sync.heard("pc", pc.sync.said("mac"));
+  await mac.sync.catchUp();
+  assert.equal(mac.skill("sharp", "SKILL.md"), "one", "not yet");
+  time.t += 61 * 60_000;
+  mac.sync.heard("pc", pc.sync.said("mac"));
+  await mac.sync.catchUp();
+  assert.deepEqual([mac.skill("sharp", "SKILL.md"), mac.sync.here().left], ["two", []]);
+});
+
+test("many and large things come in answers that each fit", async () => {
+  const all = new Map(), its = new Map(Array.from({ length: 11 }, (_, i) => [`map:${i}`, `${i}`.repeat(300_000)])), here = new Map();
+  its.set("map:big", "b".repeat(1_500_000));
+  const pc = machine("pc", all, { more: [mapped(its)] }), mac = machine("mac", all, { more: [mapped(here)] });
+  const answer = pc.sync.answer;
+  let most = 0;
+  pc.sync.answer = async (q, mark) => {
+    const r = await answer(q, mark);
+    if (q.get) most = Math.max(most, JSON.stringify(r).length);
+    return r;
+  };
+  await settled(pc, mac);
+  assert.deepEqual([here.size, [...here.values()].every((v, i) => v === [...its.values()][i])], [12, true]);
+  assert.ok(most < 2_000_000, String(most));
+});
+
+test("stopped as another's is laid down, it is known as that one's after the start; a deletion and a setting put back a moment before a stop are kept", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  pc.set({ "sessions.idleWakeMinutes": 9 });
+  pc.cards.create(card());
+  pc.write("sharp", { "SKILL.md": "one" });
+  await settled(pc, mac);
+  pc.write("sharp", { "SKILL.md": "two" });
+  const agree = mac.ledger.agree;
+  mac.ledger.agree = (/** @type {any} */ list, /** @type {any} */ o) => {
+    if (list.some((/** @type {any} */ x) => x.key === "skill:sharp" && mac.skill("sharp", "SKILL.md") === "two")) throw new Error("the computer went off");
+    return agree(list, o);
+  };
+  pc.sync.look();
+  await pc.sync.use([], null);
+  mac.sync.heard("pc", pc.sync.said("mac"));
+  await mac.sync.catchUp();
+  const on = machine("mac", all, { dir: mac.dir });
+  assert.equal(on.skill("sharp", "SKILL.md"), "two");
+  on.sync.look();
+  await on.sync.use([], null);
+  assert.deepEqual([on.ledger.words()["skill:sharp"].m, on.ledger.words()["skill:sharp"].c], ["pc", pc.ledger.words()["skill:sharp"].c], "no change made here");
+  await settled(pc, on);
+  on.cards.remove("scout");
+  on.set({ "sessions.idleWakeMinutes": /** @type {any} */ (FIELD_DEFAULTS.get("sessions.idleWakeMinutes")) });
+  await on.sync.stop();
+  const again = machine("mac", all, { dir: mac.dir });
+  await settled(pc, again);
+  assert.deepEqual([pc.cards.find("scout"), pc.get("sessions.idleWakeMinutes")], [null, FIELD_DEFAULTS.get("sessions.idleWakeMinutes")]);
+});
+
+test("off and on again, one that had changed or kept what the others deleted has its own, and all of them say so", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all), box = machine("box", all);
+  pc.cards.create(card());
+  pc.set({ "sessions.idleWakeMinutes": 9 });
+  await settled(pc, mac, box);
+  mac.on = false;
+  mac.sync.turned();
+  pc.sync.heard("mac", null);
+  box.sync.heard("mac", null);
+  pc.cards.remove("scout");
+  pc.set({ "sessions.idleWakeMinutes": 10 });
+  await settled(pc, box);
+  mac.on = true;
+  mac.sync.turned();
+  await settled(pc, mac, box);
+  assert.deepEqual([pc, mac, box].map((m) => [m.cards.find("scout")?.name, m.get("sessions.idleWakeMinutes"), m.sync.here().differs]), [["Scout", 10, 1], ["Scout", 9, 1], ["Scout", 10, 1]]);
+});
+
+test("what another version of Filament reads as nothing is put back on none of them", async () => {
+  const all = new Map(), its = new Map([["map:new", "1"]]), here = new Map();
+  const pc = machine("pc", all, { more: [mapped(its)] }), mac = machine("mac", all, { more: [mapped(here, new Set(["map:new"]))] });
+  await settled(pc, mac);
+  mac.set({ "sessions.idleWakeMinutes": 10 });
+  await settled(pc, mac);
+  assert.deepEqual([its.get("map:new"), here.get("map:new"), /** @type {any} */ (pc.sync.standing("mac")).same], ["1", "1", true]);
+  // A later one shares a kind of thing the others share already: what stands here is asked about, not written over.
+  const [old, theirs] = [new Map([["map:x", "the box's"]]), new Map([["map:x", "the PC's"]])];
+  const both = new Map(), a = machine("a", both, { more: [mapped(theirs)] }), b = machine("b", both);
+  await settled(a, b);
+  theirs.set("map:x", "the PC's, since");
+  await settled(a, b);
+  const later = machine("b", both, { dir: b.dir, more: [mapped(old)] });
+  await settled(a, later);
+  assert.deepEqual([theirs.get("map:x"), old.get("map:x"), later.sync.here().differs], ["the PC's, since", "the box's", 1]);
+});
+
+test("a skill's own folders here stay as another's files are laid down, and what a stop left of one on its way is put away", async () => {
+  const all = new Map(), pc = machine("pc", all), mac = machine("mac", all);
+  pc.write("sharp", { "SKILL.md": "one", "sub/a.md": "a" });
+  await settled(pc, mac);
+  const at = (/** @type {string[]} */ ...p) => join(mac.skills.madeFolder("sharp"), ...p);
+  for (const [dir, file] of [[".git", "HEAD"], ["sub/node_modules", "x.js"]]) {
+    mkdirSync(at(dir), { recursive: true });
+    writeFileSync(at(dir, file), "the Mac's");
+  }
+  pc.write("sharp", { "SKILL.md": "two" });
+  await settled(pc, mac);
+  assert.deepEqual([mac.skill("sharp", "SKILL.md"), mac.skill("sharp", ".git/HEAD"), mac.skill("sharp", "sub/node_modules/x.js"), existsSync(join(pc.skills.madeFolder("sharp"), ".git"))], ["two", "the Mac's", "the Mac's", false]);
+  const skills = join(mac.dir, "skills");
+  renameSync(mac.skills.madeFolder("sharp"), join(skills, "was-0123abcd-sharp"));
+  for (const left of ["coming-0123abcd", "was-0123abce-other"]) mkdirSync(join(skills, left, "x"), { recursive: true });
+  mkdirSync(join(skills, "made", "other"), { recursive: true });
+  const again = machine("mac", all, { dir: mac.dir });
+  await settled(pc, again);
+  assert.equal(again.skill("sharp", ".git/HEAD"), "the Mac's");
+  assert.deepEqual(readdirSync(skills).filter((name) => /^(coming|was)-/.test(name)), []);
+});
+
+test("machines that join in any order, with a history and things of their own, lose none of what they had, and one pick ends every difference", async () => {
+  let seed = 11;
+  const rand = (/** @type {number} */ n) => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) % n;
+  for (let run = 0; run < 15; run++) {
+    const all = new Map(), kept = new Map();
+    const them = ["pc", "mac", "box", "den"].map((name) => {
+      const its = new Map();
+      kept.set(name, its);
+      return machine(name, all, { off: (rand(9) - 4) * 3_600_000, more: [mapped(its)] });
+    });
+    const groups = rand(2) ? [them.slice(0, 2), them.slice(2)] : [them.slice(0, 3), them.slice(3)];
+    for (const group of groups) {
+      if (group.length > 1) await settled(...group);
+      for (let step = 0; step < 12; step++) {
+        const its = kept.get(group[rand(group.length)].name), key = `map:${rand(4)}`;
+        time.t += rand(100_000);
+        rand(3) ? its.set(key, `${run}.${step}.${rand(3)}`) : its.delete(key);
+        for (const m of group) m.sync.look();
+        if (group.length > 1 && rand(2)) await settled(...group);
+      }
+      if (group.length > 1) await settled(...group);
+    }
+    const before = new Map([...kept].map(([name, its]) => [name, new Map(its)]));
+    for (let i = 0; i < rand(8); i++) {
+      const [a, b] = [them[rand(4)], them[rand(4)]];
+      if (a !== b) await hears(a, b);
+    }
+    await settled(...them);
+    for (const [name, its] of before) for (const [key, v] of its) assert.equal(kept.get(name).get(key), v, `run ${run}: ${name} ${key}`);
+    const keys = new Set([...before.values()].flatMap((its) => [...its.keys()]));
+    for (const its of kept.values()) assert.deepEqual(new Set(its.keys()), keys, `run ${run}: each has every thing`);
+    const picks = them[rand(4)];
+    await picks.sync.use((await picks.sync.differing()).map((/** @type {any} */ d) => d.key), null);
+    await settled(...them);
+    for (const its of kept.values()) assert.deepEqual(Object.fromEntries(its), Object.fromEntries([...keys].map((key) => [key, kept.get(picks.name).get(key)])), `run ${run}`);
+    assert.deepEqual(them.map((m) => m.sync.here().differs), [0, 0, 0, 0], `run ${run}`);
   }
 });
 

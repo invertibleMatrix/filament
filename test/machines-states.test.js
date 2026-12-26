@@ -134,6 +134,7 @@ test("what is the same on the person's machines is a switch of this one, and say
     [[{ ...mac, memories: { at: NOW, words: "its memories are kept to itself", off: true } }, { ...studio, memories: { asking: true } }], `${what} · Mac keeps its own · taking in Studio's now`, false],
     [[{ ...mac, last: { at: NOW, answered: false, words: "no answer" }, memories: { at: NOW, words: "no answer" } }, { ...studio, memories: {} }], `${what} · Mac is not reached: it hears what is new once it answers · Studio's Filament is older and shares none: update it`, false],
     [[{ ...mac, last: { at: NOW, answered: false, words: "no answer" } }, { ...studio, memories: { at: NOW, words: "" } }], `${what} · the same on Mac · Studio has yet to take in what is new here`, false],
+    [[mac, { ...studio, memories: { at: NOW, words: "", left: 2 } }], `${what} · the same on Mac · Studio could not take 2 of them: its own page says why`, false],
     [[mac, { ...studio, memories: undefined, role: "rented" }], `${what} · the same on Mac`, false],
   ])) {
     const p = await open({ yours: () => yours });

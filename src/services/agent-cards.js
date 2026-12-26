@@ -241,6 +241,14 @@ export const mayLower = (may, asked) => CARD_MAY.indexOf(/** @type {any} */ (ask
 const APART_SEES = Object.freeze({ view: "none", running: false, changes: null });
 /** Default worker settings for an orchestrator when none are specified. @returns {CardWorkers} */
 const defaultWorkers = () => ({ models: [], efforts: {}, byCard: {}, ask: null, parallelize: false });
+/** What of an orchestrator's workers says what may be done unasked: each machine's own, as `mayRun` is. */
+const WORKERS_OWN = /** @type {const} */ (["ask", "only", "parallelize", "oneWriter"]);
+/** An orchestrator's workers with those left out, as another machine of the person's is told them; and those alone. @param {any} w @returns {Record<string, any> | undefined} */
+const workersTold = (w) => (w ? Object.fromEntries(Object.entries(w).filter(([k]) => !WORKERS_OWN.includes(/** @type {any} */ (k)))) : undefined);
+/** @param {any} w @returns {Record<string, any>} */
+const workersOwn = (w) => Object.fromEntries(WORKERS_OWN.filter((k) => w?.[k] !== undefined).map((k) => [k, w[k]]));
+/** @param {any} a @param {any} b */
+const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Deep copy of a `CardWorkers` value (or null). @param {CardWorkers | null | undefined} w @returns {CardWorkers | null} */
 const cloneWorkers = (w) =>
   w
@@ -1412,20 +1420,22 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       /** @type {Record<string, any>} */
       const out = {};
       for (const [tag, c] of saved) {
-        const { mayRun: _r, model: _m, createdAt: _c, updatedAt: _u, ...card } = filed(copyOf(c));
-        out[`agent:${tag}`] = structuredClone(card);
+        const { mayRun: _r, model: _m, createdAt: _c, updatedAt: _u, workers, ...card } = filed(copyOf(c));
+        out[`agent:${tag}`] = structuredClone({ ...card, ...(workers ? { workers: workersTold(workers) } : {}) });
       }
       for (const [tag, o] of over) {
-        const { mayRun: _r, was, ...set } = /** @type {any} */ (o);
-        const { mayRun: _w, ...since } = was ?? {};
+        const { mayRun: _r, was, workers, ...set } = /** @type {any} */ (o);
+        const { mayRun: _w, workers: before, ...since } = was ?? {};
+        const sets = workersTold(workers);
+        if (sets && !alike(sets, workersTold(shippedCard(tag)?.workers))) [set.workers, since.workers] = [sets, workersTold(before)];
         if (Object.keys(set).length) out[`shipped:${tag}`] = structuredClone({ ...set, was: since });
       }
       return out;
     },
     /**
      * Those as another of your machines has them (`shared`), `value` undefined for one deleted or put back there: each
-     * read the way a save checks it, the commands it may run unasked here left as they are here. What cannot be kept is
-     * left as it was, with why, by its key.
+     * read the way a save checks it, what it may do unasked left as it is here: the commands it runs, and an orchestrator's
+     * `WORKERS_OWN`. What cannot be kept is left as it was, with why, by its key.
      * @param {{ key: string, value: any }[]} list @returns {Map<string, string>}
      */
     takeShared(list) {
@@ -1442,14 +1452,20 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
         const other = ship ? null : packed.get(tag) ?? shipped.find((c) => c.tag === tag);
         if (notCard(value) || ship !== Object.hasOwn(SHIPPED_CARDS, tag)) not.set(key, "it is no agent this Filament knows");
         else if (other) not.set(key, `\`@${tag}\` is ${other.name}'s tag here`);
+        // Its chats would go by Filament's own rules, which let them do more.
+        else if (!ship && !value?.meta && (mine?.workers?.only || mine?.workers?.oneWriter)) not.set(key, `\`@${tag}\` holds its chats to workers of its own here: delete it on this machine`);
         else {
           const { mayRun: _r, ...theirs } = value ?? {};
-          const mayRun = mine?.mayRun;
+          const mayRun = mine?.mayRun, base = shippedCard(tag)?.workers;
+          if (ship ? theirs.workers || (mine?.workers && !alike(workersOwn(mine.workers), workersOwn(base))) : theirs.meta) {
+            theirs.workers = { ...(theirs.workers ? workersTold(theirs.workers) : workersTold(base) ?? {}), ...workersOwn(mine?.workers ?? base ?? defaultWorkers()) };
+            if (ship) theirs.was = { ...theirs.was, workers: { ...(workersTold(theirs.was?.workers ?? base) ?? {}), ...workersOwn(/** @type {any} */ (mine)?.was?.workers ?? base) } };
+          }
           const reads = (theirs.may ?? (ship ? shippedCard(tag)?.may : "read")) === "read";
           const own = mayRun?.length && !reads ? { mayRun } : {};
           if (ship) {
             const was = { ...(theirs.was ?? {}), ...(own.mayRun && over.get(tag)?.was?.mayRun ? { mayRun: over.get(tag)?.was?.mayRun } : {}) };
-            if (value || own.mayRun) sets[tag] = { ...theirs, ...own, was };
+            if (value || own.mayRun || theirs.workers) sets[tag] = { ...theirs, ...own, was };
             else delete sets[tag];
           } else if (value) agents[tag] = { ...theirs, ...own, createdAt: saved.get(tag)?.createdAt ?? now(), updatedAt: now() };
           else delete agents[tag];

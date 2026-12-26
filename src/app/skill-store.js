@@ -781,26 +781,54 @@ export function createSkillStore({ dataDir, shippedDir = null, pack = null, git 
     },
     /**
      * A skill made on another of the person's machines, its files whole in `stage`, a folder of Filament's skills folder:
-     * they take the place of the ones it had here, at once.
-     * @param {string} name @param {string} stage
+     * they take the place of the ones it had here, at once. `own`: the paths of its folder here that stay as they are.
+     * @param {string} name @param {string} stage @param {string[]} [own]
      */
-    adopt(name, stage) {
+    adopt(name, stage, own = []) {
       api.mayAdopt(name);
       const r = record(name);
       const dir = r ? r.path : join(madeRoot, name);
       if (!plainPath(dir, ownDir) || !plainPath(stage, ownDir) || !inside(madeRoot, dir)) throw refused(409, "The skill folder is linked.");
       mkdirSync(madeRoot, { recursive: true });
-      const old = join(ownDir, `was-${randomBytes(4).toString("hex")}`);
+      const old = join(ownDir, `was-${randomBytes(4).toString("hex")}-${basename(dir)}`);
       const had = existsSync(dir);
-      if (had) renameSync(dir, old);
+      /** @type {string[]} */
+      const over = [];
       try {
+        for (const path of had ? own : []) {
+          mkdirSync(dirname(join(stage, path)), { recursive: true });
+          renameSync(join(dir, path), join(stage, path));
+          over.push(path);
+        }
+        if (had) renameSync(dir, old);
         renameSync(stage, dir);
       } catch (e) {
-        if (had) renameSync(old, dir);
+        if (existsSync(old)) renameSync(old, dir);
+        for (const path of over) renameSync(join(stage, path), join(dir, path));
         throw e;
       }
       if (had && !tryRemoveTreeSync(old, ownDir)) log("warn", `skills: the files ${name} had before were not removed yet (a program holds one): ${old}`);
       writeAll(r ? all() : [...all(), { name, path: resolve(dir), at: now(), kind: "made", from: "made" }]);
+    },
+
+    /** What a stop left of a skill on its way from another machine: a folder half brought goes, and one whose place was not taken yet is there again. */
+    sweep() {
+      let names;
+      try {
+        names = readdirSync(ownDir);
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        const at = join(ownDir, name), was = /^was-[0-9a-f]{8}-(.+)$/.exec(name)?.[1];
+        if (!was && !/^coming-[0-9a-f]{8}$/.test(name)) continue;
+        try {
+          if (was && !existsSync(join(madeRoot, was))) renameSync(at, join(madeRoot, was));
+          else tryRemoveTreeSync(at, ownDir);
+        } catch (/** @type {any} */ e) {
+          log("warn", `skills: ${at} was left by a stop and could not be put away (${e?.message || e})`);
+        }
+      }
     },
 
     /** A made skill's folder, for its library. @param {string} name */

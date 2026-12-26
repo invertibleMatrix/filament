@@ -578,7 +578,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sources: [
       settingsSource({ config, defaults: { patchDefaults: (change) => sessions.patchDefaults(change) }, refuse: (was, next) => (configAsksLess(was, next) ? "it would let agents do more here: set it on this machine" : null) }),
       agentsSource({ shared: () => agentCards.shared(), takeShared: (list) => agentCards.takeShared(list) }, () => events.publish("config", { type: "agents-changed" })),
-      skillsSource({ store: { records: () => skillStore.records(), madeFolder: (/** @type {string} */ n) => skillStore.madeFolder(n), mayAdopt: (/** @type {string} */ n) => skillStore.mayAdopt(n), adopt: (/** @type {string} */ n, /** @type {string} */ from) => skillStore.adopt(n, from), remove: (/** @type {string} */ n) => skillStore.remove(n), addGit: (/** @type {any} */ at) => skillStore.addGit(at) }, dir: join(dataDir, "skills"), kept: sameLedger.kept, log }),
+      skillsSource({ store: { records: () => skillStore.records(), madeFolder: (/** @type {string} */ n) => skillStore.madeFolder(n), mayAdopt: (/** @type {string} */ n) => skillStore.mayAdopt(n), adopt: (/** @type {string} */ n, /** @type {string} */ from) => skillStore.adopt(n, from), remove: (/** @type {string} */ n) => skillStore.remove(n), sweep: () => skillStore.sweep(), addGit: (/** @type {any} */ at) => skillStore.addGit(at) }, dir: join(dataDir, "skills"), kept: sameLedger.kept, log }),
     ],
     kept: () => (config.get().server?.same?.settings === false ? "switched off" : group.rentedHere() ? "This is a server you rent." : pack ? `The pack ${pack.name} sets this machine up.` : ""),
     peer: ownMachine,
@@ -734,7 +734,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const agentCards = createAgentCardStore({
     dataDir,
     log,
-    onChanged: () => sameSync.look(),
+    onChanged: () => sameSync.look("agents"),
     onRemoved: (tag) => sameSync.deleted(`agent:${tag}`),
     runsProblem: cardRunsProblem,
     pack,
@@ -2612,9 +2612,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const skillStore = createSkillStore({ dataDir, shippedDir: shippedSkills, pack: pack?.skills ?? null, log,
     onChanged: () => {
       events.publish("config", { type: "skills-changed" });
-      sameSync.look();
+      sameSync.look("skills");
     },
-    onWritten: () => sameSync.look(),
+    onWritten: () => sameSync.look("skills"),
     onRemoved: (r, rest) => {
       const key = skillKey(r);
       if (key && !rest.some((x) => skillKey(x) === key)) sameSync.deleted(key);
@@ -5501,7 +5501,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     embedNow = doorNow(c.server);
     memorySync.turned();
     sameSync.turned();
-    sameSync.look();
+    sameSync.look("settings");
     void awake.look();
     visits.sweep();
     if (!listening) return;

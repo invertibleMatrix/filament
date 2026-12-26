@@ -1497,10 +1497,11 @@ change goes over within half a minute while both are on, else when they next mee
 | --- | --- |
 | How Filament and its agents behave: effort, compaction, what a chat keeps, resuming, chat names, the proxy's rules | Folders, ports, programs, keys and sign-ins |
 | The skills you made, with their files, and those cloned from a Git address (the other machine clones them itself) | Skills read from a folder of yours or of another app |
-| Your saved agents and orchestrators, and what you set on Filament's own | The commands an agent may run without asking |
+| Your saved agents and orchestrators, and what you set on Filament's own | The commands an agent may run without asking, which workers an orchestrator may launch, and whether those write side by side |
 | Which skills are on in every chat | Models, limits, spend alerts, connectors, plugins, language servers, instruction files |
 
-What agents may do without asking never goes over, so no machine loosens another.
+What agents may do without asking never goes over, so no machine loosens another. An orchestrator that comes to a
+machine for the first time asks there as any chat does, until you pick its workers on that machine.
 
 **Set differently before they met.** Nothing is written over. Where two machines had one thing set in two ways, each
 keeps its own, and the row under the switch says how many there are. Open it: each thing
@@ -1508,8 +1509,13 @@ has a line for every machine, with what it has there. **Keep** makes this machin
 one of that line. Or change it anywhere: the newer word stands. `filament machines same` lists them, and `filament
 machines same use <what> --here`, or `--from <machine>`, picks.
 
-**One that could not be taken** is said there too, with why: a skill of that name read from a folder of yours, for one.
-It stays as it was here.
+**A machine you add later** keeps what it has. Nothing you deleted or changed on the others before that takes a thing
+from it. A thing deleted where it stood differently is deleted there alone.
+
+**Changed as it came over.** What you change here while another machine's comes in is yours, and stands.
+
+**One that could not be taken** is said there too, with why: a skill of that name read from a folder of yours, or one
+whose files a program holds. It stays as it was here, and is tried again within the hour.
 
 A server you rent is told nothing, and a machine a pack sets up keeps the pack's. Switched off (`server.same.settings`),
 a machine keeps what it has and hears none of the others'.

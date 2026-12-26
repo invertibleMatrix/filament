@@ -20,7 +20,7 @@ const WAKE_LOOK_MS = 1000;
 /** @typedef {{ dataDir: string, words: string[], flags: Record<string, string | true>, signal?: AbortSignal }} Run */
 /** How a list is said, as the other commands say theirs. @typedef {{ table: (rows: string[][]) => string, when: (at: number) => string, ago: (ms: number) => string }} Say */
 /** A machine of the person's, as GET /group says it. @typedef {{ mark: string, id: string, name: string, role: "own" | "rented", blocked: boolean, ways: { url: string }[], brought: { mark: string, name: string }[], last?: { at: number, answered: boolean, words: string }, asleep?: number, waking?: { at: number, failed?: true }, memories?: Standing, settings?: Standing }} Member */
-/** How what is the same stands with one of them (app/memory-sync.js, same-sync.js `standing`). @typedef {{ at?: number, words?: string, off?: boolean, asking?: boolean, same?: boolean }} Standing */
+/** How what is the same stands with one of them (app/memory-sync.js, same-sync.js `standing`). @typedef {{ at?: number, words?: string, off?: boolean, asking?: boolean, same?: boolean, left?: number }} Standing */
 
 /** A Filament's API asked, a refusal answered as it came (services/group/introduce.js). @param {any} client @returns {import("../services/group/introduce.js").Ask} */
 const askOf = (client) => async (path, { method = "GET", body, ms } = {}) => {
@@ -96,7 +96,7 @@ function sameLine(g, what) {
   if (g[what].kept) return [`${SAME[what]}: this machine keeps its own. ${g[what].kept === "switched off" ? `Switched off: filament settings set server.same.${what} true` : g[what].kept}`];
   const said = g.machines.filter((/** @type {Member} */ m) => m.role === "own" && !m.blocked).map((/** @type {Member} */ m) => {
     const s = m[what] ?? {};
-    return `${m.name} ${s.asking ? "(taking them in now)" : s.off ? "(keeps its own)" : s.same ? "(the same)" : m.last?.answered === false ? "(not reached)" : s.words ? `(could not be read: ${s.words})` : s.at ? "(has yet to take in what is new)" : "(an older Filament that shares none)"}`;
+    return `${m.name} ${s.asking ? "(taking them in now)" : s.off ? "(keeps its own)" : s.same ? "(the same)" : s.left ? `(could not take ${s.left} of them: filament machines same there says why)` : m.last?.answered === false ? "(not reached)" : s.words ? `(could not be read: ${s.words})` : s.at ? "(has yet to take in what is new)" : "(an older Filament that shares none)"}`;
   });
   return said.length ? [`${SAME[what]}: ${said.join(", ")}`] : [];
 }

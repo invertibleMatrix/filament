@@ -134,6 +134,7 @@ export function sameWords(kept, machines, it, of = "memories", but = 0) {
     if (m.asking) rest.push(`taking in ${name}'s now`);
     else if (m.off) rest.push(`${name} keeps its own`);
     else if (m.same) same.push(name);
+    else if (m.left) rest.push(`${name} could not take ${m.left === 1 ? "one of them" : `${m.left} of them`}: its own page says why`);
     else if (last && !last.answered) rest.push(`${name} is not reached: it hears what is new once it answers`);
     else if (m.words) rest.push(`${name}'s could not be read: ${m.words}`), (warn = true);
     else if (m.at) rest.push(`${name} has yet to take in what is new here`);

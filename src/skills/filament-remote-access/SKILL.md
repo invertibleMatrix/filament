@@ -151,7 +151,7 @@ the CLI, needs its own approval. See **filament-threads** for the commands.
   same and which machine is behind: **filament-memory**.
 - **Settings, skills and agents** (`server.same.settings`, on): how Filament and its agents behave, the skills they made
   or cloned, their saved agents. A change on any machine is the change on all; so is a deletion. Folders, ports, keys,
-  models, limits, connectors and what agents may do without asking stay each machine's own.
+  models, limits, connectors and what agents may do without asking (an orchestrator's workers too) stay each machine's.
 - What was set differently before two machines met is written over on neither: `filament machines same` lists it, and the
   person picks whose stands there (**Keep**, or **Use** on a machine's line) or by `machines same use <what> --here | --from <machine>`.
   Ask them which: never pick for them.
