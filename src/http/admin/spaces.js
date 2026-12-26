@@ -1452,7 +1452,7 @@ export function spaceRoutes(a) {
       "/space/:project/procedures",
       guard((r) => {
         const { id } = projectOf(r);
-        const items = memory?.archive ? memory.archive.items.list({ kind: "procedure", projectId: id, limit: 50 }) : [];
+        const items = memory?.procedures?.(id) ?? [];
         const procedures = items
           .filter((/** @type {any} */ it) => !["dismissed", "superseded"].includes(String(it.status)))
           .flatMap((/** @type {any} */ it) => {

@@ -815,7 +815,10 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     };
     const tagIn = line("Tag", "", { placeholder: isMeta ? "architect" : "security", maxlength: String(limits.tag) });
     const nameIn = line("Name", mode === "new" ? "" : c.name);
-    const goodIn = line("Good for", mode === "new" ? "" : c.goodFor);
+    // One line however long: a line break typed or pasted in it is a space.
+    const goodIn = m("textarea", { class: "zc-input tset-area is-role", rows: "2", "aria-label": "Good for", oninput: typed, onkeydown: keys });
+    goodIn.value = mode === "new" ? "" : c.goodFor;
+    const goodCount = m("span", { class: "tset-count" });
     const thinksIn = m("textarea", { class: "zc-input tset-area", rows: "7", "aria-label": "How it thinks", oninput: typed, onkeydown: keys });
     thinksIn.value = mode === "new" ? "" : c.thinks;
     const thinksHint = m("span", { class: "tset-hint" });
@@ -1353,7 +1356,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const values = () => ({
       tag: String(tagIn.value).trim().replace(/^@/, "").toLowerCase(),
       name: String(nameIn.value).trim(),
-      goodFor: String(goodIn.value).trim(),
+      goodFor: String(goodIn.value).replace(/\s*[\r\n]+\s*/g, " ").trim(),
       thinks: String(thinksIn.value).trim(),
       skills: skillRows.map((r) => ({ name: r.name, load: r.load })),
       may,
@@ -1452,7 +1455,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       /** @type {any} */
       let at = null;
       if (k === "name") { nameIn.value = s; at = nameIn; }
-      else if (k === "goodFor") { goodIn.value = s; at = goodIn; }
+      else if (k === "goodFor") { goodIn.value = s; paintCount(); at = goodIn; }
       else if (k === "thinks") { thinksIn.value = s; paintCount(); at = thinksIn; }
       else if (k === "may") { may = s; paintLevel(); at = levels.get(may); }
       else if (k === "models") {
@@ -1505,6 +1508,10 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       thinksCount.replaceChildren(`${count(n)} / ${count(limits.thinks)}`);
       thinksCount.classList.toggle("is-near", n >= limits.thinks * NEAR && n <= limits.thinks);
       thinksCount.classList.toggle("is-over", n > limits.thinks);
+      const good = String(goodIn.value).trim().length;
+      goodCount.replaceChildren(`${count(good)} / ${count(limits.goodFor)}`);
+      goodCount.classList.toggle("is-near", good >= limits.goodFor * NEAR && good <= limits.goodFor);
+      goodCount.classList.toggle("is-over", good > limits.goodFor);
     };
     async function submit() {
       if (busy || why()) return;
@@ -1584,7 +1591,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
               : formRow(m, { label: "Tag", sub: "Short identifier for this orchestrator" }, tagIn),
             formRow(m, { label: labelled("Name", "name") }, nameIn),
             movedAt("name"),
-            formRow(m, { label: labelled("Good for", "goodFor"), sub: "One line: what to use it for" }, goodIn),
+            formRow(m, { label: labelled("Good for", "goodFor"), sub: "What to use it for: the model picker says it, and it reads it of itself", wide: true }, goodIn, goodCount),
             movedAt("goodFor"),
           ], "Selectable in a chat or thread's model picker under Orchestrators."),
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
@@ -1613,7 +1620,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
               : formRow(m, { label: "Tag", sub: "What you type after @" }, tagIn),
             formRow(m, { label: labelled("Name", "name") }, nameIn),
             movedAt("name"),
-            formRow(m, { label: labelled("Good for", "goodFor"), sub: "One line: what to use it for" }, goodIn),
+            formRow(m, { label: labelled("Good for", "goodFor"), sub: "When to use it: what your agent reads to decide whether to launch it", wide: true }, goodIn, goodCount),
             movedAt("goodFor"),
           ], "Any agent can be asked."),
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),

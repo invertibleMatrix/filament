@@ -959,7 +959,7 @@ export const FLOW_ASK_HEAD = "[Filament: the developer requested a workflow with
 export function rosterWords(roster) {
   const may = /** @type {Record<string, string>} */ ({ read: "reads only", copy: "runs in its own copy, keeps nothing", edit: "edits in its own copy" });
   /** @param {string | undefined} s */
-  const what = (s) => (clean(s) ? ` — ${lineOf(s, 160)}` : "");
+  const what = (s) => (clean(s) ? ` — ${lineOf(s, 1000)}` : "");
   const workers = roster.cards.filter((c) => !c.meta).map((c) => `- ${c.tag}: ${c.name}, ${may[c.may || "read"] || c.may}${what(c.goodFor)}`);
   const metas = roster.cards.filter((c) => c.meta).map((c) => `- ${c.tag}: ${c.name}, ${c.may === "read" ? "reads only" : "writes"}${what(c.goodFor)}`);
   return [

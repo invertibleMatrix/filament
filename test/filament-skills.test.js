@@ -325,7 +325,7 @@ test("filament-agents makes a card by the editor's own labels: its parts, its th
   const lim = (/** @type {string} */ re) => Number(new RegExp(re).exec(steps)?.[1].replace(",", ""));
   assert.equal(lim("`@qa`, (\\d+) characters at most"), CARD_LIMITS.tag);
   assert.equal(lim("\\*\\*Name\\*\\* \\((\\d+) characters\\)"), CARD_LIMITS.name);
-  assert.equal(lim("what to use it for \\((\\d+)\\)"), CARD_LIMITS.goodFor);
+  assert.equal(lim("\\*\\*Good for\\*\\* \\(([\\d,]+)\\)"), CARD_LIMITS.goodFor);
   assert.equal(lim("up to ([\\d,]+) characters"), CARD_LIMITS.thinks);
   const most = /\*\*Model\*\*: up to (\w+), \*first\*/.exec(steps)?.[1] ?? "";
   assert.equal(["", "one", "two", "three", "four", "five", "six", "seven", "eight"].indexOf(most), CARD_LIMITS.models);

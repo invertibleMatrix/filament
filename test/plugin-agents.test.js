@@ -73,7 +73,7 @@ describe("a plugin's agent as a card", () => {
     assert.deepEqual(level("[Read, Glob]"), ["read", ["shell", "browser", "web", "mcp", "visuals", "space"]], "a list as YAML writes one");
     const all = pluginAgentCard(p, "agents/Fix It.md", "---\ndescription: Fixes\n---\nFix.");
     assert.deepEqual([all.tag, all.name, all.may, all.toolsOff], ["guard:fix-it", "Fix It", "edit", []], "no list: every tool, as in Claude — its name from its file's");
-    assert.equal(pluginAgentCard(p, "agents/y.md", `---\ndescription: ${"word ".repeat(60)}\n---\nb`).goodFor.length, 160);
+    assert.equal(pluginAgentCard(p, "agents/y.md", `---\ndescription: ${"word ".repeat(400)}\n---\nb`).goodFor.length, 1000);
   });
 
   test("the store: after yours, found by its tag; Edit and Delete refused in words; a copy is yours, kept, its words what a card holds", () => {

@@ -23,6 +23,7 @@ import { HOOK_MOMENTS, checkValues, envAsksOf, fillPaths, fillSpec, hookRuns, ho
 import { pluginSearchEnv } from "./agent-plugins.js";
 import { launcherFiles, launcherName, pluginLaunch } from "../adapters/tools/plugin-launch.js";
 import { git as runGit } from "../adapters/git/snapshot.js";
+import { CARD_LIMITS } from "../services/agent-cards.js";
 import { loadKey, open, seal } from "../services/config/secrets.js";
 import { keptReads } from "../services/kept-reads.js";
 import { SECRET_MARK, mergeServers } from "../services/mcp-servers.js";
@@ -246,7 +247,8 @@ export function pluginAgentCard(p, file, text) {
       ]
     : [];
   const words = String(meta.description || "").replace(/\\n/g, "\n").replace(/<example>[\s\S]*?<\/example>/gi, " ").replace(/\s+/g, " ").trim();
-  const goodFor = words.length > 160 ? `${words.slice(0, 159).trimEnd()}…` : words || `An agent of the plugin ${p.name}`;
+  const most = CARD_LIMITS.goodFor;
+  const goodFor = words.length > most ? `${words.slice(0, most - 1).trimEnd()}…` : words || `An agent of the plugin ${p.name}`;
   return {
     tag: `${tagPart(p.name)}:${tagPart(own)}`,
     name: own.slice(0, 40),

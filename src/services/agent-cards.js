@@ -53,7 +53,7 @@ const TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
 /** A plugin's agent's tag (B3): `<plugin>:<name>`, which no card you save can take. */
 const PLUGIN_TAG_RE = /^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$/;
 const NAME_MAX = 40;
-const GOOD_FOR_MAX = 160;
+const GOOD_FOR_MAX = 1000;
 const THINKS_MAX = 32_000;
 const MODEL_MAX = 200;
 /** How many models a card names, first choice first. */

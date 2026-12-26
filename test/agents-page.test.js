@@ -304,9 +304,13 @@ describe("Library › Agents", () => {
     // (fails before: yes — U13-D1: a lead needed its paragraph before it could be saved)
     assert.equal(textOf(one(ed, "tset-why")), "", "no paragraph is asked for: with none, Filament's own words frame its view");
     type(field(ed, "How it thinks"), "x".repeat(CARD_LIMITS.thinks + 1));
-    assert.ok(one(ed, "tset-count").classList.contains("is-over"), "the count says the paragraph is too long");
+    /** The words' count under a field: Good for's, then How it thinks'. @param {number} i */
+    const counted = (i) => every(ed, "tset-count")[i];
+    assert.ok(counted(1).classList.contains("is-over"), "the count says the paragraph is too long");
     type(field(ed, "How it thinks"), "You read a change as someone who wants to break it.");
-    assert.equal(textOf(one(ed, "tset-count")), `51 / ${CARD_LIMITS.thinks.toLocaleString("en-US")}`);
+    assert.equal(textOf(counted(1)), `51 / ${CARD_LIMITS.thinks.toLocaleString("en-US")}`);
+    // (fails before: yes — the owner's of 12-26: "bump the good for note limit to 1K characters")
+    assert.equal(textOf(counted(0)), "32 / 1,000");
     // The model: the chip's pick; what it sees: the view, the running turn, a change.
     const chip = p.chipIn(p.editor());
     assert.deepEqual(chip.models, [{ id: "glm-5.3" }, { id: "grok-4.6" }]);

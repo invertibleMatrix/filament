@@ -53,7 +53,7 @@ describe("/api/agents", () => {
     ]);
     assert.deepEqual(
       [first.json.saved, "kinds" in first.json, first.json.may, first.json.views, first.json.changes, first.json.limits],
-      [[], false, ["read", "copy", "edit"], ["none", "folded", "window"], ["turn", "uncommitted"], { tag: 24, name: 40, goodFor: 160, thinks: 32_000, models: 6 }],
+      [[], false, ["read", "copy", "edit"], ["none", "folded", "window"], ["turn", "uncommitted"], { tag: 24, name: 40, goodFor: 1000, thinks: 32_000, models: 6 }],
     );
     assert.deepEqual([first.json.always, first.json.problems], [["builder", "reviewer"], {}], "the two the main agent always has; no card's model fails");
 

@@ -3542,6 +3542,13 @@ export class MemoryService {
     return this.archive ? this.archive.chatFolders(o) : [];
   }
   /**
+   * A project's kept procedures ("How to …"), newest first, fifty at most: what its Space's Run… offers.
+   * @param {string} projectId
+   */
+  procedures(projectId) {
+    return this.archive ? this.archive.items.list({ kind: "procedure", projectId, limit: 50 }) : [];
+  }
+  /**
    * A project as the pages name it (HarnessV3-Launch LD-D8): its id, its folder's name and the folder. Null for no
    * project (a session that named no folder is "none"'s); an id the archive does not know keeps the id alone.
    * @param {string | null | undefined} id
