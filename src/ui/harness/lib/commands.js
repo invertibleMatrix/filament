@@ -52,29 +52,32 @@ export const commandsWord = (list) => (list?.length ? `${counted(list.length)} r
 
 /** A folder's last part, as a row names one that is not the chat's. @param {string} p */
 const folderName = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || String(p || "");
-/** Two folders as one, whatever their slashes and case on Windows. @param {string} a @param {string} b */
-const sameFolder = (a, b) => !!a && !!b && a.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase() === b.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
+/** A folder as one word to compare, whatever its slashes and its case on Windows. @param {string} p */
+const folderKey = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+/** Whether a folder is another, or lies in it. @param {string} folder @param {string} root */
+export const inFolder = (folder, root) => !!folder && !!root && (folderKey(folder) === folderKey(root) || folderKey(folder).startsWith(`${folderKey(root)}/`));
 
 /**
  * The rows the status lists, the oldest first (E38-D2): the command by its name (`commandName`), the whole on hover; who started it
  * where that is not the chat's own agent (`nameOf` names a sub-agent, else "a sub-agent"); its folder where it is not
- * the chat's; how long it has run, and on which machine where that is another; its newest line, "no output yet" for
+ * the chat's, and on which machine where that is another; since when it runs; its newest line, "no output yet" for
  * none; the file with all of its output.
- * @param {readonly CommandRow[] | null | undefined} list @param {{ cwd?: string, now: number, nameOf?: (agent: string) => string }} o
- * @returns {{ id: string, command: string, title: string, facts: string, line: string, quiet: boolean, logPath: string | null, machine: string | null }[]}
+ * @param {readonly CommandRow[] | null | undefined} list @param {{ cwd?: string, nameOf?: (agent: string) => string }} o
+ * @returns {{ id: string, command: string, title: string, since: number, facts: string, line: string, quiet: boolean, logPath: string | null, machine: string | null }[]}
  */
 export function commandRows(list, o) {
   return [...(list || [])]
     .sort((a, b) => a.startedAt - b.startedAt)
     .map((c) => {
       const who = c.agent ? `by ${(o.nameOf && o.nameOf(c.agent)) || "a sub-agent"}` : "";
-      const where = c.cwd && o.cwd && !sameFolder(c.cwd, o.cwd) ? `in ${folderName(c.cwd)}` : "";
+      const where = c.cwd && o.cwd && folderKey(c.cwd) !== folderKey(o.cwd) ? `in ${folderName(c.cwd)}` : "";
       const on = c.machine ? `on ${c.machine}` : "";
       return {
         id: c.id,
         command: commandName(c),
         title: [c.command, c.machine ? `on ${c.machine}, in ${c.cwd}` : c.cwd].filter(Boolean).join("\n"),
-        facts: [`running ${ranWords(o.now - c.startedAt)}`, on, who, where].filter(Boolean).join(" · "),
+        since: Number(c.startedAt) || 0,
+        facts: [on, who, where].filter(Boolean).join(" · "),
         line: c.line || "no output yet",
         quiet: !c.line,
         logPath: c.logPath || null,

@@ -32,7 +32,7 @@ test("the composer's strip begins with the status capsule's slot, which no widge
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   assert.match(app, /\ncomposer\.status\.append\(statusCapsule\.el\);\n/);
   assert.doesNotMatch(app, /statusSlot\.append\(statusCapsule\.el\)/, "the header holds it no more");
-  const css = readFileSync("src/ui/harness.css", "utf8");
+  const css = readFileSync("src/ui/harness/conversation/status.css", "utf8");
   // Its slot drawn only while the capsule shows, then a box of its own, which the strip's fold measures (bar-fit.js
   // `holds`: a slot drawn as `display: contents` has none) (changed with the owner's of 12-09: the strip folds to glyphs).
   assert.match(css, /\.composer-strip \.slot-status \{ display: none; \}/, "a hidden capsule leaves no gap in the strip");
@@ -85,7 +85,7 @@ test("a background command shows the capsule, and a press opens its popover abov
     } finally {
       el.dispatch("click");
     }
-    assert.deepEqual({ ...CAPSULE_POP }, { side: "top", align: "start", width: 340 });
+    assert.deepEqual({ ...CAPSULE_POP }, { side: "top", align: "start", width: 384 });
   } finally {
     d.restore();
   }

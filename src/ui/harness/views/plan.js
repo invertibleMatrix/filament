@@ -423,6 +423,9 @@ const viewsAnswer = (chat, o) => answerOf(chat, o.held ? null : o.api || apiShar
  * @param {any} chat @param {{ api?: (path: string) => Promise<any>, onLand: () => void, held?: boolean }} o
  */
 export const planBadge = (chat, o) => planCount(planOf(chat, viewsAnswer(chat, o)));
+const unheard = () => {};
+/** The chat's checklist, its graph and which it planned on last, by the session's answer as it was last read: nothing is asked. @param {any} chat */
+export const planRead = (chat) => planOf(chat, viewsAnswer(chat, { onLand: unheard, held: true }));
 
 /**
  * The graph as the view draws it for a chat — for the Team view's tasks still to come. The session's answer, asked for

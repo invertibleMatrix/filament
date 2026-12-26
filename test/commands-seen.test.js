@@ -39,7 +39,7 @@ describe("the server: a chat's running commands, said at each start and end", ()
       assert.deepEqual([row.id, row.agent, row.cwd.length > 0, typeof row.startedAt], [id, null, true, "number"]);
       assert.match(row.command, /^node -e /);
       assert.equal(row.said, "Count the steps", "what its agent said it is for, on one line");
-      assert.deepEqual([commandsFact([row]), commandRows([row], { now: row.startedAt }).map((r) => [r.command, r.title.split("\n")[0]])], ["1 command running: Count the steps", [["Count the steps", row.command]]], "named by it, the command on hover");
+      assert.deepEqual([commandsFact([row]), commandRows([row], {}).map((r) => [r.command, r.title.split("\n")[0]])], ["1 command running: Count the steps", [["Count the steps", row.command]]], "named by it, the command on hover");
       assert.match(String(row.logPath), /filament-bash-.+\.log$/, "a coding agent's command keeps its whole output in a file");
       assert.deepEqual(allCommands().filter((x) => x.chainId === "e1").map((x) => x.commands.map((c) => c.id)), [[id]]);
       const before = heard.length;
@@ -157,13 +157,13 @@ describe("the page: the status capsule and Now", () => {
 
   // (fails before: yes)
   test("a row's words: the command cut to its room, how long it ran, who started it and where where not the chat's own, its newest line or none yet", () => {
-    const rows = commandRows([cmd({ id: "bg_2", startedAt: NOW - 5_000, agent: "subagent:s1", cwd: "C:/work/app-wt", line: "", logPath: "C:/t/filament-bash-1.log" }), cmd({ command: `npm run ${"x".repeat(100)}` })], { cwd: "c:/work/app/", now: NOW, nameOf: (a) => (a === "subagent:s1" ? "Scout" : "") });
+    const rows = commandRows([cmd({ id: "bg_2", startedAt: NOW - 5_000, agent: "subagent:s1", cwd: "C:/work/app-wt", line: "", logPath: "C:/t/filament-bash-1.log" }), cmd({ command: `npm run ${"x".repeat(100)}` })], { cwd: "c:/work/app/", nameOf: (a) => (a === "subagent:s1" ? "Scout" : "") });
     assert.deepEqual(rows.map((r) => r.id), ["bg_1", "bg_2"], "the oldest first");
     assert.equal(rows[0].command.length, 80);
     assert.match(rows[0].command, /…$/);
-    assert.deepEqual([rows[0].facts, rows[0].line, rows[0].quiet], ["running 2m", "PASS 12 of 40", false], "its folder is the chat's, whatever its slashes and case");
-    assert.deepEqual([rows[1].facts, rows[1].line, rows[1].quiet, rows[1].logPath], ["running 5s · by Scout · in app-wt", "no output yet", true, "C:/t/filament-bash-1.log"]);
-    assert.equal(commandRows([cmd({ agent: "subagent:gone" })], { now: NOW }).at(0)?.facts, "running 2m · by a sub-agent");
+    assert.deepEqual([NOW - rows[0].since, rows[0].facts, rows[0].line, rows[0].quiet], [125_000, "", "PASS 12 of 40", false], "its folder is the chat's, whatever its slashes and case");
+    assert.deepEqual([rows[1].facts, rows[1].line, rows[1].quiet, rows[1].logPath], ["by Scout · in app-wt", "no output yet", true, "C:/t/filament-bash-1.log"]);
+    assert.equal(commandRows([cmd({ agent: "subagent:gone" })], {}).at(0)?.facts, "by a sub-agent");
     assert.deepEqual([commandsWord([cmd({})]), commandsWord([cmd({}), cmd({ id: "bg_3" })]), commandsWord([])], ["1 command running", "2 commands running", ""]);
     assert.deepEqual([commandsFact([cmd({})]), commandsFact([cmd({}), cmd({ id: "bg_3" })]), commandsFact(null)], ["1 command running: npm test", "2 commands running", ""]);
   });
@@ -230,7 +230,7 @@ describe("the page: the status capsule and Now", () => {
       assert.deepEqual(rows.map((/** @type {any} */ r) => r.querySelector(".sp-command-line").textContent), ["PASS 12 of 40", "PASS 12 of 40"]);
       assert.equal(rows[0].querySelector(".sp-command-file"), null, "no file kept: no path to copy");
       rows[1].querySelector(".sp-command-file").dispatch("click");
-      rows[1].querySelectorAll("button")[0].dispatch("click");
+      rows[1].querySelector('[data-key="stop"]').dispatch("click");
       assert.deepEqual(did.filter((d) => d[0] !== "tick"), [["copy", "C:/t/filament-bash-2.log"], ["stop", "bg_2", "npm run build"]]);
       await new Promise((r) => setTimeout(r, 2_300));
       assert.ok(did.some((d) => d[0] === "tick"), "read again while it shows");

@@ -208,7 +208,7 @@ const MARKED = /** @type {[string, RegExp[]][]} */ ([
   ["conversation/side-offer.js", [/class: "so-acts", "data-writes": ""/]],
   ["conversation/cards.js", [/"data-writes": "", title: `Puts @mem load/]],
   ["conversation/visual.js", [/label: "Keep as artifact", [^\n]*writes: true/]],
-  ["conversation/status-panel.js", [/"data-key": "detach", "data-writes": ""/, /r\.status === "running" \? h\("button", \{ class: "ghost sm", type: "button", "data-key": "stop", "data-writes": ""/, /r\.stop && cb\.onStopAgentTask \? h\("button", \{ class: "ghost sm", type: "button", "data-key": "stop", "data-writes": ""/]],
+  ["conversation/status-sections.js", [/"data-key": "detach", "data-writes": ""/, /const stopButton = [^\n]*\n?[^\n]*"data-key": "stop", "data-writes": ""/, /stopButton\("Stop it now/, /r\.stop && cb\.onStopAgentTask && !halting \? stopButton\(/]],
   ["header.js", [/const move = h\("button", \{ class: "sm ghost", type: "button", "data-writes": ""/]],
   ["widgets/compaction.js", [/class: "inst-link inst-undo", type: "button", "data-writes": ""/]],
   ["panes/changes.js", [/label: "Stop it", [^\n]*writes: true/]],

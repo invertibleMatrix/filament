@@ -1,0 +1,176 @@
+/* The chat's status (conversation/status-panel.js, status-sections.js): the capsule under the message box, its popover,
+   and the panel that floats over the chat, of the same sections. One row like another — a dot, a name on a line of its
+   own, how long, its small buttons, what it does under it —, one accent for what is at work, orange for what waits for
+   the person. */
+
+/* The status row: a 34px capsule on its own row under the header bar, right-aligned, in the frame's flow — it used to
+   float over the transcript and cover its top message (HarnessV3-FixRound F2 item 15). The row keeps its height while
+   the 320px card is open, so the transcript never jumps; the card drops from the row as a popover. */
+.status-panel {
+  position: relative; flex: none; z-index: 20;
+  display: flex; justify-content: flex-end; min-height: 42px; padding: 8px var(--sp-right, 16px) 0;
+}
+.status-panel.hidden { display: none; }
+.sp-capsule {
+  height: 34px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-card);
+  padding: 0 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.status-panel.expanded .sp-capsule { display: none; }
+.sp-body { display: none; }
+.status-panel.expanded .sp-body {
+  position: absolute; top: 8px; right: var(--sp-right, 16px);
+  display: flex; flex-direction: column;
+  width: 320px; max-height: min(64dvh, 32rem); overflow: auto;
+  border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-card);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-foreground) 16%, transparent); padding: 8px;
+}
+.sp-top { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+
+/* The status capsule (proposal_ux §4.2, D3): the chat's state in words, first in the strip under the message box —
+   blue while it works, orange while something waits for you, teal while a compaction makes room, red once a turn
+   stopped on an error, grey while all there is is the come-back its agent set (the Designer's of 10-27), its dot still;
+   a rule between its two parts. Its popover draws the panel's sections, then Open Agents › at its foot. Its slot
+   is drawn only while the capsule shows: a hidden capsule leaves no gap in the strip, and a shown one is a box of the
+   strip's own, which its fold measures (bar-fit.js `holds`). */
+.hdr-status { display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.composer-strip .slot-status { display: none; }
+.composer-strip .slot-status:has(> .status-capsule:not(.hidden)) { display: inline-flex; flex: none; }
+.status-capsule {
+  --sc-tone: var(--color-sys-blue);
+  --sc-tone-text: var(--color-sys-blue-text);
+  display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 0; max-width: 320px; height: 26px; padding: 0 11px 0 9px;
+  border: 0; border-radius: 13px; background: color-mix(in oklab, var(--sc-tone) 14%, transparent); color: var(--sc-tone-text);
+  font: inherit; font-size: var(--text-ui-sm); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.status-capsule.hidden, .status-capsule .hidden { display: none; }
+.status-capsule:hover { background: color-mix(in oklab, var(--sc-tone) 22%, transparent); }
+.status-capsule:focus-visible { outline: 2px solid color-mix(in oklab, var(--sc-tone) 70%, transparent); outline-offset: 1px; }
+.status-capsule.is-asks { --sc-tone: var(--color-sys-orange); --sc-tone-text: var(--color-sys-orange-text); }
+.status-capsule.is-room { --sc-tone: var(--color-sys-teal); --sc-tone-text: var(--color-sys-teal-text); }
+.status-capsule.is-stopped { --sc-tone: var(--color-sys-red); --sc-tone-text: var(--color-sys-red-text); }
+.status-capsule.is-later { --sc-tone: var(--color-sys-gray); --sc-tone-text: var(--color-sys-gray-text); }
+.sc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--sc-tone); }
+.status-capsule.is-working .sc-dot, .status-capsule.is-room .sc-dot {
+  width: 11px; height: 11px; background: none; border: 2px solid color-mix(in oklab, var(--sc-tone) 28%, transparent); border-top-color: var(--sc-tone);
+  animation: spin 1s steps(30) infinite;
+}
+[data-motion="reduced"] .status-capsule:is(.is-working, .is-room) .sc-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .status-capsule:is(.is-working, .is-room) .sc-dot { animation: none; } }
+.sc-lead { flex: none; font-weight: 600; }
+.sc-rule { flex: none; width: 1px; height: 12px; background: color-mix(in oklab, var(--sc-tone) 40%, transparent); }
+.sc-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: color-mix(in oklab, var(--sc-tone-text) 78%, var(--color-foreground)); }
+/* Its popover. */
+.sc-pop { display: flex; flex-direction: column; max-height: min(66dvh, 36rem); overflow: auto; margin: -4px; }
+.sc-none { margin: 4px 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.sc-foot { display: flex; justify-content: flex-end; padding: 8px 8px 2px; border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); }
+.sc-side { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-sys-blue-text); cursor: pointer; }
+.sc-side:hover { text-decoration: underline; }
+.sc-caret { display: inline-flex; }
+.sc-caret svg { width: 12px; height: 12px; }
+
+/* A section: its head, a button where it opens the whole of it, then its rows. */
+.sp-section { display: flex; flex-direction: column; gap: 2px; padding: 6px 0 8px; }
+.sp-section + .sp-section { border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); }
+.sp-section-head {
+  display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none;
+  font: inherit; font-size: var(--text-ui-sm); font-weight: 600; text-align: left; color: var(--color-foreground-subtle);
+}
+.sp-section-head.is-link { cursor: pointer; }
+.sp-section-head.is-link:hover { background: var(--color-hover, var(--color-surface-hover)); color: var(--color-foreground); }
+.sp-head-ic { display: inline-flex; margin-right: -3px; color: var(--color-foreground-subtlest); }
+.sp-head-ic svg { width: 12px; height: 12px; }
+.sp-count { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
+.sp-more { padding: 2px 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+/* A word for who does not see its picture, and what the popover says aloud. */
+.sp-said { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* What goes on now. */
+.sp-now { gap: 1px; padding: 6px 8px 10px; }
+.sp-now-line { display: flex; align-items: flex-start; gap: 8px; min-width: 0; line-height: 1.4; }
+.sp-now-ic { --sp-tone: var(--color-sys-blue); flex: none; box-sizing: border-box; width: 11px; height: 11px; margin-top: 4px; border-radius: 50%; border: 2px solid var(--sp-tone); }
+.sp-now.is-warn .sp-now-ic { --sp-tone: var(--color-sys-orange); }
+.sp-now.is-error .sp-now-ic { --sp-tone: var(--color-sys-red); }
+.sp-now.is-room .sp-now-ic { --sp-tone: var(--color-sys-teal); }
+.sp-now-ic.is-live { border-color: color-mix(in oklab, var(--sp-tone) 28%, transparent); border-top-color: var(--sp-tone); animation: spin 1s steps(30) infinite; }
+.sp-now-title { flex: 1; min-width: 0; font-size: var(--text-ui-base); font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sp-now-line > .sp-agent-time { margin-top: 1px; }
+.sp-now-line > .ghost { margin: -4px -4px -4px 0; }
+.sp-now.is-warn .sp-now-title { color: var(--color-sys-orange-text); }
+.sp-now.is-error .sp-now-title { color: var(--color-sys-red-text); }
+.sp-now-facts { padding-left: 19px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* The goal. */
+.sp-pill { margin-left: auto; border-radius: 999px; padding: 1px 8px; font-size: var(--text-ui-xs); background: color-mix(in srgb, var(--color-success) 16%, transparent); color: var(--color-success); }
+.sp-pill.paused { background: color-mix(in srgb, var(--color-warning) 16%, transparent); color: var(--color-warning); }
+.sp-goal-text { padding: 0 8px; font-size: var(--text-ui-base); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sp-spend { padding: 0 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.sp-actions { display: flex; gap: 4px; padding: 0 4px; }
+
+/* The plan: a part of the strip for each of it, then the items around the one in progress. */
+.sp-marks { display: flex; gap: 3px; padding: 3px 8px 7px; }
+.sp-marks > span { flex: 1 1 0; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--color-foreground) 14%, transparent); }
+.sp-marks > .is-done { background: color-mix(in oklab, var(--color-sys-blue) 55%, transparent); }
+.sp-marks > .is-doing { background: var(--color-sys-blue); }
+.sp-plan { display: flex; flex-direction: column; }
+.sp-plan-item { display: flex; align-items: flex-start; gap: 8px; padding: 3px 8px; font-size: var(--text-ui-base); line-height: 1.4; }
+.sp-plan-item.done, .sp-plan-item.pending { color: var(--color-foreground-subtle); }
+.sp-plan-item.done { color: var(--color-foreground-subtlest); }
+.sp-plan-ic { display: inline-flex; flex: none; margin: 2px -1px 0; }
+.sp-plan-ic svg { width: 13px; height: 13px; }
+.sp-plan-ic.doing { color: var(--color-sys-blue-text); }
+.sp-plan-ic.is-live { animation: spin 1s steps(30) infinite; }
+.sp-plan-words { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
+button.sp-plan-words { cursor: pointer; }
+button.sp-plan-words:hover > .sp-plan-text { text-decoration: underline; }
+.sp-plan-text { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sp-plan-step { display: block; margin-top: 1px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-plan-item > .sp-agent-time { margin-top: 2px; }
+
+/* A row: who or what works, how long, its buttons; what it does under it. */
+.sp-task { display: flex; flex-direction: column; padding: 1px 0; }
+.sp-agent { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; }
+.sp-agent-name { flex: 1; min-width: 0; font-size: var(--text-ui-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-agent-name.ghost { display: block; height: auto; padding: 0; border: 0; background: none; font-weight: 500; text-align: left; color: var(--color-foreground); }
+.sp-agent-name.ghost:hover { background: none; text-decoration: underline; }
+.sp-agent-time { flex: none; font-variant-numeric: tabular-nums; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.sp-ib {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; position: relative; width: 22px; height: 22px; margin-right: -4px;
+  padding: 0; border: 0; border-radius: 6px; background: none; color: var(--color-foreground-subtlest); cursor: pointer;
+}
+.sp-ib + .sp-ib { margin-left: -6px; }
+.sp-ib:hover { background: var(--color-hover, var(--color-surface-hover)); color: var(--color-foreground); }
+.sp-ib[data-key="stop"]:hover { color: var(--color-sys-red-text); }
+.sp-ib-ic { display: inline-flex; }
+.sp-ib-ic svg { width: 11px; height: 11px; }
+.sp-link { flex: none; padding: 0; border: 0; background: none; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
+.sp-link:hover { text-decoration: underline; }
+.sp-task-meta, .sp-task-said { padding: 0 8px 0 23px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); overflow-wrap: anywhere; }
+.sp-task-meta.is-line { display: flex; gap: 8px; }
+.sp-does { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-task-said { color: var(--color-foreground-subtle); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* A command in the terminal's face, its newest line of output under it. */
+.sp-command-name { font-family: var(--mono); font-size: var(--text-ui-sm); }
+.sp-command-line { margin: 0 8px 2px 23px; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-command-line.is-quiet { font-family: inherit; color: var(--color-foreground-subtlest); font-style: italic; }
+/* The come-back the chat's agent set (the Designer's of 10-27): its note in one line with Cancel beside it, how long
+   until it under them — no dot, as nothing runs until then. So Filament's try again at a failed turn, with Don't try
+   again; its "in a minute" says how long in its head, nothing under it. */
+:is(.sp-comeback, .sp-wakeagain, .sp-idlewake) .sp-task-meta { padding: 0 8px 4px; }
+.sp-wakeagain .sp-task-meta:empty { display: none; }
+
+/* A place the Git section names (HarnessV4_Git_Plan GW-D55): its folder, its branch, what is uncommitted; the name
+   and the branch give way, the state stays whole. */
+.sp-git-place { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 8px; font-size: var(--text-ui-base); }
+.sp-git-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.sp-git-branch {
+  display: inline-flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle);
+}
+.sp-git-ic { display: inline-flex; flex: none; }
+.sp-git-ic svg { width: 12px; height: 12px; }
+.sp-git-state { flex: none; margin-left: auto; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+
+[data-motion="reduced"] :is(.sp-plan-ic.is-live, .sp-now-ic.is-live) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sp-plan-ic.is-live, .sp-now-ic.is-live { animation: none; } }

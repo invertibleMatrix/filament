@@ -567,7 +567,7 @@ describe("Views V2: the views, per chat", () => {
     await settle();
     assert.equal(painted.at(-1), "landed 1/2", "after a reload, the newest turn's run landed: both paint");
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /const plan = chat \? planOf\(chat, null\)\.plan : \[\];/, "the capsule's plan is the Plan tab's");
+    assert.match(app, /\.\.\.\(chat \? planRead\(chat\) : \{\}\), subagents:/, "the capsule's plan is the Plan tab's");
     assert.match(app, /onPainted: \(c\) => \{ if \(c === chatOf\(state\.currentId\)\) paintStatus\(c\); \},/);
   });
 

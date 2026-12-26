@@ -2060,107 +2060,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .ax-link-ic svg { width: 14px; height: 14px; }
 .ax-url { min-width: 0; font-family: var(--mono); font-size: var(--text-ui-caption); line-height: 1.45; word-break: break-all; color: var(--color-foreground); }
 
-/* the status row: a 34px capsule on its own row under the header bar, right-aligned, in the frame's flow — it used to
-   float over the transcript and cover its top message (HarnessV3-FixRound F2 item 15). The row keeps its height while
-   the 320px card is open, so the transcript never jumps; the card drops from the row as a popover. */
-.status-panel {
-  position: relative; flex: none; z-index: 20;
-  display: flex; justify-content: flex-end; min-height: 42px; padding: 8px var(--sp-right, 16px) 0;
-}
-.status-panel.hidden { display: none; }
-.sp-capsule {
-  height: 34px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-card);
-  padding: 0 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); cursor: pointer;
-  display: inline-flex; align-items: center; gap: 6px;
-}
-.status-panel.expanded .sp-capsule { display: none; }
-.sp-body { display: none; }
-.status-panel.expanded .sp-body {
-  position: absolute; top: 8px; right: var(--sp-right, 16px);
-  display: flex; flex-direction: column; gap: 4px;
-  width: 320px; max-height: min(64dvh, 32rem); overflow: auto;
-  border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-card);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-foreground) 16%, transparent); padding: 8px;
-}
-.sp-top { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
-.sp-section { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
-.sp-section-head { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; font-size: var(--text-ui-base); color: var(--color-foreground-subtle); }
-.sp-count { margin-left: auto; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-.sp-pill { margin-left: auto; border-radius: 999px; padding: 1px 8px; font-size: var(--text-ui-xs); background: color-mix(in srgb, var(--color-success) 16%, transparent); color: var(--color-success); }
-.sp-pill.paused { background: color-mix(in srgb, var(--color-warning) 16%, transparent); color: var(--color-warning); }
 .goal-preview { min-width: 0; padding: 6px 8px; font-size: var(--text-ui-caption); }
 .goal-preview > summary { cursor: pointer; color: var(--color-foreground-subtle); }
 .goal-instructions, .card-goal .card-value, .goal-assumptions { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .goal-instructions { margin-top: 6px; line-height: 1.5; }
-.sp-goal-text { padding: 0 8px; font-size: var(--text-ui-base); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.sp-spend { padding: 0 8px; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.sp-actions { display: flex; gap: 4px; padding: 0 4px; }
-.sp-plan { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
-.sp-plan-item { display: flex; align-items: center; gap: 6px; font-size: var(--text-ui-base); padding: 2px 0; }
-.sp-plan-item.done { color: var(--color-foreground-subtlest); text-decoration: line-through; }
-.sp-plan-ic { display: inline-flex; }
-.sp-plan-ic svg { width: 14px; height: 14px; }
-.sp-plan-ic.doing { color: var(--color-sys-blue-text); }
-.sp-plan-ic.is-live { animation: spin 1s steps(30) infinite; }
-[data-motion="reduced"] .sp-plan-ic.is-live { animation: none; }
-@media (prefers-reduced-motion: reduce) { .sp-plan-ic.is-live { animation: none; } }
-.sp-agent { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; }
-.sp-agent:hover { background: var(--color-hover, var(--color-surface-hover)); }
-.sp-agent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-agent-time { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-/* A place the Git section names (HarnessV4_Git_Plan GW-D55): its folder, its branch, what is uncommitted; the name
-   and the branch give way, the state stays whole. */
-.sp-git-place { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 8px; font-size: var(--text-ui-base); }
-.sp-git-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.sp-git-branch {
-  display: inline-flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle);
-}
-.sp-git-ic { display: inline-flex; flex: none; }
-.sp-git-ic svg { width: 12px; height: 12px; }
-.sp-git-state { flex: none; margin-left: auto; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-/* The status capsule (proposal_ux §4.2, D3): the chat's state in words, first in the strip under the message box —
-   blue while it works, orange while something waits for you, teal while a compaction makes room, red once a turn
-   stopped on an error, grey while all there is is the come-back its agent set (the Designer's of 10-27), its dot still;
-   a rule between its two parts. Its popover draws the panel's sections, then Open Sub Agents › at its foot. Its slot
-   is drawn only while the capsule shows: a hidden capsule leaves no gap in the strip, and a shown one is a box of the
-   strip's own, which its fold measures (bar-fit.js `holds`). */
-.hdr-status { display: inline-flex; flex: 0 1 auto; min-width: 0; }
-.composer-strip .slot-status { display: none; }
-.composer-strip .slot-status:has(> .status-capsule:not(.hidden)) { display: inline-flex; flex: none; }
-.status-capsule {
-  --sc-tone: var(--color-sys-blue);
-  --sc-tone-text: var(--color-sys-blue-text);
-  display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 0; max-width: 320px; height: 26px; padding: 0 11px 0 9px;
-  border: 0; border-radius: 13px; background: color-mix(in oklab, var(--sc-tone) 14%, transparent); color: var(--sc-tone-text);
-  font: inherit; font-size: var(--text-ui-sm); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer;
-  transition: background-color var(--t-fast) var(--ease);
-}
-.status-capsule.hidden, .status-capsule .hidden { display: none; }
-.status-capsule:hover { background: color-mix(in oklab, var(--sc-tone) 22%, transparent); }
-.status-capsule:focus-visible { outline: 2px solid color-mix(in oklab, var(--sc-tone) 70%, transparent); outline-offset: 1px; }
-.status-capsule.is-asks { --sc-tone: var(--color-sys-orange); --sc-tone-text: var(--color-sys-orange-text); }
-.status-capsule.is-room { --sc-tone: var(--color-sys-teal); --sc-tone-text: var(--color-sys-teal-text); }
-.status-capsule.is-stopped { --sc-tone: var(--color-sys-red); --sc-tone-text: var(--color-sys-red-text); }
-.status-capsule.is-later { --sc-tone: var(--color-sys-gray); --sc-tone-text: var(--color-sys-gray-text); }
-.sc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--sc-tone); }
-.status-capsule.is-working .sc-dot, .status-capsule.is-room .sc-dot {
-  width: 11px; height: 11px; background: none; border: 2px solid color-mix(in oklab, var(--sc-tone) 28%, transparent); border-top-color: var(--sc-tone);
-  animation: spin 1s steps(30) infinite;
-}
-[data-motion="reduced"] .status-capsule:is(.is-working, .is-room) .sc-dot { animation: none; }
-@media (prefers-reduced-motion: reduce) { .status-capsule:is(.is-working, .is-room) .sc-dot { animation: none; } }
-.sc-lead { flex: none; font-weight: 600; }
-.sc-rule { flex: none; width: 1px; height: 12px; background: color-mix(in oklab, var(--sc-tone) 40%, transparent); }
-.sc-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: color-mix(in oklab, var(--sc-tone-text) 78%, var(--color-foreground)); }
-.sc-pop { display: flex; flex-direction: column; gap: 4px; max-height: min(64dvh, 32rem); overflow: auto; margin: -4px; }
-.sc-none { margin: 4px 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-.sc-foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; padding: 8px 8px 2px; border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); }
-.sc-reached, .sc-gap { flex: 1 1 auto; min-width: 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-.sc-side { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-sys-blue-text); cursor: pointer; }
-.sc-side:hover { text-decoration: underline; }
-.sc-caret { display: inline-flex; }
-.sc-caret svg { width: 12px; height: 12px; }
 .tool-row { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
 .tool-row::details-content { max-width: 100%; }
 .tool-row summary, .tool-row > summary {
@@ -4363,25 +4266,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sav-send.zc-btn { flex: none; border-radius: 50%; background: var(--aq-accent); color: var(--color-on-accent); }
 .sav-send.zc-btn:disabled { opacity: 0.35; }
 
-/* The status panel's sub-agent rows and the transcript card's link. */
-.sp-sub .sp-agent-name { text-align: left; }
-.sp-more { padding: 2px 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
-/* The coding agent's own tasks (HarnessV4_Tasks U1): a row as a sub-agent's, its facts and its own word under it. */
-.sp-task { display: flex; flex-direction: column; }
-.sp-task > .sp-agent:hover { background: none; }
-.sp-task-meta, .sp-task-said { padding: 0 8px 0 23px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); overflow-wrap: anywhere; }
-.sp-task-said { padding-bottom: 4px; color: var(--color-foreground-subtle); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* The commands the chat's agents run in the background (HarnessV4_Background_Plan E38): the command in one line, its
-   facts, its newest line of output in the terminal's face, the file with all of it. */
-.sp-command-name { font-family: var(--mono); font-size: var(--text-ui-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-command-line { margin: 2px 8px 4px 23px; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-command-line.is-quiet { font-family: inherit; color: var(--color-foreground-subtlest); font-style: italic; }
-.sp-command-file { align-self: flex-start; margin: 0 8px 4px 17px; }
-/* The come-back the chat's agent set (the Designer's of 10-27): its note in one line with Cancel beside it, how long
-   until it under them — no dot, as nothing runs until then. So Filament's try again at a failed turn, with Don't try
-   again; its "in a minute" says how long in its head, nothing under it. */
-.sp-comeback .sp-task-meta, .sp-wakeagain .sp-task-meta { padding: 0 8px 4px; }
-.sp-wakeagain .sp-task-meta:empty { display: none; }
+/* The transcript card's link to its sub-agent. */
 .subagent-open { margin-left: auto; flex: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
 .subagent-open:hover { text-decoration: underline; }
 

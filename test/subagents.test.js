@@ -1419,10 +1419,9 @@ test("a sub-agent's row names its newest exchange and says follow-up; its title 
   // saved agents as four rows of the same question)
   assert.equal(rowWords({ ...once, card: { tag: "pm", name: "PM", kind: "lead" }, description: "should this queue or fail?" }).name, "PM: should this queue or fail?");
   assert.equal(rowWords({ ...again, card: { tag: "pm", name: "PM", kind: "lead" } }).name, "PM: Check retry path coverage");
-  const panel = readFileSync("src/ui/harness/conversation/status-panel.js", "utf8");
-  assert.match(panel, /const w = rowWords\(r\);/);
+  const panel = readFileSync("src/ui/harness/conversation/status-sections.js", "utf8");
+  assert.match(panel, /const w = rowWords\(r\);/, "the floating panel's ended ones");
   assert.match(panel, /title: w\.title, onclick: \(\) => cb\.onOpenSubagent\?\.\(r\.id\) \}, w\.name\)/);
-  assert.match(panel, /\[asks \? "asks you" : waits \? "waits its turn" : r\.status === "running" \? r\.model : statusWord\(r\.status\), took, w\.followUp \? "follow-up" : ""\]\.filter\(Boolean\)\.join\(" · "\)/);
 });
 
 test("the page puts the developer's marks in the round they happened and folds the main agent's reading of them in", () => {

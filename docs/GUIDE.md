@@ -7185,9 +7185,11 @@ but its screenshots are files in the temp folder, outside the project, which the
   the turn is over and its agents still work, *Stopped* with the error's first words when the newest turn failed, and
   in grey *Still open | 2* when nothing else shows: a sub-agent's change that waits for the agent to apply it, or a
   sub-agent you started or retried that failed and whose thread you have not opened yet (its title says which).
-  Press it for the goal, the plan, the agents at work, the coding agent's own tasks, the commands, what is **Still
-  open** — a row each that opens its thread —, the changes and the terminals,
-  with **Open Agents** at its foot. **Appearance › Chat
+  Press it for what goes on now — the running call, how long the turn has run, its step — and what waits for you: an
+  agent's question, what is **Still open** (a row each that opens its thread). Then the goal; the plan around where it
+  stands, the task graph's own where the Plan page shows it (a task opens there); each agent at work by its task, how
+  long it has worked, its model and what it does now, with Stop; the coding agent's own tasks; the commands; the chat's
+  folder's terminals. What you open from it closes it. **Appearance › Chat
   status** can float the status over the chat instead; the capsule then stays away.
 - **What the chat made and looked at** is one quiet line over the message box, *Made 4 · Looked at 12*, for the whole
   chat; it is not there while there is neither, and nothing opens by itself. A blue dot says something was made since

@@ -35,7 +35,7 @@ test("Run in background's toast says the main agent carries on; the status panel
     assert.doesNotMatch(src, /the turn ends only once it reports/, f);
     assert.match(src, /In the background now — the main agent carries on; this agent keeps running and its report reaches the main agent when it finishes \(the turn waits for that report before it ends\)/, f);
   }
-  assert.match(read("src/ui/harness/conversation/status-panel.js"), /To take its report yourself, open its thread and choose Run in background — report to me\./);
+  assert.match(read("src/ui/harness/conversation/status-sections.js"), /To take its report yourself, open its thread and choose Run in background — report to me\./);
 });
 
 test("an early Compact says why it can't yet, without blaming the turn", () => {

@@ -73,10 +73,10 @@ const io = {
 };
 /** A button by its words. @param {any} at @param {string} label @returns {any} */
 const button = (at, label) => at?.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === label) || null;
-/** An agent's row, found by the words its name starts with, and the parts of it a pointer rests on. @param {any} at @param {string} words */
+/** An agent's row, found by the words its name starts with, and the parts of it a pointer rests on: Run in background stands under it, beside what it does. @param {any} at @param {string} words */
 const agentRow = (at, words) => {
   const row = at.querySelectorAll(".sp-sub").find((/** @type {any} */ r) => r.querySelector(".sp-agent-name")?.textContent.startsWith(words)) || null;
-  return { row, name: row?.querySelector(".sp-agent-name") || null, detach: button(row, "Run in background"), stop: button(row, "Stop") };
+  return { row, name: row?.querySelector(".sp-agent-name") || null, detach: button(row?.closest(".sp-task"), "Run in background"), stop: button(row, "Stop") };
 };
 /** A command's row, and its Stop. @param {any} at @param {string} id */
 const commandRow = (at, id) => {
@@ -99,10 +99,10 @@ test("the capsule's popover drawn again as the chat's state moves keeps its rows
   const body = await until(() => doc.document.body.querySelector(".sc-pop"), "its popover");
   const s1 = agentRow(body, "Map the parser");
   const cmd = commandRow(body, "bg_1");
-  const side = body.querySelector(".sc-side");
-  assert.ok(s1.row && s1.name && s1.stop && s1.detach && cmd.stop && side, "an agent's row with its name, Run in background and Stop; a command's Stop; Open Agents");
+  const side = body.querySelector('[data-key="agents"] .sp-section-head');
+  assert.ok(s1.row && s1.name && s1.stop && s1.detach && cmd.stop && side, "an agent's row with its name, Run in background and Stop; a command's Stop; the head that opens the Agents tab");
 
-  // One more agent starts and asks — listed first —, the first one's words move, a second command starts.
+  // One more agent starts and asks — above those at work —, the first one's words move, a second command starts.
   c.set({
     turn,
     subagents: [agent("s1", "Map the parser and the lexer"), agent("s2", "Fix the lexer", { progress: { asking: { to: "you", n: 1, question: "Which file?" } } })],
@@ -113,25 +113,64 @@ test("the capsule's popover drawn again as the chat's state moves keeps its rows
   same(agentRow(body, "Map the parser"), s1, "the first agent's row, its name, Run in background and Stop the elements that stood");
   assert.equal(s1.name.textContent, "Map the parser and the lexer", "saying its newest words");
   same(commandRow(body, "bg_1"), cmd, "the first command's row and its Stop");
-  assert.equal(body.querySelector(".sc-side"), side, "and Open Agents");
+  assert.equal(body.querySelector('[data-key="agents"] .sp-section-head'), side, "and the agents' head");
   assert.deepEqual(body.querySelectorAll(".sp-section .sp-sub").filter((/** @type {any} */ r) => !r.closest(".sp-command")).map((/** @type {any} */ r) => r.querySelector(".sp-agent-name").textContent), ["Fix the lexer", "Map the parser and the lexer"], "the one that asks first");
   assert.equal(agentRow(body, "Fix the lexer").row.classList.contains("tone-warn"), true);
 
   s1.stop.dispatch("click");
-  s1.name.dispatch("click");
   cmd.stop.dispatch("click");
   agentRow(body, "Fix the lexer").stop.dispatch("click");
-  assert.deepEqual(did, ["stop s1", "open s1", "command bg_1", "stop s2"], "each press acts on the one that stands, for its own row");
+  assert.deepEqual(did, ["stop s1", "command bg_1", "stop s2"], "each press acts on the one that stands, for its own row");
+  assert.equal(agentRow(body, "Map the parser").stop, null);
+  assert.match(agentRow(body, "Map the parser").row.textContent, /stopping…$/, "a Stop pressed says so until its row goes");
 
-  // The first agent ends: its row goes, the second's stands.
-  const s2 = agentRow(body, "Fix the lexer");
-  c.set({ turn, subagents: [agent("s1", "Map the parser and the lexer", { status: "done" }), agent("s2", "Fix the lexer")], commands: [], cwd: "C:\\work\\app" });
+  // Both end: their part goes, and the way to every agent stands at the foot.
+  c.set({ turn, subagents: [agent("s1", "Map the parser and the lexer", { status: "done" }), agent("s2", "Fix the lexer", { status: "stopped" })], commands: [], cwd: "C:\\work\\app" });
   assert.equal(agentRow(body, "Map the parser").row, null, "an agent that ended leaves the agents at work");
-  same(agentRow(body, "Fix the lexer"), s2, "the one at work stays the row it was");
   assert.equal(body.querySelector(".sp-commands"), null, "no command runs: their part goes");
-  side.dispatch("click");
+  body.querySelector(".sc-side").dispatch("click");
   assert.equal(did.at(-1), "side");
   assert.equal(doc.document.body.querySelector(".sc-pop"), null, "Open Agents closes the popover");
+});
+
+// (fails before: yes — the owner's of 12-26: an agent's thread opened under the popover that opened it, which stayed)
+test("what opens elsewhere closes the popover: an agent's name, the plan, the terminal", async () => {
+  place = "composer";
+  /** @type {any[]} */
+  const opened = [];
+  const c = sp.createStatusCapsule({ ...io, onOpenPlan: (task) => opened.push(["plan", task]), onOpenTerminal: () => opened.push(["terminal"]), onOpenSubagent: (id) => opened.push(["agent", id]) });
+  const el = /** @type {any} */ (c.el);
+  const model = {
+    turn, subagents: [agent("s1", "Map the parser")], terminals: [{ id: "t1", cwd: "C:/work/app", createdAt: T0 }],
+    graph: { closed: null, counts: { total: 2, done: 0, dropped: 0 }, tasks: [{ id: "pop", name: "The popover", state: "running", startedAt: T0 }, { id: "bar", name: "The bar", state: "waiting", ready: true }] }, planned: /** @type {const} */ ("graph"),
+  };
+  const press = async (/** @type {(body: any) => any} */ pick) => {
+    c.set(model);
+    el.dispatch("click");
+    const body = await until(() => doc.document.body.querySelector(".sc-pop"), "its popover");
+    pick(body).dispatch("click");
+    assert.equal(doc.document.body.querySelector(".sc-pop"), null);
+  };
+  await press((b) => agentRow(b, "Map the parser").name);
+  await press((b) => b.querySelector('[data-key="plan"] .sp-section-head'));
+  await press((b) => b.querySelector(".sp-plan-item.doing button"));
+  await press((b) => b.querySelector('[data-key="terminals"] .sp-section-head'));
+  assert.deepEqual(opened, [["agent", "s1"], ["plan", undefined], ["plan", "pop"], ["terminal"]]);
+});
+
+// (fails before: yes — an agent's live line moved the list's listeners alone, and the popover kept what it was opened with)
+test("an agent's live line is drawn as it moves, its row the one that stood", async () => {
+  place = "composer";
+  const c = sp.createStatusCapsule(io);
+  c.set({ turn, subagents: [agent("s1", "Map the parser", { progress: { round: 1, tool: { name: "Read", args: "a.js" } } })] });
+  /** @type {any} */ (c.el).dispatch("click");
+  const body = await until(() => doc.document.body.querySelector(".sc-pop"), "its popover");
+  const row = agentRow(body, "Map the parser");
+  assert.equal(body.querySelector(".sp-does").textContent, "Sonnet · Read a.js");
+  c.live([agent("s1", "Map the parser", { progress: { round: 2, tool: { name: "Grep", args: "lexer" } } })]);
+  await until(() => body.querySelector(".sp-does").textContent === "Sonnet · Grep lexer", "its newest call");
+  same(agentRow(body, "Map the parser"), row, "the row that stood");
+  /** @type {any} */ (c.el).dispatch("click");
 });
 
 test("a Goal preview stays open across redraws and sends only the revision being shown", () => {

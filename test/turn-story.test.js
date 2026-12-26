@@ -174,13 +174,13 @@ describe("the status capsule's row (item 15; layout contract: the page boots a D
   // (fails before: yes — the panel was absolute over the transcript's top-right corner, over its newest top message)
   test("it sits in the frame's flow between the header bar and the transcript, never over it", async () => {
     const { readFileSync } = await import("node:fs");
-    const css = readFileSync("src/ui/harness.css", "utf8");
+    const css = readFileSync("src/ui/harness/conversation/status.css", "utf8");
     const rule = /\n\.status-panel \{([^}]*)\}/.exec(css)?.[1] || "";
     assert.match(rule, /position: relative;/);
     assert.match(rule, /flex: none;/, "a row of the frame's column");
     assert.match(rule, /min-height: 42px;/, "the row keeps its height while the card is open");
     assert.doesNotMatch(rule, /top:/);
-    assert.doesNotMatch(css, /\.status-panel:not\(\.hidden\)\) \.transcript-inner \{ padding-top/, "no padding trick under a floating capsule");
+    assert.doesNotMatch(css + readFileSync("src/ui/harness.css", "utf8"), /\.status-panel:not\(\.hidden\)\) \.transcript-inner \{ padding-top/, "no padding trick under a floating capsule");
     assert.match(/\.status-panel\.expanded \.sp-body \{([^}]*)\}/.exec(css)?.[1] || "", /position: absolute; top: 8px;/, "the card is a popover from its row");
     const aqua = readFileSync("src/ui/harness/aqua.css", "utf8");
     // On the panel itself, not under a `:has()` before a combinator (E37: each change restyled the whole page).

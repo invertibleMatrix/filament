@@ -33,6 +33,7 @@ import { createShell } from "./shell.js";
 import { createTimeline, LIVE_LOST_WORDS } from "./conversation/timeline.js";
 import { fileWords, rewindButton, turnsWords } from "./conversation/rewound.js";
 import { askOf, askQuestion, carryChoices, switchChoices, switchNowCard, switchRunsLine, withoutAsked } from "./conversation/interaction.js";
+import { inFolder } from "./lib/commands.js";
 import { createStatusCapsule, createStatusPanel } from "./conversation/status-panel.js";
 import { waitingOn } from "./conversation/waiting-on.js";
 import { turnNow, waitsForYou } from "./lib/overview.js";
@@ -64,7 +65,7 @@ import { ARRANGES, PLACES } from "./panes/tiles.js";
 import { createViews, topOf, viewOf } from "./views/host.js";
 import { createPlanWatch } from "./lib/plan-watch.js";
 import { huntBrief } from "./views/task-graph.js";
-import { askOpenAgain, keepSealed, planOf } from "./views/plan.js";
+import { askOpenAgain, chooseTask, keepSealed, planOf, planRead } from "./views/plan.js";
 import { createDecisions, dockKeys } from "./conversation/decisions.js";
 import { asksYou, carryOnWords, ownLast, sentBackWords, yourAsk } from "./lib/agent-words.js";
 import { familyName, locate, offeredId, prettyModel, priceLine } from "./lib/families.js";
@@ -2851,7 +2852,12 @@ async function useResetCredit(upstream) {
 // panel floating over the chat. Both draw the same sections and do the same things.
 /** @type {import("./conversation/status-panel.js").StatusIO} */
 const statusIO = {
-  onOpenPlan: () => views.show("plan"),
+  onOpenPlan: (task) => {
+    const c = chatOf(state.currentId);
+    if (task && c) chooseTask(c, task);
+    views.show("plan");
+  },
+  onShowAsk: () => views.show("chat"),
   onOpenChanges: () => rail.openTab("changes"),
   onGoal: (command) => void goalAction(sessionChat(), command),
   // Hold acts at once, mid-round too: the box would steer a typed /goal hold into the running round as a note.
@@ -2882,7 +2888,10 @@ headerModule.statusSlot.append(flowStatus.el);
 // round, its call, what it spent —, only where it stands (its ask): a hearing where only live lines moved goes by them.
 subagentStore.onChange((moved) => {
   sayToSite();
-  if (!moved.list) return void paintBand();
+  if (!moved.list) {
+    for (const s of [statusPanel, statusCapsule]) s.live(subagentStore.rows());
+    return void paintBand();
+  }
   paintStatus(chatOf(state.currentId));
   paintAgents();
   widgets.paint();
@@ -11007,14 +11016,13 @@ function paintStatus(chat) {
   // there for a few seconds and gone, again and again): a turn this page runs in another chat paints at each of its
   // frames, and the open chat's own paint took it away.
   if (chat !== chatOf(state.currentId)) return;
-  const plan = chat ? planOf(chat, null).plan : [];
   // Whose tasks they are: the coding agent a running turn runs on, by its run; else the one the chat last sent to, which
   // left them (the setting may have moved off it since, the owner's of 12-05).
   const agentTasks = chat?.agentTasks?.length ? { who: (chat.live?.runKind === "coding-agent" ? coderNameOf(chat) : agentOf(chat.model)?.agentName) || "The agent", tasks: chat.agentTasks } : null;
   const coder = coderNameOf(chat);
   /** @type {import("./conversation/status-panel.js").StatusModel} */
   const model = {
-    plan, subagents: subagentStore.rows(), subagentsQueued: subagentStore.queued(), agentTasks, goal: chat?.goal || null, git: chat?.git || null, terminals: state.terminals || [],
+    ...(chat ? planRead(chat) : {}), subagents: subagentStore.rows(), subagentsQueued: subagentStore.queued(), agentTasks, goal: chat?.goal || null, git: chat?.git || null, terminals: (state.terminals || []).filter((t) => !chat?.cwd || inFolder(t.cwd, chat.cwd)),
     turn: chat ? turnNow(chat) : null,
     compacting: chat?.chainId ? state.compacting.get(String(chat.chainId)) || null : null,
     coder: coder ? { name: coder, sentAt: Number(chat?.live?.turn?.aligned?.sentAt) || null } : null,

@@ -64,8 +64,8 @@ test("a window with no sub-agent to show offers nothing: its buttons start away,
 });
 
 test("the status panel offers Run in background on a running launch the main agent waits on", () => {
-  const panel = read("src/ui/harness/conversation/status-panel.js");
-  assert.match(panel, /r\.status === "running" && !r\.background && r\.origin === "agent" && cb\.onDetachSubagent/);
+  const panel = read("src/ui/harness/conversation/status-sections.js");
+  assert.match(panel, /!r\.background && r\.origin === "agent" && cb\.onDetachSubagent/);
   assert.match(panel, /onclick: \(\) => cb\.onDetachSubagent\?\.\(r\.id\) \}, "Run in background"\)/);
   const app = read("src/ui/harness/app.js");
   assert.match(app, /onDetachSubagent: detachSubagent,/);

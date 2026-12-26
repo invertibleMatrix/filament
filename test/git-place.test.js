@@ -343,7 +343,7 @@ describe("the status panel's Git section says every place the chat works in (GW-
   // (fails before: yes — the section read `/git/status` of the chat's own folder alone: the owner's chat opus55, whose
   // folder is H:\filament and whose agent works in H:\filament-wt, said "main · Clean working tree")
   test("the rows: the chat's folder first, then each place its agents wrote in; one git could not read is left out", async () => {
-    const { gitRows, gitWord } = await import("../src/ui/harness/conversation/status-panel.js");
+    const { gitRows, gitWord } = await import("../src/ui/harness/conversation/status-sections.js");
     const rows = gitRows({ ...place({}), also: [wt, { ok: false, cwd: "H:/gone", error: "the folder is gone" }] });
     assert.deepEqual(rows, [
       { name: "filament", branch: "main", files: 0, home: true },

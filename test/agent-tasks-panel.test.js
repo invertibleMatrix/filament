@@ -22,17 +22,17 @@ describe("the rows' words", () => {
       task({ id: "a", subagent: "Explore", background: true, since: NOW - 3 * 3600_000, tokens: 12_340, tools: 5, lastTool: "Read", summary: "Reading   the\n lexer" }),
       task({ id: "c", kind: "local_workflow", description: "", since: NOW - 5000, tokens: 840, tools: 1 }),
       task({ id: "d", kind: "some_new_kind", description: "", since: 0 }),
-    ], NOW);
-    assert.deepEqual(rows, [
-      { id: "d", name: "some new kind", meta: "some new kind", age: "", said: "", stop: false },
-      { id: "a", name: "Map the parser", meta: "agent (Explore) · in the background · 12.3k tokens · 5 tool calls · last: Read", age: "3h", said: "Reading the lexer", stop: false },
-      { id: "b", name: "npm test", meta: "shell · in the background", age: "4m", said: "", stop: false },
-      { id: "c", name: "workflow", meta: "workflow · 840 tokens · 1 tool call", age: "just now", said: "", stop: false },
     ]);
-    assert.equal(agentTaskRows([task({ stop: true })], NOW)[0].stop, true, "one Filament can stop alone says so (E6)");
-    assert.deepEqual([agentTaskRows(null, NOW), agentTaskRows(undefined, NOW)], [[], []]);
+    assert.deepEqual(rows, [
+      { id: "d", name: "some new kind", meta: "some new kind", since: 0, said: "", stop: false },
+      { id: "a", name: "Map the parser", meta: "agent (Explore) · in the background · 12.3k tokens · 5 tool calls · last: Read", since: NOW - 3 * 3600_000, said: "Reading the lexer", stop: false },
+      { id: "b", name: "npm test", meta: "shell · in the background", since: NOW - 4 * 60_000, said: "", stop: false },
+      { id: "c", name: "workflow", meta: "workflow · 840 tokens · 1 tool call", since: NOW - 5000, said: "", stop: false },
+    ]);
+    assert.equal(agentTaskRows([task({ stop: true })])[0].stop, true, "one Filament can stop alone says so (E6)");
+    assert.deepEqual([agentTaskRows(null), agentTaskRows(undefined)], [[], []]);
     assert.deepEqual([agentTasksWord([]), agentTasksWord(null), agentTasksWord([task({})]), agentTasksWord([task({}), task({ id: "t2" })])], ["", "", "1 task running", "2 tasks running"]);
-    assert.equal(agentTaskRows([task({ tokens: 250_000 })], NOW)[0].meta, "agent · 250k tokens");
+    assert.equal(agentTaskRows([task({ tokens: 250_000 })])[0].meta, "agent · 250k tokens");
   });
 });
 
@@ -109,7 +109,7 @@ describe("the status panel's section", () => {
     assert.match(set, /chat\.agentTasks = Array\.isArray\(list\) \? list : \[\];\n\s*chat\.agentTasksAt = Date\.now\(\);\n\s*if \(chatOf\(state\.currentId\) === chat\) paintStatus\(chat\);/);
     // Named by the agent its running turn runs on, else by the chat's model (the owner's of 12-05: a chat's model can
     // change while its turn runs).
-    assert.match(app, /const agentTasks = chat\?\.agentTasks\?\.length \? \{ who: \(chat\.live\?\.runKind === "coding-agent" \? coderNameOf\(chat\) : agentOf\(chat\.model\)\?\.agentName\) \|\| "The agent", tasks: chat\.agentTasks \} : null;[\s\S]{0,300}?plan, subagents: subagentStore\.rows\(\), subagentsQueued: subagentStore\.queued\(\), agentTasks,/);
+    assert.match(app, /const agentTasks = chat\?\.agentTasks\?\.length \? \{ who: \(chat\.live\?\.runKind === "coding-agent" \? coderNameOf\(chat\) : agentOf\(chat\.model\)\?\.agentName\) \|\| "The agent", tasks: chat\.agentTasks \} : null;[\s\S]{0,300}?\.\.\.\(chat \? planRead\(chat\) : \{\}\), subagents: subagentStore\.rows\(\), subagentsQueued: subagentStore\.queued\(\), agentTasks,/);
     assert.match(app, /statusPanel\.set\(model\);\n\s*statusCapsule\.set\(model\);/, "the capsule and the floating panel draw the same model");
     // The server's doors, as the page reads them: the events feed's `turns`, with the chat's id, and the transcript.
     const server = readFileSync("src/server.js", "utf8");

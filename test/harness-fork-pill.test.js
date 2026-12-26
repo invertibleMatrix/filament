@@ -27,7 +27,7 @@ function painter(/** @type {Map<string, any>} */ chats, /** @type {{ currentId: 
   /** How many threads the line after it said the chat waits on (lib/thread-letters.js). @type {number[]} */
   const threads = [];
   const paint = new Function(
-    "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting",
+    "chatOf", "state", "planRead", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting",
     `${body}\nreturn paintStatus;`,
   )(
     (/** @type {string | null} */ id) => (id ? chats.get(id) || null : null), state, () => ({ plan: [] }), () => null, () => "",

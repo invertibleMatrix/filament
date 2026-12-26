@@ -185,11 +185,11 @@ describe("drawn", () => {
     const root = /** @type {any} */ (doc.document.documentElement);
     const none = () => {};
     const { paintStatus, paintViewOnly } = new Function(
-      "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "viewOnlyPage", "readOnlyNow",
+      "chatOf", "state", "planRead", "inFolder", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "viewOnlyPage", "readOnlyNow",
       "setViewOnlyApi", "composer", "decisions", "flowDock", "setTerminalsViewOnly", "setBrowserViewOnly", "sidebar", "followConnectors",
       `${fn("function paintStatus(chat) {")}\n${fn("function paintViewOnly() {")}\nreturn { paintStatus, paintViewOnly };`,
     )(
-      (/** @type {string | null} */ id) => (id === chat.id ? chat : null), state, () => ({ plan: [] }), () => null, () => "",
+      (/** @type {string | null} */ id) => (id === chat.id ? chat : null), state, () => ({ plan: [], graph: null, planned: null }), () => true, () => null, () => "",
       { rows: () => [], queued: () => 0 }, () => ({ phase: "ended", startedAt: null, round: 0, error: "" }), { set: none }, c, () => "",
       { waitingOn: none, threadsWaiting: none, refreshFolder: none }, () => null, none, () => false, () => 0,
       () => page.viewOnly, () => page.follows,
