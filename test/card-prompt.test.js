@@ -32,6 +32,15 @@ describe("the words", () => {
     assert.deepEqual([personaOf({}, roo), personaOf(ON, null), personaOf(ON, { ...roo, thinks: "  " })], ["", "", ""]);
   });
 
+  // (fails before: yes — the owner's of 12-26: "a switch on agent card would be nice to override that rule"; one switch
+  // held for every agent)
+  test("its card's own switch goes over every agent's, either way", () => {
+    assert.ok(personaOf({}, { ...roo, ownPrompt: true }).startsWith(WORDS));
+    assert.equal(personaOf(ON, { ...roo, ownPrompt: false }), "");
+    assert.ok(personaOf(ON, { ...roo, ownPrompt: null }).startsWith(WORDS), "a card that says neither has every agent's");
+    assert.equal(personaOf({}, { ...roo, ownPrompt: true, thinks: " " }), "", "no words of its own");
+  });
+
   test("a block said earlier is ended once, and is said again once the words leave the prompt", () => {
     const block = metaContextText(roo);
     const heard = [{ role: "user", content: [{ type: "text", text: "hi" }, { type: "text", text: block }] }];
@@ -178,6 +187,26 @@ describe("a chat on Filament's loop", () => {
       assert.deepEqual([blocks(back).length, blocks(back)[2]], [3, blocks(before)[0]]);
     });
   });
+
+  // (fails before: yes — the card had no switch: every agent's words led, or none's)
+  test("one card's switch on: its words lead the chat it runs, another's beside it stay in the conversation; off again, the next message says them", () => wireChat({ strict: true }, async (chat) => {
+    await say(chat, { tag: "roo", name: "Roo", goodFor: "Makes games", thinks: WORDS, meta: true, may: "edit", ownPrompt: true });
+    await say(chat, { tag: "solo", name: "Solo", goodFor: "Makes games alone", thinks: "You are Solo.", meta: true, may: "edit" });
+    await settle(chat, { patch: { model: { meta: "roo" } } });
+    const led = await chat.send("start");
+    assert.ok(systemOf(led).startsWith(WORDS));
+    assert.equal(blocks(led).length, 0);
+    await say(chat, { ownPrompt: null }, "PUT", "/api/agents/roo");
+    assert.deepEqual((await chat.app.app.sessions.preview(chat.id, {})).current.printChanged, ["the agent whose words lead its prompt"]);
+    const beside = await chat.send("and now", { sendAsIs: true });
+    assert.ok(systemOf(beside).startsWith(PROMPT.role));
+    assert.equal(blocks(beside).length, 1);
+    await say(chat, { ownPrompt: true }, "PUT", "/api/agents/roo");
+    await settle(chat, { patch: { model: { meta: "solo" } } });
+    const solo = await chat.send("with solo", { sendAsIs: true });
+    assert.ok(systemOf(solo).startsWith(PROMPT.role), "Solo's card says nothing: as every agent's");
+    assert.match(blocks(solo).at(-1), /You are Solo\./);
+  }));
 
   test("an agent with no words of its own keeps Filament's prompt and is said in the conversation, as ever", () => wireChat({
     strict: true, configure: (cfg) => { cfg.experimental = { ...cfg.experimental, ...ON.experimental }; },

@@ -263,6 +263,7 @@ export function pluginAgentCard(p, file, text) {
     servers: null,
     cache: null,
     idleCompact: false,
+    ownPrompt: null,
     skills: [],
     meta: false,
     workers: null,

@@ -91,15 +91,15 @@ const NEW_SEES = Object.freeze({ view: "none", running: false, changes: null });
 /** What a card sees, in a chip, by its view past "none". */
 const SEES_CHIP = Object.freeze({ folded: "Sees the chat folded", window: "Sees your agent's context" });
 /** A worker card's fields, in the order an edit sends them — every one a shipped card sets in place too (SA1). */
-const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "idleCompact", "sees", "mayRun", "toolsOff", "servers"]);
+const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "ownPrompt", "skills", "may", "models", "cache", "idleCompact", "sees", "mayRun", "toolsOff", "servers"]);
 /** An orchestrator card's fields, in the order an edit sends them. */
-const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "idleCompact", "toolsOff", "servers", "workers"]);
+const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "ownPrompt", "skills", "may", "models", "cache", "idleCompact", "toolsOff", "servers", "workers"]);
 /** Each field as the editor names it, for its Put back. @type {Readonly<Record<string, string>>} */
-const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", servers: "Connectors", cache: "Prompt cache", idleCompact: "At rest", workers: "Workers" });
+const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", ownPrompt: "Default instructions", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", servers: "Connectors", cache: "Prompt cache", idleCompact: "At rest", workers: "Workers" });
 /** Orchestrator field names where the editor uses orchestrator-specific section titles. @type {Readonly<Record<string, string>>} */
 const ORCH_FIELD_LABELS = Object.freeze({ ...FIELD_LABELS, may: "Permissions", models: "Backing model" });
 /** Each field in a sentence: what of a shipped card you changed. @type {Readonly<Record<string, string>>} */
-const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", servers: "its connectors", cache: "how long it keeps its prompt cache", idleCompact: "whether it is compacted at rest", workers: "its workers" });
+const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", ownPrompt: "whether that replaces Filament's default instructions", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", servers: "its connectors", cache: "how long it keeps its prompt cache", idleCompact: "whether it is compacted at rest", workers: "its workers" });
 /** Canonical orchestrator worker settings shape for comparisons and saves. @param {any} w */
 const normalizeWorkers = (w) => {
   const models = Array.isArray(w?.models) ? w.models.map(String).filter(Boolean) : [];
@@ -137,6 +137,7 @@ const fieldOf = (card, k) =>
         : k === "servers" ? (Array.isArray(card.servers) ? [...card.servers].sort() : null)
         : k === "cache" ? card.cache || null
         : k === "idleCompact" ? card.idleCompact === true
+        : k === "ownPrompt" ? (typeof card.ownPrompt === "boolean" ? card.ownPrompt : null)
         : k === "skills" ? (card.skills || []).map((/** @type {any} */ s) => ({ name: String(s.name), load: String(s.load) }))
           : k === "workers" ? normalizeWorkers(card.workers)
             : String(card[k] ?? "");
@@ -158,6 +159,8 @@ const seesChip = (c) => {
 const LINE_PATH = "agentLoop.subagents.lineMost";
 const LINE_LABEL = "Sub-agents compact by";
 const LINE_DESC = "How much a sub-agent's context holds before it compacts, in thousands of tokens, or 85% of its model's window where that is less. No ceiling: 85% of the window alone. A change holds for the sub-agents started after it; one already running keeps its own.";
+/** The switch under how an agent thinks: whether its words replace the default instructions in a chat it leads. */
+const PROMPT_LABEL = "Replace Filament's default instructions";
 /** How long every sub-agent keeps its prompt cache: the setting, its row's name and its words. */
 const CACHE_PATH = "agentLoop.subagents.cache";
 const CACHE_LABEL = "Sub-agents keep their cache";
@@ -454,6 +457,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const cacheFact = c.cache
       ? fact("Prompt cache", `Kept ${CACHE_WORDS[c.cache]}`, m("span", { class: "aset-hint" }, " — on Claude and in Claude Code; other providers set their own time"), yours("cache"))
       : null;
+    const promptFact = typeof c.ownPrompt === "boolean" && c.thinks
+      ? fact("Default instructions", c.ownPrompt ? "Replaced by its words" : "Kept, its words beside them", m("span", { class: "aset-hint" }, " — in a chat it leads"), yours("ownPrompt"))
+      : null;
     const restFact = c.idleCompact
       ? fact("At rest", "Compacted once", m("span", { class: "aset-hint" }, " — as a sub-agent of 100K tokens or more, before its hour-long cache ends"), yours("idleCompact"))
       : null;
@@ -488,6 +494,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         ? m("div", { class: "tset-detail lib-card-detail" },
           c.moved?.length ? m("p", { class: "aset-hint lib-card-moved", role: "note" }, `Filament's words for ${listed(c.moved.map((/** @type {string} */ k) => CHANGED_WORDS[k] || k))} changed since you changed ${c.moved.length > 1 ? "them" : "it"}: Edit shows Filament's`) : null,
           fact("Thinks", c.thinks ? m("p", { class: "tset-persona" }, c.thinks) : m("span", { class: "aset-hint" }, NO_WORDS), yours("thinks")),
+          promptFact,
           skillsFact,
           fact("Permissions", c.may === "read" ? ORCHESTRATOR_MAY_WORDS.read : c.may === "copy" ? MAY_WORDS.copy : ORCHESTRATOR_MAY_WORDS.edit, m("span", { class: "aset-hint" }, ` — where another agent starts it. ${LEVEL_WHERE}`), yours("may")),
           c.toolsOff?.length ? fact("Goes without", listed(toolNames(c.toolsOff)), m("span", { class: "aset-hint" }, ` — switched off on its card. ${TOOLS_WHERE}`), yours("toolsOff")) : null,
@@ -504,6 +511,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         : m("div", { class: "tset-detail lib-card-detail" },
           c.moved?.length ? m("p", { class: "aset-hint lib-card-moved", role: "note" }, `Filament's words for ${listed(c.moved.map((/** @type {string} */ k) => CHANGED_WORDS[k] || k))} changed since you changed ${c.moved.length > 1 ? "them" : "it"}: Edit shows Filament's`) : null,
           fact("Thinks", c.thinks ? m("p", { class: "tset-persona" }, c.thinks) : m("span", { class: "aset-hint" }, NO_WORDS), yours("thinks")),
+          promptFact,
           skillsFact,
           fact("May do", MAY_WORDS[c.may] || c.may, m("span", { class: "aset-hint" }, ` — one ask may lower it, never raise it. ${LEVEL_WHERE}`), yours("may")),
           c.mayRun?.length ? fact("Runs without asking", ...c.mayRun.map((/** @type {string} */ x) => m("code", { class: "tset-code aset-run" }, x)), m("span", { class: "aset-hint" }, " — in its own copy only"), yours("mayRun")) : null,
@@ -786,6 +794,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const { mode, card: c, meta: editMeta } = /** @type {Editing} */ (st.editing);
     const isMeta = mode === "new" ? !!editMeta : !!c?.meta;
     const limits = st.data.limits;
+    /** Whether every agent's words replace the default instructions where its card does not say (Settings › Experimental). */
+    const everyPrompt = st.data.ownPrompt === true;
     // A shipped card, set in place (SA1, SA4): each field as it ships — what its Put back gives —, and the fields whose
     // shipped words Filament changed since you changed them.
     const shipped = mode === "edit" && !!c?.shipped;
@@ -822,6 +832,13 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const thinksIn = m("textarea", { class: "zc-input tset-area", rows: "7", "aria-label": "How it thinks", oninput: typed, onkeydown: keys });
     thinksIn.value = mode === "new" ? "" : c.thinks;
     const thinksHint = m("span", { class: "tset-hint" });
+    // Whether those words are the system prompt of a chat it leads (`ownPrompt`): the switch shows what holds now, and
+    // the card says it only where it differs from what every agent has.
+    /** @type {boolean | null} */
+    let ownPrompt = mode !== "new" && typeof c.ownPrompt === "boolean" ? c.ownPrompt : null;
+    const promptIn = m("input", { class: "ios-switch", type: "checkbox", role: "switch", "aria-label": PROMPT_LABEL, onchange: () => { ownPrompt = !!promptIn.checked === everyPrompt ? null : !!promptIn.checked; mark(); } });
+    promptIn.checked = ownPrompt ?? everyPrompt;
+    const promptRow = formRow(m, { label: labelled(PROMPT_LABEL, "ownPrompt"), sub: "In a chat it leads, the words above are the system prompt. Off, they are added beside Filament's own, so switching agents mid-chat costs less. Claude Code and Codex keep their own prompt either way" }, promptIn);
     const thinksCount = m("span", { class: "tset-count" });
 
     // What it may do: for a worker, one of three levels; for an orchestrator, follows chat mode (edit) or read-only ceiling.
@@ -1340,7 +1357,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       paintTools();
     }
     thinksHint.replaceChildren(isMeta
-      ? "Its instructions as the chat's orchestrator: how it plans, delegates to workers, and verifies results. Injected cache-safely at turn start."
+      ? "Its instructions as the chat's orchestrator: how it plans, delegates to workers, and verifies results."
       : "Its own paragraph, or nothing: with nothing it works as your agent would, on what it is asked. Asked by its tag, Filament adds the rest: its verdict or its result first, then its reasons and evidence.");
 
     const currentWorkers = () => normalizeWorkers({
@@ -1369,6 +1386,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       servers: serversOwn ? [...serverSet].sort() : null,
       cache,
       idleCompact,
+      ownPrompt,
       ...(isMeta ? { workers: currentWorkers() } : {}),
     });
     /**
@@ -1389,8 +1407,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
      * MCP servers where it carries some, or is a copy of a card that does: a copy given none takes its card's.
      * @param {ReturnType<typeof values>} v
      */
-    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, servers: sv, cache: ca, idleCompact: ic, ...v }) => {
-      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}), ...(sv || c?.servers ? { servers: sv } : {}), ...(ca || c?.cache ? { cache: ca } : {}), ...(ic || c?.idleCompact ? { idleCompact: ic } : {}) };
+    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, servers: sv, cache: ca, idleCompact: ic, ownPrompt: op, ...v }) => {
+      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}), ...(sv || c?.servers ? { servers: sv } : {}), ...(ca || c?.cache ? { cache: ca } : {}), ...(ic || c?.idleCompact ? { idleCompact: ic } : {}), ...(op !== null || typeof c?.ownPrompt === "boolean" ? { ownPrompt: op } : {}) };
       return isMeta ? { ...v, meta: true, ...own, workers: w && workersSent(w) } : { ...v, sees: s, mayRun: mr, ...own };
     };
     const why = () => {
@@ -1444,6 +1462,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
               : k === "skills" ? (s.length ? skillsListWords({ skills: s }) : "None")
                 : k === "cache" ? (s ? CACHE_WORDS[s] : isMeta ? "As any chat" : "As every sub-agent")
                 : k === "idleCompact" ? (s ? "On" : "Off")
+                : k === "ownPrompt" ? (s ?? everyPrompt ? "Replaced by its words" : "Kept, its words beside them")
                 : k === "servers" ? (!s ? "All the chat has" : s.length ? `Only ${listed(s)}` : "None")
                 : k === "toolsOff" ? (s.length ? `Without ${listed(toolNames(s))}` : "Every tool its level gives")
                   : k === "workers" ? workerSummaryWords(s)
@@ -1478,6 +1497,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       else if (k === "toolsOff") { off.clear(); for (const id of s) off.add(id); paintTools(); paintServers(); at = tools[0]?.sw; }
       else if (k === "cache") { cache = s; paintCache(); at = cacheIn; }
       else if (k === "idleCompact") { idleCompact = !!s; restIn.checked = idleCompact; at = restIn; }
+      else if (k === "ownPrompt") { ownPrompt = s; promptIn.checked = ownPrompt ?? everyPrompt; at = promptIn; }
       else if (k === "servers") { serversOwn = !!s; serverSet.clear(); for (const n of s || []) serverSet.add(n); paintServers(); at = serversIn; }
       else if (k === "workers" && isMeta) {
         wModels.splice(0, wModels.length, ...s.models);
@@ -1506,6 +1526,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const paintCount = () => {
       const n = String(thinksIn.value).trim().length;
       thinksCount.replaceChildren(`${count(n)} / ${count(limits.thinks)}`);
+      promptIn.disabled = !n;
       thinksCount.classList.toggle("is-near", n >= limits.thinks * NEAR && n <= limits.thinks);
       thinksCount.classList.toggle("is-over", n > limits.thinks);
       const good = String(goodIn.value).trim().length;
@@ -1594,7 +1615,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             formRow(m, { label: labelled("Good for", "goodFor"), sub: "What to use it for: the model picker says it, and it reads it of itself", wide: true }, goodIn, goodCount),
             movedAt("goodFor"),
           ], "Selectable in a chat or thread's model picker under Orchestrators."),
-          part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
+          part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks"), promptRow, movedAt("ownPrompt")], thinksHint, mineAt("thinks")),
           part(m, "Skills", [skillsEl, skillsAdd, movedAt("skills")], ORCH_SKILLS_HINT, mineAt("skills")),
           part(m, "Permissions", [m("div", { class: "ed-row is-wide" }, levelList, raised), movedAt("may")], `For when another agent starts it as a thread, or a workflow runs it. ${LEVEL_WHERE}`, mineAt("may")),
           part(m, "Backing model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models"), cacheRow, movedAt("cache"), restRow, movedAt("idleCompact")], BACKING_HINT, mineAt("models")),
@@ -1623,7 +1644,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             formRow(m, { label: labelled("Good for", "goodFor"), sub: "When to use it: what your agent reads to decide whether to launch it", wide: true }, goodIn, goodCount),
             movedAt("goodFor"),
           ], "Any agent can be asked."),
-          part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
+          part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks"), promptRow, movedAt("ownPrompt")], thinksHint, mineAt("thinks")),
           part(m, "Skills", [skillsEl, skillsAdd, movedAt("skills")], SKILLS_HINT, mineAt("skills")),
           part(m, "May do", [m("div", { class: "ed-row is-wide" }, levelList, access, holds, raised), movedAt("may"), runsBox], `For when it works as a sub-agent, whoever asks it: one ask may lower it, never raise it. ${LEVEL_WHERE}`, mineAt("may")),
           part(m, "Its tools", [...tools.flatMap((t) => (t.id === "mcp" ? [t.row, serversRow, serverList.rows, serverList.addRow] : [t.row])), movedAt("toolsOff"), movedAt("servers")],

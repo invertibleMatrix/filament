@@ -25,7 +25,7 @@ export const CUSTOM_GONE_WORDS = "This chat no longer runs as a Custom agent: ca
 
 /**
  * An agent's card as its words read it.
- * @typedef {{ meta?: boolean, name?: string, goodFor?: string, may?: string, thinks?: string, toolsOff?: readonly string[], servers?: readonly string[] | null, workers?: { parallelize?: boolean, ask?: readonly string[] | null, only?: boolean, oneWriter?: boolean } | null }} WordsCard
+ * @typedef {{ meta?: boolean, name?: string, goodFor?: string, may?: string, thinks?: string, ownPrompt?: boolean | null, toolsOff?: readonly string[], servers?: readonly string[] | null, workers?: { parallelize?: boolean, ask?: readonly string[] | null, only?: boolean, oneWriter?: boolean } | null }} WordsCard
  */
 /**
  * What holds a chat to the card it runs as (`cardHold`); `servers`: the MCP servers left to it (card-mcp.js `cardServers`);
@@ -217,15 +217,22 @@ function holdsOf(card, words, hold) {
 }
 
 /**
- * The card's words as the system prompt itself, where Settings › Experimental says so (`cardPrompt`): its own first, then
- * what Filament holds it to and its skills. "" with the switch off, for no card, or for one with no words of its own, which
- * keeps the default prompt and its block.
+ * Whether a card's words are the system prompt of a chat it leads: its own switch (`ownPrompt`, the owner's of 12-26), or
+ * every card's in Settings › Experimental (`cardPrompt`) where it says neither.
+ * @param {{ experimental?: { cardPrompt?: boolean } } | null | undefined} cfg @param {WordsCard | null | undefined} card
+ */
+export const wordsLead = (cfg, card) => (typeof card?.ownPrompt === "boolean" ? card.ownPrompt : cfg?.experimental?.cardPrompt === true);
+
+/**
+ * The card's words as the system prompt itself, where they lead (`wordsLead`): its own first, then what Filament holds it
+ * to and its skills. "" where they do not, for no card, or for one with no words of its own, which keeps the default
+ * prompt and its block.
  * @param {{ experimental?: { cardPrompt?: boolean } } | null | undefined} cfg
  * @param {WordsCard | null | undefined} card @param {string} [skills]
- * @param {CardHold | null} [hold]
+ * @param {CardHold | null} [hold] @param {boolean} [leads]  a turn that goes on keeps them where it began
  */
-export function personaOf(cfg, card, skills = "", hold = null) {
-  const thinks = cfg?.experimental?.cardPrompt === true ? String(card?.thinks || "").trim() : "";
+export function personaOf(cfg, card, skills = "", hold = null, leads = wordsLead(cfg, card)) {
+  const thinks = leads ? String(card?.thinks || "").trim() : "";
   if (!card || !thinks) return "";
   const holds = [`Filament runs this chat as the ${String(card.name || "Custom").trim()} ${card.meta ? "orchestrator" : "agent"}.`, ...holdsOf(card, "above", hold)];
   return [thinks, holds.join("\n"), String(skills || "").trim()].filter(Boolean).join("\n\n");

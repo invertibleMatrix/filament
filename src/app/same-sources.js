@@ -125,7 +125,7 @@ export function settingsSource({ config, defaults, refuse = () => null }) {
 }
 
 /** An agent's fields, as what two of one tag differ in. @type {Readonly<Record<string, string>>} */
-const CARD_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it works", may: "what it may do", models: "its models", efforts: "its efforts", sees: "what it sees", toolsOff: "its tools", servers: "its connectors", skills: "its skills", cache: "its cache", idleCompact: "its compaction at rest", meta: "its kind", workers: "its workers" });
+const CARD_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it works", may: "what it may do", models: "its models", efforts: "its efforts", sees: "what it sees", toolsOff: "its tools", servers: "its connectors", skills: "its skills", cache: "its cache", ownPrompt: "whether its words replace Filament's", idleCompact: "its compaction at rest", meta: "its kind", workers: "its workers" });
 
 /**
  * The saved agents, whole (`agent:`), and what is set on those Filament ships (`shipped:`). What one may do unasked stays

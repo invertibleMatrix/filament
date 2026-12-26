@@ -8347,10 +8347,12 @@ then its **Skills**, each **In full** whole and each **On demand** named, to loa
 said from the chat's first turn, or the turn after a switch, and again right after a compaction that takes them.
 Leaving it tells the agent it no longer runs as one.
 
-**An agent's words as its system prompt**, in Settings › Experimental (`experimental.cardPrompt`, off until you turn it
-on; `filament settings set experimental.cardPrompt true` from a shell), goes further: in a chat that runs as an orchestrator or a
+**Replace Filament's default instructions**, the switch under **How it thinks** on its card (Library › Agents ›
+**Edit**; `filament library agents edit <tag> --own-prompt on|off|default` from a shell), goes further: in a chat that runs as
+that orchestrator or
 Custom agent, **How it thinks** is the system prompt itself, in place of Filament's own words on being a coding agent,
-how it works and how it reports. So an agent you wrote for something else, a guide to your product or a game maker's
+how it works and how it reports. It is off unless you turn it on. **An agent's words as its system prompt**, in Settings ›
+Experimental (`experimental.cardPrompt`, off), is the same for every agent whose card does not say. So an agent you wrote for something else, a guide to your product or a game maker's
 helper, is that agent from its first word. What its tools cannot work without stays: the folder, permissions, the tools,
 questions, sub-agents, compaction, care with actions, the environment, your instruction files and its skills. Claude
 Code and Codex keep their maker's prompt with the agent's words added to it, as now, and Filament leaves its own working
@@ -10777,7 +10779,8 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   chat, your consent to your agent starting independent tasks on sub-agents itself (see *Parallelize tasks*); off, it
   asks you on a card first: they start on your Accept, or after 60 seconds if you say nothing; One at a time keeps the
   work with your agent (see *Work in parallel: the card*). **An agent's words as its system prompt**, under *Your
-  agents*: off by default; on, an orchestrator's or a Custom agent's own words are its chat's system prompt (see *Custom
+  agents*: off by default; on, an orchestrator's or a Custom agent's own words are its chat's system prompt, where its
+  card does not say otherwise (see *Custom
   agents: a chat run as one of your agents*). **Weigh your messages aside**, under *While your agent works*: your default for new
   chats, off unless turned on (see *A message weighed aside*). **Cursor through its SDK**: off by default; on,
   Settings › Coding agents offers Cursor's SDK beside its CLI, an account per API key Cursor makes, and off, an SDK

@@ -89,7 +89,7 @@ import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
 import { cardServers, givesServer } from "../../core/card-mcp.js";
-import { cardCacheOf, cardHold, cardWriters, holdMetaOf, metaContextText, metaHeardIn, personaOf } from "../../core/meta-words.js";
+import { cardCacheOf, cardHold, cardWriters, holdMetaOf, metaContextText, metaHeardIn, personaOf, wordsLead } from "../../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
 import { createMcpPool, isMcpTool, reachKey, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
@@ -1637,10 +1637,10 @@ export function createAgentLoopTurn(deps) {
     // as it is given no skill.
     const metaSkills = activeMeta && !fenced ? cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillOn }) : "";
     // A turn that goes on (an answer, a Retry) keeps its agent's words where its first request had them, in the prompt or
-    // in the conversation: a flip of `experimental.cardPrompt` since is the next message's.
+    // in the conversation: a flip of the card's switch or `experimental.cardPrompt` since is the next message's.
     const heardHere = resume || goingOn ? metaHeardIn(messages) : null;
-    const wordsLead = heardHere && heardHere !== "gone" ? false : cfg.experimental?.cardPrompt === true || (!!(resume || goingOn) && !!chainMeta.loopPrefix?.persona);
-    const persona = personaOf({ experimental: { cardPrompt: wordsLead } }, activeMeta, metaSkills, metaHold);
+    const leads = heardHere && heardHere !== "gone" ? false : wordsLead(cfg, activeMeta) || (!!(resume || goingOn) && !!chainMeta.loopPrefix?.persona);
+    const persona = personaOf(cfg, activeMeta, metaSkills, metaHold, leads);
     const personaKept = personaPrint(persona);
     // Freeze whether the active orchestrator turned parallel workers on for this compaction span so Turn 1 of an
     // orchestrator chat gets `parallelOn` in its system prompt while mid-chat orchestrator switches never mutate the

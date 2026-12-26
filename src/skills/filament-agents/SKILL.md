@@ -88,6 +88,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
 2. **Name** (40 characters), and **Good for** (1,000): when to launch it, all an agent reads of it first.
    No other agent may have the name.
 3. **How it thinks**: the words it works by, up to 32,000 characters (what it looks for, reports and never does).
+   **Default instructions**: *Replace Filament's default instructions* makes them a chat's system prompt.
 4. Under **Skills**, **Add skills…** searches the Library's; tick as many as you like. Whoever starts the agent, **In full** (the default)
    puts the whole skill in the loop's system prompt or the coding agent's instructions. **On demand** gives its
    name and purpose until loaded, or the full text without a skill tool. Missing skills are omitted on launch and
@@ -109,10 +110,8 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    *Same as the main agent, unless this chat sets its own*. A model that cannot run now is said under it; it saves
    anyway and the next runs meanwhile. Under them its **Prompt cache**, the row *Keep its prompt cache*: *As every
    sub-agent*, 5 minutes or 1 hour, on Claude and in Claude Code; other providers set their own time. An hour suits an
-   agent that waits on long commands or is asked again within it: writes cost 2× the input price, against 1.25×, and a
-   pause of up to an hour keeps its whole context. Then **At rest**, *Compact it while it rests*, off: with an hour's cache, a sub-agent of 100K tokens or more is compacted once before
-   that hour ends, and its next task starts from the summary. For one the chat goes back to all day, not
-   a one-off, nor one a coding agent runs (it keeps its own session).
+   agent asked again within it: writes cost 2× the input price, against 1.25×. Then **At rest**, *Compact it while it rests*, off: with an hour's cache, a sub-agent of 100K tokens or more is compacted once before
+   that hour ends, and its next task starts from the summary. Not for one a coding agent runs (it keeps its own session).
 8. **Sees**: **Of the chat** (Nothing, Folded, Context window), **And the turn running now**,
    **And the code changes, as a patch**. A new card sees only what it is asked.
 9. **Save**. The card's foot has its one tick, **Your agent may use it**: the main agent may then use it by itself.
@@ -139,7 +138,7 @@ while the desktop app runs, as on the page, and so is a copy of a card that runs
 there copies it with none). `library agents use <tag> on` is the card's tick **Your agent may use
 it**, a press too; `library agents remove <tag> --yes` deletes one of the person's. `--json-stdin` takes the whole
 card as JSON for what the flags leave out (each model's effort: `efforts`, `{"<model>": "high"}`). Say what the card
-will be before making it, and use only the words and models the person wants; `filament models` lists the names.
+will be before making it, with the words and models the person wants; `filament models` lists the names.
 
 **Ask one**:
 - `@product …` at the start of a message goes to that agent alone, on the line over the box with its model and what it
@@ -158,12 +157,11 @@ will be before making it, and use only the words and models the person wants; `f
 
 **Run a chat as one (Custom)**: the model picker's **Custom** tab lists the person's and the shipped agents (not a
 plugin's). Picked, from the start or mid-chat, the chat's own agent runs as it (*Name · Backing* on the chip;
-**Standard agent** leaves). Its words, then its skills, ride the turn's top, never the system prompt, and come again
-after a compaction. With `experimental.cardPrompt` on they are the system prompt itself, in place of Filament's own role
-and manners (a coding agent keeps its maker's prompt, with them added). It runs on the card's models, else the chat's. The chat's mode alone decides what it may change
+**Standard agent** leaves). Its words, then its skills, ride the turn's top and come again after a compaction. With its
+card's switch on (`--own-prompt on|off|default`; every other card's: `experimental.cardPrompt`, off) they are the system
+prompt (a coding agent adds them to its maker's). It runs on the card's models, else the chat's. The chat's mode alone decides what it may change
 and it has every tool (**May do** and **Its tools** are for where another agent uses it), any sub-agent of its own too. `/set model.meta reviewer`, or `filament set model.meta
-reviewer --chat <id>`. A thread runs as one too: `as`, in its starter's mode. Where the person tags an agent and asks
-for a thread, start it so, not a sub-agent.
+reviewer --chat <id>`. A thread runs as one too: `as`, in its starter's mode. Asked for a thread with a tagged agent, start it so.
 
 ## The Agents tab
 

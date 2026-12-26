@@ -127,6 +127,12 @@ describe("filament library, against a running Filament", () => {
       assert.equal((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").idleCompact, typed === "on");
       assert.equal(/compacted once while it rests/.test((await run(["library", "agents", "show", "qa"])).out.join("\n")), typed === "on");
     }
+    for (const [typed, kept, said] of /** @type {const} */ ([["on", true, "replaces Filament's default instructions"], ["off", false, "goes beside Filament's default instructions"], ["default", null, ""]])) {
+      assert.equal((await run(["library", "agents", "edit", "qa", "--own-prompt", typed])).code, EXIT.ok);
+      assert.equal((await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "qa").ownPrompt, kept);
+      const shown = (await run(["library", "agents", "show", "qa"])).out.join("\n");
+      assert.equal(said ? shown.includes(said) : /default instructions/.test(shown), !!said, typed);
+    }
     // (fails before: yes — the list was written back whole, a gone agent's tag with it, which the route refuses; the
     // second read of x81b)
     const on = await run(["library", "agents", "use", "qa", "on"]);

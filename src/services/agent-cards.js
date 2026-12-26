@@ -78,7 +78,7 @@ export const CARD_CACHES = Object.freeze(/** @type {const} */ (["5m", "1h"]));
 /** The characters a skill's name has at most, as the Library reads one (app/agent/skills.js `readSkill`). */
 const SKILL_NAME_MAX = 64;
 /** What of a shipped card is set in place (SA-D1): every field but its tag and meta kind, which records name it by. */
-export const SHIPPED_SETS = Object.freeze(/** @type {const} */ (["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "servers", "skills", "cache", "idleCompact", "workers"]));
+export const SHIPPED_SETS = Object.freeze(/** @type {const} */ (["name", "goodFor", "thinks", "may", "models", "efforts", "sees", "mayRun", "toolsOff", "servers", "skills", "cache", "idleCompact", "ownPrompt", "workers"]));
 /** Exact `@tag` or `meta:tag` reference shape (no `/`, so provider IDs like `@cf/...` or `@preset/...` are never flagged). */
 const META_REF_RE = /^(meta:|@)([a-z][a-z0-9-]{1,23})$/i;
 /**
@@ -132,6 +132,8 @@ function isMetaModelRef(m, lookup) {
  *   choice, wherever it runs; null: as any sub-agent's (`agentLoop.subagents.cache`), or as any chat's where it leads one
  * @property {boolean} idleCompact  as a sub-agent that rests between two tasks, its conversation is compacted once before
  *   its hour-long cache ends, or as Filament is asked to stop (sessions/idle-compact.js)
+ * @property {boolean | null} ownPrompt  whether how it thinks is the system prompt of a chat or thread it leads, in place
+ *   of Filament's default instructions; null: as every card's (`experimental.cardPrompt`, core/meta-words.js `wordsLead`)
  * @property {boolean} meta  whether this card is an orchestrator (meta model) selectable in the harness model picker,
  *   leading a chat or thread and delegating to worker agents (never itself asked as a worker)
  * @property {CardWorkers | null} workers  worker delegation defaults for an orchestrator (`meta: true`); null for workers
@@ -355,7 +357,7 @@ export function shippedCard(tag) {
   const c = Object.hasOwn(SHIPPED_CARDS, tag) ? /** @type {any} */ (SHIPPED_CARDS)[tag] : null;
   if (!c) return null;
   const meta = c.meta === true;
-  return { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks, may: c.may ?? "read", models: [], model: null, efforts: {}, sees: { ...(c.sees || APART_SEES) }, mayRun: [], toolsOff: [], servers: null, skills: [], cache: null, idleCompact: false, meta, workers: meta ? cloneWorkers(c.workers) ?? defaultWorkers() : null, shipped: true, set: [] };
+  return { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks, may: c.may ?? "read", models: [], model: null, efforts: {}, sees: { ...(c.sees || APART_SEES) }, mayRun: [], toolsOff: [], servers: null, skills: [], cache: null, idleCompact: false, ownPrompt: null, meta, workers: meta ? cloneWorkers(c.workers) ?? defaultWorkers() : null, shipped: true, set: [] };
 }
 
 /**
@@ -585,6 +587,12 @@ function idleCompactOf(v) {
   return v === true;
 }
 
+/** @param {unknown} v @returns {boolean | null} */
+function ownPromptOf(v) {
+  if (v !== null && typeof v !== "boolean") throw refused(400, "ownPrompt must be true or false: whether its words are the system prompt of a chat it leads, in place of Filament's; or null for what every agent has.");
+  return v;
+}
+
 /** A card's cache time as its file keeps it: one this Filament does not offer reads as none, and the card is kept. @param {any} v @returns {AgentCard["cache"]} */
 const storedCache = (v) => (CARD_CACHES.includes(v) ? v : null);
 
@@ -756,7 +764,7 @@ function workersOf(v, { selfTag = "", lookup = null, lenient = false, base = nul
 }
 
 /** What a card's fields are, as a save that meets one it does not know says them. */
-const CARD_FIELDS_WORDS = "an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, servers, skills, cache, idleCompact, meta and workers";
+const CARD_FIELDS_WORDS = "an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, servers, skills, cache, idleCompact, ownPrompt, meta and workers";
 
 /**
  * The fields of a card a save takes, read and checked, each only when given; `allowed` names any other field the caller
@@ -766,11 +774,11 @@ const CARD_FIELDS_WORDS = "an agent has a tag, a name, goodFor, thinks, may, mod
  * `model` is read as a list of one: a card's models are `models`, first choice first.
  * `efforts`, each model's as the file keeps it, rides with its models: models given anew bring their own.
  * `named` and `skillsHeld`: how its skills are checked (`skillsOf`).
- * @returns {{ tag?: string, name?: string, goodFor?: string, thinks?: string, may?: typeof CARD_MAY[number], models?: string[], efforts?: Record<string, string>, sees?: CardSees, mayRun?: string[], toolsOff?: (typeof CARD_TOOLS[number])[], servers?: string[] | null, skills?: CardSkill[], cache?: AgentCard["cache"], idleCompact?: boolean, meta?: boolean, workers?: CardWorkers | null }}
+ * @returns {{ tag?: string, name?: string, goodFor?: string, thinks?: string, may?: typeof CARD_MAY[number], models?: string[], efforts?: Record<string, string>, sees?: CardSees, mayRun?: string[], toolsOff?: (typeof CARD_TOOLS[number])[], servers?: string[] | null, skills?: CardSkill[], cache?: AgentCard["cache"], idleCompact?: boolean, ownPrompt?: boolean | null, meta?: boolean, workers?: CardWorkers | null }}
  */
 function fieldsOf(input, runsProblem, allowed = [], opts = {}) {
   for (const k of Object.keys(input || {}))
-    if (!["tag", "name", "goodFor", "thinks", "may", "model", "models", "efforts", "sees", "mayRun", "toolsOff", "servers", "skills", "cache", "idleCompact", "meta", "workers", ...allowed].includes(k))
+    if (!["tag", "name", "goodFor", "thinks", "may", "model", "models", "efforts", "sees", "mayRun", "toolsOff", "servers", "skills", "cache", "idleCompact", "ownPrompt", "meta", "workers", ...allowed].includes(k))
       throw refused(400, `unknown field \`${k}\`: ${CARD_FIELDS_WORDS}`);
   /** @type {ReturnType<typeof fieldsOf>} */
   const out = {};
@@ -801,6 +809,7 @@ function fieldsOf(input, runsProblem, allowed = [], opts = {}) {
   if (input.servers !== undefined) out.servers = serversOf(input.servers);
   if (input.cache !== undefined) out.cache = cacheOf(input.cache);
   if (input.idleCompact !== undefined) out.idleCompact = idleCompactOf(input.idleCompact);
+  if (input.ownPrompt !== undefined) out.ownPrompt = ownPromptOf(input.ownPrompt);
   if (input.skills !== undefined) out.skills = skillsOf(input.skills, { named: opts.named, held: opts.skillsHeld });
   if (input.meta !== undefined) {
     if (typeof input.meta !== "boolean") throw refused(400, "meta must be true or false: whether this agent is an orchestrator.");
@@ -815,10 +824,11 @@ const copyOf = (c) => ({ ...c, models: [...c.models], efforts: { ...(c.efforts |
 
 /**
  * A card of yours as its file keeps it: nothing the store adds itself, and the tools it goes without, the servers it is
- * kept to, the skills it carries, its cache's time, its compaction at rest and its workers only where it has them. @param {AgentCard} card @returns {Record<string, any>}
+ * kept to, the skills it carries, its cache's time, its compaction at rest, its prompt's switch and its workers only where
+ * it has them. @param {AgentCard} card @returns {Record<string, any>}
  */
-function filed({ tag: _t, shipped: _s, set: _set, pack: _p, toolsOff, servers, skills, cache, idleCompact, efforts, meta, workers, ...c }) {
-  return { ...c, ...(efforts && Object.keys(efforts).length ? { efforts } : {}), ...(toolsOff?.length ? { toolsOff } : {}), ...(servers ? { servers } : {}), ...(skills?.length ? { skills } : {}), ...(cache ? { cache } : {}), ...(idleCompact ? { idleCompact } : {}), ...(meta ? { meta: true, ...(workers ? { workers } : {}) } : {}) };
+function filed({ tag: _t, shipped: _s, set: _set, pack: _p, toolsOff, servers, skills, cache, idleCompact, ownPrompt, efforts, meta, workers, ...c }) {
+  return { ...c, ...(efforts && Object.keys(efforts).length ? { efforts } : {}), ...(toolsOff?.length ? { toolsOff } : {}), ...(servers ? { servers } : {}), ...(skills?.length ? { skills } : {}), ...(cache ? { cache } : {}), ...(idleCompact ? { idleCompact } : {}), ...(typeof ownPrompt === "boolean" ? { ownPrompt } : {}), ...(meta ? { meta: true, ...(workers ? { workers } : {}) } : {}) };
 }
 
 /**
@@ -912,6 +922,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       skills: read("skills", storedSkills(o.skills ?? []), []),
       cache: read("cache", o.cache ?? null, null),
       idleCompact: read("idleCompact", o.idleCompact === true, false),
+      ownPrompt: read("ownPrompt", typeof o.ownPrompt === "boolean" ? o.ownPrompt : null, null),
       meta: read("meta", o.meta ?? false, false),
       workers: read("workers", o.workers ?? null, null),
     };
@@ -975,7 +986,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
           if (cardTag(tag) !== tag || !c || typeof c !== "object" || byTag(tag)) throw new Error(tag);
           const meta = c.meta === true;
           const f = fieldsOf(
-            { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks ?? "", may: c.may ?? "read", models: Array.isArray(c.models) ? c.models : c.model ? [c.model] : [], efforts: storedEfforts(c.efforts ?? {}), sees: storedSees(c.sees), mayRun: c.mayRun ?? [], toolsOff: c.toolsOff ?? [], servers: c.servers ?? null, skills: storedSkills(c.skills ?? []), cache: storedCache(c.cache), idleCompact: c.idleCompact === true, ...(c.meta !== undefined ? { meta: c.meta } : {}), ...(c.workers !== undefined ? { workers: c.workers } : {}) },
+            { tag, name: c.name, goodFor: c.goodFor, thinks: c.thinks ?? "", may: c.may ?? "read", models: Array.isArray(c.models) ? c.models : c.model ? [c.model] : [], efforts: storedEfforts(c.efforts ?? {}), sees: storedSees(c.sees), mayRun: c.mayRun ?? [], toolsOff: c.toolsOff ?? [], servers: c.servers ?? null, skills: storedSkills(c.skills ?? []), cache: storedCache(c.cache), idleCompact: c.idleCompact === true, ownPrompt: typeof c.ownPrompt === "boolean" ? c.ownPrompt : null, ...(c.meta !== undefined ? { meta: c.meta } : {}), ...(c.workers !== undefined ? { workers: c.workers } : {}) },
             runsProblem,
             [],
             // Pass 1 loads without cross-card lookup so load results never depend on JSON key order; pass 2 prunes bad refs.
@@ -998,6 +1009,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
             skills: f.skills ?? [],
             cache: f.cache ?? null,
             idleCompact: f.idleCompact ?? false,
+            ownPrompt: f.ownPrompt ?? null,
             meta,
             workers,
             shipped: false,
@@ -1339,6 +1351,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
         skills: f.skills ?? (src?.skills || []).map((s) => ({ ...s })),
         cache: f.cache !== undefined ? f.cache : src?.cache ?? null,
         idleCompact: f.idleCompact ?? src?.idleCompact ?? false,
+        ownPrompt: f.ownPrompt !== undefined ? f.ownPrompt : src?.ownPrompt ?? null,
         meta,
         workers,
         shipped: false,

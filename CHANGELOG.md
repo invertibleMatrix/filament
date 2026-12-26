@@ -32,6 +32,10 @@ gone, and what you used it for is in the app.
   its logs.
 - **Usage for any range.** **Settings › Usage stats** takes a range you type or pick, to the minute, and can be
   narrowed to an account or a model. `filament usage` says the same in a terminal.
+- **A thread led by one of your agents, in your own words.** Write *start a thread with @reviewer to go over the parser*
+  and your agent starts a thread that runs as Reviewer, rather than a sub-agent.
+- **An agent can replace Filament's default instructions.** The switch is on its card, under **How it thinks**. It is off
+  unless you turn it on, and the one for every agent stays in **Settings › Experimental**.
 
 ### Better
 
@@ -47,6 +51,7 @@ gone, and what you used it for is in the app.
 - **New models stay out of a list you changed.** Choose each account's models on its row in **Settings › Coding
   agents**.
 - **What a chat made and looked at** is listed over its message box.
+- **A message that tags agents says it plainly:** *Your agent will use Astra and Neon*.
 - **An agent's Good for** takes up to 1,000 characters, and the editor shows all of it. It is what your agent reads to
   decide whether to launch it.
 - **The Skills page is about your skills.** Of Filament's own it lists only **filament-skill**, and so do the lists where

@@ -1499,6 +1499,43 @@ describe("Library › Agents: Orchestrators", () => {
     assert.deepEqual(p.writes().at(-1), ["PUT", "/agents/security", { servers: null }]);
   });
 
+  // (fails before: yes — the switch was one for every agent, in Settings › Experimental, where the owner did not find it)
+  test("Replace Filament's default instructions, under How it thinks: it shows what holds now, and the card says it only where it differs from every agent's", async () => {
+    const SWITCH = "Replace Filament's default instructions";
+    for (const every of [false, true]) {
+      const p = await open({ saved: [SECURITY], ownPrompt: every });
+      const edit = async () => {
+        /** @type {any} */ (btn(footOf(p.body, "security"), "Edit")).dispatch("click");
+        await settle();
+        return field(p.editor(), SWITCH);
+      };
+      const flip = async (/** @type {any} */ box) => {
+        box.checked = !box.checked;
+        box.dispatch("change");
+        /** @type {any} */ (btn(p.editor(), "Save")).dispatch("click");
+        await settle();
+        return p.writes().at(-1);
+      };
+      const box = await edit();
+      assert.equal(box.checked, every);
+      assert.deepEqual(await flip(box), ["PUT", "/agents/security", { ownPrompt: !every }]);
+    }
+    const said = await open({ saved: [{ ...SECURITY, ownPrompt: true }] });
+    /** @type {any} */ (btn(footOf(said.body, "security"), "Edit")).dispatch("click");
+    await settle();
+    const box = field(said.editor(), SWITCH);
+    assert.equal(box.checked, true);
+    box.checked = false;
+    box.dispatch("change");
+    /** @type {any} */ (btn(said.editor(), "Save")).dispatch("click");
+    await settle();
+    assert.deepEqual(said.writes().at(-1), ["PUT", "/agents/security", { ownPrompt: null }], "back to every agent's");
+    const bare = await open({ saved: [{ ...SECURITY, thinks: "" }] });
+    /** @type {any} */ (btn(footOf(bare.body, "security"), "Edit")).dispatch("click");
+    await settle();
+    assert.equal(field(bare.editor(), SWITCH).disabled, true, "no words to put there");
+  });
+
   test("how long it keeps its prompt cache: every sub-agent's until the card chooses, and what that comes to on its models", async () => {
     const claude = { id: "claude-opus", upstream: "a", kind: "model", members: [{ id: "claude-opus" }], effort: null, speed: null, thinking: null, window: null, cacheTime: true };
     const p = await open({ saved: [{ ...SECURITY, models: ["claude-opus"] }], families: [claude] });

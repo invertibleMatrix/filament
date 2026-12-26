@@ -45,7 +45,8 @@ export const settle = async () => {
 /**
  * The page on the fake DOM. `saved`: your agents to start with; `refuse(method, path, body)`: an answer in words that
  * refuses a call instead; `confirm`: the sheet's answer; `start`: what the page opens on; `ask`: the tags ticked to
- * start with; `problems`: why a model cannot run an agent now, by the model's name; `failRead`: the read that fails
+ * start with; `problems`: why a model cannot run an agent now, by the model's name; `ownPrompt`: every agent's words
+ * replace the default instructions where its card does not say; `failRead`: the read that fails
  * until `heal`; `hold(method, path)`: a promise a write waits on before it answers; `acts`: the page's head, where its
  * New… buttons go, else a bar in the page; `dataDir`: the folder the store reads its file from — an agents file of the
  * test's own — else none; `config`: Filament's settings changed from its defaults before the page reads them;
@@ -53,7 +54,7 @@ export const settle = async () => {
  * does not hold, as the server's store does; `servers`: your MCP servers and your plugins', as `/mcp-servers/where`
  * says them.
  * @param {{ saved?: any[], refuse?: (method: string, path: string, body: any) => any, confirm?: boolean, start?: string,
- *   failRead?: boolean, ask?: string[], problems?: Record<string, string>, workerProblems?: Record<string, string>,
+ *   failRead?: boolean, ownPrompt?: boolean, ask?: string[], problems?: Record<string, string>, workerProblems?: Record<string, string>,
  *   hold?: (method: string, path: string) => Promise<void> | null,
  *   acts?: any, dataDir?: string, config?: (cfg: any) => void,
  *   catalogue?: any[], families?: any[], library?: { name: string, description: string, previous?: string, shipped?: boolean }[],
@@ -143,7 +144,7 @@ export async function openAgents(o = {}) {
     try {
       if (method === "GET" && path === "/agents") {
         if (failRead) throw Object.assign(new Error("Filament is not answering"), { status: 0 });
-        return { shipped: cardStore.list().filter((c) => c.shipped), saved: saved(), held: cardStore.held(), ask: [...ask], always: [...OWN_WORKERS], usedBy: usedBy(), ...modelsNow(), may: [...CARD_MAY], views: [...CARD_VIEWS], changes: [...CARD_CHANGES], tools: [...CARD_TOOLS], skillLoads: [...CARD_SKILL_LOADS], library: library.map((s) => ({ ...s })), limits: CARD_LIMITS };
+        return { shipped: cardStore.list().filter((c) => c.shipped), saved: saved(), held: cardStore.held(), ask: [...ask], always: [...OWN_WORKERS], ownPrompt: o.ownPrompt === true, usedBy: usedBy(), ...modelsNow(), may: [...CARD_MAY], views: [...CARD_VIEWS], changes: [...CARD_CHANGES], tools: [...CARD_TOOLS], skillLoads: [...CARD_SKILL_LOADS], library: library.map((s) => ({ ...s })), limits: CARD_LIMITS };
       }
       const checked = /^\/subagents\/model-problem\?model=(.+)$/.exec(path)?.[1];
       if (method === "GET" && checked) return { model: decodeURIComponent(checked), problem: o.problems?.[decodeURIComponent(checked)] ?? null, workerProblem: o.workerProblems?.[decodeURIComponent(checked)] };

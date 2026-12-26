@@ -3629,7 +3629,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A held prefix whose memory part the loop's system layout moves (system.js `SYSTEM_LAYOUT`): written again once, as an update.
     const relaid = !!pin && pin.head === newest && relaidOf(archive(), chain.id, pin);
     // The agent the chat runs as leads its prompt in its own words, or no more, or in others: written again.
-    const card = pin && cfg.experimental?.cardPrompt === true ? agentCards?.find(sessionMetaOf(eff) || "") : null;
+    const card = pin ? agentCards?.find(sessionMetaOf(eff) || "") : null;
     const persona = personaPrint(personaOf(cfg, card, card && remoteAccess !== "fenced" ? cardSkills?.(card, !!now.skillTool) : "", holdIn(chain, eff)));
     const held = pin && pin.persona === persona.persona && pin.remoteAccess === remoteAccess && pin.head === newest && pin.build === now.build && was?.build === now.build && !relaid &&
       !promptEdit(pin, promptChoice(settings.layers.session), lists);
