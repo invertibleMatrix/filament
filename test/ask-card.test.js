@@ -18,6 +18,7 @@ import { spanWords } from "../src/ui/harness/widgets/kit.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
 import { choiceCompaction } from "../src/ui/harness/widgets/compaction.js";
+import { appSource } from "./helpers/page-source.js";
 
 const QUESTION = "This session has been idle 2 h 10 m, and Claude Code holds ≈180,000 tokens of its 200,000-token window: a coding agent's cache lasts 1 h at the most, so going on pays for all of it again at the full price. Send it as it is, or make room first?";
 const COLD = Object.freeze({ kind: "cold", reads: { kind: "agent", name: "Claude Code", from: "session" }, cache: { state: "cold", idleMs: 7_800_000, ttlMs: 3_600_000, leftMs: 0 }, tokens: 180_000, estimated: true, usable: 170_000, window: 200_000 });
@@ -662,7 +663,7 @@ describe("the card that asks before a message is sent", () => {
     // The Compacting row gives way to the card that shows the compaction.
     assert.match(timeline, /compactingSaid = progress \? \{ p: progress, o \} : null;\s+\/\/ [^\n]+\n\s+if \(cardWork\) \{\s+cardWork\(progress, o\);\s+progress = null;\s+\}/);
     assert.match(timeline, /chat = c;\s+turnTops = null;\s+cardWork = null;/);
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /async function compactAndSend\(chat, turn, choice, once, carry\) \{\n {2}if \(turnRunsIn\(chat\) \|\| !chat\.chainId\) return false;\n {2}const c = choiceCompaction\(choice, once\?\.model \?\? null\);[\s\S]{0,300}?made = await compactSession\(chat, c\.method, c\.way, c\.once, \{ sending: true, message: againContent\(turn\) \}\);[\s\S]{0,200}?if \(made !== true\) return made \|\| false;/);
     assert.match(app, /ways: askChoices\(\{ plan, agent: !!plan\.agent, agentName, now: Date\.now\(\), chosen: sessionKind\(chat\.view\), changed: ask\.kind === "changed" \|\| !!ask\.changes\?\.length, model: ask\.kind === "model", fresh: ask\.kind === "cold" && !!ask\.fresh, small: !!ask\.small, allowed: ask\.ways \?\? \(ask\.kind === "cold" \? plan\.resumeWays : null\) \}\),/, "the kind the session chose is chosen first");
     // The message goes again past the cold question: the card was its answer.
@@ -704,7 +705,7 @@ describe("the card that asks before a message is sent", () => {
     assert.equal(withoutAsked([done, cold], null), null, "a send that sends no turn again");
     // The page: every way on hands sendMessage the turn it sends again; the row goes before the new turn is numbered,
     // and only the row: the chat is not drawn again.
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, \.\.\.continues, replaces: turn, \.\.\.sendsIn\(chat\) \}\)/);
     const send = app.slice(app.indexOf("async function sendMessage("));
     assert.match(send, /const unasked = withoutAsked\(chat\.turns, replaces\);\s+if \(unasked\) \{\s+chat\.turns = unasked;\s+transcript\.dropTurn\(replaces\);\s+\}/);
@@ -722,7 +723,7 @@ describe("the card that asks before a message is sent", () => {
   // as a note, while its own chat drew its card again under the compaction's row.
   // (fails before: yes — every way on sent the message again in whichever chat was shown when it went)
   test("an answer sends the message again in the card's own chat, whichever chat is shown by the time it goes", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     // (a thread's brief goes again as the brief it was, in the card's own chat too: the line before the message's)
     assert.match(app, /function sendAgain\(chat, turn, o = \{\}\) \{\s+const again = againOf\(turn\);\s+if \(again\.brief\) return sendMessage\("", \[\], "normal", \{ \.\.\.o, replaces: turn, \.\.\.sendsIn\(chat\), brief: \{ block: again\.brief, view: turn\.brief \} \}\);\s+const overrules = [^\n]+\n\s+const n = [^\n]+\n\s+const continues = [^\n]+\n\s+return again\.text \|\| again\.attachments\.length \? sendMessage\(again\.text, again\.attachments, "normal", \{ \.\.\.o, \.\.\.overrules, \.\.\.continues, replaces: turn, \.\.\.sendsIn\(chat\) \}\) : Promise\.resolve\(false\);/);
     // Not shown, it goes as the queue of a chat not shown sends: that chat's model, folder and turns.
@@ -1248,7 +1249,7 @@ describe("the card a switch asks with", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.match(timeline, /const askShim = \(c, turn, ask, failed, dismiss\) => \{\s+const notNow = [^\n]+\n\s+const kept = keptOf\(turn\);\n\s+return ask\.kind === "switched" \? switchCard\(turn\.error, ask, \{\s+options: cb\.switchOptions \? \(\) => cb\.switchOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,\s+onSwitch: cb\.onSwitch \? \(form, o\) => cb\.onSwitch\?\.\(c, turn, form, ask, o\) : undefined,\s+writerPicker: cb\.writerPicker,/);
     assert.match(timeline, /onCompact: cb\.onCompact \? \(choice, once, carry\) => cb\.onCompact\?\.\(c, turn, choice, once, ask\.kind === "lost" \? carry \?\? null : ask\.carry \?\? null\) : undefined,/);
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     // What each answer does is lib/card-picks.js `switchWay`'s, as the server answers where no card asks.
     assert.match(app, /onSwitch: \(chat, turn, form, ask, o\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+const s = ask\?\.switch;\s+const way = switchWay\(form, s\);\s+if \("room" in way\) return roomAndSend\(chat, turn, way\.room === "handoff" && s\?\.handoff \? switchRoom\(s\.handoff\) : way\.room === "side" && s\?\.side \? switchRoom\(s\.side, o\?\.sideModel \?\? null\) : switchRoom\(\{ way: "fold" \}\)\);\s+if \("send" in way\) return sendAsked\(chat, turn, \{ sendAsIs: true \}\);\s+return sendAsked\(chat, turn, \{ carry: way\.carry \}\);/);
     assert.match(app, /switchOptions: async \(chat, ask\) => \{\s+const s = ask\.switch;\s+if \(sessionChat\(\) !== chat \|\| !chat\.chainId \|\| ask\.kind !== "switched" \|\| !s\) return null;\s+if \(s\.loop \|\| s\.resumes \|\| ask\.forms\) return switchChoices\(ask, s\);\s+return composePreview\(\)\.then\(\(pv\) => switchChoices\(pv, s\)/, "its forms, apart from the card's ways");
@@ -1471,7 +1472,7 @@ describe("the card a lost session asks with", () => {
     assert.deepEqual(did, [["compact", "side", "plain"], ["never", "fold"], ["never", "fold+2"]]);
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.match(timeline, /onNeverAsk: cb\.onNeverAsk \? \(carry\) => cb\.onNeverAsk\?\.\(c, turn, ask\.kind, carry\) : undefined,/);
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /onNeverAsk: async \(chat, turn, kind, carry\) => \{[^]*?return sendAsked\(chat, turn, cold \|\| changed \? \{ sendAsIs: true, carry \} : \{\}\);/);
   });
 
@@ -1489,7 +1490,7 @@ describe("the card a lost session asks with", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.match(timeline, /carryOptions: cb\.carryOptions && ask\.kind === "lost" \? \(\) => cb\.carryOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,/);
     assert.match(timeline, /onSendAsIs: cb\.onSendAsIs \? \(carry\) => cb\.onSendAsIs\?\.\(c, turn, carry\) : undefined,/);
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /carryOptions: async \(chat, ask\) => \{\s+if \(sessionChat\(\) !== chat \|\| !chat\.chainId \|\| ask\.kind !== "lost"\) return null;\s+if \(ask\.forms\) return carryChoices\(null, ask\);\s+return composePreview\(\)\.then\(\(pv\) => carryChoices\(pv, ask\)/);
     assert.match(app, /onSendAsIs: \(chat, turn, carry\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+return sendAsked\(chat, turn, \{ sendAsIs: true, carry \}\);/);
     assert.match(readFileSync("src/ui/harness.css", "utf8"), /\.ix-ask\.is-running \.ix-ask-carry \{ display: none; \}/);

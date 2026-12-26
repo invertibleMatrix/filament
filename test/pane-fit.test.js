@@ -6,6 +6,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fitPane, convBeside, roomHides, FLOAT_INSET, PANE_MIN_CONV, PANE_MIN } from "../src/ui/harness/lib/layout.js";
+import { appSource } from "./helpers/page-source.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/harness/${p}`, import.meta.url), "utf8");
 
@@ -29,7 +30,7 @@ describe("the floating pane fitted to the window", () => {
     const host = src("panes/pane-host.js");
     assert.match(host, /width = fitPane\(chosen, row\);\n\s*if \(why\) autoOff = roomHides\(why === "ask", width, row\);/);
     assert.match(host, /relayout: \(\) => relayout\("resize"\),/, "a window resize");
-    assert.match(src("app.js"), /\nshell\.onRoom\(\(\) => rail\.relayout\(\)\);\n/);
+    assert.match(appSource(), /\nshell\.onRoom\(\(\) => rail\.relayout\(\)\);\n/);
     const shell = src("shell.js");
     // The width class before either (test/narrow-layout.test.js): the panes fit by it, and compact folds no sidebar.
     assert.match(shell, /const applyAutoPolicy = \(\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*const cls = widthClassOf\(window\.innerWidth, narrow\);\n(?:[^\n]*\n){3,7}?\s*for \(const f of roomers\) f\(\);\n(?:[^\n]*\n){3}\s*else \{\n\s*const row = splitRow\.clientWidth;\n\s*const conv = panes\.shown && !panes\.float \? row - panes\.width : row;\n\s*const sideWouldLeave = autoCollapsed \? conv - sidebarW - 4 \+ COLLAPSED_W : conv;/, "the panes fitted first; the sidebar goes by the chat they leave");
@@ -46,7 +47,7 @@ describe("the floating pane fitted to the window", () => {
     assert.equal(roomHides(true, PANE_MIN, 690), false, "asked for: shown, however short the room");
     assert.equal(roomHides(false, PANE_MIN, 690), true, "put back, or a resize, in a room too short: hidden");
     assert.equal(roomHides(false, 414, 910), false, "room enough: shown");
-    const app = src("app.js");
+    const app = appSource();
     assert.match(app, /function togglePane\(\) \{\n\s*rail\.setOpen\(!rail\.shown\);\n\}/, "by what is on screen, not by what was left on");
     const host = src("panes/pane-host.js");
     assert.match(host, /get shown\(\) \{ return look\.on; \},/);
@@ -86,7 +87,7 @@ describe("the floating pane fitted to the window", () => {
     assert.match(css, /\n\.main-frame\.screen-on > :is\(\.c-bar, \.split-row\), \.main-frame\.screen-on > \.split-row > \.pane-frame \{ visibility: hidden; \}/, "what it covers waits unseen, laid out as it was");
     // (fails before: yes — Phase 1's pictures: the floating pane's own rule made it visible, over Settings)
     assert.ok(css.indexOf(".main-frame.screen-on > :is(") > css.indexOf(".app-shell.pane-float.pane-float-open .pane-frame {"), "the floating pane too: the rule comes after the one that shows it");
-    const app = src("app.js");
+    const app = appSource();
     assert.match(app, /\n {2}shell\.setScreen\(isScreen\(route\.kind\)\);\n/);
     assert.doesNotMatch(app, /railWas|rail\.setOpen\(false\)/, "the panes are not closed and opened again on the way");
   });

@@ -8,9 +8,9 @@
 // (fails before: yes — the page asked nothing and the board stayed hidden while no folder was chosen)
 import { test, describe, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The bodies the page asked draft-start with, in order. @type {any[]} */
@@ -216,7 +216,7 @@ describe("a new chat with no project chosen", () => {
 // The page's own hooks (app.js is not loaded in a test): its Start body says a chat with no folder is outside a project,
 // and asks with no folder too.
 test("the page's Start body: no folder is a chat outside a project, never no Start", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const body = /body: \(\) => \{\n([\s\S]*?)\n    \},/.exec(app)?.[1] || "";
   assert.match(body, /if \(!chat \|\| chat\.chainId\) return null;/);
   assert.doesNotMatch(body, /!folder\) return null/);

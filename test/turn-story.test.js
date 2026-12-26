@@ -11,6 +11,7 @@ import { tallyOf } from "../src/ui/harness/conversation/turn.js";
 import { turnsRead, cardsOf } from "./helpers/held-transcript.js";
 import { archivedStubs } from "../src/ui/harness/conversation/tools/render.js";
 import { factsOf, statusOf } from "../src/ui/harness/conversation/tools/layout.js";
+import { appSource } from "./helpers/page-source.js";
 
 describe("a stopped turn's header (item 11)", () => {
   // (fails before: yes — a reloaded stopped turn read "Worked for 9s", with "Stopped from the harness" in the footer)
@@ -186,7 +187,7 @@ describe("the status capsule's row (item 15; layout contract: the page boots a D
     // On the panel itself, not under a `:has()` before a combinator (E37: each change restyled the whole page).
     assert.match(aqua, /\.conv-frame > \.status-panel:has\(~ \.find-bar:not\(\.hidden\)\) \{ --sp-right: 368px; \}/, "find steps it aside, not down over the transcript");
     // The frame is a column: the header, then the panel's row, then the transcript the timeline appends.
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     const panelAt = app.indexOf("shell.convFrame.append(statusPanel.el);");
     assert.ok(panelAt > 0 && panelAt < app.indexOf("const transcript = createTimeline(shell.convFrame"), "the row is in place before the transcript");
   });

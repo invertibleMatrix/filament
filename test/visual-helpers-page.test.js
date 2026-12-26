@@ -14,6 +14,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { agentRow, NOW } from "./helpers/side-view.js";
 import { until } from "./helpers/wait.js";
 import { runSocketFromRoutes } from "./helpers/run-socket.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The paths the page asked the server for, in order. @type {string[]} */
@@ -187,7 +188,7 @@ describe("in the page", () => {
       assert.match(src, /const writeIn = \(text\) => \{\n\s+if \(!sa \|\| noBoxWhy\(sa\)\) return main\.write\(text\);/);
       assert.match(src, /visualCard\(\{ id: vid, title \}, \{ onAsk: writeIn, onTell: writeIn \}\)/);
       assert.doesNotMatch(src.slice(src.indexOf("const writeIn"), src.indexOf("/** Its pictures' cards")), /sendFollowUp|routes\./, "it writes; only the person sends");
-      const app = read("src/ui/harness/app.js");
+      const app = appSource();
       assert.match(app, /write: \(text\) => \{\n\s+if \(intoBox\(text\) && /);
       assert.match(app, /chipActions\.visualWords = \(text\) => void intoBox\(text\);/);
     });

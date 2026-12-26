@@ -9,6 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCatalogueKeeper } from "../src/ui/harness/lib/catalogue.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ p) => readFileSync(join(ROOT, p), "utf8");
@@ -120,7 +121,7 @@ test("a read the server refused is asked again by no age, only by a refresh; one
 // (fails before: yes — the owner's of 11-10: a model's window tuned, or a list asked again, moved the picker, while the
 // open chat's Context popover kept the window its settings document said before, until its next turn)
 test("a save anywhere and a list asked again re-read the open chat's settings document, so the Context popover's window follows the picker (source contract)", () => {
-  const src = read("src/ui/harness/app.js");
+  const src = appSource();
   assert.match(
     src,
     /onBus\(\(msg\) => \{\s*if \(msg\?\.type !== "config-changed" && msg\?\.type !== "models-discovered"\) return;\s*const chat = chatOf\(state\.currentId\);\s*if \(chat\?\.chainId\) void refreshSessionDoc\(chat\);\s*\}\);/,
@@ -129,7 +130,7 @@ test("a save anywhere and a list asked again re-read the open chat's settings do
 });
 
 test("the harness wires the keeper: a save anywhere, a tab back after 30 s, a tab left open five minutes — and only a painted read auto-picks (source contract)", () => {
-  const src = read("src/ui/harness/app.js");
+  const src = appSource();
   assert.match(src, /onBus\(\(msg\) => \{ if \(msg\?\.type === "config-changed" \|\| msg\?\.type === "models-discovered"\) catalogue\.refresh\(\); \}\);/, "the dashboard's save, and the discovery a save started (Providers P0), reach the picker");
   assert.match(src, /addEventListener\("visibilitychange", \(\) => \{ if \(document\.visibilityState === "visible"\) catalogue\.refreshIfOlder\(30_000\); \}\);/);
   assert.match(src, /setInterval\(\(\) => \{ if \(document\.visibilityState === "visible"\) catalogue\.refreshIfOlder\(5 \* 60_000\); \}, 60_000\);/);

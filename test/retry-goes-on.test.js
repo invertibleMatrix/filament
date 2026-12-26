@@ -15,6 +15,7 @@ import { removeDirs, until } from "./helpers/wait.js";
 import { world } from "./fixtures/memory-world.mjs";
 import { MemoryTrace, withTrace } from "../src/services/memory/trace.js";
 import { projectIdOf } from "../src/core/project-id.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @param {any} m */
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => b.text).join("\n"));
@@ -25,7 +26,7 @@ const resultsOf = (m) => (Array.isArray(m?.content) ? m.content.filter((/** @typ
 
 // (fails before: yes — the page's Retry posted the words alone, naming no turn)
 test("the page's Retry and Continue on name the failed turn whose message they send again", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const again = app.slice(app.indexOf("function sendAgain(chat, turn, o = {}) {"), app.indexOf("\n}\n", app.indexOf("function sendAgain(chat, turn, o = {}) {")));
   // A failed turn names itself; a row a card stopped names the failed turn it went on from, never its own guessed number.
   assert.match(again, /const n = Number\.isInteger\(turn\.continues\) \? turn\.continues : turn\.status === "error" && !turn\.askedAt \? Number\(turn\.n\) : NaN;/);

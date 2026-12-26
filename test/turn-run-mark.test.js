@@ -14,6 +14,7 @@ import { createRunLog } from "../src/services/runs.js";
 import { createEventBus } from "../src/services/events.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 import { removeDirs } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 describe("the reply's head and the transcript say which turns have a run", () => {
   /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
@@ -112,7 +113,7 @@ test("the run log has a run exactly where getRun would answer: in memory, on dis
 test("the page looks a run up only where the head or the row said one exists", () => {
   const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
   assert.ok(/run: res\.headers\.get\("x-filament-run"\) === "1"/.test(api), "postTurn reads the mark");
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.ok(/if \(marks\.runEvents\) carried = true;\s*else if \(marks\.run\) detectRun\(id\);/.test(app), "live: a lookup only when the head names a run");
   assert.ok(/hasRun = marks\.run;[\s\S]*if \(turn\.requestId && hasRun && !detected\) await detectRun\(turn\.requestId\);/.test(app), "and the second chance at the end likewise");
   const history = readFileSync("src/ui/harness/conversation/history.js", "utf8");

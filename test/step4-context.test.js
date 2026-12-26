@@ -24,6 +24,7 @@ import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";
 import { autofit as autofitStage } from "../src/app/pipeline/stages/autofit.js";
 import { derivedOf } from "../src/ui/lib/settings/editor.js";
+import { appSource } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ p) => readFileSync(join(ROOT, p), "utf8");
@@ -552,7 +553,7 @@ describe("Step 4: the widget system", () => {
   });
 
   test("placing a compaction busts the compose cache even when the settings and turn count stay the same", () => {
-    const src = read("src/ui/harness/app.js");
+    const src = appSource();
     const at = src.indexOf("async function compactNow");
     const block = src.slice(at, src.indexOf("\n}\n", src.indexOf("async function compactAsk", at)));
     // Compact now places its row through the one function a command's compaction uses too (HarnessV3-Launch RD-D4).

@@ -3,9 +3,9 @@
 // paused for a yes while its source chat was shown, and the header took the crafter's title over the source chat's).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { appSource } from "./helpers/page-source.js";
 
-const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+const app = appSource();
 
 // (fails before: yes — the turn's end called setTitle(chat) for whichever chat it ended in)
 test("a turn's end sets the title only for the chat on screen", () => {

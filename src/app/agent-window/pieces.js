@@ -139,7 +139,7 @@ export function textPieces(text, { part, label, ref, at, from: begins = 0, mine,
   if (!text.trim()) return [];
   const when = at ? { at } : {};
   /** @param {number} from @param {number} to @param {Part} p @param {string} l @param {boolean} [back] @returns {Piece[]} */
-  const cut = (from, to, p, l, back) => {
+  const pieces = (from, to, p, l, back) => {
     const words = text.slice(from, to);
     if (!words.replace(/[\s\-—]+/g, "")) return [];
     const whole = !begins && from === 0 && to === text.length;
@@ -148,18 +148,18 @@ export function textPieces(text, { part, label, ref, at, from: begins = 0, mine,
   const spans = filamentSpans(text, mine);
   if (all) {
     // The log of what Filament said is complete from when it began: a hook's answer it does not hold since is another's.
-    if (!spans.length && mine?.since && at && at > mine.since) return cut(0, text.length, part, label);
-    return cut(0, text.length, "filament", wordsLabel(text), BACK.test(text.slice(0, 400)));
+    if (!spans.length && mine?.since && at && at > mine.since) return pieces(0, text.length, part, label);
+    return pieces(0, text.length, "filament", wordsLabel(text), BACK.test(text.slice(0, 400)));
   }
   /** @type {Piece[]} */
   const out = [];
   let from = 0;
   for (const s of spans) {
-    out.push(...cut(from, s.from, part, label));
-    out.push(...cut(s.from, s.to, "filament", s.label, s.back));
+    out.push(...pieces(from, s.from, part, label));
+    out.push(...pieces(s.from, s.to, "filament", s.label, s.back));
     from = s.to;
   }
-  out.push(...cut(from, text.length, part, label));
+  out.push(...pieces(from, text.length, part, label));
   return out;
 }
 

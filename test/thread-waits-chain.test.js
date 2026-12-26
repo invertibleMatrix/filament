@@ -10,12 +10,12 @@
 // (fails before: yes — the tab made the thread with the list's chain, empty or the chat left's; the tile likewise)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createSideView } from "../src/ui/harness/views/side.js";
 import { threadOnceListed } from "../src/ui/harness/panes/thread.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { agentRow, sideIO, sideSeams } from "./helpers/side-view.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** The tab with the list's chain as `chain()` says it, and the chat it shows, whose chain is c1. @param {() => string} chain */
 function tabOf(chain) {
@@ -121,7 +121,7 @@ test("a tile beside the chat: Loading until the list is its chat's — none, the
 });
 
 test("app.js's thread tile waits through `threadOnceListed`, asking whether the list is the open chat's own at each change", () => {
-  const src = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const src = appSource();
   const tile = src.slice(src.indexOf("  thread: {\n    render: (body, id, head) => {"), src.indexOf("    label: (id) => {"));
   assert.match(tile, /const c = String\(chatOf\(state\.currentId\)\?\.chainId \|\| ""\);\n\s+return !!c && subagentStore\.chainId\(\) === c;/);
   assert.match(tile, /const held = threadOnceListed\(body, \{\n\s+id,\n\s+mine,\n\s+onChange: \(fn\) => subagentStore\.onChange\(fn\),/);

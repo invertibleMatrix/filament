@@ -15,6 +15,7 @@ import { archivedRows, roundRows } from "../src/ui/harness/conversation/tools/re
 import { chipActions, statusOf } from "../src/ui/harness/conversation/tools/layout.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { readFileSync } from "node:fs";
+import { appSource } from "./helpers/page-source.js";
 
 /** A sub-agent row as the list route answers it. @param {Record<string, any>} o */
 const row = (o) => ({ id: "sa_1", status: "running", startedAt: 1000, team: null, progress: null, exchanges: [{ startedAt: 1000, endedAt: null }], ...o });
@@ -166,7 +167,7 @@ describe("HarnessV4_Tasks U1: a task's failures and its send-back", () => {
 
   // (fails before: yes — the page had no send-back of its own)
   test("the page's wiring (source contract): the door, the graph it answers, and the turn that starts the work where none runs", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /\/graph\/tasks\/\$\{encodeURIComponent\(id\)\}\/start`, \{ method: "POST", body: fresh \? \{ fresh: true \} : \{\} \}\)/);
     assert.match(app, /if \(out\.graph\) takeGraph\(chat, out\.graph\);/, "the click's own change draws, feed or no feed");
     assert.match(app, /const carries = out\.waits === "turn" && chatOf\(state\.currentId\) === chat && !composer\.live\(\)\.streaming && !asksYou\(newestOnRecord\(chat\.turns\)\);/, "only where no turn runs and nothing waits for an answer; a held graph is left to the developer");
@@ -246,7 +247,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       chipActions.subagentRow = null;
       doc.restore();
     }
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /chipActions\.subagentRow = \(id\) => \(holdsShown\(subagentStore\) \? subagentStore\.row\(id\) : null\);/);
     assert.match(app, /transcript\.paintOrders\(\);\n\s*transcript\.paintAgentEnds\(\);/, "each change of the session's list");
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
@@ -288,7 +289,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       chipActions.subagentsKnown = null;
       doc.restore();
     }
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /chipActions\.subagentsKnown = \(\) => holdsShown\(subagentStore\) && subagentStore\.known\(\);/);
     assert.match(app, /agentRows: \(\) => subagentStore\.rows\(\),\n\s*agentRowsKnown: \(\) => subagentStore\.known\(\),/);
     const store = readFileSync("src/ui/harness/lib/subagents.js", "utf8");
@@ -355,7 +356,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       chipActions.subagentLogged = null;
       doc.restore();
     }
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /chipActions\.subagentLogged = \(sub\) => subagentStore\.logged\(sub\);/);
     assert.match(app, /agentRowsKnown: \(\) => subagentStore\.known\(\),\n\s*agentLogged: \(sub\) => subagentStore\.logged\(sub\),/);
     // The store asks each run once, tells its listeners when the answer is in, and drops another session's answer.
@@ -481,7 +482,7 @@ describe("a sub-agent's row is a button that opens its thread on the right", () 
 
   // The page's own opener, run from its source with stand-ins for what it reaches.
   test("on the page: beside the chat while Filament holds it; one cleaned up says so and opens nothing", async () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     const at = app.indexOf("chipActions.openSubagent = async (id) => {");
     const src = app.slice(at, app.indexOf("\n};\n", at) + 4);
     assert.ok(at > 0, "found the opener");

@@ -18,6 +18,7 @@ import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
+import { appSource } from "./helpers/page-source.js";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 /** @param {string} f */
@@ -606,7 +607,7 @@ describe("the Browser pane", () => {
 
 // (fails before: yes — nothing wired a tab on top)
 test("the page's wiring: the pane host tells the views host, the views host draws the pane host's frame; the chat's address keeps the pane on top; no box under it, what waits for you kept", () => {
-  const app = src("app.js");
+  const app = appSource();
   assert.match(app, /top: \{ show: \(id\) => views\.showTop\(id\), moved: \(\) => views\.topsMoved\(\) \},/);
   assert.match(app, /top: \{ el: rail\.topFrame, list: \(\) => rail\.tops\(\), show: \(id\) => rail\.showTop\(id\), back: \(id\) => rail\.fromTop\(id\) \},/);
   assert.match(app, /if \(!\(route\.view === "chat" && topOf\(viewOf\(open\)\)\)\) views\.show\(route\.view\);/, "back from Settings, the pane is still on screen");

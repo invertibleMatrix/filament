@@ -6,9 +6,9 @@
 // A file of its own: the page's one events stream and its API's `fetch` are the first bar's of a file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Every element under `el` that wears the class, in order. @param {any} el @param {string} cls @returns {any[]} */
 const all = (el, cls) => [...(el.classList?.contains(cls) ? [el] : []), ...[...(el.children || [])].flatMap((k) => all(k, cls))];
@@ -139,7 +139,7 @@ test("the bar reads the chats a change names alone, the whole list where it name
 
 // (fails before: yes — the review of 11-30: a send's end in the open chat, the commonest turn's end, read the whole list)
 test("a send's end reads its chat's row alone", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const start = app.indexOf("  const undone = chat.undoneIds || new Set();");
   const stop = app.indexOf("\n}", start);
   assert.ok(start >= 0 && stop > start);

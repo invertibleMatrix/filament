@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { GUEST_COVERS, PLACE_MS, chainOfHash, createDeskGuest } from "../src/ui/harness/lib/desk-guest.js";
 import { DESK_KEYS } from "../src/ui/harness/lib/chat-only.js";
 import { SHORTCUTS } from "../src/ui/harness/shortcuts.js";
+import { appSource } from "./helpers/page-source.js";
 
 const COL = { left: 280, top: 0, width: 1160, height: 920 };
 const STUDIO = { id: "m-studio", name: "Studio", flags: ["remote-key", "chat-only"] };
@@ -385,13 +386,13 @@ test("the chat an address names", () => {
 test("the keys the chat alone hands the desk are shortcuts of the page's own, each run by the page's key handler", () => {
   const ids = new Set(SHORTCUTS.map((s) => s.id));
   for (const k of DESK_KEYS) assert.ok(ids.has(k), k);
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const runs = app.slice(app.indexOf("function onShortcutKey("), app.indexOf("}[id];", app.indexOf("function onShortcutKey(")));
   for (const k of DESK_KEYS) assert.ok(runs.includes(/^[a-z]+$/.test(k) ? `    ${k}: ` : `    "${k}": `), `${k} runs here`);
 });
 
 test("app.js: the desk's guest made on This computer's own page alone, over the shell's column; a chat of its own chosen lets it go; a key handed over is run", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   for (const said of [
     'import { createDeskGuest } from "./lib/desk-guest.js";',
     "if (!ALONE && !POPPED) {\n  const machines = /** @type {any} */ (globalThis).filamentMachines;\n  deskGuest = createDeskGuest({\n    bridge: machines,\n    stage: shell.contentCol,",

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { LEARN_PROMPT } from "../src/services/memory/learn.js";
 import { endedCompactions } from "../src/ui/harness/conversation/history.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A message's text blocks, joined. @param {any} m */
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content || []).filter((b) => b?.type === "text").map((b) => b.text).join(""));
@@ -115,7 +116,7 @@ describe("/compact where Filament composes the turn: Compact now, by the session
 test("the page places a compaction a command wrote in its own turn as soon as the turn ends, with its Undo, as Compact now's", () => {
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   assert.match(timeline, /if \(row\) turn\.compactions = endedCompactions\(tr\.boundaries, row, isCommand\);/);
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const settled = app.indexOf("composer.settled(turn.status);");
   const ended = app.slice(settled, app.indexOf("if (chat.hydrateAfterSend)", settled));
   assert.match(ended, /if \(turn\.compactions\?\.length\) \{\s*for \(const b of turn\.compactions\) placeCompaction\(chat, sentSince && b\.undoable \? \{ \.\.\.b, undoable: false \} : b\);\s*widgets\.paint\(\);\s*\}/);

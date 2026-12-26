@@ -17,6 +17,7 @@ import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/route
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { every, one, settle } from "./helpers/agents-page.js";
+import { appSource } from "./helpers/page-source.js";
 
 const T = Date.UTC(2026, 11, 1, 12, 0);
 const MIN = 60_000;
@@ -619,7 +620,7 @@ test("the page is the Library's, its row in the left bar shows every account, an
   const bar = readFileSync("src/ui/harness/sidebar.js", "utf8");
   assert.match(bar, /\{ id: "accounts", label: "Accounts & limits", icon: "gauge"/);
   assert.match(bar, /const g = limitsGlance\(cb\.limits\?\.rows\(\) \|\| \[\]\);/);
-  assert.match(readFileSync("src/ui/harness/app.js", "utf8"), /limits: accountKeeper,/);
+  assert.match(appSource(), /limits: accountKeeper,/);
   assert.match(readFileSync("src/ui/harness/settings/agents.js", "utf8"), /routeFor\("library", \{ page: "accounts" \}\) \}, "Library › Accounts & limits"\)/);
 });
 

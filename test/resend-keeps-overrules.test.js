@@ -5,9 +5,9 @@
 // heard the person overrule the saved agent, and its card never said so).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { lift } from "./helpers/app-lift.js";
 import { againOf } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** sendAgain over a stand-in sendMessage that keeps what it was asked; the card's chat is the one shown. */
 const page = () => {
@@ -62,7 +62,7 @@ test("a card's answer that waits in the chat's queue for a turn begun meanwhile 
 });
 
 test("pins: every way on goes through sendAgain", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   // The card's answers, the switch's, Retry and a model chosen anew: none sends a stopped turn's message by itself.
   const direct = [...app.matchAll(/sendMessage\(again\.text/g)].length;
   assert.equal(direct, 1, "sendAgain alone sends a turn's message again");

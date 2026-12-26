@@ -4,8 +4,8 @@
 // disappear"): how many results wait sealed for the chat's agent and whose the oldest is, gone as it opens them.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 const ADDED = ["EventSource", "addEventListener", "requestAnimationFrame", "cancelAnimationFrame"].filter((k) => !(k in g));
@@ -125,7 +125,7 @@ test("the store keeps the session's sealed envelopes whole, oldest first, and sa
 });
 
 test("the page wires it: over the box, painted from the shown chat's list as it moves", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /const envelopeLine = createEnvelopeLine\(\);\ncomposer\.asks\.append\(envelopeLine\.el\);\nsubagentStore\.onChange\(\(moved\) => \{ if \(moved\.list\) envelopeLine\.paint\(envelopeLineOf\(subagentStore\.envelopes\(\)\)\); \}\);/);
   // (fails before: yes — the owner's of 12-03: the Plan's Still open card heard nothing of an envelope sealed or opened)
   assert.match(app, /\nsubagentStore\.onChange\(\(moved\) => \{ if \(moved\.list && keepSealed\(subagentStore\.chainId\(\), subagentStore\.envelopes\(\)\)\) views\.pulse\(\); \}\);/, "the Plan's card asked again as the list moves");

@@ -20,6 +20,7 @@ import { READ_ONLY_LIFTED_WORDS, READ_ONLY_WORDS } from "../src/core/mode-words.
 import { MODES, switchAnswer, switchWords } from "../src/ui/harness/composer/mode.js";
 import { postTurn, setInboundKey } from "../src/ui/harness/lib/api.js";
 import { removeDirs } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
@@ -597,7 +598,7 @@ describe("switchAnswer: what the page sends when the switch moves while a permis
   });
   // (fails before: yes — the page's switch wrote the setting and nothing else)
   test("the page sends it after the switch's write succeeds, marked as a switch", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.ok(/switchAnswer\(/.test(app), "the page asks switchAnswer");
     assert.ok(/modeSwitch: true/.test(app), "and marks the send as a switch");
   });

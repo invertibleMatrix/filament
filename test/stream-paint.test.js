@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { STREAM_DRAW_MS } from "../src/ui/harness/lib/stream-pace.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
@@ -190,7 +191,7 @@ test("a growing reply is drawn at once, then once a pace from its newest words; 
 
 // (fails before: yes — the page let go of a live view with the reply's last words held back by its pace)
 test("the page draws the words the pace holds back wherever it lets go of a live view", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /if \(chat\.live !== live\) return;\n {4}runDraw\.now\(\);[^\n]*\n {4}transcript\.flushBlocks\(live\);/, "a followed turn's settle");
   assert.match(app, /const letLiveGo = \(said\) => \{\n {4}runDraw\.now\(\);\n {4}transcript\.flushBlocks\(live\);/, "a send that hands its turn over");
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");

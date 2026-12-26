@@ -14,6 +14,7 @@ import { inputBlock, permissionBlock } from "../src/ui/harness/conversation/inte
 import { alignEvents, offerWords, pauseOf } from "../src/ui/harness/lib/labels.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
+import { appSource } from "./helpers/page-source.js";
 
 describe("the call, read one way", () => {
   // (fails before: yes — there were no options to read)
@@ -191,7 +192,7 @@ describe("the page carries the choices to the block", () => {
   // (fails before: yes — the live ask and the reloaded pause both reached the block without them)
   test("the live ask and the reloaded pause hand them to the block, each as the turn's pause (pinned in the page's source)", () => {
     assert.match(read("src/ui/harness/conversation/timeline.js"), /api_\.setPaused\(turn, pauseOf\(lastAsk\)\)/);
-    assert.match(read("src/ui/harness/app.js"), /last\.paused = pauseOf\(chat\.paused\)/);
+    assert.match(appSource(), /last\.paused = pauseOf\(chat\.paused\)/);
   });
 
   // (fails before: yes — the block took the turn's newest permission-offer event instead, and a reload had none; and,

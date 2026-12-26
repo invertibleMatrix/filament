@@ -5,10 +5,10 @@
 // look now goes out once a moment, and afresh at each turn's end.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { apiShared } from "../src/ui/harness/lib/api.js";
+import { appSource } from "./helpers/page-source.js";
 
-const src = readFileSync("src/ui/harness/app.js", "utf8");
+const src = appSource();
 
 /**
  * The page's loadGoal, lifted out and run against a stub api, through the page's own shared read (HarnessV4_Tasks

@@ -99,7 +99,7 @@ export async function usageOver({ store, calls, memory = false }, { from = null,
   };
 
   const days = Object.keys(store.days).filter((d) => midnight(d, 1) > start && midnight(d) < end).sort();
-  const cut = (/** @type {string} */ d) => midnight(d) < start || midnight(d, 1) > end;
+  const isCut = (/** @type {string} */ d) => midnight(d) < start || midnight(d, 1) > end;
   const newest = new Set(filtered ? days.slice(-FILTER_DAYS) : []);
 
   const until = Math.min(end, now);
@@ -123,7 +123,7 @@ export async function usageOver({ store, calls, memory = false }, { from = null,
     const unsplit = { days: 0, requests: 0, last: "" };
     let n = 0;
     for (const day of days) {
-      if (fine || cut(day) || newest.has(day)) {
+      if (fine || isCut(day) || newest.has(day)) {
         if (++n % DAYS_A_TURN === 0) await new Promise((r) => setImmediate(r));
         const rows = rowsOf(day);
         if (complete(day, rows)) {
@@ -132,13 +132,13 @@ export async function usageOver({ store, calls, memory = false }, { from = null,
             const s = fine ? slotsOf[Math.floor((r.t - first.getTime()) / (step * MINUTE))] : null;
             if (s) intoSlot(s, r);
           }
-          if (filtered || cut(day)) {
+          if (filtered || isCut(day)) {
             for (const r of mine) out.add(recordOf(r));
             continue;
           }
         } else short.push(day);
       }
-      if (cut(day)) whole.push(day);
+      if (isCut(day)) whole.push(day);
       if (!filtered) {
         out.days[day] = store.days[day];
         continue;
@@ -158,7 +158,7 @@ export async function usageOver({ store, calls, memory = false }, { from = null,
   if (calls && short.some((d) => calls.mayFill(midnight(d, 1)))) {
     const filled = calls.fill();
     // A span cut at a minute waits for its calls' times; one of whole days is right without them.
-    if (short.some(cut)) {
+    if (short.some(isCut)) {
       await filled;
       ({ short, ...counted } = await count());
     } else filling = true;

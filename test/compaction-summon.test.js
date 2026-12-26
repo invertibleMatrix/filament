@@ -17,6 +17,7 @@ import { APP_SRC, lift } from "./helpers/app-lift.js";
 import { isClientView } from "../src/ui/harness/widgets/compaction.js";
 import { asksYou } from "../src/ui/harness/lib/agent-words.js";
 import { newestOnRecord } from "../src/ui/harness/conversation/history.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @param {string} rel */
 const source = (rel) => readFileSync(new URL(`../src/ui/harness/${rel}`, import.meta.url), "utf8");
@@ -147,7 +148,7 @@ test("the box takes the word before anything is sent, and puts the draft back wh
 });
 
 test("the page brings it up with the ring's figures, keeps it on the chat, and answers it as the card before a message is answered", () => {
-  const app = source("app.js");
+  const app = appSource();
   assert.match(app, /onCompactionCard: \(\{ message, files \}\) => summonCompactionCard\(message, files\),/);
   const summon = app.slice(app.indexOf("function summonCompactionCard(message, files) {"), app.indexOf("function switchAccount("));
   assert.match(summon, /if \(!chat\?\.chainId\) \{\n\s+toast\("Nothing to compact yet/, "no session: nothing to compact");

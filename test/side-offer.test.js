@@ -26,6 +26,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp, fakeUpstream, anthropicReply, FIXTURES } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** The smudge filter that holds a copy's checkout at a gate (`bigRepo`). */
 const GATE = join(FIXTURES, "gate-smudge.mjs");
@@ -552,7 +553,7 @@ describe("the page", () => {
 
   // (fails before: yes — the review of 11-03: the card took the chat's model alone, where the sheet falls back on the box's)
   test("the card's model is the chat's, else the box's in the chat shown, as the side-run sheet's", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /sideActions\.model = \(chainId\) => \{\s+const chat = chatByChain\(chainId\);\s+return baseModelOf\(chat\?\.model \|\| \(chat && chat === chatOf\(state\.currentId\) \? composer\.modelName\(\) : ""\) \|\| ""\);\s+\};/);
   });
 

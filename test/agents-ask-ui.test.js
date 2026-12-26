@@ -18,6 +18,7 @@ import { CLOSED_CHATS_MAX, CLOSED_PER_CHAT_MAX, createClosedCards } from "../src
 import { subagentViewFact } from "../src/ui/harness/lib/labels.js";
 import { readFileSync } from "node:fs";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
+import { appSource } from "./helpers/page-source.js";
 
 const store = createAgentCardStore({ dataDir: null });
 /** @param {string} tag @returns {any} */
@@ -89,13 +90,13 @@ describe("the line over the composer", () => {
     assert.equal(askLineWords({ to: [reviewer, seeing("product")], question: "what broke?", files: 0, pictures: 0 }, facts()).facts[1], "sees this session, 38k tokens", "the same view, said once");
     const slash = readFileSync(new URL("../src/ui/harness/composer/slash.js", import.meta.url), "utf8");
     assert.ok(slash.includes('kind === "@" && withAgents ? h("span", { class: "slash-key slash-tip" }, h("kbd", {}, "since:v1.2"), "after a tag: it reads the changes since then") : null'), "the @ panel's foot names the token");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.ok(app.includes("as: tags, ...(models ? { models } : {}), ...(images.length ? { images } : {}), ...(changes ? { changes } : {}) });"), "and the send carries it");
   });
 
   // (fails before: yes — the line asked for every size the route knows, the folder's uncommitted patch among them)
   test("the line asks for the sizes it shows, and for no change's", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /subagentRoutes\(chain\)\.views\(\{ changes: false \}\)\.then\(\(v\) => \{\s*\n\s*if \(askSizes\.chain !== chain\) return;/);
     const routes = readFileSync(new URL("../src/ui/harness/lib/subagents.js", import.meta.url), "utf8");
     assert.ok(routes.includes('const r = await api(`${base}/views${changes ? "" : "?changes=0"}`);'));
@@ -190,8 +191,8 @@ describe("the line over the composer", () => {
     // The composer hands the models on, and the app asks the one agent on each.
     const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
     assert.match(read("src/ui/harness/composer/composer.js"), /changes: who\.changes, files, \.\.\.\(who\.models \? \{ models: who\.models \} : \{\}\) \}\)/);
-    assert.match(read("src/ui/harness/app.js"), /as: tags, \.\.\.\(models \? \{ models \} : \{\}\),/);
-    assert.match(read("src/ui/harness/app.js"), /families: poolFamilies\(poolRows\(chat\?\.view\?\.settings\?\.effective\?\.subagents\?\.pool\),/);
+    assert.match(appSource(), /as: tags, \.\.\.\(models \? \{ models \} : \{\}\),/);
+    assert.match(appSource(), /families: poolFamilies\(poolRows\(chat\?\.view\?\.settings\?\.effective\?\.subagents\?\.pool\),/);
   });
 
   test("drawn over the box for an addressed draft, gone for any other; the stop shows stronger once Enter met it", () => {
@@ -475,7 +476,7 @@ describe("a saved agent's card in the chat", () => {
       assert.ok(menuOf.includes("{ label: `Show ${a.hidden.n} hidden agent card${a.hidden.n === 1 ? \"\" : \"s\"}`, icon: \"eye\", desc: \"the cards you hid come back where they were\", onClick: () => a.hidden?.show() }"));
       const header = readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8");
       assert.ok(header.includes("hidden: { n: cb.closedCards?.() ?? 0, show: () => cb.onShowClosedCards?.() }"), "the header's hand");
-      const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+      const app = appSource();
       assert.ok(app.includes("if (closedCards.reopen(chatOf(state.currentId)?.chainId)) subagentStore.touch();"), "brought back, every card paints again");
       // Hidden, its answer is seen: the Agents tab's number goes down by it (views/side.js `seen`, test/harness-side.test.js).
       assert.match(app, /close: \(id, exchange\) => \{\n {4}closedCards\.close\(chatOf\(state\.currentId\)\?\.chainId, id, exchange\);\n {4}views\.side\.seen\(id, exchange\);\n {2}\},/);
@@ -561,7 +562,7 @@ describe("a saved agent's card in the chat", () => {
       assert.equal(closed.count("ch_1"), 2, "a row that left the document stands nowhere");
       // The page tells the store which chat's card stands, as it tells it which chat's card closed; a row that leaves the
       // document lets go of its word (lib/follow-drawn.js `gone`).
-      const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+      const app = appSource();
       assert.match(app, /standing: \(row, id, exchange, on\) => closedCards\.standing\(chatOf\(state\.currentId\)\?\.chainId, row, id, exchange, on\),/);
       const card = readFileSync(new URL("../src/ui/harness/conversation/agent-card.js", import.meta.url), "utf8");
       assert.ok(card.includes("follow(row, paint, () => chipActions.cardClosed?.standing?.(row, id, exchange, false));"));
@@ -603,7 +604,7 @@ describe("a saved agent's card in the chat", () => {
       assert.equal(createClosedCards({ get: (k) => kept.get(k) ?? null, set: () => {} }).closeOnce("ch_1", "sa_1", 0), false, "after a reload too");
       assert.deepEqual([reachedAgent(ended({ delivery: "auto" }), 0), reachedAgent(ended({ delivery: "tool" }), 0), reachedAgent(working(), 0), reachedAgent(null, 0)], [true, false, false, false], "the main agent's own call's answer is its call's card");
       // The page closes it unseen, and reads the list again as the main agent reads reports.
-      const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+      const app = appSource();
       assert.ok(app.includes("handedOn: (id, exchange) => closedCards.closeOnce(chatOf(state.currentId)?.chainId, id, exchange),"));
       const store = readFileSync(new URL("../src/ui/harness/lib/subagents.js", import.meta.url), "utf8");
       assert.ok(store.includes(`msg?.type === "subagent-read"`));
@@ -635,7 +636,7 @@ describe("a saved agent's card in the chat", () => {
     assert.equal(closed.closeThread(null, row("done", 5), () => true), false, "no chat, nothing");
     // The page: the Agents tab's word that a finished agent's thread is in sight, the cards the chat holds by their marks,
     // and the cards drawn again where any left.
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.ok(app.includes("opened: (row) => chipActions.cardClosed?.openedThread?.(row),"), "the Agents tab tells it");
     assert.ok(app.includes("const holds = (/** @type {number} */ i) => { const m = chipActions.cardMarks?.(row.id, i) || {}; return !!(m.dispatch || m.arrival); };"), "a card the chat holds, by its marks");
     assert.ok(app.includes("if (closedCards.closeThread(chatOf(state.currentId)?.chainId, row, holds)) subagentStore.touch();"), "the cards drawn again");

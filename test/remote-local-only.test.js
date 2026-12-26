@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked of the server, in order: its method and address. @type {string[]} */
@@ -461,7 +462,7 @@ describe("in a stand-in page", () => {
 
   // (fails before: yes — the project folder's Browse… asked the dialog alone, and the page never heard where it stood)
   test("the chat's project folder: Browse… is the same act, with its list in the dialog; the page hears where it stands from /api/state", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     const from = app.indexOf("function pickProjectFolder()");
     const pick = app.slice(from, app.indexOf("\n}\n", from));
     assert.match(pick, /const dirs = h\("div", \{ class: "browse-dirs hidden" \}\);/);

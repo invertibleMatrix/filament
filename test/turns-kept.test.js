@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { nearByHand } from "./helpers/near.js";
 import * as history from "../src/ui/harness/conversation/history.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A turn as the transcript lists it. @param {number} n @param {Record<string, any>} [more] */
 const said = (n, more = {}) => ({ n, turnId: `t${n}`, requestIds: [`req-${n}`], user: { role: "user", content: [{ type: "text", text: `turn ${n}` }] }, final: { role: "assistant", content: [{ type: "text", text: `Turn ${n} done.` }] }, ...more });
@@ -308,7 +309,7 @@ test("the rail's turn on screen is read in the chat's order however its rows wer
   const src = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   assert.match(src, /const tops = \(turnTops \|\|= shownTurns\(\)\.map\(\(t\) => view\.get\(t\)\?\.root\.offsetTop \?\? -1\)\);/);
   assert.match(src, /dropTurn\(turn\) \{\s+const v = view\.get\(turn\);\s+if \(!v\) return;\s+dropView\(turn, v\);/, "a row taken out alone is let go as any other");
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /const turns = withReadRuns\([^\n]+\n\s+\/\/ [^\n]+\n\s+for \(const t of turns\) if \(t\.paused\) t\.paused = null;/, "a question a kept turn held is the read's to say again");
 });
 
@@ -354,7 +355,7 @@ test("a row of the chat drawn just before follows its store on the shelf, deaf, 
 // back from the shelf, read the chat it came from: its list said this chat's sub-agent was gone, and the row let go of the
 // files it had waiting, for good)
 test("what a store that follows one chat says of the chat on screen is not known until it holds that chat", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /const holdsShown = \(store\) => \{\s+const chat = chatOf\(state\.currentId\);\s+return !!chat\?\.chainId && String\(store\.chainId\(\) \?\? ""\) === String\(chat\.chainId\);\s+\};/);
   for (const said of [
     /chipActions\.subagentDelivery = \(id, exchange\) => \{\s+const row = holdsShown\(subagentStore\) \? subagentStore\.row\(id\) : null;/,

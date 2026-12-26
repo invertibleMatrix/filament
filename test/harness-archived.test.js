@@ -4,10 +4,10 @@
 // words when nothing is archived. Built on the stub document over a scripted admin API that keeps the archive's state.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { renderArchived, NOTHING_ARCHIVED, chatMeta, projectMeta } from "../src/ui/harness/settings/archived.js";
 import { DESCRIPTIONS, SECTIONS } from "../src/ui/harness/settings/page.js";
+import { appSource } from "./helpers/page-source.js";
 
 const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
@@ -184,7 +184,7 @@ test("an open archived chat's header menu offers Unarchive: it brings the chat b
     assert.deepEqual([asked.at(-1)?.[0], chat.archived, moved], ["POST", true, 2]);
     assert.deepEqual(items().map(label).filter((l) => /archive/i.test(String(l))), ["Unarchive"]);
     // The page reads whether the chat shown is archived with its goal, as the server says it (GET /sessions/:id/goal).
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /const truth = await apiShared\(`\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/goal`[^\n]*\n[^]{0,400}?\n    chat\.archived = !!truth\?\.archived;\n/);
   } finally {
     globalThis.fetch = real;

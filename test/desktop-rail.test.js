@@ -19,6 +19,7 @@ import { lanIdentity } from "../src/services/lan-tls.js";
 import { PEER_BYTES, PEER_MS, PEERS_MAX, cappedJson, tailnetFilaments } from "../desktop/lib/tailnet-peers.js";
 import { chatRoute } from "../desktop/lib/watch.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 const ORIGIN = "http://127.0.0.1:20300";
 const T0 = Date.UTC(2026, 10, 6, 12, 0);
@@ -1267,7 +1268,7 @@ describe("the rail, run", () => {
       sessionStorage: { get length() { return store.size; }, key: (/** @type {number} */ i) => [...store.keys()][i], getItem: (/** @type {string} */ k) => store.get(k) ?? null },
     };
     assert.deepEqual(pageKept(vm.runInNewContext(READ_PAGE, page)), { held: true, pairs: [["filament.draft", "a"], ["filament.queue", "[1]"]] });
-    assert.match(readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8"), /\naddEventListener\("filament:keep", \(\) => keepQueues\(true\)\);\n/);
+    assert.match(appSource(), /\naddEventListener\("filament:keep", \(\) => keepQueues\(true\)\);\n/);
   });
 
   test("Ctrl+1..9 from any page of the window shows that slot's machine; other keys are the page's", async () => {

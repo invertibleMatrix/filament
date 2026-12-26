@@ -9,6 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
@@ -128,7 +129,7 @@ test("the session's word heard while the chat is set aside: the chat shown again
 
 // (fails before: yes — the send named the failed turn, and nothing heard where the session went)
 test("the page's send of a Retry hears the session's word on it from the reply's head", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   // The chat's newest turn, failed in Filament's own loop: a coding agent's, or an earlier one, never goes on in its row.
   assert.match(app, /const failedRow = Number\.isInteger\(continues\) \? turnNumbered\(chat\.turns, continues\) : null;\n\s+const goesOnFrom = failedRow\?\.status === "error" && newestOnRecord\(chat\.turns\) === failedRow && !coderNameOf\(chat\) \? failedRow : null;/);
   assert.match(app, /\.\.\.\(goesOnFrom \? \{ goesOn: \{ from: goesOnFrom, went: null \} \} : \{\}\),/, "the Retry's turn names the failed row, unsaid");

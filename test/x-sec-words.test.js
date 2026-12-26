@@ -9,7 +9,7 @@
 // where a Filament runs (startApp) and, for a restart, another one is the machine there (helpers/two-machines.js).
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENTS_CHAT_MACHINES, appliedResult, createSubagentRegistry, remoteAsked } from "../src/app/agent/subagents.js";
@@ -25,6 +25,7 @@ import { startTwoMachines } from "./helpers/two-machines.js";
 import { buttonsOf, fakeH, textOf } from "./helpers/fake-dom.js";
 import { NOW, agentRow, sideIO, sideSeams } from "./helpers/side-view.js";
 import { removeDirs } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 // The page's API keeps the `fetch` it found when it loaded: one that hands each call to the test's stand-in of the
 // moment, the real one else, in place before any of the page loads (its modules are imported after it).
@@ -339,7 +340,7 @@ describe("another machine's words in this Filament's", () => {
     assert.deepEqual(sent.map((s) => s.body), [{ answer: "yes", allow: true, ask: 2 }, { answer: "blue", ask: 3, choice: "2" }]);
     // The page sends the number its card gives, never one the list drew after (each card's own: "each card's press
     // carries the number of the ask it drew", below).
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /await subagentRoutes\(chainId\)\.answer\(id, answerWords\(a\), \{ allow: a\.allow, ask: a\.ask, choice: a\.choice \?\? null \}\);/);
     assert.doesNotMatch(app, /asksDrawn|askOnCard/);
   });

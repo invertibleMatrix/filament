@@ -14,6 +14,7 @@ import { lift } from "./helpers/app-lift.js";
 import { chatCommandOf } from "../src/app/commands/recognize.js";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { appSource } from "./helpers/page-source.js";
 
 const { heldFigure, recordHeld, factsHeld, factsAfterCompaction, windowFacts, contextWidget } = context;
 const { lastReplySpeed, meterTurnOf } = history;
@@ -257,7 +258,7 @@ test("after a compaction the meter reads the server's measure of the next reques
   assert.deepEqual(heldFigure({ facts: after, estimate: 7 }), { tokens: 900, known: true }, "drawn exact, not as an estimate");
   const view = { settings: {}, facts: { context: { window: 10000, usable: 8500, verdict: "over" } } };
   assert.deepEqual(windowFacts(view, { rec: null, facts: after }), { window: 10000, source: null, usable: 8500, verdict: null }, "the last request's verdict is not the next one's");
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /const after = factsAfterCompaction\(p\?\.current\) \|\| factsOfFreshStart\(p\?\.current\);/, "paintMeter reads the preview");
   assert.match(app, /meterTurnOf\(chat\.turns, \(t\) => /, "and judges each turn by what it measured");
   const body = (/** @type {string} */ head) => app.slice(app.indexOf(head), app.indexOf("\n}\n", app.indexOf(head)));

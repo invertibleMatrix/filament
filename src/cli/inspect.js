@@ -3,6 +3,7 @@
 // carries (`filament requests`), everything it did besides (`filament log`), the coding agents' programs it runs
 // (`filament agents running`), what one request would be sent as (`filament routes try`), and memory's backups.
 import { OP_KIND_KEYS } from "../core/op-kinds.js";
+import { clip } from "../core/text.js";
 import { askYes } from "./ask.js";
 import { CliError, EXIT } from "./client.js";
 
@@ -19,10 +20,6 @@ const clock = (at) => {
   if (Number.isNaN(d.getTime())) return "";
   const time = d.toTimeString().slice(0, 8);
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString("en-CA")} ${time}`;
-};
-const cut = (/** @type {any} */ s, /** @type {number} */ most) => {
-  const one = String(s ?? "").replace(/\s+/g, " ").trim();
-  return one.length > most ? `${one.slice(0, most - 1)}…` : one;
 };
 const read = (/** @type {any} */ t) => (t?.input || 0) + (t?.cacheRead || 0) + (t?.cacheWrite || 0);
 const price = (/** @type {any} */ r) => (Number(r.cost) > 0 ? money(r.cost) : Number(r.listCost) > 0 ? `${money(r.listCost)} at list` : "");
@@ -59,13 +56,13 @@ export async function requestsRead(client, words, flags, { table }) {
       ["Read", read(t) && `${n(read(t))} tokens${t.cacheRead ? `, ${n(t.cacheRead)} from the cache` : ""}${t.cacheWrite ? `, ${n(t.cacheWrite)} written to it` : ""}`],
       ["Wrote", t.output && `${n(t.output)} tokens${t.thinking ? `, ${n(t.thinking)} of them thinking` : ""}`],
       ["Cost", price(d)],
-      ["From", d.source === "client" ? cut(d.ua, 100) : d.source],
+      ["From", d.source === "client" ? clip(d.ua, 100) : d.source],
       ["Chat", d.memory?.chain],
       ["Part of", d.agentOf || d.subagentOf],
-      ["Failed with", d.error && cut(d.error, 600)],
-      ["Passed over", (d.failover?.trail || []).map((/** @type {any} */ a) => `${a.upstream}${a.status ? ` ${a.status}` : ""}${a.text || a.reason ? ` (${cut(a.text || a.reason, 80)})` : ""}`).join("; ")],
+      ["Failed with", d.error && clip(d.error, 600)],
+      ["Passed over", (d.failover?.trail || []).map((/** @type {any} */ a) => `${a.upstream}${a.status ? ` ${a.status}` : ""}${a.text || a.reason ? ` (${clip(a.text || a.reason, 80)})` : ""}`).join("; ")],
     ];
-    const changes = (d.changes || []).map((/** @type {any} */ c) => `  ${cut(c, 300)}`);
+    const changes = (d.changes || []).map((/** @type {any} */ c) => `  ${clip(c, 300)}`);
     return { lines: [...facts.filter(([, v]) => v).map(([k, v]) => `${k.padEnd(12)}${v}`), ...(changes.length ? ["What Filament changed or said on the way:", ...changes] : [])], json: d };
   }
   if (sub !== "list") throw new CliError(`filament ${REQUESTS_USAGE}`, EXIT.usage);
@@ -76,7 +73,7 @@ export async function requestsRead(client, words, flags, { table }) {
   const rows = all.filter((r) => (flags.running === true ? r.status === "pending" : flags.failed === true ? !["pending", "ok", "aborted"].includes(r.status) : true)).slice(0, most);
   if (!rows.length) return { lines: [flags.running === true ? "Nothing is running." : flags.failed === true ? "None of the requests kept failed." : "No request yet."], json: [] };
   const said = [["ID", "WHEN", "MODEL", "WENT TO", "FROM", "STANDS", "READ", "WROTE", "TOOK", "COST"], ...rows.map((r) => [
-    r.id, clock(r.ts), cut(r.model, 40), cut(r.upstream, 24), r.source === "client" ? cut(String(r.ua || "a program").split(/[/ ]/)[0], 20) : r.source,
+    r.id, clock(r.ts), clip(r.model, 40), clip(r.upstream, 24), r.source === "client" ? clip(String(r.ua || "a program").split(/[/ ]/)[0], 20) : r.source,
     stands(r), read(r.tokens) ? n(read(r.tokens)) : "", r.tokens?.output ? n(r.tokens.output) : "", took(r.totalMs), price(r)])];
   return { lines: [table(said), "One whole: filament requests show <id>. More: --last <n>; --json has every field."], json: rows };
 }

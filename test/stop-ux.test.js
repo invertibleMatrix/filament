@@ -11,6 +11,7 @@ import { steerWords, alignEvents, toolLabel } from "../src/ui/harness/lib/labels
 import { statusOf, factsOf, refusedWhy } from "../src/ui/harness/conversation/tools/layout.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { archivedStubs, stoppedResult, roundRows } from "../src/ui/harness/conversation/tools/render.js";
+import { appSource } from "./helpers/page-source.js";
 
 describe("the stop bubble", () => {
   test("a stop is a fixed chip with its own states; a stop that found the turn over is no failure", () => {
@@ -90,7 +91,7 @@ describe("a call that never ran (backlog A3: a refused sleep read \"304 chars\")
 
 describe("the Stop button stands down (source contract: the page boots a DOM at import)", () => {
   test("a stop sent puts the button in Stopping…, and the turn's end resets it", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     const at = app.indexOf("async function stopCurrent");
     const block = app.slice(at, at + 3200);
     assert.match(block, /composer\.setStopping\(true, !!chat\.compactAfter\)/, "sending a stop stands the button down");
@@ -104,7 +105,7 @@ describe("the Stop button stands down (source contract: the page boots a DOM at 
   // (fails before: yes — with no turn of its own the page returned without a word: a turn it had lost its hold of ran on
   // under every press of Stop, and a stop the server had nothing to take read as one that landed)
   test("Stop with no turn of the page's asks the session's stop, and says what it found", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     const at = app.indexOf("async function stopCurrent");
     const block = app.slice(at, app.indexOf("const FORCE_OFFER_MS"));
     assert.doesNotMatch(block, /if \(!live\) return;/, "no silent way out");

@@ -5,13 +5,13 @@
 // on the fork, and the fork's own next paint took it away. The header's status now paints only the open chat.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { turnNow } from "../src/ui/harness/lib/overview.js";
 import { waitingOn } from "../src/ui/harness/conversation/waiting-on.js";
 import { threadsWaiting } from "../src/ui/harness/lib/thread-letters.js";
 import * as history from "../src/ui/harness/conversation/history.js";
+import { appSource } from "./helpers/page-source.js";
 
-const src = readFileSync("src/ui/harness/app.js", "utf8");
+const src = appSource();
 
 /** The page's paintStatus, lifted out and run against stubs: what the capsule and the panel were given. */
 function painter(/** @type {Map<string, any>} */ chats, /** @type {{ currentId: string | null }} */ at) {
@@ -27,11 +27,11 @@ function painter(/** @type {Map<string, any>} */ chats, /** @type {{ currentId: 
   /** How many threads the line after it said the chat waits on (lib/thread-letters.js). @type {number[]} */
   const threads = [];
   const paint = new Function(
-    "chatOf", "state", "planRead", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting",
+    "chatOf", "state", "planRead", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "overview",
     `${body}\nreturn paintStatus;`,
   )(
     (/** @type {string | null} */ id) => (id ? chats.get(id) || null : null), state, () => ({ plan: [] }), () => null, () => "",
-    { rows: () => [], queued: () => 0 }, turnNow, sink, sink, () => "", { waitingOn: (/** @type {any} */ w) => waits.push(w), threadsWaiting: (/** @type {number} */ n) => threads.push(n) }, waitingOn, () => {}, history.unsent, threadsWaiting,
+    { rows: () => [], queued: () => 0 }, turnNow, sink, sink, () => "", { waitingOn: (/** @type {any} */ w) => waits.push(w), threadsWaiting: (/** @type {number} */ n) => threads.push(n) }, waitingOn, () => {}, history.unsent, threadsWaiting, { paintLive() {} },
   );
   return { paint, painted, state, waits, threads };
 }

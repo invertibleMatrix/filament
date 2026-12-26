@@ -18,6 +18,7 @@ import { runnerWords } from "../src/ui/harness/lib/thread-letters.js";
 import { refreshThreadsPane, renderThreadsPane, threadCardsHeard } from "../src/ui/harness/panes/threads-pane.js";
 import { createPaneHost } from "../src/ui/harness/panes/pane-host.js";
 import { createPaneButtons } from "../src/ui/harness/panes/pane-buttons.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @typedef {import("../src/ui/harness/lib/threads-pane.js").ChatNow} ChatNow */
 
@@ -784,7 +785,7 @@ test("a thread archived or brought back, as the feed says it: the chats naming i
   assert.deepEqual(lead.threads.started[0], { id: "t1", title: "Docs" }, "as the server names one not archived: no mark at all");
   assert.equal(holdArchived([lead], "t9", true), false, "a chat none names: nothing to paint");
 
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /\n  if \(msg\?\.type === "settings" && msg\.chainId && \(msg\.archived === true \|\| msg\.unarchived === true\)\) \{\n    threadArchivedNow\(String\(msg\.chainId\), msg\.archived === true\);\n    const shown = chatByChain\(String\(msg\.chainId\)\);\n    if \(shown\) shown\.archived = msg\.archived === true;\n  \}\n/, "the chats naming it hold it so, and the chat itself, whose header's menu offers Archive or Unarchive by it");
   assert.match(app, /\nfunction threadArchivedNow\(chain, archived\) \{\n  if \(holdArchived\(\/\*\* @type \{any\} \*\/ \(state\.chats\.values\(\)\), chain, archived\)\) paintThreads\(chatOf\(state\.currentId\)\);\n\}/, "the header's chip, the Threads button and pane painted again");
   assert.match(app, /\nfunction paintThreads\(chat\) \{\n[^]*?\n  threadsSoon\(\);\n\}/, "the button and pane with the chip");
@@ -931,7 +932,7 @@ test("the Threads button shows first while the chat has threads, marked while on
 
 // (fails before: yes — the page had no Threads pane and painted no button for it)
 test("the page wires the pane and its button: a chat-shown pane, painted with the chat, the left bar's moves and the feed's word on thread cards", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /\{ id: "threads", label: "Threads", icon: "messagesSquare", [^\n]*byChat: true,/);
   assert.match(app, /\n  paneButtons\?\.shows\("threads", under\.length > 0, under\.length\);\n  headerModule\.threadsCounted\(!!paneButtons\?\.offers\("threads"\)\);\n  paneButtons\?\.mark\("threads", words\);\n/, "it says how many, and the linked chats' chip leaves them to it");
   assert.match(app, /\n    away: \(\) => linkedOf\(ctx\.chat\)\.archived,\n/, "the pane's archived ones are the chip's");
@@ -962,7 +963,7 @@ test("the page wires the pane and its button: a chat-shown pane, painted with th
 
 // (fails before: yes — the owner's of 12-02: the page handed the Agents tab nothing of the chat's threads)
 test("the page hands the Agents tab the threads its Threads button counts, paints the tab again as they move, and the tab's line opens the Threads pane", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const at = app.indexOf("\nfunction paintThreadsButton() {");
   const paint = app.slice(at, app.indexOf("\n}\n", at) + 3);
   assert.match(paint, /\n  const line = threadsLine\(under\.map\(\(t\) => now\(t\.id\)\)\);\n/, "the same threads the button counts, by the same chat's facts");

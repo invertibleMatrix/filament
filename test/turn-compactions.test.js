@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { stampComposed } from "../src/app/pipeline/stages/composed.js";
 import { agent } from "../src/app/pipeline/stages/agent.js";
 import * as history from "../src/ui/harness/conversation/history.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** The compaction a turn made at its line, and the one it made after it. */
 const LINE = { id: 4, fromTurn: 2, toTurn: 2, kind: "plain", method: "fold" };
@@ -93,7 +94,7 @@ test("a turn's end places the rows of the compactions its record names as a read
 test("a turn's end reads those rows with the transcript's newest rows and places each where a read does", () => {
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   assert.match(timeline, /turn\.composedCompactions = composedCompactions\(tr\.boundaries, turn\.rec\?\.view\?\.compactions\);/);
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /for \(const row of turn\.composedCompactions \|\| \[\]\) \{\s*if \(undone\.has\(Number\(row\.id\)\)\) continue;\s*if \(row\.undoable && !sentSince\) undoOnlyOn\(chat, row\);\s*const placed = row\.undoable && \(sentSince \|\| newerCompaction\(chat\.turns, row\.id\)\) \? \{ \.\.\.row, undoable: false \} : row;\s*(?:\/\/[^\n]*\s*)*\(chat\.rowsHeard \|\|= \[\]\)\.push\(\{ at: Date\.now\(\), row: placed, asRead: true \}\);\s*if \(holdsRow\(chat\.turns, row\)\) continue;\s*const home = placeBoundary\(chat\.turns, placed\);\s*if \(home\) transcript\.drawBoundaries\(home\);\s*\}/);
   assert.ok(!/view\?\.compaction\b/.test(app), "no row is built from one stamp");
 });

@@ -10,6 +10,7 @@ import { compactingParts, compactingRow, ranFor, QUIET_MS } from "../src/ui/harn
 import { compactionWords, compactionFacts, compactionCostWords, undoWords } from "../src/ui/harness/lib/labels.js";
 import { afterCompactionCost } from "../src/ui/harness/conversation/history.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 
 const T0 = 1_800_000_000_000;
 /** What the server says of a compaction, 42 s in. @param {Record<string, any>} [o] */
@@ -130,7 +131,7 @@ describe("where the page wires it", () => {
   });
 
   test("the feed's word of a compaction is kept by its session, and the open chat's is drawn; a chat opened later draws its own", () => {
-    const app = src("app.js");
+    const app = appSource();
     assert.match(app, /onBus\(\(msg\) => \{\s+if \(msg\?\.type !== "compaction-progress" \|\| !msg\.chainId\) return;\s+state\.compactingHeard\.set\(String\(msg\.chainId\), Date\.now\(\)\);\s+noteCompacting\(String\(msg\.chainId\), msg\.progress \|\| null\);\s+\}\);/);
     const select = app.slice(app.indexOf("function selectChat("), app.indexOf("\n}\n", app.indexOf("function selectChat(")));
     assert.match(select, /if \(drawnChat\.chat !== chat \|\| drawnChat\.turns !== chat\.turns\) drawChat\(chat\);\s+paintCompacting\(chat\);/);
@@ -140,7 +141,7 @@ describe("where the page wires it", () => {
   });
 
   test("its stop: the compaction's own where the server says it has one, else the turn's it runs in; a stop the person asked for is no error", () => {
-    const app = src("app.js");
+    const app = appSource();
     const paint = app.slice(app.indexOf("function paintCompacting("), app.indexOf("\n}\n", app.indexOf("function paintCompacting(")));
     assert.match(paint, /if \(p\.stoppable\) return transcript\.compacting\(p, \{ onStop: \(\) => stopCompaction\(chat\), stopTitle: "Stop writing: nothing is compacted" \}\);/);
     assert.match(paint, /if \(chat\.live\) return transcript\.compacting\(p, \{ onStop: \(\) => stopCurrent\(\), stopTitle: "Stop the turn: its compaction stops with it, and your message is not sent" \}\);/);
@@ -150,7 +151,7 @@ describe("where the page wires it", () => {
   });
 
   test("a dropped end leaves no row standing: the five-second resync reads the compactions running now", () => {
-    const app = src("app.js");
+    const app = appSource();
     assert.match(app, /sidebar\.loadHolders\(\)\.then\(\(r\) => \{\s+syncCompacting\(r\);/);
     // The read also sets the running commands right (E38) — and the flows, the Spaces' buttons running (10-29), each
     // chat's work stretch (11-03) and its try again at a failed woken turn (12-02) — before it answers: the window is
@@ -204,7 +205,7 @@ describe("the finished compaction's row", () => {
     assert.deepEqual(turns[2].boundaries[0].detail, { cost }, "a row that kept no figures takes it");
     assert.deepEqual(afterCompactionCost(turns, 4, cost), [], "said again: nothing to draw");
     assert.deepEqual(afterCompactionCost(turns, 99, cost), [], "a row this page does not hold");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /msg\?\.type !== "compaction-cost"[\s\S]{0,700}afterCompactionCost\(chat\.turns, Number\(msg\.id\), msg\.cost\)[\s\S]{0,200}transcript\.drawBoundaries\(t\)/, "the page hears it on the events feed");
   });
 

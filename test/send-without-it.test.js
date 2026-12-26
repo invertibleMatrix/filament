@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { workFold } from "../src/ui/harness/conversation/turn.js";
 import { skipWaitWords, turnPhaseWords } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 // (fails before: yes — the fold said "compacting first — summarizing the history" and offered nothing but the Stop)
 test("the live fold offers Send without it while the turn waits on a summary: pressed once, its click never opens or closes the fold", () => {
@@ -87,7 +88,7 @@ test("a turn waiting on its coding agent's move at this Filament's first start s
 
 test("the page's wiring: the fold gets the skip, the phase shows and hides it, the press posts the route", () => {
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(timeline, /workFold\(turn, \{ onSkip: cb\.onSkipWait \? \(\) => cb\.onSkipWait\?\.\(chat, turn\) : null \}\)/);
   assert.match(timeline, /phase\(turn, phase\) \{[\s\S]{0,200}fold\?\.setSkip\?\.\(turn\.phase\);/);
   assert.match(app, /onSkipWait: \(chat\) => \{[\s\S]{0,120}api\(`\/sessions\/\$\{encodeURIComponent\(String\(chat\.chainId\)\)\}\/wait\/skip`, \{ method: "POST" \}\)\.catch\(\(e\) => toast\(errText\(e\), "err"\)\);/);

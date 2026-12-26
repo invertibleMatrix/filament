@@ -22,6 +22,7 @@ import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { laidOut } from "./helpers/plan-layout.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { atWork, state } from "../src/ui/harness/state.js";
+import { appSource } from "./helpers/page-source.js";
 
 const T0 = 1_000_000;
 /** The page's clock in these tests: 5 min 20.7 s after the graph started. */
@@ -1119,7 +1120,7 @@ describe("TaskGraph G2: the sub-agents' tasks, drawn", () => {
     assert.equal(planOf({ turns: [done, live], live: { turn: live }, graphLive: at(8, ENDED) }, null).graph.rev, 9, "the running turn's newer one");
     // The page keeps the feed's newest per chat, and each running task's newest step — (HarnessV3-Views V3, fails
     // before: yes, against HEAD) read from the sub-agent's whole progress, which the feed carries since V3.
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /for \(const chat of state\.chats\.values\(\)\) if \(chat\.chainId === msg\.chainId\) takeGraph\(chat, msg\.graph\);/);
     assert.match(app, /if \(chat\.graphLive && \(Number\(chat\.graphLive\.rev\) \|\| 0\) >= \(Number\(graph\.rev\) \|\| 0\)\) return;\n\s*chat\.graphLive = graph;/);
     assert.match(app, /\(chat\.taskProgress \|\|= new Map\(\)\)\.set\(String\(msg\.task\), \{ agent: String\(msg\.id \|\| ""\), round: Number\(msg\.progress\?\.round\) \|\| 0, tool: msg\.progress\?\.tool \|\| null[ ,]/);
@@ -1333,7 +1334,7 @@ describe("TaskGraph G3: a review's rounds, drawn", () => {
   // (fails before: yes — G3-7: the feed dropped the call a task's worker asks you about, and the conversation's rows
   // spoke of the agent under a lead, with no words for a stopped review)
   test("the page keeps a task's worker's waiting call from the feed; the conversation's rows speak of whoever plans, a stopped review in its own words", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /tool: msg\.progress\?\.tool \|\| null, asking: msg\.progress\?\.asking \|\| null \}\);/);
     const who = "“t2: Fix the parser”";
     assert.deepEqual([{ task: "" }, { task: "t2", state: "failed" }, { task: "t2", state: "waiting" }, { task: "t2", state: "review" }].map((r) => taskNote(r, who, true).text), [
@@ -1550,7 +1551,7 @@ describe("TaskGraph: the agent's own task between its turns", () => {
     assert.match(side, /else state\.holders\.delete\(msg\.chainId\);\n\s+patchChats\(\[msg\.chainId\]\);\n\s+cb\.onAtWork\?\.\(\);/);
     assert.match(side, /if \(moved\.size\) \{\n\s+patchChats\(moved\);\n\s+cb\.onAtWork\?\.\(\);/);
     assert.match(side, /const busy = atWork\(s\.id, chat\);/);
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     // The crafter's line over the box reads the same moments (crafter-line.js).
     assert.match(app, /onAtWork: \(\) => \{ views\.pulse\(\); paintCrafterLine\(\); paintBrowserLine\(\); paintAgents\(\); \},/);
   });

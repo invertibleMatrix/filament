@@ -5,11 +5,11 @@
 // are the page's globals, set here before the pane loads (it builds its strip as it loads).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { pageEvents } from "./helpers/page-events.js";
 import { until } from "./helpers/wait.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked for, in order, as `METHOD /api/…`. @type {string[]} */
@@ -219,7 +219,7 @@ test("a stop that failed keeps its tab and says why; a stop of a terminal the se
 // (fails before: yes — the bug hunt of 10-30, UIP-4: the page's Terminal pane had no refresh, so the run's pulse drew it
 // anew — moving every terminal out of the page and back — and read the server's list only while it had no tab)
 test("the page hands the Terminal pane its refresh beside its draw", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /\{ id: "terminal", [^\n]*render: \(body, ctx\) => renderTerminal\(body, terminalCtx\(ctx\)\), refresh: \(body, ctx\) => refreshTerminal\(body, terminalCtx\(ctx\)\) \}/);
   assert.match(app, /function terminalCtx\(ctx\) \{\s*return \{ \.\.\.ctx, onToast: toast, getFolder: \(\) => chatOf\(state\.currentId\)\?\.cwd \|\| folderIn\.value\.trim\(\), inSight: \(\) => rail\.front\(\)\.includes\("terminal"\) \};\s*\}/, "its toasts, folder and visibility in the pane host");
 });

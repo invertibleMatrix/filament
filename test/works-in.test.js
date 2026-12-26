@@ -11,6 +11,7 @@ import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked the server, in order. @type {string[]} */
@@ -114,7 +115,7 @@ describe("the words and the body", () => {
 // (fails before: yes — a folder picked at the start left the header on the folder the chat held before, its branch with it)
 test("a folder picked at the start is the unborn chat's at once, and the header reads its place (app.js)", async () => {
   const { readFileSync } = await import("node:fs");
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const at = app.indexOf("function setChooserFolder(p) {");
   assert.ok(at > 0 && app.includes("  setFolder: (p) => setChooserFolder(p),"), "the Start's folder is set by setChooserFolder");
   const pick = app.slice(at, app.indexOf("transcript.refreshFolder();", at));

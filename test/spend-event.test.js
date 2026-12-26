@@ -12,6 +12,7 @@ import { until, readEvents, removeDirs } from "./helpers/wait.js";
 import { ledgerEntry } from "../src/app/finish.js";
 import { usageOf } from "../src/services/spend.js";
 import { spendSplit } from "../src/ui/harness/widgets/spend.js";
+import { appSource } from "./helpers/page-source.js";
 
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") =>
   anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
@@ -135,7 +136,7 @@ describe("a session's spend on the events feed", () => {
   });
 
   test("the page puts the ledger in the open chat's view, so Spend repaints from it", () => {
-    const app = readFileSync(join(import.meta.dirname, "../src/ui/harness/app.js"), "utf8");
+    const app = appSource();
     assert.match(app, /if \(msg\?\.type !== "spend" \|\| !msg\.chainId \|\| !msg\.usage\) return;\n\s+const chat = chatByChain\(String\(msg\.chainId\)\);\n\s+if \(chat\?\.view\?\.settings\) applySessionView\(chat, \{ settings: \{ usage: msg\.usage \} \}\);/);
   });
 });

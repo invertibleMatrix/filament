@@ -8,9 +8,9 @@
 // (fails before: yes — the menu listed app-space, app-hello and app-perf beside app, unticked, each as a project)
 import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The stand-in server's answers: where each folder stands, and the folders that left the disk. */
@@ -112,7 +112,7 @@ describe("how project and worktree folders appear in the menu", () => {
   });
 
   test("the shortcut, command palette and left bar all use the unscoped New chat", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     const made = app.slice(app.indexOf("function newChat("), app.indexOf("function setChooserFolder("));
     assert.match(made, /if \(cwd == null && hostFolder\(\)\) cwd = hostFolder\(\);\n  const into = startFolder\(String\(cwd \?\? ""\)\.trim\(\)\);/);
     assert.doesNotMatch(made, /readStanding|projectFolderOf|recentFolders/);

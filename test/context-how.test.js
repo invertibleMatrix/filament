@@ -14,6 +14,7 @@ import { howSection, pointLine } from "../src/ui/harness/panes/context-how.js";
 import { lineFromWords, LINE_STOPS } from "../src/ui/harness/widgets/context.js";
 import { howLevels, HOW_TITLE } from "../src/ui/harness/how-sheet.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** The compactor's plan as the preview carries it: a 200K window, 120K now, the same model's cache warm; a fold leaves
  *  18K of the earlier turns, under the instant line. */
@@ -425,7 +426,7 @@ test("Settings › How earlier turns are kept (U3-8): the same section over your
   assert.equal(button(s.el, "Advanced").attrs.title, "Holds a coding agent's fresh start and copy · the instant line · tool results");
   advanced({ s });
   const text = textOf(s.el);
-  for (const bit of ["Tool results", "From the dashboard's rules", "In a coding agent's chat", "A fresh start", "carries earlier turns as", "Whole"])
+  for (const bit of ["Tool results", "From Settings › All settings", "In a coding agent's chat", "A fresh start", "carries earlier turns as", "Whole"])
     assert.ok(text.includes(bit), `${bit} in ${text}`);
   for (const gone of ["History", "None yet", "Budget walk", "Earlier turns"]) assert.ok(!text.includes(gone), `no ${gone} among defaults: ${text}`);
   assert.ok(!/sends \d/.test(text), `no chat to weigh what a turn sends: ${text}`);
@@ -454,13 +455,13 @@ test("Settings › How earlier turns are kept (U3-8): the same section over your
   assert.equal(find(rowOf(s.el, "carry"), "carry-seg-fig"), null, "no chat to weigh: the forms of a fresh start carry no figures here");
   buttonsOf(rowOf(s.el, "carry")).find((b) => b.attrs["data-carry"] === "fold").dispatch("click");
   assert.equal(w.did.at(-1), 'write {"patch":{"context":{"carry":"fold"}}}');
-  // The dashboard's mirror names the writer's model even when none is named: that is no rule to speak of.
+  // The settings name the writer's model even when none is named: that is nothing to speak of.
   const writerOf = (/** @type {any} */ model) => {
     const x = world({ flat: { "context.compaction.method": "summary", "context.compaction.model": model }, sources: { "context.compaction.model": "global" }, preview: {}, key: `defaults-w-${model}` });
     return textOf(rowOf(howSection(x.ctx, { h: fakeH, drawIn: fakeDrawIn, key: `defaults-w-${model}`, modelSelect: () => ({ el: fakeH("button", {}, "chip"), setModels() {}, set() {}, setNote() {}, setLocked() {} }), defaults: true }).el, "writer"));
   };
-  assert.ok(!writerOf(null).includes("dashboard"), writerOf(null));
-  assert.ok(writerOf("house-cheap").includes("↳ From the dashboard's rules"), writerOf("house-cheap"));
+  assert.ok(!writerOf(null).includes("All settings"), writerOf(null));
+  assert.ok(writerOf("house-cheap").includes("↳ From Settings › All settings"), writerOf("house-cheap"));
   assert.ok(writerOf(null).includes("↳ In the chats Filament runs itself, as with GLM; a coding agent writes its own."), writerOf(null));
   assert.ok(!textOf(s.el).includes("preset"), "there are no presets (the owner's of 11-07): no row speaks of one");
 });
@@ -621,7 +622,7 @@ test("a turn's end draws the section again: the host names the state its preview
 // Overview's How earlier turns are kept, and the Context widget's)
 test("the page's wiring: Overview's tile opens the sheet, which draws the section from the widgets' context; the run's pulse refreshes the panes in place; the section repaints with the session view, a compaction and its Undo", () => {
   const src = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8");
-  const app = src("app.js");
+  const app = appSource();
   assert.match(app, /\{ id: "run", label: "Run", [^\n]*render: \(body, ctx\) => renderRun\(body, runCtx\(ctx\)\), refresh: \(body, ctx\) => refreshRun\(body, runCtx\(ctx\)\) \}/);
   assert.match(app, /id: "next-request", get label\(\) \{ return coderNameOf\(chatOf\(state\.currentId\)\) \? "In the window" : "Next request"; \}, [^\n]*\n\s*render: \(body, ctx\) => paintNextRequest\(body, ctx, true\), refresh: \(body, ctx\) => paintNextRequest\(body, ctx\),/);
   assert.match(app, /\(coder \? \(again \? refreshAgentWindow : renderAgentWindow\) : again \? refreshNextRequest : renderNextRequest\)\(body, nextRequestCtx\(ctx\)\);/, "a coding agent's chat shows its window there");

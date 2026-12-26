@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { agentTaskRows, agentTasksWord } from "../src/ui/harness/lib/agent-tasks.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const NOW = 1_800_000_000_000;
 /** A task as the bridge says it. @param {Record<string, any>} o @returns {any} */
@@ -95,13 +96,13 @@ describe("the status panel's section", () => {
       doc.restore();
       delete (/** @type {any} */ (globalThis)).localStorage;
     }
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /api\(`\/sessions\/\$\{encodeURIComponent\(chat\.chainId\)\}\/agent-tasks\/\$\{encodeURIComponent\(id\)\}\/stop`, \{ method: "POST" \}\)/, "the page asks the server to stop it");
     assert.match(app, /onStopAgentTask: stopAgentTask,/);
   });
 
   test("the page feeds it: the transcript's list when the chat opens, each list the events feed says after, under the agent's name (source contract)", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /chat\.agentTasks = Array\.isArray\(tr\.agentTasks\) \? tr\.agentTasks : \[\];/);
     // The feed's word, for the page's chat on that session, whoever holds it (live-topic-page.test.js drives it).
     assert.match(app, /if \(msg\?\.type === "agent-tasks" && msg\.chainId\) setAgentTasks\(String\(msg\.chainId\), msg\.tasks\);/);

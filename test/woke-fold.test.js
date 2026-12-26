@@ -12,6 +12,7 @@ import { wokeRow, ownRow } from "../src/ui/harness/conversation/turn.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { transcriptTurns, withReadWork, mergedTurns } from "../src/ui/harness/conversation/history.js";
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A command's end as the agent read it (commands.js `endText`), its output's last lines under its head. */
 const ENDED = [
@@ -133,7 +134,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
     assert.equal(linesOf(ownRow(own))[0].getAttribute("aria-expanded"), "true", "a coding agent's own turn's too");
     // A hydrate makes every turn anew (app.js `hydrate`, lib/turn-reads.js `withReadRuns`): what the page keeps of a turn
     // goes onto its fresh copy — an ended one's here.
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /const turns = withReadRuns\(withReadWork\(transcriptTurns\(tr, chat\.turns\), chat\.turns\), chat\.turns, keptOfTurn\);/);
     const ended = { agent: "Claude Code", tasks: [{ status: "failed", summary: "a\nb" }] };
     const drawn = transcriptTurns(ownTranscript(ended, false));

@@ -12,6 +12,7 @@ import { projectCountWords } from "../src/ui/harness/lib/labels.js";
 import { h } from "../src/ui/lib/dom.js";
 import { agentRow, NOW } from "./helpers/side-view.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/harness/${p}`, import.meta.url), "utf8");
 
@@ -294,7 +295,7 @@ describe("the left bar's parts", () => {
     const at = labels.map((label) => sidebar.indexOf(`label: ${label}`));
     assert.deepEqual([...at].sort((a, b) => a - b), at, "in that order (the Designer's of 10-26)");
     assert.match(sidebar, /cb\.onLibrary\?\.\(it\.id\)/);
-    const app = src("app.js");
+    const app = appSource();
     // (fails before: yes — phase 7: three of them opened Settings until the Library had pages of its own)
     assert.match(app, /onLibrary: \(page\) => \{ location\.hash = page === "artifacts" \? routeFor\("artifacts"\) : routeFor\("library", \{ page \}\); \}/);
     assert.match(sidebar, /function atLibrary\(page\)/, "the page open is marked on its row");
@@ -341,7 +342,7 @@ describe("the left bar's parts", () => {
 
   test("Alt+N opens the next that needs you; no press here answers or starts", () => {
     assert.match(src("shortcuts.js"), /\{ id: "next-needs", label: "Open What Needs You Next", combo: "Alt\+N", scope: "global" \}/);
-    assert.match(src("app.js"), /"next-needs": \(\) => openNextNeeds\(\)/);
+    assert.match(appSource(), /"next-needs": \(\) => openNextNeeds\(\)/);
     assert.doesNotMatch(now, /api\([^)]*method: "POST"/);
   });
 

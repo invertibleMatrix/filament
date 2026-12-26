@@ -8,6 +8,7 @@ import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @type {typeof import("../src/ui/harness/coach/coach.js")} */
 let C;
@@ -554,7 +555,7 @@ test("a file gone wrong is said once in a toast, and nothing looks; Show tips ag
 
 // (fails before: yes — the page had no tips)
 test("the page starts the tips once the tour was asked, on a full page that writes; each condition the file names is the page's", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /import \{ createCoach \} from "\.\/coach\/coach\.js";/);
   assert.match(app, /if \(tours\(\)\) void tourAsked\.catch\(\(\) => \{\}\)\.then\(\(\) => coach\.start\(\)\)\.then\(coachRead\);/);
   assert.match(app, /tourAsked = Promise\.all\(\[/, "the tour's own opening is what the tips wait for");

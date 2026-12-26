@@ -11,6 +11,7 @@ import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { lift } from "./helpers/app-lift.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { createNow } from "../src/ui/harness/now-list.js";
+import { appSource } from "./helpers/page-source.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -116,7 +117,7 @@ test("a compaction's start and end tell Now; its progress between does not", () 
 });
 
 test("pins: the page hands the bar its chats being compacted, the bar hands them to Now, and Now's rows read them; this page's Compact tells Now", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /compactingChats: \(\) => compactingChats\(\),/);
   const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
   assert.match(bar, /compacting: \(\) => cb\.compactingChats\?\.\(\) \|\| new Map\(\),/);

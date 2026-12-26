@@ -27,6 +27,7 @@ import { SUBAGENT_EFFORTS } from "../src/core/schema.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { agentRow, CARDS, FACTS, guestRowOf, menuRow, menuRows, NOW, sideIO, sideSeams, STARTS } from "./helpers/side-view.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -491,7 +492,7 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
     assert.match(viewer, /kept\.error \? `not sent: \$\{kept\.error\}` : `goes when \$\{name\} answers`/);
     assert.match(viewer, /const no = tells\(\) \? null : noBoxWhy\(sa\);\n\s*foot\.classList\.remove\("hidden"\);\n\s*box\.classList\.toggle\("hidden", !!no\);/);
     assert.match(viewer, /offHeld\(\);/, "let go with the thread");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /const heldAsks = createHeldAsks\(\);/);
     assert.match(app, /\bpane = renderThreadPane\(body, \{ chainId: subagentStore\.chainId\(\), id, toast, main: mainDoor, held: heldAsks, onAskSelf: \(tag\) => views\.side\.fresh\(tag\), head, onOpen: \(\) => views\.side\.open\(id\), answer: \(aid, words\) => answerWorker\(aid, words\), always: \(aid, offer, ask\) => alwaysWorker\(aid, offer, ask\), again: \(aid\) => retrySubagent\(aid\) \}\);/);
     assert.match(app, /if \(r\.status !== "running" && heldAsks\.of\(chain, r\.id\)\?\.error === null\) void heldAsks\.settled\(chain, r\.id\);/, "the list's word sends too; a refused one waits for Send again");
@@ -831,7 +832,7 @@ describe("Side: the view", () => {
     assert.deepEqual(GEAR_PATHS, ["subagents.ask", "subagents.pool", "subagents.byCard", "subagents.parallelize"]);
     assert.deepEqual(ownGearPaths({ "subagents.ask": "session", "subagents.teams": "session", "subagents.pool": "project", "subagents.byCard": "session", "model.name": "session" }), ["subagents.ask", "subagents.byCard"]);
     assert.deepEqual(ownGearPaths(undefined), []);
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /await settingsWrites\.get\(String\(c\.chainId\)\);\n {2}const unset = agentsOwnOf\(c\);/);
     assert.match(app, /settingsWrites\.set\(String\(chat\.chainId\), sent\.catch\(\(\) => null\)\);\n {4}const doc = await sent;/);
     const css = readFileSync(new URL("../src/ui/harness/views/side.css", import.meta.url), "utf8");
@@ -1257,7 +1258,7 @@ describe("Side: the view", () => {
     assert.match(send, /const c = cb\.getChat\(\);\n      if \(c\) saveDraft\(c, ""\);\n      Promise\.resolve\(onSide\(\{ question: side, files \}\)\)\.then\(\(ok\) => \{\n        if \(ok !== false\) return;\n        backInBox\(text, files, \[\], c\);/, "a launch that did not start gives the draft back to its own chat");
     // (fails before: yes — the range read for 0.9.94: a side question the person stopped was said in red and put back in
     // the box before the words typed since, so their next Send went on the side too)
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /onSide: async \(\{ question, files \}\) => \{\n    try \{\n      const why = await views\.side\.ask\(question, files\);\n      if \(why === BTW_STOPPED\) return true;\n      if \(why\) toast\(why, "err"\);\n      return !why;/, "a question the person stopped ends there: nothing said in red, nothing given back");
     const host = readFileSync(new URL("../src/ui/harness/views/host.js", import.meta.url), "utf8");
     assert.ok(host.includes('return side.ask(chat, question, files, o.side.questionsChanged);'), "show Stop as soon as the request begins");
@@ -1743,11 +1744,11 @@ describe("Side: a tab among the session's views", () => {
     assert.equal(routeFor("task", { id: "abc", view: "side" }), "#/task/abc/side");
     assert.deepEqual([comboOf("view-side"), comboOf("subagent")], ["Alt+3", "Alt+A"]);
     assert.equal(matchShortcut(/** @type {any} */ ({ altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, key: "£", code: "Digit3", repeat: false, isComposing: false })), "view-side", "a Mac's Option+3");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /"view-side": \(\) => views\.show\("side"\),/);
     // (fails before: yes — with no session yet, Alt+A opened the Agents popover; AG-144: it says `/btw`'s sentence)
     assert.match(app, /subagent: \(\) => \(chatOf\(state\.currentId\)\?\.chainId \? views\.side\.fresh\(\) : toast\(NO_SESSION_YET\)\),/);
-    assert.match(app, /import \{ BTW_STOPPED, NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon, taskOf \} from "\.\/lib\/side\.js";/);
+    assert.match(app, /import \{ NO_SESSION_YET \} from "\.\/lib\/side\.js";/);
     assert.match(app, /\{ id: "view-side", label: "Show Agents", icon: "users",[^\n]*run: \(\) => views\.show\("side"\) \},/);
     assert.match(app, /\{ id: "side-new", label: "Ask on the side",[^\n]*shortcut: "subagent",[^\n]*run: \(\) => views\.side\.fresh\(\) \},/);
   });
@@ -1813,7 +1814,7 @@ describe("Side: a tab among the session's views", () => {
 
   // (fails before: yes — app.js gave the views no Side: a launch from the tab had no door)
   test("the page gives the tab its doors: the session's agents, the sizes, a launch by tag, the held words", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     // (fails before: yes — the owner's word of 10-18: Catch me up was launched on one press of the quiet line; now it is
     // sent from the tab, and the line goes and its answer stands open in the chat as before)
     assert.match(app, /launch: async \(body\) => \{\n\s*const chain = subagentStore\.chainId\(\);\n\s*const result = await subagentRoutes\(chain\)\.request\(body\);\n\s*if \("choice" in result\) \{\n\s*await subagentStore\.refresh\(\);\n\s*return result;\n\s*\}\n\s*const row = result\.subagent;\n\s*if \("start" in body && sideStarts\.some\(\(s\) => s\.id === body\.start && s\.task\)\) openCatchUp\(chain, row\.id\);\n\s*await subagentStore\.refresh\(\);\n\s*return row;\n\s*\},/);
@@ -1857,7 +1858,7 @@ test("Send to main agent, under each answer: its choices follow what the main ag
   assert.match(viewer, /onward: \{ main, send: passOn, asked \}/, "Filament's own agent's answer has its way on: the session's main agent, and the hand-over");
   assert.match(viewer, /const go = \(\) => void pass\("now", input\.value\.trim\(\) \|\| ACT_ON_REPORT\);/);
   assert.match(viewer, /const out = await routes\.send\(id, exchange, when\);/, "each answer sends its own exchange");
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /return m\.live \? "works" : m\.paused \? "asks" : "idle";/);
   assert.match(app, /start: \(line\) => \{\n    views\.show\("chat"\);\n    void sendOrQueue\(line\);/, "Chat shows, and the turn starts by the page's one send, or waits in the chat's queue behind a held row (AG-127)");
   for (const host of ["main: mainDoor, held: heldAsks", "\n    mainDoor,\n"]) assert.ok(app.includes(host), `every host of a thread hands it the main agent: ${JSON.stringify(host)}`);

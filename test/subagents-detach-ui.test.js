@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ p) => readFileSync(p, "utf8");
 
@@ -67,7 +68,7 @@ test("the status panel offers Run in background on a running launch the main age
   const panel = read("src/ui/harness/conversation/status-sections.js");
   assert.match(panel, /!r\.background && r\.origin === "agent" && cb\.onDetachSubagent/);
   assert.match(panel, /onclick: \(\) => cb\.onDetachSubagent\?\.\(r\.id\) \}, "Run in background"\)/);
-  const app = read("src/ui/harness/app.js");
+  const app = appSource();
   assert.match(app, /onDetachSubagent: detachSubagent,/);
   assert.match(app, /subagentRoutes\(chainId\)\.detach\(id, true\)/);
 });

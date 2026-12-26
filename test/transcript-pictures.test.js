@@ -22,6 +22,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { removeDirs } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 // A PNG's signature and the start of its IHDR chunk; the filler's byte tells two pictures apart.
 const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
@@ -616,12 +617,12 @@ describe("the pictures you send (V4-D301)", () => {
     // Refused by the model's provider: shown dimmed, the provider's words on its tip.
     const refused = /** @type {any} */ (steerEl({ ...s, refused: "images are not supported" }));
     assert.ok(refused.querySelector(".u-shots.refused img.tool-shot"), "dimmed, with the provider's words on its tip");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /const files = images\.length \? \{ files: images\.map\(\(p\) => p\.name\), shots: images\.map\(\(p\) => \(SENT_TYPES\.has\(p\.mediaType\) \? \{ src: `data:\$\{p\.mediaType\};base64,\$\{p\.data\}` \} : null\)\) \} : \{\};/, "the echo carries the page's bytes, the four raster types only");
   });
 
   test("the live turn keeps each attachment's kind; the viewer opens a picture held in the page in a new tab as a file", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /attachments: attachments\.map\(\(a\) => \(\{ name: a\.name, size: a\.size, kind: a\.kind \}\)\),/);
     const view = readFileSync(new URL("../src/ui/harness/lib/picture-view.js", import.meta.url), "utf8");
     assert.match(view, /src\.startsWith\("data:"\)/, "a data: address opens as a file of its own: Chrome opens none in a new tab");

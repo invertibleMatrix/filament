@@ -13,6 +13,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 
@@ -221,7 +222,7 @@ describe("the page", () => {
     assert.equal(browse.pathExample(""), "/path/to/the/project", "not read yet");
     // Each box keeps its own example: its folders, and on Windows its drive.
     assert.deepEqual(["win32", "darwin", "linux", ""].map((p) => browse.pathExample(p, "skills/unity", "C")), ["C:\\skills\\unity", "/Users/you/skills/unity", "/home/you/skills/unity", "/skills/unity"]);
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     const empty = readFileSync(new URL("../src/ui/harness/conversation/empty.js", import.meta.url), "utf8");
     assert.doesNotMatch(app + empty, /H:\\\\path\\\\to/);
     assert.equal(app.match(/placeholder: pathExample\(state\.platform\)/g)?.length, 2, "Add project and the first send's picker");

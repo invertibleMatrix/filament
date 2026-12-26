@@ -20,6 +20,7 @@ import { statusLetter, attemptsOf, heldSeries, forecastNext, promptTagOf, isMain
 import { richPainter } from "../src/ui/harness/lib/diff-render.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 test("the SSE parser: whole events across chunk boundaries, multi-line data, ids, comments, the tail", () => {
   const p = createSseParser();
@@ -897,7 +898,7 @@ test("the hash router: a new chat whose folder is picked with Open folder has an
   assert.equal(routeFor("home", { openFolder: true }), "#/new-folder");
   assert.deepEqual(parseRoute("#/new-folder/x"), { kind: "home" }, "nothing after it: no folder rides on it");
   assert.deepEqual(parseRoute(routeFor("home", { folder: "/a" })), { kind: "home", folder: "/a" }, "a folder named is its own address");
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   // Shown (`leaveScreen`), save as the page starts: an IDE's panel opened at an address starts on its chats.
   assert.ok(app.includes('  if (route.kind === "home" && route.openFolder) {\n    newChat();\n    if (booted) leaveScreen();\n    transcript.openFolder();\n    return;\n  }'), "its Start, Open folder over it");
   assert.ok(app.includes('        openFolderOn: (/** @type {{ id: string, name: string }} */ m) => sidebar.openOnMachine(m, routeFor("home", { openFolder: true })),'), "another machine's, shown in place beside the list");
@@ -908,7 +909,7 @@ test("the hash router: a new chat whose folder is picked with Open folder has an
 // (fails before: yes — the swarm's review of 11-10: a page the desktop app sent to `#/new/<folder>` as it started read the
 // address before its projects, said "No project at" and opened a plain new chat)
 test("a new chat at an address asked while the page starts waits for its projects: the start applies the address it then finds", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const heard = app.slice(app.indexOf('window.addEventListener("hashchange"'), app.indexOf("chatLinks(document);"));
   // Open folder's address too (the review of x108: it ran before the state said whether the page starts any chat).
   assert.match(heard, /if \(!booted && route\.kind === "home" && \(route\.folder \|\| route\.openFolder\)\) return;\n\s*applyRoute\(route\);/);
@@ -943,7 +944,7 @@ test("a new chat at an address opens in the folder the page's host holds as the 
   assert.equal(newChatFolder("C:\\w\\other", projects, "C:\\w\\app-wt"), null, "no other folder");
   assert.equal(newChatFolder("\\\\wsl$\\Ubuntu\\home\\kai\\app", projects, "\\\\wsl$\\Ubuntu\\home\\kai\\app"), null, "a share, the host's own too");
   assert.deepEqual(["\\\\wsl$\\Ubuntu\\x", "\\\\wsl.localhost\\Ubuntu\\x", "//server/x", "C:\\w\\app", "/Users/kai/app", ""].map(onShare), [true, true, true, false, false, false]);
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   // The host's folder only as the server confirmed it (lib/host-profile.js `hostFolder`): an address's own is anyone's link's.
   assert.match(app, /newChatFolder\(route\.folder, state\.projects, hostFolder\(\)\)/, "the address's folder weighed with the host's");
   assert.match(app, /if \(cwd == null && hostFolder\(\)\) cwd = hostFolder\(\);/, "a new chat in an IDE starts in its window's folder as it is");
@@ -1496,7 +1497,7 @@ test("auto-archive sweeps as the app starts and once an hour after, with Setting
     assert.deepEqual(archived, ["old", "aged"], "the hour's sweep, Settings never drawn");
     stop();
     // The app starts it, and Settings drives it no more.
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app.slice(app.indexOf("async function boot()")), /startHourlySweep\(\{ onToast: toast \}\)/);
     assert.doesNotMatch(readFileSync(new URL("../src/ui/harness/settings/page.js", import.meta.url), "utf8"), /autoArchiveSweep|startHourlySweep\(/);
   } finally {
@@ -2032,7 +2033,8 @@ test("no client table in the harness page: no harness file maps a client id to w
     return out;
   };
   // The harness page (the dashboard's setup templates are another thing — D12 keeps every dashboard screen as it is).
-  const files = walk("src/ui/harness");
+  // The Requests page names a program by the first word of the user agent it sent, which is no client of Filament's.
+  const files = walk("src/ui/harness").filter((f) => !f.endsWith("/lib/request-view.js"));
   // The name table's signature: an id key whose value is the words for a person ("harness": "the harness", ...).
   const named = files.filter((f) => /(["]?(?:harness|claude-code|cursor|opencode|codex)["]?)\s*:\s*["'](the harness|Claude Code|Cursor|OpenCode|Codex)["']/.test(readFileSync(f, "utf8")));
   assert.deepEqual(named, [], `no harness file holds the client-name table; found in: ${named.join(", ")}`);

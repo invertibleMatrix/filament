@@ -19,6 +19,7 @@ import { postTurn, setInboundKey } from "../src/ui/harness/lib/api.js";
 import { RUN_EVENT_FIELDS, RUN_EVENT_TYPE_LIST } from "../src/services/runs.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 after(() => disposeBackgroundShells());
 const cwd = tmpdir();
@@ -729,7 +730,7 @@ test("RD1 c: the turn's head counts what rode ahead of its message, and the page
 
 // (fails before: yes — the page counted the sub-agent store's queue, guessed; nothing set the counts from the head)
 test("RD1 c: the live user row takes its counts from the head and redraws its line; the guess is gone", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.ok(!/riding/.test(app), "the page no longer guesses from the sub-agent store");
   // (and, the Hunter's find of 10-27: of the shells' items, a watch's lines and a come-back's note, said apart; and a
   // Cancel's word of the come-back, the person's own; and Filament's check-in on a command that ran on, 11-08)

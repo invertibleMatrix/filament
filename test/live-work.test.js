@@ -21,6 +21,7 @@ import { createSideView } from "../src/ui/harness/views/side.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { buttonsOf, fakeDrawIn, fakeH, textOf } from "./helpers/fake-dom.js";
 import { agentRow, guestRowOf, NOW, sideIO, sideSeams } from "./helpers/side-view.js";
+import { appSource } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -462,7 +463,7 @@ describe("the Agents tab: List or Tiles, Open beside, Retry, a lead in the strip
   // (fails before: yes — the owner's of 11-19: Open beside left the Agents tab as the view, so the one thread showed on
   // both sides and the main agent's chat on neither)
   test("Open beside brings the chat into the view where the thread shows beside it; on top, the view is the thread's", () => {
-    assert.match(read("src/ui/harness/app.js"), /const openBeside = \(id\) => \{\n\s*if \(!subagentStore\.chainId\(\)\) return;\n\s*rail\.openTab\(threadTabId\(id\)\);\n\s*if \(rail\.whereIs\(threadTabId\(id\)\) === "front"\) views\.show\("chat"\);\n\};/);
+    assert.match(appSource(), /const openBeside = \(id\) => \{\n\s*if \(!subagentStore\.chainId\(\)\) return;\n\s*rail\.openTab\(threadTabId\(id\)\);\n\s*if \(rail\.whereIs\(threadTabId\(id\)\) === "front"\) views\.show\("chat"\);\n\};/);
   });
 
   // (fails before: yes — proposal_ux §4.7: a failed thread offered nothing; its question had to be typed again; then

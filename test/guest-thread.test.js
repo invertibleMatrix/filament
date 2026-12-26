@@ -19,6 +19,7 @@ import { h } from "../src/ui/lib/dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { agentRow, guestRowOf, menuRow, menuRows, NOW, sideIO, sideSeams } from "./helpers/side-view.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -420,7 +421,7 @@ describe("the page's wiring", () => {
     // (fails before: yes — the Designer's of 10-28: a file resolved in the editor left its row waiting until the next message)
     assert.match(store, /const marked = rows\.some\(\(r\) => !!r\.work\?\.lastApplied\?\.marked\?\.length\);/, "and while a file an apply left with markers still has them");
     assert.match(store, /      rows = \[\];\n      own = \[\];\n      known = false;/, "another session never shows this one's");
-    const app = src("app.js");
+    const app = appSource();
     assert.match(app, /const OWN_AGENT_MOVES = new Set\(\["subagent-start", "subagent-tool-start", "subagent-held", "subagent-end"\]\);/, "its row moves with its calls and what it holds, not at its two ends alone");
     assert.match(app, /if \(OWN_AGENT_MOVES\.has\(e\?\.type\) && !e\.agentId && chat\?\.chainId === subagentStore\.chainId\(\)\) subagentStore\.soon\(\);/);
     assert.equal(app.split("ownAgentMoved(chat, e);").length - 1, 2, "the page's own turn and a turn it follows both say so");

@@ -12,6 +12,7 @@ import { transcriptTurns, withReadWork, mergedTurns, newestOnRecord } from "../s
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
 import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.js";
 import { turnRecord } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -76,7 +77,7 @@ test("the parts of the page that keep things by a chat's session hear it go, let
   releasesWithChat((chain) => void heard.push(chain));
   chatReleased("s-a");
   assert.deepEqual(heard, ["s-a"]);
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const letGo = app.slice(app.indexOf("function letChatsGo("), app.indexOf("/** The chat the transcript draws now"));
   assert.match(letGo, /state\.chats\.delete\(id\);\s*chatReleased\(chain\);/);
   const deleted = app.slice(app.indexOf("function leaveDeleted("), app.indexOf("function backTo("));
@@ -88,7 +89,7 @@ test("the parts of the page that keep things by a chat's session hear it go, let
 // (fails before: yes — the outside review, a Low: the cards heard on the feed, every chat's, and the chats that moved
 // while nobody looked stayed in the page for good, a chat let go of or deleted with them)
 test("the cards heard of a chat and its Catch me up line go with it, and the page keeps the newest cards heard, so many", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /\nreleasesWithChat\(heldLetGo\);/);
   assert.match(app, /\nreleasesWithChat\(caughtUp\);/);
   const movedChains = new Set(["s-a", "s-b"]);
@@ -117,7 +118,7 @@ test("a turn keeps its request's record without the inspector's parts, which the
     inboundBody: "x".repeat(1000), shapedBody: "y", translation: { a: 1 }, shapedHeaders: { h: "v" }, memoryTrace: { steps: [] } };
   assert.deepEqual(turnRecord(rec), { id: "r1", tokens: { input: 5 }, cost: 0.01, agent: { status: "done", spentUsd: 0.02 }, memory: { chain: "c", turn: 3 }, changes: [{ path: "a" }] });
   assert.equal(turnRecord(null), null);
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const tl = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   assert.match(tl, /turn\.rec = turnRecord\(await api\(`\/requests\//, "the turn's own, as its reply ends");
   assert.match(app, /meterRecords\.set\(newest, turnRecord\(r\)\)/, "the meter's, read for a reloaded turn");
@@ -134,7 +135,7 @@ test("what a chat let go of takes back: the view it showed and the cards opened 
 
 // (fails before: yes — the page never let a chat go)
 test("the page lets chats go as it shows one, and opens one again as it was left", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const select = app.slice(app.indexOf("function selectChat("), app.indexOf("function setTitle("));
   assert.match(select, /chat\.shownAt = Date\.now\(\);\s*letChatsGo\(\);/, "selectChat marks the chat shown, then lets the others go");
   const open = app.slice(app.indexOf("async function openSession("), app.indexOf("function loadIntoNewTask("));
@@ -170,7 +171,7 @@ test("a turn heard on a chat the page holds but does not show is read when the c
 
 // (fails before: yes)
 test("the page marks such a chat from the feed, and marks every kept chat when the feed comes back from a gap", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const feed = app.slice(app.indexOf(`if (msg?.type !== "turn") return;`), app.indexOf("const was = chat.view?.holder || null;"));
   assert.match(feed, /if \(!chat\?\.chainId \|\| chat\.chainId !== msg\.chainId\) \{[^}]*noteUnseenTurn\(chatByChain\(String\(msg\.chainId\)\), chat, Date\.now\(\)\);\s+return;\s+\}/);
   assert.match(app, /if \(msg\?\.type === "hello"\) \{\s+(?:\/\/[^\n]*\n\s+)*const wrote = [^\n]*\n\s+if \(feedHeard\) afterFeedGap\(\);\s+feedHeard = true;\s+return claimWriting\(wrote \? "open" : "peek"\);\s+\}/, "the first hello is the page's start; one after it a reconnect");

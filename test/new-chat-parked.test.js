@@ -5,11 +5,11 @@
 // choices the defaults again, and the chat left behind kept them where nothing showed it again.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { parkedNewChat, putChat, state } from "../src/ui/harness/state.js";
 import { lift } from "./helpers/app-lift.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
 import * as drafts from "../src/ui/harness/state.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @param {any} c */
 const chat = (c) => putChat({ id: `c${Math.random().toString(36).slice(2, 8)}`, cwd: "H:/work/proj", ...c });
@@ -221,7 +221,7 @@ test("never a chat with a session, one being made, one with turns, or one a Spac
 // (fails before: yes — the review of 11-25: a Space's Start a chat on this took the chat set up and left in its folder,
 // its worktree, held changes and mode with it)
 test("the page brings it back, keeps the model picked on it, and a Space's task or words take a chat of their own", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /const parked = fresh \|\| model \|\| worksIn \|\| held \? null : parkedNewChat\(state\.chats\.values\(\), into\);\s*if \(parked\) \{\s*selectChat\(parked\.id\);/);
   // A model picked over an orchestrator's own list is the person's (`backingTouched`); Use the default goes back to it.
   assert.match(app, /if \(path === "model\.name"\) \{\s+if \(value === null\) \{[\s\S]{0,400}?\} else \{\s+chat\.backingTouched = true;\s+chat\.model = composer\.modelName\(\) \|\| chat\.model;\s+\}/);

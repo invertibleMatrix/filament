@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "../src/ui/harness/lib/crash-notice.js";
+import { appSource } from "./helpers/page-source.js";
 
 test("an address loaded again after a crash asks for its notice: why in words, the chat left out, the queue's word", () => {
   assert.equal(crashNoticeOf(""), null);
@@ -31,7 +32,7 @@ test("the address keeps its own query and route, and loses what the crash put in
 // (fails before, its second half: yes — Fable 5.2's review of 11-17: a 30-second toast as the page started said nothing to
 // a window that went down overnight, and the words stayed on the address while the start ran)
 test("the harness takes the words off its address as it starts, and says them as the person is next at it, offering the chat left out", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /async function boot\(\) \{\n {2}sayCrash\(\);/, "the first thing the start does");
   const say = app.slice(app.indexOf("function sayCrash() {"), app.indexOf("async function boot() {"));
   assert.match(say, /const crashed = crashNoticeOf\(location\.search\);\s+if \(!crashed\) return;\s+history\.replaceState\(history\.state, "", addressWithoutCrash\(location\.href\)\);/);

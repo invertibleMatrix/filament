@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page posted, in order. @type {{ url: string, body: any }[]} */
@@ -677,7 +678,7 @@ describe("the panes that took the inspector's parts", () => {
 
 describe("the Session inspector's old address (R1)", () => {
   test("`#/context/<tab>` is replaced by the chat's Overview, with the sheet or pane that took the tab's place", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /location\.replace\(c\?\.chainId \? routeFor\("task", \{ id: c\.chainId, view: "overview" \}\) : backTo\(\)\);\s*if \(c\?\.chainId\) openOverviewAt\(route\.tab\);/);
     assert.doesNotMatch(app, /renderContextPage|ctx-page/);
   });

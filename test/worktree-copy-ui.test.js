@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked the server: the address and the body. @type {{ url: string, body: any }[]} */
@@ -109,7 +110,7 @@ describe("the row on the turns", () => {
     const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
     assert.match(timeline, /if \(b\.type === "copied"\) \{[\s\S]{0,400}copiedWords\(b\)[\s\S]{0,900}boundary-row is-copied/);
     assert.match(timeline, /turn\.copies = \(tr\.boundaries \|\| \[\]\)\.filter\(\(b\) => b\.type === "copied"\)/, "a copy told before the page knew the chat is read at its turn's end");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /msg\?\.type !== "worktree-copy"[\s\S]{0,200}chatByChain\(String\(msg\.chainId\)\)[\s\S]{0,80}placeCopy\(chat, msg\.boundary\)/);
     assert.match(app, /for \(const b of turn\.copies \|\| \[\]\) placeCopy\(chat, b\);/);
     const css = readFileSync(new URL("../src/ui/harness/aqua.css", import.meta.url), "utf8");

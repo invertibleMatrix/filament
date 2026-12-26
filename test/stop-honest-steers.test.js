@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, gate, removeDirs } from "./helpers/wait.js";
 import { steerWords, alignEvents, roundCompactionWords } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
 const reply = (blocks, stop = "end_turn") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
@@ -179,7 +180,7 @@ describe("the composer after a stop (source contract: the page boots a DOM at im
     const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
     assert.match(composer, /settled\(status\) \{\s*if \(live \|\| !queue\.settled\(status\)\) return;\s*paintQueue\(\);\s*drain\(\);/);
     assert.match(composer, /if \(!on && endedBy && queue\.ended\(endedBy\)\) drain\(\);/);
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     // The turn takes its number from the record before the queue goes on: the next message numbers itself after it.
     assert.match(app, /await transcript\.finish\(live, [^\n]*\);\s*\n\s*\/\/[^\n]*\n\s*if \(renumbered\([^\n]*\n\s*\/\/[^\n]*\n\s*if \(chatOf\(state\.currentId\) === chat\) composer\.settled\(turn\.status\);/, "the page tells the composer once the record reconciled the ending");
     const queue = readFileSync("src/ui/harness/composer/queue.js", "utf8");
@@ -189,7 +190,7 @@ describe("the composer after a stop (source contract: the page boots a DOM at im
 
   // (fails before: Compact in the turn's first second said "compact when it ends", a second before it would work)
   test("Compact in the turn's first moment waits for the run id instead of refusing", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     const at = app.indexOf("async function compactMidTurn");
     const block = app.slice(at, app.indexOf("\n}\n", app.indexOf("async function steerCompact", at)));
     assert.match(block, /for \(let i = 0; i < 30 && live && chat\.live === live && !live\.runId; i\+\+\) await new Promise/);

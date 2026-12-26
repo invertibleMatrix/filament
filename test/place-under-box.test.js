@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The chat's folder's place, as `/api/git/place` answers it. */
@@ -60,7 +61,7 @@ test("the header hands its place chip and the last turn's count to the strip und
   } finally {
     d.restore();
   }
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /\ncomposer\.place\.append\(shell\.header\.place\);\n/);
   const css = readFileSync("src/ui/harness/place-card.css", "utf8");
   assert.match(css, /\.composer-strip \.slot-place \{ display: contents; \}/, "the slot leaves no box of its own in the strip");

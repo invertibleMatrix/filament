@@ -16,6 +16,7 @@ import { messageTimeLabel } from "../src/ui/harness/lib/labels.js";
 import { prefs } from "../src/ui/harness/prefs.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const NOW = new Date(new Date().setHours(14, 0, 0, 0)).getTime();
 /** An hour and forty minutes on: a plan's reset. */
@@ -167,7 +168,7 @@ describe("drawn", () => {
   // chat, though a press there takes the chat over and goes (session-writers.js `refusal`, given the take), and Don't
   // try again's Stop is open to every window besides)
   test("the page: a window that follows the chat offers Don't try again and Cancel as the one that writes it does; a view-only device's page has neither, by its class, and has them back as its scope widens — the same buttons, nothing drawn again", async () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     const css = readFileSync("src/ui/harness.css", "utf8");
     assert.match(css, /\n\.view-only \[data-writes\] \{ display: none !important; \}\n/, "the page's one rule for a press that writes");
     /** @param {string} head */
@@ -186,14 +187,14 @@ describe("drawn", () => {
     const none = () => {};
     const { paintStatus, paintViewOnly } = new Function(
       "chatOf", "state", "planRead", "inFolder", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "viewOnlyPage", "readOnlyNow",
-      "setViewOnlyApi", "composer", "decisions", "flowDock", "setTerminalsViewOnly", "setBrowserViewOnly", "sidebar", "followConnectors",
+      "setViewOnlyApi", "composer", "decisions", "flowDock", "setTerminalsViewOnly", "setBrowserViewOnly", "sidebar", "followConnectors", "overview",
       `${fn("function paintStatus(chat) {")}\n${fn("function paintViewOnly() {")}\nreturn { paintStatus, paintViewOnly };`,
     )(
       (/** @type {string | null} */ id) => (id === chat.id ? chat : null), state, () => ({ plan: [], graph: null, planned: null }), () => true, () => null, () => "",
       { rows: () => [], queued: () => 0 }, () => ({ phase: "ended", startedAt: null, round: 0, error: "" }), { set: none }, c, () => "",
       { waitingOn: none, threadsWaiting: none, refreshFolder: none }, () => null, none, () => false, () => 0,
       () => page.viewOnly, () => page.follows,
-      none, { setViewOnly: none }, { el: { style: {} } }, { el: { style: {} } }, none, none, { draw: none }, none,
+      none, { setViewOnly: none }, { el: { style: {} } }, { el: { style: {} } }, none, none, { draw: none }, none, { paintLive: none },
     );
     state.comeBacks.set("s1", { at: Date.now() + 18 * 60_000 + 20_000, note: "Check the deploy" });
     state.wakesAgain.set("s1", { at: Date.now() + 60_000 });
@@ -227,7 +228,7 @@ describe("drawn", () => {
 // (fails before: yes — nothing on the page pressed the chat's stop for a try again; what the status is handed is run
 // in harness-fork-pill.test.js)
 test("the page: Don't try again is the chat's Stop, whose words leave the status and the rows at once; who writes the chat changes nothing of the status, a view-only scope only the page's class", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /onDropWakeAgain: \(\) => void dropWakeAgain\(\),/);
   const drop = app.slice(app.indexOf("async function dropWakeAgain()"), app.indexOf("\n}\n", app.indexOf("async function dropWakeAgain()")));
   assert.match(drop, /await api\(`\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/stop`, \{ method: "POST" \}\);\n\s*sidebar\.wakeAgainSaid\(chainId, null\);/, "the stop, then the words off the status and the rows");

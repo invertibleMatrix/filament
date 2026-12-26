@@ -17,6 +17,7 @@ import { pages } from "../src/ui/harness/widgets/kit.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { afterCompactionUndo } from "../src/ui/harness/conversation/history.js";
 import { readFileSync } from "node:fs";
+import { appSource } from "./helpers/page-source.js";
 
 /** The compactor's plan as the preview carries it (`compaction`): a 200K window, 120K now, the same model's cache warm
  *  with room for a fork; a fold leaves 18K of the earlier turns, under the instant line. */
@@ -588,7 +589,7 @@ test("an Undo's answer onto the rows: the undone one goes, the one the server na
   const before = [{ n: 5, boundaries: [{ type: "compaction", id: 7, fromTurn: 1, toTurn: 4, undoable: true }], boundariesAfter: [] }];
   assert.deepEqual(afterCompactionUndo(before, 7, null).map((t) => t.n), [5]);
   assert.deepEqual(before[0].boundaries, [], "the undone row is gone from before its turn too");
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /compactionUndone\(chat, id, r\.undoable == null \? null : Number\(r\.undoable\)\);/, "the Undo follows the server's answer (a source contract: the page boots a DOM at import)");
   assert.match(app, /function compactionUndone\(chat, id, next\) \{\s+\(chat\.undoneHeard \|\|= \[\]\)\.push\(\{ at: Date\.now\(\), id, next \}\);\s+\(chat\.undoneIds \|\|= new Set\(\)\)\.add\(Number\(id\)\);\s+const open = chatOf\(state\.currentId\) === chat;\s+for \(const t of afterCompactionUndo\(chat\.turns, id, next\)\) if \(open\) transcript\.drawBoundaries\(t\);/);
 });

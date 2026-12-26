@@ -12,6 +12,7 @@ import { LIMIT_MOST, PING_SAYS, atWorkWords, dayBefore, familyUse, heldWords, li
 import { providersState, refusedWords } from "../src/ui/harness/lib/providers-state.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { apiError, cardOf, every, fakeBus, fakeServer, familyOf, flush, named, recordingDialogs, viewOf } from "./helpers/providers-fake.js";
+import { appSource } from "./helpers/page-source.js";
 
 const NOW = 1_758_000_000_000;
 const button = (/** @type {any} */ el, /** @type {string} */ words) => {
@@ -520,7 +521,7 @@ describe("Prices over a chat", () => {
   });
   // (fails before: yes — a new chat, no session until its first message, stopped the press with no word said)
   test("a new chat's model opens it: the page hands the open chat's, saved or not", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     const handler = app.match(/\n {2}openModelPricing: \(missing\) => \{\n([^]*?)\n {2}\},\n/)?.[1] || "";
     assert.match(handler, /missing\?\.model \|\| composer\.modelName\(\)/);
     assert.match(handler, /upstream: missing\?\.upstream/);

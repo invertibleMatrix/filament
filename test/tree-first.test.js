@@ -18,6 +18,7 @@ import { createRouter } from "../src/http/router.js";
 import { treeCard, TREE_ROWS } from "../src/ui/harness/conversation/turn.js";
 import { removeDirs } from "./helpers/wait.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -222,6 +223,6 @@ test("the card draws the same from its first rows and the counts as from the who
 test("the page asks the card's first rows in its own locale, and a fork's dialog the head alone", () => {
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   assert.match(timeline, /const locale = new Intl\.Collator\(\)\.resolvedOptions\(\)\.locale;\n\s*return api\(`\/memory\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/changes\?turn=\$\{Number\(turnNo\)\}&first=\$\{TREE_ROWS\}&locale=\$\{encodeURIComponent\(locale\)\}`\)/);
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /api\(`\/memory\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/changes\?turn=\$\{n\}&head=1`\)\.then\(\(t\) => \{\n\s*const tree = t\?\.tree;/);
 });

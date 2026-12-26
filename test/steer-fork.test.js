@@ -26,6 +26,7 @@ import { alignEvents, envelopeFrom, envelopeOpenedWords, steerWords } from "../s
 import { KNOBS } from "../src/services/session-settings.js";
 import { until } from "./helpers/wait.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 const root = tmpdir();
 /** Every step queued so far, and the microtasks they queue, run. */
@@ -781,7 +782,7 @@ test("the ⌄ menu's Weigh aside first and /steer-fork send the note with weigh;
   assert.match(composer, /const veto = \{ label: "Veto this round", [^\n]*\n/);
   assert.match(composer, /const weighAside = \{ label: "Weigh aside first", desc: "[^"]+", onClick: \(\) => send\("fork"\) \};/);
   assert.match(composer, /const agentWeigh = agentWeighs \? \[weighAside\] : \[\];\s+const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend, \.\.\.agentVeto, \.\.\.agentWeigh\] : agentTurn \? \[\.\.\.agentVeto, \.\.\.agentWeigh\] : \[veto, weighAside\];/);
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   // (and /plan's and /goal's words, which go before it)
   assert.match(app, /const forkAsk = flowAsk == null && planAsk == null && !goalAsk && !plain \? steerForkOf\(text\) : null;/);
   assert.match(app, /if \(weigh && \(\(agentTurn && chat\.live\.runKind && !chat\.live\.weighs\) \|\| !chat\.live \|\| chat\.live\.turn\.paused\)\) return refuse\(steerForkRefusal\(agentTurn \? "agent" : chat\.live \? "paused" : "idle"\), !away, false\);/);

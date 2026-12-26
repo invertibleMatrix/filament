@@ -15,6 +15,7 @@ import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskLed, deskListKey, deskRou
 import { followLeads, kinOf, mergeKey, NO_KIN } from "../src/ui/rules/family.js";
 import { deskProjects, ownKeysOf } from "../src/ui/rules/lists.js";
 import { deskGroups, deskMarks } from "../src/ui/rules/now.js";
+import { appSource } from "./helpers/page-source.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -538,7 +539,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     // Drawn again as the page's copy moves: its own write, Settings' or a read of /api/state (state.js `onConfigMoved`).
     assert.match(bar, /onConfigMoved\(\(\) => \{\n\s+if \(\[\.\.\.hiddenMachines\(\)\]\.sort\(\)\.join\(" "\) !== hiddenDrawn\) hiddenMoved\(\);/);
     assert.doesNotMatch(bar, /machinesHidden/, "no list of its own");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.equal(app.match(/state\.config = st\.config \|\| \{\};[\s\S]{0,120}?configMoved\(\);/g)?.length, 2, "each read of /api/state tells what hears the configuration");
     // (fails before: yes — x98's second read: Auto counted a machine left out as idle, and named it nowhere) Run on reads
     // every machine, whatever the bar shows; Ctrl+K searches those it lists.

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { heldFigure } from "../src/ui/harness/widgets/context.js";
 import { removeDirs } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
 const reply = (blocks, stop = "end_turn") =>
@@ -32,7 +33,7 @@ describe("the meter's live figure", () => {
   });
   test("the page feeds the meter from each round-start, and a finished turn's record clears the live figure", async () => {
     const { readFileSync } = await import("node:fs");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /if \(e\?\.type === "round-start" && Number\(e\.context\) > 0\) live\.meter = \{ tokens: Number\(e\.context\), base: live\.out \|\| 0 \};/);
     assert.match(app, /if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) composer\.setLiveHeld\(live\.meter\.tokens, live\.meter\);/, "the turn's own figure, shown while its chat is");
     assert.equal((app.match(/^\s*meterHears\(chat, live, e\);/gm) || []).length, 2, "the sending page's run events and a followed turn's alike");

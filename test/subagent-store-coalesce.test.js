@@ -5,6 +5,7 @@
 // frame, however often it moved before it, and the list is read once at a time, with one read at most waiting behind.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 const ADDED = ["EventSource", "addEventListener", "requestAnimationFrame", "cancelAnimationFrame"].filter((k) => !(k in g));
@@ -131,7 +132,7 @@ test("the listeners hear what moved: agents' live lines alone, or where an agent
   // The page's listeners that draw no live line let a hearing of live lines alone go by, and the status panel moves
   // those lines alone (status-panel.js `live`); the Changes pane, which says a
   // running agent's round and the file it writes (changes.js `subsSig`), hears each.
-  const app = (await import("node:fs")).readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /subagentStore\.onChange\(\(moved\) => \{\n\s+sayToSite\(\);\n\s+if \(!moved\.list\) \{\n\s+for \(const s of \[statusPanel, statusCapsule\]\) s\.live\(subagentStore\.rows\(\)\);\n\s+return void paintBand\(\);\n\s+\}\n\s+paintStatus\(chatOf\(state\.currentId\)\);\n\s+paintAgents\(\);\n\s+widgets\.paint\(\);\n\s+paintDock\(\);\n\s+transcript\.paintOrders\(\);\n\s+transcript\.paintAgentEnds\(\);/);
   const changes = (await import("node:fs")).readFileSync(new URL("../src/ui/harness/panes/changes.js", import.meta.url), "utf8");
   assert.match(changes, /const subsSig = \(subs\) => subs\.map\(\(s\) => `\$\{s\.id\}:\$\{s\.status\}:\$\{s\.status === "running" \? Number\(s\.progress\?\.round\) \|\| 0 : ""\}/, "the pane's key holds a running agent's round");

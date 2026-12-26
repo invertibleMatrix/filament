@@ -4,13 +4,13 @@
 // (fails before: yes — the hunt runs a Reviewer, and its box, its card and its chip said a Hunter, a card that no longer ships)
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { applyTasks, graphView } from "../src/core/task-graph.js";
 import * as taskGraph from "../src/ui/harness/views/task-graph.js";
 import { drawGraph, huntBusyWords, huntWhat } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan, chooseTask } from "../src/ui/harness/views/plan.js";
 import { fakeH, textOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { all } from "./helpers/agents-page.js";
+import { appSource } from "./helpers/page-source.js";
 
 const T0 = 1_000_000;
 const NOW = T0 + 320_700;
@@ -35,7 +35,7 @@ const byClass = (n, cls) => all(n, (x) => String(x.attrs?.class || "").split(/\s
 
 describe("the Plan's hunt names what runs", () => {
   test("its launch is a Reviewer's; its box, its card, its button and its words say a Reviewer", () => {
-    assert.match(readFileSync("src/ui/harness/app.js", "utf8"), /subagentRoutes\(String\(chat\.chainId\)\)\.spawn\(\{ prompt: brief\.prompt, description: brief\.description, as: "reviewer", deliver: true, hunts: String\(t\.id\)/, "a Reviewer is launched");
+    assert.match(appSource(), /subagentRoutes\(String\(chat\.chainId\)\)\.spawn\(\{ prompt: brief\.prompt, description: brief\.description, as: "reviewer", deliver: true, hunts: String\(t\.id\)/, "a Reviewer is launched");
     const fired = [{ agent: "sa_1", name: "Reviewer", model: "glm-5.3", at: NOW - 120_000, ended: "finished" }, { agent: "sa_2", name: "Reviewer", model: "glm-5.3", at: NOW - 30_000, running: true }];
     const hunt = { picker: fakeH("button", { class: "model-chip" }), busy: () => false, started: (/** @type {string} */ id) => (id === "t1" ? fired : []), onHunt: () => {}, onMenu: () => {} };
     const el = drawGraph(graphNow(), { h: fakeH, now: NOW, chosen: "t1", hunt }).el;

@@ -10,6 +10,7 @@ import { followRun } from "../src/ui/harness/lib/api.js";
 import { keptPageTurns } from "../src/ui/harness/conversation/history.js";
 import { pageEvents } from "./helpers/page-events.js";
 import { fakeRunSocket } from "./helpers/run-socket.js";
+import { appSource } from "./helpers/page-source.js";
 
 // The followers hold their streams while the page is shown (ui/lib/put-away.js): the page's events, stood in.
 pageEvents();
@@ -244,7 +245,7 @@ test("a follower whose stream stalls: the follow again from the cursor, every ev
 
 // The page's wiring (no DOM here): the pins the watchdog's work rests on.
 describe("the page's wiring", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   const send = app.slice(app.indexOf("async function sendMessage("));
   const outside = app.slice(app.indexOf("function followLiveTurn("), app.indexOf("async function reloadSession("));

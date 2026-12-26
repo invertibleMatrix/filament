@@ -11,6 +11,7 @@ import { startApp } from "./helpers/app.js";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
 import { FIELD_SECTIONS } from "../src/app/config-fields.js";
 import { state } from "../src/ui/harness/state.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @type {typeof import("../src/ui/harness/views/welcome.js")} */
 let W;
@@ -1919,7 +1920,7 @@ describe("the welcome tour", () => {
     assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => W.stepAt(n)), [0, 1, 3, 4, 5, 7, 8, 9, 10], "a number names the step at that place before BYOK and Your chats");
     assert.deepEqual(["5", "8"].map((n) => W.stepAt(n)), [7, 10], "as the browser kept it, in words");
     assert.deepEqual(["", null, undefined, "nowhere", 12, -1].map((x) => W.stepAt(x)), [0, 0, 0, 0, 0, 0], "nothing kept, or nothing known: the first step");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /step: stepAt\(prefs\.get\("welcomeStep"\)\),\n/);
     assert.match(app, /onStep: \(_i, id\) => prefs\.set\("welcomeStep", id\),/);
     const prefs = readFileSync(new URL("../src/ui/harness/prefs.js", import.meta.url), "utf8");
@@ -2084,11 +2085,11 @@ describe("the welcome tour", () => {
   });
 
   test("the page opens it once per data folder with no chat yet, and from the command center, the help menu and /welcome; its first chat, folder and examples start chats as Ctrl+N and Open folder… do", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     // (fails before: yes — a chats list that failed to read, or held only archived chats, read as no chat, and a pane's
     // own window opened a second tour; found by the review of 8e420b6ff)
     // After the first address: the start marked done, and compact shown the chat an address names (narrow-nav.js).
-    assert.match(app, /applyRoute\(initial\);\n {2}booted = true;\n {2}siteReady\(\);\n(?: {2}\/\/[^\n]*\n)+ {2}if \(initial\.kind === "task"\) narrowNav\?\.toChat\(\);\n(?: {2}\/\/[^\n]*\n)+  if \(tours\(\) && state\.config\) \{\n    const toured = state\.config\?\.ui\?\.welcome\?\.seen !== false;\n    const listed = !toured && state\.sessionsLoadedAt && !\(state\.sessions \|\| \[\]\)\.length;\n    tourAsked = Promise\.all\(\[\n      listed \? api\("\/memory\/sessions\?limit=1&kind=interactive,fork&archived=all"\)\.then\(\(r\) => \(r\?\.sessions \|\| \[\]\)\.length, \(\) => null\) : null,\n      modelsRead,\n      api\("\/coding-agents"\)\.then\(\(l\) => \(l\?\.entries \|\| \[\]\)\.filter\(\(\/\*\* @type \{any\} \*\/ e\) => e\.state === "connected"\)\.length, \(\) => null\),\n    \]\)\.then\(\(\[chats, models, connected\]\) => \{ if \(tourOpensItself\(\{ toured, chats, models, connected \}\)\) openTour\(\); \}\);/);
+    assert.match(app, /applyRoute\(initial\);\n {2}if \(old\?\.docs[^\n]*\n {2}booted = true;\n {2}siteReady\(\);\n(?: {2}\/\/[^\n]*\n)+ {2}if \(initial\.kind === "task"\) narrowNav\?\.toChat\(\);\n(?: {2}\/\/[^\n]*\n)+  if \(tours\(\) && state\.config\) \{\n    const toured = state\.config\?\.ui\?\.welcome\?\.seen !== false;\n    const listed = !toured && state\.sessionsLoadedAt && !\(state\.sessions \|\| \[\]\)\.length;\n    tourAsked = Promise\.all\(\[\n      listed \? api\("\/memory\/sessions\?limit=1&kind=interactive,fork&archived=all"\)\.then\(\(r\) => \(r\?\.sessions \|\| \[\]\)\.length, \(\) => null\) : null,\n      modelsRead,\n      api\("\/coding-agents"\)\.then\(\(l\) => \(l\?\.entries \|\| \[\]\)\.filter\(\(\/\*\* @type \{any\} \*\/ e\) => e\.state === "connected"\)\.length, \(\) => null\),\n    \]\)\.then\(\(\[chats, models, connected\]\) => \{ if \(tourOpensItself\(\{ toured, chats, models, connected \}\)\) openTour\(\); \}\);/);
     // (the review of the change: a model listed that nothing can run — an exact route with no key — counted as one that
     // answers; and a view-only page whose state never read could open it)
     assert.match(app, /const modelsRead = catalogue\.load\(\)\.then\(\(c\) => \(c\?\.models \|\| c\?\.data \|\| \[\]\)\.filter\(\(\/\*\* @type \{any\} \*\/ m\) => m\.answers\)\.length, \(\) => null\);/, "the models that answer, by the server's own rule");

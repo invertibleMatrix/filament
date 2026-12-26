@@ -17,6 +17,7 @@ import { defaultButton, emptyList } from "../src/ui/harness/composer/model.js";
 import { NODE } from "./helpers/runtime.js";
 import { placeOfOld } from "../src/ui/harness/lib/router.js";
 import { takeJump } from "../src/ui/harness/settings/search.js";
+import { appSource } from "./helpers/page-source.js";
 
 describe("a model can answer (LD-D1)", () => {
   // (fails before: yes — there was no rule: Home said "Ready" with nothing behind it, and `--open` opened the console always)
@@ -512,7 +513,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
   });
 
   test("Send with no model says no model can answer yet and opens the picker", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.ok(app.includes('return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one from the model picker");'), "Send's toast");
     assert.match(app, /const no = \(words, shown = true\) => \{\s+refuse\(words, shown\);\s+return null;/, "the chat is not ready, in the send's own refusal");
     assert.match(app, /const refuse = \(words, shown = true\) => \{\s+if \(shown\) toast\(words, "err"\);\s+return false;/, "said in a toast");
@@ -531,7 +532,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
   // (fails before: yes — L2's probe: a fresh install's Send asked for a project folder first, and said no model could
   // answer only once one was picked)
   test("Send says no model can answer before it asks for a project folder", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     // A chat is made ready for a message in one place (HarnessV4_Tasks E15 step 2): the send's, and a question to saved
     // agents in a chat that has no session yet.
     const ready = app.slice(app.indexOf("async function readySession("), app.indexOf("async function sendMessage("));

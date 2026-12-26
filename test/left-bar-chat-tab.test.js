@@ -4,11 +4,11 @@
 // should open the chat tab"). An address that names a view — a link, Back and Forward — still opens on that view.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { appSource } from "./helpers/page-source.js";
 
 // (fails before: yes — the page's wiring runs with its own document, so it is read from its source)
 test("a left-bar click opens the chat on its Chat tab, an address on the view it names", () => {
-  const src = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const src = appSource();
   const bar = src.slice(src.indexOf("const sidebar = createSidebar(shell.sidebarHost, {"));
   // A row whose chat is open, a session row whose chat is not.
   // (changed with the review of 12-10: the act is done inside `leaving`, which asks a page that holds unsaved work first)
@@ -26,7 +26,7 @@ test("a left-bar click opens the chat on its Chat tab, an address on the view it
 // (fails before: yes — the owner's of 12-07: "clicking any sub agent from the left side bar should open that sub agent
 // on the right side instead of opening the Agents page"; it opened the Agents tab)
 test("a thread a row of Now names opens its chat on Chat, the thread in its tile beside it", () => {
-  const src = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const src = appSource();
   const bar = src.slice(src.indexOf("const sidebar = createSidebar(shell.sidebarHost, {"));
   // (changed with the review of 12-10: the act is done inside `leaving`, which asks a page that holds unsaved work first)
   const door = bar.slice(bar.indexOf("onOpenThread: (s, id) => void leaving(() => {"), bar.indexOf("onOpenFolder:"));

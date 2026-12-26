@@ -16,6 +16,7 @@ import { sessionStartBody } from "../src/ui/harness/session-start.js";
 import { startApp, fakeUpstream, anthropicReply, anthropicStream, FAKE_ACP_AGENT } from "./helpers/app.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeDirs } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const HOOK = `node "${fileURLToPath(new URL("./fixtures/hook.mjs", import.meta.url))}"`;
 
@@ -331,7 +332,7 @@ describe("the page: the name written in", () => {
     assert.doesNotMatch(read("harness/now-list.js") + sidebar, /animation-delay/);
     assert.match(sidebar, /const askedAt = Date\.now\(\);[\s\S]*?state\.sessions = r\.sessions \|\| \[\];\n[^\n]*\n\s*for \(const s of state\.sessions\) \{\n\s*const n = justNamed\.get\(String\(s\.id\)\);\n\s*if \(n && n\.at >= askedAt\) s\.title = n\.title;/, "a read asked before the name keeps it");
     assert.match(sidebar, /named: namedSince,\n/, "Now's rows, where a chat just finished stands, too");
-    const app = read("harness/app.js");
+    const app = appSource();
     assert.match(app, /if \(msg\?\.type !== "named" \|\| !msg\.chainId \|\| !msg\.title\) return;[\s\S]*?chat\.title = String\(msg\.title\);\n\s*if \(chat !== chatOf\(state\.currentId\)\) return;\n\s*setTitle\(chat\);\n\s*titleEl\.classList\.add\("is-named"\);/);
     const css = read("harness.css");
     assert.ok(css.includes(".sess-title.is-named, .now-title.is-named, .c-title.is-named { animation: title-named 900ms"), "900 ms: sidebar.js NAMED_MS");

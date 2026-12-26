@@ -9,6 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** @type {ReturnType<typeof stubDocument>} */
@@ -98,7 +99,7 @@ test("the sidebar's top row: Hide, the room for the crumb, Settings; the page ha
   const top = host.querySelector(".sess-top");
   assert.deepEqual(top.children.map((/** @type {any} */ c) => c.getAttribute("aria-label") || c.className), ["Hide sidebar", "sess-top-crumb", "Settings"]);
   assert.equal(sb.crumbSlot, top.children[1]);
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   // (The desk's guest is made between, once the bar is: lib/desk-guest.js.)
   assert.match(app, /\}, shell\.collapsedRail\);[\s\S]{0,2000}?shell\.setCrumbSlot\(sidebar\.crumbSlot\);/);
   const css = readFileSync("src/ui/harness.css", "utf8");

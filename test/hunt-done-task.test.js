@@ -13,6 +13,7 @@ import { renderPlan, chooseTask } from "../src/ui/harness/views/plan.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
 import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 
 const T0 = 1_000_000;
 const NOW = T0 + 320_700;
@@ -258,7 +259,7 @@ describe("the launch", () => {
 
 describe("the page's wiring", () => {
   test("the page starts the Hunter by its tag with the brief, the model picked and its report delivered; a tab that only reads is refused", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     const at = app.indexOf("async function huntTask(t, model) {");
     assert.ok(at > 0);
     const fn = app.slice(at, app.indexOf("\n}\n", at));

@@ -16,6 +16,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
 import { fakeH } from "./helpers/fake-dom.js";
 import { moreWords } from "./helpers/routine-words.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The addresses the page asked for, in order. @type {string[]} */
@@ -4550,7 +4551,7 @@ describe("its address and the ways in", () => {
 
   // (fails before: yes — none of these led to a Space)
   test("the ways in: the left bar's Space row and its project's menu, Ctrl+K; the door's pages open on the project (pinned in the source)", () => {
-    const app = src("app.js");
+    const app = appSource();
     // An app's row under it: the Space's address with that app (the owner's idea of 10-29), its row marked by it.
     assert.match(app, /onSpace: \(id, tab\) => \{ location\.hash = routeFor\("space", \{ id, tab \}\); \}/);
     assert.match(app, /sidebar\.atSpace\(route\.kind === "space" \? route\.id : null, route\.kind === "space" \? route\.tab : null\);/);
@@ -4588,7 +4589,7 @@ describe("its address and the ways in", () => {
     assert.match(sidebar, /const yourNeeds = \(\) => yourCount\(now\.needs, spaceNeeds\);/);
     assert.match(sidebar, /yourRow\.classList\.toggle\("current", atYours\);/);
     assert.match(sidebar, /const yours = extended && cb\.onYourSpace\s+\? h\("button", \{ class: `ys-row ys-pop-row/);
-    const app = src("app.js");
+    const app = appSource();
     assert.match(app, /onYourSpace: \(\) => \{ location\.hash = routeFor\("your-space"\); \},/);
     assert.match(app, /sidebar\.atYourSpace\(route\.kind === "your-space"\);/);
     assert.match(app, /if \(route\.kind === "your-space"\) \{\s+renderYourSpace\(frame, \{\s+now: \(\) => sidebar\.nowGroups\(\),\s+openRow: \(r\) => sidebar\.openNow\(r\),/);

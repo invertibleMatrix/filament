@@ -31,6 +31,7 @@ import { createSideView } from "../src/ui/harness/views/side.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
 import { OWN_WORKERS, createAgentCardStore } from "../src/services/agent-cards.js";
 import { saveOwnCards } from "./helpers/flow-cards.js";
+import { appSource } from "./helpers/page-source.js";
 
 const source = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8");
 const store = createAgentCardStore({ dataDir: null });
@@ -265,7 +266,7 @@ describe("the line over the composer while your next message overrules", () => {
     assert.match(composer, /else if \(ok === "queue"\) \{\s+queue\.push\(asQueued\(text, files, overrules, via, automatic\)\);\s+paintQueue\(\);\s+\}/, "queued, the message keeps what it overrules — and its files, pictures and a team's result alike");
     assert.match(composer, /const asQueued = \(text, files, overrules, via = null, automatic = orderAgent\(\)\) => \(files\.length \|\| overrules\.length \|\| via \|\| automatic \? \{ text, files, \.\.\.\(automatic \? \{ orderAgent: automatic \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \} : text\);/);
     assert.match(composer, /const overruling = \(\) => cb\.getChat\(\)\?\.overruling \|\| \[\];/, "the shown chat's own: another chat has its own");
-    const app = source("app.js");
+    const app = appSource();
     assert.match(app, /overrule: \(o\) => \{\s+views\.show\("chat"\);\s+if \(!composer\.overrule\(o\)\) toast\("Your draft is for a saved agent — send or clear it, then overrule"\);/, "from the agent's thread, the chat comes to front with its box");
     assert.match(app, /if \(marks\.status === 200\) noteOverruled\(chat, overrules, text\);/, "the thread says it once the turn was taken");
     assert.match(app, /overrules: overrulesSent\(overrules\),/, "the turn's request carries whose answers");
@@ -286,7 +287,7 @@ describe("the line that names whom the agent may ask", () => {
     assert.deepEqual([t.userText, t.deliveries, t.asking], ["fix it", 1, 1]);
     const row = /** @type {any} */ (userRow(t, { onCopy: () => {}, onRewind: () => {} }));
     assert.equal(row.querySelector(".u-delivered"), null);
-    for (const [file, word] of [["lib/api.js", "x-filament-asking"], ["app.js", "turn.asking = marks.asking"]]) assert.ok(source(file).includes(word), `${file}: the live turn takes the count from the reply's head`);
+    assert.ok(source("lib/api.js").includes("x-filament-asking") && appSource().includes("turn.asking = marks.asking"), "the live turn takes the count from the reply's head");
   });
 });
 
@@ -766,7 +767,7 @@ describe("the row under the Sub Agents list", () => {
   });
 
   test("the app reads the row from the open chat: its own list, its orchestrator's or its project's, else the ticks, and why nobody is asked", () => {
-    const app = source("app.js");
+    const app = appSource();
     assert.match(app, /if \(!chat\?\.chainId \|\| !st\?\.effective\) return null;/, "a coding agent's chat has the row too");
     assert.match(app, /const meta = activeOrchestrator\(chat\);\s+const metaAsk = Array\.isArray\(meta\?\.workers\?\.ask\) \? meta\.workers\.ask : null;/);
     assert.match(app, /tags: own \? kept : metaAsk \|\| \(from === "project" \? kept : agentCards\.asks\(\)\),/, "a tick shows at once in a chat that chose no list");

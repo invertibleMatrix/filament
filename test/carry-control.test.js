@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { CARRY_LABEL, CARRY_WORDS, FORK_TRANSCRIPT_WORDS, FORMS, SUBAGENT_VIEW_WORDS } from "../src/ui/lib/context-words.js";
 import { KNOBS, CARRY_FORMS } from "../src/services/session-settings.js";
+import { appSource } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const load = () => import("../src/ui/harness/widgets/carry.js");
@@ -101,7 +102,7 @@ test("a choice that cannot be taken now says why, is not pressed, and the arrows
 });
 
 test("the flows take it: the fork dialog, an agent's Context section; the Start board sets no chat-wide view for sub-agents", () => {
-  const app = read("src/ui/harness/app.js");
+  const app = appSource();
   assert.match(app, /carryControl\(h, \{ options: FORK_TRANSCRIPT_WORDS/, "the fork dialog draws the control");
   assert.doesNotMatch(app, /the fork sees the history/, "under the one label");
   assert.doesNotMatch(app, /FORK_TRANSCRIPT_WORDS\.map\(\(\{ id: v, name, line \}\)/, "not a bare select of its own");

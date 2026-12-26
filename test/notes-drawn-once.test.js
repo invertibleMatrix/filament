@@ -18,6 +18,7 @@ import { RUN_EVENT_TYPE_LIST } from "../src/services/runs.js";
 import { askOf, askText, toolSetFor } from "../src/app/agent/tools.js";
 import { alignEvents, noteSaidElsewhere, splitNote, segmentsShown, foldHeader, foldSplit, drawingStartsOver, roundCardAnchor, pauseOf } from "../src/ui/harness/lib/labels.js";
 import { pageTurns } from "./helpers/held-transcript.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @param {any[]} blocks */
 const text = (blocks) => (blocks || []).filter((b) => b?.type === "text").map((b) => b.text).join("");
@@ -524,7 +525,7 @@ describe("the page draws each note once", () => {
     assert.match(tl, /if \(al\.note\) turn\.note = al\.note;/, "the run's notice");
     assert.match(read("src/ui/harness/conversation/turn.js"), /if \(det\.classList\.contains\("bare"\)\) return e\.preventDefault\(\);/, "a bare header opens nothing");
     assert.match(read("src/ui/harness/aqua.css"), /\.work-fold\.bare > summary \.work-chev \{ visibility: hidden; \}/);
-    assert.match(read("src/ui/harness/app.js"), /last\.paused = pauseOf\(chat\.paused\);/, "a reloaded pause is made as a live one is");
+    assert.match(appSource(), /last\.paused = pauseOf\(chat\.paused\);/, "a reloaded pause is made as a live one is");
     assert.equal(pauseOf({ kind: "permission", tool: "bash", question: "May I?" }).tool, "bash", "a reloaded permission names its tool");
   });
 

@@ -6,9 +6,9 @@
 // address names is marked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Every element under one, in order. @param {any} el @returns {any[]} */
 const all = (el) => [el, ...[...(el.children || [])].flatMap(all)];
@@ -112,7 +112,7 @@ test("by time, a project's Space stands under Spaces, named for its project, its
 // (fails before: yes — found reviewing: from an app's page, the address went to the Space's own, and its change closed
 // the sheet that had just opened over the page)
 test("Folders and worktrees… from the project's menu, its Space's page on screen: the sheet opens over it, the address stays", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /onSpacePlaces: \(id\) => \{\s+placesFirst\(id\);\s+const at = parseRoute\(location\.hash\);\s+if \(at\.kind !== "space" \|\| at\.id !== id\) location\.hash = routeFor\("space", \{ id \}\);\s+\},/);
 });
 

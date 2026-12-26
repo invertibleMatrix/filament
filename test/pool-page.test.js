@@ -13,6 +13,7 @@ import {
 import { POOL_FOOT, POOL_UNSAVED, createPoolChip } from "../src/ui/harness/widgets/pool.js";
 import { cardFacts, cardState } from "../src/ui/harness/conversation/agent-card.js";
 import { fakeH, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 
 const GLM = { model: "zai/glm-5.3", seats: 4 };
 const FLASH = { model: "zai/glm-5.3-flash", seats: 3 };
@@ -87,7 +88,7 @@ describe("the list's rows on the page", () => {
     assert.equal(poolNext([GLM, MAIN], "kimi-k2", { model: "flash", own: false }), "flash", "the first row cannot run, or is full");
     assert.equal(poolNext([GLM, MAIN], "kimi-k2", { model: "m-old", own: true }), "kimi-k2", "the main agent's row: the model the composer names now");
     assert.equal(poolNext([GLM, MAIN], "", { model: "m-main", own: true }), "m-main");
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.equal(app.split("chat?.chainId ? subagentStore.nextSeat() : null)").length - 1, 2, "the Side tab's facts and the ask line's");
     assert.doesNotMatch(app, /poolFirst\(/);
     // An orchestrator picked or left moves the lists too: its workers' defaults stand under the chat's own.
@@ -98,7 +99,7 @@ describe("the list's rows on the page", () => {
   // (fails before: yes — the E26 closing drive, 10-22: in a team's chat the list's editor said "up to 4 at once in this
   // chat" while the server ran the team's number; the owner's word of 11-05: no chat has a number)
   test("no chat's number anywhere: the page reads none, the list route says none", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.doesNotMatch(app, /subagentStore\.most\(\)|"subagents\.most"/);
     const store = readFileSync("src/ui/harness/lib/subagents.js", "utf8");
     assert.doesNotMatch(store, /\bmost = /);

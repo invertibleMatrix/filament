@@ -12,6 +12,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 const hadStorage = g.localStorage;
@@ -69,7 +70,7 @@ test("the page's one rule: an element marked data-writes, with all it holds, is 
   assert.equal((css.replace(/\n\.visitor[^{]*\{ display: none !important; \}/, "").match(/data-writes/g) || []).length, 2, "the rule and its comment, a visitor's page's beside them: no rule of a part's own shows one again");
   assert.doesNotMatch(css, /\.view-only \.a-fork|\.view-only \.u-rewind|\.view-only \.f-retry/, "no second copy by the classes");
   // The page paints its class from /api/state's device, and nothing else; a window that follows the chat paints the box.
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /const viewOnlyPage = \(\) => device\?\.scope === "view";/);
   const from = app.indexOf("function paintViewOnly()");
   assert.match(app.slice(from, app.indexOf("\n}\n", from)), /const on = viewOnlyPage\(\);\n[\s\S]*document\.documentElement\.classList\.toggle\("view-only", on\);/);

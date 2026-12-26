@@ -20,6 +20,7 @@ import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 after(() => disposeBackgroundShells());
 const cwd = tmpdir();
@@ -467,7 +468,7 @@ test("the source: the row offers Run in background on a running command, through
   assert.match(render, /const moveRun = o\.runId \|\| null;/);
   assert.match(readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8"), /runId: current\.runId \|\| undefined/, "a helper's thread draws its commands with its own run");
   assert.match(render, /movable \? offerWhenLong\(backgroundButton\(String\(moveRun\), String\(t\.id\)\), t\) : null/);
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /\/calls\/\$\{encodeURIComponent\(callId\)\}\/background`/);
 });
 

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The addresses the page asked for, in order. @type {string[]} */
@@ -191,7 +192,7 @@ describe("the pane in a page", () => {
 });
 
 describe("where it sits", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const host = readFileSync(new URL("../src/ui/harness/panes/pane-host.js", import.meta.url), "utf8");
 
   test("Outputs joins the tabs without taking the view; closed by you it stays closed until a Show opens it (FO-D28, FOC-52)", () => {

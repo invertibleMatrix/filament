@@ -13,6 +13,7 @@ import { createNow } from "../src/ui/harness/now-list.js";
 import { askOf, askQuestion, withoutAsked } from "../src/ui/harness/conversation/interaction.js";
 import { stoppedToAsk } from "../src/ui/harness/conversation/history.js";
 import { againOf } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -233,7 +234,7 @@ test("a message a card stopped, gone again: its mark says room was made for it, 
   const m = againMark(stopped({ makingRoom: 5_000 }));
   assert.deepEqual([m.line, m.at >= at], ["making room", true]);
   assert.equal(againMark(stopped()).line, "sending");
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /\.\.\.\(unasked \? \{ again: againMark\(replaces\) \} : \{\}\),/, "the turn that goes in its place carries it");
   assert.match(app, /onCompact: \(chat, turn, choice, once, carry\) => compactAndSend\(chat, turn, choice, once, carry\),/);
 });
@@ -337,7 +338,7 @@ test("the bar's own Now through a stopped send: at work in the server's words, t
 });
 
 test("pins: a stopped send is stamped when it stopped, the sidebar hands Now the page's list, and the end is said by endWord", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /if \(stoppedToAsk\(r\.reply\)\) turn\.askedAt = Date\.now\(\);/);
   assert.match(app, /askedChats: \(\) => askedChats\(\),/);
   assert.match(app, /if \(document\.hidden\) sayEnded\(chat, endWord\(turn\)\);/);

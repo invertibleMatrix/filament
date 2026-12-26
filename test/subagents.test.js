@@ -28,6 +28,7 @@ import { SUBAGENT_VIEWS } from "../src/services/session-settings.js";
 import { SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
 import { cardSkillsText } from "../src/app/agent/card-skills.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** What a launch that names no kind is told after a fork's note: it runs in Builder's place, with Builder's words. */
 const BUILDER_WORDS = SHIPPED_CARDS.builder.thinks;
@@ -1474,7 +1475,7 @@ test("a between-turns row says where its report went — goes, then went with th
   assert.deepEqual([/** @type {any} */ (told).told, /** @type {any} */ (back).carriedBy], [true, undefined], "a turn that carried the launch's notice alone: the report still waits");
   const marks = readFileSync(new URL("../src/ui/harness/conversation/subagent-marks.js", import.meta.url), "utf8");
   assert.match(marks, /if \(!held\) where\.textContent = arrivalWhere\(m, between\);/, "the row reads its place between turns (a source contract: the row builds real DOM; the hand test draws it)");
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /if \(msg\?\.type !== "subagent-carried"\) return;[\s\S]{0,200}for \(const t of carryMarks\(chat\.turns, msg\)\) transcript\.drawBoundaries\(t\);/, "the page rewrites the rows as the feed says it (a source contract: the page boots a DOM at import)");
 });
 

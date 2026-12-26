@@ -4,10 +4,10 @@
 // place, the filter's answers drawn in the order typed, and the trees kept for the folders shown last.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked for, in order, as `GET /api/…`. @type {string[]} */
@@ -326,7 +326,7 @@ test("the trees of the last FOLDERS_KEPT folders are kept: one drawn before them
 
 // (fails before: yes — the bug hunt of 10-30, UIP-2: the page's Files pane had no refresh)
 test("the page hands the Files pane its refresh beside its draw", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /\{ id: "files", [^\n]*render: \(body, ctx\) => renderFiles\(body, filesCtx\(ctx\)\), refresh: \(body, ctx\) => refreshFiles\(body, filesCtx\(ctx\)\) \}/);
   assert.match(app, /function filesCtx\(ctx\) \{\s*return \{ \.\.\.ctx, onInsert: \(\/\*\* @type \{string\} \*\/ text\) => composer\.fill\(composer\.draft\(\) \+ text\) \};\s*\}/, "Add to chat writes into the message box, as it did");
 });

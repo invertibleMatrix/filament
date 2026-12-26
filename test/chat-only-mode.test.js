@@ -12,6 +12,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { DESK_KEYS, chatOnlyOf, fullPageOf, themeHintOf } from "../src/ui/harness/lib/chat-only.js";
 import { DESK } from "../src/http/admin/remote.js";
 import { lift } from "./helpers/app-lift.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** @type {ReturnType<typeof stubDocument>} */
@@ -60,7 +61,7 @@ const drawn = async (o = {}) => {
   return { shell, root };
 };
 
-const APP = readFileSync("src/ui/harness/app.js", "utf8");
+const APP = appSource();
 
 test("the page is the chat alone at ?only=chat — never with a popped pane's ?pane=, never at another word", () => {
   assert.equal(chatOnlyOf("?only=chat"), true);

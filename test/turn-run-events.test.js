@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** The SSE frames of a reply body: `{ event, data }`, the data parsed. @param {string} body */
 const framesOf = (body) =>
@@ -171,7 +172,7 @@ test("the page asks for the run events and draws the turn from them", () => {
   assert.match(api, /stream: true,\s*runEvents: true,/, "postTurn asks");
   assert.match(api, /if \(j\?\.type === "filament_run"\) \{\s*if \(j\.event\) onRunEvent\?\.\(j\.event\);\s*return;/, "readReply hands them over, past the accumulator");
   assert.match(api, /runEvents: res\.headers\.get\("x-filament-run-events"\) === "1"/);
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   // A lookup otherwise only where the head names a run (HarnessV3-Launch LD-D13, test/turn-run-mark.test.js).
   assert.match(app, /if \(marks\.runEvents\) carried = true;\s*else if \(marks\.run\) detectRun\(id\);/, "no run lookup or second stream while the reply carries the events");
   assert.match(app, /onRunEvent: carriedEvent,/);
@@ -192,5 +193,5 @@ test("an idle page holds the events feed alone, which carries a chat's agent tas
   // (agent-tasks-feed.test.js drives how often).
   assert.match(read("src/server.js"), /tasksOnFeed\(chain, \{ type: "agent-tasks", chainId: chain, sessionId, tasks \}\);/);
   assert.match(read("src/server.js"), /const tasksOnFeed = \(chain, msg\) => \{[\s\S]*?events\.publish\("turns", msg\);/);
-  assert.match(read("src/ui/harness/app.js"), /if \(msg\?\.type === "agent-tasks" && msg\.chainId\) setAgentTasks\(String\(msg\.chainId\), msg\.tasks\);/);
+  assert.match(appSource(), /if \(msg\?\.type === "agent-tasks" && msg\.chainId\) setAgentTasks\(String\(msg\.chainId\), msg\.tasks\);/);
 });

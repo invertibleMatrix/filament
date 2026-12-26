@@ -53,6 +53,7 @@ import { agoWords as ysAgoWords, asOfWords as ysAsOfWords } from "../src/ui/harn
 import { until } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 const MIN = 60_000;
 const dirs = /** @type {string[]} */ ([]);
@@ -1490,7 +1491,7 @@ describe("the page's words for a status tile", () => {
 
   // (fails before: yes — the page said its failure under the Space's card, and its stale rows looked fresh)
   test("in its Space's tab the page leaves a source's failure to the Space's card; stale rows say when, faint (pinned in the source)", () => {
-    const app = uiText("harness/app.js");
+    const app = appSource();
     // Its asks go the Space page's way, its Tell the agent to the Start in the Space's own folder (11-04: no picker asks).
     assert.match(app, /dashboardFrame: \(name, title, cwd, onAct, _from, more = \{\}\) => \{\n\s+const tell = [^\n]*\n\s+const ask = more\.ask \|\| tell;\n(?:\s+\/\/[^\n]*\n)*\s+const frame = artifactFrame\(name, \{[^}]*within: "space", onAct, onStop: more\.onStop, app: more\.app, back: more\.back \}\);/);
     const frame = uiText("harness/artifact-frame.js");

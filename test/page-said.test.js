@@ -12,6 +12,7 @@ import { executeMemoryTool, memoryToolDefs } from "../src/app/memory-tools.js";
 import { startApp } from "./helpers/app.js";
 import { gate } from "./helpers/wait.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 // (fails before: yes — the page kept nothing of what it said; a toast was gone in six seconds)
 test("the page's words go with their chat, gathered; while the server can't be reached they wait and go in order; a refusal drops them", async () => {
@@ -252,7 +253,7 @@ test("the session keeps what the page said, sealed; a load's page view reads it 
 
 // (fails before: yes — nothing on the page said its words anywhere but the screen)
 test("the harness says its words where they are shown: every toast, the error drawn on a turn, the live view lost once", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const ui = readFileSync("src/ui/harness/lib/ui.js", "utf8");
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   assert.match(app, /toastTimer = setTimeout\(\(\) => \(toastEl\.className = "toast"\), kind === "err" \? 6000 : 3200\);\n  toastSaid\(msg, kind\);\n\}/);

@@ -17,6 +17,7 @@ import { stopReached, runToForce, forceOutcome } from "../src/ui/harness/lib/sto
 import { createEventBus } from "../src/services/events.js";
 import { createRunLog } from "../src/services/runs.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 const HOOK = `node "${fileURLToPath(new URL("./fixtures/hook.mjs", import.meta.url))}"`;
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
@@ -55,7 +56,7 @@ describe("the run log's Force stop", () => {
 
 describe("the composer offers Force stop (source contract: the page boots a DOM at import)", () => {
   test("five seconds after a Stop that left the agent turn running; it sends the stop with force", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /const FORCE_OFFER_MS = 5000;/);
     assert.match(app, /offerForceLater\(chat, live\);\s*\n\s*return; \/\/ the loop cuts/, "armed by the Stop that reached the run");
     assert.match(app, /body: \{ kind: "stop", force: true, from: "harness" \}/);
@@ -66,7 +67,7 @@ describe("the composer offers Force stop (source contract: the page boots a DOM 
   // (fails before: yes — a stop sent through the session armed no offer, and Force stop needed the run id this page
   // holds: after a reload, or for a turn another window sent, there was no way to force)
   test("after a stop sent through the session too; with no run id in hand the force goes through the session", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /offerForceForRun\(chat, runToForce\(out\)\);/, "armed by the session's stop, for the run it steered");
     assert.match(app, /if \(out\?\.stopped === "steered"\) return offerForceLater\(chat, live\);/, "and by the stop of a turn whose run is not named yet");
     assert.match(app, /if \(!run \|\| run\.endedAt != null \|\| chatOf\(state\.currentId\) !== chat \|\| !composer\.live\(\)\.streaming\) return;/, "offered only while that run still runs");
@@ -104,7 +105,7 @@ describe("Stop and compact on the page (source contract)", () => {
   // (fails before: yes — there was no such action: Compact pressed while a coding agent's turn ran only said to
   // compact once the turn ends)
   test("one action: the server is asked to compact once the turn ends, then the turn is stopped", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /if \(!composer\.live\(\)\.streaming\) return void compactSession\(chat\);/, "with no turn running it is Compact");
     assert.match(app, /compactNow\(chat, \{ onceTurnEnds: true \}\)\.finally\(\(\) => \{ chat\.compactAfter = false; \}\);\s*\n\s*stopCurrent\(\);/, "asked first, so the wait stands while the stop lands");
     assert.match(app, /\.\.\.\(onceTurnEnds \? \{ onceTurnEnds: true \} : \{\}\)/, "the compact route's own field");

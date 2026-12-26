@@ -25,7 +25,7 @@ export const BAR_FOLDS = Object.freeze(["help", "editor", "layout", "linked", "o
 export const KEEP = Object.freeze({ title: 140, roomy: 220, project: 56, linked: 90 });
 
 /** Whether a name is cut under what it keeps: `keep` px, or its whole self where it is shorter; one hidden is not. @param {any} el @param {number} keep */
-const cut = (el, keep) => !!el && el.clientWidth + 1 < Math.min(el.scrollWidth, keep);
+const isCut = (el, keep) => !!el && el.clientWidth + 1 < Math.min(el.scrollWidth, keep);
 
 /** Whether a half's parts all end inside it; one not laid out holds. @param {any} half */
 export function inside(half) {
@@ -50,7 +50,7 @@ export function fitCrumb(crumb, title, there, io = {}) {
   let folds = 0;
   const set = (/** @type {number} */ n) => crumb.classList.toggle("fold-project", n > 0);
   const fit = () => {
-    if (there()) folds = settleFolds(folds, 1, set, () => !cut(title, Infinity)).n;
+    if (there()) folds = settleFolds(folds, 1, set, () => !isCut(title, Infinity)).n;
     else if (folds) set((folds = 0));
   };
   // A new name can take the very width the last one had, cut or not: its words changing always ask for a fit.
@@ -74,10 +74,10 @@ export function fitHeader(o, at, io = {}) {
   /** The left half holds its parts, each name as long as it keeps; the crumb may stand in the sidebar's row instead. */
   const leftHolds = () => {
     if (!inside(o.left)) return false;
-    if (cut(o.linked, KEEP.linked)) return false;
+    if (isCut(o.linked, KEEP.linked)) return false;
     if (!o.bar.contains(o.title)) return true;
     const roomy = !at.docked() && !(has("help") && has("editor"));
-    return !cut(o.title, roomy ? KEEP.roomy : KEEP.title) && !cut(o.project, KEEP.project);
+    return !isCut(o.title, roomy ? KEEP.roomy : KEEP.title) && !isCut(o.project, KEEP.project);
   };
   let was = "";
   /** The folds each row stands at. */

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The addresses the page read, in order. @type {string[]} */
@@ -372,7 +373,7 @@ describe("the sheet, in a stand-in page", () => {
 
 // (fails before: yes — hydrate keeps a folder the chat has, so the header and the transcript stayed in the old one)
 test("the page follows the move: the chat's folder is the answer's before the transcript is read again; Move back drops the row first", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /async function movedTo\(chat, cwd, said, mark\) \{\n\s+chat\.cwd = cwd;\n[\s\S]*?await hydrate\(chat\);/);
   assert.match(app, /withoutMove\(chat\.turns, String\(b\.id\)\);\n\s+await movedTo\(chat, r\.cwd,/);
   assert.match(app, /onMove: \(\) => \{\n\s+const c = chatOf\(state\.currentId\);\n\s+if \(c\?\.chainId\) openMoveSheet\(c\);/);
@@ -392,7 +393,7 @@ test("the page follows the move: the chat's folder is the answer's before the tr
 // the move's answer, read nothing in any page; on 32afa3f3f a move's mark was one flag per chat, which a second move's
 // refusal cleared under the first)
 test("a move the sheet posts is the page's own by its own mark, from Move's press until the move's own end, or its refusal (source contract; live-topic-page.test.js drives the sheet's moves, Move back and the release)", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /onMoving: \(move\) => \{\n\s+const own = \(mark = movingMark\(c\)\);\n\s+move\.catch\(\(\) => own\.done\(\)\);\n\s+\},\n\s+onMoved: /);
   assert.match(app, /async function movedTo\(chat, cwd, said, mark\) \{[\s\S]*?await hydrate\(chat\);[\s\S]*?\n {2}mark\.done\(\);/);
   assert.ok(!/movingHere\.(add|delete)\(/.test(app), "no flag a chat's moves share");

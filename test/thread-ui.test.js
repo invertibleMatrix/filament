@@ -21,6 +21,7 @@ import { personTextAt } from "../src/services/memory/brain.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { threadRow, threadWhere } from "../src/ui/harness/conversation/tools/render.js";
 import { startedWords } from "../src/app/agent/thread-tool.js";
+import { appSource } from "./helpers/page-source.js";
 
 const ids = (/** @type {any[]} */ rows) => rows.map((r) => r.id);
 
@@ -113,7 +114,7 @@ describe("the header's chip of linked chats", () => {
     });
     assert.deepEqual(threadsLinked("t", null, [{ id: "t", threadOf: "s" }]), { from: { id: "s", title: "another chat" }, started: [] }, "no read yet: the list's word");
     assert.deepEqual(threadsLinked(null, read, sessions), { from: null, started: [] });
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /chat\.threads = tr\.threads \|\| null;/);
     assert.match(app, /const linked = threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\);\n\s+return threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\);/);
   });
@@ -200,7 +201,7 @@ describe("a thread's brief in its chat", () => {
     assert.equal(againOf(o).brief, sent.text);
     // A brief whose head cannot be read goes again as nothing, never as words.
     assert.deepEqual(againOf({ brief: { from: null, title: "", text: "Review it." }, userText: "Review it." }), { text: "", attachments: [] });
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /if \(again\.brief\) return sendMessage\("", \[\], "normal", \{ \.\.\.o, replaces: turn, \.\.\.sendsIn\(chat\), brief: \{ block: again\.brief, view: turn\.brief \} \}\);/, "sent with no words for the page to read");
     assert.match(app, /const content = messageContent\(text, attachments, brief\?\.block \?\? null\);/, "the block is the message");
     assert.match(readFileSync(new URL("../src/ui/harness/composer/attachments.js", import.meta.url), "utf8"), /if \(brief\) content\.push\(\{ type: "text", text: brief \}\);/);

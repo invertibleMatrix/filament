@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { waitingOn, waitingOnRow, waitingOnWords } from "../src/ui/harness/conversation/waiting-on.js";
 import { comeBackClock } from "../src/ui/harness/lib/come-back.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 
 const NOW = 1_800_000_000_000;
 /** @param {string} id @param {string} command @param {number} ago @param {string | null} [agent] */
@@ -85,7 +86,7 @@ test("a check Filament runs after the turn is said with its command and how far,
 });
 
 test("the page says it after the last turn, from the status's facts, and takes it away", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const paint = app.slice(app.indexOf("function paintStatus("), app.indexOf("function refreshStatus("));
   assert.match(paint, /transcript\.waitingOn\(chat\?\.chainId \? waitingOn\(\{\s+phase: model\.turn\?\.phase \|\| "none",\s+compacting: !!model\.compacting,\s+commands: model\.commands \|\| \[\],/);
   assert.match(paint, /stopped: newest\?\.status === "stopped" \|\| !!newest\?\.stopped,/, "a Stop, live or read from the session");

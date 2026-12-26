@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { widthClassOf, touchPage, COMPACT_MAX, MEDIUM_MAX } from "../src/ui/harness/lib/layout.js";
 import { createNarrowNav, showsChat } from "../src/ui/harness/lib/narrow-nav.js";
+import { appSource } from "./helpers/page-source.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
 
@@ -19,7 +20,7 @@ test("the width class: narrow only where a host asks for it", () => {
   assert.equal(widthClassOf(COMPACT_MAX, true), "medium");
   assert.equal(widthClassOf(MEDIUM_MAX - 1, true), "medium");
   assert.equal(widthClassOf(MEDIUM_MAX, true), "expanded");
-  assert.match(src("harness/app.js"), /narrow: HOST\.host !== "" \|\| touchPage\(\),/, "the page asks for them with a host's profile, or on a phone or a tablet");
+  assert.match(appSource(), /narrow: HOST\.host !== "" \|\| touchPage\(\),/, "the page asks for them with a host's profile, or on a phone or a tablet");
   assert.match(src("harness/shell.js"), /const narrow = cb\.narrow === true && !chatOnly;/);
 });
 

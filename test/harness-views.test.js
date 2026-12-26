@@ -20,6 +20,7 @@ import { planCount } from "../src/ui/harness/views/plan.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { agentRow, sideIO, sideSeams } from "./helpers/side-view.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -117,7 +118,7 @@ describe("Views V2: the address", () => {
     assert.deepEqual(["#/settings/import", "#/settings", "#/control-room/r1"].map(onScreen), [true, true, true]);
     // The Session inspector's old address is no screen now: the page leads it to the chat's Overview (proposal_ux R1).
     assert.deepEqual(["", "#/", "#/task/abc", "#/task/abc/plan", "#/control-room", "#/context/map"].map(onScreen), [false, false, false, false, false, false]);
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     // Compact, the chat is the page shown next, not the chats (lib/narrow-nav.js `toChat`, test/narrow-layout.test.js).
     assert.match(app, /function leaveScreen\(\) \{\s*if \(onScreen\(location\.hash\)\) location\.hash = backTo\(\);\s*narrowNav\?\.toChat\(\);\s*\}/);
     // every sidebar click that opens a task: a new one, a session, an open chat, a fork, a load — each inside `leaving`,
@@ -566,7 +567,7 @@ describe("Views V2: the views, per chat", () => {
     reads.at(-1)?.land();
     await settle();
     assert.equal(painted.at(-1), "landed 1/2", "after a reload, the newest turn's run landed: both paint");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /\.\.\.\(chat \? planRead\(chat\) : \{\}\), subagents:/, "the capsule's plan is the Plan tab's");
     assert.match(app, /onPainted: \(c\) => \{ if \(c === chatOf\(state\.currentId\)\) paintStatus\(c\); \},/);
   });
@@ -583,7 +584,7 @@ describe("Views V2: the views, per chat", () => {
     assert.match(src, /\.then\(\(read\) => \{\n\s+if \(turn\.runRead !== reading\) return false;\n\s+api_\.applyEvents\(turn, read\?\.events \?\? null, view\.has\(turn\)\);\n\s+if \(ended && read && !read\.holed\) letGoOfLog\(turn\.alignCache, read\.events\);\n\s+if \(read\?\.holed\) again\(\);\n\s+return !!read;\n\s+\}\)/, "drawn only onto a drawn turn");
     assert.match(src, /applyEvents\(turn, events, mine = owned\(turn\)\) \{/);
     assert.match(src, /loadRun\(turn\) \{\n\s*return turn\.runRead \|\| cardQueue\.run\(\(\) => historyCards\(turn\)\);/);
-    assert.match(readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8"), /loadRun: \(turn\) => transcript\.loadRun\(turn\),/);
+    assert.match(appSource(), /loadRun: \(turn\) => transcript\.loadRun\(turn\),/);
   });
 });
 
@@ -742,7 +743,7 @@ describe("Views V2: the side pane", () => {
   // proposal_ux M1, R2, M5: Run holds Prompt's calls, the Context pane's record and Devtools; Next request is the
   // inspector's map.
   test("the side pane's tabs: the work's changes, outputs, files and runs first, then the next request; a glyph each — an agent's thread is a tab of its own (panes/thread.js)", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     const list = app.match(/const rail = createPaneHost\(shell\.paneHost, \{\n {2}panes: \[\n([\s\S]*?)\n {2}\]\.filter\(\(p\) => ([^\n]*)\),\n/);
     assert.ok(list, "the pane list");
     const rows = [...list[1].matchAll(/\{\s*id: "([^"]+)", (?:label: "[^"]+"|get label\(\) \{[^\n]*?\}), icon: "([^"]+)"/g)];
@@ -787,7 +788,7 @@ describe("Views V2: the shortcuts and Command Center", () => {
 
   // (fails before: yes — the views were not wired: no tabs, no Plan view, Find stayed on the plan)
   test("the app's wiring: the views' rows only with a session, their keys, and Find and a widget's turn come back to Chat", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.equal([...app.matchAll(/id: "view-(chat|overview|plan|side)", .*when: \(\) => !!chatOf\(state\.currentId\)\?\.chainId, run: \(\) => views\.show\("\1"\)/g)].length, 4);
     assert.ok(!app.includes('"view-team"'), "no Teams tab: no row, no key");
     assert.match(app, /"view-chat": \(\) => views\.show\("chat"\),\n\s*"view-overview": \(\) => views\.show\("overview"\),\n\s*"view-plan": \(\) => views\.show\("plan"\),\n\s*"view-side": \(\) => views\.show\("side"\),/);
@@ -804,7 +805,7 @@ describe("Views V2: the shortcuts and Command Center", () => {
 // (fails before: yes — a session opened by its address kept the header's folder of the chat shown before it, its own
 // folder arriving with its transcript; HarnessV3-ACP AC2's drive)
 test("a session opened by its address gets its own folder on the header once its transcript says it", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const at = app.search(/async function hydrate\(chat\b/);
   assert.ok(at >= 0, "app.js has hydrate");
   const hydrate = app.slice(at, app.indexOf("\n}\n", at));

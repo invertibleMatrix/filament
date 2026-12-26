@@ -10,6 +10,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
 import { AUTO, HERE, atSend, autoPick, chipWords, cleanClone, cloneFolder, modelFor, placeFor, pointsOf, readPlaces, runOnSend, runOnStart, runOnTune, startThere, worksInFolder } from "../src/ui/harness/lib/run-on.js";
 import { draftFor, keepStartWords, startKept, saveDraft } from "../src/ui/harness/state.js";
+import { appSource } from "./helpers/page-source.js";
 
 const HEAD = "a".repeat(40);
 /** A machine as `places` says one. @param {Partial<import("../src/ui/harness/lib/run-on.js").Place> & { id: string }} o */
@@ -435,7 +436,7 @@ describe("the page's send (startThere)", () => {
 // The page's glue, which needs the desktop app's bridge, is pinned here by its lines; what it does is startThere's above.
 test("the page's send: plain words alone go there; the model is read as the send begins; the choice holds while it goes", async () => {
   const { readFileSync } = await import("node:fs");
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
   assert.match(send, /if \(!away && fresh && !chat\.chainId && !chat\.making && \(chat\.runOn \|\| chat\.runOnBusy\)\) \{\s+if \(brief \|\| flowAsk != null \|\| planAsk != null \|\| goalAsk \|\| forkAsk != null \|\| useCards\.length\)\s+return refuse\("Run on sends plain words[^"]*", true, false\);\s+return runOnFirst\(chat, text, attachments, why\);\s+\}\s+const orderAgent = requestedOrder \|\| [^\n]+\s+const ready = away/);
   const ask = app.slice(app.indexOf("async function askAgents("), app.indexOf("// The dock's decisions"));

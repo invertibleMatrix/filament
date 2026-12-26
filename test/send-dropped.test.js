@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runningOn, endedOn, keptPageTurns, mergedTurns } from "../src/ui/harness/conversation/history.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { appSource } from "./helpers/page-source.js";
 
 // (fails before: yes — the review of 3f163c5b2: the server kept nothing of the page's send, so a send whose reply's head
 // never came was known by its number and its words alone — another tab's turn of the same words taken for it)
@@ -127,7 +128,7 @@ test("endedOn: what the transcript says a dropped send's turn was, once none run
   assert.equal(endedOn(null, page, turn), null, "the session could not be read");
   assert.equal(endedOn({ live: null, turns: [] }, page, turn), null);
   assert.equal(endedOn({ live: null, turns: [done] }, [...page, { n: 4 }], turn), null, "not the newest turn on the page");
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
   assert.match(send, /if \(live\.dropped\) \{\s*turn\.fromTranscript = true;\s*chat\.hydrateAfterSend = true;\s*(\/\/[^\n]*\n\s*)+if \(endedOn\(head, chat\.turns, turn\) === "done"\) \{\s+turn\.status = "done";\s+turn\.error = null;\s+\}\s*\}\s*runDraw\.now\(\);/, "a turn that finished is no failure: the queue goes on");
 });
@@ -139,7 +140,7 @@ test("each send carries its own name to the turn's post, one the server keeps", 
   const a = newSendId();
   assert.match(a, /^[A-Za-z0-9_-]{8,64}$/, "a name the server keeps (sessions/service.js SEND_ID)");
   assert.notEqual(newSendId(), a);
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
   assert.match(send, /const turn = \{[^]*?\n\s+sendId: via\?\.send \|\| newSendId\(\),/, "each send's turn is named");
   assert.match(send, /const r = await postTurn\(\{\s+chainId: String\(chat\.chainId\),\s+content,\s+sendId: turn\.sendId,/, "and the post carries it");
@@ -148,7 +149,7 @@ test("each send carries its own name to the turn's post, one the server keeps", 
 });
 
 test("the send: a broken connection asks the session before it ends the turn, and follows a turn that runs on", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
   assert.match(send, /turn\.status = "error";\s+turn\.error = String\(e\?\.message \|\| e\);\s+\/\/[^\n]*\n\s+live\.dropped = !!chat\.chainId;/, "only a broken connection is asked about: a stop and a given-up reply are not");
   assert.match(send, /\n\s*(\/\/[^\n]*\n\s*)+const head = live\.dropped \? await api\(`\/sessions\/\$\{encodeURIComponent\(String\(chat\.chainId\)\)\}\/transcript\?work=0&limit=1`\)\.catch\(\(\) => null\) : null;\s+const runsOn = head \? runningOn\(head, chat\.turns, turn\) : null;/, "the session is asked once");
@@ -166,7 +167,7 @@ test("the send: a broken connection asks the session before it ends the turn, an
 
 // (fails before: yes — the refusal named no holder, and the page drew a hard 409 error card under its own running turn)
 test("a send its own running turn refuses: the page follows that turn again, and the message goes back to the box", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
   // (a thread's brief sent again waits on no row, which would send it as the person's: `!brief`)
   assert.match(send, /if \(holder\?\.window === "harness" && !holder\.own\) ownTurn = holder;\s+else if \(holder && !brief\) \{\s+applySessionView\(chat, \{ holder \}\);\s+turn\.status = "waiting";/, "another window's turn, or an agent's own, keeps the waiting queue");

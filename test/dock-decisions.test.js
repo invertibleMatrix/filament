@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { answerControls, createDecisions, dockKeys } from "../src/ui/harness/conversation/decisions.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { NOW } from "./helpers/views-io.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
 const all = (n, pred, out = []) => {
@@ -199,7 +200,7 @@ describe("the dock's decisions", () => {
     quiet.paint({ chat: { chainId: "c2", turns: [turns[0]] }, rows: [] });
     assert.equal(quiet.el.kids[0].focused, undefined);
     // The page's side (source contract): the composer's words and its box, an open sheet, and what holds the focus.
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     // A view-only device's page has no dock, and gives it no keys (remote-view-ui.test.js).
     assert.match(app, /keys: \(\) => viewOnlyPage\(\) \? null : dockKeys\(\{ draft: composer\.draft\(\), modal: !!document\.querySelector\('\[aria-modal="true"\]'\), active: document\.activeElement, body: document\.body, box: composer\.box \}\),/);
     assert.match(readFileSync("src/ui/harness/composer/composer.js", "utf8"), /\n    box: ta,\n/);
@@ -207,7 +208,7 @@ describe("the dock's decisions", () => {
 });
 
 describe("the page's wiring (source contract: the page boots a DOM at import)", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
 
   // (fails before: yes — nothing waited over the composer: the pause's ask sat under its turn)
   test("the dock: mounted over the composer, painted as the chat, the list or the pause moves", () => {

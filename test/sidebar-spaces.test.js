@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 test("Spaces stand between Pinned and Projects, each Space of your own a group of its own — one with no chat too; Home is the bar's first row", async () => {
   await drawBar(null, (all, list, host) => {
@@ -130,7 +131,7 @@ test("the Start says when it brings back words typed and not sent, with Clear", 
     assert.deepEqual([cleared, line().hidden], [1, true], "Clear empties the box, and the line goes");
   });
   // The page's side: the words put back are the ones it says, and Clear empties the box and what was kept.
-  const app = (await import("node:fs")).readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /keptBack = chat\.chainId \? "" : back;/);
   assert.match(app, /kept: \(\) => !!keptBack && composer\.draft\(\) === keptBack,/);
   assert.match(app, /clearKept: \(\) => \{[^}]*composer\.setDraft\(""\);[^}]*saveDraft\(c, ""\)/);

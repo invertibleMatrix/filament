@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHeldSteers } from "../src/ui/harness/lib/held-steers.js";
 import { steerWords, turnPhaseWords } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 describe("held steers (decision 2)", () => {
   // (fails before: the module did not exist — the composer handed the text back)
@@ -92,7 +93,7 @@ describe("the turn's phase in words (decision 1)", () => {
 
 // The page's wiring (no DOM here): the pins the two fixes rest on.
 describe("the page's wiring", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   const turnJs = readFileSync("src/ui/harness/conversation/turn.js", "utf8");

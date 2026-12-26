@@ -6,8 +6,8 @@
 // every frame while one runs — 157 restyles a second for four shimmers in a bare Electron page, 20 on the clock)
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { MARK_STEP_MS, movingSpans, nextBeat, standingOf, startMarkClock } from "../src/ui/harness/lib/mark-clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** gradient-flow as Chromium reads it: the sweep in the first half, standing in the second. */
 const SWEEP = [
@@ -246,7 +246,7 @@ describe("the marks' clock", () => {
   });
 
   test("the harness page starts the clock as it boots", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app.slice(app.indexOf("async function boot()")), /^async function boot\(\) \{[^]*?watchTheme\(\);\n\s+startMarkClock\(\);/);
   });
 });

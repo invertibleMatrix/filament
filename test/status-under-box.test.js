@@ -11,6 +11,7 @@ import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { CAPSULE_POP, STATUS_PLACES, createStatusCapsule, floats } from "../src/ui/harness/conversation/status-panel.js";
 import { PREF_DEFAULTS } from "../src/ui/harness/prefs.js";
 import { renderAppearance } from "../src/ui/harness/settings/appearance.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** One background command at work, as lib/commands.js hands it. @type {import("../src/ui/harness/lib/commands.js").CommandRow} */
 const COMMAND = { id: "b1", command: "npm test", cwd: "H:\\p", startedAt: Date.now() - 5000, agent: null, line: "", logPath: null };
@@ -29,7 +30,7 @@ test("the composer's strip begins with the status capsule's slot, which no widge
   } finally {
     d.restore();
   }
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /\ncomposer\.status\.append\(statusCapsule\.el\);\n/);
   assert.doesNotMatch(app, /statusSlot\.append\(statusCapsule\.el\)/, "the header holds it no more");
   const css = readFileSync("src/ui/harness/conversation/status.css", "utf8");

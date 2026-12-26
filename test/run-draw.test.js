@@ -4,8 +4,8 @@
 // drawn once a frame now (ui/harness/lib/run-draw.js), and the page's live paths hand them over to it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRunDraw, DRAW_LATE_MS } from "../src/ui/harness/lib/run-draw.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Frames the test runs by hand, as the browser does at its next paint. */
 const frames = () => {
@@ -69,7 +69,7 @@ test("a tab put away, where no frame comes, is drawn by the timer", async () => 
 
 // (fails before: yes — each event that landed aligned the whole log twice and built every card again)
 test("the page's live paths hand each event to the run draw, and draw what landed before the turn's end reads it", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.doesNotMatch(app, /alignEvents\(/, "the page aligns a run's log only where it draws it (the transcript's applyEvents)");
   const handlers = [...app.matchAll(/live\.events\.push\(e\);\n([\s\S]*?)\n {2,4}\};/g)].map((m) => m[1]);
   assert.equal(handlers.length, 2, "the send's own turn, and a turn followed from elsewhere");

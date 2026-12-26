@@ -17,6 +17,7 @@ import { createSpeedMeter, speedNumber, speedWords, EASE_MS, LIVE_MS, pausesWrit
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @param {string} p */
 const source = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -587,7 +588,7 @@ describe("the speed gauge (AH-S1)", () => {
   });
 
   test("the page: each turn keeps its own figures; the meter and the gauge are the shown chat's; a command keeps the speed before it", () => {
-    const app = source("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /else if \(e\?\.type === "held" && Number\(e\.tokens\) > 0\) live\.meter = \{ tokens: Number\(e\.tokens\), window: e\.window \?\? null, exact: e\.exact !== false, base: live\.out \|\| 0 \};/);
     assert.doesNotMatch(app, /\blive\.held = /, "the meter's figure never takes the place of the messages the turn holds (`live.held`)");
     assert.match(app, /paintMeter\(chat\);\n {2}paintSpeed\(chat\);/, "a chat shown again: its meter and its gauge");

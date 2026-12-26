@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { contextWidget, agentPointOf, lineSentence, stopOffered, roomChoices } from "../src/ui/harness/widgets/context.js";
 import { isClientView, sessionMethod, compactionParts } from "../src/ui/harness/widgets/compaction.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 
 /**
  * The Context popover over a session the test describes: its window and line, its mode and method, a coding agent's
@@ -396,7 +397,7 @@ describe("the pieces the popover reads", () => {
   // Stop and compact is the server's since main's U2 (`onceTurnEnds`): the page asks once and stops the turn; it no
   // longer compacts where it reads the turn's end.
   test("the app wires Stop and compact to its one action, Compact now… to the card, Fold now to the instant fold, Reset to the server's reset and How earlier turns are kept to the sheet", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /stopAndCompact: \(\) => stopAndCompact\(\),/);
     assert.match(app, /summon: \(\) => \{ summonCompactionCard\("", \[\]\); \},\n  \/\/ [^\n]+\n  foldNow: \(\) => \{ const c = sessionChat\(\); if \(c && !c\.live\) void compactNow\(c, \{ method: "fold" \}\); \},\n  \/\/ [^\n]+\n  reset: \(\) => \{ const c = sessionChat\(\); if \(c && !c\.live\) void resetSession\(c\); \},\n  openHow: \(\) => openHow\(\),/);
     // (fails before: yes — the owner's of 12-19: no Reset) Its ask, and a compaction it made placed with its Undo.

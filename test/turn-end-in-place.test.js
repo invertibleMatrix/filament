@@ -8,9 +8,9 @@
 // the turn moved, standing; one that cannot is drawn anew, as before.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 const { createPaneHost } = await import("../src/ui/harness/panes/pane-host.js");
@@ -95,7 +95,7 @@ test("a turn's end refreshes a pane in place where it can — its button stands 
 
 // (fails before: yes — app.js drew the panes anew at a turn's end, `rail.draw()`)
 test("the page refreshes the panes at a turn's end, never draws them anew", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const at = app.indexOf("The view follows the turn (D7)");
   assert.ok(at > 0, "the turn's end, where the view follows the turn");
   const end = app.slice(at, app.indexOf("if (turn.paused) transcript.pause(turn);", at));

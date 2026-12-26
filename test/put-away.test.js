@@ -11,6 +11,7 @@ import { fakeRunSocket } from "./helpers/run-socket.js";
 import { until } from "./helpers/wait.js";
 import { holdWhileShown } from "../src/ui/lib/put-away.js";
 import { followRun } from "../src/ui/harness/lib/api.js";
+import { appSource } from "./helpers/page-source.js";
 
 const page = pageEvents();
 
@@ -105,7 +106,7 @@ test("a page put away closes each stream it holds, once; one released first is l
 // (fails before: yes — none of them let go of its stream when the page was put away)
 test("the page's other streams are held as they open and released as they end: the turn's reply, a terminal", () => {
   const read = (/** @type {string} */ p) => readFileSync(p, "utf8");
-  const app = read("src/ui/harness/app.js");
+  const app = appSource();
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("/** One message into a run's mailbox"));
   assert.match(send, /const letGo = holdWhileShown\(\(\) => \{\s*live\.putAway = true;\s*aborter\.abort\(\);\s*\}\);\s*try \{\s*const r = await postTurn\(/);
   assert.match(send, /\} catch \(\/\*\* @type \{any\} \*\/ e\) \{\s*if \(live\.putAway\) return;/, "the turn runs on, the server's: nothing ends it here");

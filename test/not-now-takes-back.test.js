@@ -10,12 +10,12 @@
 // it is again. The real card, timeline and box are drawn on the stub document; the page's answer is lifted from app.js.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
 import { askCard, askOf, switchCard, withoutAsked } from "../src/ui/harness/conversation/interaction.js";
 import { againOf } from "../src/ui/harness/lib/labels.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** The transcript the timeline draws in `host`: the chat drawn just before stands hidden beside it, on its shelf. @param {any} host */
 const shownIn = (host) => host.querySelector(".transcript");
@@ -317,7 +317,7 @@ describe("the box it goes back to (composer.js takeBack)", () => {
 // (fails before: yes — no answer was wired, and a /flow's turn kept only Filament's words; the overrules, by name alone
 // until the review of 11-01)
 test("the page answers every stopped card's Not now, and a turn keeps what was typed and the answers it overrules whole", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /onTakeBack: \(chat, turn\) => takeBackAsked\(chat, turn\),/);
   const send = app.slice(app.indexOf("async function sendMessage("));
   assert.match(send, /const typed = text;/);

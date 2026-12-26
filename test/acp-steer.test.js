@@ -25,6 +25,7 @@ import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 import { STEERING_HEAD, carryOnParts, carryOnPrompt, relayedWords } from "../src/core/relay-words.js";
 import { LATE_OBJECTION, objectedWords } from "../src/core/refusal-words.js";
 import { NODE } from "./helpers/runtime.js";
+import { appSource } from "./helpers/page-source.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const FAKE_ACP = join(FIXTURES, "fake-acp-agent.mjs");
@@ -1290,7 +1291,7 @@ describe("the next step on its own (adapters/agents/acp/next-step.js, HarnessV3-
 });
 
 describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP AC3-1)", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
 
   test("the run's start says what a note does: the composer's face and its menu follow it", () => {

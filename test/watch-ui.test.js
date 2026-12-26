@@ -29,6 +29,7 @@ import { createSpaceStore } from "../src/services/spaces.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page posted, in order. @type {{ url: string, method: string, body: any }[]} */
@@ -1721,7 +1722,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     // waits, as the left bar knows it; the Space made first where there is none (space/space.js `spaceForAsk`, which
     // test/space.test.js runs), and the box filled — after what stands in it, never sent — only once it is there, and
     // only while the chat that asked is still the one shown.
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /\n    watchable: \(\) => watchableOf\(chatOf\(state\.currentId\)\),\n    onWatch: \(\) => watchAsk\(\),\n/);
     assert.match(app, /\nfunction watchableOf\(chat\) \{\n  const p = projectOfChat\(chat\);\n  return !p \? "project" : sidebar\.hasSpace\(p\) \? true : sidebar\.spaceWaits\(p\) \? "deleted" : "make";\n\}\n/);
     assert.match(app, /\nasync function watchAsk\(\) \{\n  const id = state\.currentId;\n  const p = projectOfChat\(chatOf\(id\)\);\n  \/\/ [^\n]+\n  if \(p && !sidebar\.hasSpace\(p\) && \(!\(await spaceForAsk\(p\)\) \|\| state\.currentId !== id\)\) return;\n  const draft = composer\.draft\(\)\.trim\(\);\n  composer\.fill\(draft \? `\$\{draft\}\\n\\n\$\{WATCH_CHAT_WORDS\}` : WATCH_CHAT_WORDS\);\n\}\n/);
@@ -1757,7 +1758,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
   });
 
   test("the page wires them: the reviews from the chat's transcript and the feed's `reviews`, drawn on the turns they moved; a card's Pause the line's own press", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /if \(\(Number\(chat\.reviewsAt\) \|\| 0\) < asked\) chat\.reviews = tr\.reviews \|\| \{\};/, "from the transcript, unless the feed said newer ones");
     assert.match(app, /if \(msg\?\.type === "reviews" && msg\.chainId\) setReviews\(String\(msg\.chainId\), msg\.reviews\);/, "and the feed's, whole, at each change");
     assert.match(app, /\n  const moved = reviewsMoved\(chat\.turns \|\| \[\], chat\.reviews\);\n  if \(chatOf\(state\.currentId\) === chat\) for \(const t of moved\) transcript\.drawReviews\(t\);\n/, "only the turns whose reviews moved");
@@ -1891,7 +1892,7 @@ describe("the watchers' line over the box", () => {
   });
 
   test("the page wires it: two lines over the box, the watched one first; the list from the chat's transcript and the feed's `watchers`; Pause and Resume the routine's own write, Open the Space's Watchers", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /\nconst watchedLine = createWatchLine\(\{ onPress: watchPress \}\);\nconst watchingLine = createWatchLine\(\{ onPress: watchPress \}\);\ncomposer\.asks\.append\(watchedLine\.el, watchingLine\.el\);\n/, "over the box, the watched line first");
     assert.match(app, /\n  watchedLine\.paint\(watchLineOf\(list, "watched"\)\);\n  watchingLine\.paint\(watchLineOf\(list, "watches"\)\);\n/);
     assert.match(app, /if \(\(Number\(chat\.watchersAt\) \|\| 0\) < asked\) chat\.watchers = Array\.isArray\(tr\.watchers\) \? tr\.watchers : \[\];/, "from the transcript, unless the feed said a newer list");

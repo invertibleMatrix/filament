@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { SessionWriters, READ_ONLY_WORDS, placeOf, readOnlyWords } from "../src/services/session-writers.js";
 import { writerClaim, TAB_ID, ACT_MS, acted, acting } from "../src/ui/harness/lib/tab.js";
 import { mergedTurns } from "../src/ui/harness/conversation/history.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A registry with its changes recorded. */
 const writers = () => {
@@ -547,7 +548,7 @@ describe("the page's ask", () => {
 });
 
 describe("the page names its tab and follows read-only (source contract: the page boots a DOM at import)", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
   // (fails before: yes — no request named a tab)
   test("every admin request, the turn and the events stream carry the tab", () => {

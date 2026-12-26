@@ -4,9 +4,9 @@
 // each named one, whole, then run inside a scope that hands them the test's names and, for any other name the page
 // would reach, a stand-in that takes every call and every property and does nothing — the page's globals (`Date`,
 // `Promise`, `encodeURIComponent`) stay the real ones.
-import { readFileSync } from "node:fs";
+import { appSource } from "./page-source.js";
 
-export const APP_SRC = readFileSync("src/ui/harness/app.js", "utf8");
+export const APP_SRC = appSource();
 
 /** A stand-in for anything: callable, every property another, never a promise. @type {any} */
 export const NOOP = new Proxy(function () {}, {

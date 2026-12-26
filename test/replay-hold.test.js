@@ -5,10 +5,10 @@
 // (ui/harness/lib/replay-hold.js), and the page's follow of a turn running elsewhere holds them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createReplayHold, REPLAY_MAX_MS, REPLAY_QUIET_MS } from "../src/ui/harness/lib/replay-hold.js";
 import { createRunDraw } from "../src/ui/harness/lib/run-draw.js";
 import { liveLineOf } from "../src/ui/harness/conversation/live-line.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A clock the test moves by hand, its timers with it. */
 const clock = () => {
@@ -171,7 +171,7 @@ test("the live line says the turn loads what it did so far, never the replay's s
 
 // (fails before: yes — the follow drew each frame of the replay, its words first)
 test("a turn followed from elsewhere holds its draws and its words while its replay passes, and its end draws them", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const start = app.indexOf("function followLiveTurn(");
   const body = app.slice(start, app.indexOf("\n}\n", start));
   assert.match(body, /const replay = createReplayHold\(\{\n\s+onHold: \(\) => \{\n\s+runDraw\.hold\(\);\n\s+transcript\.loading\(turn, true\);/);

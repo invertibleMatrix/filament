@@ -29,6 +29,7 @@ import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { workingWords, wordsAgain, againOf, agentQueuesWords } from "../src/ui/harness/lib/labels.js";
 import { queueText, waitingToast } from "../src/ui/harness/waiting.js";
 import { NODE } from "./helpers/runtime.js";
+import { appSource } from "./helpers/page-source.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 const CODEX = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-codex-app-server.mjs");
@@ -1535,7 +1536,7 @@ describe("the page's side of a turn of the agent's own (HarnessV3-ACP AC3-9)", (
   // The page's half the look drives (scratchpad ac39_look.mjs): the pins it rests on, where no DOM runs here.
   test("the page draws it, follows it, says who holds the turn, and says its end out loud from the writing tab", () => {
     const src = (/** @type {string} */ f) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "harness", f), "utf8");
-    const app = src("app.js");
+    const app = appSource();
     // Beside it, the row of the turn Filament sent after a restart (HarnessV3-TaskGraph-v2 TG2-D83, resume-cut.test.js),
     // and of the one it started where the chat moved while the turn above ran (switch-marker.test.js). Its head is drawn by
     // `userElOf` (changed with the owner's of 12-09: a Retry that goes on in its failed row is headed by that row's work).

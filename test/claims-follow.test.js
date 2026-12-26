@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { followClaims, claimsTouched, turnTouched, followTurnMemory, firstScope } from "../src/ui/lib/claims.js";
 import { listenerSet } from "../src/ui/lib/listeners.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A fan-out: `say` hands each listener a message. */
 function fanOut() {
@@ -240,7 +241,7 @@ test("the harness's bus hands every message to its listeners the same way, and i
 });
 
 test("the harness reads the open session's turn memory again on the claims it shows", () => {
-  const src = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const src = appSource();
   const at = src.indexOf("followTurnMemory(onBus, {");
   assert.ok(at > 0, "followed on the bus");
   const call = src.slice(at, src.indexOf("\n});", at));

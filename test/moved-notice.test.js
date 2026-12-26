@@ -5,9 +5,9 @@
 // Its own file: the page's API binds the `fetch` of when it loads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp } from "./helpers/app.js";
+import { appSource } from "./helpers/page-source.js";
 
 // (fails before: yes — p8e's review: no test held the card)
 test("the card says what moved, three lines and how many more; Open leaves it there; Don't show again lets it go at once", async () => {
@@ -62,7 +62,7 @@ test("the lines are the configuration's: none before it is read, none once let g
 
 // (fails before: yes — p8e's review: a view-only device's page showed the card, and its Don't show again was refused)
 test("the page shows them where the tour's card shows: not popped out, not a chat alone, not on a view-only device", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /lines: \(\) => \(tours\(\) \? movedLines\(state\.config, kind\.key\) : \[\]\),/);
   assert.match(app, /tour: \{ shows: \(\) => tours\(\) && tourCardShows\(state\.config\),/);
 });

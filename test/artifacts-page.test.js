@@ -24,6 +24,7 @@ import { closedTabsOf, tabCanOpen } from "../src/ui/harness/panes/pane-data.js";
 import { isScreen, onScreen, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 import { alignEvents, cardBoxes, foldSplit, picturesApart, roundDrew, websiteCardsFrom } from "../src/ui/harness/lib/labels.js";
 import { ASK_MAX, failureLine, failureWords } from "../src/ui/harness/lib/visuals.js";
+import { appSource } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ p) => readFileSync(p, "utf8");
 
@@ -134,7 +135,7 @@ describe("its tab, its words, its route", () => {
     assert.equal(routeFor("artifact", { id: "x-ab12" }), "#/artifacts/x-ab12");
     assert.deepEqual(parseRoute(routeFor(parseRoute("#/artifacts/x-ab12"))), { kind: "artifact", id: "x-ab12" });
     assert.ok(onScreen("#/artifacts/x-ab12") && !onScreen("#/task/c1"));
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /if \(route\.kind !== "artifact"\) frame\.querySelector\(":scope > \.artifact-view"\)\?\.remove\(\);/, "it goes when the address leaves it");
     // (proposal_ux R1: the Session inspector's old address is no screen: it leads to the chat's Overview)
     assert.match(app, /shell\.setScreen\(isScreen\(route\.kind\)\);/, "it covers the frame, the header and the panes with it");
@@ -147,7 +148,7 @@ describe("its tab, its words, its route", () => {
   // (fails before: yes — the drive opened one from the list, went to a chat, then opened another by its address, and
   // its Back still said Artifacts)
   test("its Back goes to the Artifacts page only when the list opened it; any other address ends that (pinned in the source)", () => {
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /onOpen: \(name\) => \{ artifactFromList = true; location\.hash = routeFor\("artifact", \{ id: name \}\); \}/);
     assert.match(app, /if \(route\.kind !== "artifact"\) artifactFromList = false;/);
     assert.ok(app.indexOf('if (route.kind !== "artifact") artifactFromList = false;') < app.indexOf("fromList: artifactFromList,"), "ended before a route reads it");
@@ -193,7 +194,7 @@ describe("where its card stands in the turn (AF-D34, AF-D38)", () => {
     assert.match(tl, /let card = v\.made\.get\(k\.id\);\s+if \(!card\) v\.made\.set\(k\.id, \(card = artifactCard\(k, /);
     assert.match(tl, /const pages = published\.filter\(\(x\) => p\.tools\.some\(\(\/\*\* @type \{any\} \*\/ t\) => String\(t\.id\) === x\.call\)\);/);
     assert.match(tl, /\.\.\.\(cell\.artifacts \|\| \[\]\)\.map\(\(\/\*\* @type \{any\} \*\/ k\) => artifactSegment\(v, k\)\),/);
-    assert.match(read("src/ui/harness/app.js"), /chat\.made = Array\.isArray\(tr\.artifacts\) \? tr\.artifacts : \[\];/);
+    assert.match(appSource(), /chat\.made = Array\.isArray\(tr\.artifacts\) \? tr\.artifacts : \[\];/);
   });
 
   // (fails before: yes — found in the live check: GLM 5.3 gave the page's address in its answer, and a Website card for
@@ -244,7 +245,7 @@ describe("the Artifacts page (step 4, AF-D9, AF-D10)", () => {
     assert.match(side, /\{ id: "artifacts", label: "Artifacts", icon: "shapes", tip: "The pages your agents made" \},\n\s*\{ id: "accounts", [^\n]*\},\n\]\);/, "the Library's row before Accounts & limits, its last");
     assert.match(side, /onclick: \(\) => cb\.onLibrary\?\.\(it\.id\)/);
     assert.doesNotMatch(side, /sess-artifacts-row/, "no longer under Search");
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /onLibrary: \(page\) => \{ location\.hash = page === "artifacts" \? routeFor\("artifacts"\) : routeFor\("library", \{ page \}\); \}/);
     assert.match(app, /if \(route\.kind !== "artifacts"\) frame\.querySelector\(":scope > \.artifacts-page"\)\?\.remove\(\);/);
     for (const k of ["shapes", "layoutGrid", "list", "link"]) assert.ok(/** @type {any} */ (ICONS)[k], k);
@@ -386,7 +387,7 @@ describe("what a page keeps and asks, in the harness (step 5, AF-D7, AF-D8)", ()
     assert.match(frame.slice(frame.indexOf("export function artifactPreview")), /hear: \(\) => \{\}/, "a preview's messages go nowhere");
     assert.match(read("src/ui/harness/panes/artifact.js"), /artifactFrame\(o\.name, \{ title: titleOfName\(o\.name\), onTell: o\.onTell, onAsk: o\.onAsk, mayFill: \(\) => isTyped\(type\) \}\)/);
     assert.match(read("src/ui/harness/panes/pane-host.js"), /onAsk: \(text\) => cb\.artifact\?\.onAsk\(text\),/);
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /artifact: \{ onTell: \(text\) => void intoBox\(text\), onAsk: \(text\) => void intoBox\(text\), onFull: /, "selected, never sent");
     // The one hand of what the page writes in the open chat's box: one that runs on another machine takes the words there.
     assert.match(app, /if \(chain && wordsThere\(String\(chain\), words\)\) return false;\s+composer\.add\(words, how\);\s+return true;/);
@@ -435,7 +436,7 @@ describe("what a page keeps and asks, in the harness (step 5, AF-D7, AF-D8)", ()
     // Its exchange marked too, which a turn's Made chip brings into view (changed with the owner's of 12-08: the Made chip).
     assert.match(render, /return placed\(h\("div", \{ class: "sub-drew", "data-agent": agent, "data-helper": agent, "data-self": "" \}, row, drew\.line, drew\.box, made\.line\)\);/, "under a helper's row");
     assert.match(render, /return !!chipActions\.drewOf\?\.\(id, exchange\)\?\.drew\.length \|\| !!chipActions\.madeOf\?\.\(id, exchange\)\?\.length;/, "no page behind Worked for");
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /chipActions\.madeOf = \(id, exchange\) => madeIn\(subagentStore\.row\(id\), chatOf\(state\.currentId\) \|\| \{\}, id, exchange\);/);
     assert.match(app, /chipActions\.openArtifact = \(name\) => rail\.openArtifactTab\(name\);/);
     assert.match(app, /chat\.helpersMade = Array\.isArray\(tr\.helpersMade\) \? tr\.helpersMade : \[\];/);

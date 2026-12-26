@@ -20,6 +20,7 @@ import { sse, messageStart, messageEnd, thinkingDelta, textOpen, textDelta, text
 import { pageEvents } from "./helpers/page-events.js";
 import { pointPageAt } from "./helpers/run-socket.js";
 import { NODE } from "./helpers/runtime.js";
+import { appSource } from "./helpers/page-source.js";
 
 // The followers hold their streams while the page is shown (ui/lib/put-away.js): the page's events, stood in.
 pageEvents();
@@ -109,7 +110,7 @@ test("the joining page's reply: the whole set lands in place, so the drawing's b
 
 // (fails before: yes — the page asked for no words and drew none)
 test("the joining page asks for the words and draws them as the sending page draws its reply, every block on a whole set", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const join = app.slice(app.indexOf("function followLiveTurn("), app.indexOf("/** The header's Reload session"));
   // While its run's replay passes, the words wait with its cards (lib/replay-hold.js), and are drawn whole at its end.
   assert.match(join, /const onWords = \(\/\*\* @type \{any\} \*\/ w\) => \{\s*live\.reply = applyWords\(live\.reply, w\);\s*replay\.brought\(\);\s*if \(!replay\.holding\) transcript\.drawBlocks\(live, \{ redraw: Array\.isArray\(w\.blocks\) \}\);\s*measureReply\(chat, live\);\s*\};/);

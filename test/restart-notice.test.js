@@ -11,6 +11,7 @@ import { createEventBus } from "../src/services/events.js";
 import { createRunLog } from "../src/services/runs.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const knobs = () => ({ observability: { runEvents: { persist: true, retentionDays: 7, maxPerRun: 1000, keepRuns: 50 } } });
 
@@ -197,7 +198,7 @@ test("a report kept for the developer survives a server restart: the transcript 
 });
 
 test("the page keeps a kept report's Send after a restart, from the transcript's list of the ones still kept", () => {
-  const src = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const src = appSource();
   const fn = src.slice(src.indexOf("chipActions.subagentDelivery = "), src.indexOf("chipActions.sendSubagent = "));
   assert.match(fn, /subagentSent\?\.has\(key\) \? "sent" : chat\?\.subagentHeld\?\.has\(key\) \? "held" : undefined/);
   assert.match(src, /chat\.subagentHeld = new Set\(Array\.isArray\(tr\.subagentHeld\) \? tr\.subagentHeld : \[\]\);/);

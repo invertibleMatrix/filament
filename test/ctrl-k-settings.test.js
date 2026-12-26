@@ -14,6 +14,7 @@ import { commandCatalog } from "../src/app/commands/registry.js";
 import { chatCommandOf } from "../src/app/commands/recognize.js";
 import { createEffortControl } from "../src/ui/harness/composer/effort.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A started chat on Claude Opus 5.5, as app.js `settingFacts` reads one. @param {Record<string, any>} [o] @returns {import("../src/ui/harness/lib/setting-intents.js").SettingFacts} */
 const facts = (o = {}) => ({
@@ -192,7 +193,7 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     assert.match(cc, /rows\.length \|\| set\.why\.length \|\| \(set\.examples\.length && !raw\) \? null : h\("div", \{ class: "cc-empty" \}, "No related results"\),/);
     // (fails before: yes — seen live) A chat with no turn yet drew its lifted greeting through the / panel.
     assert.match(readFileSync("src/ui/harness/aqua.css", "utf8"), /\.slash-panel \{[^}]*\n {2}z-index: 10;\n\}/);
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     // A view-only device's page reads none (remote-view-ui.test.js), nor a thread on another machine's stand-in, whose
     // settings are its chat's there (fails before: yes — rt5's second read: its rows wrote the stand-in's settings here).
     assert.match(app, /const commandCenter = createCommandCenter\(\{\n[^\n]*\n[^\n]*\n {2}settings: \(\) => \(viewOnlyPage\(\) \|\| sessionChat\(\)\?\.remote \? null : settingFacts\(\)\),\n {2}onSetting: \(row\) => \{ void runSetting\(row\); \},/);

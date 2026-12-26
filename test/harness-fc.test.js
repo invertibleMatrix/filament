@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appSource } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
@@ -109,7 +110,7 @@ test("a subscriber hears what moved: a booking moves the ledger alone, and the p
   assert.equal(ledgerOnly({ settings: {} }), false, "a refused write's empty settings paint the chips back");
   assert.equal(/** @type {any} */ (chat).view.settings.usage.usd, 0.2);
   // The page's subscriber: the ledger's readers and the views' pulse on a booking, the whole view on anything else.
-  const app = read("src/ui/harness/app.js");
+  const app = appSource();
   assert.match(app, /onSessionView\(chat, \(_view, part\) => \{\n\s+if \(chatOf\(state\.currentId\) !== chat\) return;\n\s+if \(ledgerOnly\(part\)\) \{\n\s+widgets\.paintLedger\(\);\n\s+views\.pulse\(\);\n\s+return;\n\s+\}\n\s+composer\.setSessionView\(chat\.view, !!chat\.chainId\); widgets\.paint\(\); views\.pulse\(\); paintDock\(\); repaintContextHow\(\); meterFollows\(chat\);/);
 });
 
@@ -139,7 +140,7 @@ test("sessionStartBody: effort joins the held settings unless the board holds it
 // --- FC 3 (fails before): the next send carries no settingsPatch ---
 
 test("the next send carries no settingsPatch — model, effort and mode write at once (FC 3, fails before)", () => {
-  const src = read("src/ui/harness/app.js");
+  const src = appSource();
   assert.equal(/settingsPatch/.test(src), false, "app.js no longer builds a per-send settingsPatch");
 });
 
@@ -414,7 +415,7 @@ test("the view's settings loader carries the ledger, the price card and the deri
 test("the ledger stays live: every finished turn — this page's and another tab's — refetches the settings document Spend and Cache read (source contract; fails before: only a command did)", () => {
   // app.js boots a DOM at import, so the wiring is pinned in its source: the ledger (`usage`) lives in the settings
   // document, and a model turn moves it — the facts alone left Spend's dollars and Cache's warmth a turn behind.
-  const src = read("src/ui/harness/app.js");
+  const src = appSource();
   const at = src.indexOf("// The view follows the turn (D7)");
   const end = src.slice(at, at + 600);
   assert.match(end, /\n  refreshSessionDoc\(chat\);/, "the page's own turn, command or not");
@@ -462,7 +463,7 @@ test("a goal card draws its notes, and the validator takes words only", async ()
 // --- FC 13 (fails before): the waiting queue reads the view's holder, not the transcript ---
 
 test("the waiting queue's free reads the session view's holder, with no transcript fetch (FC 13, fails before)", () => {
-  const src = read("src/ui/harness/app.js");
+  const src = appSource();
   const at = src.indexOf("function armWaiting");
   assert.ok(at > 0, "armWaiting is in app.js");
   const body = src.slice(at, src.indexOf("\n}", at));

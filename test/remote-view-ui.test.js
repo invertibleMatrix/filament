@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lift } from "./helpers/app-lift.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked of the server, in order: its method and address. @type {string[]} */
@@ -504,7 +505,7 @@ test("a reply's Fork and Retry and a message's Rewind are hidden on a view-only 
 
 // (fails before: yes — the page read no device from /api/state, and offered New chat and the Start to any)
 test("the page: /api/state's device makes it view-only — the box, the left bar's New chat, Ctrl+N, the palette, the Start and the terminal follow", () => {
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /const viewOnlyPage = \(\) => device\?\.scope === "view";/);
   assert.match(app, /function heardDevice\(st\) \{\n  setRemotePage\(st\.viewer === "remote" \|\| st\.viewer === "guest"\);\n  const was = viewOnlyPage\(\);\n  device = st\.device \|\| null;\n  viewerHost = device\?\.scope === "view" \|\| device\?\.scope === "full" \? st\.machine\?\.name \|\| "this machine" : "";\n  if \(!deviceHeard \|\| viewOnlyPage\(\) !== was\) paintViewOnly\(\);/);
   const from = app.indexOf("function paintViewOnly()");
@@ -512,7 +513,7 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   const paint = app.slice(from, app.indexOf("\n}\n", from));
   assert.match(paint, /composer\.setViewOnly\(on\);/);
   assert.match(paint, /setTerminalsViewOnly\(on\);/);
-  assert.match(app, /import \{ canCycleTerminal, cycleTerminal, refreshTerminal, renderTerminal, setTerminalsViewOnly \} from "\.\/panes\/terminal\.js";/);
+  assert.match(app, /import \{ refreshTerminal, renderTerminal, setTerminalsViewOnly \} from "\.\/panes\/terminal\.js";/);
   assert.match(paint, /document\.querySelectorAll\("\.sess-new, \.rail-new"\)\)\) b\.classList\.toggle\("hidden", on\);/);
   assert.match(paint, /transcript\.refreshFolder\(\);/, "the new chat's page is painted again");
   assert.match(paint, /sidebar\.draw\(\);/, "the left bar is drawn again");
@@ -576,7 +577,7 @@ test("the page's client asks the server no write on a view-only page and says wh
   assert.deepEqual(await api("/sessions/c1/compact", { method: "POST", body: {} }), { ok: true });
   assert.equal(asked.at(-1), "POST /api/sessions/c1/compact");
 
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   const from = app.indexOf("function paintViewOnly()");
   const paint = app.slice(from, app.indexOf("\n}\n", from));
   assert.match(paint, /setViewOnlyApi\(on\);/, "the page's class and its client follow /api/state's device");

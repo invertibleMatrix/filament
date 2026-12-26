@@ -2,7 +2,7 @@
 // Orchestrators in the model picker, composer chip, session-start body, read-only mode chip, and Agents gear sheet.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeDirs } from "./helpers/wait.js";
@@ -24,6 +24,7 @@ import { runsOnLines } from "../src/ui/harness/widgets/runs-on.js";
 import { viewSettingsOf } from "../src/ui/harness/view-settings.js";
 import { mayWidget } from "../src/ui/harness/widgets/overview-setup.js";
 import { featureTile } from "../src/ui/harness/widgets/frame.js";
+import { appSource } from "./helpers/page-source.js";
 
 const MODELS = [
   { id: "claude-opus-4-6", upstream: "anthropic", upstreamName: "Anthropic" },
@@ -411,7 +412,7 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     assert.deepEqual(tileOf({ name: "Bug Hunter" }), { state: `Edit automatically · ${held}`, sub: held, press: `What it may do: Edit automatically · ${held} — change it` });
     assert.deepEqual(tileOf(null), { state: "Edit automatically", sub: "", press: "What it may do: Edit automatically — change it" }, "nothing holds it: the chat's mode alone");
     // One rule on the page: the chip and the tile read the same `readingOf`.
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /composer\.setReading\(readingOf\(chat\)\);/);
     assert.match(app, /\n {2}reading: \(\) => readingOf\(sessionChat\(\)\),\n/);
   });

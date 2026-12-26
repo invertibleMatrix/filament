@@ -17,6 +17,7 @@ import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 import { cardsEl } from "../src/ui/harness/conversation/timeline.js";
+import { appSource } from "./helpers/page-source.js";
 
 const SCOUT = { agentId: "sa_1", description: "Map it", sender: 'your scout sa_1 ("Map it")' };
 const TEAM = { agentId: "team_1", description: "the Bug Hunter team", sender: "the Bug Hunter team beside this chat", via: "team" };
@@ -209,7 +210,7 @@ describe("the cards on the page", () => {
   test("the page knows its lead's letters by the key the transcript says, the open chat's alone", () => {
     const read = { from: { id: "lead0001", title: "Ship it", machine: "Mac", machineId: "0B7E", key: "lead0001@dev-mac" }, started: [] };
     assert.deepEqual(threadsLinked("t1", read, []).from, { id: "lead0001", title: "Ship it", machine: { id: "0b7e", name: "Mac" }, key: "lead0001@dev-mac" });
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /\nchipActions\.chatThere = \(from\) => \{\n  const chat = chatOf\(state\.currentId\);\n  const lead = threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\)\.from;\n  return lead\?\.machine && lead\.key && lead\.key === from \? \{ chat: lead\.id, title: lead\.title, machine: lead\.machine \} : null;\n\};\n/);
   });
 
@@ -290,7 +291,7 @@ describe("the page's wiring", () => {
     assert.match(store, /sealed: \(n\) => \(known \? envelopes\.some\(\(e\) => e\.n === Number\(n\)\) : null\),/);
     assert.match(src("http/admin/sessions.js"), /envelopes: reg\.envelopes \? reg\.envelopes\(r\.params\.id\) : \[\],/);
     assert.match(src("app/agent/subagents.js"), /const envelopesMoved = \(chainId\) => events\.publish\("subagents", \{ type: "subagent-envelopes", chainId \}\);/);
-    const app = src("ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /chipActions\.envelopeState = \(n\) => \{[\s\S]{0,200}t\.aligned\?\.opened\?\.get\?\.\(n\)[\s\S]{0,200}return \{ sealed: holdsShown\(subagentStore\) \? subagentStore\.sealed\(n\) : null, later: null \};/);
     assert.match(app, /chipActions\.openChat = \(chain\) => openChain\(chain\);/);
     assert.match(app, /chipActions\.openFlow = \(id\) => openFlowRow\(id\);/);

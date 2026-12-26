@@ -21,6 +21,7 @@ import { changeWords, fixWords } from "../src/ui/harness/space/dashboards.js";
 import { barOf } from "../src/ui/harness/lib/space-dashboards.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 const dirs = /** @type {string[]} */ ([]);
 after(() => {
@@ -388,7 +389,7 @@ describe("an app's page: filament", () => {
     assert.match(frame, /framed\.get\(f\)\?\.again\(p\.v\);/, "a publish tells its frames which version it was");
     assert.match(frame, /again: \(v\) => \{\n\s+if \(v\) heardV = Math\.max\(heardV, v\);\n\s+show\(\);/);
     assert.match(frame, /const back = o\.back\?\.\(heardV \|\| null\);\n\s+if \(back\) parts\.push\(h\("button", \{ class: "visual-tell artifact-back"[^\n]*onclick: \(\) => back\.go\(\) \}, `Back to v\$\{back\.v\}`\)\);/, "beside Tell the agent, on a failure alone");
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     // A failure's Tell the agent fills the Start in the Space; what the page asks goes the Space page's way (11-04).
     assert.match(app, /artifactFrame\(name, \{ title, onTell: tell, onAsk: ask, mayFill: \(\) => !more\.app, within: "space", onAct, onStop: more\.onStop, app: more\.app, back: more\.back \}\)/);
     const tabs = readFileSync("src/ui/harness/space/dashboards.js", "utf8");

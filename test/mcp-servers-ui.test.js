@@ -20,6 +20,7 @@ import { knobRow } from "../src/ui/lib/settings/editor.js";
 import { KNOBS } from "../src/services/session-settings.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -1886,7 +1887,7 @@ describe("where the list is mounted", () => {
 
   // (fails before: yes — the board's "manage" for agents that start by themselves opened Coding agents, not Agents)
   test("the page's ways out: connectors from the board to the Library, saved agents from their cards to the Library, accounts to Coding agents", () => {
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /manageMcp: \(\) => \{ location\.hash = routeFor\("library", \{ page: "connectors" \}\); \}/);
     assert.match(app, /manageAgents: \(\) => \{ location\.hash = routeFor\("library", \{ page: "agents" \}\); \}/);
     assert.match(app, /switchTo: [^\n]*\n\s*manage: \(\) => \{ location\.hash = routeFor\("settings", \{ section: "agents" \}\); \}/);

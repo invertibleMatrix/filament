@@ -3,6 +3,7 @@
 // carries: whose it is, how it stands, where it went and why, what it took. Pure: the page draws what this says.
 import { fmt, upstreamWords } from "../../lib/format.js";
 import { money, tookWords } from "./usage-view.js";
+import { WORDS } from "./words.js";
 
 /** What the list may be narrowed to. */
 export const SHOWS = Object.freeze([
@@ -13,7 +14,7 @@ export const SHOWS = Object.freeze([
 /** Whose requests. */
 export const WHOSE = Object.freeze([
   { id: "all", label: "Anywhere", title: "Every request that went through this Filament" },
-  { id: "chats", label: "Chats", title: "Your chats' turns, their model calls and their agents'" },
+  { id: "chats", label: WORDS.chats, title: "Your chats' turns, their model calls and their agents'" },
   { id: "programs", label: "Programs", title: "Any program that uses this Filament as its endpoint" },
   { id: "own", label: "Filament", title: "What Filament asks for by itself: memory's work, checks that a provider answers" },
 ]);

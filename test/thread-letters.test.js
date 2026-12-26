@@ -24,6 +24,7 @@ import { letterCard, startCard, threadsWaitRow } from "../src/ui/harness/convers
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { holdsRow, mergedTurns, placeBoundary, transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { createTimeline } from "../src/ui/harness/conversation/timeline.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** What each element waits to be seen to do (lib/when-shown.js): the page's watcher, which a test fires. @type {{ fn: (entries: any[]) => void, el: any }[]} */
 const watched = [];
@@ -342,7 +343,7 @@ describe("the cards drawn", () => {
 
   // (fails before: yes — the page neither kept what a chat waited on nor read a letter kept)
   test("the page keeps what a chat waits on from its transcript and the feed, draws the line from it, and reads the cards again as the feed says", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /chat\.threads = tr\.threads \|\| null;\n(?:[^\n]*\n){2}\s+chat\.remote = tr\.remote \|\| null;\n[^\n]*\n\s+setThreadWaits\(String\(chat\.chainId\), tr\.waits\);/);
     assert.match(app, /if \(msg\?\.type === "waits" && msg\.chainId\) setThreadWaits\(String\(msg\.chainId\), msg\.waits\);/);
     assert.match(app, /if \(msg\?\.type === "thread-cards" && Array\.isArray\(msg\.chainIds\)\) for \(const id of new Set\(msg\.chainIds\.map\(String\)\)\) void readThreadCards\(chatByChain\(id\)\);/);

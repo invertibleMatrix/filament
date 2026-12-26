@@ -22,6 +22,7 @@ import { usingWords } from "../src/ui/harness/conversation/browser-line.js";
 import { fakeH, fakeDrawIn } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
+import { appSource } from "./helpers/page-source.js";
 
 const KNOWN = ["changes", "outputs", "files", "terminal", "browser", "run", "next-request", "plan"];
 
@@ -251,13 +252,13 @@ test("⋯ holds the header's own buttons while the bar has no room for them, aft
   } finally {
     at.restore();
   }
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /\npaneButtons = createPaneButtons\(\{ [^\n]*, folded: headerModule\.foldedItems \}\);\n/);
 });
 
 // (fails before: yes — the page fed neither signal to the header)
 test("the page wires both: the views' plan work, and the browser's line as it paints, into the header's buttons", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /\n  planWork: \(words\) => paneButtons\?\.works\("plan", words\),\n/);
   assert.match(app, /\n  browserLine\.paint\(line\);\n[^\n]*\n  paneButtons\?\.works\("browser", line \? usingWords\(line\) : null\);\n/, "where the line paints: with the chat, at each move of its browser, as runs begin or end");
   // The panes' moves paint the buttons, which read for themselves what is in front.

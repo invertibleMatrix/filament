@@ -22,6 +22,7 @@ import { heldInRow } from "../src/ui/harness/conversation/history.js";
 import * as attachments from "../src/ui/harness/composer/attachments.js";
 import { lift, NOOP } from "./helpers/app-lift.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 const settle = async () => {
@@ -543,7 +544,7 @@ describe("the notification switches (HS-D73)", () => {
     open.dispatch("click");
     assert.equal(opened, 1, "the tour opens");
     assert.ok(SEARCH_ROWS.some((r) => r.label === "Welcome tour"), "Settings' search finds it");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     const at = app.indexOf("renderSettings(frame, route.section, {");
     const mount = app.slice(at, app.indexOf("useResetCredit: (upstream) => useResetCredit(upstream),", at));
     assert.match(mount, /onWelcome: \(\) => openTour\(\),/, "the Settings page is handed the tour");

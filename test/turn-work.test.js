@@ -13,6 +13,7 @@ import { INPUT_PREVIEW_CHARS, WORK_PAGE, isModelMessage, saidOf, tallyOfWork, to
 import { heldWords, takeWork, transcriptTurns, withReadWork } from "../src/ui/harness/conversation/history.js";
 import { heldTranscript } from "./helpers/held-transcript.js";
 import { removeDirs } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 const dir = mkdtempSync(join(tmpdir(), "filament-turn-work-"));
 /** @type {Archive[]} */
@@ -238,7 +239,7 @@ describe("the page: a turn whose work is held back", () => {
   // The timeline and the conductor cannot be loaded here (they need a browser): their wiring is read from the source.
   test("the page asks for the work held back, reads a turn's first stretch as its row nears the screen, and lays the archive's cards among the words", () => {
     const src = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8");
-    const app = src("app.js");
+    const app = appSource();
     // (What was read of an ended turn's run comes with it too, `withReadRuns`: chat-open-path.)
     // (Its turns put together whole first where it read those written since its last read, `transcriptWhole`:
     // transcript-since.)

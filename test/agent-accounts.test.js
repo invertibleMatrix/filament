@@ -44,6 +44,7 @@ import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { mockTimers } from "./helpers/clock.js";
 import { NODE, SELF, selfEnv } from "./helpers/runtime.js";
+import { appSource } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ p) => readFileSync(join(ROOT, p), "utf8");
@@ -2167,7 +2168,7 @@ describe("the Account instrument (harness widgets/account.js)", () => {
     // The page: the widget's door asks the session's account and its others at once; another says a check that came
     // to nothing by its name, and a refusal names it. The session's account is the one its words go to now: a running
     // turn's agent's (the owner's of 12-05; test/switch-readouts.test.js), else the chosen model's.
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /session: \(\) => spendsAgent\(\),\s*check: \(upstream\) => checkAgent\(upstream\),/);
     assert.match(app, /async function checkAgent\(upstream\) \{\s*const r = state\.accounts\.find\(\(x\) => x\.upstream === upstream\);\s*await Promise\.all\(\[accountWord\(upstream, "check"\), \.\.\.\(r \? othersOf\(state\.accounts, r\) : \[\]\)\.map\(\(x\) => accountWord\(x\.upstream, "check", x\)\)\]\);\s*\}/);
     assert.match(app, /if \(beside\) \{\s*if \(r\?\.checked\?\.said && !r\.checked\.read\) toast\(`\$\{accountName\(beside\)\}: \$\{r\.checked\.said\}`\);/);
@@ -2663,7 +2664,7 @@ describe("the harness's wiring of the accounts (source contracts: the composer a
     const composer = read("src/ui/harness/composer/composer.js");
     assert.match(composer, /const away = \(\) => awayKeys\(store\.get\(PLAN_AWAY_KEY\)\);/);
     assert.match(composer, /store\.set\(PLAN_AWAY_KEY, JSON\.stringify\(putAway\(away\(\), planNotice\.key\)\)\);/);
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /followAccounts\(onBus, \{ read: \(\) => api\("\/agent-accounts"\), onSaid: \(rows\) => \{ state\.accounts = rows; accountsRead = true; accountsMoved\(\); pickFirstModel\(\); \} \}\);/);
     // Whose plan the chat spends now: while a turn runs whose run is known, the agent it runs on, none for the loop
     // (the owner's of 12-05: a change of the model made meanwhile moves the picker at once); else the chosen model's.
@@ -2675,12 +2676,12 @@ describe("the harness's wiring of the accounts (source contracts: the composer a
 
   // (fails before: yes — Check now's answer kept the account and said nothing of what the check found)
   test("Check now's answer: the account kept at once, and what the check found said", () => {
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /const r = await api\(`\/agent-accounts\/\$\{encodeURIComponent\(upstream\)\}\/\$\{what\}`, \{ method: "POST" \}\);\s*keepAccount\(r\?\.agent\);\s*if \(beside\) \{[\s\S]*?\n    \} else if \(r\?\.checked\?\.said\) toast\(r\.checked\.said\);/);
   });
 
   test("a reset credit is spent only once the person says so on the sheet, and the limit card hears Codex's word", () => {
-    const app = read("src/ui/harness/app.js");
+    const app = appSource();
     assert.match(app, /const yes = await confirmDialog\(\{\s*title: "Use a reset credit\?"/);
     assert.match(app, /if \(!yes\) return null;\s*const r = await accountWord\(upstream, "reset-credit"\);\s*if \(r\) toast\(resetOutcomeWords\(r\.outcome\)\);\s*return r \? String\(r\.outcome \|\| ""\) : null;/);
   });

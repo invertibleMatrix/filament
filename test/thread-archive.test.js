@@ -20,6 +20,7 @@ import { threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { gitFaultsHere } from "./helpers/git-fault.js";
 import { removeDirs, scaledMs, until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 // A git call of the running Filament's held where it ends. Git starts on the spawn pool's threads, which this file arms
 // before any starts (`gitFaultsHere`).
@@ -445,7 +446,7 @@ describe("a thread archived, brought back or detached", () => {
     assert.deepEqual(threadsLinked(lead.id, await linksOf(lead.id), after).started.map((x) => x.id), [other.id]);
     // As read before, the chip would hold both still: the read is what moves it.
     assert.equal(threadsLinked(t.id, readT, after).from?.id, lead.id);
-    const page = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const page = appSource();
     assert.match(page, /if \(msg\?\.type !== "sessions-moved" \|\| !Array\.isArray\(msg\.chainIds\)\) return;/);
     assert.match(page, /transcript\?work=0&limit=1`\)\s*\.then\(\(\/\*\* @type \{any\} \*\/ head\) => \{\s*if \(read !== chat\.projectRead\) return;\s*projectMoved\(chat, head\?\.projectId, head\?\.cwd\);\s*chat\.threads = head\?\.threads \|\| null;\s*(?:chat\.\w+ = head\?\.\w+ \|\| null;\s*)*if \(chatOf\(state\.currentId\) === chat\) \{\s*paintThreads\(chat\);/);
     const letter = /** @type {any} */ (shim.app).letters.send(lead.id, { to: t.id, subject: "A note", text: "Still there?" });

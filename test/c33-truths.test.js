@@ -6,7 +6,7 @@
 // summaries, the whole call.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
@@ -19,6 +19,7 @@ import { draftFor, saveDraft, startKept } from "../src/ui/harness/state.js";
 import { UsageStore } from "../src/services/records.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 describe("what a coding agent holds after a way: Filament's copy, where it was measured", () => {
   // (fails before: yes — the owner's words of 10-24: "no need to show the claude code's own system prompt and tools",
@@ -172,7 +173,7 @@ describe("a message a card stopped", () => {
 
   // The page's load makes its Start in the folder its kept words were typed for (app.js boot).
   test("the page's load makes the Start in the kept words' folder", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     const boot = app.slice(app.indexOf("async function boot("), app.indexOf("const kept = startKept()"));
     assert.match(boot, /folderIn\.value = "";/);
     assert.doesNotMatch(boot, /recentFolders\(|lastProject|lastChat|firstChip/);

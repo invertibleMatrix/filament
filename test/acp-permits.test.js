@@ -28,6 +28,7 @@ import { removeDirs, until } from "./helpers/wait.js";
 import { openTaskWorktree, releaseTaskWorktree } from "../src/adapters/git/worktree.js";
 import { copyMeta } from "./helpers/copies.js";
 import { NODE } from "./helpers/runtime.js";
+import { appSource } from "./helpers/page-source.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 
@@ -784,7 +785,7 @@ describe("the agent's plan mode across a harness session's turns (HarnessV3-ACP 
 
 // The page's half (no DOM here): the pins it rests on.
 describe("the page answers a coding agent's request the switch asks about (HarnessV3-ACP AC3-2)", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   /** A function's body in app.js. @param {string} head */
   const body = (head) => app.slice(app.indexOf(head), app.indexOf("\n}\n", app.indexOf(head)));
 

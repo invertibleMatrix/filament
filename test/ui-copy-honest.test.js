@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { steerWords, roundCompactionWords, alignEvents } from "../src/ui/harness/lib/labels.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { appSource } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ p) => readFileSync(p, "utf8");
 
@@ -30,7 +31,7 @@ test("Compact asked with too little to summarize says that nothing was summarize
 });
 
 test("Run in background's toast says the main agent carries on; the status panel's says where the other choice is", () => {
-  for (const f of ["src/ui/harness/subagent-viewer.js", "src/ui/harness/app.js"]) {
+  for (const f of ["src/ui/harness/subagent-viewer.js", "src/ui/harness/app/agent-acts.js"]) {
     const src = read(f);
     assert.doesNotMatch(src, /the turn ends only once it reports/, f);
     assert.match(src, /In the background now — the main agent carries on; this agent keeps running and its report reaches the main agent when it finishes \(the turn waits for that report before it ends\)/, f);
@@ -39,7 +40,7 @@ test("Run in background's toast says the main agent carries on; the status panel
 });
 
 test("an early Compact says why it can't yet, without blaming the turn", () => {
-  const app = read("src/ui/harness/app.js");
+  const app = appSource();
   assert.match(app, /The turn hasn't opened its run yet — try Compact again in a few seconds/);
   assert.doesNotMatch(app, /press Compact again in a moment/);
 });

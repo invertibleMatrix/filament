@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { appSource } from "./helpers/page-source.js";
 
 /** @type {Record<string, ((e: any) => void)[]>} */
 const winListeners = {};
@@ -167,7 +168,7 @@ test("a new route closes every overlay, the top one first, and each owner hears 
   assert.deepEqual(order, ["b", "a"], "nothing left open");
   // The page closes them before it draws the new route: a shortcut to Settings left the memory popover over it.
   // (changed with the owner's of 12-10: a page holding unsaved work is asked first, and stays as it was while it asks)
-  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  const app = appSource();
   assert.match(app, /window\.addEventListener\("hashchange", \(e\) => \{\s*if \(!routeMayApply\(e\)\) return;\s*closeOverlays\(\);\s*const route = parseRoute\(location\.hash\);/);
 });
 

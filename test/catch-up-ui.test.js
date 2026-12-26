@@ -12,6 +12,7 @@ import { shortcutsOf } from "../src/ui/harness/lib/side.js";
 import { MOVED_WORDS, CATCH_UP_DOES, createCatchUp } from "../src/ui/harness/conversation/catch-up.js";
 import { agentCardRow } from "../src/ui/harness/conversation/agent-card.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
+import { appSource } from "./helpers/page-source.js";
 
 const source = (/** @type {string} */ f) => readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8");
 
@@ -83,7 +84,7 @@ describe("Catch me up's quiet line (wireframe 4.6)", () => {
   });
 
   test("the page: the line shows for a session that was unread when opened or whose turn ended while the window was hidden; typing, sending, × and Catch me up sent take it away (case 32)", () => {
-    const app = source("app.js");
+    const app = appSource();
     assert.ok(app.includes("if (row?.unread || state.unreadChains.has(chainId)) movedChains.add(chainId);"), "opened unread");
     assert.match(app, /if \(document\.hidden && chat\.chainId\) \{\n\s*movedChains\.add\(chat\.chainId\);\n\s*paintCatchUp\(\);/);
     assert.ok(app.includes('composer.box.addEventListener("input", () => caughtUp(chatOf(state.currentId)?.chainId));'), "whoever types is caught up");

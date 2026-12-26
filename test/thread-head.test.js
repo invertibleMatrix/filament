@@ -24,6 +24,7 @@ import { fromAgentsWords, threadsLinked } from "../src/ui/harness/lib/labels.js"
 import { openChatThere, setThereWay } from "../src/ui/harness/lib/chat-open.js";
 import { createModeSwitch } from "../src/ui/harness/composer/mode.js";
 import { fakeDrawIn, fakeH, textOf } from "./helpers/fake-dom.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** A thread's inputs as app.js `paintThreadHead` reads them: in Edit as its lead is, on its own branch. @param {any} [over] */
 const inputs = (over = {}) => ({ from: { id: "lead" }, mode: "edit", lead: "edit", branch: "thread/owner-gate", ...over });
@@ -101,7 +102,7 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     hd.setThreadHead(threadHeadOf(inputs({ from: null })));
     assert.deepEqual([hidden(tag), hidden(hd.briefFoot)], [true, true]);
     assert.deepEqual(texts(hd.briefFoot, ".brief-fact"), [], "nothing left behind");
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.doesNotMatch(app, /onRunModel|onRunAccount/, "nor does the app hand the header a pill's press");
   });
 
@@ -159,7 +160,7 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     hd.setThreads({ from: { id: "lead", title: "Ship remote access v2" }, started: [], archived: [] });
     assert.deepEqual(opened().rows, ["[Thread of]", "Ship remote access v2"], "a thread with no threads of its own: only the way up");
     close();
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /\n    threadsListed: \(\) => !!paneButtons\?\.offers\("threads"\),\n    onShowThreads: \(\) => rail\.openTab\("threads"\),\n/, "offered as the pane's header button shows; the pane opened");
   });
 
@@ -258,7 +259,7 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
   // (fails before: yes — app.js painted a thread's chip alone; and painted the chip from threadsLinked, every thread
   // started counted, archived ones too)
   test("the app paints them with the linked chats, and again as the chat's settings and its place move — not the accounts or the model, the box's", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.match(app, /return threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\);/);
     assert.match(app, /headerModule\.setThreads\(linkedOf\(chat\)\);\n\s+paintThreadHead\(chat\);/);
     assert.match(app, /lead: chat\?\.threads\?\.from\?\.permissions \?\? null,/, "its lead's mode, as the transcript names it");

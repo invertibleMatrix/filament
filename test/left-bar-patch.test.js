@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeH, fakeDrawIn } from "./helpers/fake-dom.js";
 import { until } from "./helpers/wait.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** Every element under `el` that wears the class, in order. @param {any} el @param {string} cls @returns {any[]} */
 const all = (el, cls) => [...(el.classList?.contains(cls) ? [el] : []), ...[...(el.children || [])].flatMap((k) => all(k, cls))];
@@ -193,7 +194,7 @@ test("a turn that begins or ends in a chat that stays home draws its row and its
 // (fails before: yes — the page's five-second tick drew the bar whole, and a read of the list drew it twice: the list's
 // own draw, then the page's `onChanged` drew it again)
 test("the page's tick and a read of the list draw the bar no more than they must", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const changed = app.slice(app.indexOf("  onChanged: () => {"), app.indexOf("  onReveal: () =>"));
   assert.ok(changed.length > 0);
   assert.doesNotMatch(changed, /sidebar\.draw/, "a read of the list was drawn by the list");
@@ -205,7 +206,7 @@ test("the page's tick and a read of the list draw the bar no more than they must
 // (fails before: yes — the performance pass of 11-30: a new chat drew the bar whole twice, once as it was shown and once
 // after)
 test("a new chat draws the bar once, as it is shown", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const made = app.slice(app.indexOf("function newChat("), app.indexOf("function setChooserFolder("));
   assert.ok(made.includes("selectChat(chat.id);"), "newChat found");
   assert.doesNotMatch(made, /sidebar\.drawOpen\(\)/);

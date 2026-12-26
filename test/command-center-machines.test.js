@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { mockTimers } from "./helpers/clock.js";
+import { appSource } from "./helpers/page-source.js";
 
 // The page's API client keeps the `fetch` it finds when it is first imported: the stand-in goes first.
 const g = /** @type {any} */ (globalThis);
@@ -226,7 +227,7 @@ test("a thread or a team on a chat's side is none of theirs listed: its chat is"
 
 // (fails before: yes — the hunt on s1h: Enter on a chat of a machine gone from the window closed Ctrl+K onto nothing)
 test("app.js: a chat opened on another machine's whole page that the app would not open says so", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   for (const said of [
     "function openWholeOn(machine, route, name = \"That machine\") {",
     "(ok) => void (ok === false && toast(`${name} is not in this window now: its chat did not open`, \"err\")),",

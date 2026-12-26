@@ -15,6 +15,7 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { aheadWords, baseWords, branchWords, localProject, pathLike, uncommittedWords, whereLine, worktreeWords } from "../src/ui/harness/lib/labels.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { appSource } from "./helpers/page-source.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -330,7 +331,7 @@ describe("the words the header and the sidebar say", () => {
     assert.deepEqual(localProject({ cwd: "H:/filament/", projectId: null }, listed), { project: "p-filament", projectName: "filament" }, "before its create answered: a listed chat's of the same folder");
     assert.deepEqual(localProject({ cwd: "H:\\New", projectId: null }, listed), { project: "folder:h:/new", projectName: "H:\\New" }, "else its folder's own group");
     assert.deepEqual(localProject({ cwd: "", projectId: null }, listed), { project: "none", projectName: null });
-    assert.match(readFileSync("src/ui/harness/app.js", "utf8"), /chat\.chainId = row\.id;[\s\S]{0,400}?chat\.projectId = row\.projectId \|\| null;/, "the create's answer gives the chat its project");
+    assert.match(appSource(), /chat\.chainId = row\.id;[\s\S]{0,400}?chat\.projectId = row\.projectId \|\| null;/, "the create's answer gives the chat its project");
     assert.match(readFileSync("src/ui/harness/sidebar.js", "utf8"), /\.\.\.localProject\(c, sessions\)/, "the sidebar's local rows take it");
   });
 });
@@ -399,7 +400,7 @@ describe("the status panel's Git section says every place the chat works in (GW-
   });
 
   test("the page reads it as the header does: the folder's place and the chat's places (source contract)", () => {
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const app = appSource();
     assert.match(app, /async function loadGit\(chat, folder, \{ since = 0 \} = \{\}\) \{[\s\S]{0,600}?apiShared\(`\/git\/place\?cwd=\$\{encodeURIComponent\(folder\)\}\$\{chain\}`, \{ since \}\)/);
     assert.doesNotMatch(app, /\/git\/status/, "the panel no longer reads the folder's status alone");
   });

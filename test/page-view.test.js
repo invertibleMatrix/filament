@@ -9,6 +9,7 @@ import { chooseView, chosenView, openingView, settledView, viewCommandOf, viewIn
 import { createNarrowNav } from "../src/ui/harness/lib/narrow-nav.js";
 import { commandCatalog } from "../src/app/commands/registry.js";
 import { CONFIG_SCHEMA, defaultsOf } from "../src/core/schema.js";
+import { appSource } from "./helpers/page-source.js";
 
 const g = /** @type {any} */ (globalThis);
 /** @type {ReturnType<typeof stubDocument>} */
@@ -148,7 +149,7 @@ test("the setting, the commands and the page say the same thing", () => {
   assert.equal(/** @type {any} */ (defaultsOf(CONFIG_SCHEMA)).ui.view, "full");
   const group = commandCatalog({}).groups.find((/** @type {any} */ x) => x.id === "window");
   assert.deepEqual(group?.commands.map((/** @type {any} */ c) => c.command), ["/chat", "/full"]);
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   assert.match(app, /onView: \(v\) => switchView\(v\)/);
   assert.match(app, /if \(!POPPED && !ALONE\) showView\(settledView\(state\.config\?\.ui\?\.view\)\);/);
 });

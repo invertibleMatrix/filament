@@ -13,6 +13,7 @@ import * as queueModule from "../src/ui/harness/composer/queue.js";
 import { lift } from "./helpers/app-lift.js";
 import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
 import { agentQueuesWords, alignEvents, steerWords } from "../src/ui/harness/lib/labels.js";
+import { appSource } from "./helpers/page-source.js";
 
 /** @typedef {import("../src/ui/harness/composer/queue.js").QueueState} QueueState */
 /**
@@ -420,7 +421,7 @@ describe("the panel", () => {
 });
 
 describe("the page's wiring", () => {
-  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const app = appSource();
   const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
   // (fails before: yes — HarnessV3-Views V3: selectChat's face reset drained the page's queue into the chat it opened)
   test("a switch shows the chat's own queue, pausing what waited for a turn that went on elsewhere, and never sends", () => {

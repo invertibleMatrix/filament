@@ -10,6 +10,7 @@ import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { segments, toggle } from "../lib/parts.js";
 import { dayOf, isRunning, parentOf, requestRows, SHOWS, WHOSE } from "../lib/request-view.js";
+import { WORDS } from "../lib/words.js";
 import { alertStrip } from "../alerts.js";
 import { openRequest } from "./request-details.js";
 
@@ -83,7 +84,7 @@ export function renderRequests(body, cb = {}, io = {}) {
 
   const count = m("span", { class: "rq-count" });
   const search = /** @type {HTMLInputElement} */ (m("input", {
-    class: "zc-input rq-search", type: "search", placeholder: "Search", "aria-label": "Search the requests by chat, program, model, provider or error", spellcheck: "false",
+    class: "zc-input rq-search", type: "search", placeholder: WORDS.search, "aria-label": "Search the requests by chat, program, model, provider or error", spellcheck: "false",
     oninput: (/** @type {any} */ e) => { text = String(e.target.value || ""); narrowed(); },
   }));
   const bar = m("div", { class: "rq-bar" });

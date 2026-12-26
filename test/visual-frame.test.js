@@ -33,6 +33,7 @@ import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { createAgentRun } from "../src/app/agent-run.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { FIXTURES } from "./helpers/app.js";
+import { appSource } from "./helpers/page-source.js";
 
 const { FILL_ALPHA, LOOK_TOKENS, VISUAL_HOSTS, VISUAL_HUES, VISUAL_NAMES } = server;
 const read = (/** @type {string} */ f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
@@ -439,7 +440,7 @@ describe("the card's guards, pinned in its source (VS-D3, VC-25, VC-44, VC-45)",
   });
 
   test("an ask is written into the message box, never sent; Tell the agent the same", () => {
-    assert.match(read("src/ui/harness/app.js"), /onVisualAsk: \(text\) => void intoBox\(text\),\s+onVisualTell: \(text\) => void intoBox\(text\),/);
+    assert.match(appSource(), /onVisualAsk: \(text\) => void intoBox\(text\),\s+onVisualTell: \(text\) => void intoBox\(text\),/);
     assert.match(read("src/ui/harness/composer/composer.js"), /add\(text, \{ select = true \} = \{\}\) \{/);
   });
 });

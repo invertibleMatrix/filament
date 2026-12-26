@@ -17,6 +17,7 @@ import { CONFIG_SCHEMA } from "../src/core/schema.js";
 import { PARALLEL_DESC } from "../src/ui/harness/settings/experimental.js";
 import { PROMPT, systemPromptFor } from "../src/app/agent/prompt.js";
 import { loopSystem } from "../src/app/agent/system.js";
+import { appSource } from "./helpers/page-source.js";
 
 const T0 = Date.UTC(2026, 10, 9, 9, 0);
 /** @param {any} r @returns {any} */
@@ -283,7 +284,7 @@ describe("the switch's words and the page", () => {
   // (fails before: yes — the page sent `side` with every message, so each carried a line the prompt now says once)
   // (fails before: yes — the review of 11-09: the page sent it with a /plan, the session's only word of it there)
   test("the page sends no word of it, a /plan's neither: the session reads the switch, and the prompt says the rest", () => {
-    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    const app = appSource();
     assert.doesNotMatch(app, /\n {6}side: /);
     assert.doesNotMatch(readFileSync(new URL("../src/ui/harness/lib/api.js", import.meta.url), "utf8"), /\{ side: true \}/);
   });
