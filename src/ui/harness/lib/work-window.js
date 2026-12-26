@@ -1,7 +1,8 @@
 // @ts-check
 // How much of a long turn's work stands drawn (conversation/timeline.js). A turn that worked for eight hours made 1,100
-// rounds, and the page held every row of them: the boxes of cards far above its newest hold no rows, and empty room as
-// tall as they were stands in their place, drawn again as it nears the screen. Boxes are named by their first round. Pure.
+// rounds, and the page held every row of them: the boxes of cards far from its newest and from its reader hold no rows, and
+// empty room as tall as they were stands in their place, drawn again as it nears the screen. Boxes are named by their
+// first round. Pure.
 
 /** The rounds a long turn keeps drawn; how many more come before the oldest go, and how many one room holds at least. */
 export const WORK_KEPT = 60;
@@ -23,14 +24,15 @@ export const roundsDrawn = (boxes, away = null) => roundsOf(boxes.filter((b) => 
 export const workEnds = (rounds) => (longWork(rounds.length) ? rounds.filter((_, i) => (i + 1) % WORK_STEP === 0) : []);
 
 /**
- * The boxes that hold no rows while the turn's newest work is read: once more than `WORK_STEP` rounds past `WORK_KEPT`
- * are drawn, all but the newest `WORK_KEPT` and those the reader is near. Null: every box is drawn.
+ * The boxes that hold no rows: once more than `WORK_STEP` rounds past `WORK_KEPT` are drawn, all but the `newest` rounds
+ * of a turn at work and those the reader is near. Null: every box is drawn.
  * @param {readonly WorkBox[]} boxes @param {ReadonlySet<number> | null} [away] @param {(round: number) => boolean} [far]
+ * @param {number} [newest]  0 for a turn that ended: it is read from where its reader stands alone
  * @returns {Set<number> | null}
  */
-export function workAway(boxes, away = null, far = () => true) {
+export function workAway(boxes, away = null, far = () => true, newest = WORK_KEPT) {
   let first = boxes.length;
-  for (let n = 0; first > 0 && n < WORK_KEPT; n += boxes[first].rounds) first--;
+  for (let n = 0; first > 0 && n < newest; n += boxes[first].rounds) first--;
   const long = longWork(roundsDrawn(boxes, away));
   const gone = boxes.slice(0, first).filter((b) => away?.has(b.round) || (long && far(b.round)));
   return gone.length ? new Set(gone.map((b) => b.round)) : null;

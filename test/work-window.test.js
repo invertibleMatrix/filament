@@ -33,6 +33,11 @@ describe("the rule", () => {
     assert.deepEqual([away?.size, away?.has(99), away?.has(100)], [99, true, false]);
     assert.equal(workAway(boxesOf(200), null, () => false), null);
   });
+  test("a turn that ended keeps what its reader is near alone, its newest too let go", () => {
+    assert.deepEqual([...(workAway(boxesOf(200), null, (r) => r > 40, 0) || [])].length, 160);
+    assert.equal(workAway(boxesOf(80), null, () => true, 0), null, "a short one is held whole");
+  });
+
   test("a fold opens on its start, one that holds few more on all of it", () => {
     const all = new Set(boxesOf(200).map((b) => b.round));
     const left = /** @type {Set<number>} */ (workOpened(boxesOf(200), all));
@@ -138,9 +143,66 @@ test("a turn at work keeps its newest rounds; the rest leave the page, words and
   screen.near(rooms().at(-1));
   assert.deepEqual([runs()[0], runs().length, rooms().length], [121, WORK_KEPT + WORK_STEP, 6]);
   screen.near(rooms()[0]);
-  assert.deepEqual([runs()[0], runs()[19], runs()[20], rooms().length], [1, 20, 121, 5], "gone to the start at once: it is drawn, and none between");
-  screen.near(...rooms());
-  assert.deepEqual([runs().length, rooms().length], [200, 0], "the whole turn");
+  assert.deepEqual([runs()[0], runs()[19], runs()[20], rooms().length], [1, 20, 141, 6], "gone to the start at once: it is drawn, none between, and what they left is let go");
+});
+
+/** The page as it is laid out for one who reads at `at`, each round's work 300 px tall on a screen of 900: what `fn`
+ *  does then, handed what draws the frame asked for. @param {() => number} at @param {(drawFrame: () => void) => void} fn */
+const readAt = (at, fn) => {
+  const proto = Object.getPrototypeOf(fold());
+  const scroller = host.querySelector(".transcript");
+  const [rect, frame] = [proto.getBoundingClientRect, g.requestAnimationFrame];
+  proto.getBoundingClientRect = function () {
+    const top = this === scroller ? 0 : (Number(/run (\d+)/.exec(this.textContent)?.[1] ?? 1) - at()) * 300;
+    return { top, bottom: this === scroller ? 900 : top + 300, left: 0, right: 0, width: 0, height: 0 };
+  };
+  /** @type {(() => void)[]} */
+  const frames = [];
+  g.requestAnimationFrame = (/** @type {() => void} */ f) => frames.push(f);
+  scroller.clientHeight = 900;
+  try {
+    fn(() => { for (const f of frames.splice(0)) f(); });
+  } finally {
+    proto.getBoundingClientRect = rect;
+    g.requestAnimationFrame = frame;
+    delete scroller.clientHeight;
+  }
+};
+
+// (fails before: yes — one who read back a day's turn held every row from there to its newest: 22,700 elements after 700
+// rounds, 2,000 more a minute)
+test("one who reads back holds what is near them and the newest, however far they go and however long it works on", () => {
+  const { chat, more } = turnOf(400, "streaming");
+  chat.following = false;
+  let at = 330;
+  readAt(() => at, (drawFrame) => {
+    for (; at > 100; at -= 5) {
+      const near = rooms().filter((/** @type {any} */ r) => r.isConnected).at(-1);
+      const top = runs().find((r) => r > at - 5) ?? 0;
+      if (top > at - 5 && near) screen.near(near);
+      assert.ok(runs().length <= WORK_KEPT + 60, `${runs().length} rounds drawn at round ${at}`);
+    }
+    const read = runs().filter((r) => r < 341);
+    assert.ok(read.length && Number(read.at(-1)) - read[0] < 60, `around the reader alone: ${read[0]} to ${read.at(-1)}`);
+    const row = [...host.querySelectorAll(".transcript-inner .term-cmd")].find((el) => /run (\d+)/.exec(el.textContent)?.[1] === String(read[0] + 2));
+    at = read[0] + 2;
+    more(700);
+    drawFrame();
+    assert.ok(row.isConnected, "what they read stands");
+    assert.deepEqual([runs().at(-1), runs().length <= WORK_KEPT + 60], [700, true], `${runs().length} rounds drawn after 300 more`);
+  });
+});
+
+// (fails before: yes — an ended turn's work read through was held whole)
+test("a long turn that ended lets go of what its reader has gone past", () => {
+  turnOf(400, "done");
+  toggle(true);
+  let at = 1;
+  readAt(() => at, () => {
+    for (; at < 300; at += 10) if ((runs().at(-1) || 0) < at + 15) screen.near(rooms().find((/** @type {any} */ r, /** @type {number} */ i, /** @type {any[]} */ all) => i === all.length - Math.ceil((400 - (runs().at(-1) || 0)) / WORK_STEP)));
+    assert.ok(runs()[0] > 200 && Number(runs().at(-1)) >= 300, `${runs()[0]} to ${runs().at(-1)}`);
+    assert.ok(runs().length <= WORK_KEPT + 2 * WORK_STEP, `${runs().length} rounds drawn`);
+  });
 });
 
 // (fails before: yes — what was let go was brought back by a press alone, and let go again at the next event)
@@ -171,7 +233,7 @@ test("what its reader is near at its newest stays drawn as the turn works on", (
 });
 
 // (fails before: yes)
-test("it moves on as the turn works, while its reader follows it; one who reads back keeps what stands", () => {
+test("it moves on as the turn works, while its reader follows it", () => {
   const { chat, more } = turnOf(70, "streaming");
   assert.equal(runs().length, 70, "not long yet: whole");
   more(80);
@@ -184,7 +246,7 @@ test("it moves on as the turn works, while its reader follows it; one who reads 
   assert.ok(host.querySelectorAll(".transcript-inner .term-cmd").includes(row), "a row that stands is the one that stood");
   chat.following = false;
   more(140);
-  assert.deepEqual([runs()[0], runs().at(-1)], [22, 140], "read back: nothing leaves under the reader");
+  assert.deepEqual([runs()[0], runs().at(-1)], [22, 140], "read back: nothing leaves before the next frame, which weighs where they read");
   chat.following = true;
   more(141);
   assert.deepEqual([runs()[0], runs().at(-1)], [82, 141]);

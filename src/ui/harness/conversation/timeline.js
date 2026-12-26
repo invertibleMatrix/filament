@@ -1049,7 +1049,7 @@ function pausePointer(turn, words, onGo) {
  *   onPauseChange: () => void, onToDecision: () => void, agentRows?: () => any[], agentRowsKnown?: () => boolean,
  *   agentLogged?: (sub: any) => any,
  *   onRevealAgent?: (id: string) => void,
- *   onWatchRun: (chat: any) => void, onExplain?: (chat: any, turn: any) => void, onOpenPlan: () => void,
+ *   onExplain?: (chat: any, turn: any) => void, onOpenPlan: () => void,
  *   onOpenFork?: (chat: any, fork: any) => void, onCommand?: (chat: any, command: string) => void,
  *   onRunAsFlow?: (chat: any, words: string) => void, sessionRow?: (id: string) => any, onAddLine?: (line: string) => void,
  *   moveOffer?: (chat: any) => import("./move-offer.js").OfferActs | null,
@@ -1665,6 +1665,7 @@ export function createTimeline(host, cb) {
     const outputs = api_.placeCards(turn, null, { lay: false, whole, asked: true });
     layout(turn, v, { follow: false });
     if (outputs) keepOutputs(outputs, v.root);
+    if (v.workMoved) forgetGone(v);
     enrich();
   }
 
@@ -1693,7 +1694,8 @@ export function createTimeline(host, cb) {
     const draw = () => {
       if (!v.folded || view.get(turn) !== v || !owned(turn)) return;
       measureWork(v);
-      v.folded = new Set([...v.folded].filter((r) => !boxes.some((b) => b.round === r)));
+      const here = new Set(boxes.map((b) => b.round));
+      v.folded = farGone(turn, v, new Set([...v.folded].filter((r) => !here.has(r))), here);
       redrawWork(turn, v);
     };
     if (drawsOf.has(el)) drawsOf.set(el, draw);
@@ -1717,11 +1719,42 @@ export function createTimeline(host, cb) {
     }
   }
 
-  /** The boxes of a turn at work its reader is far below. @param {any} v @returns {(round: number) => boolean} */
-  function farAbove(v) {
-    const top = scroller.getBoundingClientRect().top - 2 * NEAR_SCREENS * scroller.clientHeight;
-    return (round) => !(v.boxes?.get(round)?.getBoundingClientRect().bottom > top);
+  /** The boxes of a turn far above or below what its reader sees. @param {any} v @returns {(round: number) => boolean} */
+  function farFromReader(v) {
+    const { top, bottom } = scroller.getBoundingClientRect();
+    const reach = 2 * NEAR_SCREENS * scroller.clientHeight;
+    return (round) => {
+      const at = v.boxes?.get(round)?.getBoundingClientRect();
+      return !(at?.bottom > top - reach) || at.top > bottom + reach;
+    };
   }
+
+  /** `away`, and what stands drawn far from the turn's reader let go with it (`workAway`); `here` was just called for.
+   *  @param {any} turn @param {any} v @param {Set<number>} away @param {ReadonlySet<number>} here @returns {Set<number> | null} */
+  function farGone(turn, v, away, here) {
+    if (findOpen) return away.size ? away : null;
+    const far = farFromReader(v);
+    const gone = workAway((turn.segments || []).filter(isCards), away, (round) => !here.has(round) && far(round), v.atWork ? WORK_KEPT : 0);
+    if ((gone?.size || 0) > away.size) v.workMoved = true;
+    return gone;
+  }
+
+  /** The turns at work whose reader reads back, and which drew more than a step since (`placeCards`): what is far from
+   *  the reader let go at the next frame, what they read left where it stands. @type {Map<any, any>} */
+  const trimDue = new Map();
+  const trimNow = onceAFrame(() => {
+    const due = [...trimDue].filter(([turn, v]) => view.get(turn) === v && owned(turn) && v.atWork);
+    trimDue.clear();
+    if (due.length && !findOpen) keepingPlace(() => {
+      for (const [turn, v] of due) {
+        measureWork(v);
+        const was = v.folded?.size || 0;
+        v.folded = farGone(turn, v, new Set(v.folded), new Set());
+        v.lookAt = roundsDrawn(turn.segments.filter(isCards), v.folded) + WORK_STEP;
+        if ((v.folded?.size || 0) !== was) redrawWork(turn, v);
+      }
+    });
+  });
 
   /** A turn's calls that launched or asked a helper: its run's, else the archived work read so far. @param {any} turn
    *  @returns {any[]} */
@@ -2895,7 +2928,6 @@ export function createTimeline(host, cb) {
       onCopy: (e) => void copyText(texts, { what: "the answer", el: /** @type {Element} */ (e.currentTarget) }),
       onFork: () => cb.onFork(c, turn),
       onRetry: () => cb.onRetry(c, turn),
-      onWatchRun: () => cb.onWatchRun(c),
       ...(cb.onExplain ? { onExplain: () => cb.onExplain?.(c, turn) } : {}),
       onReviewed: () => toGuidance(turn),
       onReviewAccounts: cb.onReviewAccounts && turn.accountChoice?.agent && !c?.remote?.machine && !c?.pastTeam
@@ -3688,9 +3720,12 @@ export function createTimeline(host, cb) {
       if (findOpen || whole || !v.fold) v.folded = null;
       else if (!set && (v.folded === undefined || (live && chat?.following !== false && roundsDrawn(boxesNow, v.folded) > (v.lookAt || 0)))) {
         if (v.folded !== undefined) measureWork(v);
-        v.folded = workAway(boxesNow, v.folded, v.folded === undefined ? undefined : farAbove(v));
+        v.folded = workAway(boxesNow, v.folded, v.folded === undefined ? undefined : farFromReader(v));
         const stands = roundsDrawn(boxesNow, v.folded);
         v.lookAt = (v.folded || longWork(stands) ? stands : WORK_KEPT) + WORK_STEP;
+      } else if (!set && live && roundsDrawn(boxesNow, v.folded) > (v.lookAt || 0)) {
+        trimDue.set(turn, v);
+        trimNow();
       }
       if (v.folded && v.folded.size !== wasAway?.size) v.workMoved = true;
       for (const rounds of inBoxes) {
