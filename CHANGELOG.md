@@ -3,6 +3,70 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.98
+
+This one makes all your computers one Filament: add a machine once and it is in every window, with the same settings
+and the same memories. Update every machine you use it with; an older one cannot take part in a move. The console is
+gone, and what you used it for is in the app.
+
+### New
+
+- **Your machines, added once.** Press **Add** in **Settings › Machines** on one, type the code on the other, and every
+  machine of yours knows it. The page lists them all, with what each may do.
+- **The left bar is the same on every machine.** Your chats, their order, their threads and what you folded look alike
+  wherever you sit.
+- **Reach home from anywhere.** Turn on **Settings › Machines › From anywhere** on the computer that stays at home.
+  There is no account, no other program and no server between; only your own machines get in. It is off until you
+  turn it on.
+- **Machines stay awake while chats work,** and one that sleeps says so. **Wake it** wakes it over the home network.
+- **The same settings, skills and agents on your machines.** Where two differ, **The same on your machines** asks you
+  which to keep and writes over nothing. Folders, permissions and accounts stay each machine's own.
+- **The same memories on your machines.** What one learned, the others know. A removed memory goes everywhere.
+- **Git accounts.** Add a GitHub or GitLab account once, in **Settings › Git accounts**, and push, pull and pull
+  requests work in every chat, agent and terminal, on all your machines. With several, each project uses the right one.
+- **What fills a coding agent's window.** Press the context figure under the message box: its instructions, tools,
+  messages, and each thing Filament put in, with what every compaction freed.
+- **Requests and All settings are in the app.** **Requests** shows every model call as it happens, what it cost and why
+  it failed. **All settings** has every setting there is, with a search. They show in **Developer mode**, the last
+  switch in **Settings › General**, and so does the Feature board. While it is off, Filament also writes far less to
+  its logs.
+- **Usage for any range.** **Settings › Usage stats** takes a range you type or pick, to the minute, and can be
+  narrowed to an account or a model. `filament usage` says the same in a terminal.
+
+### Better
+
+- **Filament is quicker.** Its window opens faster, long chats and long turns take much less memory, and the short
+  freezes with several agents at work are gone.
+- **Working** says what each agent does right now and for how long, with what waits for you on top.
+- **The git card** says where your branch stands and against what, with the last commits and the ones not pushed yet.
+- **Overview** shows this turn across the page and the chat turn by turn. Press a turn to go to it.
+- **Spend** shows what your work costs at list price where a plan pays for it, and what the cache saved.
+- **The top bar** fits any width without cutting anything off. What has no room moves into **⋯**.
+- **Moving a chat uses Git** where the other machine has the project already, so only what differs is sent.
+- **A chat on another machine has its whole menu,** as one here has.
+- **New models stay out of a list you changed.** Choose each account's models on its row in **Settings › Coding
+  agents**.
+- **What a chat made and looked at** is listed over its message box.
+- **Undo on a turn's files is simpler.** It puts the files back and leaves the conversation. To go on from an earlier
+  message, use **Fork at this turn**.
+
+### Fixed
+
+- **Spend no longer says $0.00** for work on a plan.
+- **Adding a machine works in every window,** also where it was added in another one.
+- **An action's links are no longer cut off** in a long turn.
+- **The Threads list keeps its cards' look** with other panes open beside it.
+- **Claude Code's own download counts as installed only once it is whole.**
+
+### Gone
+
+- **The console.** Its old links open the app. A few of its pages are commands now: `filament log`,
+  `filament requests`, `filament routes try` and `filament memory backups`.
+- **Things hardly anyone used:** rewinding a conversation, objecting to a step before it runs, **Second look** (a rule
+  that asked for one now asks you), replaying a request against another model, **Model Backups** (use the **Fallback
+  order**; fallbacks you wrote in a route still work), the **Run** pane, and coding agents borrowing Filament's tools in
+  other apps.
+
 ## 0.9.97
 
 This one is about working on several computers: a chat, and the project it works on, can move to another of your
