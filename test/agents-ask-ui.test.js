@@ -192,7 +192,7 @@ describe("the line over the composer", () => {
     const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
     assert.match(read("src/ui/harness/composer/composer.js"), /changes: who\.changes, files, \.\.\.\(who\.models \? \{ models: who\.models \} : \{\}\) \}\)/);
     assert.match(appSource(), /as: tags, \.\.\.\(models \? \{ models \} : \{\}\),/);
-    assert.match(appSource(), /families: poolFamilies\(poolRows\(chat\?\.view\?\.settings\?\.effective\?\.subagents\?\.pool\),/);
+    assert.match(appSource(), /families: poolFamilies\(poolRows\(listOf\(chat\?\.view\?\.settings\)\.rows\),/);
   });
 
   test("drawn over the box for an addressed draft, gone for any other; the stop shows stronger once Enter met it", () => {
