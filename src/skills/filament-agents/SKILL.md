@@ -148,8 +148,8 @@ will be before making it, with the words and models the person wants; `filament 
   chat (the Agents tab's gear, or the Start board's row), or one the newest message names in plain words ("ask Product
   about this plan"). Its row in the chat is like a Builder's, its answer in its thread, with **Overrule**.
 - **Models**, the first that is set: the start's pick, this chat's row for that agent (**Who runs on what**,
-  `subagents.byCard`), this chat's list (**Agents run on**, `subagents.pool`), the orchestrator's where one leads the
-  chat (its row for that agent, then its workers' models), the card's, the main agent's model.
+  `subagents.byCard`), this chat's list (**Agents run on**, `subagents.pool`), in a thread its lead's two, the
+  orchestrator's (its row for that agent, then its workers' models), the card's, the main agent's model.
   Pass all three when asked. In chat or after `filament chat --chat <id>`, use
   `/subagent provider="Claude Code · Work" model="Opus 5.5" effort=high Review the changes`.
 - Codex worker **Speed** can **Follow chat** where supported, **Inherit** from Codex, or require

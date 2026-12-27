@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { RUNS_FOOT, createRunsOn, rowsAhead, runsOnLines, runsOnSub, runsOnWrite } from "../src/ui/harness/widgets/runs-on.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { runsOnSubOf } from "./helpers/views-io.js";
+import { listOf } from "../src/ui/harness/lib/pool.js";
+import { seatsFrom } from "../src/ui/harness/lib/side.js";
 
 const CARDS = [
   { tag: "security", name: "Security", models: ["zai/glm-5.3", "kimi-k2"], efforts: { "kimi-k2": "high" } },
@@ -48,6 +50,26 @@ describe("who runs on what", () => {
     assert.equal(runsOnSub(lines), "1 set in this chat");
     assert.equal(runsOnSub(runsOnLines(io().io)), "As in Library, else this chat's list");
     assert.deepEqual(runsOnLines({ ...io().io, everyone: () => undefined }).map((l) => [l.id, l.whose, l.rows]), [["card:security", "library", [{ model: "zai/glm-5.3" }, { model: "kimi-k2", effort: "high" }]], ["card:docs", "everyone", [{ model: "" }]], ["card:reviewer", "everyone", [{ model: "" }]]], "no list of its own: this chat's, the main agent's model");
+  });
+
+  // (fails before: yes — the owner's of 12-27: a thread's sheet showed Library's where its agents take its lead's lists)
+  test("a thread's agents: its own rows, else those of the chat above it, by its name; its own list for all of them stands over both", () => {
+    const names = { root: "ShaderBall" };
+    const lead = { names, byCard: { reviewer: { rows: [{ model: "opus", effort: "xhigh" }], chat: "root" } }, pool: { rows: [{ model: "kimi-k2" }], chat: "root" } };
+    const base = { ...io({ byCard: { docs: FLASH_ROWS } }).io, lead: () => lead };
+    const lines = runsOnLines({ ...base, ownList: () => false });
+    assert.deepEqual(lines.map((l) => [l.key, l.whose, l.rows, l.leadName]), [
+      ["security", "leadPool", [{ model: "kimi-k2" }], "ShaderBall"],
+      ["docs", "chat", FLASH_ROWS, undefined],
+      ["reviewer", "leadCard", [{ model: "opus", effort: "xhigh" }], "ShaderBall"],
+    ]);
+    assert.equal(runsOnSub(runsOnLines({ ...base, byCard: () => ({}) })), "As ShaderBall sets them");
+    assert.deepEqual(runsOnWrite(base, lines[2], [{ model: "glm-5.3" }]), { docs: FLASH_ROWS, reviewer: [{ model: "glm-5.3" }] }, "a change writes the thread's own rows alone, none of the lead's");
+    assert.deepEqual(runsOnLines({ ...base, ownList: () => true, everyone: () => FLASH_ROWS }).map((l) => l.whose), ["chatPool", "chat", "chatPool"]);
+    const settings = { flat: { "subagents.pool": [{ model: "" }] }, sources: {}, leadLists: lead };
+    assert.deepEqual(listOf(settings), { rows: lead.pool.rows, source: "lead", lead: "ShaderBall" });
+    assert.deepEqual(listOf({ ...settings, sources: { "subagents.pool": "session" } }), { rows: [{ model: "" }], source: "session", lead: "" });
+    assert.equal(seatsFrom("lead", "", "ShaderBall").lead, "As ShaderBall sets it");
   });
 
   // (fails before: yes — the owner's of 11-06: in a coding agent's chat Builder's and Reviewer's places skipped the

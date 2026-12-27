@@ -132,6 +132,7 @@ import { isEffortMark } from "../../core/effort-marks.js";
 import { copyPath } from "../../core/worktree-copy.js";
 import { missingSnapshot } from "../worktree-folders.js";
 import { specKey } from "../../adapters/tools/mcp-client.js";
+import { chatsAbove, leadLists } from "../lead-lists.js";
 
 /** The estimator's learned factor for a model's routed upstream, when its replies ever stated real usage. */
 const calibFactorFor = (cfg, model) => {
@@ -3290,6 +3291,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       cache: cacheSettingOf(chain, resolved.effective),
       engine: engineOf(chain, resolved.effective),
       rulesInForce: rulesInForceOf(chain, resolved),
+      ...leadListsSaid(chain.id),
       // Held to reading, whatever its mode, by the agent another agent or a workflow started it as (`holdIn`).
       readOnlyPinned: holdIn(chain, resolved.effective).reads,
       // The coding agent whose logins its turns walk on the Fallback order (account-priority.js `orderOf`), as the turn
@@ -3328,6 +3330,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const resolved = resolveChainSettings(archive(), config.get(), String(id || ""));
     if (!resolved) throw new Error("no such session");
     return applyMetaBacking(resolved, String(id || "")).effective;
+  }
+
+  /** The lists a thread's agents take from the chats above it (lead-lists.js), as those chats' own settings hold them now. @param {string} id */
+  const leadListsOf = (id) => !memory.archive ? null : leadLists(id, { leadOf: startedBy, ownOf: (c) => resolveChainSettings(archive(), config.get(), c)?.layers.session?.subagents ?? null });
+  /** The chat whose agent started one as its thread, if any. @param {string} id @returns {string | null} */
+  const startedBy = (id) => archive().threadsOf?.(id)?.from ?? null;
+  /**
+   * Those lists as a page draws them: whose each is, by name, and the chats above whose settings move them (`above`).
+   * Nothing for a chat that is no thread.
+   * @param {string} id
+   */
+  function leadListsSaid(id) {
+    const above = chatsAbove(id, startedBy);
+    if (!above.length) return {};
+    const lists = leadListsOf(id);
+    const names = Object.fromEntries(above.map((c) => { const head = archive().chainHead(c); return [c, String(head?.title || head?.preview || "its lead")]; }));
+    return { leadLists: { above, names, byCard: lists?.byCard ?? {}, pool: lists?.pool ?? null } };
   }
 
   /**
@@ -3891,7 +3910,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // `usage`, `derived` and `price` ride along (Step 6 §2.2): a write can move the derivations (and, with the model,
     // the price card), and the harness view's loader (`viewSettingsOf`) expects this answer to carry the same fields
     // a full read does — a field left out here reads as null on the page after every write.
-    return { hash: s.hash, native: s.native, effective: s.effective, flat: s.flat, sources: s.sources, layers: s.layers, window: s.window, engine: s.engine, usage: s.usage, derived: s.derived, price: s.price, cache: s.cache, rulesInForce: s.rulesInForce, readOnlyPinned: s.readOnlyPinned, orderAgent: s.orderAgent, ...(s.fallbackActive && { fallbackActive: s.fallbackActive }) };
+    return { hash: s.hash, native: s.native, effective: s.effective, flat: s.flat, sources: s.sources, layers: s.layers, window: s.window, engine: s.engine, usage: s.usage, derived: s.derived, price: s.price, cache: s.cache, rulesInForce: s.rulesInForce, ...(s.leadLists && { leadLists: s.leadLists }), readOnlyPinned: s.readOnlyPinned, orderAgent: s.orderAgent, ...(s.fallbackActive && { fallbackActive: s.fallbackActive }) };
   }
 
   /**
@@ -9608,6 +9627,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (meta.remoteThread) {
         const there = remoteStandIn?.(about.id, { rt: meta.remoteThread, archived: false });
         if (!there) return [];
+        const { failed } = there;
+        if (failed) return failed.at != null && failed.at < from ? [] : [{ ...about, on: there.machine.name, failed: { turn: failed.turn, why: failed.why } }];
         if (there.state === "works" || there.state === "asks" || (there.state === "away" && remoteAtWork?.(about.id))) return [{ ...about, on: there.machine.name, ...(there.state === "asks" ? { asks: true } : {}) }];
         return [];
       }
@@ -9627,8 +9648,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   function notDone(chainId, above = []) {
     const w = waitsOf(chainId, above);
-        const { failed } = there;
-        if (failed) return failed.at != null && failed.at < from ? [] : [{ ...about, on: there.machine.name, failed: { turn: failed.turn, why: failed.why } }];
     const shells = (agentTasks?.(chainId) || []).filter((t) => t.background === true && t.kind === "local_bash").length;
     const threads = w.threads ? threadsWaited(chainId, { across: true, above, goes: notDone }).length : 0;
     return !!comeBackOf(chainId) || !!idleWake?.unasked(chainId) || goesOn({ ...w, commands: 0, tasks: w.tasks - shells, threads });
@@ -12289,6 +12308,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     previewFallback,
     useOrderIn,
     effectiveOf,
+    leadListsOf,
     redactorFor,
     patchSettings,
     setWindow,

@@ -745,7 +745,7 @@ describe("Side: the view", () => {
     assert.equal(t.sheets.at(-1)?.o.label, GEAR_TITLE, "its press opens the gear's sheet");
     t.sheets.at(-1).close();
     const s = gearSheet(t);
-    assert.deepEqual([s.o.label, textOf(s.o.head), GEAR_LINE], [GEAR_TITLE, `${GEAR_TITLE}|${GEAR_LINE}`, "Overrides for this chat only. Every agent starts as Library › Agents sets it; a change here holds in this chat alone, and Use the default on its row takes it back."]);
+    assert.deepEqual([s.o.label, textOf(s.o.head), GEAR_LINE], [GEAR_TITLE, `${GEAR_TITLE}|${GEAR_LINE}`, "Overrides for this chat only. Every agent starts as Library › Agents sets it, and in a thread as its lead does; a change here holds in this chat alone, and Use the default on its row takes it back."]);
     const seats = s.o.body;
     assert.ok(seats.attrs.class.includes("sd-seats"));
     const side = byClass(seats, "sd-seat")[0];

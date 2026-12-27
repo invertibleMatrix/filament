@@ -470,9 +470,11 @@ export function seatsLine(limit) {
  * defaults. `own`: the chat's own list, the one Use the default drops.
  * @param {string} source  the settings layer the list comes from: session, else none of the chat's
  * @param {string} [metaName]  the active orchestrator's display name, if any
+ * @param {string} [leadName]  the chat above this thread whose list it is, where `source` is `lead` (lib/pool.js `listOf`)
  * @returns {{ tag: string, lead: string, tail: string, own: boolean }}
  */
-export function seatsFrom(source, metaName = "") {
+export function seatsFrom(source, metaName = "", leadName = "") {
+  if (source === "lead") return { tag: "From its lead", lead: `As ${leadName || "its lead"} sets it`, tail: ": a list picked here is this thread's own", own: false };
   if (source === "session") {
     if (metaName)
       return { tag: "Override", lead: "Overrides all workers in this chat", tail: ` (ahead of ${metaName}'s worker models, unless a card above sets its own)`, own: true };
@@ -490,15 +492,15 @@ export function seatsFrom(source, metaName = "") {
  * seat's words whole for its hover. Null where the chat's settings are not read yet, as the seat. Under an orchestrator
  * with worker models of its own and no list of the chat's, its makers are of those (core/worker-model.js: the
  * orchestrator's list comes before your defaults' and the main agent's model).
- * @param {{ rows?: unknown, source: string, main: string, meta?: { tag: string, name: string, models?: readonly string[] } | null } | null} pool  `io.pool`'s; its rows each `{ model }`
+ * @param {{ rows?: unknown, source: string, main: string, lead?: string, meta?: { tag: string, name: string, models?: readonly string[] } | null } | null} pool  `io.pool`'s; its rows each `{ model }`
  * @param {{ max: number | null, running: number } | null | undefined} limit  the facts' `seats`
  * @returns {{ makers: import("./makers.js").Maker[], whose: string, count: string, share: number | null, full: boolean, title: string } | null}
  */
 export function seatsFoot(pool, limit) {
   if (!pool) return null;
   const metaName = pool.meta?.name || "";
-  const from = seatsFrom(pool.source, metaName);
-  const metaModels = !from.own && Array.isArray(pool.meta?.models) ? pool.meta.models.map(String).filter(Boolean) : [];
+  const from = seatsFrom(pool.source, metaName, pool.lead);
+  const metaModels = !from.own && pool.source !== "lead" && Array.isArray(pool.meta?.models) ? pool.meta.models.map(String).filter(Boolean) : [];
   const rows = metaModels.length ? metaModels.map((model) => ({ model })) : Array.isArray(pool.rows) && pool.rows.length ? pool.rows : [{}];
   const models = rows.map((r) => String(r?.model || "") || pool.main).filter(Boolean);
   /** @type {Map<string, import("./makers.js").Maker>} */
@@ -511,7 +513,7 @@ export function seatsFoot(pool, limit) {
   const running = Math.max(0, Number(limit?.running) || 0);
   const max = limit?.max == null || !Number.isFinite(Number(limit.max)) ? null : Math.max(0, Number(limit.max) || 0);
   const count = !limit ? "" : max ? `${running} of ${max}` : running ? `${running} at work` : max === 0 ? "none can run" : "none at work";
-  const whose = from.own ? "this chat's list" : metaName || "this chat's model";
+  const whose = from.own ? "this chat's list" : pool.source === "lead" ? "its lead's list" : metaName || "this chat's model";
   return { makers: [...makers.values()], whose, count, share: line?.share ?? null, full: !!line?.full, title: [`${from.lead}${from.tail}`, line?.words].filter(Boolean).join(". ") };
 }
 

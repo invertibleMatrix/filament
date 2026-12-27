@@ -94,13 +94,30 @@ export const poolFirst = (rows, main = "") => rows[0]?.model || main;
 export const poolNext = (rows, main = "", next = null) => (next ? (next.own && main) || next.model : poolFirst(rows, main));
 
 /**
+ * The list a chat's agents run on, as its settings read: its own, else — for a thread that sets none — the one it takes
+ * from the chat above it (`leadLists`, app/lead-lists.js), else the chat's model alone.
+ * @param {any} settings  the session view's `settings`
+ * @returns {{ rows: unknown, source: string, lead: string }}  `lead`: the name of the chat above it comes from
+ */
+export function listOf(settings) {
+  const source = String(settings?.sources?.["subagents.pool"] || "default");
+  const lists = settings?.leadLists;
+  const lead = source === "session" ? null : lists?.pool || null;
+  return lead ? { rows: lead.rows, source: "lead", lead: String(lists.names?.[lead.chat] || "") } : { rows: settings?.flat?.["subagents.pool"], source, lead: "" };
+}
+
+/**
  * Where the pool in force comes from, for the note beside its chip and its tooltip: the chat's own list, else none —
  * a list is a chat's own alone, and with none its agents run on its model, as its main agent does (the owner's plan
  * of 11-05).
- * @param {PoolRow[]} _rows @param {string} [source]  the settings layer: session, else none of the chat's
+ * @param {PoolRow[]} _rows @param {string} [source]  the settings layer: session, `lead` for a thread's taken from the
+ *   chat above it (`listOf`), else none of the chat's
+ * @param {string} [lead]  that chat's name
  * @returns {{ note: string, title: string, own: boolean }}  `own`: the chat's own list, the one "Use the default" clears
  */
-export function poolFrom(_rows, source = "default") {
+export function poolFrom(_rows, source = "default", lead = "") {
+  if (source === "lead")
+    return { note: `as ${lead || "its lead"} sets it`, title: `The list of ${lead || "its lead"}, whose agent started this thread. A change here is this thread's own`, own: false };
   if (source === "session")
     return { note: "this chat's own", title: "This chat's own list. An agent takes the first model with room, from the top; a card with a model of its own runs on that model", own: true };
   return { note: "this chat's model", title: "None set: its agents run on this chat's model, as its main agent does, unless a card names one. A change here is this chat's own", own: false };

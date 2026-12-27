@@ -7869,7 +7869,8 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   next takes over at its own effort, unless one was picked for the launch — never once the run has acted (ran a
   call that may change something). Which
   models an agent runs on is the first of these that is set: what you pick when you start it (New agent, a model
-  named) → this chat's own rows for it (**Who runs on what**, below) → this chat's list → where an orchestrator leads
+  named) → this chat's own rows for it (**Who runs on what**, below) → this chat's list → in a thread, those two of the
+  nearest chat above it that sets one, up to the chat at the head → where an orchestrator leads
   the chat, its row for that agent, then its **Default worker models** → its own card's in Library → the main agent's
   model (an orchestrator's backing model), at the main agent's effort. **This chat's list** (the setting `subagents.pool`, the chat's own alone — no list
   is every chat's) is models in your order, each at an effort: a launch takes the first with room, and the next one
@@ -7890,7 +7891,8 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   Where you ask an agent that names no model, on the line over the box or in the Agents tab's New agent, the model named
   is the one a launch would take now: the first row from the top that can run and has room.
 - **Who runs on what.** In the Agents tab's gear, and folded on the Start board's Sub-agents card: each agent, with
-  what it runs on in this chat and whose that is — *This chat*, *All workers (this chat)*, *Orchestrator*, *Library*,
+  what it runs on in this chat and whose that is — *This chat*, *All workers (this chat)*, *From …* in a thread (the chat
+  above it, whose lists its agents run on until you set the thread's own), *Orchestrator*, *Library*,
   *Everyone else* (this chat's list), *Main agent*; its head says how many are set here. A chip opens the same editor as the list; a change is this
   chat's own (`subagents.byCard`) and comes before an orchestrator's and Library's, and **Use the default** drops it.
 - **Name the model in words.** Tell the main agent what to run a sub-agent on as you'd say it: "spawn Kimi K3 on
@@ -8280,10 +8282,12 @@ is never held to it.
 1. the launch's own model and effort;
 2. this chat's row for that agent (**Who runs on what** in the Agents tab's gear);
 3. this chat's list (**Agents run on**);
-4. the orchestrator's **Per-worker model overrides** for that agent;
-5. its **Default worker models**;
-6. the worker card's own models;
-7. the backing model the orchestrator runs on now.
+4. in a thread, those two of the nearest chat above it that sets one, up to the chat at the head (a thread on another
+   machine takes none: it runs on what is set there);
+5. the orchestrator's **Per-worker model overrides** for that agent;
+6. its **Default worker models**;
+7. the worker card's own models;
+8. the backing model the orchestrator runs on now.
 
 The Agents tab's gear says each worker's model and where it comes from, and a chat changes its own rows at any time:
 a running turn takes them at its next launch. So "plan on a strong model, build on cheap ones" is an orchestrator

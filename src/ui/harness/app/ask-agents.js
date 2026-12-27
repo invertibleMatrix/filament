@@ -11,7 +11,7 @@ import { prettyModel } from "../lib/families.js";
 import { SIDE_EFFORTS } from "../lib/side.js";
 import { newestOnRecord } from "../conversation/history.js";
 import { poolSeatsNow, subagentRoutes } from "../lib/subagents.js";
-import { poolFamilies, poolLine, poolNext, poolPatch, poolRows } from "../lib/pool.js";
+import { listOf, poolFamilies, poolLine, poolNext, poolPatch, poolRows } from "../lib/pool.js";
 
 /** @param {import("../app.js").Page} page */
 export function createAskAgents(page) {
@@ -77,7 +77,7 @@ export function createAskAgents(page) {
    * The session's Agents on the side (AG-143, step 8; HarnessV4_Tasks E23-D6) — the value of `subagents.pool`, its
    * layer and the main agent's model — for the Agents tab's seats; null for a task
    * not started, whose Start board's card sets it.
-   * @returns {{ rows: unknown, source: string, main: string, meta?: { tag: string, name: string, models: string[] } | null } | null}
+   * @returns {{ rows: unknown, source: string, lead: string, main: string, meta?: { tag: string, name: string, models: string[] } | null } | null}
    */
   function sidePoolOf() {
     const c = page.sessionChat();
@@ -86,8 +86,7 @@ export function createAskAgents(page) {
     if (!c?.chainId || !settingsRead(s)) return null;
     const metaCard = activeOrchestrator(c);
     return {
-      rows: s.flat?.["subagents.pool"],
-      source: String(s.sources?.["subagents.pool"] || "default"),
+      ...listOf(s),
       main: baseModelOf(s.effective?.model?.name || c.model || composer.modelName() || ""),
       meta: metaCard ? { tag: metaCard.tag, name: metaCard.name, models: Array.isArray(metaCard.workers?.models) ? metaCard.workers.models.map(String) : [] } : null,
     };
@@ -104,7 +103,7 @@ export function createAskAgents(page) {
     if (!rows && !own) return void toast("This chat has no list of its own to drop: it already uses the default");
     // An order (U13-D15): each model's limit, on its row under its provider, holds how many run on it.
     if (!(await page.writeSessionSettings(c, rows ? { patch: poolPatch(c.view?.settings?.flat || {}, rows) } : { unset: ["subagents.pool"] }))) return;
-    toast(`Agents in this chat run on ${poolLine(poolRows(c.view?.settings?.flat?.["subagents.pool"]), baseModelOf(c.model || composer.modelName() || ""))}`);
+    toast(`Agents in this chat run on ${poolLine(poolRows(listOf(c.view?.settings).rows), baseModelOf(c.model || composer.modelName() || ""))}`);
   }
 
   /**
@@ -146,6 +145,7 @@ export function createAskAgents(page) {
       meta: () => activeOrchestrator(page.sessionChat()),
       byCard: () => chatRowsOf("subagents.byCard"),
       setByCard: (next) => { void writeChatRows(next); },
+      lead: () => page.sessionChat()?.view?.settings?.leadLists || null,
       ownList: () => String(page.sessionChat()?.view?.settings?.sources?.["subagents.pool"] || "") === "session",
       everyone: () => sidePoolOf()?.rows,
       main: () => sidePoolOf()?.main || "",
@@ -167,7 +167,7 @@ export function createAskAgents(page) {
     return {
       // What a card that names no model runs on here: the seat of the session's pool a launch would take now, the
       // main agent's for its nameless row (AG-11, AG-233, AG-260).
-      defaultModel: poolNext(poolRows(eff?.subagents?.pool), main, chat?.chainId ? subagentStore.nextSeat() : null),
+      defaultModel: poolNext(poolRows(listOf(chat?.view?.settings).rows), main, chat?.chainId ? subagentStore.nextSeat() : null),
       // How hard an agent launched with no effort thinks here (HarnessV4_Tasks U12-D7): as hard as the main agent (the
       // owner's word of 11-05).
       defaultEffort: SIDE_EFFORTS.includes(String(eff?.model?.effort)) ? String(eff.model.effort) : "model",
@@ -200,14 +200,14 @@ export function createAskAgents(page) {
     return {
       // What a card that names no model runs on here: the seat of the session's pool a launch would take now, the
       // main agent's for its nameless row (AG-11, AG-233, AG-260).
-      defaultModel: poolNext(poolRows(chat?.view?.settings?.effective?.subagents?.pool), String(composer.modelName() || chat?.model || lastModel() || ""), chat?.chainId ? subagentStore.nextSeat() : null),
+      defaultModel: poolNext(poolRows(listOf(chat?.view?.settings).rows), String(composer.modelName() || chat?.model || lastModel() || ""), chat?.chainId ? subagentStore.nextSeat() : null),
       // A chat with no session yet has nothing to show an agent.
       tokens: chat?.chainId ? (mine ? askSizes.tokens : null) : {},
       running: !!chat?.live || !!chat?.view?.holder,
       runningTokens: mine ? askSizes.running : 0,
       limit: chat?.chainId ? subagentStore.limit() : null,
       refusedPictures: (model) => subagentStore.refusedPictures(model),
-      families: poolFamilies(poolRows(chat?.view?.settings?.effective?.subagents?.pool), String(composer.modelName() || chat?.model || lastModel() || ""), (model) => agentOf(model)?.agent || null),
+      families: poolFamilies(poolRows(listOf(chat?.view?.settings).rows), String(composer.modelName() || chat?.model || lastModel() || ""), (model) => agentOf(model)?.agent || null),
     };
   }
   /** Whether a word names a file of the open chat's project exactly: its path, or its name. @param {string} word */

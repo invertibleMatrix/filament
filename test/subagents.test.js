@@ -211,6 +211,8 @@ test("a sub-agent on the main agent's model goes where the chat goes: its next m
 
 test("an orchestrator that keeps its workers with the chat's provider: a worker's model is taken from there, else it runs on the chat's own, and it moves when the chat does", async () => {
   let picked = "ours/big";
+  /** @type {any} */
+  let above = null;
   const lead = /** @type {any} */ ({ ...shippedCard("orchestrator"), workers: { models: [], efforts: {}, byCard: {}, ask: null, parallelize: true, sameProvider: true } });
   const painter = /** @type {any} */ ({ ...shippedCard("reviewer"), tag: "painter", name: "Painter", models: ["ours/small"], efforts: { "ours/small": "low" } });
   const { registry, posts } = scripted(async () => ({ report: "ok" }), {
@@ -218,6 +220,7 @@ test("an orchestrator that keeps its workers with the chat's provider: a worker'
     settings: () => ({ model: { name: picked, meta: "lead" }, subagents: { pool: [{ model: "", seats: 4 }] }, loop: { permissions: "edit" } }),
     card: (/** @type {string} */ tag) => (tag === "lead" ? lead : tag === "painter" ? painter : null),
     atProviderOf: (/** @type {string} */ model, /** @type {string} */ like) => (like.startsWith("ours/") ? model : like.startsWith("mine/") ? model.replace("ours/", "mine/") : null),
+    leadLists: () => above,
   });
   /** @param {any} r */
   const ended = async (r) => { assert.ok(r.ok, JSON.stringify(r)); await r.done; return String(r.id); };
@@ -232,6 +235,11 @@ test("an orchestrator that keeps its workers with the chat's provider: a worker'
   picked = "ours/big";
   await ended(registry.followUp(first, { prompt: "back", chainId: "c1" }));
   assert.deepEqual(posts.map((p) => p.body.model), ["ours/small", "mine/small", "mine/small", "other/big", "other/big", "ours/small"].map((m) => `agent/${m}`));
+  // The chat above this thread sets a list since: its next agents' — one at work keeps to what it began on.
+  above = { byCard: {}, pool: { rows: [{ model: "theirs/new", seats: 1 }], chat: "c0" } };
+  await ended(registry.followUp(first, { prompt: "and on", chainId: "c1" }));
+  await ended(await go());
+  assert.deepEqual(posts.slice(-2).map((p) => p.body.model), ["agent/ours/small", "agent/theirs/new"]);
 });
 
 test("kept with the chat's provider, a worker leaves it neither through the project's list nor by the model its launch names", async () => {

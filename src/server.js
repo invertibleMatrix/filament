@@ -3212,6 +3212,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     settings: effectiveOf,
     // Where a chat's setting comes from: an agent's launch keeps to the list the person set (the owner's of 11-19).
     settingFrom: (chainId, path) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.sources?.[path] ?? null) : null),
+    leadLists: (chainId) => sessions.leadListsOf(chainId),
     readsOnly: (chainId) => {
       const tag = sessionMetaOf(effectiveOf(chainId));
       return !!tag && holdOf(chainId, tag, agentCards.find(tag)).reads;
@@ -4061,12 +4062,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     letters,
     remove: (chainId) => memory.deleteSession(chainId),
     moved: (standIn) => threadWaitsMoved(standIn),
-    // What a page shows of it moved (its state there, its machine away, its work come onto its branch or refused): said
     // A thread's first reply there says its first turn failed: its lead has heard it.
     failTold: (standIn, turn) => {
       const lead = memory.archive?.threadsOf(standIn).from;
       if (lead) stillOpen.threadTold(lead, standIn, turn);
     },
+    // What a page shows of it moved (its state there, its machine away, its work come onto its branch or refused): said
     // on the `turns` topic whole, so its row, its card in its lead's Threads pane and its own page draw it with no read.
     shown: (standIn) => {
       events.publish("turns", { type: "there", chainId: standIn, there: remoteThreads?.standIn(standIn) ?? null });

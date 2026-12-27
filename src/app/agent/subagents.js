@@ -399,6 +399,8 @@ const sinceBlock = (v, r, w) =>
  * @property {(chainId: string) => any | null} settings  the session's effective document; null for no such session
  * @property {(skills: readonly { name: string, load: string }[]) => import("./card-skills.js").CardSkills | null} [cardSkills]
  *   a card's skills read from the Library (agent/card-skills.js `readCardSkills`); left out, none is read
+ * @property {(chainId: string) => import("../lead-lists.js").LeadLists | null} [leadLists]  what a thread's agents run on
+ *   where it sets nothing itself: the lists the chats above it hold (lead-lists.js)
  * @property {(chainId: string, path: string) => string | null} [settingFrom]  where a setting of the session's comes
  *   from — "session", "project", "global" or "default" (services/session-settings.js `resolveSettings`' sources); left
  *   out, or null, not known
@@ -4869,6 +4871,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const sourceLabel =
         resolved.from === "chat-card" ? "this chat's models for it"
           : resolved.from === "chat-pool" ? "this chat's worker list"
+            : resolved.from === "lead-card" ? "the lead chat's models for it"
+            : resolved.from === "lead-pool" ? "the lead chat's worker list"
             : resolved.from === "meta-card" ? `${resolved.meta?.name || "the orchestrator"}'s models for it`
               : `${resolved.meta?.name || "the orchestrator"}'s worker models`;
       if (models.length > 1) return own ? `as a new sub-agent, which runs on the first of ${sourceLabel} that can, ${own}` : `once one of ${sourceLabel} (${listed(models)}) can run`;
@@ -6184,9 +6188,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /** Whether a pool row list is Filament's bare default (the chat's model alone, no effort). @param {unknown} rows */
   const isBarePool = (rows) => Array.isArray(rows) && rows.length === 1 && !poolName(rows[0]?.model) && !rows[0]?.effort && !rows[0]?.codexSpeed;
   /**
-   * The worker model list in force for `card` on `chainId` when a launch names no model, following the 7-step
-   * precedence (core/worker-model.js):
+   * The worker model list in force for `card` on `chainId` when a launch names no model, following the
+   * precedence of core/worker-model.js:
    * chat per-card override (`subagents.byCard`) -> chat-own worker list (`subagents.pool` set at session layer) ->
+   * for a thread, those two of the chats above it (`leadLists`) ->
    * active orchestrator per-card override (`meta.workers.byCard`) -> active orchestrator default workers
    * (`meta.workers.models`) -> card's own models (`card.models`). Project/global `subagents.pool` -> live backing model
    * follows when this returns `from: "list"`; with `stays`, the backing model alone: an orchestrator that keeps its
@@ -6205,15 +6210,22 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const cardOwn = cardModels.length ? { models: cardModels, efforts: /** @type {Record<string, string>} */ ({ ...(card?.efforts || {}) }) } : null;
     const hasLower = !!(metaCard || metaWorkers || cardOwn);
     const chatPool = poolFrom === "session" && (!isBarePool(sub.pool) || hasLower) ? chatRowsOf(sub.pool, main) : null;
+    const lead = chatCard || chatPool ? null : ctx?.leadLists?.(chainId) ?? null;
+    const leadCard = card && lead ? chatRowsOf(lead.byCard[card.tag]?.rows, main) : null;
+    const leadPool = lead?.pool && (!isBarePool(lead.pool.rows) || hasLower) ? chatRowsOf(lead.pool.rows, main) : null;
     const picked = workerModel({
       chatCard: chatCard?.models,
       chatPool: chatPool?.models,
+      leadCard: leadCard?.models,
+      leadPool: leadPool?.models,
       metaCard: metaCard?.models,
       metaWorkers: metaWorkers?.models,
       card: cardOwn?.models,
     });
     if (picked.from === "chat-card") return { from: picked.from, list: chatCard, meta };
     if (picked.from === "chat-pool") return { from: picked.from, list: chatPool, meta };
+    if (picked.from === "lead-card") return { from: picked.from, list: leadCard, meta };
+    if (picked.from === "lead-pool") return { from: picked.from, list: leadPool, meta };
     const named = picked.from === "meta-card" ? metaCard : picked.from === "meta-workers" ? metaWorkers : picked.from === "card" ? cardOwn : null;
     const stays = meta?.workers?.sameProvider === true, list = named && stays ? withProvider(named, main || ctx?.session(chainId)?.model) : named;
     return { from: list ? picked.from : /** @type {const} */ ("list"), list, meta, stays: stays && !list };
@@ -6245,7 +6257,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * One of a session's lists as a launch reads it (HarnessV4_Tasks E23-D6): its rows, and the agents that take a seat
    * of it now. Rows of its own (`own`: a graph task's under the session's agent, on the planner's model alone), or
-   * `rows`, an edit not saved yet; else the chat's list, every agent of the chat counting in it (U13-D14, 10-20 after
+   * `rows`, an edit not saved yet; else the chat's list — a thread's with none, the one it takes from above it —, every agent of the chat counting in it (U13-D14, 10-20 after
    * the build). `chat`: the chat as the reading took it, which its seats read on.
    * @param {string} chainId @param {"side" | "workers"} list @param {unknown} [rows]
    * @param {import("../../core/pool.js").PoolRow[] | null} [own] @param {ChatReading} [chat]
@@ -6256,7 +6268,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const split = !!ownRows || (list === "workers" && rows != null);
     const which = list === "workers" && split ? "workers" : "side";
     // The list is an order (U13-D15): what holds a row back is its model's slots across Filament, nothing of the chat's.
-    const got = poolOf(rows ?? ownRows ?? chat.sub.pool);
+    const got = poolOf(rows ?? ownRows ?? ctx?.leadLists?.(chainId)?.pool?.rows ?? chat.sub.pool);
     return {
       which,
       rows: got,
@@ -6447,7 +6459,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const live = ctx?.session(sa.chainId)?.model;
     if (!sa.follows || sa.remote || onOrder(doc, live)) return;
     const chat = poolName(withoutEffort(main?.model || doc?.model?.name || live || "", config()));
-    const list = sa.follows === "provider" ? workerListFor(sa.chainId, cardOf(sa.card.tag), chat).list : null;
+    const held = sa.follows === "provider" ? workerListFor(sa.chainId, cardOf(sa.card.tag), chat) : null;
+    // A list set in the chat above since is its next agents': one at work here keeps to what it began on.
+    if (held?.from === "lead-card" || held?.from === "lead-pool") return;
+    const list = held?.list ?? null;
     if (list?.models.some((m) => seatKey(m) === seatKey(sa.model))) return;
     const model = list?.models[0] || chat;
     if (!model) return;
@@ -6879,11 +6894,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           ? `this chat's models for ${card.name}`
           : resolved.from === "chat-pool"
             ? "this chat's list for agents"
-            : resolved.from === "meta-card"
-              ? `${resolved.meta?.name || "the orchestrator"}'s models for ${card.name}`
-              : resolved.from === "meta-workers"
-                ? `${resolved.meta?.name || "the orchestrator"}'s default worker models`
-                : `${card.name}'s card`;
+            : resolved.from === "lead-card"
+              ? `the lead chat's models for ${card.name}`
+              : resolved.from === "lead-pool"
+                ? "the lead chat's list for agents"
+                : resolved.from === "meta-card"
+                  ? `${resolved.meta?.name || "the orchestrator"}'s models for ${card.name}`
+                  : resolved.from === "meta-workers"
+                    ? `${resolved.meta?.name || "the orchestrator"}'s default worker models`
+                    : `${card.name}'s card`;
       return of(resolved.list, words);
     }
     const from = ctx?.settingFrom?.(chainId, "subagents.pool") ?? null;
@@ -7322,6 +7341,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             ? `${card.name} cannot run on "${model}": ${problem}; this chat names that model for it (its Agents tab)`
           : cardModels.length && resolvedWorker?.from === "chat-pool"
             ? `${card.name} cannot run on "${model}": ${problem}; this chat's list for agents names that model (its Agents tab)`
+          : cardModels.length && (resolvedWorker?.from === "lead-card" || resolvedWorker?.from === "lead-pool")
+            ? `${card.name} cannot run on "${model}": ${problem}; the chat above this thread names that model for ${resolvedWorker.from === "lead-card" ? "it" : "its agents"} (that chat's Agents tab)`
           : cardModels.length && resolvedWorker?.from === "meta-card"
             ? `${card.name} cannot run on "${model}": ${problem}; ${resolvedWorker.meta?.name || "the orchestrator"} names that model for it (${AGENTS_PAGE})`
           : cardModels.length && resolvedWorker?.from === "meta-workers"
@@ -11494,6 +11515,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         const why =
           resolved.from === "chat-card" ? "this chat names it for it"
             : resolved.from === "chat-pool" ? "this chat's worker list names it"
+              : resolved.from === "lead-card" ? "the lead chat names it for it"
+              : resolved.from === "lead-pool" ? "the lead chat's worker list names it"
               : resolved.from === "meta-card" ? `${resolved.meta?.name || "the orchestrator"} names it for it`
                 : resolved.from === "meta-workers" ? `${resolved.meta?.name || "the orchestrator"} names it for its workers`
                   : `the ${card.name}'s card names it`;

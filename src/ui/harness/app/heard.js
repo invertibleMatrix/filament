@@ -108,6 +108,11 @@ export function createHeard(page) {
       if (shown) shown.archived = msg.archived === true;
     }
     if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) for (const id of new Set(msg.chainIds.map(String))) void readThreadCards(page.chatByChain(id));
+    // The lists a thread's agents run on until it sets its own are those of the chats above it: one written is read again.
+    if (msg?.type === "settings" && msg.chainId) {
+      const chat = chatOf(state.currentId);
+      if (chat?.view?.settings?.leadLists?.above?.includes(String(msg.chainId))) void page.refreshSessionDoc(chat);
+    }
     // The Threads pane on screen reads its cards of them again too: a thread's last letter, one started.
     if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) threadCardsHeard(msg.chainIds.map(String));
   });

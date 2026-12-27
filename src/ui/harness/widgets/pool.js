@@ -33,6 +33,7 @@ export const POOL_FOOT =
  * @typedef {object} PoolChipIO
  * @property {() => unknown} rows  the list in force (the setting's value)
  * @property {() => string} [source]  the settings layer it comes from; none where the list is nobody's own (the global one)
+ * @property {() => string} [lead]  the chat above a thread whose list it is, by name, where `source` is `lead`
  * @property {(rows: PoolRow[]) => { note: string, title: string } | null} [from]  where the list in force comes from,
  *   for the editor's head and the chip's tooltip, where `poolFrom` of `source` would not say it; null says nothing
  * @property {() => string} [main]  the main agent's model, "" where there is none to name
@@ -71,7 +72,7 @@ export function createPoolChip(io, o = {}) {
   /** The list in force as the editor shows it: an order. */
   const stored = () => poolRows(io.rows());
   /** Where the list in force comes from, or null where nothing says it. @param {PoolRow[]} rows */
-  const fromOf = (rows) => (io.from ? io.from(rows) : io.source ? poolFrom(rows, io.source()) : null);
+  const fromOf = (rows) => (io.from ? io.from(rows) : io.source ? poolFrom(rows, io.source(), io.lead?.()) : null);
 
   const tag = mk("span", { class: "pool-chip-tag" });
   const line = mk("span", { class: "pool-chip-line" });
