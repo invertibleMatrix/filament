@@ -85,7 +85,7 @@ const tooDeep = (from) =>
 /**
  * @param {{
  *   sessions: { create: (args: any) => any, launchInfo: (id: string) => any, settingsOf: (id: string) => any, folderProject: (cwd: string) => { home: string, projectId: string, known: boolean },
- *     besideFacts: (id: string) => { busy: boolean, asking?: boolean, waits?: boolean, last: { text: string, why: string, failed?: boolean, stopped?: boolean, endedAt?: number | null } | null } },
+ *     besideFacts: (id: string) => { busy: boolean, asking?: boolean, waits?: boolean, last: { n: number, text: string, why: string, failed?: boolean, stopped?: boolean, endedAt?: number | null } | null } },
  *   archive: () => any,
  *   worktreeSets?: () => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets>,
  *   registry: () => any,

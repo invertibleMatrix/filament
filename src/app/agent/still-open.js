@@ -1085,7 +1085,7 @@ function alsoOpenSaid(rows, { skip = new Set(), said = new Set() } = {}) {
  * `threadsOpen`); `more`: what its folder holds (`OpenMore`), read by `refresh` and kept
  * `MORE_KEPT_MS`.
  * @param {{ registry?: OpenRegistry | null,
- *   archive?: () => { metaOf: (chainId: string, keys: readonly string[]) => Record<string, any> | null, mergeMeta: (chainId: string, patch: Record<string, any>) => any, getCompactions: (chainId: string) => any[], rewoundOf?: (chainId: string) => { n: number, at: number }[], hasChain?: (chainId: string) => boolean, chainHead?: (chainId: string) => any, getChain?: (chainId: string) => any } | null,
+ *   archive?: () => { metaOf: (chainId: string, keys: readonly string[]) => Record<string, any> | null, mergeMeta: (chainId: string, patch: Record<string, any>) => any, getCompactions: (chainId: string) => any[], rewoundOf?: (chainId: string) => { n: number, at: number }[], hasChain?: (chainId: string) => boolean, chainHead?: (chainId: string) => any, getChain?: (chainId: string) => any, threadsOf?: (chainId: string) => { started: readonly string[] } } | null,
  *   tasks?: (chainId: string, agentSession: string) => readonly OwnTask[], theirs?: (chainId: string, agentSession: string | null) => TheirTasks | null,
  *   changes?: (chainId: string) => readonly OpenChange[], threads?: (chainId: string) => readonly OpenThread[], more?: ((chainId: string) => Promise<OpenMore | null>) | null, now?: () => number }} o
  */
