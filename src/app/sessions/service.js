@@ -6648,7 +6648,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const copyHead = agentUp ? compactionHead(compactions) : null;
       /** @param {string} upstream @param {{ body: any, places: number[] }} copy */
       const seenInCopy = (upstream, copy) => copyHead && sessionsWentOn(copyHead)
-        ? `${copyHead.id}:${seenBy({ messages: copy.body.messages, places: copy.places, turns: turnsNow, upstream })}`
+        ? `${copyHead.id}:${seenBy({ messages: copy.body.messages, places: copy.places, turns: turnsNow, upstream, head: copyHead })}`
         : undefined;
       const seenHere = agentUp && seenInCopy(agentUp, c);
       const startedGoal = driving ? { ...goalNow, drive: { ...driving, round: driving.round + 1 } } : null;

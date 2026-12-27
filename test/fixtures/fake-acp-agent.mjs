@@ -305,6 +305,7 @@ const compacting = (sessionId, name, raw, manual) => {
         if (form === "update") return notify(sessionId, { sessionUpdate: "compaction_update", ...named, status: "failed", error: how.error });
         return notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "failed", content: [{ type: "content", content: { type: "text", text: `Compaction failed: ${how.error}` } }], rawOutput: { error: how.error }, ...meta({ error: how.error }) });
       }
+      seen("compacted", sessionId);
       const chunked = form === "update" && !!process.env.FAKE_ACP_COMPACT_CHUNKS;
       if (chunked) for (const part of how.summary.match(/[\s\S]{1,24}/g) || []) notify(sessionId, { sessionUpdate: "compaction_summary_chunk", ...named, content: { type: "text", text: part } });
       raw({ type: "system", subtype: "status", status: null, compact_result: "success", uuid: `${id}_r` });
@@ -537,7 +538,7 @@ const connectMcp = async (su) => { if (su?.mcpStdio) { const got = await viaStdi
 // harness.js): what a session opened with (`open`: its system-prompt append, Claude's options, the tools Filament's
 // server listed), each prompt (`prompt`, `running` where one came while a turn ran), each permission answer
 // (`permission`), each answer to a question it put to the person (`question`: `~elicit`'s form, `~cursorask`'s
-// questions) and each answer of Filament's tools (`answer`); under FAKE_ACP_SERVED, every server a session opened
+// questions), each answer of Filament's tools (`answer`) and each compaction of its own (`compacted`); under FAKE_ACP_SERVED, every server a session opened
 // with, whole (`served`), and each answer of a chat server's tool (`served-answer`, `~servercall`).
 /** A head of the prompt Filament carries a cancelled turn on with (core/relay-words.js `carryOnPrompt`). */
 const CARRY_ON_HEAD = /\n\n--- [0-9a-f]{8}(?: \d+ of \d+: [^\n]*)? ---\n/;

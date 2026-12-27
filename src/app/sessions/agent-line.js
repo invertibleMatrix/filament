@@ -8,7 +8,7 @@
 // asks before it goes on (cache-clock.js).
 import { startOf } from "../../core/turn-facts.js";
 import { flattenMessages, isUserTurn } from "../../core/wire/flatten.js";
-import { ofCopyAlone, usableWindow } from "./compaction.js";
+import { cutTurn, ofCopyAlone, usableWindow } from "./compaction.js";
 import { cutOffBefore, refusedTurn } from "./shapes.js";
 import { agentOwn } from "../../services/token-calib.js";
 
@@ -256,12 +256,15 @@ export const endedAtOf = (t) => saidBy(t).endedAt;
  * counts them (`isUserTurn`; the `SEEN_HEADER` of adapters/agents/compactions.js): those of the turns up to the newest
  * one that agent answered, as the request holds them — its head, its window (`places`, the turn
  * each message ahead of the new one is from). None where the agent answered no turn the request still holds apart.
- * @param {{ messages: readonly any[], places: readonly number[], turns: readonly any[], upstream: string }} o
+ * `head`: the compaction the copy starts from — made by that agent in its own session, it is the session's whatever
+ * became of the turn it compacted in, as in `compactionBases`: one that failed names no agent that answered it.
+ * @param {{ messages: readonly any[], places: readonly number[], turns: readonly any[], upstream: string, head?: any }} o
  * @returns {number}
  */
-export function seenBy({ messages, places, turns, upstream }) {
+export function seenBy({ messages, places, turns, upstream, head = null }) {
   const last = turns.findLast((t) => saidBy(t).upstream === upstream);
-  const through = last ? Number(last.n) || 0 : 0;
+  const made = head?.detail?.upstream === upstream ? (cutTurn(head) ?? Number(head.to_turn)) : 0;
+  const through = Math.max(last ? Number(last.n) || 0 : 0, made || 0);
   const mine = messages.filter((_, i) => i < places.length && places[i] <= through);
   return flattenMessages("anthropic", { messages: mine }).filter(isUserTurn).length;
 }

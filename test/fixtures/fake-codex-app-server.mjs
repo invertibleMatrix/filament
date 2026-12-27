@@ -233,13 +233,16 @@ const send = (msg) => {
   if (!lagTimer) drainLagged();
 };
 /** @param {string} method @param {any} params */
-const notify = (method, params) => send({ method, params });
+const notify = (method, params) => {
+  if (method === "thread/compacted") seen("compacted", params.threadId);
+  send({ method, params });
+};
 /**
  * `FAKE_CODEX_SEEN`: a JSONL file of what Codex was handed, for the parity harness (src/core/parity/harness.js): what a
  * thread opened with (`open`: its developer instructions, the tools Filament's server listed), each prompt (`prompt`,
  * `running` where it came into a running turn), each approval's answer (`permission`), each answer to a question it put
- * to the person (`question`: `~ask`'s), each answer of Filament's tools (`answer`), what a hook said (`hook`) and each
- * hook Filament answered, whether it said anything or not (`hook-answered`). @param {string} what
+ * to the person (`question`: `~ask`'s), each answer of Filament's tools (`answer`), what a hook said (`hook`), each
+ * hook Filament answered, whether it said anything or not (`hook-answered`), and each compaction (`compacted`). @param {string} what
  * @param {string} threadId @param {Record<string, unknown>} [extra]
  */
 const seen = (what, threadId, extra = {}) => env.FAKE_CODEX_SEEN && appendFileSync(env.FAKE_CODEX_SEEN, JSON.stringify({ what, sessionId: threadId, ...extra }) + "\n");

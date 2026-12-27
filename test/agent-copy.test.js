@@ -727,6 +727,17 @@ describe("the session that goes on is told its place in the copy", () => {
     assert.equal(seenBy({ messages, places, turns: turns.slice(0, 1), upstream: "claude" }), 0, "one whose newest turn the head stands for holds none of the request's turns apart");
   });
 
+  // (fails before: yes — the gate on what stands in a window, 12-27: Codex compacted, then its provider refused the
+  // turn; the next message handed its thread the compaction it had made itself, the task graph in it twice)
+  test("the count: a compaction the agent made itself is its session's, though the turn it compacted in failed", () => {
+    // Turns 1 and 2 answered by Codex, turn 3 compacted and failed: the copy starts at its head.
+    const turns = [1, 2].map((n) => ({ n, meta: { facts: { upstream: "codex" } } }));
+    const messages = [user("[lead]"), model("ack"), user("new")];
+    const head = { from_turn: 1, to_turn: 2, method: "own", detail: { during: 3, upstream: "codex", pointer: true } };
+    assert.equal(seenBy({ messages, places: [3, 3], turns, upstream: "codex", head }), 1);
+    assert.equal(seenBy({ messages, places: [3, 3], turns, upstream: "claude", head }), 0, "another agent never saw it");
+  });
+
   // (fails before: yes — any compaction of the agent's since its newest turn began read as one made after it: what the
   // turn said it holds gave way to the row's figure)
   test("what the agent holds: a compaction it made in the middle of its newest turn is in that turn's own count", () => {
