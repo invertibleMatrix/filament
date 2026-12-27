@@ -85,9 +85,9 @@ const server = (o) => {
  * Draw the page for a chat against a stand-in server; `opened` records the project whose places were opened, `cleans`
  * the footprint sheets opened (space/footprint.js `openCleanUp`'s seam), `threads` and `reviews` the sub-agents whose
  * thread or change the card's buttons opened.
- * @param {any} chat @param {ReturnType<typeof server>} s
+ * @param {any} chat @param {ReturnType<typeof server>} s @param {any} [ctx]  what else the page is handed
  */
-const page = (chat, s) => {
+const page = (chat, s, ctx = {}) => {
   const body = fakeH("div");
   /** @type {string[]} */
   const opened = [];
@@ -97,12 +97,12 @@ const page = (chat, s) => {
   const threads = [];
   /** @type {string[]} */
   const reviews = [];
-  const view = renderPlan(body, { chat, openAgent: (id) => threads.push(id), reviewAgent: (id) => reviews.push(id) }, { h: fakeH, drawIn: fakeDrawIn, api: s.api, now: () => NOW, openPlaces: (/** @type {string} */ p) => opened.push(p), cleanUp: async (/** @type {string} */ cwd, /** @type {any} */ o) => { cleans.push({ cwd, o }); } });
+  const view = renderPlan(body, { chat, openAgent: (id) => threads.push(id), reviewAgent: (id) => reviews.push(id), ...ctx }, { h: fakeH, drawIn: fakeDrawIn, api: s.api, now: () => NOW, openPlaces: (/** @type {string} */ p) => opened.push(p), cleanUp: async (/** @type {string} */ cwd, /** @type {any} */ o) => { cleans.push({ cwd, o }); } });
   return { body, view, opened, cleans, threads, reviews };
 };
-/** Draw it once its answer landed. @param {any} chat @param {ReturnType<typeof server>} s */
-const drawn = async (chat, s) => {
-  const p = page(chat, s);
+/** Draw it once its answer landed. @param {any} chat @param {ReturnType<typeof server>} s @param {any} [ctx] */
+const drawn = async (chat, s, ctx) => {
+  const p = page(chat, s, ctx);
   await settle();
   p.view.paint();
   return p;
@@ -155,6 +155,28 @@ describe("the Still open card", () => {
     press(groupOf(card, "Running"), "Open").dispatch("click");
     assert.deepEqual([reviews, threads], [["sa_3"], ["sa_2", "sa_1"]]);
     assert.equal(one(card, "pv-open-due"), undefined, "told: nothing is due");
+  });
+
+  // (fails before: yes — the card knew no thread of the chat's)
+  test("a thread at work opens its chat, one that asks is answered there, and one that failed says why", async () => {
+    const thread = (/** @type {string} */ id, /** @type {string} */ key, /** @type {any} */ view) => ({ key: `thread:${id}:${key}`, line: `thread ${id}`, dismissed: false, view: { ...view, act: "chat", chat: id } });
+    const s = server({ session: () => answerOf([
+      thread("c1", "working", { group: "running", tone: "run", title: "The lexer", detail: "Thread at work" }),
+      thread("c2", "asks", { group: "waiting", tone: "ask", title: "The parser", detail: "A thread at work asks you a question" }),
+      thread("c3", "failed:4", { group: "waiting", tone: "fail", title: "The docs", detail: "Thread, its last turn failed: usage limit reached" }),
+    ]) });
+    /** @type {string[]} */
+    const chats = [];
+    const { body } = await drawn(chatOf("threads"), s, { openChain: (/** @type {string} */ id) => chats.push(id) });
+    const card = cardOf(body);
+    assert.deepEqual(rowsOf(groupOf(card, "Waiting")), [
+      ["The parser", "A thread at work asks you a question", "Answer"],
+      ["The docs", "Thread, its last turn failed: usage limit reached", "Open"],
+    ]);
+    assert.deepEqual(rowsOf(groupOf(card, "Running")), [["The lexer", "Thread at work", "Open"]]);
+    press(groupOf(card, "Waiting"), "Answer").dispatch("click");
+    press(groupOf(card, "Running"), "Open").dispatch("click");
+    assert.deepEqual(chats, ["c2", "c1"]);
   });
 
   test("the agent compacted since it heard the list: said once, over the groups; how the list works rides the ⓘ", async () => {

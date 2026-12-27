@@ -5858,8 +5858,10 @@ a sub-agent whose change still waits. So the chat's agent is told again what is 
 the coding agent's own background tasks (Claude's shells and agents, by their ids — Filament cannot stop those; the
 agent stops them with its own tools — and only to the session that runs them), its sub-agents still working (one that
 waits for your answer says so), those whose change waits for it to apply, those that failed since the chat's last
-summary, and the letters that wait for its reply — from another chat or one of its sub-agents, while that chat is still
-there or that sub-agent still works; a sub-agent hears those written to it. The envelopes still sealed have their own list, said at the same moments. It is told on your side of the
+summary, the chat's threads at work and those whose last turn failed in the past week, on another machine too, and the letters that wait for its reply — from another chat or one of its sub-agents, while that chat is still
+there or that sub-agent still works; a sub-agent hears those written to it. The envelopes still sealed have their own list, said at the same moments.
+A thread that fails is told to the agent that leads it at its next step too, once, with why: a letter to the thread has
+it go on. The list is told on your side of the
 conversation, never in its instructions, so nothing the model's cache holds changes, and it never costs a model call
 of its own:
 - after Filament's summary of the chat — yours, the agent writing it, or the one at the line — at the end of what comes
@@ -5916,7 +5918,7 @@ with that tool is asked to: a coding agent that launches none of Filament's sub-
 the block after Filament's summary and a switch's handover without the ask; a change it dismisses
 still waits in **Changes**, and its answer says so, with how a mark ends that. The **Still open** card on the Plan page
 counts what the agent dismissed in its head (*1 dismissed*) and folds those rows above what was left behind, each with
-its own button — **Review** for a change — beside **Undo**, which tells the agent of it again. The coding agent's own
+its own button — **Review** for a change, **Open** for a thread's chat — beside **Undo**, which tells the agent of it again. The coding agent's own
 background tasks are rows of the card too, among what runs. So is each envelope still sealed for the agent, whoever
 sent it — who, its subject and how long ago, *unopened* — until the agent opens it; the agent cannot dismiss one, and
 the card asks again as one is sealed or opened. A letter that waits for the agent's reply is one row while sealed, its

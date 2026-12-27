@@ -83,6 +83,7 @@ chat openDismissed: as it is
 chat openFailed: as it is
 chat openHeard: as it is
 chat openMore: as it is
+chat openThreadsTold: as it is
 chat openUnsaid: as it is
 chat openingUpgrade: as it is
 chat otherModel: as it is

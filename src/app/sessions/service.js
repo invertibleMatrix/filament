@@ -202,6 +202,8 @@ export const ON_ITS_WAY = "it is on its way to another machine";
 export const GONE_THERE = "it continues on another machine";
 /** What `notByItself` reads of a chat's meta. */
 const ALONE_META = Object.freeze(["archived", "diesAgain", "arrived"]);
+/** How long the agent that leads a thread is told of its failure as a thing still open (`threadsOpen`). */
+const THREAD_FAILED_MS = 7 * 86_400_000;
 /**
  * What is archived, as a refusal of a turn of Filament's own begins — and as a flow's end says why it reached no turn of
  * the main agent's (app/result-delivery.js). @param {string | null} why  `notByItself`'s
@@ -1069,6 +1071,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const meta = archive().metaOf(String(chainId), ["paused", "lastStop"]);
     return meta && { id: String(chainId), meta };
   };
+  /**
+   * Why a turn failed (`turnBodies`' row): the failure it kept with its work, or — one that failed before it did any — its
+   * newest request's, which its facts keep as the page reads it; "" where nothing says. Null for one that did not fail:
+   * its reply stands, or nothing of the kind is kept. @param {any} t @param {string} final  its reply's words
+   */
+  const failureOf = (t, final) => (!t || final ? null : t.meta?.failed ? String(t.meta.failed.cause || "") : t.meta?.facts?.error ? String(t.meta.facts.error) : null);
   /** Whether the chat's newest turn died with its machine again and again (resume-cut.js `DIES_AGAIN`). @param {any} chain */
   const diesAgain = (chain) => !!chain.meta?.diesAgain && archive().getTurns(String(chain.id), { last: 1 })[0]?.id === chain.meta.diesAgain;
   /**
@@ -9569,6 +9577,49 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * Which turn of a chat at rest failed, and why: its newest, which nothing of Filament's tries again — no wake of it is
+   * set, and the person did not stop it —, or one that died with its machine again and again, which Filament goes on
+   * with no more. Null where none did. A command its agent left running, once checked in on, is no work it goes on with
+   * (`notDone`): a server left up hides no failure. @param {any} chain @returns {{ turn: number, why: string } | null}
+   */
+  const failedNow = (chain) => {
+    if (wakeComing?.(chain.id) || stoppedSince(chain)) return null;
+    const t = archive().turnBodies(chain.id, { last: 1 })[0] || null;
+    if (!t || t.meta?.stopped) return null;
+    const why = diesAgain(chain) ? DIES_AGAIN : failureOf(t, t.final ? textOfMessage(t.final).trim() : "");
+    return why == null ? null : { turn: Number(t.n), why };
+  };
+
+  /**
+   * A chat's threads its agent's list of what is still open says (agent/still-open.js `OpenThread`), the newest started
+   * first: those at work, a question of theirs that waits for the person among them, and those whose newest turn failed
+   * (`failedNow`) in the last THREAD_FAILED_MS. Not one archived, nor a workflow's box, which its workflow speaks for. One
+   * on another machine is said as its stand-in's follower last read it; one followed no more is not, as a letter said so.
+   * @param {string} id @returns {import("../agent/still-open.js").OpenThread[]}
+   */
+  function threadsOpen(id) {
+    const a = archive();
+    const from = now() - THREAD_FAILED_MS;
+    return (a.threadsOf?.(String(id))?.started || []).flatMap((/** @type {string} */ t) => {
+      const head = a.chainHead(t);
+      const meta = head ? a.metaOf(head.id, ["archived", "flowBox", "remoteThread"]) || {} : null;
+      if (!meta || meta.archived || meta.flowBox) return [];
+      const about = { id: String(head.id), title: String(head.title || head.preview || "") };
+      if (meta.remoteThread) {
+        const there = remoteStandIn?.(about.id, { rt: meta.remoteThread, archived: false });
+        if (!there) return [];
+        if (there.state === "works" || there.state === "asks" || (there.state === "away" && remoteAtWork?.(about.id))) return [{ ...about, on: there.machine.name, ...(there.state === "asks" ? { asks: true } : {}) }];
+        return [];
+      }
+      // One that rests since long ago is not read whole.
+      if (Number(head.last_at) < from && !liveOf(head)) return [];
+      const s = threadState(about.id);
+      if (s.failed) return [{ ...about, failed: s.failed }];
+      return s.busy || s.asking || s.goesOn ? [{ ...about, ...(s.asking ? { asks: true } : {}) }] : [];
+    });
+  }
+
+  /**
    * Whether a chat between turns is not done yet: work of its own wakes its agent — a come-back, a sub-agent, a thread,
    * its goal's next round, a command in the background. A command counts until Filament's first check-in on it
    * (idle-wake.js `unasked`), so a server left running holds nobody up.
@@ -9576,6 +9627,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   function notDone(chainId, above = []) {
     const w = waitsOf(chainId, above);
+        const { failed } = there;
+        if (failed) return failed.at != null && failed.at < from ? [] : [{ ...about, on: there.machine.name, failed: { turn: failed.turn, why: failed.why } }];
     const shells = (agentTasks?.(chainId) || []).filter((t) => t.background === true && t.kind === "local_bash").length;
     const threads = w.threads ? threadsWaited(chainId, { across: true, above, goes: notDone }).length : 0;
     return !!comeBackOf(chainId) || !!idleWake?.unasked(chainId) || goesOn({ ...w, commands: 0, tasks: w.tasks - shells, threads });
@@ -10096,15 +10149,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   function threadState(id) {
     const a = archive();
     const head = headOf(id);
-    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "archived"]) || {} };
+    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", ...ALONE_META]) || {} };
     const busy = !!liveOf(chain);
     const asking = answerOwed(chain) ||
       !!(subagents?.atWork?.().includes(chain.id) && subagents.list?.(chain.id, { head: true }).some((s) => s.status === "running" && s.progress?.asking));
     const going = goesOn(waitsOf(chain.id));
     const archived = !!chain.meta.archived;
     const last = Number(head.last_at);
-    const key = `${busy ? "b" : ""}${asking ? "a" : ""}${going ? "g" : ""}${archived ? "x" : ""}` || "-";
-    return { busy, asking, goesOn: going, archived, began: busy || Number(a.newestTurnN(chain.id)) > 0, last: Number.isFinite(last) && last > 0 ? last : null, key };
+    const failed = busy || asking || archived || notDone(chain.id) ? null : failedNow(chain);
+    const key = `${busy ? "b" : ""}${asking ? "a" : ""}${going ? "g" : ""}${archived ? "x" : ""}${failed ? "f" : ""}` || "-";
+    return { busy, asking, goesOn: going, archived, failed, began: busy || Number(a.newestTurnN(chain.id)) > 0, last: Number.isFinite(last) && last > 0 ? last : null, key };
   }
 
   /**
@@ -11858,8 +11912,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * the person, and its newest turn — its reply's words where it ended with one, and whether a restart or a clean stop
    * cut it (resume-cut.js `resumePlan`). A main chat's too, as a flow it drives In place reads its turn's end
    * (HarnessV4_OneAgent_Plan OA4): whether it failed and why, and whether the person stopped it. A turn failed with no
-   * reply: the failure it kept with its work, or — one that failed before it did any — its newest request's, which its
-   * facts keep as the page reads it. It is read again as the flow moves: the chat's head and the two keys of its meta
+   * reply says why (`failureOf`). It is read again as the flow moves: the chat's head and the two keys of its meta
    * read here (its parked question, its last stop), and its newest turn alone. `turns`, how many it has, is counted
    * where it is read. `waits`: no turn runs, and work of its own wakes its agent (`notDone`) — its newest reply is not
    * the one it ends on; never where the person stopped it or archived it.
@@ -11872,7 +11925,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const busy = !!sessionTurns?.holder(chain.key) || liveTurns.has(chain.id);
     const last = a.turnBodies(chain.id, { last: 1 })[0] || null;
     const final = last?.final ? textOfMessage(last.final).trim() : "";
-    const failure = !last || final ? null : last.meta?.failed ? String(last.meta.failed.cause || "") : last.meta?.facts?.error ? String(last.meta.facts.error) : null;
+    const failure = failureOf(last, final);
     const marked = !!last && Number(chain.meta?.lastStop?.turn) > 0 && Number(chain.meta.lastStop.turn) === Number(last.n);
     const facts = {
       busy,
@@ -12211,6 +12264,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     transcript,
     threadCards,
     threadList,
+    threadsOpen,
     threadsWaited,
     turnWork,
     callChange,

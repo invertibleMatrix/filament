@@ -3465,13 +3465,13 @@ export function createAcpTurn(deps) {
     };
     /**
      * A long wait's words reached the agent: the chat keeps them heard (`waitedHeard`), and the record says how, and what
-     * waited: a sub-agent's change (`listed`), an envelope still sealed (`sealed`).
-     * @param {{ keys: string[], waits: string[], sealed: string[], listed: boolean }} w @param {string} how
+     * waited: a sub-agent's change (`listed`), an envelope still sealed (`sealed`), a thread that failed (`threads`).
+     * @param {{ keys: string[], waits: string[], sealed: string[], threads: string[], listed: boolean }} w @param {string} how
      */
     const waitedHeard = (w, how) => {
       if (openFor && memChain) openFor.waitedHeard(memChain, w);
-      const why = [w.listed ? "a sub-agent's change waited long in its turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in its turn with nothing said of it" : ""].filter(Boolean).join(", and ");
-      (rec.priorChanges ||= []).push(`acp: ${w.listed ? "what is still open" : "the envelopes still sealed"}, said to ${agentName} ${how} — ${why}`);
+      const why = [w.listed ? "a sub-agent's change waited long in its turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in its turn with nothing said of it" : "", w.threads.length ? "a thread of its chat failed" : ""].filter(Boolean).join(", and ");
+      (rec.priorChanges ||= []).push(`acp: ${w.listed ? "what is still open" : w.sealed.length ? "the envelopes still sealed" : "the threads that failed"}, said to ${agentName} ${how} — ${why}`);
     };
     /** Its session's told subfolder notes (`foldersTold`), by the chat, the run it serves and the session it runs in now. */
     const folderKey = () => `${memChain}\n${host ? String(host.id) : ""}\n${runSession.sessionId || ""}`;

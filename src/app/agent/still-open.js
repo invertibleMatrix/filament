@@ -55,6 +55,8 @@ export const WAITS_AGAIN = 3;
  */
 export const WAITS_LONG_MS = 20 * 60_000;
 /** An envelope still sealed, as the registry names it (subagents.js `envelopes`). @typedef {import("./subagents.js").Envelope} SealedEnvelope */
+/** The most threads that failed a step says at once (`threadsFailedText`): past it, how many more. */
+export const FAILS_SAID = 5;
 /** How long the folder's reads serve the lists after them (`refresh`). */
 export const MORE_KEPT_MS = 60_000;
 /** How long a turn's start waits for the folder's reads before it says the list with those it has. */
@@ -135,14 +137,20 @@ export const MORE_WAIT_MS = 1_500;
  * @typedef {{ id: string, subject: string, from: string, at: number, who?: string }} OwedLetter
  */
 /**
+ * A thread of the chat's (core/threads.js) that is at work or whose newest turn failed (sessions/service.js
+ * `threadsOpen`): its id and title, the machine it is on where that is another (`on`), whether a question of it waits for
+ * the person (`asks`), and which of its turns failed, and why (`failed`: null for one at work).
+ * @typedef {{ id: string, title: string, on?: string | null, asks?: boolean, failed?: { turn: number, why: string } | null }} OpenThread
+ */
+/**
  * A thing open in the person's words, as the Plan's card draws it (the owner's of 11-10: the agent's lines read "a mess
  * and un explainable"): its group — `waiting`, on the person or the agent (a change to apply, a question, a failure, a
  * letter), `running`, or `left` behind, which the person tidies in the project's Folders and worktrees —, how it stands
  * (`tone`), its `title` and the line under it (`detail`), and what the card's button does: `thread` opens its sub-agent's
- * thread, `review` its change in Changes (`agent`: whose). One left behind says what it is (`what`); copies, how many
+ * thread, `review` its change in Changes (`agent`: whose), `chat` the chat a thread of this one is (`chat`). One left behind says what it is (`what`); copies, how many
  * and how big (`count`, `size`).
  * @typedef {{ group: "waiting" | "running" | "left", tone: "run" | "ask" | "wait" | "fail" | "left", title: string, detail: string,
- *   act?: "thread" | "review", agent?: string, what?: "copies" | "worktree" | "branch" | "fork" | "deleted", count?: number, size?: string }} OpenView
+ *   act?: "thread" | "review" | "chat", agent?: string, chat?: string, what?: "copies" | "worktree" | "branch" | "fork" | "deleted", count?: number, size?: string }} OpenView
  */
 /**
  * One thing open, as its line says it (`text`, after its "- "), with its key and its mark: what it named as it stood,
@@ -179,6 +187,24 @@ export const sealedWaitText = (list, now) => {
   const oldest = Math.min(...list.map((e) => (Number(e.at) > 0 ? Number(e.at) : Infinity)));
   const one = list.length === 1;
   return `[Filament: ${one ? "one envelope is" : `${list.length} envelopes are`} still sealed${Number.isFinite(oldest) ? `, ${one ? "for" : "the oldest for"} ${tookWords(now - oldest)}` : ""}, oldest first:\n${list.map(listedLine).join("\n")}\nOpen ${one ? "it" : "them"} with Filament's envelope tool at your next stopping point: what ${one ? "it says waits" : "they say wait"} for you until then.]`;
+};
+/** The key of a thread that failed: which of its turns did, so one that fails again is told again. @param {string} key */
+const threadFailed = (key) => /^thread:.+:failed:\d+$/.test(key);
+/** The thread such a key is of, or "". @param {string} key */
+const threadIn = (key) => /^thread:(.+):failed:\d+$/.exec(key)?.[1] || "";
+/** The most ids a line names of the threads past those with a line each. */
+const IDS_SAID = 20;
+/** @param {readonly OpenThread[]} threads */
+const idsSaid = (threads) => `${threads.slice(0, IDS_SAID).map((t) => t.id).join(", ")}${threads.length > IDS_SAID ? ", …" : ""}`;
+/**
+ * The threads that failed since the main agent last heard, as its next step says them once (`waited`). "" for none.
+ * @param {readonly OpenRow[]} rows
+ */
+export const threadsFailedText = (rows) => {
+  if (!rows.length) return "";
+  const said = rows.slice(0, FAILS_SAID).map((r) => `- ${r.text} [${r.key}]`);
+  if (rows.length > said.length) said.push(more(rows.length - said.length, "threads that failed"));
+  return `[Filament: ${rows.length === 1 ? "one of this chat's threads" : `${rows.length} of this chat's threads`} failed since you last heard:\n${said.join("\n")}]`;
 };
 /**
  * Whether a sub-agent was at work as the main agent's turn failed.
@@ -293,7 +319,8 @@ const standsAs = (key, then, now) => {
  * session's, a sub-agent's (`subagent:<id>`) its own. A command's secrets are
  * redacted before it is cut to its line, and so are a failure's words. Past `OPEN_MOST` of a kind, its keys are kept all
  * the same. Then the letters that wait for its reply, oldest first; then what the folder holds for the person to see to:
- * a deleted chat's work, Filament's copies, and worktrees, branches and forks left over. After its own tasks, those of
+ * a deleted chat's work, Filament's copies, and worktrees, branches and forks left over. The chat's threads at work stand
+ * after the sub-agents working, and those that failed after the sub-agents that did (`threads`). After its own tasks, those of
  * another session (`theirs`), whose they are. `dismissed`: each key the agent dismissed, with its mark then — a thing
  * that stands as it did is left out of the lines and the keys. `project`: false for a chat in no project, whose lines
  * name no Space: its Plan page where it has what is left, else the person's word. `failed`: the main agent's last turn
@@ -303,12 +330,12 @@ const standsAs = (key, then, now) => {
  * the agent, oldest first, whoever sent them: a row each, with how long it waited (`since`), and a line on the card
  * (`plain`) — none among the lines and keys a block says, which their own list says (EN-D6), nor one the agent
  * dismisses: it leaves the list as it is opened.
- * @param {{ shells: readonly import("../../adapters/tools/hands.js").RunningShell[], agent: string | null, agents?: readonly OpenAgent[], tasks?: readonly OwnTask[], theirs?: TheirTasks | null, letters?: readonly OwedLetter[],
+ * @param {{ shells: readonly import("../../adapters/tools/hands.js").RunningShell[], agent: string | null, agents?: readonly OpenAgent[], tasks?: readonly OwnTask[], theirs?: TheirTasks | null, threads?: readonly OpenThread[], letters?: readonly OwedLetter[],
  *   sealed?: readonly SealedEnvelope[], changes?: readonly OpenChange[], uncaptured?: readonly Uncaptured[], deleted?: readonly DeletedWork[], copies?: readonly CopiesOnDisk[], worktrees?: readonly LeftWorktree[], branches?: readonly LeftBranch[], forks?: readonly LeftFork[],
  *   dismissed?: Readonly<Record<string, string>>, project?: boolean, failed?: OpenFailed | null, now: number }} o
  * @returns {OpenList}
  */
-export function openList({ shells, agent, agents = [], tasks = [], theirs = null, letters = [], sealed = [], changes = [], uncaptured = [], deleted = [], copies = [], worktrees = [], branches = [], forks = [], dismissed = {}, project = true, failed = null, now }) {
+export function openList({ shells, agent, agents = [], tasks = [], theirs = null, threads = [], letters = [], sealed = [], changes = [], uncaptured = [], deleted = [], copies = [], worktrees = [], branches = [], forks = [], dismissed = {}, project = true, failed = null, now }) {
   const where = project ? FOOTPRINT_WHERE : FOOTPRINT_HERE;
   /** @type {string[]} */
   const lines = [];
@@ -456,6 +483,18 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
       ? { group: "waiting", tone: "ask", title: agentTitle(a), detail: `A sub-agent at work asks you a question${wall(a).view}`, act: "thread", agent: a.id }
       : { group: "running", tone: "run", title: agentTitle(a), detail: `Sub-agent at work: its report comes to the agent${wall(a).view}`, act: "thread", agent: a.id }),
   );
+  const thread = (/** @type {OpenThread} */ t) => `thread ${t.id}${t.title ? ` ("${oneLine(t.title, 60)}")` : ""}${t.on ? ` on ${t.on}` : ""}, a chat under this one`;
+  const threadTitle = (/** @type {OpenThread} */ t) => oneLine(t.title, 90) || `Thread ${t.id}`;
+  kind(
+    threads.filter((t) => !t.failed),
+    (t) => `thread:${t.id}:${t.asks ? "asks" : "working"}`,
+    () => "",
+    (t) => `${thread(t)}: still working${t.asks ? "; it waits for the person's answer to its question" : ""}`,
+    (left) => `${more(left.length, "threads working")}: ${idsSaid(left)}`,
+    (t) => (t.asks
+      ? { group: "waiting", tone: "ask", title: threadTitle(t), detail: `A thread at work asks you a question${t.on ? `, on ${t.on}` : ""}`, act: "chat", chat: t.id }
+      : { group: "running", tone: "run", title: threadTitle(t), detail: `Thread at work${t.on ? ` on ${t.on}` : ""}`, act: "chat", chat: t.id }),
+  );
   kind(
     agents.filter((a) => !a.running && a.files > 0),
     (a) => `agent:${a.id}:waits`,
@@ -519,6 +558,14 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
     (a) => [`${named(a)}: failed`, `${a.failed ? ` — ${oneLine(redactSecrets(a.failed), 160)}` : ""}; follow it up to try again, or leave it`],
     (left) => more(left.length, "sub-agents that failed"),
     (a) => ({ group: "waiting", tone: "fail", title: agentTitle(a), detail: a.failed ? `Failed: ${oneLine(redactSecrets(a.failed), 140)}` : "Failed", act: "thread", agent: a.id }),
+  );
+  kind(
+    threads.filter((t) => t.failed),
+    (t) => `thread:${t.id}:failed:${t.failed?.turn}`,
+    () => "",
+    (t) => [`${thread(t)}: its last turn failed`, `${t.failed?.why ? ` — ${oneLine(redactSecrets(t.failed.why), 160).replace(/[.\s]+$/, "")}` : ""}; a letter to it with Filament's envelope tool has it go on, or leave it`],
+    (left) => `${more(left.length, "threads that failed")}: ${idsSaid(left)}`,
+    (t) => ({ group: "waiting", tone: "fail", title: threadTitle(t), detail: `Thread${t.on ? ` on ${t.on}` : ""}, its last turn failed${t.failed?.why ? `: ${oneLine(redactSecrets(t.failed.why), 140)}` : ""}`, act: "chat", chat: t.id }),
   );
   kind(
     uncaptured,
@@ -628,17 +675,17 @@ const onOf = (seen) => (seen ? { upstream: seen.upstream ?? null, name: seen.pro
  * session's, its coding agent's own background tasks (`tasks`) and its sub-agents, as `registry` says them — those that
  * failed since `since` —; for a sub-agent, its own commands. And the
  * letters that wait for its reply (`letters`). `theirs`: the coding agent's own tasks in another session, for its main
- * agent. `changes`, and what the folder holds (`more`), for its main agent: a graph task's change that waits is said
+ * agent; `threads`, the chat's own, for it too. `changes`, and what the folder holds (`more`), for its main agent: a graph task's change that waits is said
  * as one, never as a sub-agent's too. A sub-agent's change that waits says when its exchange ended, and the
  * folder's drift since it started (`more.drift`), by the registry's word on it. `failed`: the main agent's last turn
  * failed while sub-agents worked (`FailedTurn`): where each of those still at work runs is read (`OpenAgent.on`). For
  * its main
  * agent, the session's envelopes still sealed, as `registry` names them.
- * @param {{ session: string, agent: string | null, registry?: OpenRegistry | null, tasks?: readonly OwnTask[], theirs?: TheirTasks | null, letters?: readonly OwedLetter[], since?: number,
+ * @param {{ session: string, agent: string | null, registry?: OpenRegistry | null, tasks?: readonly OwnTask[], theirs?: TheirTasks | null, threads?: readonly OpenThread[], letters?: readonly OwedLetter[], since?: number,
  *   changes?: readonly OpenChange[], more?: OpenMore | null, dismissed?: Readonly<Record<string, string>>, failed?: FailedTurn | null, now?: number }} o
  * @returns {OpenList}
  */
-export const openOf = ({ session, agent, registry = null, tasks = [], theirs = null, letters = [], since = 0, changes = [], more = null, dismissed = {}, failed = null, now = Date.now() }) => {
+export const openOf = ({ session, agent, registry = null, tasks = [], theirs = null, threads = [], letters = [], since = 0, changes = [], more = null, dismissed = {}, failed = null, now = Date.now() }) => {
   if (!session) return { lines: [], keys: [], plain: [], rows: [], all: [] };
   const main = agent === null;
   const drift = more?.drift || {};
@@ -670,6 +717,7 @@ export const openOf = ({ session, agent, registry = null, tasks = [], theirs = n
     agents,
     tasks: main ? tasks : [],
     theirs: main ? theirs : null,
+    threads: main ? threads : [],
     letters,
     sealed: main ? registry?.envelopes?.(session) || [] : [],
     ...(main
@@ -979,7 +1027,8 @@ export const ALSO_MOST = TAIL_MOST;
 
 /**
  * What a done's "Also still open" weighs (`alsoOpenWords`): each thing waiting or running the agent has not dismissed —
- * not a task's change of its graph that is ready for its apply, nor a sub-agent at work on one of its tasks (`skip`),
+ * not a thread of the chat's, whose letters and whose failure reach the agent by themselves (`waited`), not a task's
+ * change of its graph that is ready for its apply, nor a sub-agent at work on one of its tasks (`skip`),
  * which the graph's own words say, nor what the folder holds for the person, nor a failed turn's lines (`failed:`),
  * which tell what the list says and are nothing to do —, what waits on the agent first (a change
  * to apply, a letter, a question, a failure), what goes on by itself last (FabeleHelper's of 11-10). A change a task
@@ -988,7 +1037,7 @@ export const ALSO_MOST = TAIL_MOST;
  * @param {readonly OpenRow[]} rows @param {ReadonlySet<string>} [skip]
  */
 export function alsoRows(rows, skip = new Set()) {
-  const live = rows.filter((r) => !r.dismissed && r.view.group !== "left" && !r.key.startsWith("failed:") && (leftByGraph(r.key) || (!r.key.startsWith("graph:") && !(r.view.agent && skip.has(r.view.agent)))));
+  const live = rows.filter((r) => !r.dismissed && r.view.group !== "left" && !r.key.startsWith("failed:") && !r.key.startsWith("thread:") && (leftByGraph(r.key) || (!r.key.startsWith("graph:") && !(r.view.agent && skip.has(r.view.agent)))));
   return [...live.filter((r) => r.view.group === "waiting"), ...live.filter((r) => r.view.group !== "waiting")];
 }
 
@@ -1032,14 +1081,15 @@ function alsoOpenSaid(rows, { skip = new Set(), said = new Set() } = {}) {
  * nothing is kept of what was heard; `tasks`: the chat's coding agent's own tasks running now in `agentSession`, its
  * session's — none where they run in another; `theirs`: those that run in a session other than `agentSession` (none
  * given: the loop, or the copy's reader), and whose. `changes`: a chat's graph tasks' and team workers' changes that wait
- * (server.js, from the registry and the graph); `more`: what its folder holds (`OpenMore`), read by `refresh` and kept
+ * (server.js, from the registry and the graph); `threads`: the chat's threads at work or failed (sessions/service.js
+ * `threadsOpen`); `more`: what its folder holds (`OpenMore`), read by `refresh` and kept
  * `MORE_KEPT_MS`.
  * @param {{ registry?: OpenRegistry | null,
  *   archive?: () => { metaOf: (chainId: string, keys: readonly string[]) => Record<string, any> | null, mergeMeta: (chainId: string, patch: Record<string, any>) => any, getCompactions: (chainId: string) => any[], rewoundOf?: (chainId: string) => { n: number, at: number }[], hasChain?: (chainId: string) => boolean, chainHead?: (chainId: string) => any, getChain?: (chainId: string) => any } | null,
  *   tasks?: (chainId: string, agentSession: string) => readonly OwnTask[], theirs?: (chainId: string, agentSession: string | null) => TheirTasks | null,
- *   changes?: (chainId: string) => readonly OpenChange[], more?: ((chainId: string) => Promise<OpenMore | null>) | null, now?: () => number }} o
+ *   changes?: (chainId: string) => readonly OpenChange[], threads?: (chainId: string) => readonly OpenThread[], more?: ((chainId: string) => Promise<OpenMore | null>) | null, now?: () => number }} o
  */
-export function createStillOpen({ registry = null, archive = () => null, tasks = () => [], theirs = () => null, changes = () => [], more = null, now = Date.now }) {
+export function createStillOpen({ registry = null, archive = () => null, tasks = () => [], theirs = () => null, changes = () => [], threads = () => [], more = null, now = Date.now }) {
   /**
    * The chat's newest summary in force that an agent's session reads, when it was written: a sub-agent that failed
    * before it is in it. Not one that changed Filament's copy alone (`ofCopyAlone`: the summary written for the copy, or
@@ -1126,7 +1176,9 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
    * `sealedSaid`: when the envelopes still sealed were last listed to the agent, which a long wait of theirs is weighed
    * from — its start where it lists them (`begin`), the block after a compaction (`heard`, `told`), a long wait's own
    * words (`waitedHeard`): each says their list (HarnessV4_Envelopes_Plan EN-D6).
-   * @type {Map<string, { at: number, sealedSaid: number, from: Map<string, number>, said: Set<string>, start: Set<string>, failed?: true }>}
+   * `threads`: whether a thread of the chat may have failed with nothing said of it — as the turn begins, and as one ends
+   * a turn (`threadMoved`) —, so its next call reads them.
+   * @type {Map<string, { at: number, sealedSaid: number, from: Map<string, number>, said: Set<string>, start: Set<string>, threads: boolean, failed?: true }>}
    */
   const turns = new Map();
   /**
@@ -1139,6 +1191,29 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
   const unsaidOf = (chain) => {
     const u = chain ? archive()?.metaOf(chain, ["openUnsaid"])?.openUnsaid : null;
     return u && typeof u === "object" ? Object.fromEntries(Object.entries(u).map(([k, v]) => [k, Number(v) || 0])) : {};
+  };
+  /** The failures of the chat's threads its main agent heard of (`openThreadsTold`), by key. @param {string} chain @returns {string[]} */
+  const threadsTold = (chain) => {
+    const t = chain ? archive()?.metaOf(chain, ["openThreadsTold"])?.openThreadsTold : null;
+    return Array.isArray(t) ? t.map(String) : [];
+  };
+  /**
+   * Of the failures the main agent heard of or dismissed, those that may stand again as they were: each of a thread the
+   * chat still has that failed in no other turn since. One that stands nowhere now — its machine away, or not read yet
+   * since a restart, the thread archived for a while — comes back as it was, which is no news. At most one a thread.
+   * @param {string} chain @param {readonly string[]} keys @param {readonly string[]} newer  the failures known now
+   */
+  const failuresKept = (chain, keys, newer) => {
+    if (!keys.some(threadFailed)) return [];
+    const mine = new Set((archive()?.threadsOf?.(chain)?.started || []).map(String));
+    const since = new Map(newer.filter(threadFailed).map((k) => [threadIn(k), k]));
+    return keys.filter((k) => threadFailed(k) && mine.has(threadIn(k)) && (since.get(threadIn(k)) ?? k) === k);
+  };
+  /** The main agent heard of these: the threads' failures among them are said no more. @param {string} chain @param {readonly string[]} keys */
+  const threadsHeard = (chain, keys) => {
+    const had = threadsTold(chain);
+    const fresh = keys.filter((k) => threadFailed(k) && !had.includes(k));
+    if (fresh.length) archive()?.mergeMeta(chain, { openThreadsTold: [...failuresKept(chain, had, fresh), ...fresh] });
   };
   /**
    * The folder's reads of each chat, as `refresh` last had them, and those under way — each with how many times what the
@@ -1199,6 +1274,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
       letters: chain ? owedOf(chain, agent) : [],
       since: agent === null && chain ? since(chain) : 0,
       changes: agent === null && chain ? changes(chain) || [] : [],
+      threads: agent === null && chain ? threads(chain) || [] : [],
       more: agent === null && chain ? kept.get(chain)?.more || null : null,
       dismissed: agent === null && chain ? dismissedOf(chain) : {},
       failed: agent === null && chain ? failedOf(chain) : null,
@@ -1211,14 +1287,17 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
    * folder's reads say, only once they are in, and only where its part of them was read: a read git refused or failed
    * lists nothing of that part, which is no word that the thing went (the re-read of 11-11: a dismissed line came back
    * after every read that failed). The coding agent's own tasks are read as another reader hears them (`twinOf`): one
-   * dismissed stands under both its names while it runs. A mark that stands keeps what it knows now — the size of
-   * Filament's copies, once measured (`standsAs`).
+   * dismissed stands under both its names while it runs. A thread's failure stays dismissed while the thread has failed
+   * in no other turn (`failuresKept`). A mark that stands keeps what it knows now — the size of Filament's copies, once
+   * measured (`standsAs`).
    * @param {string} chain
    */
   const prune = (chain) => {
     const d = dismissedOf(chain);
     if (!Object.keys(d).length) return;
-    const stands = new Map(of(chain, null, { others: true }).rows.filter((r) => r.dismissed).map((r) => [r.key, r.mark]));
+    const { rows } = of(chain, null, { others: true });
+    const stands = new Map(rows.filter((r) => r.dismissed).map((r) => [r.key, r.mark]));
+    const failures = new Set(failuresKept(chain, Object.keys(d), rows.map((r) => r.key)));
     const read = kept.get(chain)?.more;
     /** Whether the folder's reads say nothing of a key's part. @param {string} k */
     const unread = (k) => {
@@ -1232,7 +1311,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     };
     const left = Object.fromEntries(
       Object.entries(d)
-        .filter(([k]) => stands.has(k) || stands.has(twinOf(k)) || unread(k))
+        .filter(([k]) => stands.has(k) || stands.has(twinOf(k)) || unread(k) || failures.has(k))
         .map(([k, m]) => [k, markNow(k, m)]),
     );
     if (Object.keys(left).length !== Object.keys(d).length || Object.entries(left).some(([k, m]) => d[k] !== m)) keepDismissed(chain, left);
@@ -1345,6 +1424,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
    */
   const heardWhole = (chain, keys, kept = true) => {
     if (kept) keep(chain, keys.length ? { keys: [...keys] } : null);
+    threadsHeard(chain, keys);
     // Its lines said where those at work as a turn failed run: the failure is heard.
     keepFailed(chain, null);
     counted(chain, keys, true);
@@ -1456,6 +1536,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     told: (chain) => {
       const k = followed(chain).keys;
       keep(chain, k.length ? { keys: k } : null);
+      threadsHeard(chain, k);
       keepFailed(chain, null);
       counted(chain, k, true);
       prune(chain);
@@ -1518,8 +1599,15 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
       if (!chain) return;
       const at = now();
       if (sealed) sealedLast.set(chain, at);
-      turns.set(chain, { at, sealedSaid: sealed ? at : (sealedLast.get(chain) ?? at), from: new Map(), said: new Set(), start: new Set() });
+      turns.set(chain, { at, sealedSaid: sealed ? at : (sealedLast.get(chain) ?? at), from: new Map(), said: new Set(), start: new Set(), threads: true });
     },
+    /** A thread of the chat's ended a turn, or its machine said how it stands: its lead's next call looks at how it ended. @param {string} chain */
+    threadMoved(chain) {
+      const t = turns.get(chain);
+      if (t) t.threads = true;
+    },
+    /** A letter told the chat that a turn of its thread's failed (threads.js): said no more by itself. @param {string} chain @param {string} thread @param {number} turn */
+    threadTold: (chain, thread, turn) => threadsHeard(chain, [`thread:${thread}:failed:${turn}`]),
     /**
      * The list said at the turn's start reached the main agent — its first prompt, or the loop's first request, carried
      * it —: what it named is said for the turn, so an answer's "Also still open" names none of it again (`also`). The
@@ -1529,6 +1617,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     startSaid(chain, keys) {
       const t = turns.get(chain);
       if (t) for (const k of keys) t.start.add(k);
+      threadsHeard(chain, keys);
     },
     /**
      * The turn of the chat's main agent ended, however it did: nothing of it is weighed any more (`waited`), and the
@@ -1553,15 +1642,21 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
      * turn's last word of it (a done's "Also still open") — (the owner's of 12-03: a thread's letter waited an hour
      * unopened inside one long turn): their list (`sealed`, its keys), said again each WAITS_LONG_MS while one stays
      * sealed, in words of their own (`sealedText`); `listed` where a change waited so and `text` says what is open, which
-     * the chat then keeps as heard. Null where none waited so. `dismiss`: whether the agent may dismiss a line
+     * the chat then keeps as heard. And the threads of the chat's that failed with nothing said of it (`threads`, their
+     * keys; after the envelopes in `sealedText`), each failure once, at the first call after it: its lead may be the only
+     * one to have it go on. Null where there is none of the three. `dismiss`: whether the agent may dismiss a line
      * (`openWords`); `opens`: whether it opens envelopes — one that does not is told none.
      * @param {string} chain @param {{ dismiss?: boolean, opens?: boolean }} [o]
-     * @returns {{ text: string, sealedText: string, keys: string[], waits: string[], sealed: string[], listed: boolean } | null}
+     * @returns {{ text: string, sealedText: string, keys: string[], waits: string[], sealed: string[], threads: string[], listed: boolean } | null}
      */
     waited(chain, { dismiss = true, opens = true } = {}) {
       const t = chain ? turns.get(chain) : null;
       if (!t) return null;
       const at = now();
+      const told = t.threads ? threadsTold(chain) : [];
+      const fails = t.threads ? followed(chain).rows.filter((r) => threadFailed(r.key) && !r.dismissed && !told.includes(r.key)) : [];
+      // Read again at the next call only while one is unsaid: how its words go is not known yet.
+      t.threads = fails.length > 0;
       // Every wait is counted from the turn's start or the list said since, at the earliest: before WAITS_LONG_MS of it
       // none can be long, and nothing is read — an ordinary turn's calls cost nothing. A change whose wait's start is
       // unknown is counted from there too: the registry keeps no end only for a sub-agent kept over a restart whose
@@ -1569,20 +1664,23 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
       // re-read of 11-11: counted from the first call that saw it, it was said at 40 minutes). An envelope still sealed
       // is counted from their list said in the turn at the earliest (`sealedSaid`), one sealed before Filament kept when
       // (a restart's) from there too.
-      if (at - Math.min(t.at, t.sealedSaid) < WAITS_LONG_MS) return null;
+      if (at - Math.min(t.at, t.sealedSaid) < WAITS_LONG_MS && !fails.length) return null;
       // The envelopes still sealed, read of the registry alone; what is open, only where a change may have waited long.
       const sealed = opens && at - t.sealedSaid >= WAITS_LONG_MS ? registry?.envelopes?.(chain) || [] : [];
       const sealedLong = sealed.some((e) => at - Math.max(t.sealedSaid, Number(e.at) || 0, t.from.get(`envelope:${e.n}`) || 0) >= WAITS_LONG_MS);
       const n = at - t.at >= WAITS_LONG_MS ? followed(chain) : null;
       const waits = n ? n.rows.filter((r) => !r.dismissed && r.view.act === "review" && !t.said.has(r.key)) : [];
       const long = waits.some((r) => at - Math.max(t.at, Number(r.since) || 0, t.from.get(r.key) || 0) >= WAITS_LONG_MS);
-      if (!long && !sealedLong) return null;
+      if (!long && !sealedLong && !fails.length) return null;
+      // The list, where it is said, says them too.
+      const failed = long ? [] : fails;
       return {
         text: long && n ? openWords(n.lines, "long", true, dismiss) : "",
-        sealedText: sealedLong ? sealedWaitText(sealed, at) : "",
+        sealedText: [sealedLong ? sealedWaitText(sealed, at) : "", threadsFailedText(failed)].filter(Boolean).join("\n"),
         keys: long && n ? n.keys : [],
         waits: long ? waits.map((r) => r.key) : [],
         sealed: sealedLong ? sealed.map((e) => `envelope:${e.n}`) : [],
+        threads: failed.map((r) => r.key),
         listed: long,
       };
     },
@@ -1591,12 +1689,13 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
      * the list as heard where they said it (`listed`), as after a compaction's block — but a compaction of the agent's
      * own nothing said after, which its next turn's start says still, with recall's list of the turns. Where they listed
      * the envelopes still sealed, those wait WAITS_LONG_MS again from now. @param {string} chain
-     * @param {{ keys: readonly string[], waits: readonly string[], sealed?: readonly string[], listed?: boolean }} w
+     * @param {{ keys: readonly string[], waits: readonly string[], sealed?: readonly string[], threads?: readonly string[], listed?: boolean }} w
      */
-    waitedHeard(chain, { keys, waits, sealed = [], listed = true }) {
+    waitedHeard(chain, { keys, waits, sealed = [], threads: fails = [], listed = true }) {
       const t = turns.get(chain);
       if (t) for (const k of waits) t.said.add(k);
       if (sealed.length) sealedListed(chain);
+      if (fails.length) threadsHeard(chain, fails);
       if (!listed) return;
       const h = heardOf(chain);
       heardWhole(chain, keys, !(h && "lost" in h));

@@ -93,6 +93,7 @@ const tooDeep = (from) =>
  *   postTurn: (chainId: string, body: any) => Promise<{ status: number, body: any }>,
  *   letters: { notice: (from: string, l: { to: string, subject: string, text: string }) => { ok: boolean, text: string }, firstReply: (chainId: string, l: { subject: string, text: string }) => boolean },
  *   started?: (starterId: string, threadId: string) => void,
+ *   failTold?: (leadId: string, threadId: string, turn: number) => void,
  *   remove: (chainId: string) => Promise<unknown>,
  *   dropProject?: (projectId: string) => Promise<unknown>,
  *   folderOk: (folder: string) => { ok: boolean, why: string | null },
@@ -108,6 +109,7 @@ const tooDeep = (from) =>
  * }} deps
  *   `folderOk`: whether a folder is one chats may work in (agent/turn.js `folderVerdict`): `why` "missing" for one not
  *   there. `started`: a thread started, its brief's post taken — the pages showing its starter draw it on their card.
+ *   `failTold`: a thread's first turn failed, and the letter its starter asked for said so (still-open.js `threadTold`).
  *   `modeOf`: the mode a turn on a model sets its coding agent to, its route's own included (engine.js
  *   `agentModeOf`), null for none. `upstreamOf`: the provider or coding agent a model's turns go to (engine.js
  *   `upstreamOfModel`), which a model named alone runs at first. `places`: a thread's own worktree made (`own`, as a
@@ -421,6 +423,7 @@ export function createThreads(deps) {
     const l = f.last;
     if (!l.text && !l.failed && !l.stopped && !l.endedAt) return;
     notifyNow(id, l.text ? replyLetter(id, l.text) : noReply(l.why || (l.stopped ? "it was stopped" : "")));
+    if (l.failed) deps.failTold?.(o.starter, id, l.n);
   };
 
   /**

@@ -3330,7 +3330,7 @@ export function createAgentLoopTurn(deps) {
               }
               const w = openFor.waited(shellOwner.session, { opens });
               if (!w) return null;
-              const why = [w.listed ? "a sub-agent's change waited long in the turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in the turn with nothing said of it" : ""].filter(Boolean).join(", and ");
+              const why = [w.listed ? "a sub-agent's change waited long in the turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in the turn with nothing said of it" : "", w.threads.length ? "a thread of its chat failed" : ""].filter(Boolean).join(", and ");
               return { text: redact ? redact(w.text) : w.text, sealedText: redact ? redact(w.sealedText) : w.sealedText, why, listed: w.listed, heard: () => openFor.waitedHeard(shellOwner.session, w) };
             }
           : null,

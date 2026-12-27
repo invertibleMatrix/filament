@@ -133,6 +133,8 @@ that lets this one's agents run chats there (skill **filament-remote-agents**):
   neither. There is no limit on the number of letters. They can be up to 20,000 characters each.
 - With `notify`, its first finished reply comes as a letter once its first turn ends, never a question it stops on;
   a longer one as its beginning. Filament still owes it after a restart and also reports a failed start.
+- A thread whose turn fails is told to its lead at the lead's next step, once; a letter to it has it go on. After a
+  compaction, what the lead is told is still open has its threads at work and those whose last turn failed.
 - Resting while threads it started are at work or ask, the lead's last line says *Waiting for 2 threads. It continues
   when one of them writes.*; a letter wakes it, open in that wake's own message, and so does one it left sealed as its
   turn ended: handle it then, even after a pause you were asked for (limits on what you may do still hold). The

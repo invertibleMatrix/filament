@@ -48,14 +48,15 @@ const LEFT_SAID = 8;
 /**
  * A thread's state on its machine, as its follower last read it (sessions/service.js `threadState` there): a turn of it
  * runs (`busy`), a question of it waits for the person there (`asking`), its work stretch goes on between its turns
- * (`goesOn`), it is archived there, a turn of it ran or runs (`began`), when it last moved (`last`), and the first four
- * in a word (`key`), which the next read waits on.
- * @typedef {{ busy: boolean, asking: boolean, goesOn: boolean, archived: boolean, began: boolean, last: number | null, key: string }} ThreadThere
+ * (`goesOn`), it is archived there, its newest turn failed and why (`failed`: none from a machine on an older Filament),
+ * a turn of it ran or runs (`began`), when it last moved (`last`), and the first five in a word (`key`), which the next
+ * read waits on.
+ * @typedef {{ busy: boolean, asking: boolean, goesOn: boolean, archived: boolean, failed?: { turn: number, why: string } | null, began: boolean, last: number | null, key: string }} ThreadThere
  */
 /**
  * A letter as the thread's machine sent it, read: its number, and its words where it is a letter; one that is not is
  * `bad`, and read past.
- * @typedef {{ n: number, bad: true } | { n: number, bad?: undefined, id: string, subject: string, text: string, reply: boolean, answers: string | null }} LetterThere
+ * @typedef {{ n: number, bad: true } | { n: number, bad?: undefined, id: string, subject: string, text: string, reply: boolean, answers: string | null, first: boolean }} LetterThere
  */
 /** @param {any} x @returns {LetterThere | null} */
 const letterThere = (x) => {
@@ -63,12 +64,12 @@ const letterThere = (x) => {
   if (!Number.isInteger(n) || n < 1) return null;
   const text = typeof x.text === "string" ? x.text.trim() : "";
   const ok = LETTER_ID.test(String(x.id)) && typeof x.subject === "string" && text && text.length <= LETTER_CHARS && (x.answers == null || LETTER_ID.test(String(x.answers)));
-  return ok ? { n, id: String(x.id), subject: x.subject, text, reply: x.reply === true, answers: x.answers == null ? null : String(x.answers) } : { n, bad: true };
+  return ok ? { n, id: String(x.id), subject: x.subject, text, reply: x.reply === true, answers: x.answers == null ? null : String(x.answers), first: x.first === true } : { n, bad: true };
 };
 /** @param {any} x @returns {ThreadThere | null} */
 const stateThere = (x) =>
   x && typeof x === "object" && typeof x.key === "string" && /^[a-z-]{1,8}$/.test(x.key)
-    ? { busy: x.busy === true, asking: x.asking === true, goesOn: x.goesOn === true, archived: x.archived === true, began: x.began === true, last: Number.isFinite(x.last) && x.last > 0 ? x.last : null, key: x.key }
+    ? { busy: x.busy === true, asking: x.asking === true, goesOn: x.goesOn === true, archived: x.archived === true, ...(Number.isInteger(x.failed?.turn) ? { failed: { turn: x.failed.turn, why: wordsThere(String(x.failed.why || ""), WHY_CHARS) } } : {}), began: x.began === true, last: Number.isFinite(x.last) && x.last > 0 ? x.last : null, key: x.key }
     : null;
 /** A pause that `signal` ends early, holding nothing open. @param {number} ms @param {AbortSignal} [signal] @returns {Promise<void>} */
 const pauseFor = (ms, signal) =>
@@ -142,8 +143,9 @@ const MODELS_SAID = 8;
  * there yet, its brief on its way (`works`), it rests, its machine does not answer (`away`), it is followed no more
  * (`ended`), or it is archived here or there —, why where it is away or ended, whether any of its work came onto its
  * branch yet (`came`: what may be left to merge), and why its work last did not come onto it (`back`, null where it
- * came or none was asked).
- * @typedef {{ machine: { id: string, name: string }, chat: string, branch: string | null, state: StandInState, why: string | null, came: boolean, back: string | null }} StandIn
+ * came or none was asked). One no turn of which runs says which turn of it failed there last, why and when (`failed`), where
+ * its newest did: a server its agent left running there hides none.
+ * @typedef {{ machine: { id: string, name: string }, chat: string, branch: string | null, state: StandInState, why: string | null, failed?: { turn: number, why: string, at: number | null }, came: boolean, back: string | null }} StandIn
  */
 /** @typedef {"asks" | "works" | "rests" | "away" | "ended" | "archived"} StandInState */
 /**
@@ -178,6 +180,7 @@ export function standInOf(rt, f, archived) {
     branch: typeof rt.branch === "string" && rt.branch ? rt.branch : null,
     state,
     why,
+    ...((state === "rests" || state === "works") && there?.failed && !there.busy ? { failed: { ...there.failed, at: there.last } } : {}),
     came: !!rt.back?.capture || rt.back?.came === true,
     back: typeof rt.back?.why === "string" && rt.back.why ? rt.back.why : null,
   };
@@ -223,6 +226,7 @@ const owedIn = (file) => {
  *   shown?: (standIn: string) => void,
  *   self?: () => string,
  *   owedFile?: string | null,
+ *   failTold?: (standIn: string, turn: number) => void,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
  *   pause?: (ms: number, signal: AbortSignal) => Promise<void>,
@@ -231,7 +235,8 @@ const owedIn = (file) => {
  * }} deps
  *   `sent`: the projects each machine was sent a copy of with the person's yes, the sub-agents' own (subagents.js), so a
  *   project's first copy to a machine is asked once whoever sends it; `moved`: what a thread's lead waits on moved — its
- *   state there, its machine away or back, its follower ended — (server.js, which says it again); `shown`: what a page
+ *   state there, its machine away or back, its follower ended — (server.js, which says it again); `failTold`: its first
+ *   reply came, which says so where that turn failed (still-open.js `threadTold`); `shown`: what a page
  *   shows of a thread moved — those, and its work come onto its branch or refused (`standIn`; server.js says it on the
  *   `turns` topic); `self`: this Filament's id (services/machine.js), which a thread's lead is named on there by, so the
  *   thread's pages there open it in an app that keeps this machine; `owedFile`: where what the threads' machines are
@@ -883,6 +888,8 @@ export function createRemoteThreads(deps) {
       }
       if (cursor !== (Number(rt.cursor) || 0)) change(id, { cursor });
       const state = stateThere(got?.state);
+      // Its first reply came, or why there is none: a first turn that failed is told by it.
+      if (letters.some((l) => !l.bad && l.first && l.n <= cursor)) deps.failTold?.(id, state?.failed?.turn ?? 1);
       const moved = back || (state?.key ?? null) !== (f.there?.key ?? null);
       f.there = state;
       if (moved) movedThere(id);

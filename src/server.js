@@ -2346,6 +2346,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     registry: subagents,
     archive: () => memory.archive || null,
     changes: (chainId) => changesOf(subagents.list(chainId), memory.archive?.metaOf(chainId, ["graph"])?.graph || null),
+    threads: (chainId) => sessions.threadsOpen(chainId),
     more: async (chainId) => {
       const folder = space.cwdOf(chainId);
       if (!folder) return null;
@@ -3083,6 +3084,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       // Now's row says what the line after its last turn says. The chat's own is its own turn's to weigh, at its start
       // and its end.
       if (link.from) sessions.stretchWeigh(link.from);
+      // …and what is still open for its agent, which hears of a thread that failed at its next step.
+      if (link.from) stillOpen.threadMoved(link.from);
     } catch (/** @type {any} */ e) {
       log("warn", `threads: what chat ${chainId}'s lead waits on was not said again (${e?.message || e})`);
     }
@@ -4059,8 +4062,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remove: (chainId) => memory.deleteSession(chainId),
     moved: (standIn) => threadWaitsMoved(standIn),
     // What a page shows of it moved (its state there, its machine away, its work come onto its branch or refused): said
+    // A thread's first reply there says its first turn failed: its lead has heard it.
+    failTold: (standIn, turn) => {
+      const lead = memory.archive?.threadsOf(standIn).from;
+      if (lead) stillOpen.threadTold(lead, standIn, turn);
+    },
     // on the `turns` topic whole, so its row, its card in its lead's Threads pane and its own page draw it with no read.
-    shown: (standIn) => events.publish("turns", { type: "there", chainId: standIn, there: remoteThreads?.standIn(standIn) ?? null }),
+    shown: (standIn) => {
+      events.publish("turns", { type: "there", chainId: standIn, there: remoteThreads?.standIn(standIn) ?? null });
+      const lead = memory.archive?.threadsOf(standIn).from;
+      if (lead) stillOpen.threadMoved(lead);
+    },
     self: () => machine.get().id,
     owedFile: join(dataDir, "remote-threads-owed.json"),
     log,
@@ -4102,6 +4114,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       untemplate: (chatId, why) => copies.stop(chatId, why),
     },
     remote: remoteThreads,
+    failTold: (leadId, threadId, turn) => stillOpen.threadTold(leadId, threadId, turn),
     agentCards: () => agentCards,
     parallelFor,
     log,
