@@ -117,7 +117,10 @@
 .hdr-machine .pbtn-chev { margin-left: -3px; }
 .mc-count { flex: none; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; display: grid; place-items: center;
   font-size: var(--text-ui-xs); font-weight: 700; color: var(--color-on-accent); background: var(--color-sys-orange-text); }
-.mc-count[hidden] { display: none; }
+/* A machine overloaded, this one or another: a mark, no count. */
+.mc-over { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--color-sys-orange-text); }
+.mc-over svg { width: 14px; height: 14px; }
+:is(.mc-count, .mc-over)[hidden] { display: none; }
 @container composer (max-width: 640px) { .place-ahead { display: none; } }
 /* The bar short of room gives way in its order (header-fit.js), by what fits: Help, Open in and Layout go into ⋯; then the words
    whose glyph stays, their tooltip saying them — the tabs' in views/views.css —, and the title is cut last. */
@@ -523,13 +526,6 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 .upd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
 .upd-acts > button { white-space: nowrap; }
 .upd-acts .upd-later { margin-left: auto; }
-/* A machine overloaded (lib/overload-card.js): each chat that takes the most of it on a line, with its Move…. */
-.upd-notice.is-overload { background: color-mix(in srgb, var(--color-sys-orange) 9%, transparent); }
-.upd-notice.is-overload .upd-ic { color: var(--color-sys-orange-text); }
-.ovl-chat { display: flex; align-items: center; gap: 6px; font-size: var(--text-ui-xs); }
-.ovl-chat > button { flex: none; white-space: nowrap; }
-.ovl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground); }
-.ovl-takes { flex: none; color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
 
 /* The Library at the foot (V4): its six, each with its count, under a head that folds them as Now's does; folded, the
    head carries the mark of the Library page open. */

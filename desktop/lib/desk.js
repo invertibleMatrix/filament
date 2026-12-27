@@ -58,8 +58,6 @@ const AGAIN_MAX_MS = 60_000;
 const STOOD_MS = 60_000;
 /** The most an unfinished frame of its may hold before the stream is let go: no frame the desk reads is near it. */
 const FRAME_MAX = 4 * 1024 * 1024;
-/** The most chats read of what each takes of a machine, the most first. */
-const TAKEN_MOST = 20;
 /** The most chats one frame's word that the list moved is read for: the rest wait for the watch's whole read. */
 const MOVED_MOST = 100;
 /**
@@ -109,12 +107,6 @@ const bad = (error) => ({ error });
 const rowsOf = (list) => (Array.isArray(list) ? list.filter((r) => !!r && typeof r === "object") : []);
 /** A chats' list cut to what the desk lists of each (watch.js `deskChats`). @param {any} json */
 const listed = (json) => ({ chats: deskChats(rowsOf(json?.sessions)) });
-/** What each chat takes, cut to the chats' ids and figures: null where that machine cannot tell. @param {any} json */
-const taken = (json) => ({
-  chats: Array.isArray(json?.load?.chats)
-    ? rowsOf(json.load.chats).filter((c) => ID.test(String(c.chat ?? ""))).slice(0, TAKEN_MOST).map((c) => ({ chat: String(c.chat), memoryBytes: Number(c.memoryBytes) || 0, cpuPercent: Number(c.cpuPercent) || 0 }))
-    : null,
-});
 /** A send's own name, as the page makes one (src/ui/harness/lib/api.js `newSendId`): the turn there keeps it. */
 const newSendId = () => randomBytes(16).toString("hex");
 
@@ -161,8 +153,6 @@ const OPS = Object.freeze(
     },
     /** Its chats at work now, and what else runs. */
     holders: () => ({ method: "GET", path: "/sessions/holders" }),
-    /** What its chats take of it now, by their ids. */
-    takes: () => ({ method: "GET", path: "/machine/chats", shape: taken }),
     /**
      * Who this window is there: a device (its id), the person's tailnet login, or this computer through a tunnel — a
      * chat of the person's in a copy placed for it starts from the device that made this Filament's agents' device there

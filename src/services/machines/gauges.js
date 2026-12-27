@@ -81,6 +81,24 @@ export function readSpells(raw) {
   return out;
 }
 
+/** What is worst comes first. */
+const WORST = ["memory", "cpu", "disk"];
+
+/**
+ * What a machine is overloaded in, in words, the worst first: `label`, a mark's beside its name; `says`, what stands
+ * said of it; `why`, a line each for the hover. Null where nothing stands.
+ * @param {readonly import("../machine-overload.js").Spell[]} spells @returns {{ label: string, says: string, why: string[] } | null}
+ */
+export function overloadOf(spells) {
+  const said = [...spells].sort((a, b) => WORST.indexOf(a.of) - WORST.indexOf(b.of)).map((s) => {
+    if (s.of === "memory") return { label: "Low memory", says: "almost out of memory", why: "Almost out of memory." };
+    if (s.of === "cpu") return { label: "Full load", says: "at full load", why: "At full load: its CPUs have been full for over 5 minutes." };
+    const disk = s.drive ? `disk ${s.drive}` : "a disk";
+    return { label: "Low disk", says: `${disk} almost full`, why: `${disk[0].toUpperCase()}${disk.slice(1)} is almost full: builds and agents there can fail.` };
+  });
+  return said.length ? { label: said[0].label, says: said.map((s) => s.says).join(", "), why: said.map((s) => s.why) } : null;
+}
+
 /** Whether a disk runs short. @param {Disk} d */
 const diskShort = (d) => d.freeBytes < DISK_SHORT_BYTES && d.freeBytes < d.totalBytes * DISK_SHORT;
 /** A disk's line: its letter, its room and what stands on it. @param {Disk} d */

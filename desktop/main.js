@@ -62,6 +62,7 @@ import { createMachineMap } from "./lib/machine-map.js";
 import { createDesk } from "./lib/desk.js";
 import { createRouteLearner } from "./lib/learn-routes.js";
 import { createMachines } from "../src/services/machines/index.js";
+import { readSpells } from "../src/services/machines/gauges.js";
 import { usePinBook } from "../src/services/machines/key-pins.js";
 import { OWNER_HEADER, OWNER_SESSION_HEADER, ownerHeaders } from "../src/services/owner.js";
 import { pageLabelOf } from "../src/services/machine.js";
@@ -559,6 +560,16 @@ async function run() {
     } catch {}
     e.returnValue = pairs;
   });
+  /** What each machine says it is overloaded in now, and whether the person wants it said: the popover's rows, the chips. @type {Map<string, import("../src/services/machine-overload.js").Spell[]>} */
+  const overloads = new Map();
+  let overloadSaid = true;
+  // This computer's own, and that wish (`ui.desk.overload`), as its page hears them of its Filament (harness-preload.cjs `overload`).
+  ipcMain.on("filament:machines-overload", (e, p) => {
+    if (rail?.hearsPage(e.sender, e.senderFrame) !== LOCAL_ID) return;
+    overloadSaid = p?.said !== false;
+    overloads.set(LOCAL_ID, readSpells(p?.spells));
+    rail.paint();
+  });
   /** How many of a machine's chats wait on you, as the watch last saw them: its row in the popover, the chips' counts. @param {string} id */
   const waitingOn = (id) => Number(machineRows.find((m) => m.id === id)?.needs) || 0;
   /**
@@ -838,6 +849,7 @@ async function run() {
         asleep: (id) => machineGroup.asleep(id),
         waiting: waitingOn,
         working: (id) => (id === LOCAL_ID ? (watch.activity()?.works ?? null) : (workingOn.get(id) ?? null)),
+        spells: (id) => (overloadSaid ? (overloads.get(id) ?? []) : []),
         busy: busyOn,
         loads: { of: (id) => loads.of(id), watch: (ids, landed) => loads.watch(ids, landed) },
         openHere: (hash) => void openWindow("harness", hash),
@@ -2018,8 +2030,6 @@ async function run() {
    * @type {Map<string, { rows: import("./lib/watch.js").NowGroups, recent: import("./lib/watch.js").DeskChat[], flags: string[] }>}
    */
   const deskLooks = new Map();
-  /** What each other machine says it is overloaded in now. @type {Map<string, import("../src/services/machine-overload.js").Spell[]>} */
-  const overloads = new Map();
   /** The desk as this computer's page last heard it, and as sent. @type {any} */
   let deskNow = null;
   let deskSaid = "";
@@ -2035,7 +2045,7 @@ async function run() {
       const row = machineRows.find((r) => r.id === k.id);
       const refused = !k.off && !!row?.refused;
       const had = k.off || refused ? null : deskLooks.get(k.id);
-      return { id: k.id, name: k.name, status: k.off ? "disconnected" : (row?.status ?? "reconnecting"), refused, color: colorOf(k), icon: iconOf(k), rows: had?.rows ?? { needs: [], works: [], done: [] }, recent: had?.recent ?? [], overload: k.off || refused ? [] : (overloads.get(k.id) ?? []), flags: had?.flags ?? [] };
+      return { id: k.id, name: k.name, status: k.off ? "disconnected" : (row?.status ?? "reconnecting"), refused, color: colorOf(k), icon: iconOf(k), rows: had?.rows ?? { needs: [], works: [], done: [] }, recent: had?.recent ?? [], flags: had?.flags ?? [] };
     }),
   });
   /** The desk told to this computer's page — Filament's own page in the harness window — where it moved. */
@@ -2099,7 +2109,7 @@ async function run() {
       // What it is overloaded in, until its stream is down: what stands then is said by its next hello.
       if (f.type === "hello" || f.type === "overload" || f.type === "down") {
         overloads.set(f.machine, ("spells" in f && f.spells) || []);
-        tellDesk();
+        rail?.paint();
       }
     },
   });

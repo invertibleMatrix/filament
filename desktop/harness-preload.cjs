@@ -199,6 +199,11 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   /** The popover opened under the chip, at its rectangle in the page's pixels. @param {{ x: number, y: number, width: number, height: number }} rect */
   open: (rect) =>
     ipcRenderer.send("filament:machines-open", { x: Number(rect?.x) || 0, y: Number(rect?.y) || 0, width: Number(rect?.width) || 0, height: Number(rect?.height) || 0 }),
+  /**
+   * What this computer is overloaded in, as its Filament tells this page, and whether the person wants a machine's
+   * overload said at all: for the chip and the popover (lib/rail.js `railRows`). @param {{ said: boolean, spells: any[] }} o
+   */
+  overload: (o) => ipcRenderer.send("filament:machines-overload", { said: o?.said !== false, spells: Array.isArray(o?.spells) ? o.spells.slice(0, 3) : [] }),
   /** The chip's state as it moves, and once now. @param {(state: any) => void} fn @returns {() => void}  stops hearing it */
   onState: (fn) => {
     const heard = (/** @type {any} */ _e, /** @type {any} */ s) => fn(s);

@@ -43,7 +43,7 @@ export function hereDetail(p, kit) {
       !s.device && !elsewhere ? go(m, "Chats others may watch", "Who asks to watch a chat here, and who watches one now", p.watchers) : null)] : null,
     kit.leaf("server.awake") && !view ? [sec(m, "Sleep"), card(m, row(m, { label: "Stay awake while chats work", path: "server.awake", sub: awakeWords(s.awake, String(kit.value("server.awake"))),
       end: segments(m, { label: "Stay awake while chats work", value: String(kit.value("server.awake")), options: [...AWAKE_CHOICES], onChange: (v) => void kit.setField("server.awake", v) }) }))] : null,
-    warns ? [sec(m, "In the left bar"), card(m, row(m, { label: "Say when a machine is overloaded", path: "ui.desk.overload", sub: "A card when memory, CPUs or a disk run out while chats work there, with the chats to move away",
+    warns ? [sec(m, "Load"), card(m, row(m, { label: "Say when a machine is overloaded", path: "ui.desk.overload", sub: "A mark on the Machines button when memory, CPUs or a disk run out while chats work there",
       end: toggle(m, { label: "Say when a machine is overloaded", on: kit.value("ui.desk.overload") === true, onChange: (on) => void kit.setField("ui.desk.overload", on) }) }))] : null,
     live.yours().length && !view ? foot(m, press(m, "Leave your machines…", () => void acts.leaveYours(), { red: true }), m("span", { class: "pt-d" }, "Before you sell it or give it away.")) : null,
   ];

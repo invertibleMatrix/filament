@@ -24,7 +24,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Programs on this computer", words: "server.loopbackTrust loopback trust owner key token legacy local programs scripts other accounts security calls without the owner key curl command line api", start: "here" },
   { label: "Chats others may watch", words: "thread views requests read-only watch remote threads approve deny end", start: "here" },
   { path: "server.awake", label: "Stay awake while chats work", words: "sleep asleep suspend standby hibernate power battery plugged in keep awake caffeinate lid energy", start: "here" },
-  { path: "ui.desk.overload", label: "Say when a machine is overloaded", words: "cpu memory disk full busy load slow card move chat", start: "here" },
+  { path: "ui.desk.overload", label: "Say when a machine is overloaded", words: "cpu memory disk full busy load slow mark badge machines button", start: "here" },
   { label: "Leave your machines", also: ["Leave your machines…"], words: "group mine own machines forget sell give away remove this machine", start: "here" },
   { label: "This device", words: "sign out remote", start: "here" },
   { label: "A computer with Filament", words: "add a machine link pair code another computer workstation laptop connect", start: "add" },
