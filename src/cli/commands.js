@@ -1101,7 +1101,7 @@ export const COMMANDS = [
       "filament chats show <id>           show who is running a turn, its model and start time, the check Filament runs, the project, folder and move receipt",
       "filament chats changes <id> [turn]   list a turn’s saved changes and files with uncertain authorship",
       "filament chats tools <id> [turn]   inspect saved tool outcomes in a turn (latest by default), without inputs or output",
-      "filament chats made <id>           list what the chat made, artifacts and drawings, and how many pictures its agent looked at in each turn, as the line over the message box does; what you closed there is marked",
+      "filament chats made <id>           list what the chat made, artifacts and drawings, and how many pictures its agent looked at in each turn, as the line over the message box does; what you cleared there is marked",
       "filament chats cache <id>          inspect the latest turn’s cache counts, rewrites and reasoning refusals",
       "filament chats window <id>         what fills its coding agent's context window: the agent's own, each thing Filament put in and when, messages and tool work, and what every compaction left and got back",
       "filament chats context <id> [retry]  show the count after compaction, the turns the active window holds after an agent's own compaction, writer, calls and price, or let the same model try again at the next compaction",
