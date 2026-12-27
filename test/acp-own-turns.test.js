@@ -1192,6 +1192,23 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     }
     assert.deepEqual(promptsOf().slice(-2).map((p) => p.split(PAD_HEAD).length - 1), [1, 0], promptsOf().slice(-2).join("\n=====\n"));
   });
+  test("a prompt that fails with nothing to show the agent kept it, right after words between turns: they stand for no answer to it, so what it carried is said again", async () => {
+    const id = await session();
+    asks.hold = id;
+    const { graphs } = /** @type {any} */ (shim.app);
+    const promptsOf = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.sessionId === convOf(id).sessionId).map((l) => String(l.prompt));
+    try {
+      await turn(id, "~wake please");
+      await until(() => asks.held.length > 0 || null, "the cycle's ask");
+      assert.ok(graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" }).ok);
+      await turn(id, "~spent");
+      await turn(id, "hello again");
+    } finally {
+      asks.held.splice(0);
+      asks.hold = "";
+    }
+    assert.deepEqual(promptsOf().slice(-2).map((p) => p.split(PAD_HEAD).length - 1), [1, 1], promptsOf().slice(-2).join("\n=====\n"));
+  });
 
   // (fails before: yes — what the cycle spent waited on the conversation for its own turn, which never came, and the
   // chat's next turn booked none of it: that turn's record kept 64/16, an estimate of its own words alone)

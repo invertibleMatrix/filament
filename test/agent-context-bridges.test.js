@@ -1460,6 +1460,33 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.equal(heard(up.id, "thread/resume").length, 2, "an open names its going too");
   });
 
+  // A thread kept by a Filament from before one knew when an agent reads its files again: a compaction asked for by hand,
+  // the first thing after the restart, opens it, and Codex reads them there.
+  test("a kept thread opened first by a compaction lets go of what Codex had read of its instruction files", async () => {
+    const up = upstream("cx-kept-pin"), file = join(dir, "codex-kept-pin.json");
+    const first = new CodexBridge({ log: quiet, stateFile: file });
+    const pin = { "agents.md": { file: "AGENTS.md", hash: "one" } };
+    const { body, context } = prepared("hello");
+    context.own = { used: pin, now: () => pin, blocks: () => [], at: 0, count: 0, again: ["load"] };
+    try {
+      await first.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "chat", onEvent: quiet, mcpBase: MCP_BASE, context });
+      await until(() => existsSync(file) && readFileSync(file, "utf8").includes('"agents.md"'), "the thread kept with what it read");
+    } finally {
+      first.shutdown();
+    }
+    const kept = JSON.parse(readFileSync(file, "utf8"), (key, value) => (key === "again" ? undefined : value));
+    writeFileSync(file, JSON.stringify(kept));
+    const second = new CodexBridge({ log: quiet, stateFile: file });
+    try {
+      await second.compactOwn({ upstream: up, conversationId: "chat", base: 0, keep: "", fork: false, record: () => 5 });
+      const given = [...second.convs.values()].at(-1)?.given;
+      assert.ok(given);
+      assert.equal(given.own, undefined, "the next turn takes what it reads as it opens");
+    } finally {
+      second.shutdown();
+    }
+  });
+
   test("a briefing that leaves is said gone once, stays gone after manual compaction and returns whole when enabled", async () => {
     const up = upstream("cx-briefing-gone");
     await turn(up, "hello");

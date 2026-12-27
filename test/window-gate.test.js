@@ -4,25 +4,36 @@
 // to work out all the failure cases as well that might end up causing any bloats without breaking any cache"): turns
 // refused, a long message its provider refuses until its wall lifts, compactions in a turn, under a turn that then fails, mid-turn and by the person's word, a stopped turn, a
 // restart, plain turns after, and a change of model between turns and inside one ("i could confidently change the model at
-// runtime"). On each agent, whatever the day brings: nothing stands twice in a window; its scratch pad
-// is said whole once a window; what comes back after a compaction stays under a fixed weight; a plain turn whose work has
-// not moved carries the person's words alone; and what the provider caches is left as it was.
+// runtime"). On each agent, whatever the day brings: nothing stands twice in a window, memory and a failed thread among
+// what is said; its scratch pad is said whole once a window; what Filament says in a window stays under a fixed weight; a
+// plain turn whose work has not moved carries the person's words alone; and what the provider caches — the standing words,
+// the tools, the requests before — is left as it was.
+// What it covers, by name, so that a change of any of them runs it (scripts/covering-tests.mjs):
+// src/adapters/agents/acp/bridge.js, src/adapters/agents/acp/prompt.js, src/adapters/agents/acp/updates.js,
+// src/adapters/agents/codex/bridge.js, src/adapters/agents/cursor-sdk.js, src/adapters/agents/compactions.js,
+// src/adapters/agents/turn-bridge.js, src/app/acp-turn.js, src/app/agent-context.js, src/app/agent/turn.js,
+// src/app/agent/loop.js, src/app/agent/still-open.js, src/app/agent/checkpoint.js, src/app/agent/graph-runner.js,
+// src/app/agent/envelopes.js, src/app/agent/instructions.js, src/app/sessions/service.js, src/app/sessions/agent-line.js,
+// src/app/sessions/compaction.js, src/app/sessions/compactor.js, src/app/sessions/compose.js, src/app/sessions/reattach.js,
+// src/core/task-graph.js, src/core/kept-rules.js, src/services/memory/brain.js.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { PROMPT_HEAD } from "../src/adapters/agents/context.js";
-import { LEFT_HEAD, PAD_CHANGED, PAD_HEAD, PAD_OVER, padAfter } from "../src/core/task-pad.js";
+import { LEFT_HEAD, PAD_CHANGED, PAD_HEAD, PAD_OVER, padAfter, padText } from "../src/core/task-pad.js";
 import { estimateTokens } from "../src/core/tokens.js";
+import { projectOf } from "../src/services/memory/brain.js";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { callsIn } from "./helpers/fake-calls.js";
+import { pathToFileURL } from "node:url";
 import { NODE } from "./helpers/runtime.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { saidTwice, weightOf, windowsIn } from "./helpers/windows.js";
 
-/** The most that comes back after a compaction: the person's 40 rules here, the pad, the newest checkpoints, what is open. */
-const HAND_BACK = 3_200;
+/** What the person's memory holds of the project: facts and rules, as a briefing says them. */
+const MEMORIES = Array.from({ length: 12 }, (_, i) => `The project's part number ${i} is built with its own tool, named after the ${["lexer", "parser", "printer"][i % 3]} it serves.`);
 /** What asks something of a turn that starts, said at each while it holds: it is no part of what a window holds once. */
 const NUDGE = /\s*\[Filament: your task graph "Ship the lexer", as this turn starts:\n- t\d+ has run \d+ turns [^\n]*\]/g;
 /** What stands for a long message tried again: the try's own prompt, it is no repeat. */
@@ -51,6 +62,7 @@ async function dayOn(model) {
   let answers = 0;
   const up = await fakeUpstream(async (call) => {
     const usage = { input_tokens: 10, output_tokens: 5 };
+    if (call.body?.model === "thread-model") return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "this part cannot be done as it is asked" } } };
     if (JSON.stringify(call.body || {}).includes("compaction summaries")) return anthropicReply(readFileSync(at("summary"), "utf8"), { model: "m-1", usage });
     const last = JSON.stringify(call.body?.messages?.at(-1) || "");
     if (!last.includes("~looptool") || last.includes('"tool_result"')) return anthropicReply(`Answer ${++answers}: ${"it says what was done. ".repeat(300)}`, { model: "m-1", usage });
@@ -60,13 +72,18 @@ async function dayOn(model) {
   });
   /** An agent over ACP, logging what it is handed. @param {string} id @param {Record<string, string>} env */
   const acp = (id, env) => ({ id, name: id, type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: at(`${id}.jsonl`), FAKE_ACP_SEEN: at(`${id}-seen.jsonl`), FAKE_ACP_OWN_COMPACT: "1", FAKE_ACP_SUMMARY: at("own-summary"), ...env }, cwdDefault: projDir, permissions: "allow-all", hints: false } });
+  // Cursor's SDK runs in this process: its fake reads where to log from the environment.
+  Object.assign(process.env, { FAKE_SDK_LOG: at("cur-seen.jsonl"), FAKE_SDK_WALL: at("wall") });
   const configure = (/** @type {any} */ cfg) => {
     cfg.upstreams = [
+      { id: "cur", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
       acp("own", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_CLAUDE_VERSION: "0.114.0", FAKE_ACP_STEP_GATE: at("step"), FAKE_ACP_WALL: at("wall") }),
       { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: at("cx.jsonl"), FAKE_CODEX_SEEN: at("cx-seen.jsonl"), FAKE_CODEX_HISTORY: at("cxhist"), FAKE_CODEX_WALL: at("wall") }, cwdDefault: projDir, permissions: "allow-all" } },
       { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
     ];
     cfg.routes = [
+      { match: "cur/*", upstream: "cur", upstreamModel: "{1}", enabled: true },
+      { match: "thread-model", upstream: "m", upstreamModel: "thread-model", enabled: true },
       { match: "own/*", upstream: "own", upstreamModel: "{1}", enabled: true },
       { match: "cx/*", upstream: "cx", upstreamModel: "{1}", enabled: true },
       { match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true },
@@ -75,8 +92,11 @@ async function dayOn(model) {
     cfg.experimental = { ...cfg.experimental, askHandoff: false, askCompaction: false };
     cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
   };
-  const start = () => startApp({ configure, dataDir: at("data"), keep: true });
+  const start = () => startApp({ configure, dataDir: at("data"), keep: true, memory: true, overrides: { cursorSdkLoader: () => import(pathToFileURL(join(FIXTURES, "fake-cursor-sdk.mjs")).href) } });
   let shim = await start();
+  const memory = /** @type {any} */ (shim.app).memory;
+  for (const [i, text] of MEMORIES.entries()) await memory.scope({ role: "owner", project: projectOf({ cwdHint: projDir }).id }).remember(text, { kind: i % 4 ? "fact" : "rule" });
+  await memory.brain.outbox.drain();
   const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { context: { compaction: { model: "m-1", mode: "auto" } } } } });
   const id = String((await made.json()).id);
   const chat = `/api/sessions/${encodeURIComponent(id)}`;
@@ -101,6 +121,14 @@ async function dayOn(model) {
       const r = await shim.api(`${chat}/turns`, { method: "POST", body: { content, stream: false, ...more } });
       const text = await r.text();
       assert.equal(r.status, status, `${content}: ${text.slice(0, 400)}`);
+    },
+    /** A thread of the chat's whose turn fails. */
+    threadFails: async () => {
+      const { sessions } = /** @type {any} */ (shim.app);
+      const thread = sessions.create({ cwd: projDir, model: "agent/thread-model", title: "The docs of the lexer", preset: "plain", thread: id }).id;
+      await (await shim.api(`/api/sessions/${thread}/turns`, { method: "POST", body: { content: "Write them.", stream: false } })).text();
+      await until(() => sessions.threadsOpen(id)[0]?.failed || null, "the thread's failure");
+      return thread;
     },
     /** The scratch pad as it stands now. */
     pad: () => String(/** @type {any} */ (shim.app).graphs.where(id)),
@@ -128,28 +156,33 @@ async function dayOn(model) {
     end: async () => {
       await shim.stop();
       await up.close();
+      delete process.env.FAKE_SDK_LOG;
+      delete process.env.FAKE_SDK_WALL;
       await removeDirs(root);
     },
   };
 }
 
-/** What each window of the day must be. @param {import("./helpers/windows.js").Window[]} windows */
-function holds(windows) {
+/** What each window of the day must be, and hold of Filament's in tokens at most. @param {import("./helpers/windows.js").Window[]} windows @param {number} most */
+function holds(windows, most) {
   for (const [i, w] of windows.entries()) {
     const said = { ...w, parts: w.parts.map((p) => ({ ...p, text: bare(p.text) })) };
     const where = `window ${i + 1}, ${w.after === "open" ? "as the session opened" : "after a compaction"}`;
     const twice = saidTwice(said);
     assert.deepEqual(twice, [], `${where}: ${twice.reduce((n, x) => n + x.tokens, 0)} tokens stand twice`);
     assert.equal(times(said.parts.map((p) => p.text).join("\n"), PAD_HEAD), 1, `${where}: its scratch pad whole, once`);
-    if (w.after === "compacted") for (const p of said.parts) assert.ok(weightOf(p) <= HAND_BACK, `${where}: a ${p.what} of ${weightOf(p)} tokens`);
+    const weight = weightOf(said.parts.map((p) => ({ ...p, text: p.text.replace(REPORT, "") })));
+    assert.ok(weight <= most, `${where}: ${weight} tokens`);
   }
 }
 
 describe("a day on a coding agent", () => {
   /** How each agent is made to do what the day brings. */
   const WAYS = /** @type {const} */ ({
-    own: { model: "own/fake-a", refused: "~refused", failsCompacted: "~compact ~refused", midTurn: `~rawmcp ~compactthen ~mcpcall tasks ${JSON.stringify({ action: "find", words: "zebra" })}`, runs: "~waitfor never", opened: /^session\/(new|resume|load)$/ },
-    cx: { model: "cx/gpt-6-astra", refused: "~fail", failsCompacted: "~fail-compact", midTurn: "~compact ~aftercall", runs: "~slow", opened: /^thread\/(start|resume)$/ },
+    own: { model: "own/fake-a", most: 3_600, refused: "~refused", failsCompacted: "~compact ~refused", midTurn: `~rawmcp ~compactthen ~mcpcall tasks ${JSON.stringify({ action: "find", words: "zebra" })}`, runs: "~waitfor never", opened: /^session\/(new|resume|load)$/ },
+    cx: { model: "cx/gpt-6-astra", most: 3_600, refused: "~fail", failsCompacted: "~fail-compact", midTurn: "~compact ~aftercall", runs: "~slow", opened: /^thread\/(start|resume)$/ },
+    // It has no way to compact by the person's word but Filament's, and no standing words of its own: each window opens with them.
+    cur: { model: "cur/composer-2.5", most: 9_400, refused: "~fail", failsCompacted: "~compact ~fail", midTurn: `~compact ~ctool tasks ${JSON.stringify({ action: "find", words: "zebra" })}`, runs: "~hang", opened: null },
   });
   for (const [who, way] of Object.entries(WAYS))
     test(`${who}: nothing stands twice in any window, each compaction is followed by one hand-back of a fixed weight, and a plain turn carries the person's words alone`, async () => {
@@ -169,14 +202,15 @@ describe("a day on a coding agent", () => {
         await day.say("on from the summary");
         await day.say("~compact go");
         await day.say("four");
+        const failed = await day.threadFails();
         await day.say(way.failsCompacted, 502);
         await day.say("five");
         await day.say(way.midTurn);
         await day.say("six");
-        await day.post("/compact", { way: "own" });
+        if (way.opened) await day.post("/compact", { way: "own" });
         await day.say("seven");
         const stopped = day.say(way.runs);
-        await until(() => callsIn(day.at(`${who}-seen.jsonl`)).some((/** @type {any} */ l) => l.what === "prompt" && String(l.text).includes(way.runs)), "the turn to stop running");
+        await until(() => callsIn(day.at(`${who}-seen.jsonl`)).some((/** @type {any} */ l) => (l.what === "prompt" || l.event === "send") && String(l.text).includes(way.runs)), "the turn to stop running");
         await day.post("/stop", {});
         await stopped;
         await day.say("eight");
@@ -187,9 +221,10 @@ describe("a day on a coding agent", () => {
         for (let i = 0; i < 6; i++) await day.say(`plain ${i}`);
 
         const windows = day.windows();
-        assert.equal(windows.length, 6, "one as each of the two sessions opened, one after each of the four compactions, and none for the restart");
+        assert.equal(windows.length, way.opened ? 6 : 5, "one as each of the two sessions opened, one after each compaction, and none for the restart");
         for (const [i, w] of windows.entries()) if (i) assert.equal(times(w.parts.map((p) => p.text).join("\n"), "rule of the person's number 7:"), 1, `window ${i + 1}: the person's rules once`);
-        holds(windows);
+        holds(windows, way.most);
+        assert.ok(windows.slice(1).some((w) => w.parts.some((p) => p.text.includes(`[thread:${failed}:failed:1]`))), "the thread that failed is told");
         assert.equal(times(windows[0].parts.map((p) => p.text).join("\n").replace(AGAIN, "<again>"), "<again>"), 4, "each try after the first points at the message");
         // A turn whose work has not moved: the person's words, and nothing Filament said before.
         const last = windows.at(-1)?.parts.map((p) => bare(p.text).trim()).filter(Boolean) || [];
@@ -201,9 +236,16 @@ describe("a day on a coding agent", () => {
         assert.ok(times(news, PAD_CHANGED) === 1 && !news.includes(PAD_HEAD) && news.includes("\nDone: 21 of 60 tasks. "), news);
         assert.ok(estimateTokens(news) < 350, `${estimateTokens(news)} tokens for a task done`);
         // What the provider caches ahead of the conversation went the same as the session opened and as the restart took it up.
-        const heads = callsIn(day.at(`${who}.jsonl`)).filter((/** @type {any} */ c) => way.opened.test(c.method)).map((/** @type {any} */ c) => String(c.system ?? c.params?.developerInstructions ?? ""));
-        assert.ok(heads.length >= 2 && heads[0].length > 1000, `${heads.length} openings`);
-        assert.equal(new Set(heads).size, 1, "the instructions its session opens with, byte for byte");
+        const { opened } = way;
+        if (opened) {
+          const heads = callsIn(day.at(`${who}.jsonl`)).filter((/** @type {any} */ c) => opened.test(c.method)).map((/** @type {any} */ c) => String(c.system ?? c.params?.developerInstructions ?? ""));
+          assert.ok(heads.length >= 2 && heads[0].length > 1000, `${heads.length} openings`);
+          assert.equal(new Set(heads).size, 1, "the instructions its session opens with, byte for byte");
+        }
+        // Its tools stand ahead of them all, with what Filament's server says of itself.
+        const tools = callsIn(day.at(`${who}-seen.jsonl`)).filter((/** @type {any} */ l) => l.what === "open" || l.event === "create" || l.event === "resume").map((/** @type {any} */ l) => JSON.stringify([l.tools, l.customTools, l.disallowedTools, l.claude?.tools, l.claude?.disallowedTools, l.servers, l.mcpInstructions]));
+        assert.ok(tools.length >= 2, `${tools.length} openings`);
+        assert.equal(new Set(tools).size, 1, "the tools its session opens with, byte for byte");
       } finally {
         await day.end();
       }
@@ -214,8 +256,9 @@ describe("a day on Filament's own loop", () => {
   test("each request holds its scratch pad once, nothing twice, and begins with the request before it byte for byte, a compaction aside", async () => {
     const day = await dayOn("m-1");
     try {
-      /** The loop's requests so far, what the cache reads of them. */
-      const requests = () => day.up.received.map((/** @type {any} */ x) => x.body).filter((/** @type {any} */ b) => (b?.tools || []).length).map((/** @type {any} */ b) => JSON.parse(JSON.stringify(b.messages, (k, v) => (k === "cache_control" ? undefined : v))));
+      /** The loop's requests so far, what the cache reads of them: the tools and the standing words, then the messages. */
+      const bodies = () => day.up.received.map((/** @type {any} */ x) => x.body).filter((/** @type {any} */ b) => (b?.tools || []).length).map((/** @type {any} */ b) => JSON.parse(JSON.stringify({ tools: b.tools, system: b.system, messages: b.messages }, (k, v) => (k === "cache_control" ? undefined : v))));
+      const requests = () => bodies().map((b) => b.messages);
       /** What of a request Filament or the person said, a part a block. @param {any[]} messages */
       const saidIn = (messages) => messages.filter((m) => m.role === "user").flatMap((m) => (Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }])).filter((b) => b.type === "text").map((b) => ({ what: "prompt", text: bare(String(b.text)) }));
       /** @param {string} at */
@@ -224,6 +267,8 @@ describe("a day on Filament's own loop", () => {
         const parts = saidIn(messages);
         assert.deepEqual(saidTwice({ session: "", after: "open", parts }), [], at);
         assert.equal(times(parts.map((p) => p.text).join("\n"), PAD_HEAD), 1, `${at}: its scratch pad whole, once`);
+        // Right after a summary the chat's own last reply comes back too, once: about 1,700 tokens in this day.
+        assert.ok(weightOf(parts) <= 5_000, `${at}: ${weightOf(parts)} tokens of Filament's`);
         return messages;
       };
       let before = null;
@@ -244,9 +289,12 @@ describe("a day on Filament's own loop", () => {
       await day.say("six");
       const six = check("six");
       assert.ok(six.length < five.length, "the turns before it went into a summary");
+      assert.equal(times(saidIn(six).map((p) => p.text).join("\n"), "rule of the person's number 7:"), 1, "the person's rules, once");
       await day.restart();
       await day.say("seven");
       assert.deepEqual(check("seven").slice(0, six.length), six, "a restart changes nothing of what was sent");
+      const ahead = bodies().map((b) => JSON.stringify([b.tools, b.system]));
+      assert.ok(ahead.length >= 7 && new Set(ahead).size === 1, `the tools and the standing words ahead of them all, byte for byte: ${new Set(ahead).size}`);
     } finally {
       await day.end();
     }
@@ -270,15 +318,17 @@ describe("a change of the chat's model", () => {
       const body = day.up.received.map((/** @type {any} */ x) => x.body).filter((/** @type {any} */ b) => (b?.tools || []).length).at(-1);
       return body.messages.filter((/** @type {any} */ m) => m.role === "user").flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }])).filter((/** @type {any} */ b) => b.type === "text").map((/** @type {any} */ b) => ({ what: "prompt", text: String(b.text) }));
     };
+    /** Whether a part's print is of its being told empty, which a pad shows by leaving it out. @param {string} label @param {unknown} print */
+    const empty = (label, print) => padAfter(null, padText([`${label} nothing now`]))?.[label] === print;
     /** What a model that read `texts` in order holds of the pad, its checkpoints aside. @param {string[]} texts */
-    const heldOf = (texts) => Object.fromEntries(Object.entries(texts.reduce((/** @type {any} */ held, t) => padAfter(held, t), null) || {}).filter(([label]) => !label.startsWith("- ")));
+    const heldOf = (texts) => Object.fromEntries(Object.entries(texts.reduce((/** @type {any} */ held, t) => padAfter(held, t), null) || {}).filter(([label, print]) => !label.startsWith("- ") && !empty(label, print)));
     /** @param {string} who @param {string} at */
     const knows = (who, at) => {
       const parts = partsOf(who).map((p) => ({ ...p, text: bare(p.text) }));
       const all = parts.map((p) => p.text).join("\n");
       const now = heldOf([day.pad()]);
       const held = heldOf(parts.map((p) => p.text));
-      for (const [label, print] of Object.entries(now)) assert.equal(held[label], print, `${at}: ${who} holds "${label}" as it stands`);
+      for (const label of new Set([...Object.keys(now), ...Object.keys(held)])) assert.equal(held[label], now[label], `${at}: ${who} holds "${label}" as it stands`);
       assert.equal(times(all, PAD_HEAD), 1, `${at}: ${who} holds its scratch pad whole, once`);
       assert.equal(times(all, "rule of the person's number 7:"), 1, `${at}: ${who} holds the person's rules, once`);
       assert.ok(all.includes("what was found in 22 and what is next."), `${at}: ${who} holds the newest checkpoint`);
@@ -318,8 +368,9 @@ describe("a change of the chat's model", () => {
         knows(who, `move ${i}`);
         heard(who, `move ${i}`);
         if (back && who !== "m-1") {
-          // What the turns it missed said is the conversation; the rest is what Filament hands it.
-          const handed = partsOf(who).slice(n).map((p) => bare(p.text)).join("\n").split(/\n(?=\[Filament handed these over )/).at(-1) || "";
+          // What the turns it missed said is the conversation (Codex takes it as history); the rest is Filament's.
+          const handed = partsOf(who).slice(n).filter((p) => p.what !== "history").map((p) => bare(p.text)).join("\n").replace(/Meanwhile, this conversation continued with another assistant [^]*?\n---\nLatest user message:\n/, "");
+          assert.ok(handed.includes("[Filament handed these over "), handed);
           assert.ok(estimateTokens(handed) <= RETURN, `move ${i}: ${estimateTokens(handed)} tokens handed to a side that held the chat: ${handed}`);
         }
         // The work moves while this side has it: the next one is told what changed.
@@ -454,11 +505,17 @@ describe("a change of the chat's model", () => {
 test("the gate sees what it is for: a line said twice, a second pad, a hand-back too heavy", () => {
   const line = "This line of Filament's is long enough that no agent needs to read it a second time.";
   const pad = `${PAD_HEAD}\nThe aim: x`;
-  /** @param {string[]} texts */
-  const windowOf = (...texts) => [/** @type {const} */ ({ session: "s", after: "compacted", parts: texts.map((text) => ({ what: "prompt", text })) })].map((w) => ({ ...w, parts: [...w.parts] }));
-  holds(windowOf(pad, line));
-  assert.throws(() => holds(windowOf(pad, line, `more\n${line}`)), /tokens stand twice/);
-  assert.throws(() => holds(windowOf(pad, pad)), /stand twice|whole, once/);
-  assert.throws(() => holds(windowOf(line)), /whole, once/);
-  assert.throws(() => holds(windowOf(`${pad}\n${"one word after another ".repeat(3000)}`)), /a prompt of \d+ tokens/);
+  /** @param {string[]} texts @returns {import("./helpers/windows.js").Window[]} */
+  const windowOf = (...texts) => [{ session: "s", after: "open", parts: texts.map((text) => ({ what: "prompt", text })) }];
+  const see = (/** @type {import("./helpers/windows.js").Window[]} */ w) => holds(w, 3_600);
+  see(windowOf(pad, line));
+  assert.throws(() => see(windowOf(pad, line, `more\n${line}`)), /tokens stand twice/);
+  assert.throws(() => see([{ ...windowOf(pad, line)[0], system: `The project's rules:\n${line}` }]), /tokens stand twice/, "in its standing words and in a prompt");
+  const short = "- write the lexer, half done\n- write the parser, waiting\n- write the printer, waiting";
+  assert.throws(() => see(windowOf(pad, short, `again\n${short}`)), /tokens stand twice/, "short lines, a block of them");
+  assert.throws(() => see(windowOf(pad, pad)), /stand twice|whole, once/);
+  assert.throws(() => see(windowOf(line)), /whole, once/);
+  const third = (/** @type {number} */ n) => Array.from({ length: 60 }, (_, i) => `Word ${n}.${i} of what was handed back, one line after another, none of them twice.`).join("\n");
+  see(windowOf(pad, third(1)));
+  assert.throws(() => see(windowOf(pad, third(1), third(2), third(3), third(4))), /window 1, as the session opened: \d+ tokens/, "four parts, none of them heavy");
 });

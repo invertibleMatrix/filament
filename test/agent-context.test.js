@@ -23,6 +23,7 @@ import {
   UPDATE_HEAD,
   agentCompacted,
   ahead,
+  askedAgain,
   besideAgain,
   besidePrompt,
   compacted,
@@ -983,7 +984,7 @@ describe("after a turn that failed, through the bridge", () => {
         context,
         onEvent: () => {},
       });
-      await (/~(?:refused|apierror|spent|crash)/.test(word) ? assert.rejects(run) : run);
+      await (/~(?:refused|apierror|spent|crash|quietspend)/.test(word) ? assert.rejects(run) : run);
     }
     return readFileSync(log, "utf8").trim().split("\n").map((l) => /pnpm/.test(JSON.parse(l).prompt));
   }
@@ -996,6 +997,7 @@ describe("after a turn that failed, through the bridge", () => {
   test("so does one that failed at its work, Claude's or any agent's that ran a call on it", async () => {
     assert.deepEqual(await tries("failed", ["~apierror", "hello"]), [true, false]);
     assert.deepEqual(await tries("called", ["~callfirst ~spent", "hello"], { claude: false }), [true, false]);
+    assert.deepEqual(await tries("quiet", ["~quietspend", "hello"]), [true, false], "a model call that said nothing, which its result counts");
   });
   // (fails before: yes — the hunt of 12-27: the session opened again from its file with the prompt in it, and heard it all
   // a second time)
@@ -1007,6 +1009,15 @@ describe("after a turn that failed, through the bridge", () => {
   });
   test("and so is one the agent compacted after, before it failed", async () => {
     assert.deepEqual(await tries("compacted", ["~compact ~refused", "hello", "again"]), [true, true, false]);
+  });
+  test("what a failed try left in the session goes with its compaction: the message and its blocks are said whole again", () => {
+    const state = contextState(), blocks = [{ id: "open", text: "[Filament: still open]" }], long = "Fix the lexer's escapes. ".repeat(60);
+    state.asked = askedAgain(state, long, blocks).asked;
+    const held = askedAgain(state, long, blocks);
+    assert.deepEqual([typeof held.words, held.blocks], ["string", []], "pointed at, and none of its blocks said again");
+    compacted(state);
+    const after = askedAgain(state, long, blocks);
+    assert.deepEqual([after.words, after.blocks], [null, blocks]);
   });
 });
 
