@@ -935,6 +935,56 @@ describe("after an agent's compaction during a turn, through the bridge (AC-R4)"
   });
 });
 
+describe("after a turn that failed, through the bridge", () => {
+  /** @type {AcpBridge} */
+  let bridge;
+  let dir = "";
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), "filament-agent-context-"));
+    bridge = new AcpBridge(/** @type {any} */ ({ log: () => {} }));
+  });
+  after(async () => {
+    bridge.shutdown();
+    await removeDirs(dir);
+  });
+  const context = { standing: [{ id: "briefing", text: "The project uses pnpm.", seated: true }], prompt: [] };
+  /** The prompts a chat's agent was sent, one after another; those that fail are the turns `fails` names. @param {string} chat @param {string[]} words @param {{ claude?: boolean }} [o] */
+  async function tries(chat, words, { claude = true } = {}) {
+    const log = join(dir, `${chat}.jsonl`);
+    for (const [i, word] of words.entries()) {
+      const run = bridge.run({
+        upstream: { id: `f-${chat}`, name: "f", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_LOG: log, ...(claude ? { FAKE_ACP_CLAUDE: "1" } : {}) }, cwdDefault: dir, permissions: "allow-all" } },
+        modelId: "fake-a",
+        format: "anthropic",
+        body: { model: "m", max_tokens: 100, messages: [...words.slice(0, i).flatMap((w) => [{ role: "user", content: w }, { role: "assistant", content: "x" }]), { role: "user", content: word }] },
+        conversationId: chat,
+        headers: {},
+        mcpBase: "http://127.0.0.1:9",
+        context,
+        onEvent: () => {},
+      });
+      await (/~(?:refused|apierror|spent)/.test(word) ? assert.rejects(run) : run);
+    }
+    return readFileSync(log, "utf8").trim().split("\n").map((l) => /pnpm/.test(JSON.parse(l).prompt));
+  }
+
+  // (fails before: yes — chat o9oflux7, 12-27: a login refused through eleven tries, each prompt of which Claude Code
+  // kept, held eleven briefings; measured over four days, 56 of them, 176,000 tokens, all after a refusal)
+  test("a turn its provider refused leaves its prompt in Claude's session: the tries after it say the context no more", async () => {
+    assert.deepEqual(await tries("refused", ["~refused", "~refused", "~refused", "hello"]), [true, false, false, false]);
+  });
+  test("so does one that failed at its work, Claude's or any agent's that ran a call on it", async () => {
+    assert.deepEqual(await tries("failed", ["~apierror", "hello"]), [true, false]);
+    assert.deepEqual(await tries("called", ["~callfirst ~spent", "hello"], { claude: false }), [true, false]);
+  });
+  test("a prompt nothing shows the agent kept is said again: another agent's, refused with no word of it", async () => {
+    assert.deepEqual(await tries("unknown", ["~spent", "hello", "again"], { claude: false }), [true, true, false]);
+  });
+  test("and so is one the agent compacted after, before it failed", async () => {
+    assert.deepEqual(await tries("compacted", ["~compact ~refused", "hello", "again"]), [true, true, false]);
+  });
+});
+
 // (fails before: yes — the nudge map of 11-10, c-dupes: a fresh session's seed that brought back where the agent stands
 // on its graph was followed by the same words in its prompt; Codex's thread takes the seed as its history, and the rule
 // is the same)

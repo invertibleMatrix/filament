@@ -2843,6 +2843,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // One held only by another wake owed that is not on its way is "owed": a few such and it is told all the same.
     blocked: (chainId, { restored = false } = {}) => {
       if (sessions.idleHeld(chainId)) return true;
+      // Nothing the chat runs on can take a turn: a check-in would only be refused, and its session keep each one.
+      if (knownHold(chainId)) return "hold";
       if (restored) return false;
       if (wakeComing(chainId)) return true;
       return wakeDue(chainId) || subagents.reportsDue(chainId) || subagents.lettersDue(chainId) || sessions.goalOwed(chainId) ? "owed" : false;

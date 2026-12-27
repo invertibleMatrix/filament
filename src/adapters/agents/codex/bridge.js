@@ -31,7 +31,7 @@ import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../..
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, describeToolCall, givenTo, isPolicy, mcpAddress, policyRefused, preToolDecision } from "../turn-bridge.js";
-import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
+import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, readAgain, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
 import { filamentsDoor } from "../acp/toolset.js";
@@ -2076,6 +2076,8 @@ export class CodexBridge extends TurnBridge {
       };
       const resumed = await proc.request("thread/resume", { threadId: conv.sessionId, cwd: conv.cwd, excludeTurns: true, ...conv.opened }, 0, signal);
       conv.threadSpeed = speedOf(resumed?.serviceTier);
+      if (!proc.held.has(conv.sessionId)) readAgain(conv, "load");
+      proc.held.add(conv.sessionId);
       proc.loaded.add(conv.sessionId);
       proc.opened.set(conv.sessionId, conv.opened);
       this.#op(`resumed a Codex thread on ${upstream.id} (${short(conv.sessionId)})`, {
@@ -2812,6 +2814,8 @@ export class CodexBridge extends TurnBridge {
     /** The thread Codex could not resume, whose new one this turn starts. */
     let resumeLost = "";
     let started = false;
+    /** The thread was opened again in a process that had not held it, which read its AGENTS.md as it did. */
+    let firstHere = false;
     /** The thread was opened again with empty instructions, to let go of the ones its last open named. */
     let unnamed = false;
     const verifyWorker = async (sending = false) => {
@@ -2926,6 +2930,8 @@ export class CodexBridge extends TurnBridge {
       else if (opts.beforePrompt) checkAccount();
       try {
         opened = await proc.request("thread/resume", { threadId: conv.sessionId, cwd: conv.cwd || cwd, excludeTurns: true, ...openSettings }, 0, signal);
+        firstHere = !proc.held.has(conv.sessionId);
+        proc.held.add(conv.sessionId);
         proc.loaded.add(conv.sessionId);
         proc.opened.set(conv.sessionId, openSettings);
         reused = true;
@@ -2967,6 +2973,7 @@ export class CodexBridge extends TurnBridge {
         release(opened);
         turn.requireTemporary(upstream, false);
       }
+      proc.held.add(threadId);
       proc.loaded.add(threadId);
       proc.opened.set(threadId, openSettings);
       started = true;
@@ -3050,9 +3057,9 @@ export class CodexBridge extends TurnBridge {
     conv.given = sentPrompt.given;
     if (started) openedWith(conv.given, opening);
     if (opened && (started || devText || unnamed)) conv.instructed = naming;
-    // What Codex read itself of the instruction files (k5b): a new thread read them now; one loaded again keeps what it
-    // read as it started.
-    ownRead(conv.given, context, started ? "new" : opened ? "load" : null);
+    // What Codex read itself of the instruction files (k5b): a new thread read them now, and so did one a new process
+    // loaded; one opened again in the process that held it may go on with what it read.
+    ownRead(conv.given, context, started ? "new" : firstHere ? "load" : null);
     if (turn.toolsAt?.chain) {
       conv.toolsChain = String(turn.toolsAt.chain);
       conv.toolsBy = turn.toolsAt.by ?? null;

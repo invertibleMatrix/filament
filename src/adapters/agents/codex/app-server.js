@@ -89,6 +89,11 @@ export class CodexProcess extends RpcProcess {
     /** The threads this process has loaded (started or resumed): a turn on one needs no resume. @type {Set<string>} */
     this.loaded = new Set();
     /**
+     * Every thread it has loaded since it started, let go of since or not: Codex reads a thread's AGENTS.md again as a
+     * process first loads it, and one opened again in the same process may go on with what it read. @type {Set<string>}
+     */
+    this.held = new Set();
+    /**
      * What each loaded thread was opened with, Filament's MCP server among it: a fork of the thread for Filament's
      * summary opens with the same (HarnessV3-ACP AC5-4). @type {Map<string, any>}
      */

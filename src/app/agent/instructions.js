@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { markdownUnder, resolveInside } from "../../adapters/tools/fs-fence.js";
 import { globToRegExp } from "../../core/path-glob.js";
 import { keptReads } from "../../services/kept-reads.js";
+import { lineDiff, unifiedPatch } from "../acp-render.js";
 
 export const INSTRUCTIONS_FILE_CAP = 24_000;
 export const INSTRUCTIONS_SESSION_CAP = 12_000;
@@ -66,8 +67,9 @@ export const INSTRUCTIONS_HEADS = Object.freeze({ yours: "# The user's instructi
  *   (`kept`). A listed folder it looked in is marked `folder`, its text its files' paths from it, one a line, in order.
  * @property {import("../../adapters/agents/context.js").OwnPin | null} pin  with `own`: what the agent's own program
  *   reads, as the files stand now (`ownPin`)
- * @property {{ file: string, text: string | null }[]} changed  with `own`: the chat's files the agent read itself that
- *   changed since (`pinned`), each as it reads now, capped as a section is — null for one that is gone
+ * @property {{ file: string, text: string | null, lines?: string }[]} changed  with `own`: the chat's files the agent read itself that
+ *   changed since (`pinned`), each as it reads now, capped as a section is — null for one that is gone —, with the
+ *   lines that changed where they are few (`linesChanged`)
  */
 
 /** A list knob's paths, each a non-empty string. @param {unknown} v @returns {string[]} */
@@ -190,6 +192,32 @@ const capped = (file, text) =>
 const sameKey = (text) => text.replace(/\r\n/g, "\n");
 /** What a pin keeps of a file's text: its hash, line endings aside. @param {string} text */
 const sameOf = (text) => createHash("sha256").update(sameKey(text)).digest("hex").slice(0, 16);
+
+/**
+ * The newest texts agents read themselves, by their hash (`sameOf`): what a file that changed since is told against. A
+ * pin keeps the hash alone, so after a restart, where its agent does not read the file again, the change is told whole.
+ * @type {Map<string, string>}
+ */
+const readTexts = new Map();
+const READ_TEXTS = 200;
+/** @param {string} hash @param {string} text */
+const keepRead = (hash, text) => {
+  readTexts.delete(hash);
+  if (text.length <= INSTRUCTIONS_FILE_CAP) readTexts.set(hash, text);
+  if (readTexts.size > READ_TEXTS) readTexts.delete(/** @type {string} */ (readTexts.keys().next().value));
+};
+/**
+ * The lines of a file that changed since its agent read it, as a patch, where that is less than half of the file: one
+ * line changed is told as that line, not the file again after each compaction that takes the telling. Null where what
+ * it read is not held, or most of it changed.
+ * @param {string} hash  what it read @param {string} text  what it reads now @param {string} file
+ */
+const linesChanged = (hash, text, file) => {
+  const was = readTexts.get(hash);
+  if (was === undefined || text.length > INSTRUCTIONS_FILE_CAP) return null;
+  const { patch } = unifiedPatch(lineDiff(was, text), { file });
+  return patch && patch.length * 2 < text.length ? patch.trimEnd() : null;
+};
 
 /** A path as two spellings of one file compare: Windows names a file the same in any case. @param {string} p */
 const keyOf = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
@@ -336,6 +364,7 @@ export function ownPin(own, root, home = homedir()) {
       const text = textAt(abs);
       if (text == null) continue;
       pin[keyOf(abs)] = { file, hash: sameOf(text) };
+      keepRead(pin[keyOf(abs)].hash, text);
       if (own.imports && hop < IMPORT_HOPS) for (const p of importsOf(text, dirname(abs), home)) if (inside(work, p)) next.push([p, nameOf(p)]);
     }
     wave = next;
@@ -437,7 +466,8 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
     const text = textAt(abs);
     if ((text == null || sameOf(text) !== was.hash) && !saidChanged.has(keyOf(abs))) {
       saidChanged.add(keyOf(abs));
-      changed.push({ file, text: text == null ? null : capped(file, text).trimEnd() });
+      const lines = text == null ? null : linesChanged(was.hash, text, file);
+      changed.push({ file, text: text == null ? null : capped(file, text).trimEnd(), ...(lines ? { lines } : {}) });
     }
     if (text != null) left.push(file);
     return true;

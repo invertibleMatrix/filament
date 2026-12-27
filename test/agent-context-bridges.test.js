@@ -884,6 +884,36 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
       assert.ok(besideAgainIn(join(dir, up.id + ".jsonl")).every(t => !t.includes('kind="briefing"')));
     }));
 
+  // (12-27: threads loaded after a restart held a changed AGENTS.md from Codex and from Filament, and Filament's once more
+  // after each compaction. The catalogue's `again` ends that; a thread opened again in the process that held it, on other
+  // tools, may keep what it read — probed on 0.180.0 —, and is told)
+  test("a changed AGENTS.md: a new process's Codex read it as it loaded the thread, so Filament says nothing; the process that held the thread hears what changed", async () => {
+    const up = upstream("cx-agents-md");
+    let rule = "one";
+    const own = {
+      at: 0, count: 0, again: /** @type {const} */ (["load"]), used: {},
+      now: () => ({ "agents.md": { file: "AGENTS.md", hash: rule } }),
+      blocks: (/** @type {any} */ pin) => (pin["agents.md"].hash === rule ? [] : [{ id: "instructions:changed:AGENTS.md", text: `AGENTS.md changed: rule ${rule}`, gone: "" }]),
+    };
+    const go = async (/** @type {string} */ text, graph = false) => {
+      const { context } = prepared(text, {});
+      await turn(up, text, { context: { ...context, own: { ...own, used: own.now() } } }, graph);
+      return beside(up.id).includes("AGENTS.md changed");
+    };
+    assert.equal(await go("hello"), false);
+    rule = "two";
+    assert.equal(await go("same process"), true);
+    bridge.letGo(up.id);
+    rule = "three";
+    assert.equal(await go("a new process"), false, "Codex says it");
+    await go("~compact");
+    assert.equal(await go("after its compaction"), false, "which holds it");
+    const opened = heard(up.id, "thread/resume").length;
+    rule = "four";
+    assert.equal(await go("other tools, same process", true), true, "Codex may not have read it");
+    assert.equal(heard(up.id, "thread/resume").length, opened + 1, "the thread was opened again");
+  });
+
   test("Codex credits the briefing only when its developer item is accepted, including a cached retry", () =>
     world({}, async w => {
       const up = upstream("cx-briefing-credit", { FAKE_CODEX_INJECT_FAIL: "1" });

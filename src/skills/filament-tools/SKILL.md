@@ -96,7 +96,8 @@ folder from its last commit), unless it may only read, its folder is named, or n
   at most, before it reports.
 - The person sees "Working · 1 command"; the capsule's **Commands** lists each with **Stop**.
 - An agent idle while its command runs gets a check-in after 5 minutes (`sessions.idleWakeMinutes`, Settings › Agent
-  loop › **Check in on an idle agent after**; 0 turns it off), then 10, 20, 40, hourly.
+  loop › **Check in on an idle agent after**; 0 turns it off), then 10, 20, 40, hourly. None goes while the chat's
+  plan is spent or its login refused.
 
 ## Coming back later
 

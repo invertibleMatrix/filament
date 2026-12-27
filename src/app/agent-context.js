@@ -265,7 +265,7 @@ export function instructionsBlocks(block) {
     })),
     ...(block?.changed || []).map((c) => ({
       id: `${INSTRUCTIONS_BLOCK}:changed:${c.file}`,
-      text: `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${c.text == null ? `${c.file} is gone since you last read it yourself: what it said no longer holds.` : `${c.file} changed since you last read it yourself, and this is what holds now. It reads now:\n\n${c.text}`}\n</filament-context>`,
+      text: `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${c.text == null ? `${c.file} is gone since you last read it yourself: what it said no longer holds.` : `${c.file} changed since you last read it yourself, and this is what holds now. ${c.lines ? `These lines changed; the rest holds as you read it:\n\n${c.lines}` : `It reads now:\n\n${c.text}`}`}\n</filament-context>`,
       gone: `${c.file} reads again as you last read it yourself, or this chat no longer names it: what was said of its change no longer holds.`,
     })),
   ];

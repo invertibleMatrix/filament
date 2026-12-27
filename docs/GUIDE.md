@@ -5805,7 +5805,9 @@ Anything that starts a turn first drops the check-in: the command's end, your me
 come-back. So does your **Stop** of its last command in the status popover: nothing is left to ask about, so the chat
 leaves Now's Working at once. A chat you stopped or archived, one of a project you archived, or one whose question waits for you, is never woken for it; a check-in
 whose time finds
-it so — or finds another wake due — is set again for the same wait, so the "checks in again" it promised holds. If the command still runs
+it so — or finds another wake due — is set again for the same wait, so the "checks in again" it promised holds. While
+nothing the chat runs on can take a turn — its plan spent, its login refused —, none goes either: it waits, twice as
+long each time, and comes once a turn can run. If the command still runs
 after the check-in's turn, the next check-in waits twice as long — 10, 20, 40 minutes, then each hour —, so a command
 that hangs all night costs a dozen turns, not a hundred. Anything else that wakes the agent starts it again from 5.
 While a check-in is due, the status capsule's popover says **Checks in** at its time, and Now's row adds "· checks in
@@ -10637,8 +10639,10 @@ own. A change reaches every chat that has not chosen its own from its next reque
   folder, each folder above and its account folder; Cursor CLAUDE.md, CLAUDE.local.md and AGENTS.md, and Antigravity
   AGENTS.md and GEMINI.md, in its own folder — and your words, in its context; one edited meanwhile is said again,
   alone, ahead of its next prompt. What an agent reads itself is taken as it read it: Claude Code as each of its
-  processes opens the session and after each compaction of its own, the others as a new session opens. A file it read
-  that is edited since is told as it reads now, once, ahead of its next prompt; one a file of its own imports since
+  processes opens the session and after each compaction of its own, Codex as each of its processes first loads the
+  thread, the others as a new session opens. A file it read
+  that is edited since is told ahead of its next prompt, once and again after a compaction: the lines that changed,
+  or the file as it reads now where most of it did or Filament restarted since; one a file of its own imports since
   stays Filament's to give until it reads them again. Where Filament cannot tell whether the agent reads a file, it gives it: an agent
   Filament has not probed is given every file. A folder below the chat's tells its instruction files as the agent
   first reads or changes a file there, once until a compaction drops them — Filament's agent with that step's results,

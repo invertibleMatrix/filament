@@ -1602,6 +1602,13 @@ async function handle(m) {
       asst("m3", [{ type: "text", text: "All clean." }]);
       return reply({ stopReason: "end_turn" });
     }
+    // `~refused`: a model call its provider refused (a limit, a login no longer good), as Claude Code says one: a message
+    // of its own in the session's history, then the prompt's failure. Before any word of an answer, or once `~compact` ran.
+    const refused = () => {
+      const words = "You've hit your weekly limit";
+      raw({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { id: "msg_ref", model: "<synthetic>", role: "assistant", content: [{ type: "text", text: words }] } });
+      return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: `Internal error: ${words}`, data: { errorKind: "rate_limit" } } });
+    };
     // Claude compacting its own context mid-turn, as its adapter says it (`compacting`); then the turn goes on.
     if (/~compact\b/i.test(text)) {
       say(sessionId, "agent_message_chunk", "Reading.", "m1");
@@ -1612,6 +1619,7 @@ async function handle(m) {
       auto.end({ pre: 180000, post: 31000, ms: 42000, summary: "Kept: the reading so far." });
       say(sessionId, "agent_message_chunk", "Going on.", "m2");
       asst("m2", [{ type: "text", text: "Going on." }]);
+      if (claude && /~refused\b/i.test(text)) return refused();
       return reply({ stopReason: "end_turn" });
     }
     // Two model calls, each counted on its raw message as Claude's SDK counts it — every block of a call repeats its
@@ -3719,6 +3727,7 @@ async function handle(m) {
       notify(sessionId, { sessionUpdate: "usage_update", used: 310, size: 200000, cost: { amount: 0, currency: "USD" } });
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: the run ended unexpectedly", data: { errorKind: "server_error" } } });
     }
+    if (claude && /~refused\b/i.test(text)) return refused();
     const apiErr = /~apierror(bare|ok)?\b/i.exec(text);
     if (apiErr && claude) {
       const words = "API Error: the model's server failed mid-turn";

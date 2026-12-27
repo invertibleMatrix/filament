@@ -103,7 +103,8 @@ export const idleCutText = () =>
  * `cancel(chat)` drop it. When its time comes, the chat is told (`tell`) only where a command still runs, the setting is
  * still on, and nothing keeps it from being woken (`blocked`: the person stopped or archived it, a question waits,
  * another wake is due or on its way) — a block sets it again for the next wait, as the check-in before promised; one that is only
- * another wake owed that nothing sends (`blocked` says "owed") does so OWED_HOLDS times in a row at most. `changed`
+ * another wake owed that nothing sends (`blocked` says "owed") does so OWED_HOLDS times in a row at most; one that the
+ * chat's account or provider can take no turn now ("hold") waits twice as long each, as a check-in told does. `changed`
  * hears each chat's timer as it is set, spent or dropped, for the page and for what the chat keeps (`kept`). A timer armed again
  * after a restart (`restore`) whose commands that restart ended tells the agent so (`idleGoneText`, kind "exit": their
  * end came) — `blocked` then asked with `restored`, as the restart's own word of them waits untold
@@ -111,7 +112,7 @@ export const idleCutText = () =>
  * (server.js `overrides.idleWakeMinuteMs`) — or each chat's, where a stage gives only the chats it checks in on a short
  * one (test/parity/stage.js). `clock`: what its timers wait on and the time they read (core/ports.js `WakeClock`),
  * the system's but where a test holds it still (server.js `overrides.wakeClock`).
- * @param {{ minutes: () => unknown, running: (chat: string) => IdleCommand[], blocked?: (chat: string, o?: { restored?: boolean }) => boolean | "owed",
+ * @param {{ minutes: () => unknown, running: (chat: string) => IdleCommand[], blocked?: (chat: string, o?: { restored?: boolean }) => boolean | "owed" | "hold",
  *   tell: (chat: string, note: { id: string, text: string, commands: IdleCommand[], kind?: "idle" | "exit" }) => void,
  *   changed?: (chat: string, wake: IdleWake | null) => void, clock?: import("../../core/ports.js").WakeClock, log?: (level: string, msg: string) => void, minuteMs?: number | ((chat: string) => number) }} o
  */
@@ -191,8 +192,9 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
     if (owedRun) owedHeld.set(chat, owedRun);
     else owedHeld.delete(chat);
     if (held && owedRun <= OWED_HOLDS) {
+      if (held === "hold") streak.set(chat, (streak.get(chat) ?? 0) + 1);
       const again = arm(chat, base, gone ? a.commands : commands, { since: a.since, ...(a.restored ? { id: a.id } : {}), restored: gone });
-      log("info", `sessions: ${chat} idle ${a.waitMin} min with a command running, and not woken for it (stopped, archived, asking, or another wake comes): checked again in ${again.minutes} min`);
+      log("info", `sessions: ${chat} idle ${a.waitMin} min with a command running, and not woken for it (${held === "hold" ? "nothing it runs on can take a turn now" : "stopped, archived, asking, or another wake comes"}): checked again in ${again.minutes} min`);
       return;
     }
     if (owedRun) {

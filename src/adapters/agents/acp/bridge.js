@@ -7098,6 +7098,27 @@ export class AcpBridge extends TurnBridge {
     const overtaken = !queued && !profile.steering && profile.promptSteers
       ? { sent: /** @type {Promise<any>[]} */ ([]), read: 0, closed: false, running: /** @type {Promise<any> | null} */ (null), one: /** @type {Promise<unknown>} */ (Promise.resolve()) }
       : null;
+    /**
+     * What the prompt said is the session's — unless the agent compacted after it, and its summary may have dropped it
+     * (AC-R4).
+     */
+    const heardPrompt = () => {
+      if (!command && !reader.compacted()) changes?.mark();
+      if (update && !command) said(conv.given, standing, update, reader.compacted());
+      if (moded && !reader.compacted()) conv.modeSaid = moded.said;
+    };
+    /** As the prompt went out: whether nothing of the agent's, nor an error it met, had been read yet. */
+    let quiet = false;
+    /**
+     * Whether a turn that failed left its prompt in the session: it was answered once, or a call the agent made on it
+     * ended; or Claude, whose session keeps the prompt as its model is asked, wrote something on it or says which error
+     * the asking met — a limit, a login refused. The next prompt follows it there, so what it said is not said again: a
+     * chat tried again through a night of refusals held a briefing for each try. Of another agent's refusal nothing
+     * shows what its session kept, and the next prompt says it all, as after a session lost or a process ended.
+     */
+    const keptPrompted = () =>
+      !conv.lost && !proc.exited &&
+      (results.length > 0 || out.tools.some((t) => t.status === "completed") || (profile.rawMessages && quiet && (!failedUnanswered(reader, 0) || !!reader.apiError())));
     /** Settles once: whether the turn's prompt went out (true), or the turn ended before it did (false). */
     let promptWent = /** @type {(out: boolean) => void} */ (() => {});
     const promptOut = new Promise((r) => (promptWent = r));
@@ -7644,6 +7665,7 @@ export class AcpBridge extends TurnBridge {
         conv.mcpHeard = conv.toolsMcpNames || [];
         notes.push(`acp: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
       }
+      quiet = failedUnanswered(reader, 0) && !reader.apiError();
       const first = ask([{ type: "text", text: promptText }, ...att.blocks]);
       if (overtaken) overtaken.running = first;
       promptWent(true);
@@ -7772,11 +7794,7 @@ export class AcpBridge extends TurnBridge {
       out.modelWindow = windowNamed(conv);
       if (out.context) conv.context = out.context; // last known context fill, shown by the /compact chat command
       if (out.title) conv.title = out.title;
-      // What the prompt said is the session's — unless the agent compacted after it, and its summary may have dropped
-      // it (AC-R4).
-      if (!command && !reader.compacted()) changes?.mark();
-      if (update && !command) said(conv.given, standing, update, reader.compacted());
-      if (moded && !reader.compacted()) conv.modeSaid = moded.said;
+      heardPrompt();
       conv.turns++;
       this.#used(conv);
       await unshownKept;
@@ -7784,8 +7802,9 @@ export class AcpBridge extends TurnBridge {
     } catch (e) {
       // The turn takes no more words: they go as the next message.
       if (overtaken) overtaken.closed = true;
-      this.#used(conv);
       this.#lostUnder(conv, e);
+      if (keptPrompted()) heardPrompt();
+      this.#used(conv);
       // What the agent reported the turn spent before it failed: what the prompts it answered spent, the cycles of
       // Claude's whose results came after the newest answer — the failed prompt's own, which its error never carries —
       // and Claude's answers to background tasks, those that took in queued words too while those words' answers are
