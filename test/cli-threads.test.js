@@ -288,7 +288,7 @@ describe("filament threads, against a running Filament", () => {
     assert.equal((await run(["chat", "--chat", t, "Begin here."])).code, 0);
     assert.deepEqual(told("Begin here.", leadLine(lead, "By hand")), [1, 1]);
     // Its lead hears of it with its next message, with --tell alone.
-    const made = `[Filament: the person started a thread of this chat, "Hand made" (${t}), in this chat's folder; its first message is theirs to write.`;
+    const made = `[Filament: the person started a thread of this chat, "Hand made" (${t}), in this chat's folder, and its first message has gone.`;
     assert.equal((await run(["chat", "--chat", lead, "Next."])).code, 0);
     assert.deepEqual(told("Next.", made), [1, 1]);
     assert.deepEqual(told("Next.", `(${q})`), [0, 0], "the quiet one is not said");
@@ -312,7 +312,7 @@ describe("filament threads, against a running Filament", () => {
     assert.equal((await run(["chat", "--chat", t, "Begin by hand."])).code, 0);
     assert.equal(promptsWith("Begin by hand.").filter((x) => x.includes(leadLine(lead, "Coder hand"))).length, 1);
     assert.equal((await run(["chat", "--chat", lead, "Lead word."])).code, 0);
-    assert.equal(promptsWith("Lead word.").filter((x) => x.includes(`started a thread of this chat (${t}), in this chat's folder`)).length, 1);
+    assert.equal(promptsWith("Lead word.").filter((x) => x.includes(`started a thread of this chat, "Begin by hand." (${t}), in this chat's folder`)).length, 1);
   });
 
   // (fails before: yes — the owner's of 12-19, "drag another threads into any other thread which will just make it a
