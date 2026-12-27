@@ -163,6 +163,7 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     const cut = t?.meta.cut;
     assert.deepEqual([cut.run, cut.rounds, cut.tools, cut.logged, cut.held], ["r-cut", 3, 5, 6, { upstream: "ag", tokens: 729_000, window: 1_000_000, exact: true }]);
     assert.ok(cut.at > 0, "when it was last alive");
+    assert.deepEqual(t?.meta.workBy, [{ upstream: "ag", to: 6 }], "whose work it is");
     assert.deepEqual([t?.final, t?.endedAt, Number(t?.meta.running) > 0], [null, null, true], "still open and still marked: a turn a restart cut off, as before");
     const run = runs.getRun("r-cut");
     assert.deepEqual([run?.status, run?.summary], ["aborted", { error: LEFT_OPEN }]);
@@ -182,6 +183,7 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     assert.deepEqual(await keepCutTurns({ runs: third, archive: a }), { kept: 1, closed: 1 });
     const again = a.turnBodies(chain).at(-1);
     assert.deepEqual(again?.work.map((/** @type {any} */ m) => m.role), ["assistant", "user", "assistant", "user", "assistant", "user", "assistant", "user"]);
+    assert.deepEqual(again?.meta.workBy, [{ upstream: "ag", to: 8 }]);
     assert.deepEqual([again?.meta.cut.run, again?.meta.cut.rounds, again?.meta.cut.tools, again?.meta.cut.logged, again?.meta.cut.held.tokens], ["r-again", 1, 1, 8, 729_000]);
     await third.close();
   });
@@ -199,6 +201,9 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     const t = a.turnBodies(chain).at(-1);
     assert.deepEqual(t?.work.map((/** @type {any} */ m) => [m.role, m.content[0].type]), [["assistant", "tool_use"], ["user", "tool_result"], ["assistant", "text"], ["user", "tool_result"]]);
     assert.deepEqual([t?.meta.cut.logged, t?.meta.cut.held], [2, undefined], "the loop counts no agent's context");
+    // (fails before: yes — the review of 12-27: a loop's turn that a restart cut said nobody ran it, so a coding agent's
+    // session prompted for the turn before took the loop's work for its own, and was never told it)
+    assert.deepEqual(t?.meta.workBy, [{ upstream: null, to: 2 }, { upstream: "agent-loop", to: 4 }], "whose each stretch is");
     await runs.close();
 
     const bare = await crashed((arch, c, log) => {

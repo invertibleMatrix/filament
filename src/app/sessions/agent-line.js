@@ -7,7 +7,7 @@
 // Filament's methods on its copy (Ours), the suggestion reading the agent's cache. A session whose cache has gone cold
 // asks before it goes on (cache-clock.js).
 import { startOf } from "../../core/turn-facts.js";
-import { flattenMessages, isUserTurn } from "../../core/wire/flatten.js";
+import { TURN, flattenMessages, isUserTurn } from "../../core/wire/flatten.js";
 import { cutTurn, ofCopyAlone, usableWindow } from "./compaction.js";
 import { cutOffBefore, refusedTurn } from "./shapes.js";
 import { agentOwn } from "../../services/token-calib.js";
@@ -267,6 +267,59 @@ export function seenBy({ messages, places, turns, upstream, head = null }) {
   const through = Math.max(last ? Number(last.n) || 0 : 0, made || 0);
   const mine = messages.filter((_, i) => i < places.length && places[i] <= through);
   return flattenMessages("anthropic", { messages: mine }).filter(isUserTurn).length;
+}
+
+/** Whose a message is that holds the work of more than one: no session's own. */
+const SEVERAL = "several";
+
+/**
+ * Whose each of a turn's messages is in its history, and how much of its work stands up to it (flatten.js `TURN`). Most
+ * turns one upstream did. One that failed or was cut off may be gone on with by another (`meta.workBy`, by whom each
+ * stretch of its work is), which Filament's loop lays out try by try (compose.js `renderAttempts`; `starts`, where each
+ * begins): a try that goes whole says it message by message, one that is folded as a whole. The person's message is at
+ * nothing of the work: who did a part of the turn has it.
+ * @param {any} t @param {number} count  how many messages it is @param {boolean} raw @param {readonly number[]} starts
+ * @returns {{ by: string | null, to: number }[]}
+ */
+function handsIn(t, count, raw, starts) {
+  const works = Number(t.workCount) || 0, hands = /** @type {{ upstream: string | null, to: number }[]} */ (t.meta?.workBy || []);
+  const closed = t.finished ? (t.meta?.facts?.upstream ?? null) : (t.meta?.failed?.upstream ?? hands.at(-1)?.upstream ?? saidBy(t).upstream);
+  const by = (/** @type {number} */ i) => (hands.find((h) => i < h.to) ?? { upstream: closed }).upstream;
+  const again = /** @type {any[]} */ (t.meta?.retyped || []).filter((r) => r.folded === t.meta.compacted?.id);
+  const tries = again.length === starts.length ? again : [];
+  return [0, ...tries.map((_, k) => starts[k])].flatMap((at, k) => {
+    const from = Number(tries[k - 1]?.after) || 0, to = tries[k] ? Number(tries[k].after) || 0 : works, n = (tries.length > k ? starts[k] : count) - at;
+    const end = tries[k] ? { by: to > from ? by(to - 1) : by(to), to } : { by: closed, to: to + (t.finished ? 1 : 0) };
+    const its = Array.from({ length: Math.max(0, to - from) }, (_, i) => ({ by: by(from + i), to: from + i + 1 }));
+    const rest = raw && n === its.length + 2 ? [...its, end] : Array.from({ length: Math.max(0, n - 1) }, () => (its.every((x) => x.by === end.by) ? end : { ...end, by: SEVERAL }));
+    return [{ by: (its[0] ?? end).by, to: 0 }, ...rest];
+  });
+}
+
+/**
+ * A composed body whose messages ahead of the new one say which turn of the chat each is from, and whose it is
+ * (`handsIn`), in place. The same turns hold more messages in one form of the history than in another —
+ * Filament's words in a turn's work, the person's said while it ran —, so a session's place in the chat is read by its
+ * turns, never by a count.
+ * @template {{ messages: any[] }} B @param {B} body @param {readonly number[]} places @param {readonly any[]} turns
+ * @param {{ shapes?: readonly { n: number, shape: string }[], openings?: readonly { at: number, n: number, retyped?: boolean }[] }} [laid]
+ *   how the composition laid them out: each turn's shape, and where each try of a message sent again begins
+ * @returns {B}
+ */
+export function inTurns(body, places, turns, { shapes = [], openings = [] } = {}) {
+  const byN = new Map(turns.map((t) => [Number(t.n), t])), raw = new Set(shapes.flatMap((s) => (s.shape === "raw" ? [s.n] : [])));
+  /** @type {Map<number, number[]>} */
+  const of = new Map();
+  for (const [i, n] of places.entries()) {
+    if (!of.has(n)) of.set(n, []);
+    of.get(n)?.push(i);
+  }
+  for (const [n, at] of of) {
+    const t = byN.get(n), starts = openings.flatMap((o) => (o.retyped && o.n === n && at.indexOf(o.at) > 0 ? [at.indexOf(o.at)] : []));
+    const hands = t ? handsIn(t, at.length, raw.has(n), starts) : [];
+    for (const [j, i] of at.entries()) if (body.messages[i]) body.messages[i] = { ...body.messages[i], [TURN]: { n, ...hands[j] } };
+  }
+  return body;
 }
 
 /**

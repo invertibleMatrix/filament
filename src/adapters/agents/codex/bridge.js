@@ -31,12 +31,12 @@ import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../..
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, describeToolCall, givenTo, isPolicy, mcpAddress, policyRefused, preToolDecision } from "../turn-bridge.js";
-import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, readAgain, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
+import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, readAgain, padHeard, padless, padsFor, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
 import { filamentsDoor } from "../acp/toolset.js";
 import { modelLabels, typedName } from "../acp/negotiate.js";
-import { countTaken, doorBlocks, missedTurns, modeBlocks, ownTurnsSeen, recounted, seenWithin, told, tookWithin } from "../acp/prompt.js";
+import { countTaken, doorBlocks, missedTurns, modeBlocks, ownTurnsSeen, placeIn, seenWithin, told, toldBefore, toldTo, tookWithin } from "../acp/prompt.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
@@ -56,7 +56,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
 /**
  * A chat's thread, as the session map keeps it.
  * @typedef {{ sessionId: string, upstreamId: string, cwd: string, turns: number, lastUsed: number, idleMs: number,
- *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, policy: string | null,
+ *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, through?: number | null, heardTurns?: number[], heardTo?: number, countedOn?: number, policy: string | null,
  *   effort?: string | null, context?: { used: number, size?: number } | null, placed?: { at: number, hash: string, items?: string[], blocks?: string[] },
  *   unconfirmed?: string, wakeDue?: boolean, lostThread?: string,
  *   toolsChain?: string, toolsBy?: any, toolsNoSpace?: boolean, toolsLeftOut?: boolean,
@@ -3084,10 +3084,11 @@ export class CodexBridge extends TurnBridge {
     // the harness's composition of it, compacted or not, AC5-1 and AC-R1; an outside client's: the archive's version
     // first), the turns another model answered since its last for a known one.
     // An earlier try of this message that the chat kept is one turn with it (HarnessV4_Tasks B8): counted once.
-    const tried = earlierTriesOf(headers);
+    const tried = earlierTriesOf(headers), to = toldTo(history, last.turn);
     const userTurns = flat.filter(isUserTurn).length - tried;
     // The copy took a new start under this thread since it last counted: the harness's count is the one.
-    if (recounted(conv, seenOf(headers))) notes.push("codex: Filament's copy of the chat starts from a compaction made since this thread's last prompt, while the thread went on: its place in the copy is the harness's count");
+    const { byTurns, moved } = placeIn(conv, history, seenOf(headers));
+    if (moved) notes.push("codex: Filament's copy of the chat starts from a compaction made since this thread's last prompt, while the thread went on: its place in the copy is the harness's count");
     // What the person said while the thread's last turn ran is in that turn, and the thread heard it there.
     const within = seenWithin(conv, history);
     if (within) notes.push(`codex: ${within} message(s) sent while Codex's last turn ran are in that turn: the thread heard them there, so they are not handed back`);
@@ -3095,7 +3096,7 @@ export class CodexBridge extends TurnBridge {
     const unread = ownTurnsSeen(conv, userTurns, ownTurns);
     if (unread) notes.push(`codex: ${unread} message(s) of this turn's own before Filament's words were not counted as the thread's: they are its own, so they are not handed back`);
     const seen = conv.seenUserTurns;
-    const behind = reused && !resumed && seen != null && userTurns - 1 > seen;
+    const behind = reused && !resumed && seen != null && userTurns - 1 + (byTurns ? tried : 0) > seen;
     let seeded = false;
     /** @type {any[]} */
     let carry = [];
@@ -3138,7 +3139,7 @@ export class CodexBridge extends TurnBridge {
         } else notes.push(`codex: the new thread starts from Filament's copy, which begins where ${pointed.by} compacted its own context and handed no summary over: the turns before it are not in the new thread (the archive keeps them whole)`);
       }
     } else if (acp.catchUp !== false && behind) {
-      const missed = missedTurns(base != null ? flattenMessages(format, body, { whole: true, authors: true }).slice(0, history.length) : history, seen).filter((/** @type {any} */ m) => m.role !== "system");
+      const missed = missedTurns(base != null ? flattenMessages(format, body, { whole: true, authors: true }).slice(0, history.length) : history, seen, [], byTurns ? conv : null).filter((/** @type {any} */ m) => m.role !== "system");
       // Stop can land between the developer item and turn/start. Only the marked part at that turn went out.
       const first = missed.find(isUserTurn);
       if (first?.authored?.filament.length && conv.placed?.at === seen + 1) {
@@ -3146,7 +3147,7 @@ export class CodexBridge extends TurnBridge {
         if (contextFingerprint(block).hash === conv.placed.hash) first.authored = { ...first.authored, filament: [] };
       }
       carry = missed.flatMap(historyItems);
-      carried = `${missed.filter(isUserTurn).length} turn(s) handled elsewhere since this thread's last turn were handed over so Codex catches up`;
+      carried = `${missed.length && Math.max(1, missed.filter(isUserTurn).length)} turn(s) handled elsewhere since this thread's last turn were handed over so Codex catches up`;
     }
     // Turns of the chat the thread is left without for good — another engine's, with its catch-up off, or the chat
     // before a new thread with its seed off. It holds less than the chat from here on
@@ -3176,6 +3177,9 @@ export class CodexBridge extends TurnBridge {
       ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : []), ...(job ? [job] : []),
     ], historyText);
     for (const id of kept.held) notes.push(`codex: what the ${id} block says came with the thread's ${seeded ? "seed" : "catch-up"} — not said again with its prompt`);
+    // And the scratch pad once, whichever of its history or an earlier prompt told it (`padsFor`).
+    const pads = padsFor(kept.blocks, conv.given, historyText, context?.padOver);
+    kept = { blocks: pads.said, held: [...kept.held, ...pads.gone] };
 
     // The current input is always independent of history. A rejected turn/start can leave a developer item in the
     // thread. Retry only the outstanding items, and keep the full set available for replay after early compaction.
@@ -3256,10 +3260,19 @@ export class CodexBridge extends TurnBridge {
     };
     // Credit history separately from the current message. A stop after this point preserves all accepted history.
     const historyAccepted = () => {
-      session.seenUserTurns = history.filter(isUserTurn).length - tried;
+      const heldTurns = history.filter(isUserTurn);
+      session.seenUserTurns = heldTurns.length - tried;
+      const newest = heldTurns.findLast((/** @type {any} */ m) => m.turn != null)?.turn;
+      delete session.heardTurns;
+      delete session.heardTo;
+      if (newest == null) delete session.through;
+      // An earlier try of this message is told as far as it stands: should this start fail, another may go on with it.
+      else if (newest === last.turn) toldBefore(session, newest, to);
+      else session.through = newest;
       if (skipped) session.partial = true;
       if (placed) placed.at = userTurns;
       else delete session.placed;
+      padHeard(session.given, historyText);
       delete session.fresh;
       delete session.lostThread;
     };
@@ -3294,6 +3307,7 @@ export class CodexBridge extends TurnBridge {
           notes.push(`codex: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
         }
         if (update && session.given) said(session.given, standing, update);
+        padHeard(session.given, beside);
         if (update?.added.includes("briefing")) {
           // A late acknowledgement can arrive after cancellation. Keep the receipt even if memory closed.
           try { context?.memory?.recordBriefing?.(true); }
@@ -3488,7 +3502,8 @@ export class CodexBridge extends TurnBridge {
       // A restored session can have a receipt without the in-memory notice. Compaction just took that item.
       if (parts?.wakeOnly && !waiting.length)
         return failedReplay(deliveryFailure(conv, "a wake whose original notice was lost to compaction", null));
-      const text = besideAgain(contextUpdate(state, standing.filter(b => !("seated" in b && b.seated))), kept.blocks);
+      // Nor the scratch pad: what comes back after the compaction carries it whole.
+      const text = besideAgain(contextUpdate(state, standing.filter(b => !("seated" in b && b.seated))), padless(kept.blocks));
       if (!text) return;
       // An oversized item could itself force another compaction. Stop feeding the same window
       // indefinitely when Codex has made no progress between successive restorations.
@@ -3582,7 +3597,7 @@ export class CodexBridge extends TurnBridge {
         ...hooked,
         ...forks,
         // What of its standing context steers it, said again right after its own compaction took it (context.js).
-        ...(context ? { again: () => steeringAgain(state, standing, update) } : {}),
+        ...(context ? { again: () => steeringAgain(state, standing, update), padHeard: (/** @type {string} */ text) => padHeard(state, text) } : {}),
         send: countTaken(conv, counted, async (text, images, by, words, frames, framesSent) => {
           const expectedTurnId = await startedAs;
           if (!accepting || !expectedTurnId || turn.done || signal?.aborted) return false;
@@ -3631,7 +3646,7 @@ export class CodexBridge extends TurnBridge {
       // Record the acceptance as the RPC reply is read, ahead of any following work or compaction notifications.
       const startAccepted = (/** @type {any} */ reply) => {
         if (!reply?.turn?.id) return;
-        told(session, { userTurns: counted, command: false, skipped });
+        told(session, { userTurns: counted, command: false, skipped, turn: last.turn, to });
         delete session.placed;
         delete session.wakeDue;
         this.#wakeNotices.delete(session);

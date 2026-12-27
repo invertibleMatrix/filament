@@ -82,10 +82,10 @@ test("a task added and changed keeps the archive's turn, said after a compaction
   r.state.turn = 15;
   ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "t2", name: "Docs, whole" }] }));
   assert.deepEqual([r.task("t2").addedTurn, r.task("t2").changedTurn], [12, 15]);
-  assert.match(String(r.runner.open("c1")), /\n- t2 "Docs, whole" — ready · added turn 12, changed turn 15\n/);
+  assert.match(String(r.runner.open("c1")), /\nCan start now: Fix \(t1\); Docs, whole \(t2\)\n/);
   r.runner.attach("c1", TURN);
   assert.deepEqual([r.task("t1").state, r.task("t1").workspace], ["running", "patch"]);
-  assert.match(String(r.runner.open("c1")), /\n- t1 "Fix" — running on sa-1, in a patch of its own · by sub-agent/);
+  assert.match(String(r.runner.open("c1")), /\nWorking on now:\n- Fix \(t1\), running on sa-1\n/);
 });
 
 test("the planner records each repository's files under the task's root", async () => {

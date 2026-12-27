@@ -34,6 +34,7 @@ const AFTER = openWords([], "lost");
 const echoAfter = (n) => new RegExp(`\\becho\\(${n}\\): [^\\n]*with how each answer ended\\.\\]$`);
 import { compactionFacts, compactionWords, turnPhaseWords } from "../src/ui/harness/lib/labels.js";
 import { NODE } from "./helpers/runtime.js";
+import { PAD_HEAD } from "../src/core/task-pad.js";
 
 const quiet = () => {};
 const CODEX = join(FIXTURES, "fake-codex-app-server.mjs");
@@ -1561,7 +1562,7 @@ ${AFTER}`]]);
     assert.ok(rest.endsWith("\n---\nLatest user message:\n\nfour"), rest.slice(-300));
     const said = [...rest.matchAll(/^### (User|Assistant)$/gm)].map((m) => m[1]);
     assert.deepEqual(said, ["User", "Assistant", ...Array(4).fill(["User", "Assistant"]).flat()], rest);
-    for (const part of [CONTEXT_HEAD, COMPACTED_WORDS, "Kept: the work so far.", "[Filament brought these back after the summary", "<tasks>", "[Filament: where you are", SUMMARY_ACK, "~compactthen", "### User\nthree\n", "Latest user message"])
+    for (const part of [CONTEXT_HEAD, COMPACTED_WORDS, "Kept: the work so far.", "[Filament brought these back after the summary", "<tasks>", PAD_HEAD, SUMMARY_ACK, "~compactthen", "### User\nthree\n", "Latest user message"])
       assert.equal(times(part), 1, `${part} once: ${rest}`);
     // Nothing from before the start: turn 1, and what the session alone was told after its compaction.
     for (const part of ['"action":"add"', JUST_NOW]) assert.equal(times(part), 0, `${part}: ${rest}`);

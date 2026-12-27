@@ -13,7 +13,7 @@ import { startApp, anthropicReply } from "./helpers/app.js";
 import { countedUpstream } from "./helpers/counted-upstream.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { COMPACTION_SYSTEM } from "../src/app/sessions/compaction.js";
-import { IDLE_AT_END_MARK, WHERE_ROOM, applyTasks, idleAtEndLine, showText, whereText } from "../src/core/task-graph.js";
+import { IDLE_AT_END_MARK, applyTasks, idleAtEndLine, showText, whereText } from "../src/core/task-graph.js";
 import { RUN_EVENT_FIELDS, RUN_EVENT_TYPE_LIST } from "../src/services/runs.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -325,8 +325,8 @@ describe("the task graph, end to end on a native session", () => {
     await turn(id, "after");
     const [n] = loopCalls();
     const block = textOf(n.body.messages[0].content.slice(1));
-    // It ends with where the agent stands (HarnessV4_TaskGraphPlus_Plan E41 P1 case 3).
-    assert.ok(block.startsWith(`[Filament brought these back after the summary: the task graph as it stood, and your reply that ended turn 2, which the person's message after the summary answers. Any of turns 1–2 comes back word for word with filament_recall({ turn: n }), and filament_recall with no arguments lists them, newest first, with how each answer ended.]\n\n<tasks>\n${showText(chainMeta(id).graph, null, { back: true })}\n\n${whereText(chainMeta(id).graph, { room: WHERE_ROOM.back, again: true })}\n</tasks>\n\n<last-reply turn="2">\n…`), block.slice(0, 600));
+    // The graph is its scratch pad (HarnessV4_TaskGraphPlus_Plan E41 P1 case 3).
+    assert.ok(block.startsWith(`[Filament brought these back after the summary: the task graph as it stood, and your reply that ended turn 2, which the person's message after the summary answers. Any of turns 1–2 comes back word for word with filament_recall({ turn: n }), and filament_recall with no arguments lists them, newest first, with how each answer ended.]\n\n<tasks>\n${whereText(chainMeta(id).graph, { again: true })}\n</tasks>\n\n<last-reply turn="2">\n…`), block.slice(0, 600));
     assert.ok(block.endsWith("The parser's callers, one by one.\n</last-reply>"), "the second turn's reply, its end");
   });
 

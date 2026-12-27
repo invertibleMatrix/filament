@@ -11,7 +11,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
-import { applyTasks, asMeant, briefText, carriedGraph, changedText, endText, graphView, jobs, launched, openGraphText, resumeText, runsAs, showText, sideApplied, spanClosed, spanOpened, taskEnded, taskMerged, threadEnded, threadsToClose, uncommittedRead, applyAsked } from "../src/core/task-graph.js";
+import { applyAsked, applyTasks, asMeant, briefText, carriedGraph, changedText, endText, graphView, jobs, launched, openGraphText, resumeText, runsAs, showText, sideApplied, spanClosed, spanOpened, taskEnded, taskMerged, threadEnded, threadsToClose, uncommittedRead, wholeGraphText } from "../src/core/task-graph.js";
 
 const AT = 1_000;
 /** @typedef {{ at?: number, resumable?: import("../src/core/task-graph.js").Resumable, turn?: number, kept?: any, threadOf?: any }} Opts */
@@ -229,7 +229,7 @@ describe("4: beyond its writes, without what the graph's merges brought in", () 
 
 describe("5: remembering", () => {
   // (fails before: yes — a task kept no turn of its own, and after a compaction its words were gone with the summary)
-  test("each task keeps the turn it was added in and the turn it last changed in; after a compaction its line says them", () => {
+  test("each task keeps the turn it was added in and the turn it last changed in; its line says them to one who reads the chat's record", () => {
     const g = ok(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "A" }, { id: "t2", name: "B" }] }, { turn: 12 }).graph;
     assert.deepEqual([task(g, "t1").addedTurn, task(g, "t1").changedTurn], [12, 12]);
     const c = ok(g, { action: "change", tasks: [{ id: "t2", name: "B, better" }] }, { turn: 15 }).graph;
@@ -237,7 +237,7 @@ describe("5: remembering", () => {
     // An add's needed_by changes the task it names.
     const nb = ok(c, { action: "add", tasks: [{ id: "t0", name: "First", needed_by: ["t1"] }] }, { turn: 16 }).graph;
     assert.deepEqual([task(nb, "t1").changedTurn, task(nb, "t0").addedTurn], [16, 16]);
-    const back = /** @type {string} */ (openGraphText(c));
+    const back = /** @type {string} */ (wholeGraphText(c));
     assert.match(back, /\n- t1 "A" — ready · added turn 12\n/);
     assert.match(back, /\n- t2 "B, better" — ready · added turn 12, changed turn 15\n/);
     assert.match(back, /\nfilament_recall with a turn's number brings back what was said as a task was added or changed\.$/);
@@ -245,19 +245,21 @@ describe("5: remembering", () => {
     assert.doesNotMatch(showText(c), /turn 12/);
     const old = ok(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "A" }] }).graph;
     assert.equal(task(old, "t1").addedTurn, undefined);
-    assert.equal(openGraphText(old), showText(old));
+    assert.equal(wholeGraphText(old), showText(old));
   });
 
   // (fails before: yes — kept said counts alone: "keeps 2 notes, 1 file")
-  test("after a compaction a task's line names what is kept behind it by title", () => {
+  test("a task's line names what is kept behind it by title to one who reads the chat's record; its planner's pad names the notes, its checkpoints aside", () => {
     const g = ok(null, { action: "add", goal: "g", tasks: [{ id: "t1", name: "A" }] }).graph;
     const kept = { t1: { notes: 2, files: 1, titles: ["Design", "Checkpoint 1 · 14:02", "plan.md"] }, "": { notes: 1, files: 0, titles: ["Why"] } };
-    const back = /** @type {string} */ (openGraphText(g, kept));
+    const back = /** @type {string} */ (wholeGraphText(g, kept));
     assert.match(back, /\n- t1 "A" — ready · keeps "Design", "Checkpoint 1 · 14:02" and "plan.md"\n/);
     assert.match(back, /\nKept behind the graph itself: "Why"\.\n/);
     assert.match(showText(g, kept), /\n- t1 "A" — ready · keeps 2 notes, 1 file\n/);
     const many = { t1: { notes: 7, files: 0, titles: ["a", "b", "c", "d", "e", "f", "g"] } };
-    assert.match(/** @type {string} */ (openGraphText(g, many)), /keeps "a", "b", "c", "d", "e" and 2 more/);
+    assert.match(/** @type {string} */ (wholeGraphText(g, many)), /keeps "a", "b", "c", "d", "e" and 2 more/);
+    const pad = String(openGraphText(ok(g, { action: "start", ids: ["t1"] }).graph, kept));
+    assert.match(pad, /\n- A \(t1\), since \d\d:\d\d\. Notes: "Design"\nNotes on the whole work: "Why"\n/);
   });
 
   // (fails before: yes — nothing asked for the design behind a plan, which a compaction then lost)

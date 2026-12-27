@@ -228,7 +228,7 @@ subject and blanks too. **Copy draft** copies one block, **Wrap lines** is displ
 - After a summary up to five authorized files share 10,000 tokens or 10% of the window, the smaller, in the room
   left. One that fits returns whole; others are named with why.
 - After any agent's compaction a block brings back the person's rules word for word (`<rules>`), where the work was
-  (`<work>`), the task graph, what is open and the skills loaded. A summary writes only rules given since the last
+  (`<work>`), the task graph's scratch pad, what is open and the skills loaded. A summary writes only rules given since the last
   (`<new_rules>`) and those taken back (`<old_rules>`).
 - Calls fit the writer's window, slices fit `rules.trim.maxSliceTokens`. Rows explain fallbacks.
 - Settings › Experimental › **Ask before compacting** offers writers and local folds.

@@ -17,6 +17,7 @@ import { TASK_ACTIONS, applyTasks, graphView, openGraphText } from "../src/core/
 import { graphCommandReply } from "../src/app/commands/graph.js";
 import { reattachBlock } from "../src/app/sessions/reattach.js";
 import { asPartsRecallTools, asV141Prompt, asV144Prompt, asV109Tools, asV86Prompt, asOldRoster, asOldRosterTools, asV54Prompt, asV37, asV38, asV42, asV43, asV52, asV52Prompt, asV67Tools, asV72Tools, asV73Tools, asV95Tools, asV96Prompt, asV97Prompt, asV98Prompt, asV96Tools, asV98Tools, asV99Tools, asV101Tools, asV102Tools, asV75Tools, asV79Tools, asV83WebSearch, asV94Tools, asV111Tools, asV116Tools, asV116Prompt } from "./helpers/words-then.js";
+import { PAD_HEAD } from "../src/core/task-pad.js";
 
 const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
 const names = (/** @type {readonly any[]} */ set) => set.map((t) => t.name).join(",");
@@ -393,7 +394,7 @@ describe("the loop runs tasks against the session's graph", () => {
     assert.equal(out.status, "done");
     assert.equal(opened.length, 1, "the fold asked for the graph once");
     const text = /** @type {string} */ (opened[0]);
-    assert.match(text, /^The task graph — Ship it\n/);
+    assert.ok(text.startsWith(`${PAD_HEAD}\nThe aim: Ship it\n`), text);
     const head = bodies[2].messages.find((/** @type {any} */ m) => m.role === "user" && /^\[Filament compacted round/.test(String(m.content?.[0]?.text || "")));
     assert.equal(head?.content?.[1]?.text, `[Filament brought these back after the summary: the task graph as it stood.]\n\n<tasks>\n${text}\n</tasks>`);
     const comp = events.find((e) => e.type === "compaction");

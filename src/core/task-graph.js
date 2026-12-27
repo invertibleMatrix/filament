@@ -66,6 +66,8 @@
 // looks through the tasks' own words, and what is kept behind them, for the lines that hold every word given.
 import { globToRegExp } from "./path-glob.js";
 import { aOrAn, countedWords, cut, durationWords, listed, squash } from "./text.js";
+import { LEFT_END, LEFT_HEAD, PAD_PARTS, PAD_TOKENS, checkpointLine, padName, padText } from "./task-pad.js";
+import { estimateTokens } from "./tokens.js";
 import { SUBAGENT_EFFORTS } from "./schema.js";
 import { unnoticed } from "./notices.js";
 
@@ -6869,7 +6871,7 @@ export function outsideHeard(graph, ids) {
   return next;
 }
 
-/** How many turns a running task goes with no checkpoint before "Where you are" says so (E41 P2 case 13). */
+/** How many turns a running task goes with no checkpoint before a turn's start says so (`whereNudges`, E41 P2 case 13). */
 const QUIET_TURNS = 3;
 
 /**
@@ -6923,6 +6925,8 @@ export function idleAtEnd(graph, idle, helping = helpersWork) {
     .map((t) => ({ id: t.id, name: t.name }));
 }
 
+/** The most tasks a line on the ones left idle names; past it, how many more. */
+const IDLE_NAMED = 5;
 /** Words every turn-end line on tasks left idle holds: what a reader looks for. */
 export const IDLE_AT_END_MARK = "[Filament: your turn would end with";
 
@@ -6933,7 +6937,7 @@ export const IDLE_AT_END_MARK = "[Filament: your turn would end with";
  */
 export const idleAtEndLine = (tasks) => {
   const one = tasks.length === 1;
-  const named = tasks.slice(0, WHERE_LIST).map((t) => `${t.id} "${cut(t.name, 80)}"`).join(", ") + (tasks.length > WHERE_LIST ? `, and ${tasks.length - WHERE_LIST} more` : "");
+  const named = tasks.slice(0, IDLE_NAMED).map((t) => `${t.id} "${cut(t.name, 80)}"`).join(", ") + (tasks.length > IDLE_NAMED ? `, and ${tasks.length - IDLE_NAMED} more` : "");
   const them = one ? "it" : "them";
   return `${IDLE_AT_END_MARK} ${named}, ${one ? "a task" : "tasks"} of your own, still running and nothing at work on ${them}. Go on with ${them} now; mark what is done (tasks done, or tick its item on your checklist); pause what waits on something with a checkpoint (tasks pause). Then end your turn.]`;
 };
@@ -6982,17 +6986,22 @@ export function checkpointKept(graph, id) {
 }
 
 /**
- * The graph as it comes back after a summary (`sessions/reattach.js`), in its planner's words: its open work whole, the
- * done counted (`showText`'s `back`), while it has open tasks, else null — what is kept behind it marked (`kept`, E33:
- * case 9) — and, where the runner
- * read them (`where`, E41 P1 case 3), where the planner stands, each running and paused task's newest checkpoint in it.
- * A graph left open with all done comes back as its `where` alone, the ask to weigh the work and close it, where the
- * caller hands the graph back to its own planner (`done`: a compaction, a switch) — never to one reading another's chat.
+ * The graph as it comes back after a summary (`sessions/reattach.js`), or goes to the model a chat moves to: its scratch
+ * pad with the newest checkpoints of the work (`where`, the runner's `whereText`; made of the graph alone where no
+ * runner read it), while it has open tasks, else null. A graph left open with all done comes back as the ask to weigh
+ * the work and close it.
  * @param {Graph | null | undefined} graph @param {Kept | null} [kept] @param {string | null} [where]
- * @param {{ done?: boolean }} [o]
  */
-export const openGraphText = (graph, kept = null, where = null, { done = false } = {}) =>
-  !graph || graph.closed ? null : graph.tasks.some(isOpen) ? [showText(graph, kept, { back: true }), where].filter(Boolean).join("\n\n") : done && allDone(graph) ? where || null : null;
+export const openGraphText = (graph, kept = null, where = null) =>
+  !graph || graph.closed ? null : graph.tasks.some(isOpen) ? where || whereText(graph, { kept, again: true }) : allDone(graph) ? where || null : null;
+
+/**
+ * The graph whole for one who reads another's chat (service.js `recordParts`): its open work a line each, the done
+ * counted (`showText`'s `back`), then where its planner stands. Null while nothing is open.
+ * @param {Graph | null | undefined} graph @param {Kept | null} [kept] @param {string | null} [where]
+ */
+export const wholeGraphText = (graph, kept = null, where = null) =>
+  !graph || graph.closed || !graph.tasks.some(isOpen) ? null : [showText(graph, kept, { back: true }), where].filter(Boolean).join("\n\n");
 
 /**
  * Whether the graph has a task still open: what a plan's absence is read by (loop.js `unplannedAt`). One being checked
@@ -7016,100 +7025,164 @@ export function checklistOpen(graph) {
 }
 
 /**
- * How much of each checkpoint "Where you are" gives (E41 P1, GX-D10): at a turn's start, a few lines' worth — it goes
- * with every turn; after a compaction, much more — the summary may have lost the rest. Past it the words are named, to
- * be read whole.
+ * How much of the checkpoints of the work under way and set aside comes back after a compaction, in all (E41 P1): the
+ * summary may have lost where the planner left off. Past it the words are named, to be read whole.
  */
-export const WHERE_ROOM = Object.freeze({ turn: 1200, back: 4000 });
-/** The most ready tasks and waiting ones "Where you are" names, the rest counted. */
-const WHERE_LIST = 5;
+export const CHECKPOINT_ROOM = 4000;
 /** The most tasks that only wait on others a compaction gives a line each; past it, their ids alone. */
 const BACK_WAITS = 8;
+/** How many of each list the pad names and how long, tried in turn until it weighs `PAD_TOKENS` at most. */
+const PAD_FITS = Object.freeze([
+  { now: 6, aside: 6, failed: 5, next: 5, waits: 6, last: 3, notes: 6, own: 3, name: 110, step: 60, left: 160 },
+  { now: 6, aside: 6, failed: 5, next: 3, waits: 3, last: 1, notes: 3, own: 2, name: 100, step: 40, left: 110 },
+  { now: 6, aside: 5, failed: 4, next: 2, waits: 0, last: 0, notes: 2, own: 1, name: 80, step: 0, left: 90 },
+  { now: 5, aside: 4, failed: 3, next: 1, waits: 0, last: 0, notes: 1, own: 0, name: 70, step: 0, left: 60 },
+  { now: 4, aside: 3, failed: 2, next: 0, waits: 0, last: 0, notes: 0, own: 0, name: 50, step: 0, left: 0 },
+]);
+
+/** A checkpoint's note, by its title (graph-runner.js keeps it so). */
+const CHECKPOINT_TITLE = /^Checkpoint \d+ · /;
+/** What a task waits for. @param {readonly string[]} ids */
+const untilDone = (ids) => `until ${fewIds(ids, 3)} ${ids.length > 1 ? "are" : "is"} done`;
+/** The first `n` titles, quoted, and how many more there are. @param {readonly string[]} titles @param {number} n */
+const quotedFew = (titles, n) => `${titles.slice(0, n).map((x) => `"${cut(squash(x), 80)}"`).join("; ")}${titles.length > n ? `; and ${titles.length - n} more` : ""}`;
+
+/** Where the planner left off, as its checkpoint's first words of its own say it: no heading, no mark of a list. @param {string} words @param {number} n */
+const leftOff = (words, n) => {
+  const line = words.split("\n").map((l) => squash(l.replace(/^\s*(?:#+|[>*•-]|\d+[.)])\s+/, "").replace(/[*`]/g, ""))).find((l) => l.length > 3) || "";
+  return cut(line, n);
+};
 
 /**
- * Where the planner stands (HarnessV4_TaskGraphPlus_Plan E41 P1, cases 1–4): the graph's goal and how far it is; each
- * task at work, and each paused one, with its newest checkpoint; each failed one, which waits on the planner; what is
- * ready next and what waits on what — a hunt's finding saying which hunt found it (11-02). The planner's working memory,
- * handed back at each turn's start and after a compaction without its asking. `checkpoints`: the words of each task's newest checkpoint, by id, as the runner read
- * them; `room`: how much of each it gives (`WHERE_ROOM`); `parallel`: Parallelize tasks is on; `shared`: the session's sub-agents share
- * its folder (`sideBySide`); `helping`: whether a helper is at work now (`HelperAtWork`). A task whose check runs is at
- * work. A graph left open with all done (the owner's of 11-10) is weighed against the ask once more, where the turn's
- * start has not yet said it (`END_HEARD`, kept by `endHeard`) — what the person asked since it began too, where they
- * wrote since (`personAt`) — and after a compaction again (`again`), whoever heard it, as the summary may have lost it
- * (FabeleHelper's of 11-10). Null while nothing is open, or that was said.
- * @param {Graph | null | undefined} graph
- * @param {{ checkpoints?: Readonly<Record<string, string>> | null, room?: number, parallel?: boolean | "one", shared?: boolean, helping?: HelperAtWork, personAt?: number | null, again?: boolean }} [o]
- * `again` goes beside the graph itself (`openGraphText`), so it leaves out what the graph's lines say.
+ * The scratch pad of a graph (the owner's of 12-27: "just enough information like a scratch pad should always be there
+ * about each graph in super consolidated form"): its aim and how far it is; what the planner works on now and what it
+ * set aside, each with where it left off; what failed and waits on it; what can start and what waits on other tasks; the
+ * notes kept behind the whole. In its planner's words, each task by its name first, and `PAD_TOKENS` at most whatever the
+ * graph holds: what does not fit is counted. Null while nothing is open.
+ * `checkpoints`: the words of each task's newest checkpoint, by id, as the runner read them; `kept`: what is kept behind
+ * each task; `parallel`: Parallelize tasks is on; `shared`: the session's sub-agents share its folder (`sideBySide`);
+ * `helping`: whether a helper is at work now (`HelperAtWork`).
+ * Nothing in it moves with the clock or a turn begun: a session that holds it hears the parts that changed alone
+ * (task-pad.js `padSince`).
+ * @param {Graph} graph
+ * @param {{ checkpoints?: Readonly<Record<string, string>> | null, kept?: Kept | null, parallel?: boolean | "one", shared?: boolean, helping?: HelperAtWork }} [o]
  * @returns {string | null}
  */
-export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, parallel = false, shared = false, helping = helpersWork, personAt = null, again = false } = {}) {
-  if (!graph || graph.closed) return null;
-  if (allDone(graph)) return !again && (graph.told || []).includes(END_HEARD) ? null : leftOpenText(graph, personAt);
+function padOf(graph, { checkpoints = null, kept = null, parallel = false, shared = false, helping = helpersWork } = {}) {
   if (!graph.tasks.some((t) => isOpen(t) || t.state === "checking")) return null;
   const byId = indexOf(graph);
-  // A step is counted by its sub-tasks, and said beside the one at work (11-06).
+  // A step is counted by its sub-tasks, and does no work of its own (11-06).
   const steps = kidsOf(graph);
   const live = graph.tasks.filter((t) => t.state !== "dropped" && !steps.has(t.id));
-  const done = live.filter((t) => t.state === "done").length;
-  const lines = [again ? "[Filament: where you are:" : `[Filament: where you are — your task graph${graph.goal ? ` "${cut(graph.goal, 200)}"` : ""}: ${done} of ${live.length} done.`];
-  // Carried over from another chat (piece E), or copied from the chat this one forked from: said until the new chat's
-  // first turn has heard it (`fromHeard`).
-  if (graph.from && !graph.from.heard)
-    lines.push(...(graph.from.fork ? forkedLines(graph, graph.from, graph.from.fork) : [`- Carried over from the chat "${cut(graph.from.title || graph.from.chain, 80)}": the notes and files kept behind its tasks came with it, and what ran of yours there is paused here — start it to go on.`]));
-  /** A checkpoint's words under its task's line, as much as `room` gives, the rest named. @param {Task} t */
-  const checkpoint = (t) => {
-    const c = t.checkpoint;
-    const words = c ? checkpoints?.[t.id] : undefined;
-    if (!c || words === undefined) return [];
-    const whole = words.length <= room;
-    const shown = whole ? words : `${words.slice(0, room).replace(/\s+\S*$/, "")} …`;
-    const rest = whole ? "" : `\n    (${words.length.toLocaleString("en-US")} characters in all: tasks read with id ${t.id} and title "${c.title}" reads it whole)`;
-    return [`  Its ${checkpointWords(c)}:\n${shown.split("\n").map((l) => `    ${l}`).join("\n")}${rest}`];
-  };
-  const at = graph.tasks.filter((t) => !steps.has(t.id) && (t.state === "running" || t.state === "checking" || t.state === "review" || t.state === "merging"));
-  /** @param {Task} t */
-  const quiet = (t) => quietLine(t, helping).map((l) => `  ${l}`);
-  /** @param {Task} t */
-  const idle = (t) => idleLine(t).map((l) => `  ${l}`);
-  /** The hunt that found a task, after its line (11-02); "" for one no hunt found. @param {Task} t */
-  const found = (t) => (t.foundBy ? ` · ${foundSaid(t.foundBy)}` : "");
-  /** The step a sub-task is part of, after its line (11-06); "" for one under none. @param {Task} t */
-  const part = (t) => {
-    const ks = t.under ? steps.get(t.under) : undefined;
-    const s = t.under ? byId.get(t.under) : undefined;
-    return s && ks ? ` · part of ${s.id} "${cut(s.name, 80)}" (${ks.filter((k) => k.state === "done").length} of ${ks.length} done)` : "";
-  };
-  for (const t of at) {
-    const more = [...checkpoint(t), ...quiet(t), ...idle(t)];
-    if (again && !more.length) continue;
-    lines.push(`- On it: ${t.id}${again ? "" : ` "${t.name}" — ${standing(t, byId)}${t.state === "running" && t.startedAt ? `, since ${clockOf(t.startedAt)}` : ""}${found(t)}${part(t)}`}`, ...more);
-  }
-  for (const t of graph.tasks.filter((x) => x.state === "paused")) {
-    const waits = needsOf(t, byId).filter((n) => !needMet(/** @type {Task} */ (byId.get(n)), t));
-    lines.push(`- Paused: ${t.id} "${t.name}"${t.checkpoint ? ` — ${checkpointWords(t.checkpoint)}` : ""}${waits.length ? `; it waits on ${waits.join(", ")}` : ""}${found(t)}${part(t)}`, ...checkpoint(t));
-  }
-  for (const t of graph.tasks.filter((x) => x.state === "failed")) lines.push(`- Failed: ${t.id} "${t.name}" — ${cut(t.why, 160)}: it waits on you${found(t)}`);
-  /** Tasks in a line, the first few by name, the rest counted. @param {Task[]} ts */
-  const few = (ts) => `${ts.slice(0, WHERE_LIST).map((t) => `${t.id} "${t.name}"${t.foundBy ? ` (${foundSaid(t.foundBy)})` : ""}`).join(", ")}${ts.length > WHERE_LIST ? `, and ${ts.length - WHERE_LIST} more` : ""}`;
-  const r = ready(graph);
-  if (r.length && !again) lines.push(`- Ready next: ${few(r)}`);
-  // Those of its own that can run at once (E41 P3 case 17): said whenever it holds, as the block says how things stand.
+  const of = (/** @type {readonly TaskState[]} */ ...states) => live.filter((t) => states.includes(t.state));
+  const done = of("done").sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
+  const now = of("running", "checking", "review", "merging"), failed = of("failed");
+  // One its checklist marks blocked cannot start: it is set aside, whatever it needs is done.
+  const held = of("waiting").filter((t) => t.blocked), stuck = new Set(held.map((t) => t.id));
+  const aside = [...of("paused").sort((a, b) => (b.checkpoint?.at || 0) - (a.checkpoint?.at || 0)), ...held];
+  const next = ready(graph).filter((t) => !steps.has(t.id) && !stuck.has(t.id)), waits = blocked(graph).filter((x) => !steps.has(x.id) && !stuck.has(x.id));
   const side = parallel === "one" ? [] : sideBySide(graph, ignoredOf(graph, parallel), { shared }, helping);
-  if (side.length) lines.push(`- Side by side now: ${side.join(", ")}`);
-  const b = blocked(graph);
-  if (b.length && !again) lines.push(`- Waiting: ${b.slice(0, WHERE_LIST).map((x) => `${x.id} on ${x.on.map((o) => o.id).join(", ")}`).join("; ")}${b.length > WHERE_LIST ? `; and ${b.length - WHERE_LIST} more` : ""}`);
-  // Only the planner's own task is started by its planner: a worker's, a sub-agent's or a command task Filament starts
-  // once its needs are done and a slot is free.
-  if (graph.planning) lines.push(`- ${PLAN_WAITS}`);
-  else if (!at.length && !graph.tasks.some((t) => t.state === "paused")) lines.push(`- Nothing is running${r.some((t) => t.by === "you") ? ": start what is ready, or re-plan" : ""}.`);
-  if (again) return lines.length > 1 ? `${lines.join("\n")}]` : null;
-  lines.push("tasks show reads the whole graph.]");
-  return lines.join("\n");
+  // Its notes' titles, the newest first: its files only where no note says what they are.
+  const own = kept?.[""], titles = (own?.titles?.slice(0, own.notes || undefined) || []).reverse();
+  let text = "";
+  for (const f of PAD_FITS) {
+    const named = (/** @type {Task} */ t, /** @type {number} */ n = f.name) => `${padName(cut(squash(t.name), n))} (${t.id})${t.foundBy ? `, ${foundSaid(t.foundBy)}` : ""}`;
+    const more = (/** @type {number} */ n, /** @type {number} */ most) => (n > most ? n - most : 0);
+    /** What a task under way or set aside says after its name. @param {Task} t */
+    const about = (t) => {
+      // The notes behind it by title, the newest first, but its checkpoints: the newest says where it was left off.
+      const notes = (kept?.[t.id]?.titles || []).slice(0, kept?.[t.id]?.notes || 0).filter((x) => !CHECKPOINT_TITLE.test(x)).reverse();
+      const words = f.left && t.checkpoint ? leftOff(checkpoints?.[t.id] || "", f.left) : "";
+      const how = t.state === "running" && t.by === "you" ? (t.startedAt ? `since ${clockOf(t.startedAt)}` : "") : t.state === "paused" || t.blocked ? "" : cut(standing(t, byId), 120);
+      const step = t.under ? byId.get(t.under) : null;
+      const until = t.state === "paused" ? needsOf(t, byId).filter((n) => !needMet(/** @type {Task} */ (byId.get(n)), t)) : [];
+      return `${[named(t), how, until.length ? untilDone(until) : "", step ? `part of ${f.step ? `${padName(cut(squash(step.name), f.step))} (${step.id})` : step.id}` : "", t.blocked ? "blocked" : ""].filter(Boolean).join(", ")}${notes.length && f.own ? `. Notes: ${quotedFew(notes, f.own)}` : ""}${words ? `. You left off: ${words}` : ""}`;
+    };
+    const list = (/** @type {string} */ label, /** @type {Task[]} */ ts, /** @type {number} */ most, /** @type {(t: Task) => string} */ say) =>
+      ts.length ? [[label, ...ts.slice(0, most).map((t) => `- ${say(t)}`), ...(more(ts.length, most) ? [`- and ${more(ts.length, most)} more`] : [])].join("\n")] : [];
+    const line = (/** @type {string} */ label, /** @type {string[]} */ words, /** @type {number} */ most) =>
+      words.length && most ? [`${label} ${words.slice(0, most).join("; ")}${more(words.length, most) ? `; and ${more(words.length, most)} more` : ""}`] : words.length ? [`${label} ${plural(words.length, "task")}`] : [];
+    text = padText([
+      ...(graph.goal ? [`${PAD_PARTS.aim} ${cut(squash(graph.goal), 200)}`] : []),
+      `${PAD_PARTS.done} ${done.length} of ${plural(live.length, "task")}${done.length && f.last ? `. Last: ${done.slice(0, f.last).map((t) => named(t, 60)).join("; ")}` : ""}`,
+      ...(graph.planning ? [`${PAD_PARTS.plan} ${PLAN_WAITS}`] : []),
+      ...(now.length ? list(PAD_PARTS.now, now, f.now, about) : aside.length || graph.planning ? [] : [`${PAD_PARTS.now} nothing${next.some((t) => t.by === "you") ? ". Start what is ready, or plan again" : ""}`]),
+      ...list(PAD_PARTS.aside, aside, f.aside, about),
+      ...list(PAD_PARTS.failed, failed, f.failed, (t) => `${named(t)}: ${cut(squash(t.why), 120)}`),
+      ...line(PAD_PARTS.next, next.map((t) => named(t)), f.next),
+      ...(side.length ? [`${PAD_PARTS.side} ${fewIds(side)}`] : []),
+      ...line(PAD_PARTS.waits, waits.map((x) => `${x.id}, ${untilDone(x.on.map((o) => o.id))}`), f.waits),
+      ...(titles.length ? [`${PAD_PARTS.notes} ${f.notes ? quotedFew(titles, f.notes) : titles.length}`] : []),
+    ]);
+    if (estimateTokens(text) <= PAD_TOKENS) return text;
+  }
+  // Names that weigh far more than their length says (a script the count takes a token a letter for): every part still
+  // says what it holds, by ids and counts, so none reads as gone to a session that holds the fuller pad.
+  const ids = (/** @type {string} */ label, /** @type {Task[]} */ ts) => (ts.length ? [`${label} ${fewIds(ts.map((t) => t.id), 5)}`] : []);
+  const count = (/** @type {string} */ label, /** @type {number} */ n) => (n ? [`${label} ${plural(n, "task")}`] : []);
+  return padText([
+    ...(graph.goal ? [`${PAD_PARTS.aim} ${cut(squash(graph.goal), 60)}`] : []),
+    `${PAD_PARTS.done} ${done.length} of ${plural(live.length, "task")}`,
+    ...(graph.planning ? [`${PAD_PARTS.plan} ${PLAN_WAITS}`] : []),
+    ...(now.length ? ids(PAD_PARTS.now, now) : aside.length || graph.planning ? [] : [`${PAD_PARTS.now} nothing`]),
+    ...ids(PAD_PARTS.aside, aside),
+    ...ids(PAD_PARTS.failed, failed),
+    ...count(PAD_PARTS.next, next.length),
+    ...count(PAD_PARTS.side, side.length),
+    ...count(PAD_PARTS.waits, waits.length),
+    ...(titles.length ? [`${PAD_PARTS.notes} ${titles.length}`] : []),
+  ]);
 }
 
 /**
- * A task of the planner's own that has gone a few turns with no checkpoint (E41 P2 case 13): said by "Where you are",
- * or at a turn's start alone (`whereNudges`), as a fact — nothing nudges mid-work (GX-D1). `helping`: whether a helper
+ * The newest checkpoints of the work under way, then of what was set aside, the newest first, as a compaction hands them
+ * back: whole while `CHECKPOINT_ROOM` holds them, the one it ends in cut, the rest named by the pad alone.
+ * @param {Graph} graph @param {Readonly<Record<string, string>> | null} checkpoints @returns {string}
+ */
+function checkpointsText(graph, checkpoints) {
+  const held = graph.tasks.filter((t) => t.checkpoint && checkpoints?.[t.id] && (t.state === "running" || t.state === "paused"));
+  held.sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || (b.checkpoint?.at || 0) - (a.checkpoint?.at || 0));
+  /** @type {string[]} */
+  const lines = [];
+  let room = CHECKPOINT_ROOM;
+  for (const t of held) {
+    const words = String(checkpoints?.[t.id]), c = /** @type {Checkpoint} */ (t.checkpoint);
+    if (room < 200) break;
+    const whole = words.length <= room;
+    const shown = whole ? words : `${words.slice(0, room).replace(/\s+\S*$/, "")} …`;
+    lines.push(checkpointLine(t.id, c.n, clockOf(c.at)), ...shown.split("\n").map((l) => `    ${l}`), ...(whole ? [] : [`    (${words.length.toLocaleString("en-US")} characters in all: tasks read with id ${t.id} and title "${c.title}" reads it whole)`]));
+    room -= shown.length;
+  }
+  return lines.length ? [LEFT_HEAD, ...lines, LEFT_END].join("\n") : "";
+}
+
+/**
+ * Where the planner stands (HarnessV4_TaskGraphPlus_Plan E41 P1, cases 1–4): its scratch pad (`padOf`), handed back at a
+ * turn's start and after a compaction without its asking — by then with the newest checkpoints of the work (`again`,
+ * `checkpointsText`). A plan carried over from another chat (piece E), or copied from the chat this one forked from,
+ * says so ahead of it until the new chat's first turn has heard it (`fromHeard`). A graph left open with all done (the
+ * owner's of 11-10) is weighed against the ask once more, where the turn's start has not yet said it (`END_HEARD`, kept
+ * by `endHeard`) — what the person asked since it began too, where they wrote since (`personAt`) — and after a compaction
+ * again, whoever heard it, as the summary may have lost it (FabeleHelper's of 11-10). Null while nothing is open, or that
+ * was said.
+ * @param {Graph | null | undefined} graph
+ * @param {Parameters<typeof padOf>[1] & { personAt?: number | null, again?: boolean }} [o]
+ * @returns {string | null}
+ */
+export function whereText(graph, { personAt = null, again = false, ...o } = {}) {
+  if (!graph || graph.closed) return null;
+  if (allDone(graph)) return !again && (graph.told || []).includes(END_HEARD) ? null : leftOpenText(graph, personAt);
+  const pad = padOf(graph, o);
+  if (!pad) return null;
+  const from = !graph.from || graph.from.heard
+    ? []
+    : graph.from.fork ? forkedLines(graph, graph.from, graph.from.fork) : [`- Carried over from the chat "${cut(graph.from.title || graph.from.chain, 80)}": the notes and files kept behind its tasks came with it, and what ran of yours there is paused here — start it to go on.`];
+  return [from.length ? `[Filament: your task graph came from another chat.\n${from.join("\n")}]` : "", pad, again ? checkpointsText(graph, o.checkpoints || null) : ""].filter(Boolean).join("\n\n");
+}
+
+/**
+ * A task of the planner's own that has gone a few turns with no checkpoint (E41 P2 case 13): said at a turn's start
+ * alone (`whereNudges`), as a fact — nothing nudges mid-work (GX-D1). `helping`: whether a helper
  * is at work now (`HelperAtWork`).
  * @param {Task} t @param {HelperAtWork} helping @returns {string[]}
  */
@@ -7130,16 +7203,15 @@ const leftOpenText = (graph, personAt) => {
  * What of where the planner stands asks something of the turn starting now (`whereText`'s own lines, alone): each task
  * of its own gone a few turns with no checkpoint (E41 P2 case 13), each one the last turn left running with nothing at
  * work on it (d-idle), and a graph left open with all done that this start has not yet weighed (the owner's of 11-10).
- * A turn's start says them where the summary at the head of its request holds where the planner stands, and "Where
- * you are" is not said again (loop.js `whereHeld`): the summary said them as they stood at its compaction, and each is
- * this turn's to hear. Null where none is. `helping`, `personAt`: as `whereText` reads them.
+ * A turn's start says them behind the scratch pad, and by themselves where its session holds the pad as it stands: each
+ * is this turn's to hear. Null where none is. `helping`, `personAt`: as `whereText` reads them.
  * @param {Graph | null | undefined} graph @param {{ helping?: HelperAtWork, personAt?: number | null }} [o]
  * @returns {string | null}
  */
 export function whereNudges(graph, { helping = helpersWork, personAt = null } = {}) {
   if (!graph || graph.closed) return null;
   if (allDone(graph)) return (graph.told || []).includes(END_HEARD) ? null : leftOpenText(graph, personAt);
-  // A step under way does no work of its own (11-06): its sub-tasks are said, as "Where you are" says them.
+  // A step under way does no work of its own (11-06): its sub-tasks are said, as the scratch pad says them.
   const steps = kidsOf(graph);
   const lines = graph.tasks.filter((t) => !steps.has(t.id)).flatMap((t) => [...quietLine(t, helping), ...idleLine(t)]);
   return lines.length ? `[Filament: your task graph${graph.goal ? ` "${cut(graph.goal, 200)}"` : ""}, as this turn starts:\n${lines.map((l) => `- ${l}`).join("\n")}]` : null;

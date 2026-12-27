@@ -180,8 +180,8 @@ describe("a step and its sub-tasks", () => {
   test("where you are names the sub-task at work and its step, counts the work by sub-tasks, and a step under way is no work of the planner's own", () => {
     const g = ok(call(mapped(), { action: "start", ids: ["c1"] }, 120_000)).graph;
     const w = /** @type {string} */ (tg.whereText(g));
-    assert.match(w, /: 1 of 5 done\.\n- On it: c1 "The under field" — running, since \d\d:\d\d · part of s1 "Sub-tasks in the core" \(0 of 3 done\)\n- Ready next: c3 "The tool words"\n/);
-    assert.ok(!w.includes("On it: s1"), w);
+    assert.match(w, /\nDone: 1 of 5 tasks\. [^\n]*\nWorking on now:\n- The under field \(c1\), since \d\d:\d\d, part of Sub-tasks in the core \(s1\)\nCan start now: The tool words \(c3\)\n/);
+    assert.ok(!w.includes("- Sub-tasks in the core"), w);
     assert.match(/** @type {string} */ (tg.onTaskText(g)), /^\[Filament: this came while you are on c1 "The under field"\. /);
     assert.equal(tg.turnBegun(g)?.tasks.filter((/** @type {any} */ t) => t.quiet).map((/** @type {any} */ t) => t.id).join(), "c1", "a step's turns are its sub-tasks'");
   });
@@ -218,7 +218,7 @@ describe("a graph of hundreds of tasks", () => {
     assert.match(show, /\n- s1 "Step 1" — done: Its 19 sub-tasks are done: s1k1, s1k2, s1k3, s1k4, s1k5, s1k6, s1k7, s1k8, s1k9, s1k10 and 9 more\.\n {2}- done: s1k1, s1k2, s1k3, s1k4, s1k5, s1k6, s1k7, s1k8, s1k9, s1k10 and 9 more\n- s2 /);
     assert.ok(show.length < 12_000, `the whole graph in ${show.length} characters`);
     assert.match(show, /\n- s20 "Step 20" — waiting — 0 of 19 sub-tasks done\n {2}- s20k1 /);
-    assert.match(/** @type {string} */ (tg.whereText(g)), /: 361 of 380 done\.\n- Ready next: s20k1 "Part 1 of step 20", s20k2 "Part 2 of step 20", s20k3 "Part 3 of step 20", s20k4 "Part 4 of step 20", s20k5 "Part 5 of step 20", and 14 more\n/);
+    assert.match(/** @type {string} */ (tg.whereText(g)), /\nDone: 361 of 380 tasks\. [^\n]*\n[^\n]*\nCan start now: Part 1 of step 20 \(s20k1\); Part 2 of step 20 \(s20k2\); Part 3 of step 20 \(s20k3\); Part 4 of step 20 \(s20k4\); Part 5 of step 20 \(s20k5\); and 14 more\n/);
   });
 });
 

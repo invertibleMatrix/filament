@@ -3615,8 +3615,9 @@ export function createAgentLoopTurn(deps) {
     const work = goingOn ? archivedWork(finishedWork, goingOn.work) : finishedWork;
     // A turn that goes on after its failed try holds the try's work as its own (`goingOn`): its row keeps the turn's
     // work as the loop last held it, the try's rounds folded where the loop folded them, put whole in its place.
-    /** @param {number} turnId @param {any[]} list */
-    const keepWork = (turnId, list) => (goingOn ? archiveOf.setWork(turnId, list) : archiveOf.addWork(turnId, list));
+    // `by`: whose it is, where the turn ended without its answer (archive `addWork`).
+    /** @param {number} turnId @param {any[]} list @param {string | null} [by] */
+    const keepWork = (turnId, list, by = null) => (goingOn ? archiveOf.setWork(turnId, list, { by }) : archiveOf.addWork(turnId, list, { by }));
     // The calls this run made, by their ids: the try's were counted with the try.
     /** @param {any} m @returns {any[]} */
     const usesOf = (m) => (m?.role === "assistant" && Array.isArray(m.content) ? m.content.filter((/** @type {any} */ b) => b?.type === "tool_use") : []);
@@ -3696,7 +3697,7 @@ export function createAgentLoopTurn(deps) {
       // work whole, and its newest failure.
       if (memState?.prep?.turn && work.length && archiveOf?.addWork && archiveOf?.setWork) {
         try {
-          keepWork(memState.prep.turn, work);
+          keepWork(memState.prep.turn, work, String(rec.upstream || "") || null);
           const said = out.final.filter((b) => b?.type === "text").map((b) => String(b.text || "")).join("\n").trim();
           // Its last finished round, the one before the round it failed in (core/failure.js `keptRounds`), and what it held of
           // its own (loop.js `keptNow`): a Retry goes on after that round, from that, asking the failed round's request
@@ -3704,7 +3705,7 @@ export function createAgentLoopTurn(deps) {
           // never one a send of the same words again went on in after an earlier try, whose request held that try too.
           const finished = Math.max(0, Number(out.totals?.rounds) - 1 || 0);
           const alone = !!goingOn || memState.prep.newTurn === true;
-          archiveOf.mergeTurnMeta(memState.prep.turn, { failed: { at: Date.now(), cause: out.error || "the turn failed", ...(said ? { text: said } : {}), ...(out.failure ? { failure: out.failure } : {}), round: finished, ...(alone ? { alone: true } : {}), ...(out.kept ? { kept: out.kept } : {}) } });
+          archiveOf.mergeTurnMeta(memState.prep.turn, { failed: { at: Date.now(), cause: out.error || "the turn failed", ...(rec.upstream ? { upstream: String(rec.upstream) } : {}), ...(said ? { text: said } : {}), ...(out.failure ? { failure: out.failure } : {}), round: finished, ...(alone ? { alone: true } : {}), ...(out.kept ? { kept: out.kept } : {}) } });
         } catch (/** @type {any} */ e) {
           log("warn", `${rec.id} the failed turn's work was not kept: ${e.message}`);
         }

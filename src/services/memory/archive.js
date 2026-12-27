@@ -4616,8 +4616,11 @@ export class Archive {
   // → the turn's work hashes.
   // The work's tool legs and calls are counted as it is written (`meta.tally`, core/tool-vocab.js `tallyOfWork`):
   // a page heads the turn's work with them, and reading them opens no message.
-  /** @param {number} turnId @param {any[]} messages @param {{ after?: number | null }} [o] */
-  addWork(turnId, messages, { after = null } = {}) {
+  // `by`: the upstream whose work it is, of a try that ended without the turn's answer: another may go on with the turn,
+  // so each stretch says whose it is (`meta.workBy`: up to which message, in order) — what follows the last is by who
+  // answered. A coding agent's session come back to is told the others' alone (acp/prompt.js `ownIn`).
+  /** @param {number} turnId @param {any[]} messages @param {{ after?: number | null, by?: string | null }} [o] */
+  addWork(turnId, messages, { after = null, by = null } = {}) {
     return this.#tx(() => {
       const row = this.#q("SELECT work_json, meta_json FROM turns WHERE id = ?").get(turnId);
       if (!row) throw new Error(`Archive: no turn ${turnId}`);
@@ -4628,6 +4631,14 @@ export class Archive {
       const hashes = list.map((m) => this.putMessage(workRole(m), m).hash);
       const skip = after != null ? 0 : replayed(work.slice(Math.min(work.length, Number(meta.retyped?.at(-1)?.after) || 0)), hashes);
       const added = list.slice(skip);
+      if (by && added.length) {
+        const whose = Array.isArray(meta.workBy) ? meta.workBy : [], before = Number(whose.at(-1)?.to) || 0;
+        meta.workBy = [
+          ...(whose.at(-1)?.upstream === by && before === work.length ? whose.slice(0, -1) : whose),
+          ...(before < work.length ? [{ upstream: null, to: work.length }] : []),
+          { upstream: by, to: work.length + added.length },
+        ];
+      }
       work.push(...hashes.slice(skip));
       const more = tallyOfWork(added);
       meta.tally = { legs: (Number(meta.tally?.legs) || 0) + more.legs, calls: (Number(meta.tally?.calls) || 0) + more.calls };
@@ -4637,14 +4648,16 @@ export class Archive {
   }
   // The turn's work replaced whole, in the order given, a message said twice kept twice (a turn that goes on after its
   // failed try; an import re-run closing a loop an earlier run saw cut short: the call that stood as the final takes
-  // its place before its result). → the turn's work hashes.
-  setWork(turnId, messages) {
+  // its place before its result). `by`: whose all of it is, as `addWork`'s. → the turn's work hashes.
+  /** @param {number} turnId @param {any[]} messages @param {{ by?: string | null }} [o] */
+  setWork(turnId, messages, { by = null } = {}) {
     return this.#tx(() => {
       const row = this.#q("SELECT meta_json FROM turns WHERE id = ?").get(turnId);
       if (!row) throw new Error(`Archive: no turn ${turnId}`);
       const kept = messages || [];
       const work = kept.map((m) => this.putMessage(workRole(m), m).hash);
-      const meta = { ...(parseJson(row.meta_json, null) || {}), tally: tallyOfWork(kept) };
+      const { workBy: _, ...was } = parseJson(row.meta_json, null) || {};
+      const meta = { ...was, tally: tallyOfWork(kept), ...(by && work.length ? { workBy: [{ upstream: by, to: work.length }] } : {}) };
       this.#q("UPDATE turns SET work_json = ?, meta_json = ? WHERE id = ?").run(JSON.stringify(work), JSON.stringify(meta), turnId);
       return work;
     });

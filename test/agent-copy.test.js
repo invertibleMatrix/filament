@@ -20,11 +20,11 @@ import { CARRY_FORMS, KNOBS, RESULTS_BY_FORM } from "../src/services/session-set
 import { callsOf, renderTurn, shapeAt } from "../src/app/sessions/shapes.js";
 import { afterOwnCompaction, compactionHead, copyTurns, copyWindow, cutTurn, earlierOf, heldIn, heldOf, keptTurn, leadOf, madeDuring, ofCopyAlone, ownCompactionMark, ownWriter, pointedOf, ROUNDS_LINE, sessionsWentOn, standsFor, windowFrom } from "../src/app/sessions/compaction.js";
 import { followOwnCompaction } from "../src/app/sessions/agent-copy.js";
-import { agentHeld, seenBy } from "../src/app/sessions/agent-line.js";
+import { agentHeld, inTurns, seenBy } from "../src/app/sessions/agent-line.js";
 import { openWords } from "../src/app/agent/still-open.js";
 import { createAgentRun } from "../src/app/agent-run.js";
 import { COMPACTED_WORDS, owes, SEEN_HEADER, seenOf } from "../src/adapters/agents/compactions.js";
-import { composePrompt, recounted, told } from "../src/adapters/agents/acp/prompt.js";
+import { composePrompt, heardAt, placed, recounted, told, toldBefore, toldTo } from "../src/adapters/agents/acp/prompt.js";
 import { compactionWords } from "../src/ui/harness/lib/labels.js";
 import { historyLabel } from "../src/ui/harness/widgets/compaction.js";
 import { NODE } from "./helpers/runtime.js";
@@ -642,6 +642,167 @@ describe("the session that goes on is told its place in the copy", () => {
     const fresh = {};
     assert.equal(recounted(fresh, { head: 12, seen: 3 }), false, "a session that saw nothing yet is seeded, not recounted");
     assert.deepEqual(fresh, { countedOn: 12 });
+  });
+
+  describe("by the turns of the chat its messages are from", () => {
+    /** Who answered each turn, where the history says it. @type {Record<number, string>} */
+    let by = {};
+    /** User messages of these turns, a model's answer after each; null, one that says no turn. @param {(number | null)[]} turns */
+    const from = (...turns) => turns.flatMap((n) => [{ role: "user", text: `said in ${n}`, ...(n == null ? {} : { turn: n, ...(by[n] ? { turnBy: by[n] } : {}) }) }, { role: "assistant", text: `answered in ${n}` }]);
+    /** Where a session stands in a history. @param {Record<string, any>} conv @param {any[]} history */
+    const at = (conv, history) => [placed(conv, history), conv.seenUserTurns, conv.heard];
+    /** What a live session is sent for a message of turn 9. @param {Record<string, any>} conv @param {any[]} history @param {number} [tried] */
+    const next = (conv, history, tried = 0) => {
+      const last = { role: "user", text: "the new message", turn: 9 };
+      const r = composePrompt({ acp: {}, flat: [...history, last], history, last, conv, reused: true, resumed: false, seeded: false, archSeed: null, notes: [], tried });
+      told(conv, { userTurns: r.userTurns, command: r.command, turn: last.turn, to: r.to });
+      return r;
+    };
+
+    // (fails before: yes — the gate on what Filament adds, 12-27: a chat moved to another model and back twice handed the
+    // session its own last turn as another assistant's)
+    test("one turn is as many messages as its form holds: what the session heard is seen in each, and nothing of its own handed back", () => {
+      const whole = from(5, 6, 6, 6, 7), folded = from(5, 6, 7);
+      assert.deepEqual(at({ seenUserTurns: 9, through: 6 }, whole), [true, 4, undefined]);
+      assert.deepEqual(at({ seenUserTurns: 9, through: 6 }, folded), [true, 2, undefined]);
+      const conv = { seenUserTurns: 9, through: 6, turns: 1 };
+      const r = next(conv, folded);
+      assert.equal(r.carried, true);
+      assert.match(r.promptText, /said in 7\n\n### Assistant\nanswered in 7/);
+      assert.doesNotMatch(r.promptText, /said in [56]/);
+      assert.deepEqual([conv.through, conv.heardTurns, conv.seenUserTurns], [8, [9], 4], "from its prompt on it was told all before the message's turn, and heard that one");
+      assert.equal(next(conv, from(5, 6, 7, 9)).promptText, "the new message", "what it was handed is not handed again");
+    });
+
+    test("a message that says no turn is of the one before it; a history that says none, or a session that kept none, leaves the count", () => {
+      assert.deepEqual(at({ seenUserTurns: 1, through: 6 }, from(5, 6, null, 7)), [true, 3, undefined]);
+      assert.deepEqual(at({ seenUserTurns: 2, through: 6 }, from(null, null)), [false, 2, undefined]);
+      assert.deepEqual(at({ seenUserTurns: 2 }, from(5, 6)), [false, 2, undefined]);
+      assert.deepEqual(at({ seenUserTurns: null, through: 6 }, from(5, 6)), [false, null, undefined]);
+      const outside = { seenUserTurns: 2, through: 6 };
+      told(outside, { userTurns: 3, command: false });
+      assert.deepEqual(outside, { seenUserTurns: 3 }, "a prompt that says no turn leaves the place to the count");
+    });
+
+    // (fails before: yes — the agent's own cycle after a move, read by a count made on another form of the history, took
+    // the other model's turns for seen: the session was never told them)
+    test("its agent's own cycle past turns it is owed: those are handed to it, the cycle is not; right after its own turn, it is seen", () => {
+      const conv = { seenUserTurns: 9, through: 5, turns: 1 };
+      heardAt(conv, 7);
+      const r = next(conv, from(5, 6, 7));
+      assert.match(r.promptText, /said in 6/);
+      assert.doesNotMatch(r.promptText, /said in [57]/);
+      assert.deepEqual([conv.heard, conv.heardTurns], [undefined, [9]]);
+      assert.deepEqual(at({ seenUserTurns: 1, through: 5, heardTurns: [6, 7] }, from(5, 6, 7)), [true, 3, undefined], "none owed before it: seen, never kept as heard past turns it is owed");
+      const unknown = { seenUserTurns: 1, through: 5, heardTurns: [6] };
+      heardAt(unknown, null);
+      assert.deepEqual(unknown, { seenUserTurns: 1 }, "a cycle whose turn nobody knows leaves the place to the count");
+    });
+
+    // (fails before: yes — a turn that failed after work, sent again on another model that held the chat: that model was
+    // sent the message alone, never the work done)
+    test("a message sent again after its turn failed: the try's work is told to a session that did not run it, and not to the one that did", () => {
+      const history = from(5, 9);
+      const elsewhere = next({ seenUserTurns: 1, through: 5, turns: 1 }, history, 1);
+      assert.match(elsewhere.promptText, /said in 9\n\n### Assistant\nanswered in 9/);
+      assert.doesNotMatch(elsewhere.promptText, /said in 5/);
+      assert.equal(elsewhere.userTurns, 2, "the try and the message are one turn");
+      assert.equal(next({ seenUserTurns: 2, through: 8, heardTurns: [9], turns: 1 }, history, 1).promptText, "the new message");
+    });
+
+    // (fails before: yes — the review of 12-27: a turn that failed on one model and was sent again on another is one turn of
+    // the chat, which the first had been prompted for: it was never told what the other did)
+    test("a turn that failed here and was answered on another model is owed whole; one answered here, or by nobody known, is not", () => {
+      const conv = () => ({ upstreamId: "own", seenUserTurns: 2, through: 5, heardTurns: [6], turns: 2 });
+      by = { 5: "own", 6: "cx", 7: "cx" };
+      const r = next(conv(), from(5, 6, 7));
+      assert.match(r.promptText, /said in 6\n\n### Assistant\nanswered in 6\n\n### User\nsaid in 7/);
+      assert.doesNotMatch(r.promptText, /said in 5/);
+      for (const who of ["own", ""]) {
+        by = { 5: "own", 6: who };
+        assert.equal(next(conv(), from(5, 6)).promptText, "the new message", who);
+      }
+      // One it was told of since — a thread's history, taken in whole — is not owed, whoever answered it.
+      by = { 5: "own", 6: "cx" };
+      assert.equal(next({ upstreamId: "own", seenUserTurns: 2, through: 6, turns: 2 }, from(5, 6)).promptText, "the new message");
+      by = {};
+    });
+
+    // (fails before: yes — the second review of 12-27: a turn that did work here, failed, and was sent again on a model
+    // that refused it at once or went on with it, was handed back whole: the session read its own work a second time)
+    describe("a message tried on several models, each doing a part", () => {
+      /** @typedef {[upstream: string, words: string[]]} Part */
+      /**
+       * A chat's history: turn 5, then turn 6 as `parts` left it, closed by the last of them where it is `finished`,
+       * else by its failure; `folded`, its work gone into its closing words.
+       * @param {Part[]} parts @param {{ finished?: boolean, folded?: boolean }} [o]
+       */
+      const chat = (parts, { finished = false, folded = false } = {}) => {
+        let to = 0;
+        const workBy = parts.map(([upstream, words]) => ({ upstream, to: (to += words.length) }));
+        const last = parts.at(-1)?.[0], did = parts.flatMap(([, words]) => words), work = did.map((w) => model(w));
+        const closing = finished ? `answered by ${last}` : `${last} failed`;
+        const turns = [
+          { n: 5, finished: true, workCount: 0, meta: { facts: { upstream: "own" } } },
+          { n: 6, finished, workCount: to, meta: finished ? { facts: { upstream: last }, workBy: workBy.slice(0, -1) } : { failed: { upstream: last }, workBy, facts: { upstream: "refused-it" } } },
+        ];
+        const messages = [user("said in 5"), model("answered in 5"), user("said in 6"), ...(folded ? [model([...did, closing].join(" / "))] : [...work, model(closing)])];
+        const body = inTurns({ messages }, [5, 5, ...messages.slice(2).map(() => 6)], turns, { shapes: [{ n: 5, shape: "raw" }, { n: 6, shape: folded ? "fold" : "raw" }] });
+        return flattenMessages("anthropic", body);
+      };
+      /** What a session is handed ahead of a new message. @param {any} conv @param {any[]} history */
+      const handed = (conv, history) => /### [^]*?(?=\n\n---\nLatest user message:)/.exec(next(conv, history).promptText)?.[0] ?? "";
+      const own = () => ({ upstreamId: "own", seenUserTurns: 2, through: 5, heardTurns: [6], turns: 2 });
+      const a = /** @type {Part} */ (["own", ["a1", "a2"]]), b = /** @type {Part} */ (["cx", ["b1", "b2"]]);
+
+      test("the one that did all of it is handed none, whoever was asked again since and refused", () => {
+        assert.equal(handed(own(), chat([a])), "");
+        assert.equal(handed(own(), chat([a], { folded: true })), "");
+      });
+
+      test("one that did a part is handed what the others did after it, and nothing else of the turn; one that did none, all of it", () => {
+        assert.equal(handed(own(), chat([a, b])), "### Assistant\nb1\n\n### Assistant\nb2\n\n### Assistant\ncx failed");
+        assert.equal(handed(own(), chat([a, b], { finished: true })), "### Assistant\nb1\n\n### Assistant\nb2\n\n### Assistant\nanswered by cx");
+        assert.equal(handed(own(), chat([a, ["cx", []]], { finished: true })), "### Assistant\nanswered by cx");
+        const whole = "### User\nsaid in 6\n\n### Assistant\na1\n\n### Assistant\na2\n\n### Assistant\nb1\n\n### Assistant\nb2\n\n### Assistant\nanswered by cx";
+        assert.equal(handed({ ...own(), upstreamId: "third" }, chat([a, b], { finished: true })), whole, "asked, and gone before it did anything");
+        assert.equal(handed({ upstreamId: "third", seenUserTurns: 1, through: 5, turns: 1 }, chat([a, b], { finished: true })), whole, "never asked");
+        // Folded, the turn is one summary of it all: said whole, as it says no more whose each word is.
+        assert.equal(handed(own(), chat([a, b], { finished: true, folded: true })), "### Assistant\na1 / a2 / b1 / b2 / answered by cx");
+      });
+
+      test("told of what stood as its own next try began, it is handed what came after that alone — a try refused before it began too", () => {
+        // Turn 6 tried again on cx: it takes in what the first did, and then its start is refused, or it does a part.
+        for (const start of [(/** @type {any} */ conv) => toldBefore(conv, 6, toldTo(chat([a]), 6)), (/** @type {any} */ conv) => told(conv, { userTurns: 2, command: false, turn: 6, to: toldTo(chat([a]), 6) })]) {
+          const conv = { upstreamId: "cx", seenUserTurns: 1, through: 5, turns: 1 };
+          start(conv);
+          assert.deepEqual([conv.through, /** @type {any} */ (conv).heardTurns, /** @type {any} */ (conv).heardTo], [5, [6], 2]);
+          assert.equal(handed({ ...conv, seenUserTurns: 2 }, chat([a])), "");
+          assert.equal(handed({ ...conv, seenUserTurns: 2 }, chat([a, ["m-1", ["c1"]]], { finished: true })), "### Assistant\nc1\n\n### Assistant\nanswered by m-1");
+          assert.equal(handed({ ...conv, seenUserTurns: 2 }, chat([a, b, ["m-1", ["c1"]]], { finished: true })), "### Assistant\nc1\n\n### Assistant\nanswered by m-1");
+        }
+        assert.equal(toldTo(chat([a]), 7), null, "no earlier try of it");
+      });
+
+      test("Filament's loop goes on with it, its history laid out try by try, the first folded or whole: the loop's part alone is handed back, the message sent again left out", () => {
+        const work = [model("a1"), model("a2"), model("c1")];
+        const turn = { n: 6, finished: true, workCount: 3, meta: { facts: { upstream: "agent-loop" }, workBy: [{ upstream: "own", to: 2 }], retyped: [{ after: 2, failure: "own failed" }] } };
+        for (const first of [[model("a1 / a2")], [work[0], work[1]], [model("a1"), user("[Filament: a note]"), model("a2")]]) {
+          const messages = [user("said in 6"), ...first, model("own failed"), user("said in 6"), work[2], model("answered")];
+          const at = messages.length - 3;
+          const history = flattenMessages("anthropic", inTurns({ messages }, messages.map(() => 6), [turn], { shapes: [{ n: 6, shape: "raw" }], openings: [{ at: 0, n: 6 }, { at, n: 6, retyped: true }] }));
+          assert.equal(handed({ upstreamId: "own", seenUserTurns: 1, through: 5, heardTurns: [6], turns: 2 }, history), "### Assistant\nc1\n\n### Assistant\nanswered");
+          assert.match(handed({ upstreamId: "cx", seenUserTurns: 0, through: 5, turns: 1 }, history), /^### User\nsaid in 6\n\n### Assistant\na1[^]*own failed\n\n### User\nsaid in 6\n\n### Assistant\nc1/);
+        }
+      });
+
+      test("a turn whose rows say nothing of whose its work is goes by who answered it, as before", () => {
+        const turns = [{ n: 6, finished: true, workCount: 1, meta: { facts: { upstream: "cx" } } }];
+        const flat = (/** @type {any[]} */ list) => flattenMessages("anthropic", inTurns({ messages: [user("said in 6"), model("w"), model("done")] }, [6, 6, 6], list)).map((/** @type {any} */ m) => [m.turn, m.turnBy, m.turnTo]);
+        assert.deepEqual(flat(turns), [[6, "cx", 0], [6, "cx", 2], [6, "cx", 2]]);
+        assert.deepEqual(flat([]), [[6, undefined, undefined], [6, undefined, undefined], [6, undefined, undefined]]);
+      });
+    });
   });
 
   /**

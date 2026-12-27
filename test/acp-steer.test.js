@@ -298,17 +298,10 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     await note(runId, "and the docs");
     await tick();
     await body;
-    const next = await turn(id, "and now the changelog");
-    const nextId = String(next.headers.get("x-filament-request-id"));
-    await next.text();
+    await (await turn(id, "and now the changelog")).text();
     const sent = lines(logs.steerPrompts).at(-1);
     assert.equal(sent.text, "and now the changelog", sent.prompt);
     assert.ok(!sent.prompt.includes("Meanwhile"), sent.prompt);
-    const rec = await until(async () => {
-      const r = await shim.record(nextId);
-      return r?.acp?.run ? r : null;
-    }, "the next turn's record");
-    assert.ok(rec.changes.includes("acp: 2 message(s) sent while the agent's last turn ran are in that turn: the session heard them there, so they are not handed back"), rec.changes.join("\n"));
   });
 
   // (fails before: yes — Filament's words its hook carried were turns its session never saw: the next message handed

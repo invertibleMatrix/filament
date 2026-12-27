@@ -695,7 +695,7 @@ export const backAfterSummary = ({ doc, saved, turns, toTurn, head = null, root,
     candidates.skills = candidates.skills.filter(skill => !rounds.skills.includes(skill.name.toLowerCase()));
     candidates.letters = candidates.letters.filter(letter => !rounds.letters.includes(letter.id));
   }
-  const tasks = rounds?.graph ? null : openGraphText(graph, kept, where ? where() : null, { done: true });
+  const tasks = rounds?.graph ? null : openGraphText(graph, kept, where ? where() : null);
   return reattachBlock({ ...candidates, theirRules: rulesThrough(rulesHeld, summaries).said, worked, graph: tasks, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, read, open, dismiss, recall: false, pointer, fenced });
 };
 
@@ -779,7 +779,7 @@ export const handoverFor = ({ doc, turns, head = null, root, window, graph = nul
   const ns = turns.map((t) => Number(t.n) || 0).filter((n) => n > since).sort((a, b) => a - b);
   const toTurn = whole >= ns.length ? since : ns[ns.length - 1 - whole];
   const { files, plan, skills, letters } = afterSummaryCandidates(turns, toTurn, since ? { to_turn: since } : null, { owed });
-  const tasks = openGraphText(graph, kept, where ? where() : null, { done: true });
+  const tasks = openGraphText(graph, kept, where ? where() : null);
   const o = { files, plan, skills, letters, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, open, read: read ?? new Map(), handover: { from }, recall, fenced };
   const block = reattachBlock({ ...o, graph: tasks });
   // The task graph may stand word for word in the history the handover goes with — a summary's block at the head of a

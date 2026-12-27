@@ -67,6 +67,17 @@ export const answersCallsOnly = (content) =>
 export const AUTHORS = Symbol("authors");
 
 /**
+ * The turn of the chat a message is from (`n`), the upstream whose it is (`by`) and how much of the turn's work stands up
+ * to it (`to`), where known: the composer's mark on a history's (sessions/agent-line.js `inTurns`), the turn's own on the
+ * message it answers. A message with none is of the one before it. A coding agent's session reads its place in the chat
+ * by it (`turn`, `turnBy`, `turnTo`; acp/prompt.js `placed`). As `AUTHORS`, it survives object spreads and never crosses
+ * a JSON wire.
+ */
+export const TURN = Symbol("turn");
+/** A flattened message's words of its mark. @param {any} m @returns {{ turn?: number, turnBy?: string, turnTo?: number }} */
+const turnIn = (m) => (m[TURN] ? { turn: m[TURN].n, ...(m[TURN].by ? { turnBy: m[TURN].by } : {}), ...(m[TURN].to != null ? { turnTo: m[TURN].to } : {}) } : {});
+
+/**
  * A text block's words as every reader but the agent's session they were said to reads them (relay-words.js `Said`,
  * the composer's mark: sessions/compose.js): its words between those said to that session alone, "" where nothing is
  * left. A history's text for such a reader — a fresh session's seed, the turns another catches up on — reads them in
@@ -137,7 +148,7 @@ export function flattenMessages(format, body, { whole = false, authors = false }
       if (!whole && m.role === "assistant" && Array.isArray(m.content)) {
         const calls = m.content.filter((b) => b?.type === "tool_use").map((b) => b.name);
         if (calls.length && !text) {
-          out.push({ role: "assistant", text: `[called tools: ${calls.join(", ")}]` });
+          out.push({ role: "assistant", text: `[called tools: ${calls.join(", ")}]`, ...turnIn(m) });
           continue;
         }
       }
@@ -145,10 +156,10 @@ export function flattenMessages(format, body, { whole = false, authors = false }
         const sr = stripReminders(text);
         const said = Array.isArray(m.content) && m.content.some((b) => typeof b?.[SHARED] === "string");
         const shared = said ? stripReminders(textOf(m.content.flatMap((b) => (typeof b?.[SHARED] !== "string" ? [b] : b[SHARED] ? [{ ...b, text: b[SHARED] }] : [])))).text : null;
-        out.push({ role: "user", text: sr.text, ...(shared != null ? { shared } : {}), reminders: sr.removed, ...(authors && m[AUTHORS] ? { authored: m[AUTHORS] } : {}), ...(answersCallsOnly(m.content) ? { toolResults: true } : {}) });
+        out.push({ role: "user", text: sr.text, ...(shared != null ? { shared } : {}), reminders: sr.removed, ...(authors && m[AUTHORS] ? { authored: m[AUTHORS] } : {}), ...turnIn(m), ...(answersCallsOnly(m.content) ? { toolResults: true } : {}) });
         continue;
       }
-      out.push({ role: "assistant", text });
+      out.push({ role: "assistant", text, ...turnIn(m) });
     }
   } else {
     for (const m of body.messages || []) {

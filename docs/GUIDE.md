@@ -5947,7 +5947,7 @@ before it closes, and against what you asked since the graph began where you wro
 into a running turn); a checklist's graph, which has no goal, against what you asked. What was asked that no task did
 goes in as tasks — on a checklist's graph, on its checklist as items, as its steps always go —; with nothing left, it
 closes the graph. That is said once each time the graph comes to all done —
-later answers say only to close it — and once more in **Where you are** at the next turn's start, should the graph still
+later answers say only to close it — and once more at the next turn's start, should the graph still
 be open, and again after each compaction, whose summary may have lost it: Filament's own agent's, a switch's and a coding
 agent's alike. A task whose check still runs is named there as at work.
 
@@ -9322,13 +9322,18 @@ draws a note or a Markdown file as a document, its headings an outline down its 
 while the graph moves on under it; Esc or its close button closes it. A task's sub-agents and workers do
 not read its notes: their brief is what reaches them. The two actions cost about 400 tokens a request.
 
-**Where you are, and a task paused with its checkpoint.** The graph is the agent's working memory. While it has open
-tasks, each turn opens with *where you are*, after your message: the goal and how much is done, each task at work and
-since when, each paused one with its newest checkpoint, up to five tasks ready next, and what waits on what. The graph
-that comes back after a compaction ends with it too, each checkpoint whole; a request whose summary already says it
-hears it once, and so does a coding agent's fresh session whose seed starts from that summary. Every seat hears it:
-your agent in its turn's newest message (never the system prompt, so the provider's cache stands); a coding agent with
-its first prompt of the turn, and again right after it compacts its own context. When something lands that the agent will take up first, it **pauses** its
+**The scratch pad, and a task paused with its checkpoint.** The graph is the agent's working memory, and its *scratch
+pad* is what the agent always holds of it: the aim and how much is done; each task it works on and since when, each one
+set aside with the first words of where it left off, their notes by title; what failed; what can start now and what
+waits on what; the notes on the whole work. In plain words, tasks by name with their ids behind, and 800 tokens at most
+whatever the graph holds: what does not fit is counted, and the tasks tool opens any of it. It is said **once**. A
+turn that starts with nothing moved says none of it; where something did, the parts that changed go alone, the tasks
+of a list that did not by their ids; a graph closed meanwhile takes it back, in a line. It comes
+back whole after a compaction, with the newest checkpoints behind it (about 1,000 tokens of them at most, the rest
+named), and with a move to another model, whether you switch between turns or while one runs; an agent whose session
+still holds it is told it stands, and no agent is handed a checkpoint it wrote there itself. Every seat hears it alike: Filament's own agent in its turn's newest message, a
+coding agent with its first prompt of the turn and right after it compacts its own context — never in the system
+prompt nor in anything already sent, so the provider's cache stands. When something lands that the agent will take up first, it **pauses** its
 running task with a **checkpoint** — what is done, what is next, what to re-read (`tasks pause`, up to 200,000
 characters) — kept behind the task as the note *Checkpoint 1 · 14:02*. While it is paused its needs and writes may
 change, so the new work goes in as tasks before it; started again once they are done, the answer hands the checkpoint
@@ -9337,10 +9342,10 @@ lead pauses nothing. What lands while the agent is on a task of its own — an e
 its running turn, Filament's loop's or a coding agent's — is followed by one line naming the task and how to take the
 new thing up first, once a step.
 Nothing pauses by itself, and the graph nudges the agent at no point mid-work. A close drops a paused task with the close's reason,
-its checkpoints kept. Pause costs about 250 tokens a request; *where you are*, a few lines a turn.
+its checkpoints kept. Pause costs about 250 tokens a request; the scratch pad, nothing on a turn whose work has not moved.
 
 **On track: done proves its done-when, and what changed is read from git.** Filament says facts only where it already
-speaks — a tasks call's answer and *where you are* — and its graph never nudges mid-work. A task with **acceptance** (its
+speaks — a tasks call's answer and a turn's start — and its graph never nudges mid-work. A task with **acceptance** (its
 done-when) and no check is done only with **evidence**: what shows that holds — a test's output, a command run, what
 the agent saw. A done without it is refused with the call to copy; the evidence is kept on the task and its card shows
 it. A checklist's tick does not end such a task: the answer says how. While a task of the planner's own runs in a git
@@ -9349,7 +9354,7 @@ branch, a ref or the index touched — so the done's answer names the files (*Wh
 src/a.js*), and those beyond the task's writes as a fact (*notes.md changed too, beyond its writes — if that was other
 work, nothing to do*); the task keeps the list — its first 200 files by path where more changed, which the answer
 then says and the task's card counts as *over 200 files*. Time paused is not the task's. A task of its own that has
-run three turns with no checkpoint is said in *where you are*, under its line, until a note is kept behind it or it pauses. An add
+run three turns with no checkpoint is said at each turn's start, in a line, until a note is kept behind it or it pauses. An add
 says once a graph when its open tasks are one straight line (three or more, each waiting on the last) — give a task only
 the needs it truly waits on, so independent ones can run in parallel, or keep a straight list on the checklist — and
 once when a task of the agent's own writes files and names no done-when. Evidence's words cost about 100 tokens a
@@ -9362,7 +9367,7 @@ to sub-agents (*by: sub-agent* with goal, steps and acceptance; Filament starts 
 Filament's agent tool, one each, on its own model. Off, the agent may suggest them to you (`parallel`): a card that
 starts each on a sub-agent on your Accept, or by itself after 60 seconds, and the agent does none of their work until
 it is answered; where it judges they should not, it does them itself, in order. Each task is said so once in the
-graph's life, and *where you are* says *Side by side now: t2, t3* while it holds. Each sub-agent works in a worktree of its own, so two may share
+graph's life, and the scratch pad says *Can be done side by side: t2, t3* while it holds. Each sub-agent works in a worktree of its own, so two may share
 a file; where the chat's sub-agents share its folder, a task that writes a file one before it writes is left out. A task
 that names no writes is never offered — what it may write is not known — nor a sub-agent's, a paused or a running one,
 nor one a helper is at work on. Ready tasks may
@@ -9554,7 +9559,7 @@ strip — *Hunted · 2 fixed*, or how its hunts ended — that opens it again, a
 lets that choice go. A step whose hunt still runs never folds away. A fix that needs more than that task stands on its
 own, as does a fix hunted in its turn, its box holding its own hunt. A fix's tooltip says *Found by Reviewer on Lexer (t1)*, and its card says
 it with **Open the hunt**, the hunt's conversation. Your agent reads it wherever it reads its graph — the task's line in
-`tasks show`, the task whole, *where you are* at a turn's start: *found by Reviewer's hunt on t1*. A `found_by` that
+`tasks show`, the task whole, the scratch pad: *found by Reviewer's hunt on t1*. A `found_by` that
 names no bug hunt sent from a task — another agent of the chat, an id of none, a hunt of an earlier graph — is refused
 in words, and `""` takes the mark away, the task's needs as they stand. The hunt and its task are kept with the
 chat, so all of it holds across a restart. The page follows the work as it moves on, down and sideways. Each task's end the planner heard is a row of its own in the conversation. A workflow and *Your agent's

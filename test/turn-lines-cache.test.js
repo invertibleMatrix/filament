@@ -18,6 +18,7 @@ import { openingsOf, readSaid } from "../src/app/agent/openings.js";
 import { effortMark } from "../src/core/effort-marks.js";
 import { hash } from "node:crypto";
 import { pinHashOf } from "../src/core/fold.js";
+import { PAD_HEAD } from "../src/core/task-pad.js";
 
 describe("putting what a turn's start said back on its message", () => {
   const go = { role: "user", content: "go on" };
@@ -158,7 +159,7 @@ describe("with memory's recall on the messages, the lines a turn's start adds st
     const three = first("Third, the parser lexer");
     const said = JSON.stringify(two.messages.at(-1));
     assert.ok(said.includes("<filament-memory"), "memory's recall rides the second turn's message");
-    assert.ok(said.includes("[Filament: where you are"), "and where the agent stands");
+    assert.ok(said.includes(PAD_HEAD), "and where the agent stands");
     const bare = (/** @type {any} */ x) => JSON.parse(JSON.stringify(x, (k, v) => (k === "cache_control" ? undefined : v)));
     assert.deepEqual(bare(three.messages.slice(0, two.messages.length)), bare(two.messages), "the third turn repeats the second's messages byte for byte");
   });
@@ -238,7 +239,7 @@ describe("the lines a turn's start adds ride its message in every later turn", (
     await send(path, "Third, now");
     const two = first("Second, then");
     const three = first("Third, now");
-    assert.ok(lastTexts(two).some((t) => t.startsWith("[Filament: where you are")), "the second turn heard where it stands");
+    assert.ok(lastTexts(two).some((t) => t.startsWith(PAD_HEAD)), "the second turn heard where it stands");
     assert.deepEqual(bare(three.messages.slice(0, two.messages.length)), bare(two.messages), "the third turn repeats the second's messages byte for byte");
     // The transcript keeps the person's words alone.
     const row = (await transcript(path)).find((t) => JSON.stringify(t.user ?? null).includes("Second, then"));

@@ -45,7 +45,7 @@ import { grokRefusal, heldCall, refusesAtCall } from "./held-calls.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode, restoreSession, sessionAsIs, setsModel } from "./configure.js";
-import { composePrompt, countTaken, doorBlocks, modeAhead, modeBlocks, steerPrompt, told, tookWithin, unheard } from "./prompt.js";
+import { composePrompt, countTaken, doorBlocks, heardAt, modeAhead, modeBlocks, steerPrompt, told, tookWithin, unheard } from "./prompt.js";
 import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
@@ -56,7 +56,7 @@ import { SWITCH_GONE, carryOnPrompt, roomWords } from "../../../core/relay-words
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
 import { LIST_WAIT_MS, leftRunning, leftRunningWords, startedSince } from "../left-running.js";
-import { ENVELOPES_TOOL, agentCompacted, commandNameOf, contextUpdate, givenNote, givenRecord, givenSays, givenTools, memoryChanges, isAgentCommand, openedWith, ownRead, promptFor, readAgain, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
+import { ENVELOPES_TOOL, agentCompacted, commandNameOf, contextUpdate, givenNote, givenRecord, givenSays, givenTools, memoryChanges, isAgentCommand, openedWith, ownRead, padHeard, padOfTurn, promptFor, readAgain, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { cacheColdOf, compactionOf, earlierTriesOf, lineOf, moveFor, owes, seenOf, takenInOwes } from "../compactions.js";
 import { idleDropOp } from "../idle.js";
 import { widenFor } from "../../git/worktree.js";
@@ -2021,7 +2021,10 @@ export class AcpBridge extends TurnBridge {
       if (step.move === "fresh") {
         mine.basedOn = base;
         delete mine.seenUserTurns;
+        delete mine.through;
         delete mine.heard;
+        delete mine.heardTurns;
+        delete mine.heardTo;
         if (takenInOwes(flat, headers)) mine.partial = true;
         this.convs.save();
       }
@@ -4180,9 +4183,9 @@ export class AcpBridge extends TurnBridge {
    * The agent's own turn (HarnessV3-ACP AC3-9): a cycle it began by itself on a harness chat's session, read as a turn
    * of that chat's conversation — what the session said while no turn read it first, then what it says until the
    * cycle's result. No prompt goes out. Resolves as `run` does.
-   * `place`: the cycle's user turn in the chat's history (`#listenTurn`).
+   * `place`: the cycle's user turn in the chat's history; `turnN`: its turn of the chat (`#listenTurn`).
    * @param {{ upstream: any, sessionId: string, onEvent?: (ev: any) => void, signal?: AbortSignal | null, force?: AbortSignal | null,
-   *   asker?: import("../turn-bridge.js").Asker | null, permits?: any, place?: number | null, asks?: { n: number } | null, toolsAt?: ToolsAtGiven | null }} opts
+   *   asker?: import("../turn-bridge.js").Asker | null, permits?: any, place?: number | null, turnN?: number | null, asks?: { n: number } | null, toolsAt?: ToolsAtGiven | null }} opts
    */
   listen(opts) {
     // The chat that shows the session's own turns (`#chatOf`), where two chats hold the session (each resumed it).
@@ -6886,7 +6889,7 @@ export class AcpBridge extends TurnBridge {
       conv.mcpHeard ??= resumed ? chatNames : ((prior ?? left)?.mcpHeard ?? chatNames);
       // What of the chat's plugins its own program read as it opened, as the turn that opened it read them (`pluginsHeld`).
       conv.ownPlugins = turn.toolsAt?.ownPlugins ?? null;
-      if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening, reused ? standingNow.filter(seated).map((b) => b.id) : []);
+      if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening, reused ? standingNow.filter(seated).map((b) => b.id) : [], reused);
     } else if (conv.opened && optionsOf(conv.opened.sessionMeta) === optionsOf(plan.sessionMeta) && (conv.toolsChecklist !== false) === !checklistOff) {
       // A session that holds the options, the checklist and Filament's file tools this turn gives it holds what the turn
       // names: a switch that moved none of them (its background shells, which Filament's agent tool keeps off already) is
@@ -6916,7 +6919,7 @@ export class AcpBridge extends TurnBridge {
     }
     const recall = [...(changes?.blocks || []), ...prompt, ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : [])];
     const commands = await this.#commandsFor({ proc, conv, upstream, words: sentPrompt.last.text, was: commandsWas, offeredNow, signal, notes, onEvent });
-    let { promptText, userTurns, command, skipped, carried: carriedHistory, held: heldIds } = composePrompt({
+    let { promptText, userTurns, to, command, skipped, carried: carriedHistory, held: heldIds, said: saidBlocks } = composePrompt({
       acp,
       flat,
       history,
@@ -6928,7 +6931,7 @@ export class AcpBridge extends TurnBridge {
       archSeed,
       notes,
       composed,
-      context: context ? { update, prompt: recall } : null,
+      context: context ? { update, prompt: recall, padOver: context.padOver } : null,
       commands,
       tried: earlierTriesOf(headers),
       seen: seenOf(headers),
@@ -6946,7 +6949,7 @@ export class AcpBridge extends TurnBridge {
       promptText = `${moded.words}\n\n---\n${promptText}`;
       notes.push(`acp: ${moded.said ? "told the agent this chat runs Read-only, and that its refusals are no answer of the person's" : "told the agent this chat no longer runs Read-only"}`);
     }
-    const given = givenRecord({ opened: offeredNow && can.systemPrompt && !keptPrompt ? opening : null, update: command ? null : update, recall: command ? [] : recall.filter((b) => !heldIds.includes(b.id)), held: command ? [] : heldIds, copy: seeded && !command ? { prompt: promptText } : null });
+    const given = givenRecord({ opened: offeredNow && can.systemPrompt && !keptPrompt ? opening : null, update: command ? null : update, recall: command ? [] : saidBlocks, held: command ? [] : heldIds, copy: seeded && !command ? { prompt: promptText } : null });
     if (given && givenSays(given)) notes.push(givenNote("acp", given, can.systemPromptAt === "antigravity" ? "Antigravity's system prompt" : "Claude's system prompt"));
 
     // `opensEnvelopes`: Filament's envelope tool reached the session (HarnessV4_Envelopes_Plan EN3) — without it another
@@ -7098,6 +7101,7 @@ export class AcpBridge extends TurnBridge {
     const overtaken = !queued && !profile.steering && profile.promptSteers
       ? { sent: /** @type {Promise<any>[]} */ ([]), read: 0, closed: false, running: /** @type {Promise<any> | null} */ (null), one: /** @type {Promise<unknown>} */ (Promise.resolve()) }
       : null;
+    const pads = padOfTurn(() => conv.given);
     /**
      * What the prompt said is the session's — unless the agent compacted after it, and its summary may have dropped it
      * (AC-R4).
@@ -7105,6 +7109,7 @@ export class AcpBridge extends TurnBridge {
     const heardPrompt = () => {
       if (!command && !reader.compacted()) changes?.mark();
       if (update && !command) said(conv.given, standing, update, reader.compacted());
+      if (context && !command && !reader.compacted()) pads.prompt(promptText);
       if (moded && !reader.compacted()) conv.modeSaid = moded.said;
     };
     /** As the prompt went out: whether nothing of the agent's, nor an error it met, had been read yet. */
@@ -7472,7 +7477,7 @@ export class AcpBridge extends TurnBridge {
         ...(follows ? { follows: /** @type {const} */ ("step") } : {}),
         ...(profile.promptSteers ? { release } : {}),
         // What of its standing context steers it, said again right after its own compaction took it (context.js).
-        ...(context ? { again: () => steeringAgain(conv.given, standing, update) } : {}),
+        ...(context ? { again: () => steeringAgain(conv.given, standing, update), padHeard: pads.call } : {}),
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
       // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer"). An agent with no way
@@ -7660,7 +7665,7 @@ export class AcpBridge extends TurnBridge {
       // next tells it again (the bug report's L21).
       if (refreshAccount) await refreshAccount(carriedHistory);
       beforePrompt?.(this.#accountRecord(upstream.id));
-      told(conv, { userTurns, command, skipped });
+      told(conv, { userTurns, command, skipped, turn: last.turn, to });
       if (mcpNote && !command) {
         conv.mcpHeard = conv.toolsMcpNames || [];
         notes.push(`acp: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
@@ -7963,11 +7968,12 @@ export class AcpBridge extends TurnBridge {
    * is, the turn opens, and its reader reads what the session held, then what it says, until the cycle's result
    * (`ownEnd`) or a stop. A turn stopped before it opened lets what the session held go with it, as the stop cancels the
    * agent's cycle.
-   * `place`: the cycle's user turn in the chat's history, counted as a prompt's catch-up counts them; null where unknown.
-   * @param {{ upstream: any, onEvent: (ev: any) => void, signal?: AbortSignal | null, force?: AbortSignal | null, place?: number | null }} opts
+   * `place`: the cycle's user turn in the chat's history, counted as a prompt's catch-up counts them, and `turnN`, its
+   * turn of the chat (prompt.js `heardAt`); null where unknown.
+   * @param {{ upstream: any, onEvent: (ev: any) => void, signal?: AbortSignal | null, force?: AbortSignal | null, place?: number | null, turnN?: number | null }} opts
    * @param {{ convKey: string, conv: any, turn: BridgeTurn }} at
    */
-  async #listenTurn({ upstream, onEvent, signal = null, force = null, place = null }, { convKey, conv, turn }) {
+  async #listenTurn({ upstream, onEvent, signal = null, force = null, place = null, turnN = null }, { convKey, conv, turn }) {
     const proc = conv.procKey ? this.procs.get(conv.procKey) : null;
     if (this.convs.get(convKey) !== conv || !proc || proc.exited) {
       // What the cycle spent before its process ended, read from what the session held (`#keepUnshown`): the failure
@@ -8054,7 +8060,7 @@ export class AcpBridge extends TurnBridge {
       turn.turnHooks = held.agy;
       // What of its standing context steers it, said again right after a compaction of its own in the cycle, as a
       // prompt's turn says it (context.js): the blocks its last prompt gave it (`conv.standing`).
-      const again = conv.given && conv.standing ? { again: () => steeringAgain(conv.given, conv.standing, null) } : {};
+      const again = conv.given && conv.standing ? { again: () => steeringAgain(conv.given, conv.standing, null), padHeard: (/** @type {string} */ text) => padHeard(conv.given, text) } : {};
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = queued ? { at: "queued", send: countTaken(conv, at, takes), ...held.steer, ...again } : { at: "none", send: noWayIn, ...held.steer, ...again };
       onEvent({ type: "session", sessionId: conv.sessionId, cwd: conv.cwd, rawMessages: raw, facts: out, steer, ownCommands: ownCommands(conv) });
@@ -8070,6 +8076,7 @@ export class AcpBridge extends TurnBridge {
       if (conv.seenUserTurns != null) {
         if (past && place != null) conv.heard = [...(conv.heard || []), place];
         else conv.seenUserTurns += 1;
+        heardAt(conv, turnN);
       }
       // No clock ends the cycle's wait (HarnessV3-FailurePoints §4 B): its result, a stop, or the agent's process
       // ending, which fails the turn with the process's own words.

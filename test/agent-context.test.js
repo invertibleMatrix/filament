@@ -772,6 +772,25 @@ describe("Filament's own tools for a coding agent (AC4-2, AC4-5)", () => {
     assert.deepEqual([refused.isError, refused.text], [true, `a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\nThe call: ${TASK_CALLS.add}`]);
   });
 
+  // (fails before: yes — the second review of 12-27: a sub-agent of the agent's own that paused a task marked its
+  // checkpoint as read by the agent, which was then never handed it)
+  test("what a tasks answer leaves its caller holding is the session's, but for a sub-agent's of the agent's own", async () => {
+    const text = 'Paused a with its checkpoint 1, kept behind it as the note "Checkpoint 1 · 14:02".';
+    const tools = createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => /** @type {any} */ ({ apply: () => ({ ok: true, text, view: { tasks: 1 } }) }), turns: createAgentTurns(), subagents: () => null });
+    /** What the turn is told of the call. @param {any} more */
+    const told = async (more) => {
+      /** @type {any[]} */
+      const events = [];
+      await tools.call("tasks", { action: "pause", id: "a", checkpoint: "x" }, { ...at, emit: (/** @type {any} */ ev) => events.push(ev), ...more });
+      await new Promise((r) => setImmediate(r));
+      return events.map((e) => e.type);
+    };
+    assert.deepEqual(await told({}), ["graph", "pad"]);
+    assert.deepEqual(await told({ callIsOwn: async () => true }), ["graph", "pad"]);
+    assert.deepEqual(await told({ callIsOwn: async () => null }), ["graph", "pad"], "whose it is cannot be told");
+    assert.deepEqual(await told({ callIsOwn: async () => false }), ["graph"]);
+  });
+
   test("refused in words: memory's tools gone off, a session with no graph; an unknown tool is no tool", async () => {
     assert.deepEqual(await toolsWith({ memoryOn: false }).tools.call("filament_memory_search", { query: "x" }, at), { text: "Not run: memory's tools are off in Filament now.", isError: true });
     const { tools, applied } = toolsWith();

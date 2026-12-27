@@ -300,6 +300,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * `hooks.postToolSeesRewrite`): a person's hook that rewrites a call runs it rewritten, as the loop does.
  * `again`: what of the standing context that steers the agent (its role, the chat's mode) its own compaction took, said
  * again with what comes back right after it (context.js `steeringAgain`; app/acp-turn.js `backNow`); `mark` once it went.
+ * `padHeard`: these words of Filament's reached the session: a scratch pad in them is the one it holds (context.js).
  * `heard`: where the turn answers the agent's hooks, Filament's words its model read from one of them, as the turn
  * keeps them (app/agent-run.js `hooked`): the session's from then on, as the words `send` took are — the next prompt
  * counts the history's turns of them as seen (acp/prompt.js `tookWithin`), so the next message never hands the turn
@@ -313,7 +314,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * open behind it (Antigravity's: a later prompt takes such a one over, and a cancel would end the command; acp/bridge.js
  * `#letGoOf`); `why` goes on the record, false where none was out.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament", frames?: string[], framesSent?: () => void) => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, hooks?: true, hookMost?: HookMost, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, again?: () => { text: string, mark: () => void } | null, follows?: "prompt" | "step", accepts?: (modelId: string, effort: string | null) => boolean | string, release?: (why: string) => boolean }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament", frames?: string[], framesSent?: () => void) => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, hooks?: true, hookMost?: HookMost, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, again?: () => { text: string, mark: () => void } | null, padHeard?: (text: string) => void, follows?: "prompt" | "step", accepts?: (modelId: string, effort: string | null) => boolean | string, release?: (why: string) => boolean }} Steer
  */
 /** An accepted notice's pictures still due with its wake. Keep image bytes off the request record. */
 export const WAKE_IMAGES = Symbol("wakeImages");

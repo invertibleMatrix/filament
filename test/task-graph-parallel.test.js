@@ -44,8 +44,8 @@ describe("where one sub-agent edits files at a time", () => {
       assert.doesNotMatch(r.text, /side by side/);
       g = r.graph;
     }
-    assert.doesNotMatch(String(whereText(g, { parallel: "one" })), /Side by side now/);
-    assert.match(String(whereText(g, {})), /Side by side now: t2, t3/);
+    assert.doesNotMatch(String(whereText(g, { parallel: "one" })), /side by side/);
+    assert.match(String(whereText(g, {})), /\nCan be done side by side: t2, t3\n/);
     const card = one(g, { action: "parallel", ids: ["t2", "t3"] });
     assert.match(card.ok ? "" : card.error, /^one sub-agent edits files at a time in this chat, so no card offers tasks side by side: give each task by: sub-agent/);
     assert.equal(ok(one(g, { action: "offer", side_by_side: true })).offer.side, false);
@@ -131,7 +131,7 @@ describe("where you are and the page (cases 17, 19)", () => {
   test("the block's line, whenever it holds; the graph's view carries no set of Filament's own for the page", () => {
     const g = [ADD, ...MAPPED].reduce((/** @type {any} */ x, c) => call(x, c).graph, null);
     const where = String(whereText(g));
-    assert.ok(where.includes('- Ready next: t2 "Write the tests", t3 "Fix the parser"\n- Side by side now: t2, t3\n- Waiting: t4 on t2, t3'), where);
+    assert.ok(where.includes('Can start now: Write the tests (t2); Fix the parser (t3)\nCan be done side by side: t2, t3\nWaiting on other tasks: t4, until t2, t3 are done\n'), where);
     assert.equal("side" in /** @type {any} */ (graphView(g)), false, "the Plan draws the agent's card alone");
   });
 });

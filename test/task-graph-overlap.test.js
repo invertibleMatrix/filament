@@ -204,6 +204,6 @@ test("where the session's sub-agents share its folder, two of the agent's own th
   const shared = ok(null, { action: "add", goal: "g", tasks }, { parallel: true, shared: true });
   assert.match(shared.text, /\nThe graph lets t1 and t3 run side by side: none needs another's work\. Whether they should is your call[^\n]* If so, Parallelize tasks is on/);
   // Its standing block says the same set.
-  assert.match(String(whereText(shared.graph, { shared: true })), /\n- Side by side now: t1, t3(\n|$)/);
-  assert.match(String(whereText(apart.graph)), /\n- Side by side now: t1, t2, t3(\n|$)/);
+  assert.match(String(whereText(shared.graph, { shared: true })), /\nCan be done side by side: t1, t3\n/);
+  assert.match(String(whereText(apart.graph)), /\nCan be done side by side: t1, t2, t3\n/);
 });

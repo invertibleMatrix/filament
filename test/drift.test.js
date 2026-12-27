@@ -283,7 +283,7 @@ test("a turn's end leaves the planner's running tasks idle only where nothing is
   const r = rig({ atWork: () => working });
   r.apply({ action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] });
   r.apply({ action: "start", ids: ["t1"] });
-  const where = () => String(r.runner.where("c1"));
+  const where = () => String(r.runner.where("c1", { starting: true }));
   working = ["c1"];
   r.runner.turnEnded("c1");
   assert.ok(!where().includes(IDLE), "a sub-agent of its chat's at work");

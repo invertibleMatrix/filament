@@ -14,7 +14,7 @@ import { fallbackRows, goesOnAfterCut, isLogin } from "../../core/fallback-order
 import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
 import { agentTurnModel, codingAgentOf, agentModeOf, agentSessionOf, harnessRunsLoop, upstreamsOffProblem } from "../engine.js";
 import { CACHE_COLD_HEADER, COMPACTION_HEADER, EARLIER_TRY_HEADER, LINE_HEADER, SEEN_HEADER, STANDS_ON_HEADER, marksSure, standsOn, standsOnHeader } from "../../adapters/agents/compactions.js";
-import { agentHeld, agentLine, agentSpent, agentWay, endedAtOf, hadSession, heldWords, namedWindow, ownShareOf, seedRoom, seenBy, sessionsSince, startsFromOurs, upstreamOf } from "./agent-line.js";
+import { agentHeld, agentLine, agentSpent, agentWay, endedAtOf, hadSession, heldWords, inTurns, namedWindow, ownShareOf, seedRoom, seenBy, sessionsSince, startsFromOurs, upstreamOf } from "./agent-line.js";
 import { letGo, planFiles, putBack, putForward, rewindNote, roundsFrom } from "./rewind.js";
 import { resolveRange } from "../hunt-range.js";
 import { isRangeBlock } from "../../core/hunt-range.js";
@@ -124,7 +124,7 @@ import { isRecordBlock, isTeamResult, recordBlock } from "../../core/chat-record
 import { THREAD_LINK, briefBlock, briefFrom, briefWords, isThreadBrief, leadKeyOf } from "../../core/threads.js";
 import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/watchers.js";
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
-import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
+import { planAskLine, planReadyOf, wholeGraphText } from "../../core/task-graph.js";
 import { copiedBoundary } from "./copies.js";
 import { SWITCH_KNOBS, knobsThatMove, leftAsSwitched, levelKeepsCache, modelNameOf, runsOnOf, switchKnobsOf, switchKnobsRead } from "./switch-runs-on.js";
 import { switchKind } from "../../core/switch-kind.js";
@@ -1663,7 +1663,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         sealed = pointedFold({ head, turns, instant: Math.min(compactionSettingsOf(eff).instantTokens, Math.floor(room / 2)), used: 0, recall: args.recall !== false });
         if (sealed) c = await composeBlock();
       }
-      return { ...c, handover: block };
+      return { ...c, body: inTurns(c.body, c.places, turns, { shapes: c.report.turns, openings: c.openings }), handover: block };
     };
     /** @param {any[]} turns @param {any[]} compactions @param {Formed | null} [carry] @param {import("./reattach.js").BroughtBack | null} [read] @param {number | null} [measured] */
     const run = async (turns, compactions, carry = null, read = null, measured = null) => {
@@ -11830,7 +11830,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // as tasks calls as old as they are. By itself: whoever reads the whole chat has it, and nothing has to remember to
     // ask. As a compaction hands it back — what is kept behind its tasks marked, where the main agent stands after it —
     // and, as the running turn, a quarter of the budget at most, its oldest part left out past it.
-    const whole = openGraphText(chain.meta?.graph, graphKept?.(chain.id) ?? null, graphWhere?.(chain.id) ?? null);
+    const whole = wholeGraphText(chain.meta?.graph, graphKept?.(chain.id) ?? null, graphWhere?.(chain.id) ?? null);
     const graph = whole && estimateTokens(whole) > runRoom ? `…\n${tailWithinTokens(whole, runRoom)}` : whole;
     const fixed = estimateTokens(`${running?.text || ""}${waiting ? waiting.question + waiting.said : ""}${graph || ""}`) + 600;
     /** @type {{ form: string, text: string, turns: number }} */

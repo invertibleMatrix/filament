@@ -129,7 +129,8 @@ function keep(runs, archive, o, diedAt, redactOf) {
   if (!turn || turn.final_hash || meta.window !== "harness" || !(Number(meta.running) > 0) || meta.failed) return null;
   const events = eventsOf(runs, o.id);
   const w = workOfRun(events);
-  archive.addWork(turnId, w.work);
+  // Whose it is: the run of a coding agent's turn names its account, one of Filament's own loop none.
+  archive.addWork(turnId, w.work, { by: String(o.meta?.upstream || "agent-loop") });
   const held = w.held ? { upstream: o.meta?.upstream ? String(o.meta.upstream) : null, ...w.held } : meta.cut?.held;
   const died = diedAt === null ? 0 : meta.cut?.run === o.id ? Number(meta.cut.died) || 0 : diedSoon(archive, String(o.meta?.chain ?? ""), turn, Math.max(o.lastAt, diedAt));
   /** @type {CutMark} */

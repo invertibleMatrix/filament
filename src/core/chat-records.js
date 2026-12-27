@@ -24,7 +24,7 @@ const clean = (s) => String(s ?? "").replace(/\r\n?/g, "\n").trim();
  *   graph?: string | null }} r
  *   `box`: the box's name; `text`: the finished turns rendered; `form`: the composer's form that rendered them; `cut`:
  *   its oldest part was left out to fit; `running`: the turn running now, as the run log has it; `waiting`: the question
- *   it stopped on; `graph`: the chat's task graph whole, while it has open tasks (core/task-graph.js `openGraphText`)
+ *   it stopped on; `graph`: the chat's task graph whole, while it has open tasks (core/task-graph.js `wholeGraphText`)
  */
 export function recordBlock(r) {
   const how = r.form === "plain" ? "as its agent reads them now" : "condensed the way the chat's own compaction condenses them, so they fit";

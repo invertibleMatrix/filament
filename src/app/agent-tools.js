@@ -53,6 +53,7 @@ import { readerNames } from "../core/space.js";
 import { MediaResult } from "../core/media.js";
 import { PIN_STOPPED } from "../core/web-pins.js";
 import { randomBytes } from "node:crypto";
+import { padAnswered } from "../core/task-pad.js";
 
 /** @typedef {import("../core/ports.js").AgentToolCtx} AgentToolCtx @typedef {import("./agent/space.js").SpaceDeps} SpaceDeps @typedef {import("./agent/thread-tool.js").ThreadDeps} ThreadDeps @typedef {import("./agent/flow-tool.js").FlowDeps} FlowDeps */
 
@@ -747,6 +748,10 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       const r = runner.apply(/** @type {string} */ (ctx.chain), args, { solo: true, cwd: ctx.cwd || null });
       if (!r.ok) return { text: r.error, isError: true };
       if (r.view) ctx.emit?.({ type: "graph", graph: r.view });
+      // What the answer leaves the agent holding — the checkpoint it wrote — is said to its session no second time; a
+      // sub-agent of its own, which calls over the same session, holds its answer alone (`callIsOwn`).
+      const told = padAnswered(r.text);
+      if (told) void Promise.resolve(ctx.callIsOwn ? ctx.callIsOwn(name) : null).then((own) => own === false || ctx.emit?.({ type: "pad", text: told }), () => {});
       const changed = r.more ? await r.more : "";
       const words = changed ? `${r.text}\n${changed}` : r.text;
       // An image kept behind a task, read (E33), as the browser's look goes.

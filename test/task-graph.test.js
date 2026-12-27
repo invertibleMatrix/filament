@@ -4,7 +4,7 @@
 // and as a page draws it; and what comes back after a summary.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_TASKS, TASK_CALLS, applyPlan, applyTasks, endHeard, endSaid, endText, graphView, openGraphText, showText, whereText } from "../src/core/task-graph.js";
+import { MAX_TASKS, TASK_CALLS, applyPlan, applyTasks, endHeard, endSaid, endText, graphView, openGraphText, showText, whereText, wholeGraphText } from "../src/core/task-graph.js";
 
 const AT = 1_000;
 /**
@@ -290,13 +290,13 @@ test("all done: the answer that makes it so weighs the work against the goal —
   // nothing of a graph left open with all done, though the summary may have lost it — the very agent this is for)
   // After a compaction it is said again, whoever heard it at a turn's start; the graph's block is that.
   assert.equal(whereText(heard, { again: true }), where.replace(" and what the person asked since it began", ""));
-  assert.equal(openGraphText(heard, null, whereText(heard, { again: true }), { done: true }), whereText(heard, { again: true }));
-  assert.equal(openGraphText({ ...heard, closed: { at: AT, reason: "shipped" } }, null, "WHERE", { done: true }), null, "closed: nothing comes back");
-  // Only to its own planner, where the caller asks (`done`): one reading another's chat has nothing open to read.
-  assert.equal(openGraphText(heard, null, "WHERE"), null);
+  assert.equal(openGraphText(heard, null, whereText(heard, { again: true })), whereText(heard, { again: true }));
+  assert.equal(openGraphText({ ...heard, closed: { at: AT, reason: "shipped" } }, null, "WHERE"), null, "closed: nothing comes back");
+  // Only to its own planner: one reading another's chat has nothing open to read.
+  assert.equal(wholeGraphText(heard, null, "WHERE"), null);
   // A task whose check still runs is at work: the block says it.
   const checking = { ...d3, tasks: d3.tasks.map((/** @type {any} */ t) => (t.id === "t4" ? { ...t, state: "checking" } : t)) };
-  assert.match(String(whereText(checking)), /\n- On it: t4 "Update the docs" — /);
+  assert.match(String(whereText(checking)), /\nWorking on now:\n- Update the docs \(t4\), /);
 });
 
 // (fails before: yes — the same: a change rewrote a team task's brief)
@@ -417,16 +417,17 @@ test("the view a page draws: each task's layer by its needs, ready and critical,
 // (fails before: yes — the same: nothing brought a graph back after a summary)
 test("what comes back after a summary", () => {
   const g = base();
-  assert.equal(openGraphText(g), showText(g).split("\n").filter((l) => !/^(Waiting on others|Critical path)/.test(l)).join("\n"), "an open graph comes back, a line a task: what each needs is on its line");
+  assert.equal(openGraphText(g), whereText(g, { again: true }), "an open graph comes back as its scratch pad");
+  assert.equal(wholeGraphText(g), showText(g).split("\n").filter((l) => !/^(Waiting on others|Critical path)/.test(l)).join("\n"), "to one who reads the chat's record, a line a task: what each needs is on its line");
   assert.equal(openGraphText(null), null);
   const allDone = walk(g, [{ action: "start", id: "t1" }, ...["t1", "t2", "t3", "t4"].map((id) => ({ action: "done", id, summary: "ok", ...(id === "t3" ? { evidence: "npm test: 40 passed" } : {}) }))]);
-  assert.equal(openGraphText(allDone), null, "nothing open, nothing to carry");
+  assert.deepEqual([openGraphText(allDone), wholeGraphText(allDone)], [null, null], "nothing open, nothing to carry");
   assert.equal(openGraphText(ok(g, { action: "close", reason: "stopped" }).graph), null, "a closed graph is not carried");
 });
 
 // (fails before: yes — ZSwarm's of 12-14: with 264 of 280 tasks done, every compaction's block and the block after the
 // agent's own compaction said each done task in a line with its summary, cut across three of Codex's tool answers)
-test("after a compaction a mostly done graph says its open work whole and counts the done work", () => {
+test("to one who reads the chat's record a mostly done graph says its open work whole and counts the done work", () => {
   const work = (/** @type {number} */ n) => `Work item ${n}, ${"carefully described ".repeat(4).trim()}`;
   const ids = Array.from({ length: 276 }, (_, i) => `d${i + 1}`);
   let g = ok(null, { action: "add", goal: "The swarm", tasks: [...ids.map((id, i) => T(id, work(i + 1))), T("gpu", "Hold sixty frames"), T("fv", "Verify", [], { under: "gpu" }), T("fs", "Sustain", ["fv"], { under: "gpu" }), T("fw", "Write it up", [], { under: "gpu" })] }).graph;
@@ -435,7 +436,7 @@ test("after a compaction a mostly done graph says its open work whole and counts
   g = walk(g, [{ action: "start", id: "d265" }, { action: "drop", id: "d266", reason: "not needed" }]);
   const kept = { d3: { notes: 1, files: 0, titles: ["Design"] } };
   const whole = showText(g, kept);
-  const back = /** @type {string} */ (openGraphText(g, kept));
+  const back = /** @type {string} */ (wholeGraphText(g, kept));
   // Every open task's line, as a show says it, and the step's open sub-tasks under it.
   const open = whole.split("\n").filter((l) => /^ {0,2}- (d(265|26[7-9]|27\d)|gpu|fv|fs) "/.test(l));
   assert.equal(open.length, 14, open.join("\n"));

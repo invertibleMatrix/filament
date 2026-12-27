@@ -17,7 +17,7 @@ import { errorBody } from "../core/wire/errors.js";
 import { summarizeBody } from "../core/body-summary.js";
 import { clientConversationId, chainRefOf } from "../core/conversation.js";
 import { estimateBodyTokens } from "../core/tokens.js";
-import { authoredParts, flattenMessages } from "../core/wire/flatten.js";
+import { TURN, authoredParts, flattenMessages } from "../core/wire/flatten.js";
 import { WAKE_IMAGES, loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
 import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
 import { answeredByPerson, cardHandedOver, checkAnswer, heldOf, keeperOf, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
@@ -114,6 +114,7 @@ import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, r
 import { languageServers, serverFor } from "../adapters/lsp/servers.js";
 import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
 import { visitorOf } from "../services/embed.js";
+import { hasPad } from "../core/task-pad.js";
 
 /** @typedef {import("./deps.js").AppDeps} AppDeps */
 /** @typedef {import("../adapters/agents/turn-bridge.js").Steer} Steer  how a bridge hands the person's words to its agent's turn */
@@ -958,6 +959,8 @@ export function createAcpTurn(deps) {
     // The request's own, counted once: a backup on the route that takes the turn counts it no more (`count`).
     const whereOpening = graphOn && memChain && !ownCycle && graphs?.opening ? graphs.opening(memChain, rec.id) : null;
     const whereAtStart = whereOpening?.words ?? null;
+    // Nothing of the graph is open: a scratch pad the agent's session holds is taken back with its prompt.
+    const padOver = !!whereOpening && !hasPad(whereAtStart);
     if (whereOpening && whereAtStart == null) whereOpening.begun();
     // What is still open for a harness chat's main agent (agent/still-open.js; the owner's plan of 11-02, Phase 4): told
     // again after it compacts its own context, and with a turn's first prompt where it compacted with nothing said
@@ -1165,7 +1168,7 @@ export function createAcpTurn(deps) {
     const seedFirst = seedStart ? seedStart.findIndex((b) => b.id !== "file-news") : -1;
     const seedBlocks = !seedStart ? null : !seedSkillsBlock ? seedStart : seedFirst < 0 ? [...seedStart, seedSkillsBlock] : [...seedStart.slice(0, seedFirst), seedSkillsBlock, ...seedStart.slice(seedFirst)];
     /** The first prompt's context, with that list and where it stands. @type {import("../adapters/agents/context.js").AgentContext | null} */
-    let firstContext = { ...context, prompt: [...context.prompt, ...firstBlocks], ...(seedBlocks ? { seeded: [...context.prompt, ...seedBlocks] } : {}) };
+    let firstContext = { ...context, padOver, prompt: [...context.prompt, ...firstBlocks], ...(seedBlocks ? { seeded: [...context.prompt, ...seedBlocks] } : {}) };
     // The prompts after it carry what the turn owes the agent — a sub-agent's report, a relayed note, a letter — never
     // the person's words: what goes with a prompt alone (memory's recall, its errata and quotes, made for those words; a
     // move's note) went with theirs, and on each later prompt it would be the same text again, a memory retired since
@@ -3804,6 +3807,8 @@ export function createAcpTurn(deps) {
       if ((ev?.type === "plan" && Array.isArray(ev.items)) || ev?.type === "graph") {
         listMovedNow();
       }
+      // A checkpoint it wrote, or was handed back, is its session's: no handover tells it again (task-pad.js `padAnswered`).
+      if (ev?.type === "pad") return void steerNow?.padHeard?.(ev.text);
       if (ev?.type !== "tool") return;
       if (ev.phase === "call" && String(ev.toolName || "").replace(/^mcp__filament__/, "") === CODER_CHECKLIST_TOOL.name) planKept = true;
       const id = String(ev.id || "");
@@ -5184,6 +5189,7 @@ export function createAcpTurn(deps) {
           // one may have lost is still to say — at its next step, or its next turn's start (the re-review of 11-11).
           const stale = of !== compactedTimes;
           if (!stale) again?.mark();
+          if (!stale) (steer || steerNow)?.padHeard?.(b.text);
           if (!stale && skillsOf) skillsBack.heard(skillsOf.chain, skillsOf.who);
           if (!stale) workMap?.clear();
           if (!stale && openFor && chain && b.told) {
@@ -6410,6 +6416,9 @@ export function createAcpTurn(deps) {
           // and one that failed, which leaves what it carried to be said again (`reachedNow`).
           promptSaid.text = "";
           promptSaid.worked = false;
+          // The turn of the chat the prompt is of: the agent's session stands there once it goes (acp/prompt.js `placed`).
+          const asking = b.messages?.at(-1), turnN = Number(mem?.prep?.turnN) || null;
+          if (turnN && asking?.role === "user") asking[TURN] = { n: turnN };
           const sent = bodyWithDismiss(b, dismissOk);
           // Codex can reroute even after output starts. Its first word confirms the prompt reached the thread,
           // but only the completed prompt can confirm that the selected model received these notes.
@@ -6481,6 +6490,7 @@ export function createAcpTurn(deps) {
               // Where the cycle sits in the chat's history: past the turns the chat had with another model since, which
               // its session still owes.
               place: ownCycle.place ?? null,
+              turnN: Number(mem?.prep?.turnN) || null,
             }),
           );
           if (doorTurn) void pumpReports(doorTurn, p);
@@ -6724,9 +6734,9 @@ export function createAcpTurn(deps) {
               if (!byStop) accountRecovery = paused;
               if (own.work.length) {
                 if (memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
-                memory.archive?.addWork?.(mem.prep.turn, own.work);
+                memory.archive?.addWork?.(mem.prep.turn, own.work, { by: upstream.id });
               }
-              memory.archive?.mergeTurnMeta?.(mem.prep.turn, { failed: { at: Date.now(), cause: String(failed), ...(closing ? { text: closing } : {}) } });
+              memory.archive?.mergeTurnMeta?.(mem.prep.turn, { failed: { at: Date.now(), cause: String(failed), upstream: upstream.id, ...(closing ? { text: closing } : {}) } });
               followCompaction(own, mem.prep);
             } else if (own.compacted || own.left) {
               // It did nothing but compact in its agent's session: the session left the turns before it all the same,

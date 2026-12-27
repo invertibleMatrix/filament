@@ -27,6 +27,7 @@ import { metaGone, metaHeardIn, metaSaidIn, metaToSay } from "../../core/meta-wo
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
 import { switchWords } from "../../core/switch-kind.js";
+import { hasPad, padHeardIn, padOver, padSince } from "../../core/task-pad.js";
 import { markNewest, topOf } from "../../core/effort-marks.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
@@ -2269,10 +2270,13 @@ async function loopTurn(a, ctl) {
     // The envelopes still sealed (HarnessV4_Envelopes_Plan EN-D6): a line each after the summary, whatever the door —
     // the fold may have taken the lines the agent was given.
     const sealedNow = inbox?.sealed?.() || [];
+    // The scratch pad the request still holds after the fold: what changed of it comes back alone. While a summary of the
+    // earlier turns is written too, theirs may go: it comes back whole.
+    const padStays = earlier ? null : padHeardIn([...convo.slice(0, workFrom), ...kept]);
     // The checkpoint of a compaction (checkpoint.js `compose`): what comes back, then the sealed envelopes.
     const backNow = compose("after-compact", checkpointReader, {
       back: compactArg.reattach
-        ? { files: whole ? unshown([...touchedFiles(folded), ...carried], kept) : [], worked: whole ? (compactArg.workedIn?.(folded) ?? null) : null, plan: whole && !planIn(kept) ? livePlan(plan) : null, graph: whole && a.graph ? a.graph.open() : null, open: null, letters, ended: null, skills: skills.length ? skills : null }
+        ? { files: whole ? unshown([...touchedFiles(folded), ...carried], kept) : [], worked: whole ? (compactArg.workedIn?.(folded) ?? null) : null, plan: whole && !planIn(kept) ? livePlan(plan) : null, graph: whole && a.graph ? padSince(a.graph.open() || "", padStays) || null : null, open: null, letters, ended: null, skills: skills.length ? skills : null }
         : null,
       sealed: sealedNow.length ? sealedListText(sealedNow) : "",
     });
@@ -3890,10 +3894,8 @@ async function loopTurn(a, ctl) {
   // Where the agent stands on its task graph (HarnessV4_TaskGraphPlus_Plan E41 P1, cases 1–2): the turn opens with it
   // after the developer's message — its working memory, never asked for — riding the model's copy, as the envelopes do,
   // never the system prompt: the provider's cache stays as it was (GX-D2).
-  // A request whose summary's head brought it back just now (case 3) says it once: the head holds it already. The head
-  // alone — the compaction's own message, first in the request (compaction.js `opensWithSummary`): an earlier turn's
-  // message holds the words its own start said, the same where the graph has not moved since, and where it stands goes
-  // with every turn all the same.
+  // A request whose summary's head brought it back just now (case 3) says it once: the head holds it already — the
+  // compaction's own message, first in the request (compaction.js `opensWithSummary`).
   // Asked for once a turn, here: the turn begun counts on each running task of the agent's own (E41 P2 case 13). What a
   // summary's head says is read before that count, as the summary said it (where-drift: the count moved the words).
   const whereWas = opening && a.graph?.begin ? a.graph.open?.() || null : null;
@@ -3901,7 +3903,15 @@ async function loopTurn(a, ctl) {
   const whereBack = whereNow ? whereWas : null;
   /** @param {any} m */
   const holdsWhere = (m) => (Array.isArray(m?.content) ? m.content : [{ type: "text", text: String(m?.content ?? "") }]).some((/** @type {any} */ b) => b?.type === "text" && typeof b.text === "string" && (b.text.includes(/** @type {string} */ (whereNow)) || (!!whereBack && b.text.includes(whereBack))));
-  const whereHeld = !a.switched && !!whereNow && convo.length > 1 && opensWithSummary(convo) && holdsWhere(convo[0]);
+  // The scratch pad goes once: what changed of the one its request holds — an earlier turn's start, a summary's head —
+  // is said alone, and nothing of one that stands (task-pad.js `padSince`), in a move's handover as at a turn's start.
+  // Where nothing of the graph is open any more, the one it holds is taken back (`padOver`).
+  const padHeld = opening ? padHeardIn(convo.slice(0, -1)) : null;
+  const padGoes = opening && a.graph?.begin && !hasPad(whereNow) ? padOver(padHeld) : "";
+  const withOver = (/** @type {string} */ text) => [padGoes, padSince(text, padHeld)].filter(Boolean).join("\n\n");
+  const wherePad = withOver(whereNow || ""), openPad = withOver(openSince);
+  // The head may hold the pad as it stands now and a turn since one that changed: then it is said again.
+  const whereHeld = !a.switched && !!whereNow && convo.length > 1 && opensWithSummary(convo) && holdsWhere(convo[0]) && !hasPad(wherePad);
   // What of it asks something of the turn — a task gone quiet, one left idle, a graph left open with all done — goes
   // all the same: the head said it as it stood at its compaction, and it is this turn's to hear.
   const whereNudges = whereHeld ? a.graph?.nudges?.() || "" : "";
@@ -3924,8 +3934,8 @@ async function loopTurn(a, ctl) {
   const newsFact = changedSince ? { text: changedSince, names: "" } : null;
   const sealedFact = stillSealed.length ? sealedListText(stillSealed) : "";
   const turnStart = a.switched
-    ? compose("switch", checkpointReader, { exits: exitsText, mode: modeFact, meta: metaFact, date: dateFact, fileNews: newsFact, handover: openSince, sealed: sealedFact })
-    : compose("turn-start", checkpointReader, { exits: exitsText, mode: modeFact, meta: metaFact, date: dateFact, fileNews: newsFact, open: openSince, sealed: sealedFact, where: whereNow || "", whereHeld, nudges: whereNudges });
+    ? compose("switch", checkpointReader, { exits: exitsText, mode: modeFact, meta: metaFact, date: dateFact, fileNews: newsFact, handover: openPad, sealed: sealedFact })
+    : compose("turn-start", checkpointReader, { exits: exitsText, mode: modeFact, meta: metaFact, date: dateFact, fileNews: newsFact, open: openSince, sealed: sealedFact, where: wherePad, whereHeld, nudges: whereNudges });
   for (const b of turnStart.blocks) {
     const text = String(b.text);
     const content = Array.isArray(began.content) ? began.content : [{ type: "text", text: String(began.content ?? "") }];
@@ -3952,6 +3962,7 @@ async function loopTurn(a, ctl) {
     } else if (b.id === "where") notes.push("agent: where the agent stands on its task graph, with the turn's first request");
     else if (b.id === "nudges") notes.push("agent: what its task graph asks of the turn — a task gone quiet or left idle, or all done and still open — with the turn's first request");
   }
+  if (whereNow && !wherePad) notes.push("agent: its scratch pad stands as its request holds it — not said again with its first request");
   if (whereHeld) notes.push("agent: where the agent stands on its task graph came back with the summary at the head of this request — not said again with its first request");
 
   for (;;) {

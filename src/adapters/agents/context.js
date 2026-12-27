@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { estimateTokens } from "../../core/tokens.js";
 import { authoredParts, flattenMessages } from "../../core/wire/flatten.js";
 import { isList } from "../../core/lists.js";
+import { hasPad, padAfter, padGone, padOver, padSince } from "../../core/task-pad.js";
 /** @typedef {import("../../core/catalogues.js").BriefingCursor} BriefingCursor */
 
 /**
@@ -59,6 +60,7 @@ import { isList } from "../../core/lists.js";
  *   for its prompt alone
  * @property {ContextBlock[]} standing
  * @property {ContextBlock[]} prompt
+ * @property {boolean} [padOver]  nothing of the chat's task graph is open: a scratch pad its session holds is taken back (`padsFor`)
  * @property {boolean} [deferBriefing]  a follow-up reusing the turn's original context, before memory can refresh it
  * @property {(before: object | null, current: object) => number} [agentPrompt]  previous delivery of the same interrupted message in this session
  * @property {import("../../core/wire/flatten.js").PersonBlocks | null} [personBlocks]
@@ -90,6 +92,9 @@ import { isList } from "../../core/lists.js";
  *   none piles up
  * @property {OwnPin} [own]  the instruction files its agent's own program read, as it last read them (`ownRead`)
  * @property {OwnAgain[]} [again]  when that program reads them again besides as a new session opens (`readAgain`)
+ * @property {import("../../core/task-pad.js").Pad} [pad]  the scratch pad of the chat's task graph as the session holds
+ *   it: said whole where it has none, else what changed of it alone (`padsFor`), whichever way it came — a prompt, a
+ *   seed, what comes back after a compaction. Its own compaction takes it
  */
 /** @typedef {{ gone: string, said: boolean, steers?: true }} Left  a block gone from the system channel: its words, and whether they were said since the agent's last compaction */
 /**
@@ -183,7 +188,7 @@ export function stateOf(v) {
   );
   const own = v?.own && typeof v.own === "object" ? pinOf(v.own) : null;
   const again = Array.isArray(v?.again) ? v.again.filter((/** @type {unknown} */ m) => m === "load" || m === "compact") : [];
-  return { sys: map(v?.sys), said: map(v?.said), ...(Array.isArray(v?.changes) ? { changes: v.changes } : {}), ...(v?.changeCursor ? { changeCursor: v.changeCursor } : {}), ...(Object.keys(left).length ? { left } : {}), ...(v?.anew === true ? { anew: /** @type {const} */ (true) } : {}), ...(v?.reseat === true ? { reseat: /** @type {const} */ (true) } : {}), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
+  return { sys: map(v?.sys), said: map(v?.said), ...(Array.isArray(v?.changes) ? { changes: v.changes } : {}), ...(v?.changeCursor ? { changeCursor: v.changeCursor } : {}), ...(v?.pad && typeof v.pad === "object" ? { pad: { ...v.pad } } : {}), ...(Object.keys(left).length ? { left } : {}), ...(v?.anew === true ? { anew: /** @type {const} */ (true) } : {}), ...(v?.reseat === true ? { reseat: /** @type {const} */ (true) } : {}), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
 }
 
 /**
@@ -318,6 +323,59 @@ export const notHeldIn = (blocks, history) => {
   return { blocks: blocks.flatMap((b) => (!holds(b) ? [b] : b.kept ? [b.kept] : [])), held: blocks.filter(holds).map((b) => b.id) };
 };
 
+/** The word that takes a session's scratch pad back. */
+const PAD_OVER_BLOCK = "pad-over";
+/**
+ * A prompt's blocks for a session that may hold the scratch pad already (`state.pad`), or reads it in the history that
+ * goes with the prompt: whole where neither has it, else what changed of it alone, and nothing of it where nothing did
+ * (task-pad.js `padSince`) — a pad said again unchanged at each turn's start was most of what stood twice in real
+ * windows (12-27).
+ * `gone`: the blocks with nothing left to say, by id: the session holds what they say. `over`: nothing of the graph is
+ * open now, so a pad the session holds is taken back (`padOver`).
+ * @param {ContextBlock[]} blocks @param {ContextState | null | undefined} state @param {string} [history] @param {boolean} [over]
+ * @returns {{ said: ContextBlock[], gone: string[] }}
+ */
+export function padsFor(blocks, state, history = "", over = false) {
+  let held = padAfter(state?.pad, history);
+  /** @type {string[]} */
+  const gone = [];
+  const said = blocks.flatMap((b) => {
+    if (!hasPad(b.text)) return [b];
+    const text = padSince(b.text, held);
+    held = padAfter(held, text);
+    if (!text) gone.push(b.id);
+    return text === b.text ? [b] : text ? [{ ...b, text }] : [];
+  });
+  const empty = over ? padOver(held) : "";
+  return { said: empty ? [...said, { id: PAD_OVER_BLOCK, text: empty }] : said, gone };
+}
+/** The blocks with no scratch pad in them: one that says it alone goes out. @param {ContextBlock[]} blocks @returns {ContextBlock[]} */
+export const padless = (blocks) => blocks.flatMap((b) => (!hasPad(b.text) ? [b] : padGone(b.text) ? [{ ...b, text: padGone(b.text) }] : []));
+/** The session read these words: a scratch pad in them is the one it holds. @param {ContextState | null | undefined} state @param {string} text */
+export function padHeard(state, text) {
+  const pad = state && padAfter(state.pad, text);
+  if (pad) state.pad = pad;
+}
+
+/**
+ * What one turn tells its session of the scratch pad: `call`, Filament's words to it as it ran; `prompt`, those of its
+ * prompt, marked as the turn ends and read before them all the same — a graph its own call closed stays closed.
+ * @param {() => ContextState | null | undefined} stateOf
+ */
+export function padOfTurn(stateOf) {
+  /** @type {string[]} */
+  const calls = [];
+  return {
+    call: (/** @type {string} */ text) => {
+      calls.push(text);
+      padHeard(stateOf(), text);
+    },
+    prompt: (/** @type {string} */ text) => {
+      for (const t of [text, ...calls]) padHeard(stateOf(), t);
+    },
+  };
+}
+
 /** The standing context as one text: its head, then each block. "" for none. @param {ContextBlock[]} blocks */
 export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...blocks.map((b) => b.text.trim())].join("\n\n") : "");
 
@@ -325,10 +383,11 @@ export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...block
  * A session opened with the standing context in its system channel (`_meta.systemPrompt.append`, Codex's developer
  * instructions): the channel carries all of it now, and nothing said ahead of a prompt is needed any more — but what
  * the channel leaves to the prompts (`heard`: memory's briefing, on Claude's and Antigravity's), which a session opened
- * again with its history holds as a prompt said it.
- * @param {ContextState} state @param {ContextBlock[]} blocks @param {readonly string[]} [heard]
+ * again with its history holds as a prompt said it. `again`: it opened with its history, the scratch pad in it.
+ * @param {ContextState} state @param {ContextBlock[]} blocks @param {readonly string[]} [heard] @param {boolean} [again]
  */
-export function openedWith(state, blocks, heard = []) {
+export function openedWith(state, blocks, heard = [], again = false) {
+  if (!again) delete state.pad;
   state.sys = Object.fromEntries(blocks.map((b) => [b.id, contextFingerprint(b)]));
   state.said = Object.fromEntries(Object.entries(state.said).filter(([id]) => heard.includes(id)));
   delete state.changes;
@@ -346,6 +405,7 @@ export function openedWith(state, blocks, heard = []) {
  */
 export function compacted(state) {
   state.said = {};
+  delete state.pad;
   delete state.changes;
   delete state.changeCursor;
   state.anew = true;

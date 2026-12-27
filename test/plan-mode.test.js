@@ -107,8 +107,8 @@ describe("a planning turn and the hold", () => {
     assert.deepEqual(/** @type {any} */ (tg.graphView(g)).planning, { at: T0 });
     assert.match(tg.showText(g), /\nThe plan waits for the developer's go: Filament starts none of its sub-agents' tasks until they approve it, in their own words, and you then start a task — one of theirs too, which Filament starts\.\n/);
     const where = String(tg.whereText(g));
-    assert.match(where, /\n- The plan waits for the developer's go: /);
-    assert.doesNotMatch(where, /Nothing is running/, "never told to start what waits");
+    assert.match(where, /\nThe plan: The plan waits for the developer's go: /);
+    assert.doesNotMatch(where, /start what is ready/, "never told to start what waits");
     assert.equal(ok(call(g, { action: "show" }, false)).graph.planning?.at, T0, "a look lets nothing go");
   });
 

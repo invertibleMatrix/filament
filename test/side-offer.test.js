@@ -239,12 +239,12 @@ describe("the card in the graph", () => {
     const two = ok(tg.applyTasks(one.graph, task("y"), { at: T0 + 3 }));
     assert.match(two.text, /\nThe graph lets x and y run side by side: none needs another's work/);
     assert.equal(tg.graphView(two.graph)?.offer, undefined, "no card by itself");
-    assert.match(String(tg.whereText(two.graph)), /\n- Side by side now: x, y\n/);
+    assert.match(String(tg.whereText(two.graph)), /\nCan be done side by side: x, y\n/);
     // The person asked again in words: the agent suggests them, and they are ignored no more.
     const back = suggest(two.graph, ["api", "ui"], T0 + 4, 4);
     assert.deepEqual(back.offer.ids, ["api", "ui"]);
     assert.deepEqual(back.told.filter((/** @type {string} */ m) => m.startsWith("ignored:")), [], "ignored no more");
-    assert.match(String(tg.whereText(back)), /\n- Side by side now: api, ui, x, y\n/);
+    assert.match(String(tg.whereText(back)), /\nCan be done side by side: api, ui, x, y\n/);
     const more = ok(tg.applyTasks(back, task("z"), { at: T0 + 5 }));
     assert.match(more.text, /\nThe graph lets api, ui, x, y and z run side by side/, "the agent's answers say them again");
   });
