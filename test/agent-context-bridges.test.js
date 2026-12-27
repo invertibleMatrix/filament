@@ -7,7 +7,7 @@
 // Filament's own tools where the session stands, the task graph coming or going reopening a session; the bare retry.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1530,7 +1530,8 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     await assert.rejects(turn(up, "~fail", { goal: "Finish this" }), /limit/i);
     assert.ok(beside(up.id).includes(block("goal", "Finish this")));
     await turn(up, "retry", { goal: "Finish this" });
-    assert.equal(beside(up.id), BESIDE, "the thread holds it since the try that failed");
+    // (changed in the open, 12-27: the recall came again with each try, the same words right under the ones it held)
+    assert.equal(beside(up.id), "", "the thread holds it all since the try that failed");
   });
 
   // (fails before: yes — the review of 12-14: Codex compacts a thread as its turn begins, before it records the turn's
@@ -2111,4 +2112,77 @@ test("a refused seed with a way to fit it: compacted and sent again; no room mad
   // Stopped while Filament compacted: the turn goes no further.
   const stop = { aborted: false };
   assert.deepEqual(await tried(async () => ((stop.aborted = true), MADE), ok, stop), { r: "thrown", dropped: 1, runs: [], said: [first] });
+});
+
+// (fails before: yes — the hunt of 12-27: a message refused through a night of tries stood in its session once for each,
+// its files, its recall and, on Cursor, the whole standing context with it)
+describe("a message its provider refuses, tried again until it is taken: its session holds it once, with what went with it", () => {
+  const LONG = `Read this log:\n${"a line of the log the person pasted. ".repeat(60).trim()}`;
+  const FILE = "a line of the file they attached. ".repeat(20);
+  const POINTER = `[Filament: the person's message above that begins "${LONG.replace(/\s+/g, " ").slice(0, 79)}…" ended on an error before it was done. It stands there whole: read it there and go on with it.]`;
+  /** The message refused three times, taken, then another. @param {string} name @param {(o: any) => Promise<any>} run */
+  const night = async (name, run) => {
+    const wall = join(dir, `${name}-wall`);
+    writeFileSync(wall, "");
+    const say = (/** @type {string} */ text, /** @type {any[]} */ files = []) => {
+      const body = { model: "m", max_tokens: 100, system: block("briefing", "B1"), messages: [{ role: "user", content: [{ type: "text", text: `${text}\n\n${RECALL}` }, ...files] }] };
+      return run({ format: "anthropic", body, conversationId: "night", onEvent: () => {}, mcpBase: MCP_BASE, context: agentContext({ format: "anthropic", body, graph: false }), toolsAt: { chain: "ch_n", turn: "t_n", graph: false } });
+    };
+    const file = [{ type: "document", title: "app.log", source: { type: "text", media_type: "text/plain", data: FILE } }];
+    for (let i = 0; i < 3; i++) await assert.rejects(say(LONG, file));
+    rmSync(wall);
+    await say(LONG, file);
+    await say("next");
+    return wall;
+  };
+  const wallOf = (/** @type {string} */ name) => join(dir, `${name}-wall`);
+
+  for (const [name, embeds] of /** @type {const} */ ([["claude-night", false], ["claude-night-embeds", true]]))
+    test(`Claude Code, a file's text ${embeds ? "beside" : "in"} the prompt`, async () => {
+      const bridge = new AcpBridge({ log: quiet });
+      const log = join(dir, `${name}.jsonl`), calls = join(dir, `${name}-calls.jsonl`);
+      try {
+        const upstream = { id: name, name, type: "acp", acp: { command: NODE, args: [join(FIXTURES, "fake-acp-agent.mjs")], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_LOG: log, FAKE_ACP_CALLS: calls, FAKE_ACP_WALL: wallOf(name), ...(embeds ? { FAKE_ACP_EMBED: "1" } : {}) }, cwdDefault: dir, permissions: "allow-all" } };
+        await night(name, (o) => bridge.run({ upstream, modelId: "fake-a", ...o }));
+      } finally {
+        bridge.shutdown();
+      }
+      const sent = lines(log).map((l) => l.prompt);
+      assert.ok(sent[0].startsWith(`${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n---\n${LONG}\n[file: app.log]\n\n${RECALL}`), sent[0]);
+      if (!embeds) assert.ok(sent[0].includes(FILE.trim()));
+      assert.deepEqual(sent.slice(1), [POINTER, POINTER, POINTER, `next\n\n${RECALL}`]);
+      if (embeds) assert.deepEqual(lines(log).map((l) => l.resources), [1, 0, 0, 0, 0]);
+    });
+
+  test("Codex: Filament's word beside the prompt, none of it in the person's place", async () => {
+    const bridge = new CodexBridge({ log: quiet });
+    const log = join(dir, "cx-night.jsonl");
+    try {
+      const upstream = { id: "cx-night", name: "cx", type: "codex", acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: log, FAKE_CODEX_WALL: wallOf("cx-night") }, cwdDefault: dir, permissions: "allow-all" } };
+      await night("cx-night", (o) => bridge.run({ upstream, modelId: "gpt-6-astra", ...o }));
+    } finally {
+      bridge.shutdown();
+    }
+    const inputs = lines(log).filter((l) => l.method === "turn/start").map((l) => l.params.input[0].text);
+    assert.ok(inputs[0].startsWith(LONG) && inputs[0].includes(FILE.trim()), inputs[0]);
+    assert.deepEqual(inputs.slice(1), ["Continue.", "Continue.", "Continue.", "next"]);
+    const again = `${PROMPT_HEAD}\n\n${POINTER}`;
+    assert.deepEqual(besideIn(log), [`${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n${PROMPT_HEAD}\n\n${RECALL}`, again, again, again, `${PROMPT_HEAD}\n\n${RECALL}`]);
+  });
+
+  test("Cursor", async () => {
+    const log = join(dir, "sdk-night.jsonl");
+    Object.assign(process.env, { FAKE_SDK_LOG: log, FAKE_SDK_WALL: wallOf("sdk-night") });
+    const bridge = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, loader: () => import(pathToFileURL(join(FIXTURES, "fake-cursor-sdk.mjs")).href) }));
+    try {
+      const upstream = { id: "csdk-night", name: "csdk", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: dir } };
+      await night("sdk-night", (o) => bridge.run({ upstream, modelId: "grok-4.6", ...o }));
+    } finally {
+      bridge.shutdown();
+      delete process.env.FAKE_SDK_LOG;
+      delete process.env.FAKE_SDK_WALL;
+    }
+    const sent = lines(log).filter((l) => l.event === "send").map((l) => l.prompt);
+    assert.deepEqual(sent, [`${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n---\n${LONG}\n[file: app.log]\n\n${RECALL}`, POINTER, POINTER, POINTER, `next\n\n${RECALL}`]);
+  });
 });

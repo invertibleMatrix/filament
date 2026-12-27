@@ -110,7 +110,7 @@ describe("found_by on the graph", () => {
     assert.match(whole, /\nFound by: Hunter's hunt on t1 "Lexer" — sa_1, whose report named what it found$/);
     assert.match(String(whereText(g)), /\nCan start now: Parser \(t2\); Fix the off-by-one \(t3\), found by Hunter's hunt on t1\n/);
     const started = ok(apply(g, { action: "start", ids: ["t3"] })).graph;
-    assert.match(String(whereText(started)), /\nWorking on now:\n- Fix the off-by-one \(t3\), found by Hunter's hunt on t1, since \d\d:\d\d\n/);
+    assert.match(String(whereText(started)), /\nWorking on now:\n- Fix the off-by-one \(t3\), found by Hunter's hunt on t1, since \d\d-\d\d \d\d:\d\d\n/);
   });
 
   // (fails before: yes — the tasks tools had no found_by)

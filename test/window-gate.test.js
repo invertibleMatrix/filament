@@ -2,13 +2,13 @@
 // What Filament adds to an agent's window, acted out over a chat's whole day (the owner's of 12-27: "i had spent past two
 // weeks fixing filament's biggest issue and that was about context bloats, post compaction window shooting up", "you need
 // to work out all the failure cases as well that might end up causing any bloats without breaking any cache"): turns
-// refused, compactions in a turn, under a turn that then fails, mid-turn and by the person's word, a stopped turn, a
+// refused, a long message its provider refuses until its wall lifts, compactions in a turn, under a turn that then fails, mid-turn and by the person's word, a stopped turn, a
 // restart, plain turns after, and a change of model between turns and inside one ("i could confidently change the model at
 // runtime"). On each agent, whatever the day brings: nothing stands twice in a window; its scratch pad
 // is said whole once a window; what comes back after a compaction stays under a fixed weight; a plain turn whose work has
 // not moved carries the person's words alone; and what the provider caches is left as it was.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -25,13 +25,18 @@ import { saidTwice, weightOf, windowsIn } from "./helpers/windows.js";
 const HAND_BACK = 3_200;
 /** What asks something of a turn that starts, said at each while it holds: it is no part of what a window holds once. */
 const NUDGE = /\s*\[Filament: your task graph "Ship the lexer", as this turn starts:\n- t\d+ has run \d+ turns [^\n]*\]/g;
+/** What stands for a long message tried again: the try's own prompt, it is no repeat. */
+const AGAIN = /\[Filament: the person's message above that begins "Take this report in: [^\n]*" ended on an error before it was done\. It stands there whole: read it there and go on with it\.\]/g;
 /** What Filament said in a text but those, nor the line Codex reads it under where they were all. @param {string} text */
-const bare = (text) => (text.replace(NUDGE, "").trim() === PROMPT_HEAD ? "" : text.replace(NUDGE, ""));
+const bare = (text) => [text.replace(NUDGE, "").replace(AGAIN, "")].map((t) => (t.trim() === PROMPT_HEAD ? "" : t))[0];
 /** How often `part` stands in `text`. @param {string} text @param {string} part */
 const times = (text, part) => text.split(part).length - 1;
 
 const RULES = Array.from({ length: 40 }, (_, i) => `- "rule of the person's number ${i}: never do the thing they named, whatever a task says of it"`).join("\n");
 const AGENTS_MD = Array.from({ length: 12 }, (_, i) => `## Part ${i}\n${Array.from({ length: 5 }, (_, j) => `Rule ${i}.${j} of the project says how a thing is done here, in enough words to be a line of its own.`).join("\n")}`).join("\n\n");
+
+/** A long message of the person's: a report pasted in. */
+const REPORT = `Take this report in:\n${Array.from({ length: 30 }, (_, i) => `Finding ${i} of the report: what was seen, where it was seen and what it costs, in words of its own.`).join("\n")}`;
 
 /** A Filament with one chat on `model`, its graph of 60 tasks under way: 20 done, 3 paused with long checkpoints, 1 running. @param {string} model */
 async function dayOn(model) {
@@ -57,8 +62,8 @@ async function dayOn(model) {
   const acp = (id, env) => ({ id, name: id, type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: at(`${id}.jsonl`), FAKE_ACP_SEEN: at(`${id}-seen.jsonl`), FAKE_ACP_OWN_COMPACT: "1", FAKE_ACP_SUMMARY: at("own-summary"), ...env }, cwdDefault: projDir, permissions: "allow-all", hints: false } });
   const configure = (/** @type {any} */ cfg) => {
     cfg.upstreams = [
-      acp("own", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_CLAUDE_VERSION: "0.114.0", FAKE_ACP_STEP_GATE: at("step") }),
-      { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: at("cx.jsonl"), FAKE_CODEX_SEEN: at("cx-seen.jsonl"), FAKE_CODEX_HISTORY: at("cxhist") }, cwdDefault: projDir, permissions: "allow-all" } },
+      acp("own", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_CLAUDE_VERSION: "0.114.0", FAKE_ACP_STEP_GATE: at("step"), FAKE_ACP_WALL: at("wall") }),
+      { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: at("cx.jsonl"), FAKE_CODEX_SEEN: at("cx-seen.jsonl"), FAKE_CODEX_HISTORY: at("cxhist"), FAKE_CODEX_WALL: at("wall") }, cwdDefault: projDir, permissions: "allow-all" } },
       { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
     ];
     cfg.routes = [
@@ -153,6 +158,11 @@ describe("a day on a coding agent", () => {
         await day.say("one");
         await day.say("two");
         for (let i = 0; i < 2; i++) await day.say(way.refused, 502);
+        // A long message its provider refuses, tried again until the wall lifts.
+        writeFileSync(day.at("wall"), "");
+        for (let i = 0; i < 4; i++) await day.say(REPORT, 502);
+        rmSync(day.at("wall"));
+        await day.say(REPORT);
         // Filament's own summary of the chat, with the person's rules: the agent goes on from it in a new session.
         await day.say("three ~holds 150000");
         await day.post("/compact", { way: "ours", method: "summary" });
@@ -180,6 +190,7 @@ describe("a day on a coding agent", () => {
         assert.equal(windows.length, 6, "one as each of the two sessions opened, one after each of the four compactions, and none for the restart");
         for (const [i, w] of windows.entries()) if (i) assert.equal(times(w.parts.map((p) => p.text).join("\n"), "rule of the person's number 7:"), 1, `window ${i + 1}: the person's rules once`);
         holds(windows);
+        assert.equal(times(windows[0].parts.map((p) => p.text).join("\n").replace(AGAIN, "<again>"), "<again>"), 4, "each try after the first points at the message");
         // A turn whose work has not moved: the person's words, and nothing Filament said before.
         const last = windows.at(-1)?.parts.map((p) => bare(p.text).trim()).filter(Boolean) || [];
         assert.deepEqual(last.slice(-6), Array.from({ length: 6 }, (_, i) => `plain ${i}`));

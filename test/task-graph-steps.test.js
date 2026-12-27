@@ -180,7 +180,7 @@ describe("a step and its sub-tasks", () => {
   test("where you are names the sub-task at work and its step, counts the work by sub-tasks, and a step under way is no work of the planner's own", () => {
     const g = ok(call(mapped(), { action: "start", ids: ["c1"] }, 120_000)).graph;
     const w = /** @type {string} */ (tg.whereText(g));
-    assert.match(w, /\nDone: 1 of 5 tasks\. [^\n]*\nWorking on now:\n- The under field \(c1\), since \d\d:\d\d, part of Sub-tasks in the core \(s1\)\nCan start now: The tool words \(c3\)\n/);
+    assert.match(w, /\nDone: 1 of 5 tasks\. [^\n]*\nWorking on now:\n- The under field \(c1\), since \d\d-\d\d \d\d:\d\d, part of Sub-tasks in the core \(s1\)\nCan start now: The tool words \(c3\)\n/);
     assert.ok(!w.includes("- Sub-tasks in the core"), w);
     assert.match(/** @type {string} */ (tg.onTaskText(g)), /^\[Filament: this came while you are on c1 "The under field"\. /);
     assert.equal(tg.turnBegun(g)?.tasks.filter((/** @type {any} */ t) => t.quiet).map((/** @type {any} */ t) => t.id).join(), "c1", "a step's turns are its sub-tasks'");

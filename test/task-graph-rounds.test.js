@@ -259,7 +259,7 @@ describe("5: remembering", () => {
     const many = { t1: { notes: 7, files: 0, titles: ["a", "b", "c", "d", "e", "f", "g"] } };
     assert.match(/** @type {string} */ (wholeGraphText(g, many)), /keeps "a", "b", "c", "d", "e" and 2 more/);
     const pad = String(openGraphText(ok(g, { action: "start", ids: ["t1"] }).graph, kept));
-    assert.match(pad, /\n- A \(t1\), since \d\d:\d\d\. Notes: "Design"\nNotes on the whole work: "Why"\n/);
+    assert.match(pad, /\n- A \(t1\), since \d\d-\d\d \d\d:\d\d\. Notes: "Design"\nNotes on the whole work: "Why"\n/);
   });
 
   // (fails before: yes — nothing asked for the design behind a plan, which a compaction then lost)

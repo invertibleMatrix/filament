@@ -288,7 +288,7 @@ describe("the runner: keep and read change nothing in the graph, and let go of n
     assert.ok(show.includes('Kept behind the graph itself: 1 note.\n- t1 "Read the reviews" — ready · keeps 1 note, 2 files\n'), show);
     // After a summary, by title (11-09): the notes of what it works on, and the whole work's.
     ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }));
-    assert.match(String(r.runner.open("c1")), /\n- Read the reviews \(t1\), since \d\d:\d\d\. Notes: "Designer review"\n[^]*\nNotes on the whole work: "The plan"\n/);
+    assert.match(String(r.runner.open("c1")), /\n- Read the reviews \(t1\), since \d\d-\d\d \d\d:\d\d\. Notes: "Designer review"\n[^]*\nNotes on the whole work: "The plan"\n/);
     assert.deepEqual(r.runner.kept("c1"), { "": { notes: 1, files: 0, bytes: 46, titles: ["The plan"] }, t1: { notes: 1, files: 2, bytes: 150_000 + PNG.length + 16, titles: ["Designer review", "shot.png", "login_wireframe.html"] } });
     // Forget; a file not there is said, and a keep that did nothing is refused, saying what the task keeps.
     assert.equal(ok(r.runner.apply("c1", { action: "keep", id: "t1", forget: ["shot.png"] })).text, "Behind t1:\n- forgot the file shot.png\nTask t1 keeps 1 note, 1 file now: tasks read with id t1 lists them.");

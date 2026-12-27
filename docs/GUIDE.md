@@ -3447,6 +3447,9 @@ each step. A request with tools of its own is never sent again: its tools are it
    can leave a blank message in Codex. On versions where empty input is unverified or refused, the
    short prompt “Continue.” wakes the agent. After an early compaction Filament repeats the unread
    notice. If the turn has ended, only the wake is due.
+   A turn your provider refuses, for a spent plan or a refused login, leaves its prompt in the session. When the same
+   message is tried again, what already stands there is not sent twice: a long message goes as a line that points
+   at it. Claude Code, Codex and Cursor say what they kept; another agent gets it all again.
    If Codex refuses required history or a job, Filament pauses the request, even if you also typed a message.
    An independent request can continue when only optional context was refused. Filament tracks delivery separately
    from starting the turn. If the connection breaks before confirmation, it avoids replaying uncertain work.
@@ -5806,8 +5809,8 @@ come-back. So does your **Stop** of its last command in the status popover: noth
 leaves Now's Working at once. A chat you stopped or archived, one of a project you archived, or one whose question waits for you, is never woken for it; a check-in
 whose time finds
 it so — or finds another wake due — is set again for the same wait, so the "checks in again" it promised holds. While
-nothing the chat runs on can take a turn — its plan spent, its login refused —, none goes either: it waits, twice as
-long each time, and comes once a turn can run. If the command still runs
+nothing the chat runs on can take a turn — its plan spent, its login refused —, none goes either: it waits
+as long again, as often as it takes, and comes once a turn can run. If the command still runs
 after the check-in's turn, the next check-in waits twice as long — 10, 20, 40 minutes, then each hour —, so a command
 that hangs all night costs a dozen turns, not a hundred. Anything else that wakes the agent starts it again from 5.
 While a check-in is due, the status capsule's popover says **Checks in** at its time, and Now's row adds "· checks in

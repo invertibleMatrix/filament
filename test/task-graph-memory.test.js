@@ -34,6 +34,8 @@ import { removeTreeSync } from "../src/files/remove-tree.js";
 import { LEFT_END, LEFT_HEAD, PAD_END, PAD_HEAD } from "../src/core/task-pad.js";
 
 const T0 = Date.UTC(2026, 9, 25, 9, 30);
+/** A day as the pad gives it. @param {number} at */
+const day = (at) => [new Date(at).getMonth() + 1, new Date(at).getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 /** A time as Filament's words give it: the hour and minute, on this machine's clock. @param {number} at */
 const hhmm = (at) => {
   const d = new Date(at);
@@ -151,7 +153,7 @@ describe("where you are (cases 1–3)", () => {
         "The aim: Fix the parser",
         "Done: 0 of 4 tasks",
         "Working on now:",
-        `- Write the docs (t3), since ${hhmm(T0 + 3 * 60_000)}`,
+        `- Write the docs (t3), since ${day(T0 + 3 * 60_000)} ${hhmm(T0 + 3 * 60_000)}`,
         "Set aside, to come back to:",
         "- Find the bug (t1). You left off: Read parse.js to line 80: the tokenizer drops a quote.",
         "Waiting on other tasks: t2, until t1 is done; t4, until t2, t3 are done",

@@ -274,8 +274,10 @@ describe("what a checkpoint owes, through the app", () => {
   });
 
   // (fails before: yes — finding 3: the turn's start and the files' sightings were kept as the prompt was written to the
-  // agent, so a prompt that failed with no word of its own took them, and its next prompt said neither)
-  test("a prompt that failed once it was sent, before any word or call of the agent's, keeps nothing of the start it carried: its next prompt says it all again", async () => {
+  // agent, so a prompt that failed with no word of its own took them)
+  // (changed 12-27: its next prompt said both again, though Claude's session holds the prompt its model was asked with —
+  // night after night of refusals, a window filled with the same blocks)
+  test("a prompt that failed once it was sent, before any word or call of the agent's, keeps nothing of the start it carried; its next prompt, in the session that holds it, says none of it twice", async () => {
     writeFileSync(join(projDir, "README.md"), "hello agent\n");
     const id = await open("own/fake-a");
     // It reads the readme and edits it: what it wrote is what it saw.
@@ -292,11 +294,24 @@ describe("what a checkpoint owes, through the app", () => {
     assert.deepEqual([task(id).quiet, task(id).idle], [undefined, true], "no word of the agent's came to it: nothing of its start is kept");
     await say(id, "after");
     const told = prompts("own").at(-1) || "";
-    assert.ok(told.startsWith("after\n\n") && told.includes(NEWS) && told.includes("\n- README.md: ") && told.includes(IDLE), told);
+    assert.equal(told, "after");
     assert.deepEqual([task(id).quiet, task(id).idle], [1, undefined]);
     await say(id, "again");
     const once = prompts("own").at(-1) || "";
     assert.ok(!once.includes(NEWS) && !once.includes(IDLE), once);
+  });
+
+  // (fails before: yes — the covering run of 12-27: the try after a refused one said none of it, and nothing kept it as
+  // told, so the turn after that said it a second time)
+  test("what its own compaction owes it goes once, through a try that failed and the one that ends well after it", async () => {
+    const id = await open("own/fake-a");
+    await say(id, "~compact");
+    assert.deepEqual(heard(id), { lost: true });
+    assert.notEqual((await send(id, "~quietspend this")).status, 200);
+    assert.match(prompts("own").at(-1) || "", /^~quietspend this\n\n\[Filament: /);
+    await say(id, "after");
+    await say(id, "again");
+    assert.deepEqual([prompts("own").slice(-2), heard(id)], [["after", "again"], undefined]);
   });
 
   // (fails before: yes — finding 3: a plan's window used up says so with a count of the plan before the prompt fails;

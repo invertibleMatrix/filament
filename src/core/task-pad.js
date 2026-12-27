@@ -13,7 +13,7 @@ export const PAD_TOKENS = 800;
 
 /** A pad's first line, and its last. */
 export const PAD_HEAD = "[Filament: your scratch pad for this chat's work, written from your tasks in the tasks tool. It is kept outside the conversation, so it stays when your context is compacted. The word in brackets after a task is its id.";
-export const PAD_END = "To open any of it: tasks show with an id gives a task whole, tasks read with an id and a title gives a note, tasks find looks for words in all of it.]";
+export const PAD_END = "To open any of it, with the tasks tool: show lists the tasks, and with an id gives that one whole. read gives a note by its task's id and its title, or one on the whole work by its title alone. find looks for words in all of it.]";
 /** The first and last line of the parts that changed. */
 export const PAD_CHANGED = "[Filament: your scratch pad for this chat's work changed since you last read it. Only what changed:";
 export const PAD_CHANGED_END = "The rest of it stands as you read it.]";

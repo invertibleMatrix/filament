@@ -4669,8 +4669,11 @@ export function createAcpTurn(deps) {
         const opened = openRun({ ...ev, callsUnnamed: ev.rawMessages === false });
         // A sub-agent's run says its window and its line, now that it is there (`openRun` made it before its first wait).
         sideSaid(ev.facts);
+        // What the prompt tells its agent, by block: said with it, or in its session already — the seed it went with says it
+        // (context.js `notHeldIn`), or a try of it that failed (`askedAgain`).
+        const given = [...(ev.facts?.given?.recall || []), ...(ev.facts?.given?.held || [])];
         // The envelopes still sealed went with the first prompt: said on the run, now it is there, and on the record.
-        if (sealedAtStart.length && ev.facts?.given?.recall?.includes(ENVELOPES_BLOCK)) {
+        if (sealedAtStart.length && given.includes(ENVELOPES_BLOCK)) {
           (rec.priorChanges ||= []).push(`acp: ${sealedAtStart.length} envelope${sealedAtStart.length === 1 ? "" : "s"} still sealed, listed with ${agentName}'s first prompt of the turn`);
           // `openRun` made the run's agent: the check above it said none yet.
           const round = /** @type {any} */ (run).agent?.round() ?? 0;
@@ -4682,18 +4685,17 @@ export function createAcpTurn(deps) {
           if (again.length) events.publish(topic, { type: "envelope-list", round, envelopes: again, at: "start" });
         }
         // The files read or written in the chat that changed since went with it (c-news) — not with the agent's own command.
-        newsGiven = !!newsFact && !!ev.facts?.given?.recall?.includes("file-news");
+        newsGiven = !!newsFact && given.includes("file-news");
         if (newsGiven) (rec.priorChanges ||= []).push(`acp: files read or written in this chat changed since — named with ${agentName}'s first prompt of the turn`);
         // The prompt that was to say the compaction opened a new session from Filament's copy of the chat instead, with
         // the blocks made for one (`seedBlocks`): its seed holds what the compaction left, so nothing of it is owed any more.
         seededStart = !!seedBlocks && ev.facts?.seeded === true;
         // What is still open goes with it too — not with the agent's own command, which carries nothing of Filament's.
-        openInPrompt = !!openAtStart && !ev.facts?.omitted?.includes(OPEN_BLOCK) && (seededStart || !!ev.facts?.given?.recall?.includes(OPEN_BLOCK));
+        openInPrompt = !!openAtStart && !ev.facts?.omitted?.includes(OPEN_BLOCK) && (seededStart || given.includes(OPEN_BLOCK));
         movedOmitted = !!ev.facts?.omitted?.includes(MOVED_BLOCK);
         if (openInPrompt && openAtStart && openFor && memChain) openFor.startSaid(memChain, openAtStart.keys);
-        // And where it stands — said with it, held by the seed it went with (context.js `notHeldIn`), in what a move
-        // handed over (sw-quiet), or in the task graph of the block its compaction owed, which says it as this start does.
-        const given = [...(ev.facts?.given?.recall || []), ...(ev.facts?.given?.held || [])];
+        // And where it stands — by itself, in what a move handed over (sw-quiet), or in the task graph of the block its
+        // compaction owed, which says it as this start does.
         whereGiven = !!whereAtStart && (given.includes(WHERE_BLOCK) || ((switched || (owes && !seededStart && !!owedBack?.graph)) && given.includes(OPEN_BLOCK)));
         if (chatTurn && mem?.prep?.turn && ev.sessionId && (attached === ev.sessionId || (resumeSessionId && ev.facts?.resumed))) {
           const agent = agentKey(upstream);

@@ -342,6 +342,31 @@ describe("instruction files from your own folder, the folders above and the fold
     removeTreeSync(base);
   });
 
+  // (fails before: yes — the hunt of 12-27: told as its lines, then whole once Filament had started again and held the text
+  // it was read as no longer, the same change went to the session twice, the second time as the whole file)
+  test("a changed file told as its lines is not told again whole, nor the other way round; a second change is", () => {
+    const file = "AGENTS.md", text = "rule one, changed\nrule two";
+    const blocks = (/** @type {string} */ words, /** @type {string} */ lines = "") => instructionsBlocks(/** @type {any} */ ({ sections: [], changed: [{ file, text: words, ...(lines ? { lines } : {}) }] }));
+    for (const [first, then] of [[blocks(text, "-rule one\n+rule one, changed"), blocks(text)], [blocks(text), blocks(text, "-rule one\n+rule one, changed")]]) {
+      const state = contextState();
+      const update = contextUpdate(state, first);
+      assert.ok(update);
+      said(state, first, update);
+      assert.equal(contextUpdate(stateOf(JSON.parse(JSON.stringify(state))), then), null);
+      assert.match(contextUpdate(state, blocks(`${text}, and three`, "+and three"))?.text || "", /and three/);
+    }
+  });
+
+  // (fails before: yes — the hunt of 12-27: a thread kept from before Filament knew Codex reads its files as it loads one,
+  // opened first by a compaction, was told of a change Codex had read)
+  test("a session kept from before Filament knew when its agent reads its files again: its open outside a turn counts all the same", () => {
+    const given = stateOf({ sys: {}, said: {}, own: { a: { file: "AGENTS.md", hash: "one" } } });
+    readAgain({ given }, "load");
+    assert.ok(given.own, "nothing says it does");
+    readAgain({ given }, "load", ["load"]);
+    assert.equal(given.own, undefined);
+  });
+
   // (fails before: yes — k5b: what the agent read itself was worked out again at every turn, so a CLAUDE.md that gained
   // `@AGENTS.md` mid-session withdrew AGENTS.md ("no longer comes from Filament") from a Claude that never read it, and a
   // change to a file the agent read itself was never told: TS-07 unmet for Codex, Cursor and Antigravity)

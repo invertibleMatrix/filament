@@ -104,7 +104,8 @@ export const idleCutText = () =>
  * still on, and nothing keeps it from being woken (`blocked`: the person stopped or archived it, a question waits,
  * another wake is due or on its way) — a block sets it again for the next wait, as the check-in before promised; one that is only
  * another wake owed that nothing sends (`blocked` says "owed") does so OWED_HOLDS times in a row at most; one that the
- * chat's account or provider can take no turn now ("hold") waits twice as long each, as a check-in told does. `changed`
+ * chat's account or provider can take no turn now ("hold") waits as long again each time, nothing asked of the agent yet
+ * (`unasked`), and comes once it can. `changed`
  * hears each chat's timer as it is set, spent or dropped, for the page and for what the chat keeps (`kept`). A timer armed again
  * after a restart (`restore`) whose commands that restart ended tells the agent so (`idleGoneText`, kind "exit": their
  * end came) — `blocked` then asked with `restored`, as the restart's own word of them waits untold
@@ -124,7 +125,7 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
    * Each chat's timer — one at most: a new one clears the one before —, its id, when, when the turn it was set for
    * ended (`since`: one set again counts from there still), its wait, what ran as it was set; `restored`: armed again
    * as Filament started (`restore`).
-   * @type {Map<string, { id: number, at: number, since: number, waitMin: number, commands: IdleCommand[], timer: unknown, restored?: boolean }>}
+   * @type {Map<string, { id: number, at: number, since: number, waitMin: number, commands: IdleCommand[], timer: unknown, restored?: boolean, walled?: boolean }>}
    */
   const armed = new Map();
   /** Each chat's idle wakes in a row with nothing else between them: the back-off's step. @type {Map<string, number>} */
@@ -152,8 +153,8 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
    * The chat's timer set, replacing the one before: after its wait at the back-off's step, for `commands`. `again`: the
    * timer whose time found the chat held, set again — it counts from the same turn's end (`since`); one the start armed
    * again keeps its id, which the start's hold knows it by (server.js `heldAtStart`), and where the restart ended its
-   * commands it stays one that says so (`restored`).
-   * @param {string} chat @param {number} base @param {IdleCommand[]} commands @param {{ since: number, id?: number, restored?: boolean } | null} [again]
+   * commands it stays one that says so (`restored`). `walled`: held as the chat can take no turn.
+   * @param {string} chat @param {number} base @param {IdleCommand[]} commands @param {{ since: number, id?: number, restored?: boolean, walled?: boolean } | null} [again]
    */
   const arm = (chat, base, commands, again = null) => {
     clear(chat, { quiet: true });
@@ -161,7 +162,7 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
     const id = again?.id ?? ++seq;
     const at = now() + waitMin * minuteOf(chat);
     const timer = clock.setTimeout(() => fire(chat), waitMin * minuteOf(chat));
-    armed.set(chat, { id, at, since: again ? again.since : now(), waitMin, commands, timer, ...(again?.restored ? { restored: true } : {}) });
+    armed.set(chat, { id, at, since: again ? again.since : now(), waitMin, commands, timer, ...(again?.restored ? { restored: true } : {}), ...(again?.walled ? { walled: true } : {}) });
     say(chat, { at, commands });
     return { at, minutes: waitMin };
   };
@@ -192,9 +193,10 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
     if (owedRun) owedHeld.set(chat, owedRun);
     else owedHeld.delete(chat);
     if (held && owedRun <= OWED_HOLDS) {
-      if (held === "hold") streak.set(chat, (streak.get(chat) ?? 0) + 1);
-      const again = arm(chat, base, gone ? a.commands : commands, { since: a.since, ...(a.restored ? { id: a.id } : {}), restored: gone });
-      log("info", `sessions: ${chat} idle ${a.waitMin} min with a command running, and not woken for it (${held === "hold" ? "nothing it runs on can take a turn now" : "stopped, archived, asking, or another wake comes"}): checked again in ${again.minutes} min`);
+      const walled = held === "hold";
+      const again = arm(chat, base, gone ? a.commands : commands, { since: a.since, ...(a.restored ? { id: a.id } : {}), restored: gone, walled });
+      // A plan spent for days is one line of the log, not one for each look.
+      if (!walled || !a.walled) log("info", `sessions: ${chat} idle ${a.waitMin} min with a command running, and not woken for it (${walled ? "nothing it runs on can take a turn now" : "stopped, archived, asking, or another wake comes"}): checked again in ${again.minutes} min`);
       return;
     }
     if (owedRun) {

@@ -1603,7 +1603,7 @@ async function handle(m) {
       asst("m3", [{ type: "text", text: "All clean." }]);
       return reply({ stopReason: "end_turn" });
     }
-    // `~refused`: a model call its provider refused (a limit, a login no longer good), as Claude Code says one: a message
+    // `~refused`, or any prompt while the file FAKE_ACP_WALL names is there: a model call its provider refused (a limit, a login no longer good), as Claude Code says one: a message
     // of its own in the session's history, then the prompt's failure. Before any word of an answer, or once `~compact` ran.
     const refused = () => {
       const words = "You've hit your weekly limit";
@@ -3728,7 +3728,7 @@ async function handle(m) {
       notify(sessionId, { sessionUpdate: "usage_update", used: 310, size: 200000, cost: { amount: 0, currency: "USD" } });
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: the run ended unexpectedly", data: { errorKind: "server_error" } } });
     }
-    if (claude && /~refused\b/i.test(text)) return refused();
+    if (claude && (/~refused\b/i.test(text) || (process.env.FAKE_ACP_WALL && existsSync(process.env.FAKE_ACP_WALL)))) return refused();
     const apiErr = /~apierror(bare|ok)?\b/i.exec(text);
     if (apiErr && claude) {
       const words = "API Error: the model's server failed mid-turn";

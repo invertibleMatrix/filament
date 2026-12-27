@@ -39,7 +39,7 @@ describe("a session is told each part of its pad once", () => {
   test("what moved is told alone: a part that changed, one that came, one that went", () => {
     const next = String(whereText(walk([{ action: "done", id: "a", summary: "Read." }], g)));
     const news = padSince(next, held);
-    assert.equal(news, [PAD_CHANGED, "Done: 1 of 3 tasks. Last: Read the grammar (a)", "Working on now: nothing. Start what is ready, or plan again", "Waiting on other tasks: c, until b is done", PAD_CHANGED_END].join("\n"));
+    assert.equal(news, [PAD_CHANGED, "Done: 1 of 3 tasks. Last finished: Read the grammar (a)", "Working on now: nothing. Start what is ready, or plan again", "Waiting on other tasks: c, until b is done", PAD_CHANGED_END].join("\n"));
     assert.equal(padSince(next, padAfter(held, news)), "", "and the session holds it whole again");
     const all = String(whereText(walk([{ action: "start", ids: ["b"] }], g)));
     assert.match(padSince(all, held), /\nCan start now: nothing now\n/, "a part that stands no more says so");

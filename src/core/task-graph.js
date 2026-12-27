@@ -779,6 +779,11 @@ const clockOf = (at) => {
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
+/** The same with its day, for what may stand for weeks: "12-27 14:40". @param {number} at */
+const dayClockOf = (at) => {
+  const d = new Date(at);
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${clockOf(at)}`;
+};
 /** A checkpoint in words: "checkpoint 2 (14:40)". @param {Checkpoint} c */
 const checkpointWords = (c) => `checkpoint ${c.n} (${clockOf(c.at)})`;
 /**
@@ -7093,7 +7098,7 @@ function padOf(graph, { checkpoints = null, kept = null, parallel = false, share
       // The notes behind it by title, the newest first, but its checkpoints: the newest says where it was left off.
       const notes = (kept?.[t.id]?.titles || []).slice(0, kept?.[t.id]?.notes || 0).filter((x) => !CHECKPOINT_TITLE.test(x)).reverse();
       const words = f.left && t.checkpoint ? leftOff(checkpoints?.[t.id] || "", f.left) : "";
-      const how = t.state === "running" && t.by === "you" ? (t.startedAt ? `since ${clockOf(t.startedAt)}` : "") : t.state === "paused" || t.blocked ? "" : cut(standing(t, byId), 120);
+      const how = t.state === "running" && t.by === "you" ? (t.startedAt ? `since ${dayClockOf(t.startedAt)}` : "") : t.state === "paused" || t.blocked ? "" : cut(standing(t, byId), 120);
       const step = t.under ? byId.get(t.under) : null;
       const until = t.state === "paused" ? needsOf(t, byId).filter((n) => !needMet(/** @type {Task} */ (byId.get(n)), t)) : [];
       return `${[named(t), how, until.length ? untilDone(until) : "", step ? `part of ${f.step ? `${padName(cut(squash(step.name), f.step))} (${step.id})` : step.id}` : "", t.blocked ? "blocked" : ""].filter(Boolean).join(", ")}${notes.length && f.own ? `. Notes: ${quotedFew(notes, f.own)}` : ""}${words ? `. You left off: ${words}` : ""}`;
@@ -7104,7 +7109,7 @@ function padOf(graph, { checkpoints = null, kept = null, parallel = false, share
       words.length && most ? [`${label} ${words.slice(0, most).join("; ")}${more(words.length, most) ? `; and ${more(words.length, most)} more` : ""}`] : words.length ? [`${label} ${plural(words.length, "task")}`] : [];
     text = padText([
       ...(graph.goal ? [`${PAD_PARTS.aim} ${cut(squash(graph.goal), 200)}`] : []),
-      `${PAD_PARTS.done} ${done.length} of ${plural(live.length, "task")}${done.length && f.last ? `. Last: ${done.slice(0, f.last).map((t) => named(t, 60)).join("; ")}` : ""}`,
+      `${PAD_PARTS.done} ${done.length} of ${plural(live.length, "task")}${done.length && f.last ? `. Last finished: ${done.slice(0, f.last).map((t) => named(t, 60)).join("; ")}` : ""}`,
       ...(graph.planning ? [`${PAD_PARTS.plan} ${PLAN_WAITS}`] : []),
       ...(now.length ? list(PAD_PARTS.now, now, f.now, about) : aside.length || graph.planning ? [] : [`${PAD_PARTS.now} nothing${next.some((t) => t.by === "you") ? ". Start what is ready, or plan again" : ""}`]),
       ...list(PAD_PARTS.aside, aside, f.aside, about),

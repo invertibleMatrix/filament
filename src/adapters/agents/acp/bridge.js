@@ -6919,7 +6919,12 @@ export class AcpBridge extends TurnBridge {
     }
     const recall = [...(changes?.blocks || []), ...prompt, ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : [])];
     const commands = await this.#commandsFor({ proc, conv, upstream, words: sentPrompt.last.text, was: commandsWas, offeredNow, signal, notes, onEvent });
-    let { promptText, userTurns, to, command, skipped, carried: carriedHistory, held: heldIds, said: saidBlocks } = composePrompt({
+    const att = extractAttachments(
+      format,
+      sentPrompt.body,
+      proc.initResult?.agentCapabilities?.promptCapabilities || {},
+    );
+    let { promptText, userTurns, to, command, skipped, carried: carriedHistory, held: heldIds, said: saidBlocks, again, asked } = composePrompt({
       acp,
       flat,
       history,
@@ -6938,7 +6943,10 @@ export class AcpBridge extends TurnBridge {
       // A harness chat's history whole, for its seed and its catch-up (HarnessV4_Tasks A7).
       whole: compactionOf(headers) != null ? () => flattenMessages(format, body, { whole: true }).slice(0, history.length) : null,
       ownTurns,
+      files: att.inlineText + att.blocks.map((b) => (b.type === "resource" ? JSON.stringify(b) : "")).join(""),
     });
+    // Its files stand in the session with it; its pictures go again.
+    if (again) Object.assign(att, { inlineText: "", blocks: att.blocks.filter((b) => b.type !== "resource") });
     // The agent's own command leaves the seed for the next prompt, with the rest the session is owed (the bug report's
     // L20).
     if (command) seeded = false;
@@ -7112,18 +7120,27 @@ export class AcpBridge extends TurnBridge {
       if (context && !command && !reader.compacted()) pads.prompt(promptText);
       if (moded && !reader.compacted()) conv.modeSaid = moded.said;
     };
-    /** As the prompt went out: whether nothing of the agent's, nor an error it met, had been read yet. */
-    let quiet = false;
+    /**
+     * What had been read of the agent as the prompt went out: how often it was heard (updates.js `timesHeard`), and the calls
+     * that had ended. What the session said between turns is read ahead of a prompt (`#takeHeld`), and shows nothing of
+     * it. Null until it goes out.
+     * @type {{ heard: number, ended: Set<string> } | null}
+     */
+    let sentAt = null;
     /**
      * Whether a turn that failed left its prompt in the session: it was answered once, or a call the agent made on it
      * ended; or Claude, whose session keeps the prompt as its model is asked, wrote something on it or says which error
      * the asking met — a limit, a login refused. The next prompt follows it there, so what it said is not said again: a
-     * chat tried again through a night of refusals held a briefing for each try. Of another agent's refusal nothing
-     * shows what its session kept, and the next prompt says it all, as after a session lost or a process ended.
+     * chat tried again through a night of refusals held a briefing for each try. Claude's program writes its session as
+     * it goes, so one whose process ended opens again with the prompt in it. Of another agent's refusal nothing
+     * shows what its session kept, and the next prompt says it all, as after its session lost or its process ended.
      */
-    const keptPrompted = () =>
-      !conv.lost && !proc.exited &&
-      (results.length > 0 || out.tools.some((t) => t.status === "completed") || (profile.rawMessages && quiet && (!failedUnanswered(reader, 0) || !!reader.apiError())));
+    const keptPrompted = () => {
+      if (!sentAt) return false;
+      const { heard, ended } = sentAt;
+      const answered = results.length > 0 || out.tools.some((t) => t.status === "completed" && !ended.has(String(t.id)));
+      return profile.rawMessages ? answered || reader.timesHeard() > heard : answered && !conv.lost && !proc.exited;
+    };
     /** Settles once: whether the turn's prompt went out (true), or the turn ended before it did (false). */
     let promptWent = /** @type {(out: boolean) => void} */ (() => {});
     const promptOut = new Promise((r) => (promptWent = r));
@@ -7349,11 +7366,6 @@ export class AcpBridge extends TurnBridge {
       onEvent({ type: "unhandled", method });
     };
     proc.on("unhandled", onUnhandled);
-    const att = extractAttachments(
-      format,
-      sentPrompt.body,
-      proc.initResult?.agentCapabilities?.promptCapabilities || {},
-    );
     appendNotes(notes, structured, att);
     if (att.inlineText) promptText += att.inlineText;
     // The plan's usage, read while the turn runs (HarnessV4_Tasks A4).
@@ -7670,7 +7682,7 @@ export class AcpBridge extends TurnBridge {
         conv.mcpHeard = conv.toolsMcpNames || [];
         notes.push(`acp: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
       }
-      quiet = failedUnanswered(reader, 0) && !reader.apiError();
+      sentAt = { heard: reader.timesHeard(), ended: new Set(out.tools.flatMap((t) => (t.status === "completed" ? [String(t.id)] : []))) };
       const first = ask([{ type: "text", text: promptText }, ...att.blocks]);
       if (overtaken) overtaken.running = first;
       promptWent(true);
@@ -7800,6 +7812,7 @@ export class AcpBridge extends TurnBridge {
       if (out.context) conv.context = out.context; // last known context fill, shown by the /compact chat command
       if (out.title) conv.title = out.title;
       heardPrompt();
+      delete conv.given?.asked;
       conv.turns++;
       this.#used(conv);
       await unshownKept;
@@ -7808,7 +7821,10 @@ export class AcpBridge extends TurnBridge {
       // The turn takes no more words: they go as the next message.
       if (overtaken) overtaken.closed = true;
       this.#lostUnder(conv, e);
-      if (keptPrompted()) heardPrompt();
+      if (keptPrompted()) {
+        heardPrompt();
+        if (asked && conv.given && !reader.compacted()) conv.given.asked = asked;
+      }
       this.#used(conv);
       // What the agent reported the turn spent before it failed: what the prompts it answered spent, the cycles of
       // Claude's whose results came after the newest answer — the failed prompt's own, which its error never carries —

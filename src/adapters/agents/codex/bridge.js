@@ -27,11 +27,11 @@ import { flattenMessages, isUserTurn } from "../../../core/wire/flatten.js";
 import { filamentCalls } from "../../../core/plugin-hooks.js";
 import { declinedWords } from "../../../core/refusal-words.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE, conversationKey } from "../../../core/conversation.js";
-import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
+import { agentLaunchEnv, agentOwnInstructions, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, describeToolCall, givenTo, isPolicy, mcpAddress, policyRefused, preToolDecision } from "../turn-bridge.js";
-import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, readAgain, padHeard, padless, padsFor, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
+import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, askedAgain, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, readAgain, padHeard, padless, padsFor, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
 import { filamentsDoor } from "../acp/toolset.js";
@@ -2076,7 +2076,7 @@ export class CodexBridge extends TurnBridge {
       };
       const resumed = await proc.request("thread/resume", { threadId: conv.sessionId, cwd: conv.cwd, excludeTurns: true, ...conv.opened }, 0, signal);
       conv.threadSpeed = speedOf(resumed?.serviceTier);
-      if (!proc.held.has(conv.sessionId)) readAgain(conv, "load");
+      if (!proc.held.has(conv.sessionId)) readAgain(conv, "load", agentOwnInstructions(upstream)?.own.again);
       proc.held.add(conv.sessionId);
       proc.loaded.add(conv.sessionId);
       proc.opened.set(conv.sessionId, conv.opened);
@@ -3194,11 +3194,15 @@ export class CodexBridge extends TurnBridge {
     // whatever this message carries goes whole.
     const replaced = !!placed?.hash && placed.hash !== hash && !placed.items?.every(id => items.includes(id));
     const standsIn = replaced ? null : placed;
-    const remaining = words.filter((_, i) => !(wakeHeld && i < waiting.length) && !(standsIn?.items?.includes(items[i]) || (standsIn && !standsIn.items && standsIn.hash === hash)));
+    // What a try of it that failed left in the thread (`askedAgain`): its notices each by itself, as they are placed.
+    const noticeBlocks = notices.map((n) => ({ id: "filament", text: n.key }));
+    const again = askedAgain(conv.given, promptText + att.inlineText, [...kept.blocks.filter((b) => b.id !== "filament"), ...noticeBlocks]);
+    if (again.words || again.gone.length) notes.push(`codex: the thread holds ${[again.words ? "this message" : "", ...new Set(again.gone)].filter(Boolean).join(", ")} from a try that failed: not said again`);
+    const remaining = words.filter((_, i) => again.blocks.includes(noticeBlocks[i]) && !(wakeHeld && i < waiting.length) && !(standsIn?.items?.includes(items[i]) || (standsIn && !standsIn.items && standsIn.hash === hash)));
     const blockKey = (/** @type {import("../context.js").ContextBlock} */ b) => b.id + ":" + contextFingerprint(b).hash;
     const pendingBlocks = [...(replaced ? [{ id: "withdrawn", text: WITHDRAWN }] : []), ...kept.blocks.flatMap(b => b.id === "filament"
       ? remaining.length ? [{ ...b, text: filamentMessage(remaining) }] : []
-      : standsIn?.blocks?.includes(blockKey(b)) ? [] : [b])];
+      : standsIn?.blocks?.includes(blockKey(b)) || !again.blocks.includes(b) ? [] : [b]), ...(again.words ? [{ id: "again", text: again.words }] : [])];
     const beside = besidePrompt(update, pendingBlocks, !promptText);
     if (parts?.wakeOnly && !wakeHeld && !waiting.length)
       throw deliveryFailure(conv, "a wake without a confirmed notice", null);
@@ -3331,7 +3335,7 @@ export class CodexBridge extends TurnBridge {
     appendNotes(notes, structured, att);
     const pictures = this.#pictures.get(conv);
     const input = [
-      ...(promptText || att.inlineText ? [{ type: "text", text: promptText + att.inlineText, text_elements: [] }] : []),
+      ...(promptText || att.inlineText ? [{ type: "text", text: again.words ? "Continue." : promptText + att.inlineText, text_elements: [] }] : []),
       ...(pictures || []).map(p => ({ type: "image", url: `data:${p.mediaType};base64,${p.data}` })),
       ...att.blocks.map((/** @type {any} */ b) => ({ type: "image", url: b.data ? `data:${b.mimeType};base64,${b.data}` : b.uri })),
     ];
@@ -3743,6 +3747,7 @@ export class CodexBridge extends TurnBridge {
       // it (AC-R4). What went beside it was the thread's as it went in.
       if (!beside && !besideSaid && !compactedHere) changes?.mark();
       if (update && !besideSaid) said(state, standing, update, compactedHere);
+      delete state.asked;
       this.#save();
       return out;
     } catch (e) {
@@ -3759,6 +3764,8 @@ export class CodexBridge extends TurnBridge {
       // The chat is idle from its turn's end, a failed turn's too (the bug report's H8): idle from before the turn, a
       // sweep would take the thread a "continue" goes on in.
       conv.lastUsed = Date.now();
+      // The thread keeps what a turn began with, whatever ended it: a try again says none of it twice.
+      if (reader.turnId() && (answered || endedConfirmed) && !compactedHere) state.asked = again.asked;
       this.#save();
       if (delivery.error) throw delivery.error;
       // A seeded first turn refused before any answer may go again, its seed compacted or none (`retrySeed`).

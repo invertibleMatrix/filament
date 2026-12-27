@@ -369,7 +369,9 @@ describe("the prompt a session is sent (AC2-3)", () => {
     /** @type {string[]} */
     const notes = [];
     const r = composePrompt({ acp: {}, flat, history: flat.slice(0, lastIdx), last: flat[lastIdx], conv: { seenUserTurns: seen, turns: 1, ...conv }, reused: true, resumed: false, seeded: false, archSeed: null, notes, tried });
-    return { ...r, notes };
+    // What a try after this one, should it fail, goes by (context.js `askedAgain`) has tests of its own.
+    const { asked: _asked, again: _again, ...rest } = r;
+    return { ...rest, notes };
   };
   test("only a prompt that includes earlier work counts as carrying the chat", () => {
     const history = [{ role: "user", text: "check amber" }, { role: "assistant", text: "read the file" }];

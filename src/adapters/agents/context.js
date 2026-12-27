@@ -32,7 +32,8 @@ import { hasPad, padAfter, padGone, padOver, padSince } from "../../core/task-pa
  * @property {boolean} [steers]  a standing block's: it says who the agent runs as or what the chat lets it do (its role,
  *   the chat's mode), so it comes back right after the agent's own compaction took it, in the turn that compacted, not
  *   only with its next prompt (`steeringAgain`)
- * @property {string} [identity]  the standing memory in a seated briefing, independent of its rendering
+ * @property {string} [identity]  a standing block's: what it says, however it is written now — the memory in a seated
+ *   briefing, a changed file told as its lines —, so the same said another way is no change
  * @property {string[]} [memoryIds]  the items the session receives with this briefing
  * @property {BriefingCursor} [memoryCursor]  where changes since this briefing begin
  * @property {boolean} [seated]  a standing block's: the session holds one of it, the one it was last given whole (memory's
@@ -95,6 +96,13 @@ import { hasPad, padAfter, padGone, padOver, padSince } from "../../core/task-pa
  * @property {import("../../core/task-pad.js").Pad} [pad]  the scratch pad of the chat's task graph as the session holds
  *   it: said whole where it has none, else what changed of it alone (`padsFor`), whichever way it came — a prompt, a
  *   seed, what comes back after a compaction. Its own compaction takes it
+ * @property {Asked} [asked]  what the prompts that failed since its last turn that ended well left in it (`askedAgain`).
+ *   Its own compaction takes it
+ */
+/**
+ * @typedef {object} Asked  what a session holds of prompts that failed
+ * @property {string[]} words  each message, its files' text with it, by its hash
+ * @property {string[]} blocks  each block said with them, by its id and its words' hash
  */
 /** @typedef {{ gone: string, said: boolean, steers?: true }} Left  a block gone from the system channel: its words, and whether they were said since the agent's last compaction */
 /**
@@ -165,7 +173,7 @@ export const PROMPT_AGAIN_HEAD = "Filament's context that went with the message 
 /** @param {string} text */
 const hashOf = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** @param {ContextBlock} b */
-const blockHash = (b) => hashOf((b.seated && b.identity) || b.text);
+const blockHash = (b) => hashOf(b.identity || b.text);
 /** @param {ContextBlock} b @returns {Had} */
 export const contextFingerprint = (b) => ({ hash: blockHash(b), gone: String(b.gone || `No longer in force: ${b.id}.`), ...(b.steers ? { steers: /** @type {const} */ (true) } : {}), ...(b.memoryIds ? { memoryIds: b.memoryIds } : {}), ...(b.memoryCursor ? { memoryCursor: b.memoryCursor } : {}) });
 
@@ -188,7 +196,7 @@ export function stateOf(v) {
   );
   const own = v?.own && typeof v.own === "object" ? pinOf(v.own) : null;
   const again = Array.isArray(v?.again) ? v.again.filter((/** @type {unknown} */ m) => m === "load" || m === "compact") : [];
-  return { sys: map(v?.sys), said: map(v?.said), ...(Array.isArray(v?.changes) ? { changes: v.changes } : {}), ...(v?.changeCursor ? { changeCursor: v.changeCursor } : {}), ...(v?.pad && typeof v.pad === "object" ? { pad: { ...v.pad } } : {}), ...(Object.keys(left).length ? { left } : {}), ...(v?.anew === true ? { anew: /** @type {const} */ (true) } : {}), ...(v?.reseat === true ? { reseat: /** @type {const} */ (true) } : {}), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
+  return { sys: map(v?.sys), said: map(v?.said), ...(Array.isArray(v?.changes) ? { changes: v.changes } : {}), ...(v?.changeCursor ? { changeCursor: v.changeCursor } : {}), ...(v?.pad && typeof v.pad === "object" ? { pad: { ...v.pad } } : {}), ...(isList(v?.asked?.words) && isList(v.asked.blocks) ? { asked: { words: [...v.asked.words], blocks: [...v.asked.blocks] } } : {}), ...(Object.keys(left).length ? { left } : {}), ...(v?.anew === true ? { anew: /** @type {const} */ (true) } : {}), ...(v?.reseat === true ? { reseat: /** @type {const} */ (true) } : {}), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
 }
 
 /**
@@ -263,10 +271,11 @@ export function readingFor(conv, context) {
  * (`load`). The pin is taken anew where a turn of this Filament's left a way to read them (`readingFor`), else let go:
  * the next turn takes it as it opens (`ownRead`).
  * @param {{ given?: ContextState | null }} conv @param {OwnAgain} moment
+ * @param {readonly OwnAgain[]} [again]  when it does, where the session was kept before Filament knew
  */
-export function readAgain(conv, moment) {
+export function readAgain(conv, moment, again = conv.given?.again) {
   const state = conv.given;
-  if (!state?.own || !state.again?.includes(moment)) return;
+  if (!state?.own || !again?.includes(moment)) return;
   const own = readings.get(conv);
   if (own) state.own = own.now();
   else delete state.own;
@@ -376,6 +385,41 @@ export function padOfTurn(stateOf) {
   };
 }
 
+/** From this many characters on, a message its session holds already is pointed at, not said again. */
+const AGAIN_FROM = 1000;
+/** The most of each a session is kept to hold of prompts that failed, the newest. */
+const ASKED_MOST = 200;
+/**
+ * The words that stand for a message its session holds already, from a try that failed. @param {string} text
+ */
+const againWords = (text) => {
+  const head = text.trim().replace(/\s+/g, " ");
+  return `[Filament: the person's message above that begins "${head.length > 80 ? `${head.slice(0, 79)}…` : head}" ended on an error before it was done. It stands there whole: read it there and go on with it.]`;
+};
+/**
+ * A prompt in a session that holds the ones before it, which failed (`state.asked`): a limit or a login refused each
+ * try of a message all night, and each left the message and its blocks in the session once more. A block one of them said
+ * word for word is not said again, and a long message is pointed at (`words`; null where it goes as it is).
+ * `gone`: the blocks left out, by id; `asked`: what the session holds of them all, should this one fail too.
+ * @param {ContextState | null | undefined} state @param {string} text  the message, its files' text with it
+ * @param {ContextBlock[]} blocks
+ */
+export function askedAgain(state, text, blocks) {
+  const held = state?.asked || { words: [], blocks: [] };
+  const keyOf = (/** @type {ContextBlock} */ b) => `${b.id}:${blockHash(b)}`;
+  const had = new Set(blocks.filter((b) => held.blocks.includes(keyOf(b))));
+  const words = hashOf(text);
+  // What stands beside a scratch pad is said without it by the next try, whose session holds the pad (`padsFor`).
+  const keysOf = (/** @type {ContextBlock} */ b) => [keyOf(b), ...(hasPad(b.text) && padGone(b.text) ? [keyOf({ ...b, text: padGone(b.text) })] : [])];
+  const add = (/** @type {string[]} */ to, /** @type {string[]} */ more) => [...new Set([...to, ...more])].slice(-ASKED_MOST);
+  return {
+    words: text.length >= AGAIN_FROM && held.words.includes(words) ? againWords(text) : null,
+    blocks: blocks.filter((b) => !had.has(b)),
+    gone: [...had].map((b) => b.id),
+    asked: { words: add(held.words, [words]), blocks: add(held.blocks, blocks.flatMap(keysOf)) },
+  };
+}
+
 /** The standing context as one text: its head, then each block. "" for none. @param {ContextBlock[]} blocks */
 export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...blocks.map((b) => b.text.trim())].join("\n\n") : "");
 
@@ -387,7 +431,10 @@ export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...block
  * @param {ContextState} state @param {ContextBlock[]} blocks @param {readonly string[]} [heard] @param {boolean} [again]
  */
 export function openedWith(state, blocks, heard = [], again = false) {
-  if (!again) delete state.pad;
+  if (!again) {
+    delete state.pad;
+    delete state.asked;
+  }
   state.sys = Object.fromEntries(blocks.map((b) => [b.id, contextFingerprint(b)]));
   state.said = Object.fromEntries(Object.entries(state.said).filter(([id]) => heard.includes(id)));
   delete state.changes;
@@ -406,6 +453,7 @@ export function openedWith(state, blocks, heard = [], again = false) {
 export function compacted(state) {
   state.said = {};
   delete state.pad;
+  delete state.asked;
   delete state.changes;
   delete state.changeCursor;
   state.anew = true;

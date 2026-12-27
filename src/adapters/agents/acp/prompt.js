@@ -7,7 +7,7 @@
 // the next prompt (the bug report's L20); the session has what a prompt carries once it goes out (`told`, L21).
 import { estimateTokens } from "../../../core/tokens.js";
 import { isUserTurn } from "../../../core/wire/flatten.js";
-import { ahead, isAgentCommand, notHeldIn, padsFor, withPromptBlocks } from "../context.js";
+import { ahead, askedAgain, isAgentCommand, notHeldIn, padsFor, withPromptBlocks } from "../context.js";
 import { COMPACTED_WORDS, EARLIER_WORDS } from "../compactions.js";
 import { MODE_BLOCK, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_TEXT, READ_ONLY_WORDS } from "../../../core/mode-words.js";
 
@@ -298,13 +298,16 @@ export function transcript(history) {
  * needs it: what the harness composed whole reaches the agent whole. Null for an outside client's.
  * `ownTurns`: a later prompt of the request's own turn — how many of the history's user turns right before its words
  * are that turn's so far, the session's own (`ownTurnsSeen`).
+ * `files`: the text of the files the message carries. `again` in the answer: the session holds the message, and them
+ * with it, from a try that failed (`askedAgain`), so the prompt points at it; `asked`: what the session holds should this
+ * prompt fail too.
  * @param {{ acp: any, flat: any[], history: any[], last: { text?: string, turn?: number }, conv: any, reused: boolean,
  *   resumed: boolean, seeded: boolean, archSeed: any, notes: string[], who?: string, composed?: number | null,
  *   context?: { update: { text: string } | null, prompt: import("../context.js").ContextBlock[], padOver?: boolean } | null,
  *   commands?: readonly (string | { name?: string })[] | null, tried?: number, seen?: { head: number, seen: number } | null,
- *   whole?: (() => any[]) | null, ownTurns?: number }} o
+ *   whole?: (() => any[]) | null, ownTurns?: number, files?: string }} o
  */
-export function composePrompt({ acp, flat, history, last, conv, reused, resumed, seeded, archSeed, notes, who = "acp", composed = null, context = null, commands = conv.commands, tried = 0, seen = null, whole = null, ownTurns = 0 }) {
+export function composePrompt({ acp, flat, history, last, conv, reused, resumed, seeded, archSeed, notes, who = "acp", composed = null, context = null, commands = conv.commands, tried = 0, seen = null, whole = null, ownTurns = 0, files = "" }) {
   /** @type {any[] | null} */
   let read = null;
   const wholeHistory = () => (whole ? (read ??= whole()) : null);
@@ -348,7 +351,7 @@ export function composePrompt({ acp, flat, history, last, conv, reused, resumed,
     if (seeded) notes.push(`${who}: ${name} is the agent's own command, sent as typed: the session's seed waits for the next message`);
     else if (caughtUp)
       notes.push(`${who}: ${name} is the agent's own command, sent as typed: the ${caughtUp} turn(s) handled elsewhere since this session's last turn wait for the next message`);
-    return { promptText: words, userTurns, ...stood, command, steered: false, skipped, carried: false, held: /** @type {string[]} */ ([]), said: /** @type {import("../context.js").ContextBlock[]} */ ([]) };
+    return { promptText: words, userTurns, ...stood, command, steered: false, skipped, carried: false, again: false, asked: null, held: /** @type {string[]} */ ([]), said: /** @type {import("../context.js").ContextBlock[]} */ ([]) };
   }
   // The seed leaves out what the session heard as typed (L20).
   const owed = unheard(history, conv.heard);
@@ -359,9 +362,13 @@ export function composePrompt({ acp, flat, history, last, conv, reused, resumed,
   const told = [seed, caught].filter(Boolean).join("\n\n");
   const kept = notHeldIn(context?.prompt || [], told);
   // And the scratch pad once, whichever of its seed, its catch-up or an earlier prompt told it (`padsFor`).
-  const { said, gone } = padsFor(kept.blocks, conv.given, told, context?.padOver);
+  const pads = padsFor(kept.blocks, conv.given, told, context?.padOver);
+  // Nor what a try of it that failed left in the session (`askedAgain`).
+  const tries = askedAgain(conv.given, words + files, pads.said);
+  const said = tries.blocks;
+  if (tries.words || tries.gone.length) notes.push(`${who}: the session holds ${[tries.words ? "this message" : "", ...tries.gone].filter(Boolean).join(", ")} from a try that failed: not said again`);
   for (const id of kept.held) notes.push(`${who}: what the ${id} block says came with the session's ${seed ? "seed" : "catch-up"} — not said again with its prompt`);
-  let promptText = withPromptBlocks(words, said);
+  let promptText = withPromptBlocks(tries.words ?? words, said);
   if (missed.length) {
     promptText = `Meanwhile, this conversation continued with another assistant (you did not see these turns; continue from them, do not repeat them):\n\n${caught}\n\n---\nLatest user message:\n\n${promptText}`;
     notes.push(
@@ -403,7 +410,7 @@ export function composePrompt({ acp, flat, history, last, conv, reused, resumed,
   } else if (sysText && conv.seenUserTurns == null)
     promptText = `Instructions from the client application:\n${sysText}\n\n---\n${promptText}`;
   if (context?.update) promptText = ahead(context.update.text, promptText);
-  return { promptText, userTurns, ...stood, command, skipped, carried: !!seed || !!caughtUp, held: [...kept.held, ...gone], said };
+  return { promptText, userTurns, ...stood, command, skipped, carried: !!seed || !!caughtUp, held: [...kept.held, ...pads.gone, ...tries.gone], said, again: !!tries.words, asked: tries.asked };
 }
 
 /**

@@ -69,8 +69,9 @@ class FakeRun {
   }
   async #play(agent, text, opts) {
     const d = async (update) => { if (this._cancelled) return; await opts?.onDelta?.({ update }); };
-    // An agent a `~nextfails` run marked: this run fails, overloaded, before any model call.
-    if (agent._failNext) { agent._failNext = false; this.status = "error"; this.error = { message: "model overloaded", code: "resource_exhausted" }; this._finish({ id: this.id, status: "error", error: this.error }); return; }
+    // An agent a `~nextfails` run marked, or any while the file FAKE_SDK_WALL names is there: this run fails, overloaded,
+    // before any model call.
+    if (agent._failNext || (process.env.FAKE_SDK_WALL && existsSync(process.env.FAKE_SDK_WALL))) { agent._failNext = false; this.status = "error"; this.error = { message: "model overloaded", code: "resource_exhausted" }; this._finish({ id: this.id, status: "error", error: this.error }); return; }
     if (/~nextfails/.test(text)) agent._failNext = true;
     await d({ type: "thinking-delta", text: "pondering " });
     await d({ type: "thinking-completed", thinkingDurationMs: 12 });

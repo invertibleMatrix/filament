@@ -244,6 +244,10 @@ export const dateBlock = (text) => ({ id: DATE_BLOCK, text, gone: DATE_GONE });
 /** The standing blocks of the chat's instructions (the parity plan's k5), one a file and one the session's text. */
 export const INSTRUCTIONS_BLOCK = "instructions";
 
+/** What an agent is told of a file it read itself that changed since. @param {import("./agent/instructions.js").InstructionsBlock["changed"][number]} c */
+const changedWords = (c) =>
+  `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${c.text == null ? `${c.file} is gone since you last read it yourself: what it said no longer holds.` : `${c.file} changed since you last read it yourself, and this is what holds now. ${c.lines ? `These lines changed; the rest holds as you read it:\n\n${c.lines}` : `It reads now:\n\n${c.text}`}`}\n</filament-context>`;
+
 /**
  * The chat's instructions for a coding agent, a standing block a part (agent/instructions.js `sections`): the person's
  * own files and the project's that its own program does not read, then the session's text — what the loop's system
@@ -265,7 +269,9 @@ export function instructionsBlocks(block) {
     })),
     ...(block?.changed || []).map((c) => ({
       id: `${INSTRUCTIONS_BLOCK}:changed:${c.file}`,
-      text: `<filament-context kind="${INSTRUCTIONS_BLOCK}">\n${c.text == null ? `${c.file} is gone since you last read it yourself: what it said no longer holds.` : `${c.file} changed since you last read it yourself, and this is what holds now. ${c.lines ? `These lines changed; the rest holds as you read it:\n\n${c.lines}` : `It reads now:\n\n${c.text}`}`}\n</filament-context>`,
+      text: changedWords(c),
+      // Told as its lines or whole, it is one change: a restart, after which it can be told whole alone, says it no second time.
+      ...(c.lines ? { identity: changedWords({ ...c, lines: undefined }) } : {}),
       gone: `${c.file} reads again as you last read it yourself, or this chat no longer names it: what was said of its change no longer holds.`,
     })),
   ];

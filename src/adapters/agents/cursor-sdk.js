@@ -1439,7 +1439,7 @@ export class CursorSdkBridge extends TurnBridge {
     const standing = standingFor(context, has, ownHeld);
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;
-    const { promptText, userTurns, to, command, skipped, carried: carriedHistory, held: heldIds, said: saidBlocks } = composePrompt({
+    const { promptText, userTurns, to, command, skipped, carried: carriedHistory, held: heldIds, said: saidBlocks, asked } = composePrompt({
       acp,
       flat,
       history,
@@ -1523,9 +1523,18 @@ export class CursorSdkBridge extends TurnBridge {
     signal?.addEventListener("abort", onAbort, { once: true });
     /** Settles once: the turn's run exists (true), or the turn ended before it did (false). */
     let runCame = /** @type {(came: boolean) => void} */ (() => {});
-    /** Whether a run started on the prompt, which carries what stands for the session. */
-    let padWent = false;
+    /** Whether a run started on the prompt: the agent holds it from then, however the run ends. */
+    let went = false;
     const pads = padOfTurn(() => conv.given);
+    /**
+     * What the prompt said is the session's — unless Cursor compacted after it, and its summary may have dropped it
+     * (AC-R4).
+     */
+    const heardPrompt = () => {
+      if (command) return;
+      if (update) said(conv.given, standing, update, !!ctx.compacted);
+      if (context && !ctx.compacted) pads.prompt(promptText);
+    };
     /** @type {Promise<boolean>} */
     const runUp = new Promise((r) => (runCame = r));
     try {
@@ -1619,7 +1628,7 @@ export class CursorSdkBridge extends TurnBridge {
         throw e;
       }
       runCame(true);
-      padWent = !!context && !command;
+      went = true;
       if (run?.id) notes.push(`sdk: run ${run.id}`);
       // The message is out: the turn says so until the agent's first word (HarnessV3-FailurePoints §5.1 item 2).
       onEvent({ type: "step", step: "sent" });
@@ -1659,10 +1668,8 @@ export class CursorSdkBridge extends TurnBridge {
       conv.lastUsed = Date.now();
       conv.modelId = out.agentModel || conv.modelId;
       conv.mode = mode;
-      // What the prompt said is the session's — unless Cursor compacted after it, and its summary may have dropped it
-      // (AC-R4).
-      if (update) said(conv.given, standing, update, !!ctx.compacted);
-      if (padWent && !ctx.compacted) pads.prompt(promptText);
+      heardPrompt();
+      delete conv.given.asked;
       this.#save();
       return out;
     } catch (/** @type {any} */ e) {
@@ -1672,8 +1679,11 @@ export class CursorSdkBridge extends TurnBridge {
       // The chat is idle from its turn's end, a failed turn's too (the bug report's H8): idle from before the turn, a
       // sweep would take the agent a "continue" goes on in.
       conv.lastUsed = Date.now();
-      // A run that started stays heard (`told`), the scratch pad in its prompt with it.
-      if (padWent && !ctx.compacted) pads.prompt(promptText);
+      // A run that started stays heard (`told`), all its prompt said with it.
+      if (went) {
+        heardPrompt();
+        if (asked && !ctx.compacted) conv.given.asked = asked;
+      }
       this.#save();
       // A seeded first prompt refused before any answer may go again, its seed compacted or none (`retrySeed`).
       if (seeded && !answered && !bare && e && typeof e === "object") e.seededUnanswered = true;

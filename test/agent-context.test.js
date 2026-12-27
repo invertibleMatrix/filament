@@ -53,6 +53,7 @@ import { McpToolServer, serverInstructions } from "../src/http/mcp.js";
 import { limitsKey, toolLimitsAt } from "../src/core/tool-limits.js";
 import { WRITING_REFUSAL } from "../src/adapters/agents/turn-bridge.js";
 import { NODE } from "./helpers/runtime.js";
+import { COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
 
 test("returning to the original agent keeps new steers and replays the question after compaction", () => {
   const first = contextState();
@@ -967,22 +968,22 @@ describe("after a turn that failed, through the bridge", () => {
     await removeDirs(dir);
   });
   const context = { standing: [{ id: "briefing", text: "The project uses pnpm.", seated: true }], prompt: [] };
-  /** The prompts a chat's agent was sent, one after another; those that fail are the turns `fails` names. @param {string} chat @param {string[]} words @param {{ claude?: boolean }} [o] */
-  async function tries(chat, words, { claude = true } = {}) {
+  /** The prompts a chat's agent was sent, one after another; those that fail are the turns `fails` names. @param {string} chat @param {string[]} words @param {{ claude?: boolean, env?: Record<string, string>, headers?: Record<string, string> }} [o] */
+  async function tries(chat, words, { claude = true, env = {}, headers = {} } = {}) {
     const log = join(dir, `${chat}.jsonl`);
     for (const [i, word] of words.entries()) {
       const run = bridge.run({
-        upstream: { id: `f-${chat}`, name: "f", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_LOG: log, ...(claude ? { FAKE_ACP_CLAUDE: "1" } : {}) }, cwdDefault: dir, permissions: "allow-all" } },
+        upstream: { id: `f-${chat}`, name: "f", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_LOG: log, ...(claude ? { FAKE_ACP_CLAUDE: "1" } : {}), ...env }, cwdDefault: dir, permissions: "allow-all" } },
         modelId: "fake-a",
         format: "anthropic",
         body: { model: "m", max_tokens: 100, messages: [...words.slice(0, i).flatMap((w) => [{ role: "user", content: w }, { role: "assistant", content: "x" }]), { role: "user", content: word }] },
         conversationId: chat,
-        headers: {},
+        headers,
         mcpBase: "http://127.0.0.1:9",
         context,
         onEvent: () => {},
       });
-      await (/~(?:refused|apierror|spent)/.test(word) ? assert.rejects(run) : run);
+      await (/~(?:refused|apierror|spent|crash)/.test(word) ? assert.rejects(run) : run);
     }
     return readFileSync(log, "utf8").trim().split("\n").map((l) => /pnpm/.test(JSON.parse(l).prompt));
   }
@@ -995,6 +996,11 @@ describe("after a turn that failed, through the bridge", () => {
   test("so does one that failed at its work, Claude's or any agent's that ran a call on it", async () => {
     assert.deepEqual(await tries("failed", ["~apierror", "hello"]), [true, false]);
     assert.deepEqual(await tries("called", ["~callfirst ~spent", "hello"], { claude: false }), [true, false]);
+  });
+  // (fails before: yes — the hunt of 12-27: the session opened again from its file with the prompt in it, and heard it all
+  // a second time)
+  test("so does one whose Claude ended under it, once it had answered: its session opens again with the prompt in it", async () => {
+    assert.deepEqual(await tries("crashed", ["~crash", "hello"], { env: { FAKE_ACP_ALLOW_LOAD: "1" }, headers: { [COMPACTION_HEADER]: "0" } }), [true, false]);
   });
   test("a prompt nothing shows the agent kept is said again: another agent's, refused with no word of it", async () => {
     assert.deepEqual(await tries("unknown", ["~spent", "hello", "again"], { claude: false }), [true, true, false]);
