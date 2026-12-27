@@ -19,7 +19,7 @@ import { SUBAGENT_EFFORTS } from "../core/schema.js";
 import { cardWriters, holdsToReading, onlyWorkers } from "../core/meta-words.js";
 import { headChars } from "../core/text.js";
 import { inNotice, unnoticed } from "../core/notices.js";
-import { THREAD_LIMITS, briefBlock, briefProblem, threadBranch, threadDepth } from "../core/threads.js";
+import { THREAD_LIMITS, briefBlock, briefProblem, madeNotice, threadBranch, threadDepth } from "../core/threads.js";
 import { ADDED_FOLDERS_MAX, namesMode, sessionMetaOf } from "../services/session-settings.js";
 import { LETTER_CHARS } from "./letters.js";
 
@@ -980,8 +980,8 @@ export function createThreads(deps) {
      * lead's own folder — on its branch or in its worktree, never one of its own (the owner's word). Refused where its
      * lead starts no thread: a team's chat, one Filament keeps but does not run, another machine's agents', one that
      * runs on another machine, an archived one, or one at the deepest level threads go. Its agent is told nothing here:
-     * its caller says whose thread it is.
-     * @param {string} leadId @param {{ title?: unknown }} [input]
+     * its caller says whose thread it is. `tell`: its lead's agent hears of it, as its first message goes (`messageSent`).
+     * @param {string} leadId @param {{ title?: unknown, tell?: boolean }} [input]
      * @returns {Promise<{ id: string, title: string, model: string, effort: string | null, folder: string }>}
      */
     async child(leadId, input = {}) {
@@ -1019,9 +1019,25 @@ export function createThreads(deps) {
         cwd = set.root;
         chat = deps.sessions.create({ ...args, cwd, worktreeSet: set });
       } else chat = deps.sessions.create({ ...args, cwd });
+      if (input.tell === true) a.mergeMeta(chat.id, { tellsLead: lead.id });
       deps.started?.(lead.id, chat.id);
       log("info", `threads: the person started thread ${chat.id} of ${lead.id} on ${on.name} in ${cwd}`);
       return { id: chat.id, title, model: on.name, effort: on.effort, folder: cwd };
+    },
+    /**
+     * A chat's message goes to its model or agent (memory's `onMessageSent`): the lead of a thread the person made is
+     * told of it now, once, where they asked for that (`child`'s `tell`), and never while the thread stands empty (the
+     * owner's of 12-27). One no longer that lead's tells it nothing. @param {string} id
+     */
+    messageSent(id) {
+      const a = deps.archive();
+      const lead = a.metaOf(id, ["tellsLead"])?.tellsLead;
+      if (typeof lead !== "string") return;
+      if (a.threadsOf(id)?.from === lead) {
+        const t = a.chainHead?.(id) ?? a.getChain?.(id);
+        deps.registry().notice(lead, { text: madeNotice({ id, title: String(t?.title || "") }), description: "a thread the person started" });
+      }
+      a.mergeMeta(id, { tellsLead: undefined });
     },
   };
 }

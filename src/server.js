@@ -1947,7 +1947,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // client and engine, its chat named once where Filament named it from its first message; the name on the `turns`
   // topic, for the sidebar and the header.
   const chatNamer = createChatNamer({ config: config.get, memory: () => memory, publish: (msg) => events.publish("turns", msg), log });
-  memory.onMessageSent = (/** @type {{ chainId: string }} */ t) => chatNamer.messageSent(t);
+  memory.onMessageSent = (/** @type {{ chainId: string }} */ t) => {
+    chatNamer.messageSent(t);
+    threads?.messageSent(t.chainId);
+  };
   memory.onTurnFinished = (/** @type {{ chainId: string }} */ t) => chatNamer.turnFinished(t);
   // A coding agent's own turns (HarnessV3-ACP AC3-9): a cycle Claude begins by itself on a harness chat's session is
   // asked for as a turn of that chat, through Filament's own door.

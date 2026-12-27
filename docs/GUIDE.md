@@ -8987,7 +8987,7 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   worktree, where it works in one — on its model and at its effort, named as you type it or by its first message,
   which is yours to write. The thread is told its lead's id with that message, so it can write its lead as soon as you
   ask it to report back; the lead's agent hears of it only where you tick *Tell … it started, with its id* (off by
-  default), once, with its next turn. Or drag a chat onto another chat's row in the left bar: it becomes that chat's
+  default), once, after your first message in the thread has gone. Or drag a chat onto another chat's row in the left bar: it becomes that chat's
   thread, leaving the lead it had, and is told its new lead's id. One of another project moves there in the same
   step, through Move to project's preview (no Undo then). While you drag, a row that cannot take it says why: threads
   go two levels deep, the threads of the chat you drag counted; a chat never goes under its own thread; a team's chat,

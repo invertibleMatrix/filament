@@ -120,6 +120,7 @@ chat syncOf: as it is
 chat taken: as it is
 chat takenIn: names rows
 chat threadStart: names folders
+chat tellsLead: as it is
 chat threadTree: names folders
 chat tree: names folders
 chat visitor: as it is

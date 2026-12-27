@@ -169,7 +169,7 @@ that lets this one's agents run chats there (skill **filament-remote-agents**):
   thread is back all the same, and its next message tries again.
 - **The person makes threads too.** A chat's menu › **New child thread…** makes an empty thread of it, in its own
   folder (its branch or worktree, never one of its own), on its model; the person writes its first message.
-  *Tell <chat> it started* (off by default) tells the lead's agent, with the thread's id. Dragging a chat onto another
+  *Tell <chat> it started* (off by default) tells the lead's agent, with the thread's id, once that message goes. Dragging a chat onto another
   in the left bar makes it that chat's thread; one of another project moves there first (Move to project's preview).
   A drop past 2 levels, onto its own thread, or of a chat of another machine's is refused, its row saying why. The
   thread's agent is told its lead's id with its next message.
