@@ -39,10 +39,10 @@ export function createAgentSelf({ config, destination }) {
     },
     /**
      * Where the agent keeps its own record of the session its bridge keeps for the chat (Codex's rollout: the lead's X12
-     * D1): the session's id, the folder of its files, and whether the session holds less than the chat for good. Null
+     * D1): the session's id, the folder of its files, those it may still stand in until it is next opened, and whether the session holds less than the chat for good. Null
      * where it keeps none Filament can read.
      * @param {AgentSessionRef} o
-     * @returns {{ session: string, folder: string, partial: boolean } | null}
+     * @returns {{ session: string, folder: string, former?: string[], partial: boolean } | null}
      */
     record(o) {
       const c = chatOf(o);

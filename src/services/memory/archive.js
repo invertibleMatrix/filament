@@ -3056,6 +3056,52 @@ export class Archive {
     });
   }
   /**
+   * What ran on provider connections that go on as another (`ids` as `to`: app/codex-moved.js), said to have run on that
+   * one: each turn's, compaction's, chat's and sub-agent's record of its connection, and of its models by the names they
+   * go by now (`named`; null for one that is none of theirs). Whether a chat goes on in its agent's session, what that holds and
+   * what a change of model hands over are read from these: left as they were, every chat of theirs would be asked about
+   * a switch nobody made and handed turns its agent holds. What was said, sent and answered stands as it is.
+   * @param {{ ids: readonly string[], to: string, named: (name: string) => string | null }} o
+   * @returns {number}  the turns it was said of
+   */
+  renameUpstreams({ ids, to, named }) {
+    const gone = new Set(ids);
+    // What a record keeps a model's name under, and a connection's id.
+    const names = ["model", "wire", "list", "main"], places = ["upstream", "provider", "from", "to", "agent"];
+    /** @param {any} v @param {string} [key] @returns {any}  `v` itself where nothing of it changes */
+    const said = (v, key = "") => {
+      if (typeof v === "string") return names.includes(key) ? named(v) ?? v : places.includes(key) && gone.has(v) ? to : v;
+      if (!v || typeof v !== "object") return v;
+      const next = Object.entries(v).map(([k, x]) => /** @type {const} */ ([key === "speeds" || key === "efforts" ? named(k) ?? k : k, said(x, Array.isArray(v) ? key === "list" ? key : "" : k)]));
+      if (next.every(([k, x]) => x === v[k])) return v;
+      return Array.isArray(v) ? next.map(([, x]) => x) : Object.fromEntries(next);
+    };
+    /** A record's text as it goes on, the stored one where it says nothing of theirs. @param {unknown} text */
+    const textOf = (text) => {
+      const was = parseJson(/** @type {any} */ (text), null), now = said(was);
+      return now === was ? text : JSON.stringify(now);
+    };
+    return this.#tx(() => {
+      let turns = 0;
+      for (const id of ids) {
+        const holds = `"${id}`;
+        for (const r of this.#q("SELECT id, upstream, model, meta_json AS text FROM turns WHERE upstream = ? OR instr(meta_json, ?) > 0").all(id, holds)) {
+          if (r.upstream === id) turns++;
+          this.#q("UPDATE turns SET upstream = ?, model = ?, meta_json = ? WHERE id = ?").run(said(r.upstream, "upstream"), said(r.model, "model"), textOf(r.text), r.id);
+        }
+        for (const r of this.#q("SELECT id, detail_json AS text FROM compactions WHERE instr(detail_json, ?) > 0").all(holds))
+          this.#q("UPDATE compactions SET detail_json = ? WHERE id = ?").run(textOf(r.text), r.id);
+        for (const r of this.#q("SELECT id, model, meta_json AS text FROM chains WHERE instr(meta_json, ?) > 0 OR instr(model, ?) > 0").all(holds, `${id}/`))
+          this.#q("UPDATE chains SET model = ?, meta_json = ? WHERE id = ?").run(said(r.model, "model"), textOf(r.text), r.id);
+        for (const r of this.#q("SELECT chain_id AS id, value AS text FROM chain_bulk WHERE key = 'subagentThreads' AND instr(value, ?) > 0").all(holds))
+          this.#q("UPDATE chain_bulk SET value = ? WHERE chain_id = ? AND key = 'subagentThreads'").run(textOf(r.text), r.id);
+        this.#q("UPDATE given_log SET upstream = ? WHERE upstream = ?").run(to, id);
+      }
+      this.#chainFacts.clear();
+      return turns;
+    });
+  }
+  /**
    * The person's own chats in their list that do not use the Fallback order: each runs on its connection alone. An
    * orchestrator's chat runs on its card's models, and another machine's agents' never uses this one's order.
    * @returns {{ id: string }[]}

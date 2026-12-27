@@ -4,7 +4,7 @@
 // Space's settings and a routine's sheet set it, from the command line, through the routes those pages write with.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -22,6 +22,9 @@ describe("filament agents account and filament space, against a running Filament
   let root;
   /** @type {string} */
   let projDir;
+  /** The person's own CODEX_HOME, the Codex app's. */
+  let theirs = "";
+  const codexHomeWas = process.env.CODEX_HOME;
   /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
   let up;
   /** @type {Awaited<ReturnType<typeof startApp>>} */
@@ -29,7 +32,9 @@ describe("filament agents account and filament space, against a running Filament
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-cli-space-"));
     projDir = join(root, "proj");
-    for (const d of ["proj", "bin", "default-home"]) mkdirSync(join(root, d));
+    for (const d of ["proj", "bin", "default-home", "codex-app"]) mkdirSync(join(root, d));
+    theirs = join(root, "codex-app");
+    process.env.CODEX_HOME = theirs;
     // Claude's adapter, as the fake plays it, under the name detection knows it by.
     const exe = join(root, "bin", process.platform === "win32" ? "claude-agent-acp.exe" : "claude-agent-acp");
     if (process.platform === "win32") copyFileSync(NODE, exe);
@@ -38,7 +43,7 @@ describe("filament agents account and filament space, against a running Filament
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [
-          { id: "codex", name: "Codex", type: "codex", enabled: true, acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], cwdDefault: projDir } },
+          { id: "codex", name: "Codex", type: "codex", enabled: true, acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], cwdDefault: projDir, env: { FAKE_CODEX_LOGIN_MS: "20" } } },
           { id: "claude-code", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: exe, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_HOME_LOGIN: "1", CLAUDE_CONFIG_DIR: join(root, "default-home"), MY_SERVICE_TOKEN: "tok-default", MAX_THINKING_TOKENS: "32000" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
         ];
@@ -53,6 +58,8 @@ describe("filament agents account and filament space, against a running Filament
     });
   });
   after(async () => {
+    if (codexHomeWas === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = codexHomeWas;
     await shim.stop();
     await up.close();
     await removeDirs(root);
@@ -133,66 +140,41 @@ describe("filament agents account and filament space, against a running Filament
     const add = await run(["agents", "account", "add", "codex", "Workers"]);
     assert.equal(add.code, 0, add.text);
     assert.equal((await account("codex-workers")).workerHistory, "separate");
+    assert.equal((await run(["agents", "check", "codex", "--account", "Default"])).code, 0);
     const list = await run(["agents"]);
-    assert.match(list.text, /Codex worker history.*Default.*shared.*Workers.*separate/i);
+    assert.match(list.text, /Codex: Filament's threads show in the Codex app \(Default\)\. filament agents sign-in codex gives it a folder of its own\./);
     const rows = JSON.parse((await run(["agents", "--json"])).text);
     const cx = rows.find((/** @type {any} */ a) => a.id === "codex");
     assert.deepEqual(cx.accounts.map((/** @type {any} */ a) => [a.label, a.workerHistory]), [["Default", "shared"], ["Workers", "separate"]]);
     assert.equal((await run([...change, "block"])).code, 0);
-    assert.match((await run(["agents"])).text, /Codex worker history.*Default.*blocked/i);
     assert.equal((await account("codex")).workerHistory, "blocked");
     assert.equal((await account("codex-workers")).workerHistory, "separate");
     assert.equal((await run(["agents", "account", "workers", "claude-code", "share"])).code, EXIT.usage);
   });
 
-  test("private Codex setup is repeatable and routes new workers without a history decision", async () => {
-    const cmd = ["agents", "account", "workers", "codex", "private", "--account", "Default"];
-    const made = await run(cmd);
-    assert.equal(made.code, 0, made.text);
-    const list = async () => (await (await shim.api("/api/agent-accounts")).json()).agents;
-    const profiles = async () => (await list()).filter((/** @type {any} */ r) => r.workerFor === "codex");
-    const [profile] = await profiles();
-    assert.ok(profile?.added && profile.workerHistory === "separate");
-    assert.match(made.text, /sign-in codex/);
-    assert.equal((await run(cmd)).code, 0);
-    assert.deepEqual((await profiles()).map((/** @type {any} */ r) => r.upstream), [profile.upstream]);
-    assert.equal((await account("codex")).workerHistory, "blocked");
-    const check = await shim.api("/api/agent-accounts/" + profile.upstream + "/check", { method: "POST" });
-    assert.equal(check.status, 200, await check.clone().text());
+  // (fails before: yes — the owner's of 12-27: a second account of "private workers" took the sub-agents' threads alone,
+  // the chats' stayed in the Codex app, and Accounts & limits showed Codex three times)
+  test("one more sign-in gives Codex a folder of its own: one account still, its app's sign-in left alone, sub-agents start with no question", async () => {
+    writeFileSync(join(theirs, "AGENTS.md"), "Be brief.");
+    const said = await run(["agents", "account", "workers", "codex", "private", "--account", "Default"]);
+    assert.deepEqual([said.code, (await account("codex")).home], [0, null], said.text);
+    assert.match(said.text, /filament agents sign-in codex --account Default/);
+    const signed = await run(["agents", "sign-in", "codex", "--account", "Default", "--way", "chatgpt", "--no-open"]);
+    assert.equal(signed.code, 0, signed.text);
+    const home = join(shim.dataDir, "accounts", "codex");
+    const now = await account("codex");
+    assert.deepEqual([now.home, now.workerHistory, now.added], [home, "separate", false]);
+    assert.deepEqual((await (await shim.api("/api/agent-accounts")).json()).agents.filter((/** @type {any} */ a) => a.agent === "codex").map((/** @type {any} */ a) => a.upstream), ["codex", "codex-workers"], "no account more");
+    assert.ok(existsSync(join(home, "fake-auth.json")) && !existsSync(join(theirs, "fake-auth.json")), "the login is in its own folder alone");
+    assert.match((await run(["agents", "account", "workers", "codex", "private", "--account", "Default"])).text, /has a folder of its own/);
     const chat = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "brain-model", preset: "plain" } });
-    const { id } = await chat.json();
-    const path = "/api/sessions/" + id + "/subagents";
-    const ask = () => shim.api(path, { method: "POST", body: {
-      workerChoices: true, worker: "reviewer", prompt: "Read the build file", model: "codex/gpt-6-astra", deliver: false,
-    } });
-    const first = await ask();
-    assert.equal(first.status, 200, await first.clone().text());
-    const sid = (await first.json()).subagent.id;
-    const finished = async (/** @type {string} */ worker, /** @type {number} */ n, /** @type {string} */ expected) => {
-      const sa = await until(async () => {
-        const rows = (await (await shim.api(path)).json()).subagents;
-        const row = rows.find((/** @type {any} */ r) => r.id === worker);
-        return row && row.exchanges.length === n && row.status !== "running" ? row : null;
-      }, "private worker result");
-      assert.equal(sa.status, "done", sa.exchanges.at(-1).error);
-      const req = await (await shim.api("/api/requests/" + sa.exchanges.at(-1).runId)).json();
-      assert.equal((req.request || req).upstream, expected);
-    };
-    await finished(sid, 1, profile.upstream);
-    assert.equal((await run(["agents", "account", "workers", "codex", "share", "--account", "Default"])).code, 0);
-    const again = await shim.api(path + "/" + sid + "/follow-up", { method: "POST", body: { prompt: "Check the same file again" } });
-    assert.equal(again.status, 200, await again.clone().text());
-    await finished(sid, 2, profile.upstream);
-    const personal = (await (await ask()).json()).subagent.id;
-    await finished(personal, 1, "codex");
-    assert.equal((await run(cmd)).code, 0);
-    assert.equal((await account("codex")).workerHistory, "blocked");
-    const refused = await shim.api(path + "/" + personal + "/follow-up", { method: "POST", body: { prompt: "Check again" } });
-    assert.equal(refused.status, 400, "personal history cannot be resumed through the linked worker account");
-    assert.match(await refused.text(), /Shared Codex history/);
-    assert.equal((await run(["agents", "account", "off", "codex", "--account", profile.label])).code, 0);
-    assert.equal((await ask()).status, 202, "an unavailable profile does not fall back to personal history");
-    assert.equal((await run(cmd)).code !== 0, true, "setup does not re-enable a disabled profile");
+    const path = "/api/sessions/" + (await chat.json()).id + "/subagents";
+    const asked = await shim.api(path, { method: "POST", body: { workerChoices: true, worker: "reviewer", prompt: "Read the build file", model: "codex/gpt-6-astra", deliver: false } });
+    assert.equal(asked.status, 200, await asked.clone().text());
+    const { id } = (await asked.json()).subagent;
+    const sa = await until(async () => (await (await shim.api(path)).json()).subagents.find((/** @type {any} */ r) => r.id === id && r.status !== "running"), "the sub-agent's report");
+    assert.equal(sa.status, "done", sa.exchanges.at(-1).error);
+    assert.equal(readFileSync(join(home, "AGENTS.md"), "utf8"), "Be brief.", "their instructions went along");
   });
 
   // (fails before: yes — an account beside an agent's Default was Settings › Coding agents' alone)

@@ -255,8 +255,7 @@ export function renderAgents(body, cb, io = {}) {
               windows.length ? null : m("span", { class: "cag-quiet" }, a?.noWindows))
           : null,
         shared.historyLine(r, "cag-quiet", true),
-        !gone && !r.off && !r.added && r.workerHistory === "blocked" && !keeper.rows().some((a) => a.workerFor === r.upstream)
-          ? btn("secondary", "Set up private workers…", () => void shared.privateWorkers(r), { disabled: held }) : null,
+        state === "in" && canSignIn && shared.inAppFolder(r) && !r.added ? btn("secondary", "Sign in once more", () => cb.signIn(r.upstream), { disabled: held, cls: "cag-again" }) : null,
         fixed ? m("div", { class: "cag-held" }, fixed) : null,
         fromKey ? m("div", { class: "cag-quiet cag-key" }, fromKey) : null,
         untried ? m("div", { class: "cag-held" }, "Key kept; its next turn tries it.") : null,

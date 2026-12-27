@@ -49,6 +49,7 @@ import { CODEX_LIFTS, CODEX_SCHEMA_BYTES, codexServers, serversFor } from "../ch
 import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
 import { gitGiven, gitReady, gitWhole } from "../../tools/git-login-env.js";
 import { passedOf, pastedFor } from "../../tools/passed-env.js";
+import { bringRollout, carryCodexHome, isAppsFolder, personalCodexHome } from "../../../files/codex-home.js";
 import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
 import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
 
@@ -201,7 +202,7 @@ const heldSaid = (config) => {
   const tools = Object.values(CODEX_HELD_FOR).filter((h) => holdsWhole(h.config, config) && !kinds.some((k) => CODEX_HOLDS[k] === h.config)).flatMap((h) => h.tools);
   return [...kinds.map((k) => HELD_WORDS[k]), ...tools].join(", ") || "nothing";
 };
-const workerHistoryProblem = "Shared Codex history is blocked by default. In Settings › Coding agents › Codex, choose Set up private workers for new workers or Share worker history to allow workers in Recents.";
+const workerHistoryProblem = "A sub-agent here would show in the Codex app. In Settings › Coding agents, sign in to Codex once more, or choose Show sub-agents in the Codex app.";
 /** @param {Record<string, unknown>} env */
 const codexHome = (env) => {
   const key = process.platform === "win32" ? Object.keys(env).findLast((k) => k.toUpperCase() === "CODEX_HOME") : "CODEX_HOME";
@@ -212,9 +213,7 @@ const codexHome = (env) => {
 const workerProfile = (upstream, upstreams) => {
   const home = String(upstream.acp?.home || "").trim();
   if (!home || !isAbsolute(home) || codexHome(agentLaunchEnv(upstream)) !== home) return null;
-  const usual = join(homedir(), ".codex");
-  const personal = String(process.env.CODEX_HOME || "").trim() || usual;
-  const others = new Set([usual, personal]);
+  const others = new Set([join(homedir(), ".codex"), personalCodexHome()]);
   for (const peer of upstreams) {
     if (peer.type !== "codex" || peer.id === upstream.id) continue;
     const folder = codexHome(agentLaunchEnv(peer));
@@ -235,7 +234,7 @@ async function separateFolder(candidate) {
 
 const profileChanged = () => Object.assign(new Error("The Codex profile changed. Reconnect this account before running a worker."), { code: "WORKER_HISTORY_BLOCKED" });
 /** The CODEX_HOME the upstream's process reads: its own, else the person's. @param {any} upstream */
-const codexHomeOf = (upstream) => codexHome(agentLaunchEnv(upstream)) || String(process.env.CODEX_HOME || "").trim() || join(homedir(), ".codex");
+const codexHomeOf = (upstream) => codexHome(agentLaunchEnv(upstream)) || personalCodexHome();
 /** The person's own Codex config: its `config.toml`, in the CODEX_HOME the upstream's process reads. @param {any} upstream */
 const codexConfigFile = (upstream) => join(codexHomeOf(upstream), "config.toml");
 /**
@@ -391,6 +390,12 @@ const keptThread = (c) => {
  *   credits: import("../../../core/agent-limits.js").Credits | null,
  *   resetCredits: import("../../../core/agent-limits.js").ResetCredits | null, reached: string | null,
  *   at: number }} CodexAccount
+ */
+
+/**
+ * Where an upstream ran before the folder of its own it has now (`home`): the ids it went by, the CODEX_HOMEs its
+ * threads may still stand in, the person's own among them, and the person's, whose settings go along (`carries`).
+ * @typedef {{ home: string, ids: readonly string[], homes: readonly string[], carries: string | null }} RanBefore
  */
 
 /** How long a model list is kept before Codex is asked again. */
@@ -672,6 +677,14 @@ export class CodexBridge extends TurnBridge {
     return true;
   }
 
+  /**
+   * Whether an account of Codex's signs in in a folder Filament makes for it: Codex's own does while it was given none,
+   * as its app lists every thread of the one it runs in. @param {any} upstream
+   */
+  ownFolder(upstream) {
+    return !upstream.acp?.account && isAppsFolder(String(upstream.acp?.home || "").trim());
+  }
+
   /** Pictures interrupted after the notice was accepted, only for this live thread.
    * @type {WeakMap<CodexConv, import("../turn-bridge.js").SteerImage[]>} */
   #pictures = new WeakMap();
@@ -746,6 +759,13 @@ export class CodexBridge extends TurnBridge {
      * @type {(() => { ports: number[], names: string[], origins: string[] }) | null}
      */
     this.ownPlaces = null;
+    /** Where an upstream ran before the folder it has now (the server's hook: app/codex-moved.js `ranBeforeOf`). @type {((upstream: any) => RanBefore) | null} */
+    this.ranBefore = null;
+    /**
+     * The person's own threads of a CODEX_HOME, newest first (the server's hook: services/memory/import/codex.js).
+     * @type {((home: string) => Promise<{ sessionId: string, cwd: string | null, title: string | null, updatedAt: string | null }[]>) | null}
+     */
+    this.threadsAt = null;
     this.#load();
     this.timer = setInterval(() => this.sweep(), 60000);
     this.timer.unref?.();
@@ -759,6 +779,59 @@ export class CodexBridge extends TurnBridge {
     } catch (/** @type {any} */ e) {
       if (e?.code !== "ENOENT") this.log("warn", `[codex] could not restore the thread map from ${this.stateFile} (${e.message}); every chat starts a new thread`);
     }
+  }
+  /**
+   * The chats kept under the ids of accounts that went are the one's that goes on with them (app/codex-moved.js).
+   * @param {Record<string, { ids: readonly string[] }>} to  by its id
+   */
+  goesOnWith(to) {
+    for (const [id, { ids }] of Object.entries(to))
+      for (const c of this.convs.values()) for (let at = /** @type {CodexConv | null | undefined} */ (c); at; at = at.before) if (ids.includes(at.upstreamId)) at.upstreamId = id;
+  }
+  /** Where an upstream that has a folder of its own ran before: a thread of there is brought to it as it is next opened (`#bring`). @param {any} upstream */
+  #ranOf(upstream) {
+    const ran = this.ranBefore?.(upstream);
+    return ran?.home ? ran : null;
+  }
+  /**
+   * A chat's key among the kept threads, one kept under an id its upstream went by (`goesOnWith`) kept under it from
+   * here. A chat that ran on both had a thread on each: it goes on in the one it used last, which holds its newest turns.
+   * @param {any} upstream @param {string} cwd @param {any[]} flat @param {string | null | undefined} conversationId
+   */
+  #keyOf(upstream, cwd, flat, conversationId) {
+    const key = conversationKey(upstream.id, cwd, flat, conversationId);
+    const were = (this.ranBefore?.(upstream).ids ?? []).map((id) => conversationKey(id, cwd, flat, conversationId)).filter((k) => this.convs.has(k));
+    if (!were.length) return key;
+    const had = [key, ...were].flatMap((k) => this.convs.get(k) ?? []);
+    const newest = had.reduce((a, b) => ((b.lastUsed || 0) > (a.lastUsed || 0) ? b : a));
+    for (const k of were) this.convs.delete(k);
+    this.convs.set(key, newest);
+    this.#save();
+    return key;
+  }
+  /**
+   * A thread about to be opened whose rollout stands in a folder the upstream ran in before, or in the person's own:
+   * copied to its folder, where Codex goes on in it. One that stands there and cannot be copied fails what asked, the
+   * thread kept: Codex would find none, and the chat would start afresh with all of it sent again, here or on a backup.
+   * @param {any} upstream @param {string} threadId @param {CodexProcess} [proc]  the one that opens it, whose folder it is
+   */
+  async #bring(upstream, threadId, proc) {
+    // The account may have taken its folder after the turn read its settings: the process says where it runs.
+    const ran = this.#ranOf(proc ? { ...upstream, acp: { ...upstream.acp, home: codexHome(proc.env) } } : upstream);
+    if (!ran) return;
+    try {
+      const brought = await bringRollout({ id: threadId, home: ran.home, from: ran.homes });
+      if (brought.length) this.log("info", `[codex] thread ${short(threadId)} goes on in Filament's own Codex folder${brought.length > 1 ? `, with ${brought.length - 1} it was forked from` : ""}`);
+    } catch (/** @type {any} */ e) {
+      const why = String(e?.message || e).slice(0, 200);
+      this.log("warn", `[codex] thread ${short(threadId)} could not be brought to Filament's own Codex folder: ${why}`);
+      throw Object.assign(new Error(`This chat's Codex thread could not be copied into Filament's own Codex folder (${why}). Nothing was sent, and the thread is kept: try again. /reset starts a fresh one.`, { cause: e }), { code: "CODEX_DELIVERY_REFUSED" });
+    }
+  }
+  /** What the person set Codex up with, carried to the folder an account has of Filament's: before Codex starts there. @param {any} upstream */
+  carry(upstream) {
+    const ran = this.#ranOf(upstream);
+    if (ran?.carries) for (const why of carryCodexHome({ from: ran.carries, home: ran.home }).problems) this.log("warn", `[codex] not carried to Filament's own Codex folder: ${why}`);
   }
   #saves = sessionSaves(() => this.#write());
   #save() {
@@ -869,6 +942,7 @@ export class CodexBridge extends TurnBridge {
   #launch(upstream, acp, turn, hooked) {
     const own = Array.isArray(acp.args) && acp.args.length ? acp.args : ["app-server"];
     const flags = hooked ? codexHookFlags() : [];
+    this.carry(upstream);
     const proc = new CodexProcess({ command: acp.command || "codex", args: [...own, ...flags], env: agentLaunchEnv(upstream), envRemove: acp.envRemove, log: this.log }).start();
     proc.hookFlags = flags;
     const key = `${upstream.id}|app-server`;
@@ -1500,7 +1574,12 @@ export class CodexBridge extends TurnBridge {
           title: t.name || t.preview || null,
           updatedAt: t.updatedAt || t.createdAt ? new Date(Number(t.updatedAt || t.createdAt) * 1000).toISOString() : null,
         }));
-      return { ok: true, sessions };
+      // The person's own threads, of the Codex app and its command line, which stand in their folder.
+      const carries = this.#ranOf(upstream)?.carries;
+      const theirs = carries && this.threadsAt ? await this.threadsAt(carries) : [];
+      const here = new Set(sessions.map((/** @type {any} */ s) => s.sessionId));
+      const at = (/** @type {any} */ s) => Date.parse(s.updatedAt || "") || 0;
+      return { ok: true, sessions: theirs.length ? [...sessions, ...theirs.filter((s) => !here.has(s.sessionId) && !workers.has(s.sessionId))].sort((a, b) => at(b) - at(a)) : sessions };
     } catch (/** @type {any} */ e) {
       return { ok: false, error: e.message, sessions: [] };
     }
@@ -1525,8 +1604,14 @@ export class CodexBridge extends TurnBridge {
             ? `"${sessionId}" matches ${candidates.length} Codex threads; use more of the id or title`
             : `no Codex thread matches "${sessionId}" (${l.sessions.length} known; /sessions lists them)`,
       };
+    // Its chat reads what it holds before its next turn opens it.
+    try {
+      await this.#bring(upstream, found.sessionId);
+    } catch (/** @type {any} */ e) {
+      return { ok: false, error: e.message };
+    }
     // A thread from elsewhere holds none of a chat that had turns before it (`takenInOwes`).
-    this.convs.set(conversationKey(upstream.id, cwd, flat, conversationId), { ...this.#newConv(upstream, found.sessionId, found.cwd || cwd, found.title, compactionOf(headers, upstream.id) ?? 0), ...(takenInOwes(flat, headers) ? { partial: true } : {}) });
+    this.convs.set(this.#keyOf(upstream, cwd, flat, conversationId), { ...this.#newConv(upstream, found.sessionId, found.cwd || cwd, found.title, compactionOf(headers, upstream.id) ?? 0), ...(takenInOwes(flat, headers) ? { partial: true } : {}) });
     this.#save();
     return { ok: true, session: found, cwd: found.cwd || cwd };
   }
@@ -1680,6 +1765,16 @@ export class CodexBridge extends TurnBridge {
     return true;
   }
 
+  /** Whether someone is signed in in an account's folder, asked of a Codex started for it alone (a name of its own). @param {any} upstream */
+  async signedIn(upstream) {
+    try {
+      return (await this.#readAccount(upstream, await this.getProcess(upstream))).identity.kind !== "none";
+    } finally {
+      this.letGo(upstream.id);
+      this.accounts.delete(upstream.id);
+    }
+  }
+
   /** Codex signed out of its account (`account/logout`). @param {any} upstream */
   async signOut(upstream) {
     const proc = await this.getProcess(upstream);
@@ -1818,13 +1913,13 @@ export class CodexBridge extends TurnBridge {
   peekByRequest({ upstream, format, body, cwdHint, conversationId }) {
     const flat = flattenMessages(format, body);
     const { cwd } = determineCwd(upstream.acp || {}, flat, cwdHint);
-    return this.convs.get(conversationKey(upstream.id, cwd, flat, conversationId)) || null;
+    return this.convs.get(this.#keyOf(upstream, cwd, flat, conversationId)) || null;
   }
   /** @param {any} args */
   forgetByRequest({ upstream, format, body, cwdHint, conversationId }) {
     const flat = flattenMessages(format, body);
     const { cwd } = determineCwd(upstream.acp || {}, flat, cwdHint);
-    return this.forgetConversation(conversationKey(upstream.id, cwd, flat, conversationId));
+    return this.forgetConversation(this.#keyOf(upstream, cwd, flat, conversationId));
   }
   /**
    * A chat whose job is over for now (a sub-agent's exchange): Codex unloads its thread, so nothing of Codex's stands
@@ -1893,7 +1988,7 @@ export class CodexBridge extends TurnBridge {
     const acp = opts.upstream.acp || {};
     const flat = flattenMessages(opts.format, opts.body);
     const { cwd } = determineCwd(acp, flat, opts.cwdHint);
-    const convKey = conversationKey(opts.upstream.id, cwd, flat, opts.conversationId);
+    const convKey = this.#keyOf(opts.upstream, cwd, flat, opts.conversationId);
     const turn = new LiveTurn({
       convKey,
       upstreamId: opts.upstream.id,
@@ -1959,13 +2054,15 @@ export class CodexBridge extends TurnBridge {
   }
   /**
    * Where Codex keeps its own record of the thread a harness chat goes on in (the lead's X12 D1): the thread's id and
-   * the `sessions` folder of the CODEX_HOME its process reads, where its rollout is, and whether the thread holds less
-   * than the chat for good (`partial`, ../compactions.js `owes`). Null where the bridge keeps no thread for the chat.
+   * the `sessions` folder of the CODEX_HOME its process reads, where its rollout is — or, until it is next opened, those
+   * it ran in before (`former`) —, and whether the thread holds less than the chat for good (`partial`,
+   * ../compactions.js `owes`). Null where the bridge keeps no thread for the chat.
    * @param {import("../../../core/ports.js").AgentChat} where
    */
   record(where) {
     const conv = this.convs.get(this.#chatKey(where));
-    return conv && !conv.fresh ? { session: conv.sessionId, folder: join(codexHomeOf(where.upstream), "sessions"), partial: !!conv.partial } : null;
+    const former = this.#ranOf(where.upstream)?.homes ?? [];
+    return conv && !conv.fresh ? { session: conv.sessionId, folder: join(codexHomeOf(where.upstream), "sessions"), ...(former.length ? { former: former.map((h) => join(h, "sessions")) } : {}), partial: !!conv.partial } : null;
   }
   /**
    * The id of the thread a harness chat's next turn goes on in (`holds`), as its turns' facts name it: the one a
@@ -2074,6 +2171,7 @@ export class CodexBridge extends TurnBridge {
         ...conv.opened,
         config: { ...Object.fromEntries(Object.entries(upstreamServers).filter(([k]) => !(k in held))), ...held, ...gitSettings(upstream, conv.cwd, { own: !conv.noLogins }), ...asks, ...(again ? { [OWN_SERVER]: { ...own, url: again.url } } : {}) },
       };
+      await this.#bring(upstream, conv.sessionId, proc);
       const resumed = await proc.request("thread/resume", { threadId: conv.sessionId, cwd: conv.cwd, excludeTurns: true, ...conv.opened }, 0, signal);
       conv.threadSpeed = speedOf(resumed?.serviceTier);
       if (!proc.held.has(conv.sessionId)) readAgain(conv, "load", agentOwnInstructions(upstream)?.own.again);
@@ -2092,7 +2190,7 @@ export class CodexBridge extends TurnBridge {
   }
   /** A harness chat's conversation, keyed as `run` keys its turns. @param {{ upstream: any, cwdHint?: string | null, conversationId: string }} where */
   #chatKey({ upstream, cwdHint, conversationId }) {
-    return conversationKey(upstream.id, determineCwd(upstream.acp || {}, [], cwdHint).cwd, [], conversationId);
+    return this.#keyOf(upstream, determineCwd(upstream.acp || {}, [], cwdHint).cwd, [], conversationId);
   }
   /**
    * Codex writes Filament's summary of a harness chat (HarnessV3-ACP AC5-4), prompted with `instruction`, after the
@@ -2928,6 +3026,7 @@ export class CodexBridge extends TurnBridge {
       onEvent({ type: "step", step: "resuming" });
       if (worker) await verifyWorker();
       else if (opts.beforePrompt) checkAccount();
+      await this.#bring(upstream, conv.sessionId, proc);
       try {
         opened = await proc.request("thread/resume", { threadId: conv.sessionId, cwd: conv.cwd || cwd, excludeTurns: true, ...openSettings }, 0, signal);
         firstHere = !proc.held.has(conv.sessionId);

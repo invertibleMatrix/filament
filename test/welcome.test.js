@@ -116,7 +116,7 @@ const open = (routes = {}, o = {}) => {
   const accounts = o.accounts || keeper([]);
   const start = o.pref || prefOf();
   /** @type {any[]} */
-  const done = [], steps = [], kept = [], examples = [], signIns = [], settings = [], started = [], sessions = [], toasts = [];
+  const done = [], steps = [], kept = [], examples = [], signIns = [], started = [], sessions = [], toasts = [];
   const t = W.openWelcome(
     {
       step: o.step,
@@ -128,7 +128,6 @@ const open = (routes = {}, o = {}) => {
       onStep: (/** @type {number} */ i, /** @type {string} */ id) => { steps.push(i); kept.push(id); },
       onDone: (how) => done.push(how),
       onExample: (x) => examples.push(x),
-      onSettings: (s) => settings.push(s),
       onStart: (folder) => started.push(folder),
       onSessions: () => sessions.push(true),
       onToast: (/** @type {string} */ msg, /** @type {string | undefined} */ kind) => toasts.push([msg, kind]),
@@ -136,7 +135,7 @@ const open = (routes = {}, o = {}) => {
     },
     { api, ...(o.ownPref ? {} : { pref: start.pref }), ...(o.later ? { later: o.later } : {}), ...(o.now ? { now: o.now } : {}), ...(o.modelRow ? { modelRow: o.modelRow } : {}), ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}) },
   );
-  return { t, calls, done, steps, kept, examples, signIns, settings, started, sessions, toasts, agents, accounts, p: start.p };
+  return { t, calls, done, steps, kept, examples, signIns, started, sessions, toasts, agents, accounts, p: start.p };
 };
 
 const MB = 1 << 20;
@@ -338,7 +337,7 @@ describe("the welcome tour", () => {
     const accounts = keeper([{ ...row, account: { signedOut: true, identity: { kind: "none" } } }]);
     const catalogue = keeper(null);
     let models = 0;
-    const { t, calls, settings } = open({
+    const { t, calls, signIns } = open({
       "GET /start": () => ({ connected: { ok: !!models, models } }),
       "GET /models?all=1": () => ({ models: [] }),
       "GET /upstreams": { upstreams: [] },
@@ -351,7 +350,7 @@ describe("the welcome tour", () => {
     await settle();
     assert.match(text(q(".wel-status")), /1 model/);
     assert.equal(facts()["Coding agents"], "1 signed in");
-    assert.match(text(q(".wel-agents")), /personal Recents/);
+    assert.match(text(q(".wel-agents")), /threads show in the Codex app.*Sign in once more/);
     assert.doesNotMatch(text(q(".wel-agents")), /developer@/);
     const reads = calls.length;
     accounts.set([{ ...signed, at: 999 }]);
@@ -370,8 +369,8 @@ describe("the welcome tour", () => {
     assert.match(text(q('[data-step="connect"] .wel-row-state')), /Codex · Plus/);
     assert.match(text(q('[data-step="byok"] .wel-row-state')), /Not needed/);
     t.go(stepOf("connect"));
-    press("Set up a worker profile");
-    assert.deepEqual(settings, ["agents"]);
+    press("Sign in once more");
+    assert.deepEqual(signIns.map((/** @type {any} */ x) => x.upstream), ["cx"]);
     assert.deepEqual([accounts.size(), agents.size(), catalogue.size()], [0, 0, 0]);
   });
 
@@ -1638,7 +1637,7 @@ describe("the welcome tour", () => {
     assert.deepEqual(brings().slice(2), ["Bring in 1 chat", false], "the chats come in, memory on or off");
     press("Back to Memory");
     assert.ok(q(".wel-memory"), "the tour's own step, not a Settings page");
-    assert.deepEqual([off.t.step(), off.done, off.settings, sheetEl() != null], [stepOf("memory"), [], [], true]);
+    assert.deepEqual([off.t.step(), off.done, sheetEl() != null], [stepOf("memory"), [], true]);
     closeIt();
   });
 
@@ -2106,7 +2105,7 @@ describe("the welcome tour", () => {
     assert.match(app, /onExample: \(text, folder\) => void leaving\(\(\) => \{\n\s*if \(!chatOf\(state\.currentId\)\?\.chainId\) \{ pushNextAddress = true; newChat\(\{ cwd: folder, model: newChatModel\(\) \}\); leaveScreen\(\); \}\n\s*composer\.add\(text\);/, "a chat not sent yet takes the model the tour set");
     assert.match(app, /onStart: \(folder\) => void leaving\(\(\) => \{ pushNextAddress = true; newChat\(\{ cwd: folder, model: newChatModel\(\) \}\); leaveScreen\(\); composer\.focus\?\.\(\); \}\),/);
     // (fails before: yes — a folder picked left the screen under the tour, and the new address closed the tour with it)
-    assert.match(app, /pickFolder: \(path\) => \(path \? Promise\.resolve\(path\) : pickProjectFolder\(\)\)\.then\(\(p\) => \{ if \(p\) \{ pushNextAddress = true; newChat\(\{ cwd: p \}\); \} return p \|\| null; \}\),\n\s*folders: \(\) => recentFolders\(\),\n\s*onSettings: \(section\) => \{ location\.hash = routeFor\("settings", \{ section \}\); \},/, "a folder picked leaves no screen while the tour is open");
+    assert.match(app, /pickFolder: \(path\) => \(path \? Promise\.resolve\(path\) : pickProjectFolder\(\)\)\.then\(\(p\) => \{ if \(p\) \{ pushNextAddress = true; newChat\(\{ cwd: p \}\); \} return p \|\| null; \}\),\n\s*folders: \(\) => recentFolders\(\),/, "a folder picked leaves no screen while the tour is open");
     assert.match(app, /step: stepAt\(prefs\.get\("welcomeStep"\)\),\n\s*\/\/ Where a new chat starts now: Your work and Ready say it\.\n\s*folder: chatOf\(state\.currentId\)\?\.chainId \? hostFolder\(\) : folderIn\.value\.trim\(\),/, "the tour told where a new chat starts now");
     // (fails before: yes — 11-12: chats brought in from the tour's Your chats were sessions the sidebar never heard of)
     assert.match(app, /\n    \/\/ Your chats brought chats in: they are sessions now, and the sidebar lists them\.\n    onSessions: \(\) => \{ sidebar\.load\(\); \},\n    onToast: toast,\n  \}\);\n\}/, "the sidebar's list is read again as the tour's import ends");

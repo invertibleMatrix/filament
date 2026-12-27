@@ -248,17 +248,16 @@ export function noneSays(data) {
  * - `onStep`: each step it moves to, its place and its name, for the page to keep.
  * - `onSessions`: Your chats brought chats in — the list of sessions is to be read again; told as the run ends, the
  *   tour open or closed.
- * - `onDone`: how it ended — Finish, Skip for now, or closed (Esc, ×, a Settings page opened from it).
+ * - `onDone`: how it ended — Finish, Skip for now, or closed (Esc, ×).
  * - `onExample`: an example prompt picked — the page puts it in the message box; the tour has closed.
  * - `onStart`: Start your first chat — the page starts a new chat, on the model and in the folder set; the tour has closed.
  * - `pickFolder`: a folder to work in, the one named or else the person's pick (null: none) — the page starts a chat
  *   in it; `folders`: the folders worked in last.
- * - `onSettings`: a Settings page opened (its section); the tour has closed.
  * @typedef {{ step?: number, seen?: number[], folder?: string, chats?: boolean, picked?: Picks, agents: { now: () => any, listen: (fn: (list: any) => void) => () => void, keep: (list: any) => void },
  *   onCatalogue?: (receive: (models: any) => void) => () => void,
  *   accounts: { rows: () => any[], listen: (fn: () => void) => () => void, check?: (upstream: string) => Promise<void> },
  *   signIn: (upstream: string, back: () => void) => void, install: (id: string, back: () => void) => void, onStep?: (i: number, id: string) => void,
- *   onDone?: (how: "finish" | "skip" | "close") => void, onExample?: (text: string, folder: string) => void, onSettings?: (section: string) => void,
+ *   onDone?: (how: "finish" | "skip" | "close") => void, onExample?: (text: string, folder: string) => void,
  *   onStart?: (folder: string) => void, pickFolder?: (path?: string) => Promise<string | null>, folders?: () => string[],
  *   onSessions?: () => void, onToast?: (msg: string, kind?: string) => void }} WelcomeOpts
  */
@@ -509,11 +508,6 @@ export function openWelcome(o, io = {}) {
     const step = at;
     s.close();
     open(() => void openWelcome({ ...o, step, seen: [...seen], folder, chats: !!(chats.st.data || chats.st.run.import), picked: picks }, io));
-  };
-  /** A Settings page opened from a step: the tour closes for it, and /welcome brings it back at this step. @param {string} section */
-  const leaveFor = (section) => {
-    s.close();
-    o.onSettings?.(section);
   };
 
   function paintRail(navigating = false) {
@@ -893,14 +887,14 @@ export function openWelcome(o, io = {}) {
                 });
           const name = e.name || e.id;
           const base = accountOf(e, rows);
-          const privateHelp = r.state === "signed-in" && base?.workerHistory === "blocked" && !rows.some((p) => p.workerFor === base.upstream);
+          const privateHelp = r.state === "signed-in" && base?.workerHistory === "blocked";
           return m("div", { class: `wel-row wel-${r.state}`, "data-agent": e.id },
             m("span", { class: "wel-row-name" }, markTile(m, { mark: e.mark, name }), name),
             m("span", { class: "wel-row-state" }, r.words), btn,
             privateHelp ? m("div", { class: "wel-workers" },
               m("span", { html: glyph("lock"), "aria-hidden": "true" }),
-              "Sign in once more to keep workers out of your personal Recents. ",
-              m("button", { type: "button", class: "wel-link", onclick: () => leaveFor("agents") }, "Set up a worker profile")) : null);
+              "Filament's threads show in the Codex app until Codex has a folder of its own. ",
+              m("button", { type: "button", class: "wel-link", onclick: () => aside((back) => o.signIn(String(base.upstream), back)) }, "Sign in once more")) : null);
         }
       };
       offs.push(o.agents.listen(paint), o.accounts.listen(paint));

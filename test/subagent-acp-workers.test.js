@@ -767,7 +767,7 @@ test("a worker list skips a blocked profile before dispatch and says why", async
   }, "the worker to finish");
   assert.deepEqual([sa.model, sa.status], ["coder-1", "done"]);
   assert.deepEqual(sa.models.passed.map((/** @type {any} */ p) => p.model), ["personal-1"]);
-  assert.match(sa.models.passed[0].why, /Share worker history/);
+  assert.match(sa.models.passed[0].why, /Show sub-agents in the Codex app/);
   assert.deepEqual(lines(join(logs, "personal.jsonl")), []);
 });
 
@@ -784,7 +784,7 @@ test("a worker list moves on once when an alias is found before the first prompt
   }, "the worker on the next account");
   assert.deepEqual([sa.model, sa.status], ["coder-1", "done"]);
   assert.deepEqual(sa.models.failed.map((/** @type {any} */ p) => p.model), ["alias-1"]);
-  assert.match(sa.models.failed[0].why, /Share worker history/);
+  assert.match(sa.models.failed[0].why, /Show sub-agents in the Codex app/);
   assert.equal(lines(join(logs, "alias.jsonl")).some((c) => c.method === "thread/start"), false);
   assert.equal(promptsWith(prompt).length, 1);
 });
@@ -795,7 +795,7 @@ test("a single blocked worker model refuses at launch without changing the chat 
   const at = `/api/sessions/${encodeURIComponent(id)}/subagents`;
   const launched = await shim.api(at, { method: "POST", body: { model: "personal-1", prompt: "Check it", worker: "reviewer", deliver: false } });
   assert.equal(launched.status, 400);
-  assert.match((await launched.json()).error, /Share worker history/);
+  assert.match((await launched.json()).error, /Show sub-agents in the Codex app/);
   assert.deepEqual(await subagentsOf(id), []);
   const calls = () => lines(join(logs, "personal.jsonl")).filter((c) => c.method === "turn/start");
   assert.equal(calls().length, 0);
@@ -821,7 +821,7 @@ test("a mixed worker list keeps routing, privacy and Fast refusals distinct", as
   assert.deepEqual([sa.model, sa.status, sa.exchanges.length], ["terraw-1", "failed", 1]);
   assert.deepEqual(sa.models.passed.map((/** @type {any} */ p) => p.model), ["unrouted-1", "personal-1"]);
   assert.match(sa.models.passed[0].why, /route/i);
-  assert.match(sa.models.passed[1].why, /Share worker history/);
+  assert.match(sa.models.passed[1].why, /Show sub-agents in the Codex app/);
   assert.match(sa.exchanges[0].error, /did not offer Fast/);
   assert.equal(opened(), before);
   assert.deepEqual(sa.models.failed, []);
@@ -938,8 +938,8 @@ test("a worker preview checks the exact model and profile without starting or co
   assert.deepEqual([target.model, target.upstream, target.history], ["cxw-1", "cxw", "separate"]);
   assert.ok(target.version);
   assert.equal(JSON.stringify(target).includes(logs), false);
-  assert.match((await (await preview("alias-1")).json()).error, /history/i);
-  assert.match((await (await preview()).json()).error, /history/i);
+  assert.match((await (await preview("alias-1")).json()).error, /Codex app/);
+  assert.match((await (await preview()).json()).error, /Codex app/);
   assert.match((await (await preview("unrouted-1")).json()).error, /route/i);
   const provider = (await (await preview("m-1")).json()).target;
   assert.equal(provider.history, null);
@@ -993,7 +993,7 @@ test("a history choice cannot grant sharing or take an unavailable route", async
     const { choice } = await asked.json();
     const r = await shim.api(base + "/worker-choices/" + choice.id, { method: "POST", body: { answer: "start", model } });
     assert.equal(r.status, 409);
-    assert.match((await r.json()).error, model === "personal-1" ? /history/i : /route/i);
+    assert.match((await r.json()).error, model === "personal-1" ? /Codex app/ : /route/i);
   }
   assert.deepEqual(await subagentsOf(id), []);
 });
@@ -1042,7 +1042,7 @@ test("a worker preview does not reserve permission to share the profile", async 
   }
   const pinned = registry.launch({ ...spec, model: "personal-1" });
   if (pinned.ok) assert.fail("The pinned worker must not start on either profile");
-  assert.match(pinned.error, /Share worker history/);
+  assert.match(pinned.error, /Show sub-agents in the Codex app/);
   const preview = registry.launch({ ...spec, dry: true });
   if (!preview.ok) assert.fail(preview.error);
   assert.equal(preview.dry?.model, "coder-1");
@@ -1077,7 +1077,7 @@ for (const account of ["personal", "alias"]) {
       const r = await shim.api(`${at}/${sid}/follow-up`, { method: "POST", body: { prompt } });
       if (account === "personal") {
         assert.equal(r.status, 400, await r.clone().text());
-        assert.match((await r.json()).error, /Share worker history/);
+        assert.match((await r.json()).error, /Show sub-agents in the Codex app/);
         assert.equal((await subagentsOf(id))[0].exchanges.length, 1);
       } else {
         // The folder alias is discovered by the bridge after dispatch.
@@ -1087,7 +1087,7 @@ for (const account of ["personal", "alias"]) {
           return x.exchanges.length === 2 && x.status !== "running" ? x : null;
         }, "refusal before the second prompt");
         assert.deepEqual([finished.model, finished.status], ["alias-1", "failed"]);
-        assert.match(finished.exchanges[1].error, /Share worker history/);
+        assert.match(finished.exchanges[1].error, /Show sub-agents in the Codex app/);
       }
       assert.equal(promptsWith(prompt).length, 0);
       assert.equal(lines(join(logs, `${account}.jsonl`)).some((c) => JSON.stringify(c).includes(prompt)), false);
@@ -1107,7 +1107,7 @@ test("a blocked planner reports the worker refusal without holding the graph ope
     graphs.attach(id, { runId: "blocked-planner", cwd: folder, model: "personal-1", mode: null, thinking: null });
     const task = /** @type {any} */ (shim.app.memory).archive.getChain(id).meta.graph.tasks[0];
     assert.equal(task.state, "failed");
-    assert.match(task.why, /planner.*Share worker history/i);
+    assert.match(task.why, /planner.*Show sub-agents in the Codex app/);
     assert.equal(graphs.owes(id), null);
     assert.deepEqual(await subagentsOf(id), []);
   } finally {
@@ -1128,7 +1128,7 @@ test("worker card health reflects blocked profiles while the same model can lead
     const listed = await (await shim.api("/api/agents")).json();
     assert.equal(listed.problems.orchestrator, undefined);
     assert.equal(listed.fallbacks.reviewer?.model, "coder-1");
-    assert.match(listed.workerProblems.orchestrator.default, /Share worker history/);
+    assert.match(listed.workerProblems.orchestrator.default, /Show sub-agents in the Codex app/);
     assert.equal(listed.workerFallbacks.orchestrator.byCard.reviewer.model, "coder-1");
     const status = await (await shim.api("/api/subagents/model-problem?model=" + model)).json();
     assert.equal(status.problem, null);

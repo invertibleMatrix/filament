@@ -526,7 +526,7 @@ describe("a thread from another machine, on the machine it runs on", () => {
       const send = (id, content) => agents(`${S(id)}/turns`, { method: "POST", body: { content, stream: false } });
       const blocked = await start({ worker: true, model: "cx/gpt-6-astra" });
       const answer = await send(blocked, "one");
-      assert.match(await answer.text(), /Share worker history/i);
+      assert.match(await answer.text(), /Show sub-agents in the Codex app/);
       assert.deepEqual(readdirSync(personal), []);
       const id = await start({ worker: true, model: "cx-staff/gpt-6-astra" });
       for (const content of ["two", "three"]) {

@@ -273,6 +273,32 @@ describe("Filament's log of what it put in", () => {
   });
 });
 
+// (fails before: yes — the second read of 12-27: the file was kept by its account and thread, so once Codex had a folder
+// of its own the view went on reading the thread's old copy)
+test("a Codex chat is read where its thread stands: in the folder its account ran in before, then in the one it has now", async () => {
+  const archive = new Archive({ file: join(dir, "log-4.db") });
+  try {
+    const chain = chatIn(archive), was = join(dir, "codex-was"), now = join(dir, "codex-now");
+    turnLog({ archive, chain, turn: () => null, session: () => "7c1d-9", upstream: "codex" }).said("[Filament: a note]");
+    const rollout = (/** @type {string} */ home, /** @type {number} */ held) => {
+      mkdirSync(join(home, "sessions", "2026", "12", "20"), { recursive: true });
+      writeFileSync(join(home, "sessions", "2026", "12", "20", "rollout-2026-12-20T10-00-00-7c1d-9.jsonl"), [
+        { timestamp: iso(0), type: "session_meta", payload: { id: "7c1d-9", base_instructions: { text: "You are Codex." } } },
+        { timestamp: iso(1), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Balance the claws" }] } },
+        { timestamp: iso(2), type: "token_usage_record", payload: { usage: { input_tokens: held } } },
+      ].map((l) => `${JSON.stringify(l)}\n`).join(""));
+    };
+    rollout(was, 50_000);
+    const up = { id: "codex", name: "Codex", type: "codex", acp: { home: now } };
+    const windows = createAgentWindows({ archive: () => archive, upstream: () => up, records: () => [], former: () => [was] });
+    assert.equal((await windows.now(chain))?.held, 50_000);
+    rollout(now, 60_000);
+    assert.equal((await windows.now(chain))?.held, 60_000);
+  } finally {
+    archive.close();
+  }
+});
+
 describe("over the admin API", () => {
   test("a coding agent's chat: its window, whole when asked, and a piece's words; none for a chat no agent ran", async () => {
     const shim = await startApp({ memory: true, configure(cfg, { dataDir }) {

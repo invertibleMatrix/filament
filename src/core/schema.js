@@ -699,10 +699,10 @@ export const ACP = group(
     shareWorkerHistory: p(
       "boolean",
       false,
-      "Allow Codex workers to appear in this account's personal history.",
-      "Private by default. In Settings → Coding agents, sign in once for Codex workers. Sharing allows new workers in your personal Codex Recents. Existing threads stay where they started.",
+      "Let sub-agents run on Codex while it works from its app's own folder, where their threads show in the Codex app.",
+      "Off by default: such a sub-agent asks first. One more sign-in in Settings → Coding agents gives Codex a folder of its own (`acp.home`), where no thread of Filament's shows in the app and this setting has no use.",
     ),
-    workerFor: p("string", "", "The Codex account whose workers use this separate profile.", "Set by private worker setup. Only new workers use this link. Ordinary chats keep their own profile."),
+    workerFor: p("string", "", "The Codex account this one ran sub-agents for, before Codex had one account.", "Read once, at the first start after the update: that account takes this one's folder and sign-in, and this one goes. Signed in as someone else, it stays, and this is cleared."),
     accountOff: p(
       "boolean",
       false,
@@ -2009,7 +2009,7 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       "On: Settings has Requests — every model call with all that was sent —, All settings with the file they are kept in, and the Feature board; a tool call in a chat offers the prompt that made it, and Overview the newest request. Off: the page lists none of them nor finds them in the settings search, and one opened by its address says it shows in developer mode. The logs are kept in brief too: a request without what Filament did on its way, memory's steps and the headers, and no line for a call allowed, a tool run or a search — most of what both logs take on the disk. The command line has the rest either way (`filament requests`, `filament settings`).",
     ),
     welcome: group("The welcome tour has eleven steps. The Coding agents page comes before API keys (optional).", {
-      codexWorkersSeen: p("boolean", false, "The Codex worker sign-in notice has been shown.", "Only existing installations upgrading to 0.9.94 or later need this notice. Private worker setup stays available in Coding agents."),
+      codexWorkersSeen: p("boolean", false, "The notice that Codex can have a folder of its own has been shown.", "Only existing installations upgrading to 0.9.94 or later, whose Codex still works from its app's own folder, need this notice. The sign-in that gives it one stays available in Coding agents."),
       seen: p(
         "boolean",
         false,

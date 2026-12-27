@@ -2923,7 +2923,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * while it is read, its read begun here where none was for that session as the chat's newest turn and its compactions
    * in force stand (`asOf`) — one read before a turn ran or ended, or an Undo, asked of the chat as it was; `ask`, what
    * the mark asks of it, follows from those. Once it lands, the chat's mark is looked at again at once.
-   * @param {string} chainId @param {{ session: string, folder: string, partial: boolean } | null} at @param {string} asOf
+   * @param {string} chainId @param {{ session: string, folder: string, former?: string[], partial: boolean } | null} at @param {string} asOf
    * @param {import("./agent-copy.js").ThreadAsk} ask
    */
   const threadOf = (chainId, at, asOf, ask) => {

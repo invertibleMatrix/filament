@@ -151,16 +151,17 @@ The tuning chip's **Speed** applies from next turn. **Inherit** lets Codex choos
 Fast, **Fast** requests priority and may use more credits. `/status` shows requests, never confirms service.
 Refresh models in **Settings › Coding agents** if unavailable.
 
-## Codex worker history
+## Codex and the Codex app
 
-- In `filament agents`, **Blocked** is the default for personal history. **Shared** allows workers in Recents.
-- **Set up private workers…** or `filament agents account workers codex private --account Default`.
-  Sign in once more with the same account as directed. New workers use the linked **Separate** profile.
-  For a manual **Add account**, in the chat's **Agents** tab, pick a model from the new account under **Agents run on**.
-  Never copy sign-ins or replay a failed resume.
-- Only on explicit request, confirm **Share worker history…** or run `filament agents account workers codex share --account Default`.
-  **Block shared worker history** or `filament agents account workers codex block --account Default` stops sharing.
-  Use the real label. This applies across chats. History stays intact.
+- Signed in from Filament, Codex works in a folder of Filament's own: none of its threads show in the Codex app.
+- Signed in only by the Codex app or its command line, it works from theirs, and its threads show there. One more
+  sign-in moves it: **Sign in to a folder of its own…** on the account's menu, or `filament agents sign-in codex`.
+  The app stays signed in. Chats go on in their own threads. Never copy sign-ins.
+- Until then a sub-agent on Codex asks the person first. Only on explicit request, let them show in the app:
+  **Show sub-agents in the Codex app…** or `filament agents account workers codex share --account Default`
+  (`block` stops it). This applies across chats.
+- For sub-agents on a second account: **Add account**, then
+  in the chat's **Agents** tab, pick a model from the new account under **Agents run on**.
 - `filament chats workers <id> --json` lists decisions. For a waiting worker, append `<choice> --model <name>`
   using `filament models`. Check the exact account, history, edits and cost. Only on request, repeat with
   `--confirm <target.version>` or cancel with `filament chats workers <id> <choice> --cancel`.

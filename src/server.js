@@ -122,7 +122,7 @@ import { ruleFor, rulesFrom } from "./app/agent/rules.js";
 import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, loopConfig, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
 import { agentsMachines, judgedOutside, permissionMode } from "./app/agent/tools.js";
 import { createLspPool } from "./adapters/lsp/pool.js";
-import { agentAccountFolder, agentKey, agentTitle } from "./core/catalogues.js";
+import { agentKey, agentTitle } from "./core/catalogues.js";
 import { forksOf, forkHeldBack, heldBack, leftBehind, ownWorktree, readWorktree, takeBack, worktreesOf } from "./adapters/git/places.js";
 import { bringUncommitted } from "./adapters/git/carry.js";
 import { taskFolders } from "./adapters/git/changes.js";
@@ -159,6 +159,8 @@ import { HealthBoard, ConcurrencyGate } from "./services/health.js";
 import { MemoryService } from "./services/memory/index.js";
 import { keepTeamsBefore, moveTeamCards, moveTeamChats, movedTeams, teamsNotice } from "./app/teams-moved.js";
 import { moveCursorCards, moveCursorChats, moveCursorConfig } from "./app/cursor-moved.js";
+import { codexThreads } from "./services/memory/import/codex.js";
+import { codexMovedOf, moveCodexCards, moveCodexChats, moveCodexConfig, ranBeforeOf } from "./app/codex-moved.js";
 import { createArtifactStore } from "./services/artifacts.js";
 import { createCommunity } from "./services/community.js";
 import { SPACE_PRUNE_EVERY_MS, createSpaceStore } from "./services/spaces.js";
@@ -449,6 +451,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     moveCursorConfig({ dataDir, config, log });
   } catch (/** @type {any} */ e) {
     log("warn", `cursor moved: your Cursor connection could not move onto Grok Build / Cursor (${e?.message || e}): the next start tries again`);
+  }
+  // One Codex, in a folder of its own (app/codex-moved.js): the account its sub-agents ran on apart becomes it, once.
+  try {
+    moveCodexConfig({ dataDir, config, log });
+  } catch (/** @type {any} */ e) {
+    log("warn", `codex moved: your Codex accounts could not become one (${e?.message || e}): the next start tries again`);
   }
   // Teams became orchestrators (the plan's p8): what Teams left is read and kept once, before the card store is made
   // (app/teams-moved.js). The move itself follows once the cards and the archive stand; a failure is said, and the next
@@ -1452,6 +1460,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Codex over its own app-server (HarnessV3-ACP AC2-1). What Codex says of itself is kept beside what the ACP agents
   // declared, in the one profile store.
   const codexBridge = new CodexBridge({ log, stateFile: join(dataDir, "codex-sessions.json"), profiles: bridge.profiles, upstreams: () => config.get().upstreams || [] });
+  // Where each Codex account ran before the folder it has now, whose threads and settings go along (app/codex-moved.js).
+  codexBridge.threadsAt = (home) => codexThreads(join(home, "sessions"));
+  /** @type {import("./app/codex-moved.js").CodexMoved["to"]} */
+  let codexWentOn = {};
+  try {
+    codexWentOn = codexMovedOf(dataDir).to;
+  } catch (/** @type {any} */ e) {
+    log("warn", String(e?.message || e));
+  }
+  codexBridge.ranBefore = (up) => ranBeforeOf(dataDir, codexWentOn, up);
+  codexBridge.goesOnWith(codexWentOn);
   // The sessions Filament runs in the coding agents, by the agent's own id: a chat one of them holds is a session
   // already, so the Import section passes it over (HarnessV4_Import_Plan IM-4).
   memory.agentSessionIds = () => {
@@ -1489,7 +1508,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const accounts = createAgentAccounts({ file: join(dataDir, "agent-accounts.json"), write: writeWhole, log });
   accounts.retain(config.get().upstreams || []);
   config.onChange((c) => accounts.retain(c.upstreams || []));
-  for (const b of agentBridges) b.onAccount = (upstreamId, report) => accounts.report(upstreamId, report);
+  // One signing in in a folder it has not taken yet (agent-logins.js `signsInAt`) is no account of the settings' yet.
+  for (const b of agentBridges) b.onAccount = (upstreamId, report) => void (findUpstream(config.get(), upstreamId) && accounts.report(upstreamId, report));
   accounts.onChange((upstream) => events.publish("accounts", { type: "accounts", upstream }));
   // The one place that reads an upstream's type: everything downstream holds a Destination (core/ports.js) instead.
   const destinationFor = (u) => {
@@ -1636,6 +1656,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const saysWho = (u) => (u.type === "acp" ? (bridge.profiles.all()[u.id]?.account ?? null) : true);
   const logins = createAgentLogins({
     config,
+    wentOn: (id) => Object.values(codexWentOn).some((w) => w.ids.includes(id)),
     destinationFor,
     terminal,
     accounts,
@@ -2424,28 +2445,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const subagentModelProblem = (name, wire) => subagentProblem(launchChecks(), name, wire);
   /** @param {string} name */
   const memoryTargetOf = (name, profiles = bridge.profiles.all()) => memoryTarget(launchChecks(), name, profiles);
-  /** A new worker can use only the profile set up for this account, on the same Codex model. @param {string} name */
-  const privateWorker = (name) => {
+  /** Why no sub-agent runs on a model's account, though chats do. @param {string} name */
+  const workerProblem = (name) => {
     const cfg = config.get();
-    const linked = cfg.upstreams.filter((/** @type {any} */ u) => u.type === "codex" && u.acp?.workerFor);
-    if (!linked.length) return null;
-    const from = agentTurnModel(cfg, name);
-    if (!from || from.resume) return null;
-    const source = findUpstream(cfg, from.upstream);
-    if (source?.type !== "codex" || source.enabled === false || source.acp?.account || source.acp?.shareWorkerHistory) return null;
-    const choices = linked.filter((/** @type {any} */ u) => u.acp.workerFor === source.id);
-    const to = choices.length === 1 && choices[0];
-    if (!to || !to.acp.account || to.enabled === false || to.acp.shareWorkerHistory || codexBridge.workerProblem(to)) return null;
-    if (!logins.workerReady(to)) return null;
-    const target = `${to.id}/${from.model}${from.mode ? "@" + from.mode : ""}`;
-    const sent = agentTurnModel(cfg, target);
-    return sent && sent.upstream === to.id && sent.model === from.model && sent.mode === from.mode && !sent.resume ? target : null;
-  };
-  /** Only a new worker may switch profiles. @param {string} name @param {boolean} [existing] */
-  const workerProblem = (name, existing = false) => {
-    const cfg = config.get();
-    const target = !existing && privateWorker(name);
-    if (target) return subagentModelProblem(target);
     const id = agentSessionOf(cfg, name);
     const up = id && findUpstream(cfg, id);
     return up ? destinationFor(up)?.agent?.workerProblem?.(up) ?? null : null;
@@ -2613,6 +2615,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     moveCursorCards({ dataDir, cards: agentCards, cfg: () => config.get(), log });
   } catch (/** @type {any} */ e) {
     log("warn", `cursor moved: your cards' Cursor models could not move (${e?.message || e}): the next start tries again`);
+  }
+  // Those that named a model of a Codex account that went, once (app/codex-moved.js).
+  try {
+    moveCodexCards({ dataDir, cards: agentCards, cfg: () => config.get(), log });
+  } catch (/** @type {any} */ e) {
+    log("warn", `codex moved: your cards' Codex models could not move (${e?.message || e}): the next start tries again`);
   }
   // Your skills (HarnessV4_Skills_Plan S1-6): found on this computer, added from a folder or a git address, made here,
   // and Filament's own; those on at a chat's place join its settings after the plugins'. A change of the list rides the
@@ -3242,7 +3250,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     modelProblem: subagentModelProblem,
     modelGone: (name) => launchChecks().problem(name),
     workerProblem,
-    privateWorker,
     workerProfile(name) {
       const cfg = config.get();
       const id = agentSessionOf(cfg, name);
@@ -3251,21 +3258,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const bridge = destinationFor(up)?.agent;
       const history = bridge?.workerHistory?.bind(bridge);
       if (!bridge || !history) return null;
-      const home = agentAccountFolder(up);
       const shared = up.acp?.shareWorkerHistory === true;
       const model = agentTurnModel(cfg, name)?.model;
       const label = up.acp?.account || up.name || id;
       let identity = accounts.view(id)?.identity;
-      const current = () => {
+      const stands = () => {
         const next = config.get();
         const u = findUpstream(next, id);
         return u?.type === up.type && agentSessionOf(next, name) === id && agentTurnModel(next, name)?.model === model &&
-          (u.acp?.account || u.name || id) === label && agentAccountFolder(u) === home && (!shared || u.acp?.shareWorkerHistory === true) &&
-          (!identity || sameIdentity(identity, accounts.view(id)?.identity));
+          (u.acp?.account || u.name || id) === label;
       };
+      const current = () => stands() && (!identity || sameIdentity(identity, accounts.view(id)?.identity));
       return {
-        upstream: id, account: label, current,
-        key: () => createHash("sha256").update(JSON.stringify([id, home, label, shared, identity?.kind, identity?.email, identity?.detail])).digest("hex"),
+        upstream: id, account: label, stands, current,
+        // Whose it is, not the folder it runs in: an account that took one of its own (app/codex-moved.js) is the same.
+        key: () => createHash("sha256").update(JSON.stringify([id, identity?.kind, identity?.email, identity?.detail])).digest("hex"),
         history: () => history(up),
         async check() {
           if (!current()) throw new Error("The Codex account changed. Request this worker again.");
@@ -4671,6 +4678,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       } catch (/** @type {any} */ e) {
         log("warn", `cursor moved: the chats on Cursor could not move onto Grok Build / Cursor (${e?.message || e}): the next start tries again`);
       }
+    // Those that named a model of a Codex account that went, once (app/codex-moved.js).
+    if (memory.archive)
+      try {
+        const via = { via: "one Codex account" };
+        moveCodexChats({
+          dataDir,
+          archive: memory.archive,
+          cfg: () => config.get(),
+          patch: (id, change) => memory.patchSessionSettings(id, change, via),
+          patchProject: (id, change) => memory.patchProjectSettings(id, change),
+          log,
+        });
+      } catch (/** @type {any} */ e) {
+        log("warn", `codex moved: the chats' Codex models could not move (${e?.message || e}): the next start tries again`);
+      }
     // A Space whose project was deleted before its Space went with it (A5): what runs by itself there is paused once the
     // archive is open to say which projects are known, and before the watches are armed, so nothing fires where nobody
     // sees it — the routines start later, after this (found by the Hunter on A5: the watches looked first).
@@ -4858,7 +4880,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   threadViews = createThreadViews({ memory, devices, machines, self: () => machine.get().id, quiet: wordsOwn, sessions, runs, liveWords });
   const madeList = createMadeList({ archive: () => memory.archive, artifacts: artifactStore, runs, told: (chainId) => events.publish("settings", { type: "made", chainId }) });
   const handleAdmin = createAdminHandler({
-    agentWindows: createAgentWindows({ archive: () => memory.archive, upstream: (id) => findUpstream(config.get(), id), records: (id) => usage.forChain(id).records }),
+    agentWindows: createAgentWindows({ archive: () => memory.archive, upstream: (id) => findUpstream(config.get(), id), former: (up) => ranBeforeOf(dataDir, codexWentOn, up).homes, records: (id) => usage.forChain(id).records }),
     madeList,
     config,
     log,

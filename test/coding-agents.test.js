@@ -321,13 +321,17 @@ describe("Settings → Coding agents", () => {
     assert.deepEqual(every(cards[0], "cag-row").map((r) => r.attrs["data-upstream"]), ["claude-code", "claude-code-alpha", "claude-code-work"]);
   });
 
-  test("worker history states in Settings explain the account scope and recovery", () => {
+  test("Settings say where Filament's threads show in the Codex app, and how they stop; nothing once Codex has a folder of its own", () => {
     const codex = { upstream: "cx", agent: "codex", agentName: "Codex", type: "codex" };
     for (const [workerHistory, label] of /** @type {const} */ ([
-      ["blocked", /Private by default.*Set up private workers.*personal Recents.*More/], ["separate", /Separate.*Recents/], ["shared", /Shared.*every chat/],
+      ["blocked", /threads show in the Codex app\. Sign in once more.*asks you first/], ["shared", /threads show in the Codex app\. Sub-agents show there too\. Sign in once more/], ["separate", null],
     ])) {
       const p = settings([acct({ ...codex, workerHistory }, SIGNED_IN)]);
-      assert.match(textOf(rowOf(p.body, "cx")), label);
+      const said = textOf(rowOf(p.body, "cx"));
+      if (label) assert.match(said, label);
+      else assert.doesNotMatch(said, /Codex app/);
+      const again = every(rowOf(p.body, "cx"), "zc-btn").filter((b) => textOf(b) === "Sign in once more");
+      assert.equal(again.length, label ? 1 : 0);
     }
   });
 

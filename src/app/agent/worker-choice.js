@@ -1,8 +1,8 @@
 // @ts-check
 import { randomBytes } from "node:crypto";
 
-/** @typedef {{ upstream: string, account: string, key: () => string, current: () => boolean, history: () => Promise<string>, check: () => Promise<void> }} WorkerProfile */
-/** @typedef {{ upstream: string, model: string, profile: string | null, inherited: boolean, privateModel?: string }} WorkerPin */
+/** A model's Codex account: `stands`, its row and model as they were, whoever signed in to it since; `current`, the same person too. @typedef {{ upstream: string, account: string, key: () => string, stands: () => boolean, current: () => boolean, history: () => Promise<string>, check: () => Promise<void> }} WorkerProfile */
+/** Where a worker's every exchange runs: `account`, whose it is (`WorkerProfile.key`). @typedef {{ upstream: string, model: string, account: string | null, inherited: boolean }} WorkerPin */
 /** @typedef {{ upstream: string, pin: WorkerPin, verify: () => void }} WorkerReservation */
 /** @typedef {{ description: string, kind: string, model: string, upstream: string, account: string, writes?: boolean, catchUp?: boolean }} WorkerTarget */
 /** @typedef {WorkerTarget & { id: string, chainId: string, at: number, until: number | null, state: "waiting" | "paused" | "checking" | "started" | "expired" | "cancelled" | "failed", agent?: string, history?: string, error?: string }} WorkerChoice */

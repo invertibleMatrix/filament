@@ -6,7 +6,6 @@ import { state, chatOf, recentFolders, configMoved } from "../state.js";
 import { windowFace } from "../widgets/context.js";
 import { hostFolder } from "../lib/host-profile.js";
 import { sheet } from "../lib/ui.js";
-import { routeFor } from "../lib/router.js";
 import { leaving } from "../lib/leave-guard.js";
 import { prefs } from "../prefs.js";
 import { openSignIn } from "../sign-in.js";
@@ -62,7 +61,6 @@ export function createTours(page) {
       // closes (Start your first chat): a new address now would close every overlay, the tour with them.
       pickFolder: (path) => (path ? Promise.resolve(path) : pickProjectFolder()).then((p) => { if (p) { page.pushNextAddress = true; page.newChat({ cwd: p }); } return p || null; }),
       folders: () => recentFolders(),
-      onSettings: (section) => { location.hash = routeFor("settings", { section }); },
       // Your chats brought chats in: they are sessions now, and the sidebar lists them.
       onSessions: () => { page.sidebar.load(); },
       onToast: toast,

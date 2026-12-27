@@ -23,8 +23,8 @@ description: Load it when the person asks to run agents side by side, to make or
 
 Read `{"action":"guide"}` once before using `agent` or `tasks`. Offline, see `filament tool-guide`.
 
-Workers stay out of personal Codex Recents by default. Check `filament chats workers <id> --json`.
-See **filament-coding-agents** for a separate profile or another model. Share only on explicit request.
+A sub-agent on Codex may wait for the person where its thread would show in the Codex app (Codex Recents). Check
+`filament chats workers <id> --json`, and see **filament-coding-agents** for the way out.
 
 | Field | What it does |
 | --- | --- |

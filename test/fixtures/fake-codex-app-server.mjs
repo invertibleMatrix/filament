@@ -119,6 +119,7 @@
 // FAKE_CODEX_SPENT=0 reports available plan usage with no credits. FAKE_CODEX_FAIL_QUIET=busy refuses before work.
 // FAKE_CODEX_FAIL_QUIET=marked refuses only a message containing ~quota-here.
 // FAKE_CODEX_FAIL_QUIET=1: every turn fails on the plan's usage limit after a model call that said nothing, its usage alone.
+// FAKE_CODEX_HISTORY: a folder its threads outlive it in, one file each; `home`, each a rollout under the CODEX_HOME it runs in, as Codex keeps them.
 // FAKE_CODEX_INIT_GATE: a file; initialize is answered once it is there.
 // FAKE_CODEX_LIMITS_HOLD: a file; while it is there, account/rateLimits/read is not answered.
 // FAKE_CODEX_THREAD_MODEL: the model a thread says it is on as it starts or resumes, whatever it was asked for.
@@ -129,8 +130,8 @@
 // `account/rateLimitResetCredit/consume` spends one — its key once, `alreadyRedeemed` again. FAKE_CODEX_CONSUME_LOST=1
 // loses the first one's answer, an error in its place, as a timeout would.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { personWords } from "./person-words.mjs";
 import { clockedAsk, playedClock } from "./agent-clock.mjs";
@@ -179,18 +180,27 @@ let refusedSeed = false;
 // persist the thread's launch config, hooks or MCP addresses. The first turn makes a new thread listable.
 const history = env.FAKE_CODEX_TEST_HOME && env.CODEX_HOME === env.FAKE_CODEX_TEST_HOME ? env.FAKE_CODEX_TEST_HOME : env.FAKE_CODEX_HISTORY;
 /** @param {string} id */
-const record = (id) => history && /^[a-f0-9-]{36}$/.test(id) ? join(history, id + ".json") : null;
+const record = (id) => !history || !/^[a-f0-9-]{36}$/.test(id) ? null
+  : history === "home" ? join(env.CODEX_HOME || ".", "sessions", "2026", "12", "20", `rollout-2026-12-20T10-00-00-${id}.jsonl`) : join(history, id + ".json");
+/** The threads kept, by their ids. */
+const kept = () => {
+  const dir = history === "home" ? dirname(String(record("0".repeat(36)))) : history;
+  return existsSync(dir) ? readdirSync(dir).flatMap((n) => /([a-f0-9-]{36})\.jsonl?$/.exec(n)?.[1] ?? []) : [];
+};
 /** @param {string} id */
 function saved(id) {
   const file = record(id);
-  return file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  return file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8").trim().split("\n").at(-1) || "null") : null;
 }
 /** @param {any} thread */
 function persist(thread) {
   if (!history || !thread || thread.ephemeral) return;
   const { id, cwd, name, parent, heard, archived } = thread;
   const file = record(id);
-  if (file) writeFileSync(file, JSON.stringify({ id, cwd, name, parent, heard, archived: !!archived }));
+  if (!file) return;
+  mkdirSync(dirname(file), { recursive: true });
+  const meta = history === "home" ? JSON.stringify({ timestamp: "2026-12-20T10:00:00Z", type: "session_meta", payload: { id, cwd } }) + "\n" : "";
+  writeFileSync(file, meta + JSON.stringify({ id, cwd, name, parent, heard, archived: !!archived }) + (meta && "\n"));
 }
 /** The turn running per thread: its id, how an interrupt ends it, what it does with words steered in, whether it is a
  *  review, which takes none, whether its Stop hook runs now (`stopping`), and whether it refuses words steered then
@@ -1618,7 +1628,7 @@ async function handle(msg) {
       return reply({});
     }
     case "thread/list": {
-      const rows = history ? readdirSync(history).filter((n) => n.endsWith(".json")).map((n) => saved(n.slice(0, -5))).filter(Boolean) : [...threads.values()];
+      const rows = history ? kept().map(saved).filter(Boolean) : [...threads.values()];
       return reply({ data: rows.filter((t) => !t.ephemeral && !!t.archived === !!p.archived).map((t) => ({ id: t.id, cwd: t.cwd, name: t.name, preview: "a fake thread", parentThreadId: t.parent, createdAt: 1791300000, updatedAt: 1791300100 })), nextCursor: null });
     }
     case "thread/unsubscribe":

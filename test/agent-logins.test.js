@@ -223,13 +223,18 @@ describe("more than one account through the app: added, signed in each agent's w
           { id: "cxwait", name: "Codex (waits)", type: "codex", acp: codex("codex-wait-home", { FAKE_CODEX_LOGIN: "wait" }) },
           { id: "cxbroken", name: "Codex (broken)", type: "codex", acp: codex("codex-broken-home", { FAKE_CODEX_START_FAIL: "1" }) },
           { id: "cxkey", name: "Codex (key)", type: "codex", acp: codex("codex-key-home") },
+          // In no folder of theirs: the Codex app's, until each signs in.
+          ...[["cxown", {}], ["cxownwait", { FAKE_CODEX_LOGIN: "wait" }], ["cxownfail", { FAKE_CODEX_LOGIN: "fail" }], ["cxownline", { FAKE_CODEX_LOGIN: "wait" }], ["cxownbroken", { FAKE_CODEX_START_FAIL: "1" }]].map(([id, env]) => {
+            const { CODEX_HOME: _app, ...rest } = codex(String(id)).env;
+            return { id, name: `Codex ${id}`, type: "codex", acp: { ...codex(String(id)), env: { ...rest, .../** @type {any} */ (env) } } };
+          }),
           { id: "cursor", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
           // Qoder keeps one login on a computer; never started here (there is no such program).
           { id: "qd", name: "Qoder", type: "acp", acp: { command: join(root, "bin", "qodercli.exe"), args: ["--acp"] } },
           { id: "api", name: "API", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "k", enabled: true },
         ];
         cfg.routes = [
-          ...["claude-code", "claude-broken", "claude-wait", "cx", "cxwait", "cxbroken", "cxkey", "cursor", "qd"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
+          ...["claude-code", "claude-broken", "claude-wait", "cx", "cxwait", "cxbroken", "cxkey", "cxown", "cursor", "qd"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
           // Broader than an added Claude account's names: its route goes above this one.
           { match: "claude-*", upstream: "api", enabled: true },
           { match: "*", upstream: "api", enabled: true },
@@ -263,6 +268,8 @@ describe("more than one account through the app: added, signed in each agent's w
       return r?.lastSignIn && !r.signingIn ? r : null;
     }, `${id}'s sign-in to end`, { timeoutMs: 20_000 });
   /** @returns {Promise<any>} */
+  /** The folder Filament makes for Codex's own account. @param {string} id */
+  const ownOf = (id) => join(shim.dataDir, "accounts", id);
   const configNow = async () => (await (await shim.api("/api/state")).json()).config;
   /** One turn of a chat client's: its status and what it said, a refusal's words. @param {string} model @param {string} text */
   const turn = async (model, text) => {
@@ -458,16 +465,82 @@ describe("more than one account through the app: added, signed in each agent's w
     const r = await call("POST", "/cx/sign-in", { way: "chatgpt" });
     assert.equal(r.status, 200, r.error);
     const s = r.signIn;
-    assert.deepEqual([s.kind, s.way, s.name, s.code, s.line], ["browser", "chatgpt", "ChatGPT", null, commandLine([NODE, FAKE_CODEX, "login"], {}, process.platform)]);
+    assert.deepEqual([s.kind, s.way, s.name, s.code, s.line], ["browser", "chatgpt", "ChatGPT", null, commandLine([NODE, FAKE_CODEX, "login"], { CODEX_HOME: ownOf("cx") }, process.platform)]);
     assert.match(s.url, /^https:\/\/auth\.example\.test\/oauth\/authorize\?state=login-/);
     const done = await ended("cx");
     assert.deepEqual([done.lastSignIn.outcome, done.lastSignIn.error], ["signed-in", null]);
     assert.deepEqual(done.account.identity, PLUS);
-    assert.ok(existsSync(join(root, "codex-home", "fake-auth.json")), "Codex keeps the login in its folder");
+    assert.ok(existsSync(join(ownOf("cx"), "fake-auth.json")), "Codex keeps the login in its folder");
     const out = await call("POST", "/cx/sign-out");
     assert.equal(out.status, 200, out.error);
     assert.deepEqual([out.agent.lastSignIn.outcome, out.agent.account.identity.kind], ["signed-out", "none"]);
-    assert.ok(!existsSync(join(root, "codex-home", "fake-auth.json")));
+    assert.ok(!existsSync(join(ownOf("cx"), "fake-auth.json")));
+  });
+
+  // (fails before: yes — the owner's of 12-27, "filament threads don't show up in codex app": Codex signed in in its
+  // app's own folder, where the app lists every thread; a second account kept the sub-agents' apart alone)
+  test("Codex in its app's folder signs in in one of Filament's own, and works there from then on; the app's sign-in stands", async () => {
+    const app = String(process.env.CODEX_HOME);
+    assert.equal((await row("cxown")).home, null);
+    const r = await call("POST", "/cxown/sign-in", { way: "chatgpt" });
+    assert.equal(r.status, 200, r.error);
+    const own = ownOf("cxown");
+    assert.equal(r.signIn.line, commandLine([NODE, FAKE_CODEX, "login"], { CODEX_HOME: own }, process.platform));
+    const done = await ended("cxown");
+    assert.deepEqual([done.lastSignIn.outcome, done.home, done.workerHistory, done.added], ["signed-in", own, "separate", false]);
+    assert.deepEqual(done.account.identity, PLUS);
+    assert.ok(existsSync(join(own, "fake-auth.json")) && !existsSync(join(app, "fake-auth.json")));
+    assert.ok(!(await rows()).some((x) => x.upstream.includes("~")), "no account more");
+    assert.equal((await turn("cxown/gpt-6-astra", "hello")).status, 200);
+    // Signed in again: there, as any account that has its folder; signed out, it stays its folder.
+    assert.equal((await call("POST", "/cxown/sign-in", { way: "chatgpt" })).status, 200);
+    await until(async () => !(await row("cxown")).signingIn, "the second sign-in");
+    const out = await call("POST", "/cxown/sign-out");
+    assert.deepEqual([out.agent.home, out.agent.account.identity.kind, existsSync(join(own, "fake-auth.json"))], [own, "none", false]);
+  });
+
+  test("a sign-in stopped or refused leaves Codex in its app's folder, signed in as it was", async () => {
+    const r = await call("POST", "/cxownwait/sign-in", { way: "chatgpt" });
+    assert.equal(r.status, 200, r.error);
+    const stop = await call("POST", "/cxownwait/sign-in/cancel");
+    assert.deepEqual([stop.stopped, stop.agent.lastSignIn.outcome, stop.agent.home], [true, "cancelled", null]);
+    assert.equal((await call("POST", "/cxownfail/sign-in", { way: "chatgpt" })).status, 200);
+    const failed = await ended("cxownfail");
+    assert.deepEqual([failed.lastSignIn.outcome, failed.home], ["failed", null]);
+    assert.ok(!(await configNow()).upstreams.some((/** @type {any} */ u) => /^cxown(wait|fail)/.test(u.id) && u.acp.home));
+  });
+
+  test("where Codex's app-server can't start, `codex login` runs in a terminal in Filament's folder for it, which it takes", async () => {
+    assert.equal((await call("POST", "/cxownbroken/sign-in", { way: "chatgpt" })).signIn.kind, "terminal");
+    const own = ownOf("cxownbroken");
+    assert.equal(ran.at(-1)?.home, own);
+    await ended("cxownbroken");
+    assert.equal((await row("cxownbroken")).home, own);
+    assert.ok(existsSync(join(own, "fake-auth.json")));
+  });
+
+  // (fails before: yes — the second read of 12-27: the line the sheet shows signed in in Filament's folder, and nothing
+  // took it from there: Check now asked the app's)
+  test("signed in by the sheet's line in a terminal of one's own: Check now takes that folder, and the sign-in under way ends", async () => {
+    const own = ownOf("cxownline");
+    const r = await call("POST", "/cxownline/sign-in", { way: "chatgpt" });
+    assert.equal(r.status, 200, r.error);
+    assert.equal((await call("POST", "/cxownline/check")).agent.home, null, "nobody signed in there yet");
+    assert.ok((await row("cxownline")).signingIn, "it waits on");
+    writeFileSync(join(own, "fake-auth.json"), JSON.stringify({ email: "dev@example.com" }));
+    const { agent } = await call("POST", "/cxownline/check");
+    assert.deepEqual([agent.home, agent.signingIn, agent.lastSignIn.outcome, agent.workerHistory], [own, null, "signed-in", "separate"]);
+  });
+
+  test("an account whose folder another runs in too is removed without it", async () => {
+    const cfg = await configNow();
+    const own = ownOf("cxownline");
+    const twin = structuredClone(cfg.upstreams.find((/** @type {any} */ u) => u.id === "cxownline"));
+    await shim.api("/api/config", { method: "PUT", body: { ...cfg, upstreams: [...cfg.upstreams, { ...twin, id: "cxtwin", name: "Codex · Twin", acp: { ...twin.acp, account: "Twin" } }] } });
+    const r = await call("DELETE", "/cxtwin");
+    assert.deepEqual([r.status, r.folder], [200, null]);
+    assert.match(r.kept, /too, so it stays/);
+    assert.ok(existsSync(join(own, "fake-auth.json")));
   });
 
   test("an added Codex account signs in with ChatGPT's code, in its own folder", async () => {
@@ -485,7 +558,7 @@ describe("more than one account through the app: added, signed in each agent's w
     const done = await ended("codex-work");
     assert.deepEqual([done.lastSignIn.outcome, done.account.identity.label], ["signed-in", "ChatGPT Plus"]);
     assert.ok(existsSync(join(codexHome, "fake-auth.json")), "its login is in its own folder");
-    assert.ok(!existsSync(join(root, "codex-home", "fake-auth.json")), "not in the Default's");
+    assert.ok(!existsSync(join(ownOf("cx"), "fake-auth.json")), "not in the Default's");
   });
 
   // (fails before: yes — the review of 11-10: Codex offered ChatGPT's two ways alone, so a person with only an OpenAI API
@@ -508,7 +581,7 @@ describe("more than one account through the app: added, signed in each agent's w
       assert.deepEqual([done.lastSignIn.outcome, done.lastSignIn.error, done.account.identity.kind, done.account.identity.label], ["signed-in", null, "api-key", "OpenAI API key"]);
       const calls = readFileSync(join(root, "codex-key-home.calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
       assert.deepEqual(calls.filter((c) => c.method === "account/login/start").map((c) => c.params), [{ type: "apiKey", apiKey: key }], "the key alone, trimmed, to account/login/start");
-      assert.ok(readFileSync(join(root, "codex-key-home", "fake-auth.json"), "utf8").includes(key), "Codex keeps it in its own folder");
+      assert.ok(readFileSync(join(ownOf("cxkey"), "fake-auth.json"), "utf8").includes(key), "Codex keeps it in its own folder");
       // A key Codex refuses, in words that repeat it: its words reach the page without it.
       const bad = await call("POST", "/cxkey/sign-in", { way: "api-key", key: refused });
       assert.deepEqual([bad.status, bad.error], [502, "invalid OpenAI API key ••••"]);
@@ -539,11 +612,11 @@ describe("more than one account through the app: added, signed in each agent's w
     assert.equal(r.status, 200, r.error);
     assert.deepEqual([r.signIn.kind, r.signIn.name], ["terminal", "Codex (broken)"]);
     const t = ran.at(-1);
-    assert.deepEqual([t?.file, t?.args, t?.home], [NODE, [FAKE_CODEX, "login"], join(root, "codex-broken-home")]);
+    assert.deepEqual([t?.file, t?.args, t?.home], [NODE, [FAKE_CODEX, "login"], ownOf("cxbroken")]);
     const done = await ended("cxbroken");
     assert.equal(done.lastSignIn.outcome, "failed");
     assert.match(done.lastSignIn.error, /^the sign-in ended, but Codex \(broken\) could not be asked who it runs as \(Codex's app-server did not start/);
-    assert.ok(existsSync(join(root, "codex-broken-home", "fake-auth.json")), "the login itself was made");
+    assert.ok(existsSync(join(ownOf("cxbroken"), "fake-auth.json")), "the login itself was made");
   });
 
   test("an added Cursor account signs in on Cursor's page: the key Cursor makes is kept, sealed, and named for the account; signed out, it is forgotten", async () => {

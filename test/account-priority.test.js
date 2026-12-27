@@ -558,7 +558,7 @@ for (const blocked of [false, true]) test("Same as the main agent uses the answe
   if (blocked) {
     const refused = await launch();
     assert.equal(refused.status, 400, await refused.clone().text());
-    assert.match(await refused.text(), /Share worker history/i);
+    assert.match(await refused.text(), /Show sub-agents in the Codex app/);
     assert.deepEqual(promptCounts(logs), [0, 1]);
     const share = await app.api("/api/agent-accounts/" + priority[1], { method: "PATCH", body: { shareWorkerHistory: true } });
     assert.equal(share.status, 200, await share.text());

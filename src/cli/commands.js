@@ -723,9 +723,9 @@ export const COMMANDS = [
       "                              a list of its own, as in Settings › Coding agents",
       "filament agents account add <id> <name>   another account beside the agent's Default (a folder of its own where the",
       "                              agent keeps its login in one; a name no other account has), then: agents sign-in <id> --account <name>",
-      "filament agents account workers codex private|share|block --account Default   set up private workers or change sharing in personal Recents.",
-      "                              Private is the default. Sign in once more to keep new workers on a separate profile.",
-      "                              Sharing is optional. Existing workers stay on their original profiles.",
+      "filament agents account workers codex private|share|block --account Default   while Codex works from its app's own folder:",
+      "                              private says how it gets a folder of its own (one more sign-in; no thread of Filament's then shows in",
+      "                              the Codex app), share lets sub-agents show there, block has each ask first (the default).",
       "filament agents account rename <id> --account <name> <new name>; account on|off <id> --account <name> (off keeps",
       "                              its sign-in, and runs nothing on it); account remove <id> --account <name> (asks;",
       "                              --yes asks nothing). The Default keeps its name and stays: agents off <id> turns it off",
@@ -767,8 +767,8 @@ export const COMMANDS = [
         for (const x of here.filter((y) => y.state === "connected" && y.accounts.length > 1))
           r.out(`\n${x.name}'s accounts — --account <name> picks one for sign-in, check and sign-out:\n${table(x.accounts.map((a) => [`  ${a.label}`, a.off ? "off — Filament does not use it" : a.signedIn || "not signed in"]))}`);
         for (const x of here) {
-          const workers = x.accounts.filter((a) => a.workerHistory);
-          if (workers.length) r.out(`${x.name} worker history · ${workers.map((a) => `${a.label} (${a.workerHistory}${a.workerFor ? " for " + a.workerFor : ""})`).join(", ")}`);
+          const inApp = x.accounts.filter((a) => a.signedIn && !a.off && (a.workerHistory === "blocked" || a.workerHistory === "shared"));
+          if (inApp.length) r.out(`${x.name}: Filament's threads show in the Codex app${x.accounts.length > 1 ? ` (${inApp.map((a) => a.label).join(", ")})` : ""}. filament agents sign-in ${x.id} gives it a folder of its own.`);
         }
         if (missing.length) r.out(`\nNot installed here: ${missing.join(", ")} — filament agents install <id>.`);
         return;

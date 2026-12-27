@@ -2907,7 +2907,7 @@ async function boot() {
       if (document.querySelector(".zc-sheet-overlay")) return;
       const start = await stateReady;
       if (start?.codexWorkerUpgrade && start.config?.ui?.welcome?.codexWorkersSeen === false && start.viewer === "local")
-        await workerAccounts.workerUpgrade(start, accountsRead ? accountKeeper.rows() : (await api("/agent-accounts")).agents);
+        await workerAccounts.ownFolderOffer(start, accountsRead ? accountKeeper.rows() : (await api("/agent-accounts")).agents);
     });
   }
   // The first-run tips: on a full page that may write, never a pane's own window — read once the tour has opened or
