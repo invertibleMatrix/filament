@@ -54,6 +54,19 @@ function line(lists) {
     read: async () => { mock.timers.tick(700); await settled(); },
     /** @param {string} sel */
     press: async (sel) => { const at = el.querySelector(sel); assert.ok(at, sel); at.dispatch("click"); await settled(); },
+    /** The open list's ⋯ pressed: → its items' words, or the one named pressed. @param {string} [item] */
+    more: async (item) => {
+      el.querySelector('.seen-end [data-key="more"]').dispatch("click");
+      const at = /** @type {any[]} */ (Array.from(document.querySelectorAll(".zc-menu .zc-menu-item")));
+      const label = (/** @type {any} */ i) => (i.querySelector(".zc-menu-label-line") ?? i.querySelector(".zc-menu-text")).textContent;
+      const said = at.map(label);
+      if (!item) return document.querySelector(".zc-menu")?.remove(), said;
+      const one = at.find((i) => label(i) === item);
+      assert.ok(one, `${item} in ${said.join(", ")}`);
+      one.dispatch("click");
+      await settled();
+      return said;
+    },
     bar: () => el.querySelector(".seen-bar").textContent,
     rows: () => el.querySelectorAll(".seen-name").map((/** @type {any} */ x) => x.textContent),
     groups: () => el.querySelectorAll(".seen-group-words").map((/** @type {any} */ x) => x.textContent),
@@ -101,29 +114,47 @@ describe("the line of what was made and looked at", () => {
     assert.equal(f.dots(), 0);
   });
 
-  test("closed: off the list, said with its Undo; Closed shows it with Put back; all closed says so; it comes back once it changed", async () => {
+  test("cleared: off the list, said with its Undo; its ⋯ shows it with Put back, and clears the whole; all cleared says so; it comes back once it changed", async () => {
     const f = line({ made: [artifact("notes", 20), artifact("plan", 10)], looked: [] });
     f.l.show("a");
     await f.read();
     await f.press('.seen-tab[data-key="made"]');
-    await f.press('[data-key="artifact:notes"] [data-key="close"]');
-    assert.deepEqual([f.rows(), f.bar()], [["PLAN"], "Made 1Closed NOTESUndoShow closed (1)Close all"]);
+    await f.press('[data-key="artifact:notes"] [data-key="clear"]');
+    assert.deepEqual([f.rows(), f.bar()], [["PLAN"], "Made 1Cleared NOTESUndoClose"]);
     assert.deepEqual(f.sent.at(-1), { close: [{ key: "artifact:notes", at: 20 }] });
     await f.press('[data-key="undo"] .seen-act');
     assert.deepEqual([f.rows(), f.sent.at(-1)], [["NOTES", "PLAN"], { open: ["artifact:notes"] }]);
-    await f.press('[data-key="all"]');
+    await f.more("Clear the list");
     assert.deepEqual(f.rows(), []);
-    assert.equal(f.el.querySelector(".seen-empty").textContent, "Everything here is closed. What the agent makes next shows here.");
-    assert.equal(f.bar(), "Made 0Closed 2 thingsUndoShow closed (2)");
-    await f.press('.seen-end [data-key="closed"]');
+    assert.equal(f.el.querySelector(".seen-empty").textContent, "Everything here is cleared. What the agent makes next shows here.");
+    assert.equal(f.bar(), "Made 0Cleared 2 thingsUndoClose");
+    await f.more("Show cleared (2)");
     assert.deepEqual(f.rows(), ["NOTES", "PLAN"]);
     await f.press('[data-key="artifact:plan"] [data-key="back"]');
-    assert.deepEqual([f.el.querySelectorAll(".seen-row.is-closed").length, f.bar()], [1, "Made 1Hide closed (1)Close all"]);
+    assert.deepEqual([f.el.querySelectorAll(".seen-row.is-closed").length, f.bar()], [1, "Made 1Close"]);
     // Published again: Filament says it is open.
     f.lists.made[0] = artifact("notes", 30, { v: 2, fresh: true });
     f.l.soon();
     await f.read();
-    assert.equal(f.bar(), "Made 2Close all");
+    assert.deepEqual([f.bar(), await f.more()], ["Made 2Close", ["Clear the list"]]);
+  });
+
+  // (fails before: yes — the owner's of 12-27: the one press in the corner, meant to close the list, emptied it)
+  test("Close, in the line's corner, folds the list and changes nothing on it; what empties it is in its ⋯ alone", async (t) => {
+    t.after(stubFocus());
+    const f = line({ made: [artifact("notes", 20)], looked: [group(1, ["a"])] });
+    document.body.append(f.el);
+    f.l.show("a");
+    await f.read();
+    for (const tab of ["made", "looked"]) {
+      await f.press(`.seen-tab[data-key="${tab}"]`);
+      const end = f.el.querySelector(".seen-end").querySelectorAll("button");
+      assert.deepEqual(end.map((/** @type {any} */ b) => b.getAttribute("data-key")), ["more", "fold"], "Close last");
+      end.at(-1).dispatch("click");
+      await f.settled();
+      assert.deepEqual([f.el.querySelector(".seen-list").classList.contains("hidden"), f.bar(), f.sent], [true, "Made 1Looked at 1", []]);
+      assert.equal(/** @type {any} */ (document.activeElement)?.getAttribute("data-key"), tab, "the keys on its word");
+    }
   });
 
   test("Looked at: under each message, the newest open, one at a time, the newest picture first; what is no longer kept is said", async () => {
@@ -138,8 +169,8 @@ describe("the line of what was made and looked at", () => {
     assert.match(f.el.querySelector('[data-key="turn:1"] .seen-count').textContent, /^1 picture · /);
     await f.press('[data-key="turn:1"] .seen-group-head');
     assert.deepEqual(f.strip(), [], "pressed again it folds");
-    await f.press('[data-key="turn:3"] [data-key="close"]');
-    assert.deepEqual([f.groups(), f.bar()], [["Message 1"], "Looked at 1Closed 2 picturesUndoShow closed (1)Close all"]);
+    await f.press('[data-key="turn:3"] [data-key="clear"]');
+    assert.deepEqual([f.groups(), f.bar()], [["Message 1"], "Looked at 1Cleared 2 picturesUndoClose"]);
   });
 
   test("what is new is said seen once: refused, it is said again as the list is next opened, and the person is told nothing", async () => {
@@ -173,8 +204,8 @@ describe("the line of what was made and looked at", () => {
     await f.press('.seen-tab[data-key="made"]');
     const at = () => /** @type {any} */ (document.activeElement)?.textContent;
     const close = async (/** @type {string} */ key) => {
-      f.el.querySelector(`[data-key="artifact:${key}"] [data-key="close"]`).focus();
-      await f.press(`[data-key="artifact:${key}"] [data-key="close"]`);
+      f.el.querySelector(`[data-key="artifact:${key}"] [data-key="clear"]`).focus();
+      await f.press(`[data-key="artifact:${key}"] [data-key="clear"]`);
     };
     await close("b");
     assert.equal(at(), "C");
@@ -184,7 +215,7 @@ describe("the line of what was made and looked at", () => {
     assert.equal(at(), "Made 0");
     // By the pointer: no row is lit that it is not over.
     await f.press('[data-key="undo"] .seen-act');
-    const x = f.el.querySelector('[data-key="artifact:a"] [data-key="close"]');
+    const x = f.el.querySelector('[data-key="artifact:a"] [data-key="clear"]');
     x.matches = () => false;
     x.focus();
     x.dispatch("click");
@@ -197,14 +228,14 @@ describe("the line of what was made and looked at", () => {
     f.l.show("a");
     await f.read();
     await f.press('.seen-tab[data-key="made"]');
-    // A read on its way as the person closes one: it says both are open.
+    // A read on its way as the person clears one: it says both are open.
     const old = structuredClone(f.lists);
     /** @type {((x: any) => void)[]} */
     const answers = [];
     f.answer = () => new Promise((r) => answers.push(r));
     f.l.soon();
     await f.read();
-    await f.press('[data-key="artifact:notes"] [data-key="close"]');
+    await f.press('[data-key="artifact:notes"] [data-key="clear"]');
     assert.deepEqual(f.rows(), ["PLAN"], "drawn at once");
     answers[0](old);
     await f.settled();
@@ -217,11 +248,11 @@ describe("the line of what was made and looked at", () => {
     await f.settled();
     // Refused: said, and read again.
     f.answer = () => Promise.reject(new Error("no"));
-    await f.press('[data-key="artifact:plan"] [data-key="close"]');
+    await f.press('[data-key="artifact:plan"] [data-key="clear"]');
     assert.deepEqual(f.did, [["error", "Error: no"]]);
     f.answer = null;
     await f.read();
-    assert.deepEqual([f.rows(), f.bar()], [["NOTES", "PLAN"], "Made 2Close all"], "nothing closed, so nothing to undo");
+    assert.deepEqual([f.rows(), f.bar()], [["NOTES", "PLAN"], "Made 2Close"], "nothing cleared, so nothing to undo");
     // Shown again, a chat's lists stand at once; its read lands on it alone.
     f.l.show("b");
     assert.equal(f.hidden(), true);

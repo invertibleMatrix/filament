@@ -202,7 +202,7 @@ library connectors` and `filament library plugins`: the skill **filament-connect
 - What a turn made (artifacts and drawings, its helpers' too) is a **Made** chip at its footer's end. One line over
   the message box sums up the whole chat, *Made 4 · Looked at 12*: **Made** lists it all, newest change first (open
   it, or **Show in chat**), **Looked at** the pictures the agent saw, under each message. × takes a thing off the
-  list alone (**Undo**, **Show closed**). CLI: `filament chats made <id> --json`.
+  list alone (**Undo**); its ⋯ has **Clear the list** and **Show cleared**; **Close** folds it. CLI: `filament chats made <id> --json`.
 - **The browser**: `browser` with `action` (navigate, back, forward, reload, snapshot, click, type, press, select,
   hover, scroll, screenshot, text, console, network, evaluate, wait, tabs, resize, batch; 8 tabs, 20 steps a batch).
   Looking runs; acting (click, type, press, select, evaluate) asks once per site in Edit automatically and in Ask

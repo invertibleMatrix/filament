@@ -6972,15 +6972,16 @@ but its screenshots are files in the temp folder, outside the project, which the
   status** can float the status over the chat instead; the capsule then stays away.
 - **What the chat made and looked at** is one quiet line over the message box, *Made 4 · Looked at 12*, for the whole
   chat; it is not there while there is neither, and nothing opens by itself. A blue dot says something was made since
-  you last looked. Press **Made** and a list opens above the line, a press again folds it: every artifact and drawing
+  you last looked. Press **Made** and a list opens above the line; **Close**, Esc or a press again folds it: every artifact and drawing
   of the chat, its helpers' too, the newest change first, with its type, version and age. A press opens an artifact
   beside the chat or a drawing whole; under the pointer, **Show in chat** brings the chat to where it was made, however
   far up. **Looked at** has the pictures its agent saw, a read image or a screenshot, under the message each was looked
   at for: the newest message's stand open, one message's at a time, and a press on a picture opens it whole, ← and →
   stepping through. A picture is kept as long as its run's log, seven days, and while all the pictures kept stay
-  within 500 MB, unless you change either; one no longer kept leaves the count. The **×** takes a thing off the list,
-  never out of the chat: **Undo** stands beside it, **Show closed** lists what you closed with **Put back**, **Close
-  all** clears the list, and an artifact published again comes back by itself. What you closed is kept with the chat, in every window and on the machine it moves to. From a
+  within 500 MB, unless you change either; one no longer kept leaves the count. The **×** on a row takes that thing off
+  the list, never out of the chat, and **Undo** stands beside it. The list's **⋯** has **Clear the list**, for all of
+  it, and **Show cleared**, which lists what you took off with **Put back**; an artifact published again comes back by
+  itself. What you cleared is kept with the chat, in every window and on the machine it moves to. From a
   terminal: `filament chats made <id>`.
 - **The live line** stands under the running turn and says what it does now: *Working · running 2 tool calls · 17m 23s*,
   the one place the turn's clock ticks,

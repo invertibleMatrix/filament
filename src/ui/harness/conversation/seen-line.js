@@ -3,11 +3,13 @@
 // chat, "Made 4 · Looked at 12", and the two lists it opens above itself. *Made*: every artifact its agents published
 // and every picture they drew, the newest change first. *Looked at*: the pictures its agent saw, under the message each
 // was looked at for, one message's open at a time. The line is not there while there is neither, and no list opens by
-// itself. A thing closed goes off the list alone, never out of the chat: it is put back from Closed, and comes back by
-// itself once it changes. Filament keeps what was closed and what was seen, with the chat (app/sessions/made-list.js).
+// itself; Close, Escape or its word pressed again folds it, and nothing in it moves. A thing cleared goes off the list
+// alone, never out of the chat: it is put back from Cleared, and comes back by itself once it changes; the whole list
+// goes by its ⋯ alone, where no press meant to close it lands (the owner's of 12-27). Filament keeps what was cleared
+// (`closed`) and what was seen, with the chat (app/sessions/made-list.js).
 import { h, morphChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { button, pageViewOnly } from "../lib/ui.js";
+import { button, menu, pageViewOnly } from "../lib/ui.js";
 import { markOf, typeWord } from "../lib/artifacts.js";
 import { pictureLost, pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { agoEl } from "./turn.js";
@@ -49,9 +51,9 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
   let open = null;
   /** The message whose pictures stand open: the newest's until one is chosen; "" for none. @type {string | null} */
   let group = null;
-  /** Whether the closed ones show too, under the rest. */
-  let closedToo = false;
-  /** What was closed last, for its Undo. @type {{ keys: string[], words: string } | null} */
+  /** Whether the cleared ones show too, under the rest. */
+  let clearedToo = false;
+  /** What was cleared last, for its Undo. @type {{ keys: string[], words: string } | null} */
   let undo = null;
   /** The things that were new as the list was opened: they keep their dot while it is. @type {Set<string>} */
   const news = new Set();
@@ -66,9 +68,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
       if (e.key !== "Escape" || !open) return;
       e.preventDefault();
       e.stopPropagation();
-      const tab = open;
-      turnTo(null);
-      /** @type {HTMLElement | null} */ (bar.querySelector(`[data-key="${tab}"]`))?.focus();
+      fold();
     },
   }, list, bar);
 
@@ -141,14 +141,20 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
   const turnTo = (to) => {
     open = to;
     undo = null;
-    closedToo = false;
+    clearedToo = false;
     news.clear();
     seenTo = -1;
     list.scrollTop = 0;
     paint();
   };
+  /** The open list folded, its word in the line given the keys. */
+  const fold = () => {
+    const tab = open;
+    turnTo(null);
+    /** @type {HTMLElement | null} */ (bar.querySelector(`[data-key="${tab}"]`))?.focus();
+  };
   /** @param {(MadeArtifact | MadePicture | LookedAt)[]} things @param {string} said */
-  const close = (things, said) => {
+  const clear = (things, said) => {
     const at = new Map(things.map((x) => [x.key, x.at]));
     const mine = undo = { keys: [...at.keys()], words: said };
     void mark({ close: [...at].map(([key, t]) => ({ key, at: t })) }, (x) => (at.has(x.key) ? { ...x, closed: true } : x), (e) => {
@@ -185,9 +191,9 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
       },
     }, label);
   /** @param {string} title @param {() => void} fn */
-  const closer = (title, fn) =>
+  const clearer = (title, fn) =>
     h("button", {
-      class: "seen-x", type: "button", "data-key": "close", "data-writes": "", title, "aria-label": "Close", html: ICONS.x,
+      class: "seen-x", type: "button", "data-key": "clear", "data-writes": "", title, "aria-label": "Take off this list", html: ICONS.x,
       onclick: (/** @type {Event} */ e) => {
         e.stopPropagation();
         fn();
@@ -215,7 +221,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
       h("span", { class: "seen-acts", "data-key": "acts" },
         x.turn === null ? null : act("show", "Show in chat", "Bring the chat to where it was made", () => onShow(x)),
         button({ label: x.kind === "artifact" ? "Open" : "View", title: opens, variant: "secondary", size: "sm", key: "open", onClick: (e) => { e.stopPropagation(); go(); } })),
-      x.closed ? act("back", "Put back", "Put it back on the list", () => putBack([x.key]), { link: true, writes: true }) : closer("Take it off this list. It stays in the chat.", () => close([x], madeName(x))));
+      x.closed ? act("back", "Put back", "Put it back on the list", () => putBack([x.key]), { link: true, writes: true }) : clearer("Take it off this list. It stays in the chat.", () => clear([x], madeName(x))));
   };
 
   /** @param {LookedAt} g @param {boolean} on */
@@ -233,7 +239,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
           h("span", { class: "seen-chev", "aria-hidden": "true", html: ICONS.chevronRight }), h("span", { class: "seen-group-words" }, said)),
         on ? null : stack(pictures),
         h("span", { class: "seen-count", "data-key": "count", ...(g.gone ? { title: `${count(g.gone, "more picture")} no longer kept` } : {}) }, `${count(pictures.length, "picture")} · `, agoEl(g.at, "")),
-        g.closed ? act("back", "Put back", "Put them back on the list", () => putBack([g.key]), { link: true, writes: true }) : closer("Take these off this list. They stay in the chat.", () => close([g], count(pictures.length, "picture")))),
+        g.closed ? act("back", "Put back", "Put them back on the list", () => putBack([g.key]), { link: true, writes: true }) : clearer("Take these off this list. They stay in the chat.", () => clear([g], count(pictures.length, "picture")))),
       on
         ? h("div", { class: "seen-strip", "data-key": "strip" }, ...pictures.map((p, i) => {
           const img = pictureThumb(set[i].src, p.name, (gone) => gone.remove(), { list: set, at: i });
@@ -243,6 +249,13 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
         : null);
   };
 
+  /** What the open list's ⋯ holds now. @param {(MadeArtifact | MadePicture | LookedAt)[]} standing @param {number} cleared */
+  const moreOf = (standing, cleared) => [
+    ...(cleared ? [{ label: `${clearedToo ? "Hide" : "Show"} cleared (${cleared})`, icon: "eye", onClick: () => { clearedToo = !clearedToo; paint(); } }] : []),
+    ...(standing.length && !pageViewOnly()
+      ? [{ label: "Clear the list", icon: "x", desc: "It all stays in the chat", writes: true, onClick: () => clear(standing, open === "made" ? count(standing.length, "thing") : count(newestFirst(/** @type {LookedAt[]} */ (standing)).length, "picture")) }]
+      : []),
+  ];
   /** @param {"made" | "looked"} key @param {string} label @param {number} n @param {any} mark @param {any} [after] */
   const tab = (key, label, n, mark, after = null) =>
     h("button", { class: `seen-tab${open === key ? " is-on" : ""}`, type: "button", "data-key": key, "aria-expanded": String(open === key), onclick: () => turnTo(open === key ? null : key) },
@@ -267,26 +280,35 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
     const made = all.made.filter((x) => !x.closed);
     const seen = all.looked.filter((x) => !x.closed);
     const shut = open ? all[open].filter((x) => x.closed) : [];
-    if (!shut.length) closedToo = false;
+    if (!shut.length) clearedToo = false;
 
     const shown = group === null ? seen[0]?.key : group;
     /** @param {any} x */
     const rowFor = (x) => (open === "made" ? row(x) : groupOf(x, x.key === shown));
     const standing = open === "made" ? made : seen;
     morphChildren(list, !open ? [] : [
-      ...(standing.length ? standing.map(rowFor) : [h("div", { class: "seen-empty", "data-key": "empty" }, `Everything here is closed. What the agent ${open === "made" ? "makes" : "looks at"} next shows here.`)]),
-      ...(closedToo ? [h("div", { class: "seen-cap", "data-key": "closed" }, "Closed"), ...shut.map(rowFor)] : []),
+      ...(standing.length ? standing.map(rowFor) : [h("div", { class: "seen-empty", "data-key": "empty" }, `Everything here is cleared. What the agent ${open === "made" ? "makes" : "looks at"} next shows here.`)]),
+      ...(clearedToo ? [h("div", { class: "seen-cap", "data-key": "cleared" }, "Cleared"), ...shut.map(rowFor)] : []),
     ]);
 
     const last = undo;
+    const more = open ? moreOf(standing, shut.length) : [];
     morphChildren(bar, [
       all.made.length ? tab("made", "Made", made.length, h("span", { class: "seen-ic", "aria-hidden": "true", html: ICONS.sparkles }), open !== "made" && made.some((x) => x.fresh) ? dot("Something new since you looked") : null) : null,
       all.looked.length ? tab("looked", "Looked at", seen.reduce((n, g) => n + g.pictures.length, 0), stack(newestFirst(seen))) : null,
       open
         ? h("span", { class: "seen-end", "data-key": "end" },
-          last ? h("span", { class: "seen-undo", "data-key": "undo", role: "status" }, h("span", { class: "seen-undo-words" }, `Closed ${last.words}`), act("undo", "Undo", "Put it back on the list", () => putBack(last.keys), { link: true, writes: true })) : null,
-          shut.length ? act("closed", `${closedToo ? "Hide" : "Show"} closed (${shut.length})`, "What you took off this list", () => { closedToo = !closedToo; paint(); }) : null,
-          standing.length ? act("all", "Close all", "Take everything here off this list. It stays in the chat.", () => close(standing, open === "made" ? count(standing.length, "thing") : count(newestFirst(seen).length, "picture")), { writes: true }) : null)
+          last ? h("span", { class: "seen-undo", "data-key": "undo", role: "status" }, h("span", { class: "seen-undo-words" }, `Cleared ${last.words}`), act("undo", "Undo", "Put it back on the list", () => putBack(last.keys), { link: true, writes: true })) : null,
+          more.length
+            ? h("button", {
+              class: "seen-x", type: "button", "data-key": "more", title: "More", "aria-label": "More", "aria-haspopup": "menu", html: ICONS.ellipsis,
+              onclick: (/** @type {Event} */ e) => {
+                e.stopPropagation();
+                menu(more, { anchor: /** @type {HTMLElement} */ (e.currentTarget), align: "end", side: "top" });
+              },
+            })
+            : null,
+          act("fold", "Close", "Close this list. Nothing on it changes.", fold))
         : null,
     ].filter(Boolean));
     seeNews();

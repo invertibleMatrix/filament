@@ -1270,8 +1270,7 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 }
 @container composer (max-width: 620px) {
   .seen-bar { flex-wrap: wrap; }
-  .seen-line.is-open .seen-bar { padding-top: 5px; }
-  .seen-end { flex-basis: 100%; padding-bottom: 6px; }
+  .seen-line.is-open .seen-bar { padding-block: 4px; }
   .seen-group .seen-stack { display: none; }
 }
 /* A drawing seen whole, from the list: its card in a dialog that says its name. */
